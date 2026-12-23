@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -475,6 +476,43 @@ class Site(unittest.TestCase):
         hits = json.loads(res_s.stdout)
         for query in ("D3D11CreateDevice", "CreateDXGIFactory1", "DXBC", "vs_5_0", "ps_5_0"):
             self.assertIn("docs/tiers.html#tier-6", hits[query])
+
+
+class Answers(unittest.TestCase):
+    """What tools/site/live.py makes of an answer that has no end."""
+
+    def test_an_answer_without_an_end_is_none(self):
+        import http.server
+        import threading
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import live
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                for _ in range(200 if self.path == "/slow" else 1):
+                    try:
+                        self.wfile.write(b"x" * 1000)
+                        stop.wait(0.05 if self.path == "/slow" else 0)
+                    except OSError:
+                        return
+
+            def log_message(self, *_):
+                pass
+        stop = threading.Event()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(stop.set)
+        base = f"http://127.0.0.1:{server.server_port}"
+        with mock.patch.object(live.time, "sleep"):
+            self.assertEqual(live.get(base + "/short"), (200, b"x" * 1000))
+            with mock.patch.object(live, "MOST", 999):
+                self.assertEqual(live.get(base + "/short"), (0, b""))
+            with mock.patch.object(live, "LONGEST", 0.2):
+                self.assertEqual(live.get(base + "/slow"), (0, b""))
 
 
 if __name__ == "__main__":

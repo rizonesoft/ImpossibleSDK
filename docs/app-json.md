@@ -90,6 +90,8 @@ Unknown keys in a `needs` item are rejected.
 - `highlights`: up to 8 sentences of 10 to 200 characters. May be empty.
 - `screenshots`: up to 8 objects with `name` (small letters, digits and single dashes, 40 characters at most) and `alt` (what the picture shows, 20 to 300 characters). Each is stored as `docs/screenshots/<name>-light.png` and `docs/screenshots/<name>-dark.png`. May be empty.
 
+The build makes the pictures with a window that never ships, `<name>-capture.exe` (`NOT_SHIPPED` in `CMakeLists.txt`). `tools/program_pages.py screenshots` starts it once for each picture as `<name>-capture.exe --design-state <screenshot> --theme light|dark --scale 200 --out <folder>`, in an empty folder for its settings. It writes `<screenshot>-<theme>.png` there within a minute and ends with 0, or with another code for a state it does not have. It is refused when the picture is empty, of one colour, cut at an edge, another one the second time, the same in both themes or in two states, not half as large at scale 100, or carries words or a date beside its pixels.
+
 The version, the status, counts, the licence and the commit are computed and are refused here. Version `0.0.0` means that nothing is released; any other is the release with the tag `v<version>`.
 
 ### `limits` (speed and resources)

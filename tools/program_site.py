@@ -255,8 +255,16 @@ def write(files, out):
             path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
         new.chmod(0o755)
         if out.exists():
-            shutil.rmtree(out)
-        new.rename(out)
+            old = new.with_name(new.name + ".old")
+            out.rename(old)  # the old site is whole until the new one stands
+            try:
+                new.rename(out)
+            except BaseException:
+                old.rename(out)
+                raise
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            new.rename(out)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise

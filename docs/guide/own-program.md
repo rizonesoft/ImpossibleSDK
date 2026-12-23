@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-18 -->
+<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-23 -->
 # A program of your own
 
 Where does your program live? In its own folder and repository, pinned to one commit of the SDK.
@@ -76,15 +76,25 @@ A new program has `.github/workflows/site.yml`, which builds, audits and publish
 
 ## What if the pages and the program part ways?
 
-`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and does not guess.
+`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and does not guess.
 
 ## How does it stay in step with the other repositories?
 
 What one repository takes from another is a row in [`site/family.json`](../../site/family.json) of the SDK: a copy such as your icon, the commit in `sdk.json`, a part that a tool makes, a website or a folder of guides. `python tools/family_sync.py status` shows how each row stands, and so does [the page of the family](site:family.html). A copied picture or symbol without a row is reported too, so send a pull request with the row when you take one.
 
-A pin is behind when a commit with a green Build has waited for more than seven days, or two releases have. A guide is behind when a file that its first line names in `sources` changed after the guide did.
+A pin is behind when a commit with a green Build has waited for more than seven days, or two releases have. A guide is behind when a file that its first line names in `sources` changed after the day in `reviewed`. To mend a word does not make it new: read it against its sources and write the day.
 
-The workflow of a new program also runs once a day. It takes your copies again and moves your pin once your own build and tests pass with the new SDK; when they fail, the pin stays and the issue names the first test that failed. It commits the generated parts of `README.md` when they are old, publishes the website again, and keeps one issue open with what a person has to do. It never changes your own words.
+The workflow of a new program also runs once a day. It takes your copies again and moves your pin, each once your own build and tests pass with it; when they fail, everything stays as it is and the issue names the first test that failed. A row with `"review": true` never moves by itself. It commits the generated parts of `README.md` when they are old, publishes the website again, and keeps one issue open with what a person has to do. It never changes your own words.
+
+## May it include a Windows header?
+
+No. Windows is reached through the headers of the SDK, so that the program also runs on Impossible OS. A type such as `HANDLE` leaves no trace in the finished file, so the source itself is checked:
+
+```sh
+python tools/source_check.py ../Hello/src ../Hello/vendor
+```
+
+It names each line that includes a Windows, COM or DirectX header and ends with 1. Name the folder of every library you took from others too. What you miss belongs in the SDK: see [Adding to the SDK](adding.md).
 
 ## How fast and how small must it be?
 

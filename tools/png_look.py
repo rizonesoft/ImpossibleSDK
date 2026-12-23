@@ -45,6 +45,11 @@ def _unfilter(kind, line, above, step):
         line[i] = (line[i] + guess) & 255
 
 
+def said(data):
+    """The kinds of words and dates that a picture carries beside its pixels: they may name a person or a computer."""
+    return sorted({name.decode() for name, _ in _chunks(data)} & {"tEXt", "zTXt", "iTXt", "eXIf", "tIME"})
+
+
 def read(data):
     """(width, height, rows), each row a list of (r, g, b, a)."""
     chunks = list(_chunks(data))
@@ -97,6 +102,8 @@ def fault(data):
         width, height, rows = read(data)
     except PngError as error:
         return str(error)
+    if said(data):
+        return f"carries words beside its pixels ({', '.join(said(data))})"
     if min(width, height) < 200:
         return f"is only {width} by {height} pixels"
     if not any(p[3] for row in rows for p in row):

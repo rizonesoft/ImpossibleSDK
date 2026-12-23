@@ -4,7 +4,7 @@ name: Program repair
 # calls it on a schedule, and it changes only that one, with its own token. tools/new_app.py writes the caller.
 #
 # The README of a program is made from its app.json. The copies, made parts and pins are the rows that name the
-# repository in site/family.json of the SDK. A pin moves only where the build and the tests of the program pass with it.
+# repository in site/family.json of the SDK. In a program each of them is taken only where its build and tests pass with it.
 #
 # It works on main as it is at that moment and never on a pull request. The About box and the live website are compared,
 # not changed: this token may not change the first, and the website is published again by the job after this one.
@@ -62,7 +62,8 @@ jobs:
           ref: main
           path: family
           persist-credentials: false
-      - name: What this repository takes from others
+      - name: What this repository takes from others, where it is no program
+        if: steps.sdk.outputs.commit == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY"
@@ -84,6 +85,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 0  # when a guide and its sources changed
           path: program
       - uses: actions/setup-python@v7
         with:
@@ -95,6 +97,10 @@ jobs:
           fetch-depth: 0  # app_build.py takes the commit that the new pin names from it
           path: SDK
           persist-credentials: false
+      - name: What the program takes from others, once it passes with it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: The newest SDK whose Build is green, once the program passes with it
         env:
           GH_TOKEN: ${{ github.token }}

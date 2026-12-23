@@ -38,7 +38,7 @@ MOST = 120  # files of a website that one look compares: every page, and other f
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part"}, "pin": {"key"}, "made": {"args"}, "live": {"from", "args"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -80,8 +80,9 @@ def check_rows(data):
                 faults.append(f"{where}.{name}: must be a list of words")
         if kind == "live" and (("from" in row) != ("args" in row) or "from" in row and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
-        if row.get("part", True) is not True:
-            faults.append(f"{where}.part: is true, for a folder that has only some of the owner's files, or it is not there")
+        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a pin that moves only with a review")):
+            if row.get(name, True) is not True:
+                faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
         place = (str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key")))
         if place in seen:
@@ -311,10 +312,10 @@ class Family:
         with ThreadPoolExecutor(6) as pool:
             answers = list(zip(asked, pool.map(self.there, asked)))
         gone = [url for url, status in answers if status in (404, 410)]
-        silent = [url for url, status in answers if not status]
+        silent = [url for url, status in answers if status in (0, 429) or status >= 500]
         if gone:
             return "changed", f"links that lead nowhere: {', '.join(gone[:3])}"
-        return "in step", "; ".join(filter(None, [looked, f"no answer from {', '.join(silent[:3])}" if silent else ""]))
+        return "unreachable" if silent else "in step", "; ".join(filter(None, [looked, f"no answer from {', '.join(silent[:3])}" if silent else ""]))
 
     def docs(self, row):
         """Each guide names its sources and the day it was read against them, on its first line. It is never rewritten here."""
@@ -511,9 +512,18 @@ def take(family, row, root):
             at.unlink()
 
 
+def prove(proof, root, said):
+    """The build and tests of the repository itself, with the change in it."""
+    ran = subprocess.run(proof, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5400)
+    if ran.returncode:
+        lines = (ran.stdout + "\n" + ran.stderr).split("\n")
+        first = next((line for line in lines if re.match(r"(FAIL|ERROR)[: ]|.*\berror\b", line)), next((line for line in reversed(lines) if line.strip()), "no word"))
+        raise RuntimeError(f"stays as it is, because the proof fails with {said}: {first.strip()[:200]}")
+
+
 def repair(family, name, root, pins=False, proof=None):
     """(what was put right, what a person has to do) in the repository that this checkout is of.
-    A pin moves only where the proof, the build and tests of the repository itself, passes with it."""
+    Where there is a proof, the build and tests of the repository, each change has to pass it. A pin does not move without one."""
     import program_repair
     program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
     left, done = [], []
@@ -530,10 +540,15 @@ def repair(family, name, root, pins=False, proof=None):
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
             left.append(f"{said}: {word}: {more}")
             continue
+        if row.get("review"):
+            left.append(f"{said}: {word}, and it moves only with a review: {more}")
+            continue
         try:
             if row["kind"] == "copy":
                 def change(root, row=row):
                     take(family, row, root)
+                    if proof:
+                        prove(proof, root, family.repo(row["owner"]).commit[:8])
                     return [row["to"]], f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
@@ -545,6 +560,8 @@ def repair(family, name, root, pins=False, proof=None):
                         wrong = family._run(tool, row, root, row.get("args", []))
                     if wrong:
                         raise RuntimeError(wrong)
+                    if proof:
+                        prove(proof, root, "it made again")
                     return [row["to"]], f"sync: {row['to']} made again", True
             else:
                 def change(root, row=row):
@@ -571,11 +588,7 @@ def move_pin(family, row, root, proof):
     program_pages._replace(at, text.replace(old, green).encode("utf-8"))
     if not proof:
         raise RuntimeError("there is no proof to move it with")
-    ran = subprocess.run(proof, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5400)
-    if ran.returncode:
-        lines = (ran.stdout + "\n" + ran.stderr).split("\n")
-        first = next((line for line in lines if re.match(r"(FAIL|ERROR)[: ]|.*\berror\b", line)), next((line for line in reversed(lines) if line.strip()), "no word"))
-        raise RuntimeError(f"stays at {old[:8]}, because the proof fails with {green[:8]}: {first.strip()[:200]}")
+    prove(proof, root, green[:8])
     return [row["to"]], f"sync: Impossible SDK {green[:8]}" if row["owner"] == "ImpossibleSDK" else f"sync: {row['owner']} {green[:8]}", True
 
 
@@ -585,7 +598,7 @@ def main():
     parser.add_argument("checkout", nargs="?", type=Path)
     parser.add_argument("--repository", help="OWNER/NAME of the checkout")
     parser.add_argument("--pins", action="store_true", help="move the pins, and nothing else")
-    parser.add_argument("--proof", nargs=argparse.REMAINDER, help="the command that has to pass with a new pin; the last option")
+    parser.add_argument("--proof", nargs=argparse.REMAINDER, help="the command that has to pass with each change; the last option")
     parser.add_argument("--public", action="store_true", help="only what the published list names")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the states to this file, for the website")
     args = parser.parse_args()

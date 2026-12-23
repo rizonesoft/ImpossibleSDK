@@ -4,10 +4,12 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -95,6 +97,14 @@ class Readme(Program):
                 outside = lambda whole: re.sub(r"(<!-- page:(\w+) -->).*?(<!-- /page:\2 -->)", r"\1\3", whole, flags=re.S)  # noqa: E731
                 self.assertEqual(outside(self.text()), outside(text))
                 self.assertEqual(self.text().count("\n"), self.text().count(line))
+
+    def test_readme_stays_whole_when_the_disk_is_full_or_the_file_is_held(self):
+        before, names = self.text(), sorted(p.name for p in self.root.iterdir())
+        for error in (OSError(28, "No space left on device"), PermissionError(13, "in use")):
+            with mock.patch.object(program_pages.os, "replace", side_effect=error), self.assertRaises(OSError):
+                program_pages.readme(self.root, write=True, members=MEMBERS)
+            self.assertEqual((self.text(), sorted(p.name for p in self.root.iterdir())), (before, names))
+        self.assertTrue(program_pages.readme(self.root, write=True, members=MEMBERS))
 
     def test_readme_marks_that_do_not_fit_are_refused(self):
         whole = self.text()
@@ -192,6 +202,36 @@ class Screenshots(Program):
                     program_pages.screenshots(self.root, write=True)
                 self.assertEqual(self.files(), before)
 
+    def test_screenshot_of_a_program_that_does_not_heed_what_it_is_asked_is_refused(self):
+        before = self.files()
+        for state, says in (("one-theme", "one-theme, dark: the picture is the same as that of one-theme, light"),
+                            ("one-size", "one-size: is 400 by 300 at 200 percent and 400 by 300 at 100"),
+                            ("twin", "twin, light: the picture is the same as that of first-run, light")):
+            with self.subTest(state):
+                self.name(*["first-run"][:state == "twin"], state)
+                with self.assertRaisesRegex(program_pages.PageError, says):
+                    program_pages.screenshots(self.root, write=True)
+                self.assertEqual(self.files(), before)
+
+    def test_screenshot_of_a_program_that_hangs_ends_with_it(self):
+        self.name("stuck")
+        with mock.patch.object(program_pages, "LONGEST", 4), self.assertRaisesRegex(program_pages.PageError, "stuck, light: Sample-capture.exe did not end within 4 seconds"):
+            program_pages.screenshots(self.root, write=True)
+        self.capture.unlink()  # Windows keeps the file of a program that still runs
+
+    def test_screenshot_writing_that_stops_half_way_is_seen_and_made_again(self):
+        real, done = program_pages._replace, []
+
+        def full(path, data):
+            if done:
+                raise OSError(28, "No space left on device")
+            done.append(real(path, data))
+        with mock.patch.object(program_pages, "_replace", full), self.assertRaises(OSError):
+            program_pages.screenshots(self.root, write=True)
+        self.assertEqual(program_pages.screenshots(self.root), ["first-run"])
+        self.assertEqual(program_pages.screenshots(self.root, write=True), ["first-run"])
+        self.assertEqual(program_pages.screenshots(self.root), [])
+
     def test_screenshot_needs_the_capture_program(self):
         self.capture.unlink()
         with self.assertRaisesRegex(program_pages.PageError, "Sample-capture.exe: is not built"):
@@ -210,6 +250,13 @@ class Pictures(unittest.TestCase):
                            ("is of a kind", png([[0] * 800] * 200, bits=16)), ("is only 199 by 200", png([[1, 2, 3] * 199] * 200, colour=2)), ("is empty", png([[9, 9, 9, 0] * 200] * 200))):
             with self.subTest(says):
                 self.assertIn(says, png_look.fault(data) or "nothing")
+
+    def test_words_beside_the_pixels_are_refused(self):
+        good = png([[v for x in range(200) for v in (x, y, 9)] for y in range(200)], colour=2)
+        for kind in (b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"tIME"):
+            body = b"Author\0a person"
+            chunk = struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+            self.assertEqual(png_look.fault(good[:33] + chunk + good[33:]), f"carries words beside its pixels ({kind.decode()})")
 
     def test_what_is_cut_is_named_by_its_side(self):
         for side, stands in (("top", lambda x, y: y < 60 and x // 8 % 2), ("bottom", lambda x, y: y > 140 and x // 8 % 2),
@@ -306,6 +353,17 @@ class Website(Program):
         self.assertEqual(run("--check").returncode, 0)
         (out / "sitemap.xml").unlink()
         self.assertIn("holds something else than a site", run("--out", str(out)).stderr)
+        (out / "sitemap.xml").write_text("old", encoding="utf-8")
+        before, real = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}, Path.rename
+
+        def held(path, to):  # the old site has moved away, and the new one cannot take its place
+            if Path(to) == out and not (path / "sitemap.xml").read_bytes() == b"old":
+                raise PermissionError(13, "in use")
+            return real(path, to)
+        with mock.patch.object(Path, "rename", held), self.assertRaises(PermissionError):
+            program_site.write({"index.html": "new", "sitemap.xml": "new"}, out)
+        self.assertEqual({p: p.read_bytes() for p in out.rglob("*") if p.is_file()}, before)
+        self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith("out.")], [])
         self.assertTrue((out / "index.html").exists())
         self.assertEqual(run().returncode, 2)
 
@@ -360,6 +418,15 @@ class Drift(Program):
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"].rstrip("/"), "topics": ["sample", "windows"]}
         self.live["docs/keys.html"] += b" "
         self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/keys.html: is not what the program says (200)"], []))
+
+    def test_a_download_without_its_release_is_named(self):
+        manifest = json.loads((self.root / "app.json").read_text(encoding="utf-8"))
+        (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3"}), encoding="utf-8")
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        for status, old, unknown in ((200, [], []), (404, ["rizonesoft/Sample: has no release v1.2.3, and the pages offer it"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
+            with self.subTest(status):
+                self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
 
     def test_no_answer_is_said_and_is_no_difference(self):
         for answer in ((0, b""), (503, b"busy"), (403, b"no")):
@@ -463,6 +530,11 @@ class Facts(unittest.TestCase):
     def test_facts_as_they_are_pass(self):
         self.assertEqual(self.faults(), [])
         self.assertEqual(self.faults(address=None, repository=None, highlights=[], screenshots=[]), [])
+        two = {k: v for k, v in MANIFEST.items() if k not in ("tier", "entry", "opens", "limits")}
+        two["programs"] = [{"name": name, "entry": f"{name.lower()}.exe", "tier": 0} for name in ("Sample", "SampleTool")]
+        for page in ({}, {"page": PAGE}):  # a manifest of either form may leave it out
+            self.assertEqual(app_json.validate_data({**two, **page}, tiers=[0, 1]), [])
+            self.assertEqual(app_json.validate_data({**{k: v for k, v in MANIFEST.items() if k != "page"}, **page}, tiers=[0, 1]), [])
 
     def test_each_missing_fact_is_named(self):
         for name in PAGE:

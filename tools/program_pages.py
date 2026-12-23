@@ -241,27 +241,42 @@ def readme(program, write=False, members=None):
 SHOTS = "docs/screenshots"
 THEMES = ("light", "dark")
 SCALE = 200  # percent: sharp on the screens that show a README
+LONGEST = 60  # seconds for one picture
 
 
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _take(capture, state, theme):
+def _take(capture, state, theme, scale=SCALE):
     """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer."""
     with tempfile.TemporaryDirectory(prefix="impossible-page-", ignore_cleanup_errors=True) as folder:
         out, home = Path(folder) / "out", Path(folder) / "home"
         out.mkdir(), home.mkdir()
         env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA")}}
         try:
-            done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(SCALE), "--out", private_desktop._wsl_to_win(out)],
-                                       cwd=str(capture.parent), env=env, capture_output=True, timeout=60)
+            done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", private_desktop._wsl_to_win(out)],
+                                       cwd=str(capture.parent), env=env, capture_output=True, timeout=LONGEST)
         except subprocess.TimeoutExpired:
-            raise PageError([f"{state}, {theme}: {capture.name} did not end within a minute"]) from None
+            raise PageError([f"{state}, {theme}: {capture.name} did not end within {LONGEST} seconds"]) from None
         picture = out / f"{state}-{theme}.png"
         if done.returncode or not picture.is_file():
             raise PageError([f"{state}, {theme}: {capture.name} has no such picture (exit code {done.returncode})"])
         return picture.read_bytes()
+
+
+def _obeyed(capture, taken):
+    """What shows that the program did not heed the state, the theme or the scale it was asked for."""
+    faults, seen = [], {}
+    for (name, theme), picture in taken.items():
+        other = seen.setdefault(_digest(picture), (name, theme))
+        if other != (name, theme):
+            faults.append(f"{name}, {theme}: the picture is the same as that of {', '.join(other)}")
+    for name in dict.fromkeys(name for name, _ in taken):
+        large, small = (png_look.read(picture)[:2] for picture in (taken[name, THEMES[0]], _take(capture, name, THEMES[0], 100)))
+        if any(abs(2 * a - b) > 4 for a, b in zip(small, large)):  # a line of one pixel stays one
+            faults.append(f"{name}: is {large[0]} by {large[1]} at {SCALE} percent and {small[0]} by {small[1]} at 100")
+    return faults
 
 
 def screenshots(program, built=None, write=False, look=False):
@@ -285,7 +300,7 @@ def screenshots(program, built=None, write=False, look=False):
     if not capture.is_file():
         raise PageError([f"{capture.name}: is not built, and it makes the pictures that app.json names"])
     of = _digest(capture.read_bytes())
-    names, faults, taken, new = [], [], {}, {}
+    names, faults, taken, asked, new = [], [], {}, {}, {}
     for shot in shots:
         name = shot["name"]
         paths = {theme: root / SHOTS / f"{name}-{theme}.png" for theme in THEMES}
@@ -300,13 +315,14 @@ def screenshots(program, built=None, write=False, look=False):
             continue
         for theme, path in paths.items():
             try:
-                taken[path] = _take(capture, name, theme)
+                taken[path] = asked[name, theme] = _take(capture, name, theme)
                 fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme) == taken[path] else "is another one each time")
                 if fault:
                     raise PageError([f"{name}, {theme}: the picture {fault}"])
             except PageError as error:
                 faults += error.faults
         new[name] = {"program": of, "scale": SCALE, **{theme: _digest(taken[path]) for theme, path in paths.items() if path in taken}}
+    faults = faults or _obeyed(capture, asked)
     if faults:
         raise PageError(faults)
     if write and (taken or new != old):
@@ -347,9 +363,16 @@ def about(fact, get=_get):
         said = {"description": said["description"] or "", "homepage": (said["homepage"] or "").rstrip("/"), "topics": sorted(said["topics"])}
     except (ValueError, KeyError, TypeError):
         return [], [f"the About box of {where}: an answer that is none"]
+    old, unknown = [], []
+    if fact["released"]:  # the pages link it
+        status = get(f"https://api.github.com/repos/{where}/releases/tags/v{fact['version']}", token=os.environ.get("GH_TOKEN"))[0]
+        if status == 404:
+            old.append(f"{where}: has no release v{fact['version']}, and the pages offer it")
+        elif status != 200:
+            unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
     want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
-    return [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
-            for name in want if said[name] != want[name]], []
+    return old + [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
+            for name in want if said[name] != want[name]], unknown
 
 
 def published(files, address, get=_get):

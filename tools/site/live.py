@@ -21,7 +21,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))
 SITE, REPO = PROJECT["site_url"], PROJECT["repo_url"]
+MOST, LONGEST = 64 << 20, 120  # bytes and seconds of one answer
 AGENT = {"User-Agent": "site-check/1.0", "Cache-Control": "no-cache"}
+
+
+def _all(reply):
+    """The whole answer, or an error: one without an end, or one that trickles, is none."""
+    parts, size, until = [], 0, time.monotonic() + LONGEST
+    while piece := reply.read1(1 << 16):
+        size += len(piece)
+        if size > MOST or time.monotonic() > until:
+            raise OSError("more than an answer")
+        parts.append(piece)
+    return b"".join(parts)
 
 
 def get(url, method="GET", token=None):
@@ -32,10 +44,10 @@ def get(url, method="GET", token=None):
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=30) as reply:
-                return reply.status, reply.read()
+                return reply.status, _all(reply)
         except urllib.error.HTTPError as error:
             if error.code not in (429, 500, 502, 503, 504):
-                return error.code, error.read()
+                return error.code, _all(error)
             status = error.code
         except (OSError, ValueError):
             status = 0

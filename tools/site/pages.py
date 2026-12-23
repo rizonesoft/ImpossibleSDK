@@ -69,9 +69,14 @@ def facts_of(line):
 
 
 def changed_since(git, page, sources, at=None):
-    """The sources that changed after the page did, up to the commit `at`, or up to the files as they are now."""
+    """The sources that changed after the page was read against them, up to the commit `at`, or up to the files as they are now.
+    It was read in the commit that wrote its day of review, or in a later one of that day. To mend a word is no review."""
     to = [at] if at else []
-    there = git("log", "-1", "--format=%H", *to, "--", page)
+    said = re.match(r"<!-- page:[^\n]*\breviewed=(\d{4}-\d\d-\d\d)", git("show", f"{at or 'HEAD'}:{page}"))
+    there = ""
+    if said:
+        read = [git("log", "-1", "--format=%H", *how, *to, "--", page) for how in (["-S", f"reviewed={said[1]}"], [f"--before={said[1]}T23:59:59"])]
+        there = git("log", "-1", "--topo-order", "--format=%H", *filter(None, read), "--", page) if any(read) else ""
     return [s for s in sources if git("diff", "--name-only", there, *to, "--", s)] if there else []
 
 

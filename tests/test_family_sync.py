@@ -269,12 +269,27 @@ class Repair(Case):
         no = [sys.executable, "-c", "print('ok'); print('FAIL: test_of_the_taker'); print('error: later'); raise SystemExit(1)"]
         done, left = self.repair(pins=True, proof=no)
         self.assertEqual((done, len(left)), ([], 1))
-        self.assertRegex(left[0], "pin.json, taken from Owner: stays at .*FAIL: test_of_the_taker")
+        self.assertRegex(left[0], "pin.json, taken from Owner: stays as it is, .*FAIL: test_of_the_taker")
         self.assertIn(self.first, self.shown("pin.json"))
         self.assertIn(self.first, (self.near / "pin.json").read_text(encoding="utf-8"))
         look = [sys.executable, "-c", f"raise SystemExit({new!r} not in open('pin.json').read())"]
         self.assertEqual(len(self.repair(pins=True, proof=look)[0]), 1)
         self.assertIn(new, self.shown("pin.json"))
+
+    def test_repair_takes_nothing_that_the_build_refuses_or_that_needs_a_review(self):
+        self.commit("Owner", {"art/a.svg": "newer"}, days=9)
+        self.commit("Taker", {"made.txt": "old"})
+        no = [sys.executable, "-c", "print('FAIL: test_of_the_taker'); raise SystemExit(1)"]
+        done, left = self.repair(proof=no)
+        self.assertEqual((done, len(left)), ([], 2))
+        self.assertEqual((self.shown("pictures/a.svg"), self.shown("made.txt")), ("a", "old"))
+        self.assertIn("because the proof fails with", left[0])
+        self.assertEqual(len(self.repair(proof=[sys.executable, "-c", "raise SystemExit(open('pictures/a.svg').read() not in ('a', 'newer'))"])[0]), 2)
+        next(r for r in self.data["rows"] if r["kind"] == "pin")["review"] = True
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        done, left = self.repair(pins=True, proof=[sys.executable, "-c", ""])
+        self.assertEqual(done, [])
+        self.assertIn("behind, and it moves only with a review", left[0])
 
     def test_repair_leaves_uncommitted_files_alone(self):
         self.commit("Owner", {"art/a.svg": "newer"})
@@ -326,7 +341,9 @@ class Docs(Case):
     def test_docs_whose_source_changed_are_behind(self):
         self.commit("Taker", {"data/one.txt": "2"}, days=3)
         self.assertEqual(self.one(), ("behind", "data changed after docs/guide/a.md"))
-        self.commit("Taker", {"docs/guide/a.md": self.GUIDE + "\nRead again.\n"}, days=2)
+        self.commit("Taker", {"docs/guide/a.md": self.GUIDE + "\nA word was wrong.\n"}, days=1)
+        self.assertEqual(self.one()[0], "behind")  # to mend a word is no review
+        self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("2026-12-20", "2026-12-21")}, days=1)
         self.assertEqual(self.one(), ("in step", ""))
 
     def test_docs_that_say_what_is_not_so_are_named(self):
@@ -359,7 +376,9 @@ class Docs(Case):
         self.assertEqual(self.one(get=get, there=there), ("in step", ""))
         self.assertEqual(asked, ["https://else.example/a"])
         self.assertEqual(self.one(get=get, there=lambda url: 404), ("changed", "links that lead nowhere: https://else.example/a"))
-        self.assertEqual(self.one(get=get, there=lambda url: 0), ("in step", "no answer from https://else.example/a"))
+        self.assertEqual(self.one(get=get, there=lambda url: 0), ("unreachable", "no answer from https://else.example/a"))
+        self.assertEqual(self.one(get=get, there=lambda url: 503)[0], "unreachable")
+        self.assertEqual(self.one(get=get, there=lambda url: 403)[0], "in step")  # it is there, and lets no machine in
         for answer, word in (((200, b"old"), "changed"), ((404, b"gone"), "changed"), ((0, b""), "unreachable"), ((503, b"busy"), "unreachable")):
             with self.subTest(answer):
                 kept, pages[""] = pages[""], answer
