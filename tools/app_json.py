@@ -223,13 +223,19 @@ def limit_number(value):
 
 def missing_limits(limits):
     """Names that a program with a window has to limit and does not."""
+    if "no_window" in (limits or {}):  # a plain start opens none, so there is only the file to hold
+        return [name for name in ("file_kb",) if name not in limits]
     return [name for name in (*SHARED_LIMITS, *OWN_LIMITS) if name not in (limits or {})]
 
 
 def _check_limits(raw, field):
     if not isinstance(raw, dict):
         return [(field, "must be an object")]
-    faults = [(f"{field}.{key}", "unknown limit") for key in sorted(set(raw) - set(SHARED_LIMITS) - set(OWN_LIMITS))]
+    if "no_window" in raw:
+        faults = [(f"{field}.{key}", "does not go with 'no_window': only 'file_kb' does") for key in sorted(set(raw) - {"no_window", "file_kb"})]
+        faults += _check_clean_text(raw["no_window"], f"{field}.no_window", 10, 200)
+    else:
+        faults = [(f"{field}.{key}", "unknown limit") for key in sorted(set(raw) - set(SHARED_LIMITS) - set(OWN_LIMITS))]
     faults += [(f"{field}.{name}", "missing required limit") for name in missing_limits(raw)]
     for name in (*SHARED_LIMITS, *OWN_LIMITS):
         if name not in raw:

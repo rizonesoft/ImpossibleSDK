@@ -1391,5 +1391,89 @@
         "private_kb": 1000000000
       }
     }
+  },
+  {
+    "id": "good-limits-no-window",
+    "expect": "pass",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "no_window": "Windows starts it with /s or /p",
+        "file_kb": 300
+      }
+    }
+  },
+  {
+    "id": "bad-no-window-without-file",
+    "expect": "fail",
+    "expect_field": "limits.file_kb",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "no_window": "Windows starts it with /s or /p"
+      }
+    }
+  },
+  {
+    "id": "bad-no-window-without-reason",
+    "expect": "fail",
+    "expect_field": "limits.no_window",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "no_window": "",
+        "file_kb": 300
+      }
+    }
+  },
+  {
+    "id": "bad-no-window-true",
+    "expect": "fail",
+    "expect_field": "limits.no_window",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "no_window": true,
+        "file_kb": 300
+      }
+    }
+  },
+  {
+    "id": "bad-no-window-beside-a-window",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "no_window": "Windows starts it with /s or /p",
+        "file_kb": 300,
+        "hover_ms": 50
+      }
+    }
   }
 ]

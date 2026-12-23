@@ -56,6 +56,23 @@ class Verdict(unittest.TestCase):
             self.assertEqual(limits.judge({name: value}, {name: most + 1}),
                              [f"{limits.SAID[name]}: {value} KB, and the limit of {most + 1} KB is far above it: write {-(-value * 11 // 10)}"])
 
+    def test_a_program_that_says_it_opens_no_window_opens_none_and_ends_well(self):
+        own = {"no_window": "Windows starts it with arguments", "file_kb": 110}
+        for numbers, said in (({"file_kb": 100, "opened": False, "ended": 0}, []),
+                              ({"file_kb": 111, "opened": False, "ended": 0}, ["the limit is 110 KB"]),
+                              ({"file_kb": 100, "opened": False, "ended": 3}, ["ends with 3"]),
+                              ({"file_kb": 100, "opened": True, "ended": None}, ["a plain start opens a window"])):
+            with mock.patch.object(limits, "measure", return_value=numbers):
+                faults, _ = limits.hold("Demo.exe", own)
+            self.assertEqual(len(faults), len(said))
+            self.assertTrue(all(part in fault for part, fault in zip(said, faults)), faults)
+
+    @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
+    def test_a_real_start_with_and_without_a_window(self):
+        own = {"no_window": "it ends at once", "file_kb": 1000}
+        self.assertTrue(limits.hold(FIXTURE, own)[1]["opened"])
+        self.assertEqual(limits.hold(FIXTURE.with_name("test-transform.exe"), own)[1] | {"file_kb": 0}, {"file_kb": 0, "opened": False, "ended": 0})
+
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
         with mock.patch.object(limits.Program, "uses", return_value=(1, 2, 3, 4)), \

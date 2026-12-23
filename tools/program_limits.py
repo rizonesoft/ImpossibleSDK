@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure how fast a program answers and what it uses, on its real window.
 
-    python tools/program_limits.py <program.exe> [--json] [--only time|resources] [-- <arguments of the program>]
+    python tools/program_limits.py <program.exe> [--json] [--only time|resources|start] [-- <arguments of the program>]
 
 The program runs on a private desktop, so nothing shows on the screen and no input is taken from it. Its window is made
 as large as it is at 150 percent. It gets 40 hovers, 40 presses and 40 keys, and each is timed until the window has drawn:
@@ -17,6 +17,8 @@ that the program does not answer with a picture is printed with 0 answers and is
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
 "not measured" (exit code 2), and has to be measured again. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
+
+A program whose app.json says `no_window` is only started: it has to end with 0 and show no window (`--only start`).
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
@@ -90,6 +92,14 @@ def said(result, name):
 
 def hold(program, limits, arguments=()):
     """The faults of a program against the limits of its app.json, and its numbers. Raises NotMeasured."""
+    if "no_window" in limits:
+        result = measure(program, arguments, only="start")
+        faults = judge(result, {"file_kb": limits["file_kb"]})
+        if result["opened"]:
+            faults.append("a plain start opens a window, and its app.json says no_window: measure it with --suggest and write its limits")
+        elif result["ended"]:
+            faults.append(f"a plain start opens no window and ends with {result['ended']}")
+        return faults, result
     result = measure(program, arguments, limits=limits)
     return judge(result, limits), result
 
@@ -212,8 +222,8 @@ class Program:
         answer = self.send(0x003D, 0, ASK_FRAMES)
         return answer >> 40, answer & 0xFFFFFFFFFF
 
-    def open(self):
-        """Wait for the first picture and return its time."""
+    def windows(self):
+        """The visible windows of the program."""
         found = []
 
         @self.c.WINFUNCTYPE(self.w.BOOL, self.w.HWND, self.w.LPARAM)
@@ -224,18 +234,32 @@ class Program:
                 found.append(window)
             return True
 
+        self.user.EnumWindows(each, 0)
+        return found
+
+    def open(self):
+        """Wait for the first picture and return its time."""
         end = time.monotonic() + 30
         while time.monotonic() < end:
             if self.child.poll() is not None:
                 raise NotMeasured(f"the program ended with {self.child.returncode} before its first picture")
-            found.clear()
-            self.user.EnumWindows(each, 0)
-            for window in found:
+            for window in self.windows():
                 self.window = self.w.HWND(window)
                 if self.frames()[0]:
                     return self.ms(self.send(0x003D, 0, ASK_FIRST_FRAME) - self.started)
             time.sleep(0.005)
         raise NotMeasured("no window of the SDK showed a picture within 30 s")
+
+    def end(self):
+        """Whether a plain start opened a window, and the code of one that ended without."""
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            if self.windows():
+                return {"opened": True, "ended": None}
+            if self.child.poll() is not None:
+                return {"opened": False, "ended": self.child.returncode}
+            time.sleep(0.002)
+        raise NotMeasured("the program opened no window and did not end within 30 s")
 
     def settle(self, quiet=0.03, limit=5.0):
         """Wait until no frame has come for a while. A window that never rests goes on after the limit."""
@@ -427,6 +451,10 @@ def inside(command, only, limits):
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
+        if only == "start":
+            program = Program(command, home)
+            print("RESULT " + json.dumps(result | program.end()))
+            return 0
         starts, waits = [], []
         while True:
             program = Program(command, home)
@@ -490,7 +518,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
     parser.add_argument("arguments", nargs="*")
-    parser.add_argument("--only", choices=("time", "resources"))
+    parser.add_argument("--only", choices=("time", "resources", "start"))
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
@@ -505,6 +533,9 @@ def main(argv=None):
         return 2
     if args.suggest:
         print(json.dumps({"limits": suggest(result)}, indent=2))
+        return 0
+    if args.only == "start":
+        print(json.dumps(result))
         return 0
     print(json.dumps(result, indent=1) if args.json else "\n".join(f"{name:22} {value}" for name, value in result.items()))
     keep = [name for name in LIMITS if (name in ("hover_ms", "press_ms", "key_ms", "first_picture_ms")) != (args.only == "resources") or not args.only]

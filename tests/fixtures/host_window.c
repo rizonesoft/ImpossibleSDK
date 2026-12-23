@@ -73,6 +73,13 @@ static int host_process(bool parent, bool preview) {
     return 0;
 }
 
+static WNDPROC shown;
+static int asked;
+static LRESULT CALLBACK count_asked(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
+    if (message == WM_NCHITTEST) asked++;
+    return shown(handle, message, wide, longer);
+}
+
 static bool close_on_key(im_window *window, const im_event *event) {
     if (event->kind == IM_KEY_DOWN) im_window_close(window);
     return true;
@@ -91,10 +98,13 @@ static int closes_once_under_the_pointer(void) {
     POINT middle = {monitor.x + monitor.width / 2, monitor.y + monitor.height / 2};
     im_win_test_pointer_sample(&middle);
     bool under = WindowFromPoint(middle) == handle && im_window_hide_cursor(&window, true);
+    shown = (WNDPROC)SetWindowLongPtrW(handle, GWLP_WNDPROC, (LONG_PTR)count_asked);
+    asked = 0;
     SendMessageW(handle, WM_KEYDOWN, VK_SPACE, 1);
     im_win_test_pointer_sample(NULL);
     im_win_test_activation_result(-1);
     if (!under) return 62;
+    if (!asked) return 64; /* Nothing came back while it closed, so this proves nothing. */
     return window.state || window.failed || im_window_open_count() || IsWindow(handle) ? 63 : 0;
 }
 
