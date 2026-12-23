@@ -3301,7 +3301,7 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
