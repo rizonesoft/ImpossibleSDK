@@ -90,7 +90,12 @@ class Readme(Program):
             for path in (f"identity/banner-{theme}.png", f"docs/screenshots/first-run-{theme}.png"):
                 self.assertIn(f'<source media="(prefers-color-scheme: {theme})" srcset="{path}">', text)
         self.assertIn('src="identity/banner-light.png" width="100%"', text)
-        self.assertIn('src="docs/screenshots/first-run-light.png" width="320"', text)  # as large as the window, and never blurred
+        for wide in (320, 451):  # as large as the window, never blurred, and in the middle
+            for theme in ("dark", "light"):
+                (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[7] * 4 * 2 * wide]))
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+            self.assertRegex(self.text(), rf'<div align="center">\n\n<picture>\n.*\n.*\n.*src="docs/screenshots/first-run-light.png" width="{wide}">\n</picture>\n\n</div>')
+        text = self.text()
         said = ("identity/banner-dark.png", "[Website](", "**Status: ", "- Starts in less", "first-run-light.png", "git clone ", "MIT. See ")
         self.assertEqual(sorted(said, key=text.index), list(said))  # in the order of the README of the SDK
         self.assertNotIn("Not Public", text)
@@ -159,7 +164,12 @@ class Readme(Program):
                 (self.root / name).write_bytes(kept)
         (self.root / "docs/screenshots/first-run-light.png").write_bytes(b"a picture")
         self.refused("first-run-light.png: the picture is not a PNG")
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(png([[7] * 4 * 400]))
+        self.refused("first-run-dark.png: is not as wide as the light one")
         (self.root / "docs/screenshots/first-run-light.png").write_bytes(OLD)
+        real = Path.open
+        with mock.patch.object(Path, "open", lambda path, *a, **k: exec("raise PermissionError('held')") if path.name == "first-run-dark.png" else real(path, *a, **k)):
+            self.refused("first-run-dark.png: the picture held")
         (self.root / "LICENSE").write_text("Do as you like\n", encoding="utf-8")
         self.refused("LICENSE: is none of")
 

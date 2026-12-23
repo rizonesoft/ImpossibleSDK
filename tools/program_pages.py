@@ -139,17 +139,20 @@ def facts(program):
         faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
     shots = []
     for shot in data["page"]["screenshots"]:
+        widths = set()
         for theme in ("light", "dark"):
             name = f"docs/screenshots/{shot['name']}-{theme}.png"
             if not _file(root, name):
                 faults.append(f"{name}: missing, and app.json names it")
                 continue
             try:
-                width = png_look.size((root / name).read_bytes())[0] * 100 // SCALE
-            except png_look.PngError as error:
+                with (root / name).open("rb") as picture:
+                    widths.add(png_look.size(picture.read(24))[0] * 100 // SCALE)  # whether it is whole, the check of the pictures says
+            except (OSError, png_look.PngError) as error:
                 faults.append(f"{name}: the picture {error}")
-        if not faults:
-            shots.append({**shot, "width": width})  # as large as the window is; a narrower page makes it smaller itself
+        if len(widths) > 1:
+            faults.append(f"docs/screenshots/{shot['name']}-dark.png: is not as wide as the light one, and a README gives both one width")
+        shots.append({**shot, "width": max(widths, default=0)})  # as large as the window is; a narrower page makes it smaller itself
     held = None
     try:
         if not _file(root, "LICENSE"):
