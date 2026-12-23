@@ -816,6 +816,8 @@ class Drift(Program):
         proofs = [i for i, step in enumerate(steps) if "--proof python" in step]
         self.assertEqual((len(needs), len(proofs)), (1, 3))
         self.assertLess(needs[0], proofs[0])
+        for step in (steps[needs[0]], steps[proofs[0]]):  # always run, and the first proof only after an install that passed
+            self.assertNotRegex(step, r"\n        (if|continue-on-error):")
         for step in steps[proofs[0] + 1:]:  # they go on after a fault of another, but never without what they need
             self.assertIn("if: ${{ !cancelled() && steps.needs.outcome == 'success' }}", step)
         step = steps[needs[0]]
