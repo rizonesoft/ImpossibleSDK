@@ -18,6 +18,7 @@ import private_desktop  # noqa: E402
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" if os.name == "nt" else "linux"))
 FIXTURE = BUILD / "test" / "test-input-time.exe"
 RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
+CMD = Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe")
 TIMES = ("hover_ms", "press_ms", "key_ms", "first_picture_ms")
 
 
@@ -69,8 +70,8 @@ class Verdict(unittest.TestCase):
 
     @unittest.skipUnless(RUNS_WINDOWS, "needs Windows")
     def test_what_the_program_writes_does_not_reach_the_result(self):
-        found = limits.measure(Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe"), ["/c", "echo|set /p=ready"], only="start")
-        self.assertEqual((found["opened"], found["ended"] is None), (False, False))
+        found = limits.measure(CMD, ["/c", "echo|set /p=ready& exit 0"], only="start")
+        self.assertEqual((found["opened"], found["ended"]), (False, 0))
 
     def test_only_a_build_asks_about_the_start(self):
         with mock.patch.object(limits, "measure") as measure, mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stop:
@@ -83,6 +84,9 @@ class Verdict(unittest.TestCase):
         self.assertTrue(limits.hold(FIXTURE, own)[1]["opened"])
         # Its windows are gone again after a moment and it ends with 0.
         self.assertTrue(limits.hold(BUILD / "reopen.exe", own)[1]["opened"])
+        # Another program that it starts shows them.
+        name = str if os.name == "nt" else private_desktop._wsl_to_win
+        self.assertTrue(limits.hold(CMD, own, ["/c", name(BUILD / "reopen.exe")])[1]["opened"])
         self.assertEqual(limits.hold(FIXTURE.with_name("test-transform.exe"), own)[1] | {"file_kb": 0}, {"file_kb": 0, "opened": False, "ended": 0})
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):

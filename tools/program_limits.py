@@ -177,14 +177,13 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        held = 0x00000004 if watch else 0  # CREATE_SUSPENDED, until the watch below is there
+        if watch:
+            self.watch()
         # What it writes is not read here, and would run into the line with the result.
         self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                       env={**os.environ, **own},
-                                      cwd=Path(command[0]).parent, creationflags=held)
+                                      cwd=Path(command[0]).parent)
         self.handle = w.HANDLE(int(self.child._handle))
-        if watch:
-            self.watch()
         self.window = None
         self.restless = self.ticks = False
         self.turn, self.waits = 0, []
@@ -257,21 +256,16 @@ class Program:
         raise NotMeasured("no window of the SDK showed a picture within 30 s")
 
     def watch(self):
-        """Remember each window that the program shows, also one that is gone a moment later, and let it run."""
+        """Remember each window that anything shows from now on, also one that is gone a moment later. Nothing but the
+        program and what it starts shows any on this private desktop."""
         c, w = self.c, self.w
         self.shown = []
         kind = c.WINFUNCTYPE(None, w.HANDLE, w.DWORD, w.HWND, w.LONG, w.LONG, w.DWORD, w.DWORD)
         self.noted = kind(lambda _hook, _event, window, thing, _child, _thread, _time: self.shown.append(window) if thing == 0 else None)
         self.user.SetWinEventHook.argtypes = [w.DWORD, w.DWORD, w.HMODULE, kind, w.DWORD, w.DWORD, w.DWORD]
         self.user.SetWinEventHook.restype = w.HANDLE
-        try:
-            if not self.user.SetWinEventHook(0x8002, 0x8002, None, self.noted, self.child.pid, 0, 0):  # EVENT_OBJECT_SHOW
-                raise NotMeasured("Windows did not say which windows the program shows")
-            if c.WinDLL("ntdll").NtResumeProcess(self.handle):
-                raise NotMeasured("the program could not be started")
-        except NotMeasured:
-            self.close()
-            raise
+        if not self.user.SetWinEventHook(0x8002, 0x8002, None, self.noted, 0, 0, 0):  # EVENT_OBJECT_SHOW
+            raise NotMeasured("Windows did not say which windows are shown")
 
     def end(self):
         """Whether a plain start showed a window, and the code of one that ended without. Needs `watch`."""
