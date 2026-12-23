@@ -642,10 +642,10 @@ def take_together(family, rows, root):
     files = [row for row in rows if at and (root / row["to"]).is_file()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
     before = at.read_bytes().decode("utf-8") if at else ""
-    # A commit of the owner that is named there is the one that these very files are from. One that is not the owner's says something else.
-    named = {commit for commit in re.findall(r"\b[0-9a-f]{40}\b", before) if _within(owner.folder, commit, owner.commit)}
+    # One commit that is named there is the one that these very files are from. Another one says something else and stays.
+    named = set(re.findall(r"\b[0-9a-f]{40}\b", before))
     source = {commit for commit in named
-              if all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
+              if _within(owner.folder, commit, owner.commit) and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
     for row in rows:
         take(family, row, root)
 
@@ -662,8 +662,8 @@ def take_together(family, rows, root):
     if text == before:
         return paths
     if named:
-        if len(source) != 1 or named != source:
-            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))} of {owner.name}, and that is not where all of these files are from")
+        if len(source) != 1:
+            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
         text = text.replace(*source, owner.commit)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
@@ -720,7 +720,7 @@ def repair(family, name, root, pins=False, proof=None):
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
         if (row["kind"] == "pin") != pins or row in settled:
             continue
-        said = f"{row['to']}, taken from {row['owner']}"
+        said, before = f"{row['to']}, taken from {row['owner']}", len(settled)
         word, more = family.judge(row)
         if word == "in step":
             continue
@@ -743,9 +743,9 @@ def repair(family, name, root, pins=False, proof=None):
             if row["kind"] == "copy":
                 def change(root, row=row):
                     rows = together(family, row, root)
+                    settled.extend(one for one in rows if one not in settled)  # with one answer for all, also when it is no
                     paths = take_together(family, rows, root)
                     prove(proof, root, family.repo(row["owner"]).commit[:8])
-                    settled.extend(rows)
                     return paths, f"sync: {', '.join(one['to'] for one in rows)} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
@@ -778,7 +778,8 @@ def repair(family, name, root, pins=False, proof=None):
                 left.append(f"{said}: {word}: {more}")
         except (RuntimeError, Unreachable, UnicodeDecodeError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
             program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
-            (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
+            more = [one["to"] for one in settled[before:] if one is not row]
+            (unknown if isinstance(error, Unreachable) else left).append(f"{said}{', with ' + ', '.join(more) if more else ''}: {error}")
     return done, left, unknown
 
 

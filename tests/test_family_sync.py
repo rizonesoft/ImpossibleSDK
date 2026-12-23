@@ -419,23 +419,27 @@ class Repair(Case):
         self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
         self.commit("Owner", {"art/one.png": "3", "art/two.png": "3"})
         no = [sys.executable, "-c", "raise SystemExit(1)"]
-        self.assertEqual((self.repair(proof=no)[0], self.shown("identity/one.png"), self.shown("identity/two.png")), ([], "11", "222"))
+        with mock.patch.object(family_sync, "prove", wraps=family_sync.prove) as asked:
+            self.assertEqual((self.repair(proof=no)[0], self.shown("identity/one.png"), self.shown("identity/two.png")), ([], "11", "222"))
+        self.assertEqual((asked.call_count, len(self.left)), (1, 1))  # one build says no for both
         self.assertEqual(len(self.repair(proof=proof)[0]), 1)
         self.commit("Owner", {"art/one.png": "4", "art/two.png": "5"})  # the same bytes before, and two pictures now
         self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
         self.commit("Owner", {"art/one.png": "5", "art/two.png": "4"})
         self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
         # A commit that the text names for another reason stays.
-        other = self.git(self.far, "rev-parse", "main").strip()
-        self.commit("Taker", {"identity/README.md": words(b"5", b"4", other)}, onto=True)
-        self.commit("Owner", {"art/one.png": "6"})
+        new, other = self.git(self.root / "Owner.git", "rev-parse", "main").strip(), self.git(self.far, "rev-parse", "main").strip()
+        beside = f"\nThe icon came with {other} of this repository.\n"
+        self.commit("Taker", {"identity/README.md": words(b"5", b"4", new) + beside}, onto=True)
+        newer = self.commit("Owner", {"art/one.png": "6"})
         self.assertEqual((len(self.repair()[0]), self.left), (1, []))
-        self.assertEqual(self.shown("identity/README.md").strip(), words(b"6", b"4", other).strip())
-        # And one of the owner that never had these files would be as wrong with the newer ones: a person has to look.
-        self.commit("Taker", {"identity/README.md": words(b"6", b"4", first)}, onto=True)
-        self.commit("Owner", {"art/one.png": "7"})
-        self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png")), ([], 1, "6"))
-        self.assertIn(f"names {first[:8]} of Owner, and that is not where all of these files are from", self.left[0])
+        self.assertEqual(self.shown("identity/README.md").strip(), (words(b"6", b"4", newer) + beside).strip())
+        # Where the files are from no commit that is named, the newer ones would be from none either: a person has to look.
+        self.commit("Owner", {"art/one.png": "7", "art/two.png": "8"})
+        for wrong in (first, other, "0" * 40):
+            self.commit("Taker", {"identity/README.md": words(b"6", b"4", wrong)}, onto=True)
+            self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png")), ([], 1, "6"))
+            self.assertIn(f"identity/one.png, taken from Owner, with identity/two.png: identity/README.md names {wrong[:8]}, and not one commit of Owner", self.left[0])
 
     def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
         sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))

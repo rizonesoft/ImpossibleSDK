@@ -592,7 +592,7 @@ class Website(Program):
             tool = Path(folder) / "SDK/tools/site/live.py"
             tool.parent.mkdir(parents=True)
             newest = git("rev-parse", "HEAD")
-            for same, commit, repository, right in ((0, newest, folder, True), (1, newest, folder, False), (1, passed, folder, True), (1, "", folder, False), (1, passed, folder + "/none", False)):
+            for same, commit, repository, right in ((0, newest, folder, True), (1, newest, folder, False), (1, passed, folder, True), (1, "", folder, False), (1, passed, folder + "/none", False), (2, passed, folder, False)):
                 tool.write_text(f"raise SystemExit({same})", encoding="utf-8")
                 code = subprocess.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True).returncode
                 self.assertEqual(code == 0, right, (same, commit, repository))
