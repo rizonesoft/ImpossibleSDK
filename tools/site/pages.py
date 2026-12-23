@@ -1,8 +1,10 @@
 """What the site of the SDK and the site of a program share: text to HTML, code with its colours, and the check of links."""
 import html
+import json
 import posixpath
 import re
 import sys
+import tomllib
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -62,6 +64,7 @@ def code_block(code, language, name=""):
 # What a written page says about itself on its first line, and whether it still holds
 
 DIRECTIVE = re.compile(r"<!-- page: (.*?) -->\n")
+DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
 def facts_of(line):
@@ -72,10 +75,11 @@ def changed_since(git, page, sources, at=None):
     """The sources that changed after the page was read against them, up to the commit `at`, or up to the files as they are now.
     It was read in the commit that wrote its day of review, or in a later one of that day. To mend a word is no review."""
     to = [at] if at else []
-    said = re.match(r"<!-- page:[^\n]*\breviewed=(\d{4}-\d\d-\d\d)", git("show", f"{at or 'HEAD'}:{page}"))
+    first = DIRECTIVE.match(git("show", f"{at or 'HEAD'}:{page}") + "\n")
+    day = facts_of(first[1]).get("reviewed", "") if first else ""
     there = ""
-    if said:
-        read = [git("log", "-1", "--format=%H", *how, *to, "--", page) for how in (["-S", f"reviewed={said[1]}"], [f"--before={said[1]}T23:59:59"])]
+    if DAY.fullmatch(day):
+        read = [git("log", "-1", "--format=%H", *how, *to, "--", page) for how in (["--pickaxe-regex", "-S", f'reviewed="?{day}'], [f"--before={day}T23:59:59"])]
         there = git("log", "-1", "--topo-order", "--format=%H", *filter(None, read), "--", page) if any(read) else ""
     return [s for s in sources if git("diff", "--name-only", there, *to, "--", s)] if there else []
 
@@ -88,8 +92,59 @@ def wrong_commands(code, read):
         if source is None:
             wrong.append(f"no such command: {tool}")
             continue
-        wrong += [f"{tool} has no {option}" for option in re.findall(r"(?<!\S)--[a-z-]+", rest) if f'"{option}"' not in source]
+        wrong += [f"{tool} has no {option}" for option in re.findall(r"(?<!\S)--[\w-]+", rest) if not re.search(rf"""(["']){option}\1""", source)]
     return wrong
+
+
+def _leaves(data):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            yield key, value
+            yield from _leaves(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _leaves(value)
+
+
+def not_so(text, there, read, version=None, sources=()):
+    """What a page says that is not so, where a machine can read it: the commands and options of terminal examples, files in code
+    marks, the version of the program as (label, version), and a setting written as `name = value` that a JSON or TOML source has."""
+    wrong = []
+    for language, code in re.findall(r"^```(\w*)[^\n]*\n(.*?)^```", text, re.M | re.S):
+        if language in ("sh", "powershell", "bash", "console"):
+            wrong += wrong_commands(code, read)
+    prose = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+    for path in sorted(set(re.findall(r"`((?:tools|scripts|docs|src|tests|site|include|ui)/[\w./-]+\.[a-z]+)`", text))):
+        if not there(path):
+            wrong.append(f"names {path}, which is not there")
+    if version:
+        label, number = version
+        wrong += [f"says {label} {said}, and app.json says {number}" for said in re.findall(rf"\b{re.escape(label)}\s+(?:version\s+)?(\d+\.\d+\.\d+)\b", prose) if said != number]
+    known = {}
+    for source in sources:
+        try:
+            data = {".json": json.loads, ".toml": tomllib.loads}[Path(source).suffix](read(source) or "")
+        except (KeyError, ValueError):
+            continue
+        for key, value in _leaves(data):
+            if not isinstance(value, (dict, list)):
+                known.setdefault(key, {})[json.dumps(value).strip('"')] = source
+    for name, said in re.findall(r"`\"?([A-Za-z_][\w-]*)\"?\s*[:=]\s*\"?([^`\"]+?)\"?`", prose):
+        if name in known and said not in known[name]:
+            value, source = next(iter(known[name].items()))
+            wrong.append(f"says {name} = {said}, and {source} says {value}")
+    return wrong
+
+
+def found_by(name, title, body):
+    """What the search of a site knows of one page: its title, and each part by its heading, with the words in code beside it."""
+    plain = lambda piece: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", piece))).strip()  # noqa: E731
+    parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', body, flags=re.S)
+    for head, text in zip(parts[1::2], parts[2::2]):
+        anchor, heading = re.match(r'<h[23] id="([^"]+)">(.*?)</h', head, re.S).groups()
+        entry = {"t": title, "h": plain(heading), "u": f"{name}.html#{anchor}", "x": plain(text)[:240]}
+        codes = list(dict.fromkeys(html.unescape(c).strip() for c in re.findall(r"<code>([^<]+)</code>", text) if c.strip()))
+        yield {**entry, "k": " ".join(codes)} if codes else entry
 
 
 def render(text, where, fault, fence, target):

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -36,7 +37,9 @@ PARTS = ("head", "status", "what", "screenshots", "get", "licence")
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 KINDS = ("family", "program")
 _MEMBER_KEYS = {"name", "short", "header", "kind", "line", "site", "repository"}
-_LICENCES = (("GNU GENERAL PUBLIC LICENSE Version 3", "GPL-3.0-only"), ("MIT License", "MIT"), ("Apache License Version 2.0", "Apache-2.0"))
+# The words that each licence itself begins with, not its name: a text may name one that it is not.
+_LICENCES = ((r"GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007 ", "GPL-3.0-only"), (r"Apache License Version 2\.0, January 2004 ", "Apache-2.0"),
+             (r"(?:The )?(?:MIT License )?(?:\(MIT\) )?(?:Copyright .{1,300}? )?Permission is hereby granted, free of charge, to any person obtaining a copy of this software ", "MIT"))
 
 
 class PageError(ValueError):
@@ -74,10 +77,10 @@ def check_family(data):
 
 def family(path=SDK / "site/family.json"):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data, twice = app_json._parse_json_no_dups(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise PageError([f"{Path(path).name}: {error}"]) from None
-    faults = check_family(data)
+    faults = [message for _, message in twice] or check_family(data)
     if faults:
         raise PageError(f"{Path(path).name}: {fault}" for fault in faults)
     return data["members"]
@@ -96,20 +99,28 @@ def _file(root, name):
 
 def licence(path):
     """The name of the licence that a LICENSE file holds."""
-    start = " ".join(path.read_text(encoding="utf-8", errors="replace")[:600].split())
-    found = next((name for words, name in _LICENCES if words in start), None)
+    with path.open("rb") as file:
+        start = " ".join(file.read(4096).decode("utf-8", "replace").split())
+    found = next((name for words, name in _LICENCES if re.match(words, start)), None)
     if not found:
         raise PageError(["LICENSE: is none of " + ", ".join(name for _, name in _LICENCES)])
     return found
 
 
+def manifest(root):
+    """The checked app.json of the program itself, not of another one that a link leads to."""
+    if (root / "app.json").exists() and not _file(root, "app.json"):
+        raise PageError(["app.json: leads out of the program"])
+    try:
+        return app_json.load_file(root / "app.json")
+    except app_json.AppJsonError as error:
+        raise PageError(str(error).splitlines()) from None
+
+
 def facts(program):
     """The checked app.json of a program, with what is read from its folder."""
     root = Path(program)
-    try:
-        data = app_json.load_file(root / "app.json")
-    except app_json.AppJsonError as error:
-        raise PageError(str(error).splitlines()) from None
+    data = manifest(root)
     if "page" not in data:
         raise PageError(["app.json: page: missing, and the pages of the program are made from it"])
     faults = []
@@ -149,8 +160,9 @@ def _badge(text, picture, address):
 
 def _from_source(fact):
     """What a reader types to build the program."""
-    clone = f"git clone {fact['repository']}.git {fact['name']}\n" if fact["repository"] else ""
-    return f"git clone {SDK_URL}.git SDK\n{clone}python SDK/tools/bootstrap.py\npython SDK/tools/app_build.py {fact['name']}\n"
+    if not fact["repository"]:  # who reads this has the folder, and stands in it
+        return f"git clone {SDK_URL}.git ../SDK\npython ../SDK/tools/bootstrap.py\npython ../SDK/tools/app_build.py .\n"
+    return f"git clone {SDK_URL}.git SDK\ngit clone {fact['repository']}.git {fact['name']}\npython SDK/tools/bootstrap.py\npython SDK/tools/app_build.py {fact['name']}\n"
 
 
 def parts(fact, members):
@@ -168,7 +180,7 @@ def parts(fact, members):
     head += _badge("For Impossible OS", "https://img.shields.io/badge/for-Impossible%20OS-1B6FE0", "https://impossibleos.co/")
     links = [f"[Website]({fact['address']})"] if fact["address"] else []
     links += [f"[{m['name']}]({address})" for m, address in shown(members) if m["repository"] != repository]
-    head += "\n" + " · ".join(links) + f"\n\n</div>\n\n{fact['line']}\n"
+    head += "\n" + " · ".join(links) + f"\n\n</div>\n\n{_plain(fact['line'])}\n"
     if fact["released"]:
         status = f"> [!NOTE]\n> **Status: version {fact['version']} is out.**\n"
         get = f"[Download {label} {fact['version']}]({repository}/releases/tag/v{fact['version']}) for 64-bit Windows, or build it:\n" if repository else "Build it:\n"
@@ -178,7 +190,7 @@ def parts(fact, members):
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
     shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
-    return {"head": head, "status": status, "what": "".join(f"- {text}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
+    return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 
 
@@ -253,10 +265,10 @@ def _take(capture, state, theme, scale=SCALE):
     with tempfile.TemporaryDirectory(prefix="impossible-page-", ignore_cleanup_errors=True) as folder:
         out, home = Path(folder) / "out", Path(folder) / "home"
         out.mkdir(), home.mkdir()
-        env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA")}}
+        env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
         try:
             done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", private_desktop._wsl_to_win(out)],
-                                       cwd=str(capture.parent), env=env, capture_output=True, timeout=LONGEST)
+                                       cwd=str(capture.parent), env=env, capture_output=True, timeout=LONGEST, force_private=True, max_output_bytes=1 << 16)
         except subprocess.TimeoutExpired:
             raise PageError([f"{state}, {theme}: {capture.name} did not end within {LONGEST} seconds"]) from None
         picture = out / f"{state}-{theme}.png"
@@ -265,17 +277,20 @@ def _take(capture, state, theme, scale=SCALE):
         return picture.read_bytes()
 
 
-def _obeyed(capture, taken):
+def _obeyed(capture, taken, others):
     """What shows that the program did not heed the state, the theme or the scale it was asked for."""
-    faults, seen = [], {}
+    faults, seen = [], dict(others)
     for (name, theme), picture in taken.items():
         other = seen.setdefault(_digest(picture), (name, theme))
         if other != (name, theme):
             faults.append(f"{name}, {theme}: the picture is the same as that of {', '.join(other)}")
-    for name in dict.fromkeys(name for name, _ in taken):
-        large, small = (png_look.read(picture)[:2] for picture in (taken[name, THEMES[0]], _take(capture, name, THEMES[0], 100)))
+        try:
+            large, small = png_look.size(picture), png_look.size(_take(capture, name, theme, 100))
+        except png_look.PngError as error:
+            faults.append(f"{name}, {theme}: the picture at 100 percent {error}")
+            continue
         if any(abs(2 * a - b) > 4 for a, b in zip(small, large)):  # a line of one pixel stays one
-            faults.append(f"{name}: is {large[0]} by {large[1]} at {SCALE} percent and {small[0]} by {small[1]} at 100")
+            faults.append(f"{name}, {theme}: is {large[0]} by {large[1]} at {SCALE} percent and {small[0]} by {small[1]} at 100")
     return faults
 
 
@@ -283,10 +298,9 @@ def screenshots(program, built=None, write=False, look=False):
     """The names of the pictures that were not made from the program as it is. They are, once written.
     With look, a picture that the changed program still makes byte for byte is not old."""
     root = Path(program)
-    try:
-        data = app_json.load_file(root / "app.json")
-    except app_json.AppJsonError as error:
-        raise PageError(str(error).splitlines()) from None
+    data = manifest(root)
+    if not (root / SHOTS).resolve().is_relative_to(root.resolve()):
+        raise PageError([f"{SHOTS}: leads out of the program"])
     shots = data.get("page", {}).get("screenshots", [])
     record = root / SHOTS / "made-from.json"
     try:
@@ -300,16 +314,22 @@ def screenshots(program, built=None, write=False, look=False):
     if not capture.is_file():
         raise PageError([f"{capture.name}: is not built, and it makes the pictures that app.json names"])
     of = _digest(capture.read_bytes())
-    names, faults, taken, asked, new = [], [], {}, {}, {}
+    names, faults, taken, asked, new, kept = [], [], {}, {}, {}, {}
     for shot in shots:
         name = shot["name"]
         paths = {theme: root / SHOTS / f"{name}-{theme}.png" for theme in THEMES}
         has = {theme: _digest(path.read_bytes()) if path.is_file() else None for theme, path in paths.items()}
         if old.get(name) == {"program": of, "scale": SCALE, **has}:
             new[name] = old[name]
+            kept |= {digest: (name, theme) for theme, digest in has.items()}
             continue
-        if look and all(path.is_file() and _take(capture, name, theme) == path.read_bytes() for theme, path in paths.items()):
-            continue
+        if look:
+            now = {(name, theme): _take(capture, name, theme) for theme in paths}
+            if all(path.is_file() and now[name, theme] == path.read_bytes() for theme, path in paths.items()):
+                bad = [f"{name}, {theme}: the picture {fault}" for (_, theme), picture in now.items() if (fault := png_look.fault(picture))]
+                faults += bad
+                asked |= {} if bad else now
+                continue
         names.append(name)
         if not write:
             continue
@@ -322,7 +342,7 @@ def screenshots(program, built=None, write=False, look=False):
             except PageError as error:
                 faults += error.faults
         new[name] = {"program": of, "scale": SCALE, **{theme: _digest(taken[path]) for theme, path in paths.items() if path in taken}}
-    faults = faults or _obeyed(capture, asked)
+    faults = faults or _obeyed(capture, asked, kept)
     if faults:
         raise PageError(faults)
     if write and (taken or new != old):
@@ -348,8 +368,8 @@ def site(program, members=None):
 
 def _get(url, token=None):
     """(status, body), and status 0 when there was no answer."""
-    import live
-    return live.get(url, token=token)
+    import web
+    return web.get(url, token=token)
 
 
 def about(fact, get=_get):
@@ -392,6 +412,23 @@ def published(files, address, get=_get):
     return [old for old, _ in found if old], [unknown for _, unknown in found if unknown]
 
 
+def prose(root, fact):
+    """What the words of a person in the README say that is not so, or link that is not there. Nobody but a person changes them."""
+    from pages import Marks, MarkdownIt, not_so
+    text = (root / "README.md").read_text(encoding="utf-8")
+
+    def read(name):
+        return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
+    wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
+    for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
+        path = href.partition("#")[0]
+        if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):
+            there = (root / urllib.parse.unquote(path)).resolve()
+            if not there.is_relative_to(root.resolve()) or not there.exists():
+                wrong.append(f"leads nowhere: {href}")
+    return wrong
+
+
 def check(program, built=None, pictures=True, online=False, members=None, get=_get):
     """(what is not as the program says, what is not known because nobody answered). Nothing is written."""
     old, unknown = [], []
@@ -402,6 +439,7 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
         return error.faults, []
     if fact["repository"] and fact["repository"] not in [m["repository"] for m in members]:
         old.append(f"site/family.json of Impossible SDK: {fact['repository']} is missing")
+    old += [f"README.md: {fault}" for fault in prose(Path(program), fact)]
     if pictures:
         try:
             old += [f"docs/screenshots: {name} is old: run python3 tools/program_pages.py screenshots" for name in screenshots(program, built, look=True)]
@@ -451,6 +489,8 @@ def main():
                 print(f"not known: {text}")
             if old:
                 raise PageError(old)
+            if unknown:  # nobody answered, so nobody looked
+                raise SystemExit(1)
             print("check: the pages say what the program says")
             return
         if args.command == "site":

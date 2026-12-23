@@ -76,7 +76,9 @@ A new program has `.github/workflows/site.yml`, which builds, audits and publish
 
 ## What if the pages and the program part ways?
 
-`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and does not guess.
+`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and ends with 1, because nobody looked.
+
+Your own words are read too, in the README and in each guide: a link or a file that is not there, a command or an option that the tool does not have, another version of your program than the one in `app.json`, and a setting written as `name = value` that a JSON or TOML source of the guide says otherwise.
 
 ## How does it stay in step with the other repositories?
 
@@ -84,7 +86,7 @@ What one repository takes from another is a row in [`site/family.json`](../../si
 
 A pin is behind when a commit with a green Build has waited for more than seven days, or two releases have. A guide is behind when a file that its first line names in `sources` changed after the day in `reviewed`. To mend a word does not make it new: read it against its sources and write the day.
 
-The workflow of a new program also runs once a day. It takes your copies again and moves your pin, each once your own build and tests pass with it; when they fail, everything stays as it is and the issue names the first test that failed. A row with `"review": true` never moves by itself. It commits the generated parts of `README.md` when they are old, publishes the website again, and keeps one issue open with what a person has to do. It never changes your own words.
+The workflow of a new program also runs once a day. It takes your copies again and moves your pin, each only after your own build and tests pass with it; when they fail, everything stays as it is and the issue names the first test that failed. A row with `"review": true` never moves by itself. A repository that is no program says in the call of the workflow what has to pass, as `proof: python3 tools/check.py`; without it nothing is changed and the issue says what is behind. It commits the generated parts of `README.md` when they are old and nothing else is wrong with the pages, publishes the website again, and keeps one issue open with what a person has to do. It never changes your own words.
 
 ## May it include a Windows header?
 
@@ -94,7 +96,7 @@ No. Windows is reached through the headers of the SDK, so that the program also 
 python tools/source_check.py ../Hello/src ../Hello/vendor
 ```
 
-It names each line that includes a Windows, COM or DirectX header and ends with 1. Name the folder of every library you took from others too. What you miss belongs in the SDK: see [Adding to the SDK](adding.md).
+It names each line that includes a Windows, COM or DirectX header and ends with 1. `app_build.py` asks the same of every file that the compiler read for your programs, libraries of others included, and leaves out the programs that only your tests use. What you miss belongs in the SDK: see [Adding to the SDK](adding.md).
 
 ## How fast and how small must it be?
 

@@ -12,6 +12,7 @@ Only repair writes, and only into the one checkout it is given. When nobody answ
 """
 import argparse
 import datetime
+import html
 import io
 import json
 import os
@@ -20,15 +21,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
-import live
 import program_pages
-from pages import DIRECTIVE, Marks, changed_since, facts_of, wrong_commands
+import web
+from pages import DIRECTIVE, Marks, changed_since, facts_of, not_so
 
 KINDS = {"copy": "the same bytes as the owner's", "pin": "a commit of the owner that is not old", "made": "made again it is the same",
          "live": "the published copy is the built one", "docs": "the guide fits its sources"}
@@ -54,6 +56,7 @@ def safe(path):
 
 def check_rows(data):
     """What is wrong with the rows and with the folders whose files others may take, one line each."""
+    word = lambda value: isinstance(value, str)  # noqa: E731
     public = {m["repository"].removeprefix(OWNER) for m in data["members"] if m["repository"]}
     faults, seen = [], set()
     rows, owned = data.get("rows"), data.get("owned")
@@ -62,7 +65,7 @@ def check_rows(data):
     for i, row in enumerate(rows):
         where = f"rows[{i}]"
         kind = row.get("kind") if isinstance(row, dict) else None
-        if kind not in KINDS:
+        if not word(kind) or kind not in KINDS:
             faults.append(f"{where}.kind: must be one of {', '.join(KINDS)}")
             continue
         want, may = {"kind", "owner", "consumer", "to"} | KEYS[kind], MORE.get(kind, set())
@@ -70,7 +73,7 @@ def check_rows(data):
             faults.append(f"{where}: a row of kind {kind} has {', '.join(sorted(want))}")
             continue
         for name in ("owner", "consumer"):
-            if row[name] not in public:
+            if not word(row[name]) or row[name] not in public:
                 faults.append(f"{where}.{name}: {json.dumps(row[name])} is no public repository of members")
         for name in ("from", "to"):
             if name in row and not (name == "to" and kind == "live" and re.fullmatch(r"https://[a-z0-9.-]+/", str(row[name]))) and not safe(row[name]):
@@ -84,12 +87,12 @@ def check_rows(data):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
-        place = (str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key")))
+        place = (str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key", ["commit"] if kind == "pin" else None)))
         if place in seen:
             faults.append(f"{where}: {row['consumer']} {row['to']} has a row already")
         seen.add(place)
     for i, folder in enumerate(owned):
-        if not isinstance(folder, dict) or set(folder) != {"owner", "path"} or folder["owner"] not in public or not safe(folder["path"]):
+        if not isinstance(folder, dict) or set(folder) != {"owner", "path"} or not word(folder["owner"]) or folder["owner"] not in public or not safe(folder["path"]):
             faults.append(f"owned[{i}]: must have the owner, a public repository, and a path inside it")
     return faults
 
@@ -114,22 +117,47 @@ def _git(folder, *arguments, timeout=300, text=None):
         raise Unreachable(f"git {arguments[0]}: {type(error).__name__}") from None
 
 
+def _said(folder, *arguments, text=None):
+    """What git answers. Where it fails, nothing is known, and an empty answer would read as nothing to say."""
+    done = _git(folder, *arguments, text=text)
+    if done.returncode:
+        raise Unreachable(f"git {arguments[0]}: {' '.join(done.stderr.split())[-160:] or 'failed'}")
+    return done.stdout
+
+
+def _within(folder, commit, of):
+    """Whether the commit is `of` or one before it."""
+    code = _git(folder, "merge-base", "--is-ancestor", commit, of).returncode
+    if code > 1 and _git(folder, "rev-parse", "--verify", "-q", f"{commit}^{{commit}}").returncode == 0:
+        raise Unreachable("git merge-base: failed")
+    return code == 0
+
+
 class Repo:
     """One repository at the newest commit of its main."""
 
     def __init__(self, name, beside, cache, address=None):
         self.name, self.note = name, None
         self.address = address or f"{OWNER}{name}.git"
-        asked = _git(None, "ls-remote", "--exit-code", self.address, "refs/heads/main", timeout=60)
-        newest = asked.stdout.split("\t")[0] if asked.returncode == 0 else ""
+        self.tags = None
+        if beside and _git(beside, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+            beside = None  # it does not know when a file changed
+        try:
+            asked = _git(None, "ls-remote", "--exit-code", self.address, "refs/heads/main", timeout=60)
+            newest = asked.stdout.split("\t")[0] if asked.returncode == 0 else ""
+        except Unreachable:
+            newest = ""
         self.folder, self.commit = beside, newest if _SHA.fullmatch(newest) else None
         if self.commit and beside and self._has(self.commit):
             return
         copy = Path(cache) / f"{name}.git"
         if self.commit:
-            if not copy.is_dir():
-                self._clone(copy)
-            elif _git(copy, "fetch", "-q", "origin", "+refs/heads/main:refs/heads/main", "+refs/tags/*:refs/tags/*").returncode:
+            try:
+                if not copy.is_dir():
+                    self._clone(copy)
+                elif _git(copy, "fetch", "-q", "origin", "+refs/heads/main:refs/heads/main").returncode:
+                    self.commit = None
+            except Unreachable:
                 self.commit = None
             self.folder = copy
             if self.commit and self._has(self.commit):
@@ -160,10 +188,22 @@ class Repo:
         done = _git(self.folder, "rev-parse", "--verify", "-q", f"{commit or self.commit}:{path}")
         return done.stdout.strip() if done.returncode == 0 else None
 
+    def releases(self):
+        """{name: commit} of the releases as the owner has them now; the tags of a copy may be old."""
+        if self.tags is None:
+            found = {}
+            for line in _said(None, "ls-remote", "--tags", self.address, "refs/tags/v*").splitlines():
+                commit, _, ref = line.partition("\t")
+                name = ref.removeprefix("refs/tags/")
+                if name.endswith("^{}") or name not in found:  # what the tag itself points to comes after it
+                    found[name.removesuffix("^{}")] = commit
+            self.tags = {name: commit for name, commit in found.items() if re.fullmatch(r"v\d+\.\d+\.\d+", name)}
+        return self.tags
+
     def older(self, path):
         """The names of what stood at this path before."""
-        commits = _git(self.folder, "log", "-n", "500", "--format=%H", self.commit, "--", path).stdout.split()
-        said = _git(self.folder, "cat-file", "--batch-check=%(objectname)", text="".join(f"{c}:{path}\n" for c in commits)).stdout
+        commits = _said(self.folder, "log", "-n", "500", "--format=%H", self.commit, "--", path).split()
+        said = _said(self.folder, "cat-file", "--batch-check=%(objectname)", text="".join(f"{c}:{path}\n" for c in commits))
         return {line for line in said.split("\n") if _SHA.fullmatch(line)}
 
     def text(self, path):
@@ -188,7 +228,7 @@ class Repo:
     def files(self, path=None):
         """{path: name of its bytes} of every ordinary file."""
         found = {}
-        for line in _git(self.folder, "ls-tree", "-r", "-z", self.commit, *(["--", path] if path else [])).stdout.split("\0"):
+        for line in _said(self.folder, "ls-tree", "-r", "-z", self.commit, *(["--", path] if path else [])).split("\0"):
             head, _, name = line.partition("\t")
             if name and head.startswith("100"):
                 found[name] = head.split()[2]
@@ -198,7 +238,7 @@ class Repo:
 class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
-        self.there = there or live.there
+        self.there = there or web.there
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
         self.cache = Path(cache) if cache else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "impossible-family"
         self.beside = {}
@@ -217,6 +257,8 @@ class Family:
             except Unreachable as error:
                 return error
         new = sorted(set(names) - set(self.repos))
+        if not new:
+            return
         with ThreadPoolExecutor(8) as pool:
             self.repos.update(zip(new, pool.map(one, new)))
 
@@ -260,13 +302,21 @@ class Family:
 
     @staticmethod
     def _run(tool, row, cwd, arguments):
-        """What went wrong, or None. The tool sees no token of this computer."""
-        env = {k: v for k, v in os.environ.items() if not re.search("TOKEN|SECRET|PASSWORD|KEY", k.upper())}
+        """What went wrong, or None. The tool is one of the family that its owner reviewed; it still gets no token and no home."""
+        env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL")}
+        env |= {"HOME": tempfile.gettempdir(), "USERPROFILE": tempfile.gettempdir(), "PYTHONUTF8": "1"}
         try:
             done = subprocess.run([sys.executable, "-B", str(tool / row["from"]), *arguments], cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         except subprocess.TimeoutExpired:
             return f"{row['from']} did not end within five minutes"
         return f"{row['from']} says: {' '.join(done.stderr.split())[-200:]}" if done.returncode else None
+
+    def _some(self, names):
+        """As many as one look compares: the first half of them each time, and others that change with the day until all had their turn."""
+        first, rest = (names, []) if len(names) <= MOST else (names[:MOST // 2], names[MOST // 2:])
+        turn = MOST - len(first)
+        day = self.now.toordinal() * turn % len(rest) if rest else 0
+        return first + (rest[day:] + rest[:day])[:turn]
 
     def live(self, row):
         """The website against the site that its tool builds, or, where that needs more than this computer has, the commit it names."""
@@ -278,13 +328,20 @@ class Family:
             text = body.decode("utf-8", "replace")
             named = re.search(re.escape(f"{OWNER}{consumer.name}") + r"/commit/([0-9a-f]{7,40})", text)
             commit = named and _git(consumer.folder, "rev-parse", "--verify", "-q", f"{named[1]}^{{commit}}").stdout.strip()
-            if not commit or _git(consumer.folder, "merge-base", "--is-ancestor", commit, consumer.commit).returncode:
+            if not commit or not _within(consumer.folder, commit, consumer.commit):
                 return "changed", "names no commit of main"
-            after = _git(consumer.folder, "log", "--first-parent", "--format=%ct", f"{commit}..{consumer.commit}").stdout.split()
+            after = _said(consumer.folder, "log", "--first-parent", "--format=%ct", f"{commit}..{consumer.commit}").split()
             hours = (self.now.timestamp() - min(map(int, after))) / 3600 if after else 0
             if hours > HOURS:
                 return "behind", f"published from {commit[:8]}, and the next commit is {hours:.0f} hours old"
-            looked, hrefs = "", [h for h in Marks(text).hrefs if h.startswith("https://")]
+            # What stands behind the first page: what it links to, and every page that the website lists.
+            status, body = self.get(f"{row['to']}sitemap.xml?at={int(self.now.timestamp())}")
+            if status != 200:
+                return ("changed", f"has no sitemap.xml: answers {status}") if status in (404, 410) else ("unreachable", f"sitemap.xml: {status or 'no answer'}")
+            listed = [u for u in map(html.unescape, re.findall(r"<loc>([^<]+)</loc>", body.decode("utf-8", "replace"))) if u.startswith(row["to"])]
+            pages = self._some(sorted(set(listed)))
+            looked = f"{len(pages)} of {len(set(listed))} pages looked at" if len(pages) < len(set(listed)) else ""
+            hrefs = pages + [h for h in (urllib.parse.urljoin(row["to"], href) for href in Marks(text).hrefs) if h.startswith("https://")]
         else:
             with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
                 out = Path(folder) / "site"
@@ -296,10 +353,8 @@ class Family:
             if not files:
                 return "changed", f"{row['from']} built no site"
             whole = len(files)
-            pages = sorted((n for n in files if n.endswith((".html", ".css", ".js"))), key=lambda n: (n.count("/"), n))[:MOST]
-            rest = sorted(set(files) - set(pages))
-            day = self.now.toordinal() * (MOST - len(pages)) % len(rest) if rest else 0
-            files = {n: files[n] for n in pages + (rest[day:] + rest[:day])[:MOST - len(pages)]}
+            order = sorted(files, key=lambda n: (not n.endswith((".html", ".css", ".js")), n.count("/"), n))
+            files = {n: files[n] for n in self._some(order)}
             old, unknown = program_pages.published(files, row["to"], self.get)
             if old:
                 return "changed", f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}"
@@ -327,7 +382,7 @@ class Family:
         version = self._version(consumer)
 
         def git(*arguments):
-            return _git(consumer.folder, *arguments).stdout.strip()
+            return _said(consumer.folder, *arguments).strip()
         for page in guides:
             text = consumer.text(page)
             first = DIRECTIVE.match(text)
@@ -338,21 +393,13 @@ class Family:
             gone = [s for s in sources if not safe(s) or not (s in there or any(p.startswith(s.rstrip("/") + "/") for p in there))]
             found += [f"{page} names {s}, which is not there" for s in gone]
             try:
-                if sources and datetime.date.fromisoformat(fields.get("reviewed", "")) > self.now.date() + datetime.timedelta(days=1):
+                if sources and datetime.date.fromisoformat(fields.get("reviewed", "")) > (self.now + datetime.timedelta(hours=14)).date():  # there it is that day already
                     found.append(f"{page} was reviewed in the future")
             except ValueError:
                 found.append(f"{page} does not say when it was reviewed")
             old += [f"{s} changed after {page}" for s in changed_since(git, page, [s for s in sources if s not in gone], consumer.commit)]
-            for language, code in re.findall(r"^```(\w*)[^\n]*\n(.*?)^```", text, re.M | re.S):
-                if language in ("sh", "powershell", "bash", "console"):
-                    found += [f"{page}: {wrong}" for wrong in wrong_commands(code, lambda tool: consumer.text(tool) if tool in there else None)]
-            for path in sorted(set(re.findall(r"`((?:tools|scripts|docs|src|tests|site|include|ui)/[\w./-]+\.[a-z]+)`", text))):
-                if path not in there:
-                    found.append(f"{page} names {path}, which is not there")
-            if version:
-                label, number = version
-                found += [f"{page} says {label} {said}, and app.json says {number}"
-                          for said in re.findall(rf"\b{re.escape(label)}\s+(?:version\s+)?(\d+\.\d+\.\d+)\b", text) if said != number]
+            found += [f"{page} {wrong}" for wrong in not_so(text, there.__contains__, lambda path: consumer.text(path) if path in there else None,
+                                                           version, [s for s in sources if s in there])]
         said = "; ".join((found + old)[:4]) + (f"; {len(found + old) - 4} more" if len(found + old) > 4 else "")
         return ("changed" if found else "behind" if old else "in step"), said
 
@@ -380,6 +427,10 @@ class Family:
                 return {p.relative_to(there).as_posix(): p.read_bytes() for p in files}
             tool = self._exports(owner, consumer, Path(folder))
             before = look()
+            for name, data in before.items():  # what the tool does not make again is not there afterwards
+                text = data.decode("utf-8", "replace")
+                empty = re.sub(r"(<!-- (\w+:[\w-]+) -->).*?(<!-- /\2 -->)", r"\1\n\3", text, flags=re.S)
+                (there / name).unlink() if empty == text else (there / name).write_bytes(empty.encode("utf-8"))
             wrong = self._run(tool, row, there, row.get("args", []))
             if wrong:
                 return "changed", wrong
@@ -396,13 +447,15 @@ class Family:
             except (ValueError, KeyError, IndexError, TypeError):
                 self.greens[owner.name] = None
         found = self.greens[owner.name]
-        if not found or not _SHA.fullmatch(found) or _git(owner.folder, "merge-base", "--is-ancestor", found, owner.commit).returncode:
+        if not found or not _SHA.fullmatch(found) or not _within(owner.folder, found, owner.commit):
             raise Unreachable(f"{owner.name}: its newest green Build is not known")
         return found
 
     def pin(self, row):
         owner, consumer = self.repo(row["owner"]), self.repo(row["consumer"])
         text = consumer.text(row["to"])
+        if not owner.id(row["from"]):
+            return "gone", f"{row['owner']} has no {row['from']}"
         if text is None:
             return "missing", f"{row['consumer']} has no {row['to']}"
         try:
@@ -413,15 +466,17 @@ class Family:
             return "changed", f"{row['to']} names no commit"
         if pin is None:
             return "missing", "nothing was taken yet"
-        if not isinstance(pin, str) or not _SHA.fullmatch(pin) or _git(owner.folder, "merge-base", "--is-ancestor", pin, owner.commit).returncode:
+        if not isinstance(pin, str) or not _SHA.fullmatch(pin) or not _within(owner.folder, pin, owner.commit):
             return "gone", f"{str(pin)[:12]} is no commit of the main of {row['owner']}"
         green = self.green(owner)
-        after = _git(owner.folder, "log", "--first-parent", "--format=%ct", f"{pin}..{green}").stdout.split()
+        if not _within(owner.folder, pin, green):
+            return "changed", f"{pin[:12]} is newer than {green[:12]}, the newest commit that a Build proved"
+        after = _said(owner.folder, "log", "--first-parent", "--format=%ct", f"{pin}..{green}").split()
         if not after:
             return "in step", ""
         days = (self.now.timestamp() - min(map(int, after))) / 86400
-        count = _git(owner.folder, "rev-list", "--count", f"{pin}..{green}").stdout.strip()
-        tags = [t for t in _git(owner.folder, "tag", "--merged", green, "--no-merged", pin, "--list", "v*").stdout.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+        since = _said(owner.folder, "rev-list", f"{pin}..{green}").split()
+        count, tags = len(since), [name for name, commit in owner.releases().items() if commit in since]
         old = days > DAYS or len(tags) >= RELEASES
         return "behind" if old else "in step", f"{count} commits and {len(tags)} releases, the first {days:.0f} days ago"
 
@@ -438,9 +493,10 @@ class Family:
             return "changed", str(error)
 
     def without_row(self):
-        """The files that somebody took and that no row names."""
+        """The files that somebody took and that no row names. Who does not answer is in self.silent."""
         names = sorted({m["repository"].removeprefix(OWNER) for m in self.data["members"] if m["repository"]})
         self.open(names)
+        self.silent = {name for name in names if isinstance(self.repos[name], Exception) or self.repos[name].note}
         whose = {}
         for folder in self.data["owned"]:
             if not isinstance(self.repos.get(folder["owner"]), Exception):
@@ -468,7 +524,7 @@ class Family:
         rows, named = [], {r["consumer"].lower() for r in self.data["rows"] if r["kind"] == "pin"}
         names = [n for n, folder in self.beside.items() if n.lower() not in named and n != "ImpossibleSDK" and (folder / "sdk.json").is_file()]
         self.open(names)
-        return [{"kind": "pin", "owner": "ImpossibleSDK", "from": "sdk.json", "consumer": n, "to": "sdk.json", "private": True} for n in names]
+        return [{"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": n, "to": "sdk.json", "private": True} for n in names]
 
     def status(self, private=True):
         rows = list(self.data["rows"])
@@ -476,45 +532,67 @@ class Family:
         rows += self.private_pins() if private else []
         with ThreadPoolExecutor(8) as pool:
             said = [(row, *answer) for row, answer in zip(rows, pool.map(self.judge, rows))]
-        return said + [({"kind": "copy", "owner": o, "from": f, "consumer": c, "to": p}, "no row", f"{n} taken, and the map does not say so") for c, p, o, f, n in self.without_row()]
+        said += [({"kind": "copy", "owner": o, "from": f, "consumer": c, "to": p}, "no row", f"{n} taken, and the map does not say so") for c, p, o, f, n in self.without_row()]
+        return said + [({"kind": "copy", "owner": n, "from": "", "consumer": n, "to": "every file"}, "unreachable", "nobody looked for copies that the map does not name") for n in sorted(self.silent)]
 
 
 TITLE = "What this repository takes from others is not in step"
 
 
-def _bytes(repo, path):
-    done = subprocess.run(["git", "-C", str(repo.folder), "cat-file", "blob", f"{repo.commit}:{path}"], capture_output=True, timeout=300)
-    if done.returncode:
-        raise Unreachable(f"{repo.name}: {path} could not be fetched")
-    return done.stdout
+def _bytes(repo, blobs):
+    """{name: bytes} of these blobs, from one run of git."""
+    try:
+        done = subprocess.run(["git", "-C", str(repo.folder), "cat-file", "--batch"], input="".join(f"{b}\n" for b in blobs).encode(), capture_output=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired):
+        done = None
+    found, at = {}, 0
+    while done and at < len(done.stdout):
+        end = done.stdout.index(b"\n", at)
+        name, kind, *size = done.stdout[at:end].decode().split()
+        if kind != "blob":
+            break
+        found[name] = done.stdout[end + 1:end + 1 + int(size[0])]
+        at = end + int(size[0]) + 2
+    if not done or done.returncode or set(found) != set(blobs):
+        raise Unreachable(f"{repo.name}: its files could not be fetched")
+    return found
 
 
 def take(family, row, root):
     """Write the owner's files over the copy in a checkout. Where the copy has only some of them, only those are taken."""
-    owner, source, to = family.repo(row["owner"]), row["from"], Path(root) / row["to"]
-    if to.is_symlink() or not to.resolve().is_relative_to(Path(root).resolve()):
-        raise RuntimeError(f"{row['to']} leads out of the checkout")
+    owner, source, to, root = family.repo(row["owner"]), row["from"], row["to"], Path(root).resolve()
     files = owner.files(source)
-    if source in files:
-        want = {to: _bytes(owner, source)}
-        old = []
-    else:
-        old = [p for p in to.rglob("*") if p.is_file() or p.is_symlink()] if to.is_dir() else []
-        want = {to / path[len(source) + 1:]: path for path in files}
-        want = {at: _bytes(owner, path) for at, path in want.items() if not row.get("part") or at in old}
-    for at, data in want.items():
-        at.parent.mkdir(parents=True, exist_ok=True)
-        if at.is_symlink() or not at.resolve().is_relative_to(Path(root).resolve()):
-            raise RuntimeError(f"{at} is a link")
-        program_pages._replace(at, data)
+    if not files:
+        raise Unreachable(f"{row['owner']}: {source} has no files")
+    # Only what this repository has committed is replaced or taken away.
+    old = {}
+    for line in _said(root, "ls-files", "-s", "-z", "--", to).split("\0"):
+        head, _, name = line.partition("\t")
+        if name:
+            old[name] = head.split()[1]
+    want = {to: files[source]} if source in files else {f"{to}/{path[len(source) + 1:]}": blob for path, blob in files.items()}
+    if row.get("part"):
+        want = {name: blob for name, blob in want.items() if name in old}
+    new = {name: blob for name, blob in want.items() if old.get(name) != blob}
+    for name in sorted({*new, *old}):
+        at = root / name
+        if at.is_symlink() or not at.resolve().is_relative_to(root):
+            raise RuntimeError(f"{name} leads out of the checkout")
+        if name not in old and at.exists():
+            raise RuntimeError(f"{name} is there and not committed")
+    data = _bytes(owner, set(new.values()))
+    for name, blob in new.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        program_pages._replace(root / name, data[blob])
     if not row.get("part"):
-        for at in set(old) - set(want):
-            at.unlink()
+        for name in set(old) - set(want):
+            (root / name).unlink()
 
 
 def prove(proof, root, said):
-    """The build and tests of the repository itself, with the change in it."""
-    ran = subprocess.run(proof, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5400)
+    """The build and tests of the repository itself, with the change in it. They get no token."""
+    env = {k: v for k, v in os.environ.items() if not re.search("TOKEN|SECRET|PASSWORD|KEY", k.upper())}
+    ran = subprocess.run(proof, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5400)
     if ran.returncode:
         lines = (ran.stdout + "\n" + ran.stderr).split("\n")
         first = next((line for line in lines if re.match(r"(FAIL|ERROR)[: ]|.*\berror\b", line)), next((line for line in reversed(lines) if line.strip()), "no word"))
@@ -522,11 +600,11 @@ def prove(proof, root, said):
 
 
 def repair(family, name, root, pins=False, proof=None):
-    """(what was put right, what a person has to do) in the repository that this checkout is of.
-    Where there is a proof, the build and tests of the repository, each change has to pass it. A pin does not move without one."""
+    """(what was put right, what a person has to do, what nobody answered about) in the repository that this checkout is of.
+    Each change has to pass the proof, the build and tests of the repository. Without one, nothing is changed and a person is told."""
     import program_repair
     program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
-    left, done = [], []
+    left, done, unknown = [], [], []
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
         if (row["kind"] == "pin") != pins:
             continue
@@ -535,7 +613,7 @@ def repair(family, name, root, pins=False, proof=None):
         if word == "in step":
             continue
         if word == "unreachable":
-            print(f"::warning::not known: {said}: {more}")
+            unknown.append(f"{said}: {more}")
             continue
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
             left.append(f"{said}: {word}: {more}")
@@ -543,12 +621,14 @@ def repair(family, name, root, pins=False, proof=None):
         if row.get("review"):
             left.append(f"{said}: {word}, and it moves only with a review: {more}")
             continue
+        if not proof:
+            left.append(f"{said}: {word}, and there is no proof to change it with: {more}")
+            continue
         try:
             if row["kind"] == "copy":
                 def change(root, row=row):
                     take(family, row, root)
-                    if proof:
-                        prove(proof, root, family.repo(row["owner"]).commit[:8])
+                    prove(proof, root, family.repo(row["owner"]).commit[:8])
                     return [row["to"]], f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
@@ -560,20 +640,29 @@ def repair(family, name, root, pins=False, proof=None):
                         wrong = family._run(tool, row, root, row.get("args", []))
                     if wrong:
                         raise RuntimeError(wrong)
-                    if proof:
-                        prove(proof, root, "it made again")
+                    prove(proof, root, "it made again")
                     return [row["to"]], f"sync: {row['to']} made again", True
             else:
                 def change(root, row=row):
                     return move_pin(family, row, root, proof)
-            if program_repair.publish(root, change):
+            judged = family.repo(name).id(row["to"])
+
+            def still(root, row=row, change=change, judged=judged):
+                """Another run may have been faster: what it wrote is judged in the next run, and never made older here."""
+                now = _git(root, "rev-parse", "--verify", "-q", f"HEAD:{row['to']}").stdout.strip()
+                return change(root) if now == judged else ([], None, "moved")
+            answer = program_repair.publish(root, still)
+            if answer == "moved":
+                unknown.append(f"{said}: it changed meanwhile")
+            elif answer:
                 done.append(said)
             else:  # doing it again changes nothing, so the difference has another cause
                 left.append(f"{said}: {word}: {more}")
-        except (RuntimeError, tarfile.TarError, subprocess.SubprocessError) as error:
+        except (RuntimeError, Unreachable, tarfile.TarError, subprocess.SubprocessError) as error:
             program_repair._git(root, "checkout", "-q", "--force", "--detach", "origin/main")  # what the failed try left
-            left.append(f"{said}: {error}")
-    return done, left
+            program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
+            (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
+    return done, left, unknown
 
 
 def move_pin(family, row, root, proof):
@@ -586,8 +675,6 @@ def move_pin(family, row, root, proof):
     if text.count(old) != 1:
         raise RuntimeError(f"{old[:8]} does not stand in it once")
     program_pages._replace(at, text.replace(old, green).encode("utf-8"))
-    if not proof:
-        raise RuntimeError("there is no proof to move it with")
     prove(proof, root, green[:8])
     return [row["to"]], f"sync: Impossible SDK {green[:8]}" if row["owner"] == "ImpossibleSDK" else f"sync: {row['owner']} {green[:8]}", True
 
@@ -606,17 +693,19 @@ def main():
         parser.error("repair needs a checkout and --repository, and the others need neither")
     if args.command == "repair":
         import program_repair
-        done, left = repair(Family(load(), beside=None), args.repository.partition("/")[2], args.checkout, args.pins, args.proof)
+        done, left, unknown = repair(Family(load(), beside=None), args.repository.partition("/")[2], args.checkout, args.pins, args.proof)
         for text in done:
             print(f"put right: {text}")
         for text in left:
             print(f"::warning::{text}")
-        program_repair.tell(args.repository, left, title=f"{TITLE}: the pins" if args.pins else TITLE)
+        for text in unknown:
+            print(f"::warning::not known: {text}")
+        program_repair.tell(args.repository, left, sure=not unknown, title=f"{TITLE}: the pins" if args.pins else TITLE)
         return 0
     family = Family(load())
     said = family.status(private=not args.public)
     if args.json:
-        args.json.write_text(json.dumps({"looked": f"{family.now:%Y-%m-%dT%H:%MZ}", "rows": [{"consumer": row["consumer"], "to": row["to"], "state": word} for row, word, _ in said]}, indent=1) + "\n", encoding="utf-8")
+        args.json.write_text(json.dumps({"looked": f"{family.now:%Y-%m-%dT%H:%MZ}", "rows": [{"consumer": row["consumer"], "to": row["to"], "state": word, "owner": row["owner"], "kind": row["kind"]} for row, word, _ in said]}, indent=1) + "\n", encoding="utf-8")
     else:
         for row, word, more in sorted(said, key=lambda s: (s[1] == "in step", s[0]["consumer"], s[0]["to"])):
             print(f"{word:12} {row['kind']:5} {row['consumer']} {row['to']}  from {row['owner']} {row.get('from', '')}" + (f"  ({more})" if more else ""))

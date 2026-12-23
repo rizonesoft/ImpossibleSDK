@@ -34,7 +34,7 @@ import bootstrap  # noqa: E402
 import headers  # noqa: E402
 import program_pages  # noqa: E402
 import family_sync  # noqa: E402
-from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, render, slug, wrong_commands  # noqa: E402
+from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, found_by, render, slug, wrong_commands  # noqa: E402
 
 FIRST = ["base", "text", "file", "window", "theme", "draw", "button", "image"]  # the order to read them in; any other header follows
 COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "program_pages", "prove", "contribute"]
@@ -604,19 +604,7 @@ class Site:
         entries = []
         for page in self.ordered():
             entries.append({"t": page.title, "h": "", "u": f"{page.name}.html", "x": html.unescape(re.sub(r"<[^>]+>", "", page.lead))[:160]})
-            parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', page.body, flags=re.S)
-            for head, text in zip(parts[1::2], parts[2::2]):
-                anchor, title = re.match(r'<h[23] id="([^"]+)">(.*?)</h', head, re.S).groups()
-                plain = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))).strip()
-                codes = list(dict.fromkeys(
-                    html.unescape(c).strip()
-                    for c in re.findall(r"<code>([^<]+)</code>", text)
-                    if c.strip()
-                ))
-                entry = {"t": page.title, "h": html.unescape(re.sub(r"<[^>]+>", " ", title)).strip(), "u": f"{page.name}.html#{anchor}", "x": plain[:240]}
-                if codes:
-                    entry["k"] = " ".join(codes)
-                entries.append(entry)
+            entries += found_by(page.name, page.title, page.body)
         return entries
 
     # What two places say has to agree

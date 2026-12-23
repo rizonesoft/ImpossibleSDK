@@ -81,7 +81,7 @@ Unknown keys in a `needs` item are rejected.
 
 ### `page` (public pages)
 
-`tools/program_pages.py` writes the README parts of a program from these facts. All of them are required once `page` is there. Text may not contain `<`, `>`, `[`, `]`, `|`, `` ` ``, `*`, `_` or `\`, so that none of it becomes Markdown or HTML.
+`tools/program_pages.py` writes the README parts of a program from these facts. All of them are required once `page` is there. Text may not contain `<`, `>`, `[`, `]`, `|`, `` ` ``, `*`, `_`, `~` or `\`, holds no address and begins with a letter or a number, so that none of it becomes Markdown or HTML.
 
 - `line`: what the program is, in one sentence of 20 to 160 characters.
 - `topics`: 1 to 20 different GitHub topics of small letters, digits and dashes, 50 characters at most.

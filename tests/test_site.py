@@ -1,4 +1,7 @@
 """The site's own checks see what they are there to see."""
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -479,22 +482,27 @@ class Site(unittest.TestCase):
 
 
 class Answers(unittest.TestCase):
-    """What tools/site/live.py makes of an answer that has no end."""
+    """What tools/site/web.py makes of an answer that has no end."""
 
     def test_an_answer_without_an_end_is_none(self):
         import http.server
         import threading
         sys.path.insert(0, str(ROOT / "tools/site"))
-        import live
+        import web
 
         class Server(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(200)
+                if self.path == "/heads":  # a header now and then, and never the last one
+                    for n in range(200):
+                        self.wfile.write(b"HTTP/1.1 200 OK\r\n" if not n else b"x-more: 1\r\n")
+                        if stop.wait(0.05):
+                            return
+                self.send_response(404 if self.path.startswith("/gone") else 200)
                 self.end_headers()
-                for _ in range(200 if self.path == "/slow" else 1):
+                for _ in range(200 if self.path.endswith("slow") else 1):
                     try:
                         self.wfile.write(b"x" * 1000)
-                        stop.wait(0.05 if self.path == "/slow" else 0)
+                        stop.wait(0.05 if self.path.endswith("slow") else 0)
                     except OSError:
                         return
 
@@ -507,12 +515,34 @@ class Answers(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.addCleanup(stop.set)
         base = f"http://127.0.0.1:{server.server_port}"
-        with mock.patch.object(live.time, "sleep"):
-            self.assertEqual(live.get(base + "/short"), (200, b"x" * 1000))
-            with mock.patch.object(live, "MOST", 999):
-                self.assertEqual(live.get(base + "/short"), (0, b""))
-            with mock.patch.object(live, "LONGEST", 0.2):
-                self.assertEqual(live.get(base + "/slow"), (0, b""))
+        with mock.patch.object(web.time, "sleep"):
+            self.assertEqual(web.get(base + "/short"), (200, b"x" * 1000))
+            with mock.patch.object(web, "MOST", 999):
+                self.assertEqual(web.get(base + "/short"), (0, b""))
+            with mock.patch.object(web, "LONGEST", 0.2):
+                for path in ("/slow", "/heads", "/gone-slow"):  # the text, the headers, and the page that says it is not there
+                    with self.subTest(path):
+                        began = web.time.monotonic()
+                        self.assertEqual(web.get(base + path), (0, b""))
+                        self.assertLess(web.time.monotonic() - began, 5)
+            self.assertEqual(web.get(base + "/gone"), (404, b"x" * 1000))
+
+    def test_tools_that_tests_import_take_no_name_that_another_folder_has(self):
+        look = "import sys; sys.path.insert(0, 'tools'); import family_sync, program_pages, program_repair, program_site; print({'live', 'build'} & set(sys.modules))"
+        done = subprocess.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "set()"), done.stderr)
+
+    def test_links_that_nobody_answers_for_are_no_pass(self):
+        spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")
+        live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(live)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            listed = Path(folder) / "outward.txt"
+            listed.write_text("https://a.example/\nhttps://b.example/\n", encoding="utf-8")
+            for answers, code, says in (([0, 0], 1, "0 of 2 links were judged"), ([200, 0], 0, "1 of 2 links were judged"), ([200, 404], 1, "")):
+                with self.subTest(answers), mock.patch.object(live, "there", side_effect=answers):
+                    self.assertEqual(live.links(mock.Mock(what=listed)), code)
+                    self.assertIn(says, said.getvalue())
 
 
 if __name__ == "__main__":

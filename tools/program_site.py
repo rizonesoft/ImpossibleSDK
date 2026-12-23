@@ -11,7 +11,7 @@ from pathlib import Path
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
 import png_look
-from pages import check_links, clean, code_block, render
+from pages import check_links, clean, code_block, found_by, not_so, render
 
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 
@@ -113,7 +113,7 @@ class Site:
             if fault:
                 self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: the picture {fault}")
                 continue
-            width, height, _ = png_look.read(self.files[name])
+            width, height = png_look.size(self.files[name])
             pictures += f'<img class="{kind}" src="{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
         return f'<figure class="shot">{pictures}</figure>'
 
@@ -152,6 +152,11 @@ class Site:
         kind = "tree" if there.is_dir() else "blob"
         return f"{self.fact['repository']}/{kind}/main/{there.relative_to(self.root.resolve()).as_posix()}{part}"
 
+    def source(self, name):
+        """The text of a file of the program, or of the SDK whose tools its guide may name."""
+        return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
+                     if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
+
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
             where = f"docs/guide/{path.name}"
@@ -164,6 +169,8 @@ class Site:
             if not title.startswith("# ") or not lead or lead.startswith("#"):
                 self.fault(f"{where}: must begin with a title and one paragraph")
                 continue
+            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
+                self.fault(f"{where}: {wrong}")
             body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
                            lambda href: self.target(href, where)) for piece in (lead, rest)]
             self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
@@ -191,10 +198,7 @@ class Site:
         for doc in self.docs:
             text = lambda piece: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", piece))).strip()  # noqa: E731
             entries.append({"t": doc["title"], "h": "", "u": f"{doc['name']}.html", "x": text(doc["lead"])[:160]})
-            parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', doc["body"], flags=re.S)
-            for head, piece in zip(parts[1::2], parts[2::2]):
-                anchor, title = re.match(r'<h[23] id="([^"]+)">(.*?)</h', head, re.S).groups()
-                entries.append({"t": doc["title"], "h": text(title), "u": f"{doc['name']}.html#{anchor}", "x": text(piece)[:240]})
+            entries += found_by(doc["name"], doc["title"], doc["body"])
         return entries
 
     def build(self, get, build):
@@ -209,7 +213,8 @@ class Site:
         for doc in self.docs:
             self.document(doc)
         if self.docs:
-            rows = "".join(f'<li><a href="{d["name"]}.html">{clean(d["title"])}</a><span>{d["lead"]}</span></li>' for d in self.docs)
+            at_home = lambda d: d["lead"].replace('href="#', f'href="{d["name"]}.html#')  # noqa: E731
+            rows = "".join(f'<li><a href="{d["name"]}.html">{clean(d["title"])}</a><span>{at_home(d)}</span></li>' for d in self.docs)
             self.document({"name": "index", "title": "Documentation", "lead": clean(f"How to use {fact['label']}."), "body": f'<ul class="toc-list">{rows}</ul>'})
             self.files["docs/search.json"] = json.dumps(self.index(), ensure_ascii=False, separators=(",", ":"))
         self.page("404.html", "/", "Not found", "This page is not here.",
@@ -244,7 +249,9 @@ class Site:
 def write(files, out):
     """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
     out = Path(out)
-    if out.exists() and any(out.iterdir()) and not (out / "sitemap.xml").is_file():
+    mine = re.search(r"<loc>[^<]+", str(files.get("sitemap.xml")))
+    old = out / "sitemap.xml"
+    if out.exists() and any(out.iterdir()) and not (mine and old.is_file() and mine[0] in old.read_text(encoding="utf-8", errors="replace")):
         raise SiteError([f"{out}: holds something else than a site"])
     out.parent.mkdir(parents=True, exist_ok=True)
     new = Path(tempfile.mkdtemp(dir=out.parent, prefix=out.name + "."))

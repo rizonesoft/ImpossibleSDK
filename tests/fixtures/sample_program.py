@@ -14,6 +14,7 @@ PAGE = {
     "screenshots": [{"name": "first-run", "alt": "The window of the sample with an empty page"}],
 }
 MANIFEST = {"name": "Sample", "label": "Sample", "version": "0.0.0", "tier": 1, "opens": [], "needs": [], "page": PAGE}
+LICENSE = b"MIT License\n\nCopyright (c) 2026 A person\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and more.\n"
 GUIDE = {
     "start": "# Start here\n\nWhat to do first.\n\n## Open it\n\nSee [the keys](keys.md#save) and [the licence](../../LICENSE).\n\n```sh\nsample.exe  # starts\n```\n",
     "keys": "# Keys\n\nEvery key and what it does.\n\n## Save\n\n| Key | What it does |\n| --- | --- |\n| Ctrl+S | Saves |\n",
@@ -36,7 +37,7 @@ def make(root):
     root, icon = Path(root), picture(256, (200, 30, 40), (240, 240, 240))
     files = {"identity/icon-256.png": icon, "identity/icon.ico": struct.pack("<HHHBBBBHHII", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon), 22) + icon,
              "docs/screenshots/first-run-light.png": picture(480, (200, 30, 40), (240, 240, 240)), "docs/screenshots/first-run-dark.png": picture(480, (200, 30, 40), (24, 24, 24)),
-             "LICENSE": b"MIT License\n\nCopyright (c) 2026 A person\n", "app.json": json.dumps(MANIFEST, indent=2).encode()}
+             "LICENSE": LICENSE, "app.json": json.dumps(MANIFEST, indent=2).encode()}
     files.update({f"docs/guide/{name}.md": text.encode() for name, text in GUIDE.items()})
     for name, data in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)

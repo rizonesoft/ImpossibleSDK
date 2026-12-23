@@ -27,7 +27,7 @@ const server = createServer(async (request, reply) => {
 }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${server.address().port}`;
-const pages = ['index.html', '404.html', ...(await readdir(join(site, 'docs')).catch(error => { if (program) return []; throw error; })).filter(n => n.endsWith('.html')).map(n => 'docs/' + n)];
+const pages = ['index.html', '404.html', ...(await readdir(join(site, 'docs')).catch(error => { if (program && error.code === 'ENOENT') return []; throw error; })).filter(n => n.endsWith('.html')).map(n => 'docs/' + n)];
 const docs = pages.some(n => n.startsWith('docs/'));
 const sample = program ? (docs ? pages.find(n => n.startsWith('docs/') && n !== 'docs/index.html') : 'index.html') : 'docs/install.html';
 const entry = program && docs ? JSON.parse(await readFile(join(site, 'docs/search.json'), 'utf8'))[0] : {t: 'im_write', u: 'api-file.html#im_write'};
@@ -125,8 +125,10 @@ try {
       await page.fill('#q', entry.t);
       await page.waitForSelector('#r0');
       await page.keyboard.press('ArrowDown');
+      const chosen = await page.evaluate(() => new URL(document.querySelector('#r0').dataset.url, location.href).href);
+      if (!program && !chosen.endsWith('/docs/' + entry.u)) faults.push(`${name}: searching for ${entry.t} offers ${chosen} first`);
       await page.keyboard.press('Enter');
-      await page.waitForURL(url => url.href.endsWith('/docs/' + entry.u), {timeout: 5000}).catch(() => faults.push(`${name}: searching for ${entry.t} led to ${page.url()}`));
+      await page.waitForURL(url => url.href === chosen, {timeout: 5000}).catch(() => faults.push(`${name}: searching for ${entry.t} led to ${page.url()}`));
       await context.close();
     }
 } finally {

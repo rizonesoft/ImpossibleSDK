@@ -91,6 +91,15 @@ jobs:
         if: steps.program.outputs.address != ''
         with:
           path: _site
+      - uses: actions/upload-artifact@v7
+        if: steps.program.outputs.address != ''
+        with:
+          name: site
+          path: |
+            _site
+            SDK/project.json
+            SDK/tools/site/live.py
+            SDK/tools/site/web.py
 
   deploy:
     needs: build
@@ -106,3 +115,16 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  verify:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+      - name: The live website is this build, byte for byte
+        env:
+          ADDRESS: ${{ needs.build.outputs.address }}
+        run: python3 SDK/tools/site/live.py same _site --base "$ADDRESS" --wait 600

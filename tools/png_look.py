@@ -96,6 +96,17 @@ def read(data):
     return width, height, rows
 
 
+def size(data):
+    """(width, height) of a PNG, from its first chunk alone."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 24:
+        raise PngError("is not a PNG")
+    return struct.unpack_from(">II", data, 16)
+
+
+def _far(a, b):
+    return max(abs(x - y) for x, y in zip(a, b)) > 48
+
+
 def fault(data):
     """What is wrong with a picture of a whole window, or None."""
     try:
@@ -116,7 +127,14 @@ def fault(data):
     else:
         return "is of one colour" if len(colours) == 1 else f"has only {len(colours)} colours"
     for side, line in (("top", rows[0]), ("bottom", rows[-1]), ("left", [r[0] for r in rows]), ("right", [r[-1] for r in rows])):
-        # The edge of a window is a quiet line. Text or a control that is cut there changes along it, back and forth.
-        if sum(max(abs(a - b) for a, b in zip(p, q)) > 48 for p, q in zip(line, line[1:])) > 6:
+        # A bar or a pane may end at the edge of a window. What stands on a ground there, with the same ground on both sides
+        # and less than a third of the edge, is a control or text that is cut.
+        runs = [[line[0], 0, line[0]]]
+        for colour in line:
+            if _far(colour, runs[-1][2]):
+                runs.append([colour, 0, colour])
+            runs[-1][1] += 1
+            runs[-1][2] = colour
+        if any(one[1] * 3 < len(line) and not _far(before[2], after[0]) for before, one, after in zip(runs, runs[1:], runs[2:])):
             return f"is cut at its {side} edge"
     return None

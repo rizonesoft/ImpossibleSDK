@@ -26,7 +26,7 @@ def _git(root, *arguments, check=True):
 
 
 def must_be_clean(root):
-    if _git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+    if _git(root, "status", "--porcelain", "--untracked-files=all").stdout.strip():
         raise RuntimeError("this checkout has changes that are not committed, and the repair would throw them away")
 
 
@@ -55,25 +55,35 @@ def publish(root, change, tries=3):
 
 def repair(root):
     """The parts of README.md that were old, now committed on main."""
+    pin = [None]
+
     def change(root):
+        now = (Path(root) / "sdk.json").read_bytes() if (Path(root) / "sdk.json").is_file() else b""
+        if pin[0] not in (None, now):
+            raise RuntimeError("sdk.json moved in between: the next run does it with the new SDK")
+        pin[0] = now
         parts = program_pages.readme(root, write=True)
+        left = program_pages.check(root, pictures=False)[0] if parts else []
+        if left:  # what a person has to put right first
+            raise program_pages.PageError(left)
         return ["README.md"], f"docs: the generated parts of the README ({', '.join(parts)})" if parts else None, parts
     return publish(root, change)
 
 
-def tell(repository, faults, run=subprocess.run, title=TITLE):
+def tell(repository, faults, run=subprocess.run, title=TITLE, sure=True):
     """One open issue with what is wrong; it is brought up to date, and closed when nothing is left."""
     def gh(*arguments, text=None):
         return run(["gh", *arguments, "--repo", repository], check=True, capture_output=True, text=True, encoding="utf-8", input=text, timeout=120).stdout
+    ours = "A machine cannot put this right:"
     listed = json.loads(gh("issue", "list", "--state", "open", "--limit", "200", "--search", f'"{title}" in:title', "--json", "number,title,body"))
-    issue = next((i for i in listed if i["title"] == title), None)
+    issue = next((i for i in listed if i["title"] == title and i["body"].startswith(ours)), None)  # not one that a person wrote
     if not faults:
-        if issue:
+        if issue and sure:  # where somebody did not answer, what the issue says may still be so
             gh("issue", "close", str(issue["number"]), "--comment", "Nothing is left.")
         return
     # A fault may quote text of the program: in a code block it is no markup and calls nobody.
     said = "\n".join("    " + re.sub(r"[\x00-\x1f]", " ", fault)[:300] for fault in faults[:50])
-    body = f"A machine cannot put this right:\n\n{said}\n\nThis issue closes itself when nothing is left.\n"
+    body = f"{ours}\n\n{said}\n\nThis issue closes itself when nothing is left.\n"
     if not issue:
         gh("issue", "create", "--title", title, "--body-file", "-", text=body)
     elif issue["body"].replace("\r\n", "\n").strip() != body.strip():
@@ -85,7 +95,7 @@ def main():
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--repository", required=True, help="OWNER/NAME, for the issue")
     args = parser.parse_args()
-    faults = []
+    faults, unknown = [], []
     try:
         parts = repair(args.checkout)
         print(f"written: {', '.join(parts)}" if parts else "README.md is as it should be")
@@ -95,9 +105,11 @@ def main():
             print(f"::warning::not known: {text}")
     except program_pages.PageError as error:
         faults += error.faults
+    except RuntimeError as error:
+        faults.append(str(error))
     for fault in faults:
         print(f"::warning::{fault}")
-    tell(args.repository, faults)
+    tell(args.repository, faults, sure=not unknown)
 
 
 if __name__ == "__main__":

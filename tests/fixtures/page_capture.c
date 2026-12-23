@@ -10,7 +10,7 @@ static void *allocate(void *ctx, size_t size) { (void)ctx; return im_alloc(size)
 static void release(void *ctx, void *data, size_t size) { (void)ctx, (void)size; im_free(data); }
 
 /* first-run is a good picture. The others are what the tool has to refuse. */
-static const char *const states[] = {"first-run", "empty", "plain", "cut", "unsteady", "one-theme", "one-size", "twin", "stuck"};
+static const char *const states[] = {"first-run", "empty", "plain", "cut", "unsteady", "one-theme", "one-size", "twin", "stuck", "dark-size", "loud"};
 
 static uint32_t at(int state, bool dark, int x, int y, int width, int height, unsigned unsteady) {
     if (state == 1) return 0;
@@ -19,6 +19,7 @@ static uint32_t at(int state, bool dark, int x, int y, int width, int height, un
     if (state == 4 && x == 40 && y == 40) return 0xFF000000u | unsteady;
     int end = state == 3 ? height : height - 40; /* stripes that run over the edge, or stop before it */
     if (state == 6 && y < 60 && y >= 30 && x >= 100 && x < 200) return ink; /* unlike first-run; twin is the same */
+    if (state >= 9 && y >= 30 && y < 36 && x >= 60 && x < 60 + state * 4) return ink;
     if (y >= 40 && y < end && x >= 40 && x < width - 40 && x / 8 % 2) return ink;
     return y < 20 && y > 2 ? ground - (uint32_t)(y / 2) * 0x010101u : ground;
 }
@@ -37,8 +38,15 @@ int im_main(void) {
     wchar_t home[512]; /* the settings of a real person would stand in the picture */
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", home, 512);
     if (n < 5 || n >= 512 || home[n - 5] != L'\\' || home[n - 4] != L'h' || home[n - 3] != L'o' || home[n - 2] != L'm' || home[n - 1] != L'e') return 3;
+    wchar_t who[8]; /* and so would their name */
+    if (GetEnvironmentVariableW(L"USERNAME", who, 8) != 6 || who[0] != L'p' || who[5] != L'n') return 4;
     if (state == 8) Sleep(INFINITE);
-    bool half = im_equal(args[6], "100") && state != 6;
+    if (state == 10) { /* more words than anybody keeps */
+        char line[1024];
+        memset(line, 'x', sizeof line);
+        for (int i = 0; i < 4096; i++) WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, sizeof line, &(DWORD){0}, NULL);
+    }
+    bool half = im_equal(args[6], "100") && state != 6 && !(state == 9 && im_equal(args[4], "dark"));
     int width = half ? 200 : 400, height = half ? 150 : 300;
     uint32_t *pixels = im_alloc((size_t)width * (size_t)height * 4);
     if (!pixels) return 1;

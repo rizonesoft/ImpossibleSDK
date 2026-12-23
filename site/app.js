@@ -99,6 +99,15 @@ if ($('#family-rows')) (async () => {
     mark.textContent = state;
     mark.className = 'st ' + (state === 'in step' ? 'works' : state === 'unreachable' ? '' : 'part');
   });
+  /* What somebody took without a row has none in the page either. */
+  said.rows.filter(row => row.state === 'no row').forEach(row => {
+    const line = document.createElement('tr'), cells = [row.consumer, row.to, row.owner, row.kind, 'no row'].map(text => {
+      const cell = line.appendChild(document.createElement('td'));
+      return Object.assign(cell.appendChild(document.createElement('span')), {textContent: text});
+    });
+    cells[4].className = 'st part';
+    $('#family-rows tbody').append(line);
+  });
   $('#family-looked').textContent = 'Looked at on ' + said.looked.slice(0, 10) + ' at ' + said.looked.slice(11, 16) + ' UTC.';
 })();
 

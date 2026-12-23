@@ -10,6 +10,11 @@ name: Program repair
 # not changed: this token may not change the first, and the website is published again by the job after this one.
 on:
   workflow_call:
+    inputs:
+      proof:
+        description: What has to pass with each change in a repository that is no program, as words without quotes. Without it, one issue says what is behind.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ jobs:
       contents: write
       issues: write
     outputs:
-      program: ${{ steps.sdk.outputs.commit != '' }}
+      program: ${{ steps.sdk.outputs.program }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,7 +52,8 @@ jobs:
           commit = json.loads(pin.read_text(encoding="utf-8"))["commit"] if pin.is_file() else ""
           if not re.fullmatch(r"([0-9a-f]{40})?", commit):
               raise SystemExit("error: sdk.json: commit is not a commit")
-          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"commit={commit}\n")
+          program = bool(commit) and Path("program/app.json").is_file()  # a pin alone is no program yet
+          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"commit={commit}\nprogram={str(program).lower()}\n")
           PY
       - uses: actions/checkout@v7
         if: steps.sdk.outputs.commit != ''
@@ -62,13 +68,18 @@ jobs:
           ref: main
           path: family
           persist-credentials: false
-      - name: What this repository takes from others, where it is no program
-        if: steps.sdk.outputs.commit == ''
+      - name: What this repository takes from others, where no program is built
+        if: steps.sdk.outputs.program == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY"
+          PROOF: ${{ inputs.proof }}
+        run: |
+          read -ra proof <<< "$PROOF"
+          for pins in "" --pins; do
+            python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY" $pins ${proof:+--proof "${proof[@]}"}
+          done
       - name: The pages of a program
-        if: steps.sdk.outputs.commit != ''
+        if: steps.sdk.outputs.program == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 SDK/tools/program_repair.py program --repository "$GITHUB_REPOSITORY"

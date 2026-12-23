@@ -6,58 +6,27 @@
 
 `same` waits for a fresh publish with --wait seconds. A link fails when its
 server says it is not there; a server that does not answer, or refuses robots,
-is only reported.
+is only reported, unless not one of them answers.
 """
 import argparse
 import json
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from web import get, there  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))
 SITE, REPO = PROJECT["site_url"], PROJECT["repo_url"]
-MOST, LONGEST = 64 << 20, 120  # bytes and seconds of one answer
-AGENT = {"User-Agent": "site-check/1.0", "Cache-Control": "no-cache"}
-
-
-def _all(reply):
-    """The whole answer, or an error: one without an end, or one that trickles, is none."""
-    parts, size, until = [], 0, time.monotonic() + LONGEST
-    while piece := reply.read1(1 << 16):
-        size += len(piece)
-        if size > MOST or time.monotonic() > until:
-            raise OSError("more than an answer")
-        parts.append(piece)
-    return b"".join(parts)
-
-
-def get(url, method="GET", token=None):
-    """(status, body); status 0 when there was no answer. A token is for api.github.com alone."""
-    request = urllib.request.Request(url, headers=AGENT, method=method)
-    if token and url.startswith("https://api.github.com/"):
-        request.add_unredirected_header("Authorization", f"Bearer {token}")  # it goes to no other host
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(request, timeout=30) as reply:
-                return reply.status, _all(reply)
-        except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 502, 503, 504):
-                return error.code, _all(error)
-            status = error.code
-        except (OSError, ValueError):
-            status = 0
-        time.sleep(3 * (attempt + 1))
-    return status, b""
 
 
 def differ(folder, base, mark):
     names = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
-    for needed in ("index.html", "404.html", "docs/search.json"):
+    for needed in ("index.html", "404.html", *(["docs/search.json"] if (folder / "docs").is_dir() or base == SITE.rstrip("/") else [])):
         if needed not in names:
             raise SystemExit(f"{folder} holds no built site: {needed} is missing")
     names.remove("CNAME")  # GitHub keeps it
@@ -85,12 +54,6 @@ def same(args):
     return 0
 
 
-def there(url):
-    """The status alone; a server that does not answer that is asked for the page, but not for an archive."""
-    status = get(url, "HEAD")[0]
-    return get(url)[0] if status in (403, 405, 501) and not url.endswith((".zip", ".xz")) else status
-
-
 def links(args):
     urls = [u for u in args.what.read_text(encoding="utf-8").split() if not u.startswith(("mailto:", SITE))]
     skip = ("https://fonts.googleapis.com", "https://fonts.gstatic.com")
@@ -108,8 +71,9 @@ def links(args):
     if gone:
         print("not there any more:\n" + "\n".join(gone), file=sys.stderr)
         return 1
-    print(f"{len(urls)} links lead somewhere")
-    return 0
+    judged = sum(bool(status) for _, status in answers)
+    print(f"{judged} of {len(urls)} links were judged, and none leads nowhere")
+    return int(bool(urls) and not judged)  # nobody answered, so nothing was looked at
 
 
 def main():
@@ -119,6 +83,7 @@ def main():
     parser.add_argument("--base", default=SITE)
     parser.add_argument("--wait", type=int, default=0)
     args = parser.parse_args()
+    args.base = args.base.rstrip("/")
     return (same if args.job == "same" else links)(args)
 
 

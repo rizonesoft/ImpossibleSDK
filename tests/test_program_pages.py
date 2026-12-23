@@ -1,5 +1,6 @@
 """The pages of a program are made from its app.json, and no text of it becomes markup."""
 import copy
+import importlib.util
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -35,6 +37,14 @@ MEMBERS = [
 ]
 
 
+def site_tool():
+    """tools/site/build.py under a name of its own: tests of the SDK's build import a build.py too."""
+    spec = importlib.util.spec_from_file_location("site_build_of_pages", ROOT / "tools/site/build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class Program(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -43,7 +53,7 @@ class Program(unittest.TestCase):
         for name in ("identity/banner-dark.png", "identity/banner-light.png", "docs/screenshots/first-run-dark.png", "docs/screenshots/first-run-light.png"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_bytes(b"a picture")
-        (self.root / "LICENSE").write_text("MIT License\n\nCopyright (c) 2026 A person\n", encoding="utf-8")
+        (self.root / "LICENSE").write_bytes(sample_program.LICENSE)
         (self.root / "README.md").write_text(program_pages.new_readme("Sample", "## My own words\n\nThey stay, `<b>` and all.\n"), encoding="utf-8")
         self.manifest = copy.deepcopy(MANIFEST)
         self.save()
@@ -136,6 +146,32 @@ class Readme(Program):
         (self.root / "README.md").symlink_to(outside)
         self.refused("README.md: missing")
 
+    def test_readme_of_a_link_to_another_program_is_refused(self):
+        other = self.root.parent / "other.json"
+        shutil.move(self.root / "app.json", other)
+        try:
+            (self.root / "app.json").symlink_to(other)
+        except OSError:
+            self.skipTest("a link needs a right there")
+        self.refused("app.json: leads out of the program")
+
+    def test_readme_names_the_licence_by_its_own_words(self):
+        gpl = "                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n\n Copyright (C) 2007 Free Software Foundation\n"
+        for text, name in ((gpl, "GPL-3.0-only"), ("Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/\n", "Apache-2.0"), (sample_program.LICENSE.decode(), "MIT"),
+                           ("This is not the MIT License. All rights reserved.\n", None), ("MIT License\n\nAll rights reserved.\n", None), ("Terms of use. See the " + gpl, None), ("x" * 5000 + gpl, None)):
+            with self.subTest(text[:40]):
+                (self.root / "LICENSE").write_text(text, encoding="utf-8")
+                if name:
+                    self.assertEqual(program_pages.licence(self.root / "LICENSE"), name)
+                else:
+                    self.refused("LICENSE: is none of")
+
+    def test_readme_of_a_program_without_a_repository_says_what_works_where_it_is(self):
+        self.manifest["page"]["repository"] = None
+        self.save()
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertIn("ImpossibleSDK.git ../SDK\npython ../SDK/tools/bootstrap.py\npython ../SDK/tools/app_build.py .\n", self.text())
+
     def test_readme_shows_a_label_as_text(self):
         self.manifest["label"] = "<b>*Bold*</b> [x](y)"
         self.save()
@@ -205,7 +241,8 @@ class Screenshots(Program):
     def test_screenshot_of_a_program_that_does_not_heed_what_it_is_asked_is_refused(self):
         before = self.files()
         for state, says in (("one-theme", "one-theme, dark: the picture is the same as that of one-theme, light"),
-                            ("one-size", "one-size: is 400 by 300 at 200 percent and 400 by 300 at 100"),
+                            ("one-size", "one-size, light: is 400 by 300 at 200 percent and 400 by 300 at 100"),
+                            ("dark-size", "^dark-size, dark: is 400 by 300 at 200 percent and 400 by 300 at 100$"),
                             ("twin", "twin, light: the picture is the same as that of first-run, light")):
             with self.subTest(state):
                 self.name(*["first-run"][:state == "twin"], state)
@@ -218,6 +255,52 @@ class Screenshots(Program):
         with mock.patch.object(program_pages, "LONGEST", 4), self.assertRaisesRegex(program_pages.PageError, "stuck, light: Sample-capture.exe did not end within 4 seconds"):
             program_pages.screenshots(self.root, write=True)
         self.capture.unlink()  # Windows keeps the file of a program that still runs
+
+    def test_screenshot_of_a_program_that_talks_much_is_taken(self):
+        self.name("loud")
+        self.assertEqual(program_pages.screenshots(self.root, write=True), ["loud"])
+
+    def test_screenshot_runs_hidden_and_keeps_little_of_what_it_says(self):
+        with mock.patch.object(program_pages.private_desktop, "run", return_value=mock.Mock(returncode=2)) as run, self.assertRaises(program_pages.PageError):
+            program_pages._take(self.capture, "first-run", "dark")
+        self.assertTrue(run.call_args.kwargs["force_private"])
+        self.assertLessEqual(run.call_args.kwargs["max_output_bytes"], 1 << 20)
+
+    def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
+        draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
+        good = {(n, t, s): draw(i * 40, j * 90, 7, s * 2 + 200) for i, n in enumerate(("one", "two")) for j, t in enumerate(program_pages.THEMES) for s in (200,)}
+        good |= {(n, t, 100): draw(1, 2, 3, 300) for n in ("one", "two") for t in program_pages.THEMES}
+        with mock.patch.object(program_pages, "_take", lambda capture, name, theme, scale=200: good[name, theme, scale]):
+            self.name("one", "two")
+            program_pages.screenshots(self.root, write=True)
+            kept = dict(good)
+            self.name("one", "two", "three")
+            good.update({("three", t, s): good["one", t, s] for t in program_pages.THEMES for s in (100, 200)})
+            with self.assertRaisesRegex(program_pages.PageError, "three, light: the picture is the same as that of one, light"):  # one was not taken again
+                program_pages.screenshots(self.root, write=True)
+            self.name("one", "two")
+            with self.capture.open("ab") as program:
+                program.write(b"\0")
+            self.assertEqual(program_pages.screenshots(self.root, look=True), [])
+            good["two", "dark", 100] = b"no picture"
+            with self.assertRaisesRegex(program_pages.PageError, "two, dark: the picture at 100 percent is not a PNG"):
+                program_pages.screenshots(self.root, look=True)
+            good.update(kept)
+            bad = png([[9, 9, 9] * 600] * 600, colour=2)
+            good["two", "dark", 200] = bad  # the program and the folder agree, and it is still no picture
+            (self.shots / "two-dark.png").write_bytes(bad)
+            with self.assertRaisesRegex(program_pages.PageError, "two, dark: the picture is of one colour"):
+                program_pages.screenshots(self.root, look=True)
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right there")
+    def test_screenshot_folder_that_leads_out_is_refused(self):
+        outside = self.root.parent / "outside"
+        shutil.move(self.shots, outside)
+        self.shots.symlink_to(outside)
+        before = {p.name: p.read_bytes() for p in outside.iterdir()}
+        with self.assertRaisesRegex(program_pages.PageError, "docs/screenshots: leads out of the program"):
+            program_pages.screenshots(self.root, write=True)
+        self.assertEqual({p.name: p.read_bytes() for p in outside.iterdir()}, before)
 
     def test_screenshot_writing_that_stops_half_way_is_seen_and_made_again(self):
         real, done = program_pages._replace, []
@@ -266,6 +349,14 @@ class Pictures(unittest.TestCase):
                 self.assertEqual(png_look.fault(png(rows, colour=2)), f"is cut at its {side} edge")
 
 
+    def test_one_wide_control_that_is_cut_is_named_and_a_bar_is_not(self):
+        ground = lambda x, y: (240, 240, 230 + (x + y) % 9)  # noqa: E731
+        for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, "is cut at its bottom edge"), (lambda x, y: y > 180, None),  # a button, a status bar
+                             (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None)):  # a pane at one side, and at both
+            rows = [[v for x in range(200) for v in ((0, 90, 200) if stands(x, y) else ground(x, y))] for y in range(200)]
+            self.assertEqual(png_look.fault(png(rows, colour=2)), says)
+
+
 class Website(Program):
     """The site of a made-up program: every page, no dead link, and nothing of the program becomes markup."""
 
@@ -306,6 +397,38 @@ class Website(Program):
         files = self.site()
         self.assertFalse([n for n in files if n.startswith("docs/")])
         self.assertNotIn("Read the docs", files["index.html"])
+
+    def test_site_search_knows_the_words_in_code_and_a_list_leads_to_the_right_page(self):
+        self.guide("start", "# Start here\n\nWhat to do [first](#open-it).\n\n## Open it\n\nPress `Ctrl+F9` twice.\n")
+        files = self.site()
+        entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "start.html#open-it")
+        self.assertEqual(entry["k"], "Ctrl+F9")
+        self.assertIn('href="start.html#open-it"', files["docs/index.html"])
+
+    def test_site_refuses_a_guide_that_says_what_is_not_so(self):
+        for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
+                           ("See `docs/gone.md`.", "names docs/gone.md, which is not there"), ("Sample 9.9.9 is out.", "says Sample 9.9.9, and app.json says 0.0.0")):
+            self.guide("keys", f"# Keys\n\nEvery key.\n\n## Save\n\n{text}\n")
+            with self.subTest(text):
+                if not says:
+                    self.site()
+                    continue
+                with self.assertRaisesRegex(program_pages.PageError, "docs/guide/keys.md: " + re.escape(says)):
+                    self.site()
+
+    def test_two_programs_have_their_own_words_and_colours(self):
+        one = self.site()
+        self.manifest.update(name="Other", label="Another One", version="2.0.0")
+        self.manifest["page"].update(line="It does something else entirely.", address="https://other.impossibleos.co/", repository="https://github.com/rizonesoft/Other")
+        self.save()
+        (self.root / "identity/icon-256.png").write_bytes(sample_program.picture(256, (20, 60, 220), (240, 240, 240)))
+        two = self.site()
+        self.assertEqual(set(one), set(two))
+        for name, text in two.items():
+            if name.endswith((".html", ".xml", ".txt")) or name == "CNAME":
+                self.assertNotRegex(text, "(?i)sample[.]impossibleos|rizonesoft/Sample|<title>[^<]*Sample")
+        self.assertNotEqual(one["style.css"], two["style.css"])
+        self.assertIn("releases/tag/v2.0.0", two["index.html"])
 
     def test_site_shows_markup_of_a_program_as_text(self):
         self.manifest["page"]["highlights"] = ["It says {{label}} and that is all"]
@@ -353,15 +476,18 @@ class Website(Program):
         self.assertEqual(run("--check").returncode, 0)
         (out / "sitemap.xml").unlink()
         self.assertIn("holds something else than a site", run("--out", str(out)).stderr)
-        (out / "sitemap.xml").write_text("old", encoding="utf-8")
+        (out / "sitemap.xml").write_text("<loc>https://other.impossibleos.co/</loc>", encoding="utf-8")
+        self.assertIn("holds something else than a site", run("--out", str(out)).stderr)  # the site of another program
+        ours = "<loc>https://sample.impossibleos.co/</loc><loc>old</loc>"
+        (out / "sitemap.xml").write_text(ours, encoding="utf-8")
         before, real = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}, Path.rename
 
         def held(path, to):  # the old site has moved away, and the new one cannot take its place
-            if Path(to) == out and not (path / "sitemap.xml").read_bytes() == b"old":
+            if Path(to) == out and not (path / "sitemap.xml").read_text(encoding="utf-8") == ours:
                 raise PermissionError(13, "in use")
             return real(path, to)
         with mock.patch.object(Path, "rename", held), self.assertRaises(PermissionError):
-            program_site.write({"index.html": "new", "sitemap.xml": "new"}, out)
+            program_site.write({"index.html": "new", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, out)
         self.assertEqual({p: p.read_bytes() for p in out.rglob("*") if p.is_file()}, before)
         self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith("out.")], [])
         self.assertTrue((out / "index.html").exists())
@@ -383,6 +509,9 @@ class Drift(Program):
         super().setUp()
         sample_program.make(self.root)
         self.members = [*MEMBERS]
+        listed = mock.patch.object(program_pages, "family", lambda *_: self.members)  # the repair reads the real list
+        listed.start()
+        self.addCleanup(listed.stop)
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"], "topics": ["windows", "sample"]}
         self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
@@ -408,6 +537,11 @@ class Drift(Program):
         (self.root / "docs/guide/start.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
         self.assertRegex("\n".join(self.look()[0]), "docs/guide/start.md: leads nowhere: gone.md")
         sample_program.make(self.root)
+        readme = self.text()
+        for more, says in (("[x](docs/gone.md)", "README.md: leads nowhere: docs/gone.md"), ("[x](../../secret)", "README.md: leads nowhere: ../../secret"), ("Sample 3.0.0 is out.", "README.md: says Sample 3.0.0, and app.json says 0.0.0")):
+            (self.root / "README.md").write_text(readme + more + "\n", encoding="utf-8")
+            self.assertEqual(self.look()[0], [says])
+        (self.root / "README.md").write_text(readme, encoding="utf-8")
         self.members = MEMBERS[:2]
         self.assertRegex("\n".join(self.look()[0]), "https://github.com/rizonesoft/Sample is missing")
         self.members = MEMBERS
@@ -478,6 +612,32 @@ class Drift(Program):
             self.assertEqual(program_repair.repair(near), ["what"])
         self.assertEqual(self.git(far, "log", "--format=%s", "main").split("\n")[1:], ["another run", "a program"])
 
+    def test_repair_commits_nothing_that_the_check_refuses(self):
+        program_pages.readme(self.root, write=True)
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more") + "\n[x](gone.md)\n", encoding="utf-8")
+        far, near = self.repository()
+        with self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
+            program_repair.repair(near)
+        self.assertEqual(self.git(far, "rev-list", "--count", "main"), "1")
+
+    def test_repair_stops_when_the_sdk_moved_in_between(self):
+        program_pages.readme(self.root, write=True)
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        (self.root / "sdk.json").write_text("{}", encoding="utf-8")
+        far, near = self.repository()
+        real = program_repair._git
+
+        def new_sdk_first(root, *arguments, **more):
+            if arguments[0] != "push" or "2" in (near / "sdk.json").read_text(encoding="utf-8"):
+                return real(root, *arguments, **more)
+            (self.root / "sdk.json").write_text('{"sdk": 2}', encoding="utf-8")
+            self.git(self.root, "commit", "-qam", "a new SDK")
+            self.git(self.root, "push", "-q", str(far), "main")
+            return real(root, *arguments, **more)
+        with mock.patch.object(program_repair, "_git", new_sdk_first), self.assertRaisesRegex(RuntimeError, "sdk.json moved in between"):
+            program_repair.repair(near)
+        self.assertEqual(self.git(far, "log", "-1", "--format=%s", "main"), "a new SDK")
+
     def test_repair_leaves_a_checkout_with_changes_alone(self):
         program_pages.readme(self.root, write=True)
         _, near = self.repository()
@@ -502,6 +662,11 @@ class Drift(Program):
             calls.clear()
             program_repair.tell("rizonesoft/Sample", faults, run=gh)
             self.assertEqual([c[1] for c in calls], ["list", *([does] if does else [])])
+            if does == "edit":  # what it says may still be so where somebody did not answer, and one that a person wrote is theirs
+                program_repair.tell("rizonesoft/Sample", [], run=gh, sure=False)
+                mine = [{**issues[0], "body": "I wrote this."}]
+                program_repair.tell("rizonesoft/Sample", [], run=lambda command, **more: calls.append(command[1:3]) or mock.Mock(stdout=json.dumps(mine)))
+                self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list"])
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
 
@@ -514,8 +679,7 @@ class Drift(Program):
 
 class FamilyPage(unittest.TestCase):
     def test_site_of_the_sdk_shows_every_row_and_no_state_it_does_not_know(self):
-        sys.path.insert(0, str(ROOT / "tools/site"))
-        import build as site_build
+        site_build = site_tool()
         page = site_build.Site.shared(mock.Mock(read=lambda name: (ROOT / name).read_text(encoding="utf-8"), repository_link=lambda target, where: target))
         rows = json.loads((ROOT / "site/family.json").read_text(encoding="utf-8"))["rows"]
         self.assertEqual(re.findall('data-row="([^"]+)"', page.body), [f"{row['consumer']} {row['to']}" for row in rows])
@@ -552,6 +716,8 @@ class Facts(unittest.TestCase):
         for where, change in (
             ("page.line", {"line": "Short"}), ("page.line", {"line": "A line with <script>alert(1)</script> in it"}), ("page.line", {"line": "A line that is long " * 10}),
             ("page.line", {"line": "A line that ends <!-- /page:head --> its part"}), ("page.line", {"line": "A line with a\nbreak in the middle of it"}), ("page.line", {"line": 7}),
+            ("page.line", {"line": "~~~ opens a piece of code there"}), ("page.line", {"line": "# A heading that nobody asked for"}), ("page.highlights[0]", {"highlights": ["- a list in a list"]}),
+            ("page.highlights[0]", {"highlights": ["1. a list with numbers"]}), ("page.highlights[0]", {"highlights": ["    a piece of code"]}), ("page.line", {"line": "See https://bad.example/ for all of it"}),
             ("page.topics", {"topics": []}), ("page.topics", {"topics": ["Windows"]}), ("page.topics", {"topics": ["a", "a"]}), ("page.topics", {"topics": [None]}),
             ("page.address", {"address": "http://sample.impossibleos.co/"}), ("page.address", {"address": "javascript:alert(1)"}), ("page.address", {"address": "https://a.co/) [x](y"}),
             ("page.address", {"address": "https://a.co/../b"}), ("page.address", {"address": "https://user@a.co/"}), ("page.address", {"address": []}),
@@ -562,6 +728,11 @@ class Facts(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 self.assertEqual([field for field, _ in self.faults(**change)], [where])
+        self.assertEqual(self.faults(highlights=["64 squares, and 3.5 seconds for each"]), [])
+        began = time.monotonic()  # each of these once took longer the longer it was, without an end
+        for address in ("https://" + "a" * 180, "https://a.co/" + "a" * 180 + "!", "https://a.co/" + "a." * 90 + "!"):
+            self.assertEqual([field for field, _ in self.faults(address=address)], ["page.address"])
+        self.assertLess(time.monotonic() - began, 5)
         self.assertEqual([field for field, _ in app_json.validate_data({**MANIFEST, "page": []}, tiers=[0, 1])], ["page"])
 
 
@@ -584,6 +755,17 @@ class Family(unittest.TestCase):
             self.assertIn("{{family}}", text)
             self.assertNotRegex(text, r"https://\w+\.impossibleos\.co")
 
+    def test_the_built_header_has_the_members_of_the_list_and_no_other(self):
+        site_build = site_tool()
+        page = object.__new__(site_build.Site)
+        page.members, page.project = program_pages.family(), {"repo_url": "https://github.com/rizonesoft/ImpossibleSDK"}
+        page.fill = lambda name, **values: values["family"]
+        want = [a for m, a in program_pages.shown(page.members) if m["header"] and m["repository"] != page.project["repo_url"]]
+        self.assertGreaterEqual(len(want), 2)
+        self.assertEqual(re.findall('href="([^"]+)"', page.header("")), want)
+        page.members = page.members[:-1] + [{**page.members[0], "name": "Newcomer", "short": "New", "site": "https://new.impossibleos.co/", "repository": "https://github.com/rizonesoft/New", "header": True}]
+        self.assertIn('href="https://new.impossibleos.co/"', page.header(""))
+
     def test_a_bad_list_is_refused_by_name(self):
         good = MEMBERS[0]
         for where, members in (("members:", []), ("members\\[0\\]:", [{"name": "x"}]), ("members\\[0\\].site", [{**good, "site": "javascript:x"}]), ("members\\[0\\].kind", [{**good, "kind": "x"}]), ("members\\[0\\].header", [{**good, "header": 1}]),
@@ -592,7 +774,7 @@ class Family(unittest.TestCase):
                 self.assertRegex("\n".join(program_pages.check_family({"members": members})), where)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "family.json"
-            for text in ('{"members": [', "[]"):
+            for text in ('{"members": [', "[]", '{"members": [], "members": ' + json.dumps(MEMBERS) + "}"):
                 path.write_text(text, encoding="utf-8")
                 with self.assertRaisesRegex(program_pages.PageError, "family.json: "):
                     program_pages.family(path)

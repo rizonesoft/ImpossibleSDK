@@ -249,17 +249,18 @@ def _check_limits(raw, field):
 
 
 # What a public page of the program says about it. Text goes into Markdown and HTML, so what could be either is refused.
-PAGE_FORBIDDEN = "<>[]|`*_\\"
+PAGE_FORBIDDEN = "<>[]|`*_\\~"
 _PAGE_KEYS = ("line", "topics", "address", "repository", "highlights", "screenshots")
 _COMPUTED = frozenset({"version", "status", "commit", "release", "licence", "license", "count", "counts", "tests", "size", "stars"})
 _TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
 _SHOT_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-_ADDRESS_RE = re.compile(r"https://[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}/(?:[A-Za-z0-9_~-]+(?:\.[A-Za-z0-9_~-]+)*/?)*")
+_ADDRESS_RE = re.compile(r"https://[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}/([A-Za-z0-9_~./-]*)")
 _REPOSITORY_RE = re.compile(r"https://github\.com/[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
 
 
 def check_address(value, field):
-    if value is None or isinstance(value, str) and len(value) <= 200 and _ADDRESS_RE.fullmatch(value):
+    found = _ADDRESS_RE.fullmatch(value) if isinstance(value, str) and len(value) <= 200 else None
+    if value is None or found and ".." not in found[1] and "//" not in found[1] and not re.search(r"(?:^|/)[./]|\.(?:/|$)", found[1]):
         return []
     return [(field, f"must be null, or an address such as https://calculator.impossibleos.co/ (got {value!r})")]
 
@@ -270,10 +271,20 @@ def check_repository(value, field):
     return [(field, f"must be null, or a repository such as https://github.com/rizonesoft/Calculator (got {value!r})")]
 
 
+def check_page_text(value, field, shortest, longest):
+    """A line of its own in a README: it begins with a letter, so it opens no heading, list, table or piece of code there."""
+    faults = _check_clean_text(value, field, shortest, longest, forbid_chars=PAGE_FORBIDDEN)
+    if not faults and not (value[0].isalnum() and not re.match(r"\d+[.)](?:\s|$)", value)):
+        faults = [(field, "must begin with a letter, or with a number that is no item of a list")]
+    if not faults and re.search(r"://|www\.", value):
+        faults = [(field, "must not hold an address: it has a field of its own")]
+    return faults
+
+
 def _check_texts(raw, field, most, shortest, longest):
     if not isinstance(raw, list) or len(raw) > most:
         return [(field, f"must be an array of at most {most}")]
-    return [fault for i, text in enumerate(raw) for fault in _check_clean_text(text, f"{field}[{i}]", shortest, longest, forbid_chars=PAGE_FORBIDDEN)]
+    return [fault for i, text in enumerate(raw) for fault in check_page_text(text, f"{field}[{i}]", shortest, longest)]
 
 
 def _check_page(raw, field):
@@ -282,7 +293,7 @@ def _check_page(raw, field):
     faults = [(f"{field}.{key}", "is computed, never written here" if key in _COMPUTED else "unknown key") for key in sorted(set(raw) - set(_PAGE_KEYS))]
     faults += [(f"{field}.{key}", "missing required field") for key in _PAGE_KEYS if key not in raw]
     if "line" in raw:
-        faults += _check_clean_text(raw["line"], f"{field}.line", 20, 160, forbid_chars=PAGE_FORBIDDEN)
+        faults += check_page_text(raw["line"], f"{field}.line", 20, 160)
     if "topics" in raw:
         topics = raw["topics"]
         if not isinstance(topics, list) or not 1 <= len(topics) <= 20 or not all(isinstance(t, str) and _TOPIC_RE.fullmatch(t) for t in topics) or len(set(topics)) != len(topics):

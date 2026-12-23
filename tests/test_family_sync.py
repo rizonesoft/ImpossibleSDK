@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -102,6 +103,18 @@ class Map(unittest.TestCase):
         del data["rows"][0]["owner"]
         self.assertIn("rows[0]: a row of kind copy has consumer, from, kind, owner, to", family_sync.check_rows(data))
         data = copy.deepcopy(DATA)
+        for change in ({"kind": ["copy"]}, {"kind": {}}, {"owner": ["Owner"]}, {"consumer": {}}, {"to": None}, {"from": [1]}):
+            with self.subTest(change):
+                data = copy.deepcopy(DATA)
+                data["rows"][0].update(change)
+                self.assertEqual(len(family_sync.check_rows(data)), 1)
+        data = copy.deepcopy(DATA)
+        data["rows"].append({**data["rows"][4], "key": ["commit"]})  # what a row without a key means
+        self.assertEqual(family_sync.check_rows(data), ["rows[5]: Taker pin.json has a row already"])
+        data = copy.deepcopy(DATA)
+        data["owned"].append({"owner": ["Owner"], "path": "art"})
+        self.assertIn("owned[1]", family_sync.check_rows(data)[0])
+        data = copy.deepcopy(DATA)
         data["owned"].append({"owner": "Owner", "path": ".."})
         self.assertIn("owned[1]", family_sync.check_rows(data)[0])
         self.assertEqual(family_sync.check_rows(DATA), [])
@@ -148,6 +161,22 @@ class Rows(Case):
         self.assertIn("make.py says: no", dict((to, more) for to, _, more in self.said())["made.txt"])
         self.assertEqual((self.root / "beside/Taker/made.txt").read_text(encoding="utf-8"), "WORDS loud")
 
+    def test_rows_of_a_made_part_need_a_tool_that_makes_it(self):
+        self.commit("Owner", {"make.py": "print('nothing to do')\n"})
+        self.assertIn(("made.txt", "changed", "made again it is another one: made.txt"), self.said())
+        inside = ("import re\nfrom pathlib import Path\nat = Path('made.txt')\ntext = at.read_text()\n"
+                  "new = re.sub('(<!-- page:x -->).*?(<!-- /page:x -->)', r'\\1\\nWORDS\\n\\2', text, flags=re.S)\nif new != text: at.write_text(new, newline='\\n')\n")
+        self.commit("Owner", {"make.py": inside})
+        self.commit("Taker", {"made.txt": "mine\n<!-- page:x -->\nWORDS\n<!-- /page:x -->\nmine too\n"})
+        self.assertEqual(self.odd(), [])  # it writes only what differs, between its marks
+        self.commit("Owner", {"make.py": "print('nothing to do')\n"})
+        self.assertEqual(self.odd(), [("made.txt", "changed")])
+
+    def test_rows_of_a_made_part_get_no_token_and_no_home(self):
+        self.commit("Owner", {"make.py": "import os\nfrom pathlib import Path\nassert 'GH_TOKEN' not in os.environ and 'SSH_AUTH_SOCK' not in os.environ\nassert str(Path.home()) != " + repr(str(Path.home())) + "\n" + MAKE})
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x", "SSH_AUTH_SOCK": "x"}):
+            self.assertEqual(self.odd(), [])
+
     def test_rows_of_a_pin(self):
         def word():
             return next((w, more) for to, w, more in self.said() if to == "pin.json")
@@ -173,9 +202,53 @@ class Rows(Case):
         self.assertEqual(self.odd(), [("pin.json", "behind")])
         self.commit("Taker", {"pin.json": json.dumps({"commit": second})})
         self.assertEqual(self.odd(), [])
+        self.green = self.first
+        self.assertIn(("pin.json", "changed", f"{second[:12]} is newer than {self.first[:12]}, the newest commit that a Build proved"), self.said())
         self.commit("Taker", {"pin.json": json.dumps({"commit": self.first})})
-        self.green = self.first  # nothing newer has a green Build, so nothing newer can be taken
+        self.assertEqual(self.odd(), [])  # nothing newer has a green Build, so nothing newer can be taken
+
+    def test_rows_of_a_pin_count_the_releases_that_the_owner_has(self):
+        for number in "12":
+            new = self.commit("Owner", {"new.txt": number}, days=1)
+            self.git(self.root / "Owner.git", "tag", *(["-a", "-m", "x"] if number == "1" else []), f"v1.{number}.0", new)  # the copy beside knows no tag
+        self.assertEqual(self.odd(), [("pin.json", "behind")])
+        self.commit("Owner", {"make.py": None})
+        self.assertIn(("pin.json", "gone", "Owner has no make.py"), self.said())
+
+    def test_rows_when_git_fails_are_not_known(self):
+        self.commit("Taker", {"pictures/a.svg": "b", "some/x.png": "z"})
+        self.commit("Owner", {"new.txt": "1"}, days=9)
+        self.assertEqual({word for to, word, _ in self.said() if to in ("pictures/a.svg", "some", "pin.json")}, {"changed", "behind"})
+        real = family_sync._git
+        for command, rows in (("ls-tree", ["some"]), ("log", ["pictures/a.svg", "some", "pin.json"]), ("rev-list", ["pin.json"])):
+            def failing(folder, *arguments, **more):
+                return subprocess.CompletedProcess(arguments, 128, "", "fatal: disk") if arguments[0] == command else real(folder, *arguments, **more)
+            with self.subTest(command), mock.patch.object(family_sync, "_git", failing):
+                for row in self.data["rows"]:
+                    if row["to"] in rows:
+                        self.assertEqual(self.family.judge(row), ("unreachable", f"git {command}: fatal: disk"))
+
+    def test_rows_of_a_checkout_that_is_cut_short_are_read_from_a_copy(self):
+        self.commit("Taker", {"words.txt": "words "[:5] + " ", "more.txt": "1"})
+        work = self.root / "beside/Taker"
+        subprocess.run(["rm", "-rf", str(work)] if os.name != "nt" else ["cmd", "/c", "rmdir", "/s", "/q", str(work)], check=True)
+        self.git(self.root, "clone", "-q", "--depth", "1", (self.root / "Taker.git").as_uri(), str(work))
+        self.git(work, "remote", "set-url", "origin", "https://github.com/rizonesoft/Taker.git")
         self.assertEqual(self.odd(), [])
+        self.assertEqual(self.family.repo("Taker").folder, self.root / "cache/Taker.git")
+
+    def test_rows_of_a_remote_that_hangs_come_from_the_last_copy(self):
+        self.said(beside=False)
+        real = family_sync._git
+
+        def hangs(folder, *arguments, **more):
+            if arguments[0] == "ls-remote":
+                raise family_sync.Unreachable("git ls-remote: TimeoutExpired")
+            return real(folder, *arguments, **more)
+        with mock.patch.object(family_sync, "_git", hangs):
+            said = self.said(beside=False)
+        self.assertEqual({word for _, word, _ in said}, {"unreachable"})
+        self.assertIn("the last copy", said[0][2])
 
     def test_rows_of_who_does_not_answer(self):
         self.green = "nobody"
@@ -199,9 +272,15 @@ class Rows(Case):
         self.commit("Taker", {"deep/down/more.svg": "1", "deep/down/most.svg": "2"})
         self.assertIn(("deep/down", "no row", "2 taken, and the map does not say so"), self.said())  # one line for a folder of them
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": "art", "consumer": "Taker", "to": "deep/down", "part": True}]
-        self.assertNotIn("no row", dict(self.odd()).values())
+        self.assertEqual(self.odd(), [("deep/down", "gone")])  # art/set/1.svg is no art/1.svg: a row that is wrong is not hidden either
+
+    def test_rows_that_nobody_could_look_for_are_said(self):
+        self.said()
+        self.family.repos["Taker"] = family_sync.Unreachable("Taker: nobody answered")
+        self.assertIn(({"kind": "copy", "owner": "Taker", "from": "", "consumer": "Taker", "to": "every file"}, "unreachable"), [(row, word) for row, word, _ in self.family.status()])
 
     def test_rows_of_a_private_program_are_not_public(self):
+        self.first = self.commit("Owner", {"tools/app_build.py": "build"}, days=20)
         work = self.root / "beside/Hidden"
         self.git(self.root, "init", "-q", "-b", "main", str(work))
         (work / "sdk.json").write_text(json.dumps({"commit": self.first}), encoding="utf-8")
@@ -234,6 +313,9 @@ words = Path('words.txt').read_text().strip()
 """
 
 
+YES = [sys.executable, "-c", ""]
+
+
 class Repair(Case):
     """Each repository puts itself right, and only on its own main."""
 
@@ -245,7 +327,8 @@ class Repair(Case):
     def repair(self, **more):
         family = family_sync.Family(self.data, beside=None, cache=self.root / "cache", get=self.get, now=NOW, there=lambda url: 200,
                                     addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
-        return family_sync.repair(family, "Taker", self.near, **more)
+        self.done, self.left, self.unknown = family_sync.repair(family, "Taker", self.near, **{"proof": YES, **more})
+        return self.done, self.left
 
     def shown(self, path):
         return self.git(self.far, "show", f"main:{path}")
@@ -287,7 +370,7 @@ class Repair(Case):
         self.assertEqual(len(self.repair(proof=[sys.executable, "-c", "raise SystemExit(open('pictures/a.svg').read() not in ('a', 'newer'))"])[0]), 2)
         next(r for r in self.data["rows"] if r["kind"] == "pin")["review"] = True
         self.assertEqual(family_sync.check_rows(self.data), [])
-        done, left = self.repair(pins=True, proof=[sys.executable, "-c", ""])
+        done, left = self.repair(pins=True, proof=YES)
         self.assertEqual(done, [])
         self.assertIn("behind, and it moves only with a review", left[0])
 
@@ -298,6 +381,50 @@ class Repair(Case):
             self.repair()
         self.assertEqual((self.near / "words.txt").read_text(encoding="utf-8"), "a session writes here")
         self.assertEqual(self.shown("pictures/a.svg"), "a")
+
+    def test_repair_leaves_a_new_file_of_a_session_alone(self):
+        self.commit("Owner", {"art/set/2.svg": "newer"})
+        (self.near / "set/mine.svg").write_text("not committed yet", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "not committed"):
+            self.repair()
+        self.assertEqual((self.near / "set/mine.svg").read_text(encoding="utf-8"), "not committed yet")
+        (self.near / ".git/info/exclude").write_text("mine.svg\nnew.svg\n", encoding="utf-8")  # git does not speak of these
+        self.commit("Owner", {"art/set/new.svg": "of the owner"})
+        (self.near / "set/new.svg").write_text("of the session", encoding="utf-8")
+        self.assertIn("set/new.svg is there and not committed", self.repair()[1][0])
+        (self.near / "set/new.svg").unlink()
+        self.assertEqual(len(self.repair()[0]), 1)
+        self.assertEqual((self.near / "set/mine.svg").read_text(encoding="utf-8"), "not committed yet")
+
+    def test_repair_without_a_proof_changes_nothing(self):
+        self.commit("Owner", {"art/a.svg": "newer"}, days=9)
+        for pins, to in ((False, "pictures/a.svg"), (True, "pin.json")):
+            done, left = self.repair(proof=None, pins=pins)
+            self.assertEqual((done, len(left)), ([], 1))
+            self.assertRegex(left[0], f"{to}, taken from Owner: behind, and there is no proof")
+        self.assertEqual(self.shown("pictures/a.svg"), "a")
+
+    def test_repair_takes_nothing_from_an_answer_that_is_none(self):
+        self.commit("Owner", {"art/set/2.svg": "newer"})
+        for files in (lambda repo, path=None: {}, mock.Mock(side_effect=family_sync.Unreachable("git ls-tree: fatal: disk"))):
+            with mock.patch.object(family_sync.Repo, "files", files):
+                self.assertEqual(self.repair(), ([], []))
+            self.assertIn("set, taken from Owner", self.unknown[0])  # so the issue stays open
+        self.assertEqual(self.shown("set/1.svg"), "1")
+
+    def test_repair_never_puts_back_what_a_faster_run_wrote(self):
+        second = self.commit("Owner", {"new.txt": "1"}, days=9)
+        third = self.commit("Owner", {"new.txt": "2"}, days=8)
+        self.green = second
+        real = family_sync.prove
+
+        def prove(*arguments):
+            real(*arguments)
+            self.commit("Taker", {"pin.json": json.dumps({"commit": third})})
+        with mock.patch.object(family_sync, "prove", prove):
+            self.assertEqual(self.repair(pins=True), ([], []))
+        self.assertIn("it changed meanwhile", self.unknown[0])
+        self.assertIn(third, self.shown("pin.json"))
 
     def test_repair_never_rewrites_a_guide(self):
         self.data["rows"].append({"kind": "docs", "owner": "Taker", "consumer": "Taker", "to": "docs"})
@@ -320,16 +447,28 @@ class Repair(Case):
         self.assertEqual([text.split(",")[0] for text in left], ["set", "made.txt"])  # the made part is not made in such a checkout
         self.assertEqual(list(outside.iterdir()), [])
 
+    @unittest.skipIf(sys.platform == "win32", "a link needs a right there")
+    def test_repair_makes_no_folder_behind_a_link(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.near / "set/deep").symlink_to(outside)
+        self.git(self.near, "add", "-A")
+        self.git(self.near, "commit", "-qm", "a link inside")
+        self.git(self.near, "push", "-q", "origin", "HEAD:main")
+        self.commit("Owner", {"art/set/deep/new/3.svg": "3"})
+        self.assertIn("leads out of the checkout", self.repair()[1][0])
+        self.assertEqual(list(outside.iterdir()), [])
+
 
 class Docs(Case):
     """What is published and what is written: each planted stale fact is named."""
-    GUIDE = ('<!-- page: group="Guide" order=1 sources=tools/run.py,data reviewed=2026-12-20 -->\n# A guide\n\nWhat it says.\n\n'
+    GUIDE = ('<!-- page: group="Guide" order=1 sources=tools/run.py,data,data/set.json reviewed=2026-12-20 -->\n# A guide\n\nWhat it says.\n\n'
              "See `tools/run.py`. This is Sample 1.2.3, made with Python 3.13.\n\n```sh\npython3 tools/run.py --fast\n```\n")
 
     def setUp(self):
         super().setUp()
         self.data["rows"], self.data["owned"] = [{"kind": "docs", "owner": "Taker", "consumer": "Taker", "to": "docs/guide"}], []
-        self.commit("Taker", {"tools/run.py": 'add("--fast")\n', "data/one.txt": "1", "app.json": '{"label": "Sample", "version": "1.2.3"}'}, days=5)
+        self.commit("Taker", {"tools/run.py": 'add("--fast")\n', "data/one.txt": "1", "data/set.json": '{"window": {"size": 5}}', "app.json": '{"label": "Sample", "version": "1.2.3"}'}, days=5)
         self.commit("Taker", {"docs/guide/a.md": self.GUIDE}, days=4)
 
     def one(self, **more):
@@ -343,17 +482,23 @@ class Docs(Case):
         self.assertEqual(self.one(), ("behind", "data changed after docs/guide/a.md"))
         self.commit("Taker", {"docs/guide/a.md": self.GUIDE + "\nA word was wrong.\n"}, days=1)
         self.assertEqual(self.one()[0], "behind")  # to mend a word is no review
-        self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("2026-12-20", "2026-12-21")}, days=1)
+        self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("reviewed=2026-12-20", 'reviewed="2026-12-21"')}, days=1)
         self.assertEqual(self.one(), ("in step", ""))
+        self.commit("Taker", {"data/one.txt": "3"}, days=0)
+        self.assertEqual(self.one(), ("behind", "data changed after docs/guide/a.md"))  # a day in quotation marks is a day
+        real = family_sync._git
+        for command in ("log", "diff", "show"):
+            with self.subTest(command), mock.patch.object(family_sync, "_git", lambda folder, *a, **more: subprocess.CompletedProcess(a, 128, "", "fatal: no object") if a[0] == command else real(folder, *a, **more)):
+                self.assertEqual(self.family.judge(self.data["rows"][0]), ("unreachable", f"git {command}: fatal: no object"))
 
     def test_docs_that_say_what_is_not_so_are_named(self):
         for old, new, says in (
-            ("sources=tools/run.py,data ", "", "docs/guide/a.md names no sources"), (self.GUIDE.split("\n")[0], "", "docs/guide/a.md names no sources"),
+            ("sources=tools/run.py,data,data/set.json ", "", "docs/guide/a.md names no sources"), (self.GUIDE.split("\n")[0], "", "docs/guide/a.md names no sources"),
             ("sources=tools/run.py,data", "sources=tools/gone.py,data", "docs/guide/a.md names tools/gone.py, which is not there"),
             ("sources=tools/run.py,data", "sources=../secret,data", "docs/guide/a.md names ../secret, which is not there"),
-            ("--fast", "--slow", "docs/guide/a.md: tools/run.py has no --slow"), ("python3 tools/run.py", "python3 tools/ran.py", "docs/guide/a.md: no such command: tools/ran.py"),
+            ("--fast", "--fast2", "tools/run.py has no --fast2"), ("made with", "`size = 8`, made with", "says size = 8, and data/set.json says 5"), ("--fast", "--slow", "docs/guide/a.md tools/run.py has no --slow"), ("python3 tools/run.py", "python3 tools/ran.py", "docs/guide/a.md no such command: tools/ran.py"),
             ("See `tools/run.py`", "See `docs/gone.md`", "docs/guide/a.md names docs/gone.md, which is not there"), ("Sample 1.2.3", "Sample 1.2.4", "docs/guide/a.md says Sample 1.2.4, and app.json says 1.2.3"),
-            ("reviewed=2026-12-20", "reviewed=2027-12-20", "docs/guide/a.md was reviewed in the future"), ("reviewed=2026-12-20", "reviewed=soon", "docs/guide/a.md does not say when it was reviewed"),
+            ("reviewed=2026-12-20", "reviewed=2027-12-20", "docs/guide/a.md was reviewed in the future"), ("reviewed=2026-12-20", "reviewed=2026-12-24", "docs/guide/a.md was reviewed in the future"), ("reviewed=2026-12-20", "reviewed=soon", "docs/guide/a.md does not say when it was reviewed"),
         ):
             with self.subTest(says):
                 self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace(old, new, 1)})
@@ -387,12 +532,33 @@ class Docs(Case):
         self.commit("Taker", {"tools/site.py": "raise SystemExit('broken')\n"})
         self.assertEqual(self.one(get=get, there=there), ("changed", "tools/site.py says: broken"))
 
+    def test_docs_website_of_any_size_is_looked_at_whole_in_time(self):
+        names, seen = [f"{n:04}.html" for n in range(400)], set()
+        self.said()
+        for day in range(6):
+            self.family.now = NOW + datetime.timedelta(days=day)
+            look = self.family._some(names)
+            self.assertEqual((len(look), len(set(look)), look[0]), (family_sync.MOST, family_sync.MOST, "0000.html"))
+            seen |= set(look)
+        self.assertEqual(seen, set(names))
+        self.assertEqual(self.family._some(names[:9]), names[:9])
+
     def test_docs_website_names_the_commit_it_was_published_from(self):
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/"}]
         head = self.commit("Taker", {"new.txt": "1"}, days=3)
         page = [200, f'<a href="https://github.com/rizonesoft/Taker/commit/{head[:7]}">x</a>'.encode()]
-        look = lambda: self.one(get=lambda url, token=None: tuple(page), there=lambda url: 200)  # noqa: E731
+        plan, lost = [200, b"<urlset><url><loc>https://taker.example/docs/a.html</loc></url></urlset>"], []
+        look = lambda: self.one(get=lambda url, token=None: tuple(plan if "/sitemap.xml" in url else page), there=lambda url: 404 if url in lost else 200)  # noqa: E731
         self.assertEqual(look(), ("in step", ""))
+        page[1] += b'<a href="docs/b.html#top">b</a>'
+        for gone in ("https://taker.example/docs/a.html", "https://taker.example/docs/b.html"):  # what it lists, and what it links to
+            lost[:] = [gone]
+            self.assertEqual(look(), ("changed", f"links that lead nowhere: {gone}"))
+        lost.clear()
+        for answer, word in ((404, "changed"), (0, "unreachable")):
+            plan[0] = answer
+            self.assertEqual(look()[0], word)
+        plan[0] = 200
         self.commit("Taker", {"new.txt": "2"}, days=0.5)
         self.assertEqual(look(), ("in step", ""))  # its publishing may still be on the way
         self.commit("Taker", {"new.txt": "3"}, days=0)
