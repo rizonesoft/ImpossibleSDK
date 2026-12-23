@@ -593,3 +593,7 @@ import more_grounds  # noqa: E402,F401
 import more_tables  # noqa: E402,F401
 import more_code  # noqa: E402,F401
 import more_things  # noqa: E402,F401
+import more_pairs  # noqa: E402,F401
+import more_letters  # noqa: E402,F401
+import more_off  # noqa: E402,F401
+import more_frames  # noqa: E402,F401

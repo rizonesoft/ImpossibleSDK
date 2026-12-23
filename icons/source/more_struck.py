@@ -9,7 +9,7 @@ OFF = (("Tag", "Tag", "tags"), ("Link", "Link", "links"), ("Comment", "Comment",
        ("Beaker", "Beaker", "experiments"), ("Briefcase", "Work", "work"), ("Dialpad", "Dialpad", "the keypad"), ("Eyedropper", "Eyedropper", "the colour picker"),
        ("Filmstrip", "Movies", "film"), ("Router", "GatewayRouter", "the router"), ("USB", "USB", "USB"), ("WindowMultiple", "ChromeRestore", "more windows"),
        ("TooltipQuote", "ToolTip", "the tip"))
-CRUMBS = {"Link": ("bar",)}      # what the line would leave a crumb of
+CRUMBS = {"Link": ("bar",), "MicrophoneListening": ("wave1",)}      # what the line would leave a crumb of
 
 
 def off(base):

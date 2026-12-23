@@ -10,26 +10,37 @@ R, RA, RF, RFA = ("regular",), ("regular", "accent"), ("regular", "filled"), ("r
 
 
 # ---------------------------------------------------------------- batch 13: letters
-def letter(ch, x, y, w, h, name, **kw):
+def letter(ch, x, y, w, h, name, mid=None, **kw):
     """A capital by the middle of its strokes: h is even, and so is the width of a letter with a stem in its middle, so every stem and
-    bar stands on a pixel and every slant is at 45 degrees. The corners are only just round: a larger arc turns grey at this size."""
-    m, c, q = h // 2, w // 2, 0.5
+    bar stands on a pixel and every slant is at 45 degrees. The corners are only just round: a larger arc turns grey at this size. mid: the row of the middle bar, when
+    the middle of the letter would close one of its counters."""
+    m, c, q = h // 2 if mid is None else mid, w // 2, 0.5
     y1 = m if m - c > 1 else c                          # where the arms of the Y meet: one pixel of stem above them would read as a hook
     lines = {"B": [([(0, 0), (w - 1, 0), (w - 1, m), (w, m), (w, h), (0, h)], {1: q, 3: q, 4: q}, True), ([(q, m), (w - 1, m)], {}, False)],
              "C": [([(w, 0), (0, 0), (0, h), (w, h)], {1: q, 2: q}, False)], "F": [([(w, 0), (0, 0), (0, h)], {}, False), ([(0, m), (w - (w > 2), m)], {}, False)],
              "J": [([(w, 0), (w, h), (0, h), (0, h - 1)], {1: q, 2: q}, False)], "L": [([(0, 0), (0, h), (w, h)], {}, False)], "M": [([(0, h), (0, 0), (c, c), (w, 0), (w, h)], {}, False)],
              "P": [([(0, h), (0, 0), (w, 0), (w, m), (q, m)], {2: q, 3: q}, False)], "R": [([(0, h), (0, 0), (w, 0), (w, m), (q, m)], {2: q, 3: q}, False), ([(w - h + m, m), (w, h)], {}, False)],
              "S": [([(w, 0), (0, 0), (0, m), (w, m), (w, h), (0, h)], {1: q, 2: q, 3: q, 4: q}, False)], "T": [([(0, 0), (w, 0)], {}, False), ([(c, 0), (c, h)], {}, False)],
+             "A": [([(0, h), (0, 0), (w, 0), (w, h)], {1: q, 2: q}, False), ([(0, m), (w, m)], {}, False)], "D": [([(0, 0), (w, 0), (w, h), (0, h)], {1: 1.5, 2: 1.5}, True)],
+             "G": [([(w, 0), (0, 0), (0, h), (w, h), (w, m), (w - 1, m)], {1: q, 2: q, 3: q}, False)], "H": [([(0, 0), (0, h)], {}, False), ([(w, 0), (w, h)], {}, False), ([(0, m), (w, m)], {}, False)],
+             "I": [([(0, 0), (0, h)], {}, False)], "U": [([(0, 0), (0, h), (w, h), (w, 0)], {1: q, 2: q}, False)], "X": [([(0, 0), (w, h)], {}, False), ([(w, 0), (0, h)], {}, False)],
+             "a": [([(0, 0), (w, 0), (w, h), (0, h), (0, m), (w - q, m)], {1: q, 3: q, 4: q}, False)], "b": [([(0, 0), (0, h), (w, h), (w, m), (q, m)], {2: q, 3: q}, False)],
+             "i": [([(0, 2), (0, h)], {}, False)],
+             "0": [([(0, 0), (w, 0), (w, h), (0, h)], {i: q for i in range(4)}, True)], "1": [([(w, 0), (w, h)], {}, False), *([([(0, 1), (1, 0)], {}, False)] if w else [])],
+             "2": [([(0, 0), (w, 0), (w, m), (0, m), (0, h), (w, h)], {1: q, 2: q, 3: q}, False)], "3": [([(0, 0), (w, 0), (w, h), (0, h)], {1: q, 2: q}, False), ([(min(1, w - 1), m), (w, m)], {}, False)],
+             "4": [([(0, 0), (0, m)], {}, False), ([(0, m), (w, m)], {}, False), ([(w, 0), (w, h)], {}, False)], "5": [([(w, 0), (0, 0), (0, m), (w, m), (w, h), (0, h)], {3: q, 4: q}, False)],
+             "6": [([(w, 0), (0, 0), (0, h), (w, h), (w, m), (q, m)], {1: q, 2: q, 3: q, 4: q}, False)], "7": [([(0, 0), (w, 0), (w, h)], {}, False)],
+             "8": [([(0, 0), (w, 0), (w, h), (0, h)], {i: q for i in range(4)}, True), ([(0, m), (w, m)], {}, False)], "9": [([(0, h), (w, h), (w, 0), (0, 0), (0, m), (w - q, m)], {1: q, 2: q, 3: q, 4: q}, False)],
              "V": [([(0, 0), (0, h - c), (c, h), (w, h - c), (w, 0)], {}, False)], "Y": [([(0, 0), (0, y1 - c), (c, y1), (w, y1 - c), (w, 0)] if y1 > c else [(0, 0), (c, c), (w, 0)], {}, False), ([(c, y1), (c, h)], {}, False)]}[ch]
     names = [f"{name}{i}" for i in range(len(lines))]
     return [Part(poly([(x + a, y + b) for a, b in pts], closed=shut, r=rs), name=name_, closed=shut, join=tuple(o for o in names if o != name_), **kw) for name_, (pts, rs, shut) in zip(names, lines)]
 
 
-def word(w, x, y, h, widths, gap, **kw):
-    """Letters side by side. x, y: the first; widths: of each letter between the middles of its outer strokes."""
+def word(w, x, y, h, widths, gap, mids=None, **kw):
+    """Letters side by side. x, y: the first; widths: of each letter between the middles of its outer strokes; mids: the middle bar of a letter, where not the middle."""
     out = []
     for i, (ch, lw) in enumerate(zip(w, widths)):
-        out += letter(ch, x, y, lw, h, f"{ch}{i}", **kw)
+        out += letter(ch, x, y, lw, h, f"{ch}{i}", mid=(mids or {}).get(ch), **kw)
         x += lw + 1 + gap
     return out
 

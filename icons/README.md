@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 976 symbols, 5,084 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,109 symbols, 5,664 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -229,6 +229,8 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `PersonSquareCheckmark` | what stands beside a mark without a round outline is cut square, 1 px from the mark, as in every symbol with this mark | `076d7ae5e53dca1e` | 2026-12-22 203d03c0 |
 | `HomeSolid` | the eaves are lines at 45 degrees, whose pixels touch at their corners, and the point of the roof needs an odd width, which the operator asked for on 2026-12-23: 17 pixels wide and 16 high | `66bb339ea6b5fc7b` | 2026-12-22 d86601fb |
 | `HomeMoney` | the eaves are lines at 45 degrees, whose pixels touch at their corners, the same in the whole family of houses, and the note is the one that every symbol with money shares | `d235bd15d15eb6c7` | 2026-12-22 0bc12add |
+| `DiamondDismiss` | what stands beside a mark without a round outline is cut square, 1 px from the mark, as in every symbol with this mark; the slanting side of the diamond ends where that cut meets it | `83ec581292ad9187` | 2026-12-22 bc393416 |
+| `TextListAbcUppercase` | two letters stand one above the other, each 6 px high at 16 px; the three bars of the B leave 3 px for its two counters, so the upper one is one pixel high | `9861e999ae817f58` | 2026-12-22 a821e268 |
 
 ## Artist and font handoff (2026-12-15)
 
