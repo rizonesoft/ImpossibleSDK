@@ -1124,7 +1124,7 @@ static int test_visual_states_and_animation(void) {
             {IM_KF_DISCRETE, 0, {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
         static const im_template_anim custom_anims[] = {
-            {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };
@@ -1236,7 +1236,7 @@ static int test_visual_states_and_animation(void) {
             {IM_KF_DISCRETE, 0, {IM_TVAL_COLOR, (int32_t)0xFF506070u, (int32_t)0xFF506070u, (int32_t)0xFF506070u, -1, NULL, NULL}, {0, 0, 0, 0}},
         };
         static const im_template_anim lit_anims[] = {
-            {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };
@@ -1272,7 +1272,7 @@ static int test_visual_states_and_animation(void) {
             {IM_KF_LINEAR_DOUBLE, 0, {IM_TVAL_FIXED, 100 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
             {IM_KF_LINEAR_DOUBLE, 100, {IM_TVAL_FIXED, 20 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
-        im_template_anim desc_anim = {IM_ANIM_DOUBLE_KEYFRAMES, "X", "Y", 0, IM_DIR_NONE, false, false, false,
+        im_template_anim desc_anim = {IM_ANIM_DOUBLE_KEYFRAMES, "X", "Y", 0, 0, IM_DIR_NONE, false, false, false,
             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
         im_palette pal = {IM_CONTRAST, {0}};

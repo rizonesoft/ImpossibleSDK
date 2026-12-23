@@ -764,6 +764,67 @@ class Generated(unittest.TestCase):
                 "STATE NoBorder: setters=0 anims=0",
                 "STATE AccentColorBorder: setters=1 anims=0",
             ],
+            "DefaultScrollViewStyle (controls:ScrollView)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=PART_Root",
+                "ELEM[1] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[2] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[3] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[5] parent=0 IM_ELEM_SCROLL_PRESENTER name=PART_ScrollPresenter",
+                "ELEM[6] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[7] parent=6 IM_ELEM_SCROLL_BAR name=PART_HorizontalScrollBar",
+                "ELEM[8] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=PART_VerticalScrollBar",
+                "ELEM[10] parent=0 IM_ELEM_BORDER name=PART_ScrollBarsSeparator",
+                "GROUP ScrollingIndicatorStates: states=3 transitions=2",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarsSeparatorStates: states=6 transitions=2",
+                "STATE ScrollBarsSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarsSeparatorCollapsedDisabled: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorDisplayedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsed dur=0ms anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsedDisabled dur=0ms anims=1",
+                "GROUP ContentClippingStates: states=2 transitions=0",
+                "STATE ContentClipped: setters=0 anims=0",
+                "STATE ContentNotClipped: setters=1 anims=0",
+            ],
+            "DefaultScrollViewerStyle (ScrollViewer)": [
+                "ELEM[0] parent=-1 IM_ELEM_BORDER name=Root",
+                "ELEM[1] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[2] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[5] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[6] parent=1 IM_ELEM_SCROLL_CONTENT_PRESENTER name=ScrollContentPresenter",
+                "ELEM[7] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[8] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=VerticalScrollBar",
+                "ELEM[10] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[11] parent=10 IM_ELEM_SCROLL_BAR name=HorizontalScrollBar",
+                "ELEM[12] parent=1 IM_ELEM_BORDER name=ScrollBarSeparator",
+                "GROUP ScrollingIndicatorStates: states=4 transitions=4",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "STATE MouseIndicatorFull: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> MouseIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarSeparatorStates: states=4 transitions=1",
+                "STATE ScrollBarSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarSeparatorExpanded -> ScrollBarSeparatorCollapsed dur=0ms anims=1",
+            ],
         }
         self.assertEqual(blocks, expected_inventory)
 
@@ -891,6 +952,48 @@ class TemplateCompiler(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn(f"{path}:7:", res.stderr)
         self.assertIn("unknown animation", res.stderr)
+
+    def _run_storyboard(self, *lines):
+        """The animations of one state, the first of them on line 7."""
+        return self._run_fixture(
+            '<ControlTemplate TargetType="ScrollViewer">\n  <Grid x:Name="Root" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+            '    <VisualStateManager.VisualStateGroups>\n      <VisualStateGroup x:Name="G">\n        <VisualState x:Name="S">\n'
+            '          <Storyboard>\n' + "\n".join(lines) + '\n          </Storyboard>\n        </VisualState>\n      </VisualStateGroup>\n'
+            '    </VisualStateManager.VisualStateGroups>\n    <ScrollBar x:Name="Bar" />\n  </Grid>\n</ControlTemplate>\n')
+
+    def test_an_animation_can_begin_later(self):
+        fade = '<DoubleAnimation {} Duration="0:0:0.1" Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="1" />'
+        good, _ = self._run_storyboard(fade.format('BeginTime="0:0:0.4"'))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        bad, path = self._run_storyboard(fade.format('BeginTime="soon"'))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn(f"{path}:7:", bad.stderr)
+
+    def test_an_indicator_mode_is_one_of_the_three(self):
+        keys = ('<ObjectAnimationUsingKeyFrames Storyboard.TargetName="Bar" Storyboard.TargetProperty="{}">',
+                '<DiscreteObjectKeyFrame KeyTime="0"><DiscreteObjectKeyFrame.Value>',
+                '<ScrollingIndicatorMode>{}</ScrollingIndicatorMode>',
+                '</DiscreteObjectKeyFrame.Value></DiscreteObjectKeyFrame></ObjectAnimationUsingKeyFrames>')
+        for prop, mode, good in (("IndicatorMode", "TouchIndicator", True), ("IndicatorMode", "Sideways", False), ("Visibility", "None", False)):
+            with self.subTest(prop=prop, mode=mode):
+                res, path = self._run_storyboard(keys[0].format(prop), keys[1], keys[2].format(mode), keys[3])
+                self.assertEqual(res.returncode == 0, good, res.stderr)
+                if not good:
+                    self.assertIn(f"{path}:9:", res.stderr)
+
+    def test_scroll_presenter_belongs_to_its_own_namespace(self):
+        sheet = '<ControlTemplate TargetType="ScrollViewer" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:p="using:Microsoft.UI.Xaml.Controls.Primitives">\n  <{} ZoomMode="Enabled" />\n</ControlTemplate>\n'
+        good, _ = self._run_fixture(sheet.format("p:ScrollPresenter"))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for wrong, said in (("ScrollPresenter", "namespace"), ("p:Grid", "namespace")):
+            with self.subTest(element=wrong):
+                res, path = self._run_fixture(sheet.format(wrong).replace(' ZoomMode="Enabled"', ""))
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn(f"{path}:2:", res.stderr)
+                self.assertIn(said, res.stderr)
+        unknown, path = self._run_fixture(sheet.format("p:ScrollPresenter").replace("ZoomMode", "ZoomMood"))
+        self.assertNotEqual(unknown.returncode, 0)
+        self.assertIn("ZoomMood", unknown.stderr)
 
     def test_refuses_unknown_binding_mode_with_file_and_line(self):
         xaml = (
