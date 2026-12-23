@@ -62,7 +62,7 @@ public static class ScrollTrace
             view.ScrollTo(x, y, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
             await Task.Delay(250);
         }
-        int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 snap points, bars, screen readers and a view in a view, 3 a wheel at the edges
+        int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 snap points, bars, screen readers and a view in a view, 3 a wheel at the edges, 4 the rest of the keys
         async Task Measure(string name, double x, double y, Func<List<double>, Task> act, int milliseconds)
         {
             if (now != part) return;
@@ -134,6 +134,7 @@ public static class ScrollTrace
         foreach (var key in keys) await Measure($"key_{key}", 500, 1000, Key(key, 1, false), 2000);
         foreach (var key in keys) await Measure($"key_ctrl_{key}", 500, 1000, Key(key, 1, true), 2000);
         await Measure("key_Down_three", 500, 1000, Key(VirtualKey.Down, 3, false), 2000);
+        var first = new[] { "key_rtl_Left", "key_rtl_Right", "key_sideways_Home", "key_sideways_End", "key_rtl_sideways_Home", "key_rtl_sideways_End" };
         view.FlowDirection = FlowDirection.RightToLeft;
         foreach (var key in new[] { VirtualKey.Left, VirtualKey.Right }) await Measure($"key_rtl_{key}", 500, 1000, Key(key, 1, false), 2000);
         view.VerticalScrollMode = ScrollingScrollMode.Disabled;
@@ -233,6 +234,24 @@ public static class ScrollTrace
             await Measure($"edge_last_{left}", 500, ContentHeight - Height - left, Wheel(1, -120, 0), 1500);
         }
         await Measure("edge_last_two", 500, ContentHeight - Height - 60, Wheel(2, -120, 60), 1500);
+        // Every key with and without Ctrl where part 1 has only some: from right to left, and with one direction turned off.
+        now = 4;
+        if (part == 4 && !button.Focus(FocusState.Keyboard)) throw new InvalidOperationException("The button in the view takes no focus");
+        foreach (var (name, flow, across, down) in new[] { ("rtl_", FlowDirection.RightToLeft, true, true), ("sideways_", FlowDirection.LeftToRight, true, false),
+                                                           ("rtl_sideways_", FlowDirection.RightToLeft, true, false), ("upright_", FlowDirection.LeftToRight, false, true) })
+        {
+            view.FlowDirection = flow;
+            view.HorizontalScrollMode = across ? ScrollingScrollMode.Auto : ScrollingScrollMode.Disabled;
+            view.VerticalScrollMode = down ? ScrollingScrollMode.Auto : ScrollingScrollMode.Disabled;
+            foreach (bool ctrl in new[] { false, true })
+                foreach (var key in keys)
+                {
+                    string run = $"key_{name}{(ctrl ? "ctrl_" : "")}{key}";
+                    if (!first.Contains(run)) await Measure(run, 500, 1000, Key(key, 1, ctrl), 2000);
+                }
+        }
+        view.FlowDirection = FlowDirection.LeftToRight;
+        view.HorizontalScrollMode = view.VerticalScrollMode = ScrollingScrollMode.Auto;
         now = 2;
         // It has to come to a point by itself: only then it knows, for the next notch, that it stands on one (IdleStateEntered).
         view.ScrollPresenter.VerticalSnapPoints.Add(rows);
@@ -287,6 +306,25 @@ public static class ScrollTrace
         {
             await Nested($"nest_edge_first_{left}", left, Wheel(1, 120, 0));
             await Nested($"nest_edge_last_{left}", 800 - left, Wheel(1, -120, 0));
+        }
+        now = 4;
+        if (part == 4)
+        {
+            var within = new Button { Content = "Within", VerticalAlignment = VerticalAlignment.Top };
+            inside.Child = within;
+            await Task.Delay(200);
+            if (!within.Focus(FocusState.Keyboard)) throw new InvalidOperationException("The button in the inner view takes no focus");
+            await Task.Delay(500);
+        }
+        foreach (var key in new[] { VirtualKey.Down, VirtualKey.PageDown, VirtualKey.End })
+        {
+            await Nested($"nest_key_at_end_{key}", 800, Key(key, 1, false));
+            await Nested($"nest_key_near_end_{key}", 790, Key(key, 1, false));
+        }
+        foreach (var key in new[] { VirtualKey.Up, VirtualKey.PageUp, VirtualKey.Home })
+        {
+            await Nested($"nest_key_at_start_{key}", 0, Key(key, 1, false));
+            await Nested($"nest_key_near_start_{key}", 10, Key(key, 1, false));
         }
 
         Save();
