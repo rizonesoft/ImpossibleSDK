@@ -444,6 +444,34 @@ def _layout_checks(im_d3d_text):
     return checks
 
 
+class GpuNeedOfImpossibleOS(unittest.TestCase):
+    def check(self, *more):
+        return _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--check", *map(str, more)])
+
+    def test_the_page_names_the_whole_tier(self):
+        self.assertEqual(self.check().returncode, 0, self.check().stderr)
+        gpu = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
+        page = (ROOT / "docs/impossible-os-gpu.md").read_text(encoding="utf-8")
+        for names in (*gpu["functions"].values(), *gpu["resolved"].values()):
+            for name in names:
+                self.assertIn(f"`{name}`", page)
+        parts = dict(re.findall(r"^### (\w+)\n\n((?:- `\w+`\n)+)", page, re.M))
+        self.assertEqual({iface: re.findall(r"`(\w+)`", part) for iface, part in parts.items()}, {iface: sorted(names) for iface, names in gpu["methods"].items()})
+
+    def test_a_changed_tier_or_page_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tiers = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            tiers["tiers"][6]["methods"]["ID3D11DeviceContext"].remove("Flush")
+            changed = Path(folder, "tiers.json")
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed, "--os-need", ROOT / "docs/impossible-os-gpu.md")
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
+            self.assertEqual(self.check("--tiers", changed).returncode, 1)
+            self.assertEqual(self.check("--os-need", Path(folder, "no-page.md")).returncode, 1)
+            self.assertFalse(Path(folder, "no-page.md").exists())
+
+
 class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_d3d_header_generation_check_and_refusals(self):
         d3d_h = ROOT / "src" / "gpu" / "im_d3d.h"
