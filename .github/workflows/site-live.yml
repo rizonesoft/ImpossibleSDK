@@ -17,20 +17,26 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  compare:
+  # A publish that is under way or waits for a machine compares the site itself, so there is nothing to do here and no machine to hold.
+  publish:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      busy: ${{ steps.look.outputs.busy }}
+    steps:
+      - id: look
+        name: Look for a publish that is not done
+        run: |
+          busy=$(gh run list --workflow pages.yml --json status --jq '[.[] | select(.status != "completed")] | length')
+          echo "busy=$busy" >> "$GITHUB_OUTPUT"
+          [ "$busy" = 0 ] || echo "::notice::a publish is not done: it compares the site itself"
+  compare:
+    needs: publish
+    if: needs.publish.outputs.busy == '0'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - name: Wait for a publish that is under way
-        shell: bash
-        run: |
-          for n in $(seq 60); do
-            busy=$(gh run list --workflow pages.yml --json status --jq '[.[] | select(.status != "completed")] | length')
-            [ "$busy" = 0 ] && exit 0
-            sleep 30
-          done
-          echo "a publish has been under way for half an hour"; exit 1
       - uses: actions/checkout@v7
         with:
           ref: main
