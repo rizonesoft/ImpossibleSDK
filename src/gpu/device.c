@@ -33,6 +33,7 @@ static void drop_picture(im_gpu_canvas *canvas) {
 
 static im_gpu_status change_size(im_gpu_canvas *canvas, int width, int height) {
     drop_picture(canvas); /* Windows changes no size while anybody holds a picture. */
+    IM_GPU_REACH(canvas->gpu, IM_GPU_REMOVED_AT_RESIZE, IDXGISwapChain1_ResizeBuffers);
     im_gpu_status status = im_gpu_result(canvas->gpu, IM_IDXGISwapChain1_ResizeBuffers(canvas->chain, 0u, (uint32_t)width, (uint32_t)height, IM_DXGI_FORMAT_UNKNOWN, 0u));
     if (status == IM_GPU_OK) status = take_picture(canvas);
     if (status != IM_GPU_OK) drop_picture(canvas);
@@ -116,6 +117,7 @@ im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
     if (!canvas->target) return IM_GPU_FAILED;
     int width = 0, height = 0;
     if (window_pixels(canvas->window, &width, &height) && (width < 1 || height < 1)) return IM_GPU_HIDDEN;
+    IM_GPU_REACH(canvas->gpu, IM_GPU_REMOVED_AT_PRESENT, IDXGISwapChain1_Present);
     IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
     if (result == IM_DXGI_STATUS_OCCLUDED) return IM_GPU_HIDDEN;
     im_gpu_status status = im_gpu_result(canvas->gpu, result);

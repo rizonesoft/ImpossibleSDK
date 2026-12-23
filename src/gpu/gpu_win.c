@@ -136,6 +136,13 @@ void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason) {
     im_mutex_unlock(&g_gpu_loader_lock);
 }
 
+void im_test_gpu_answer_now(const char *name, int32_t result) {
+    im_mutex_lock(&g_gpu_loader_lock);
+    for (int i = ANSWERS - 1; i > 0; i--) g_gpu_answers[i] = g_gpu_answers[i - 1];
+    g_gpu_answers[0] = (struct answer){ .thread = GetCurrentThreadId(), .name = name, .result = result };
+    im_mutex_unlock(&g_gpu_loader_lock);
+}
+
 void im_test_gpu_fail_next(const char *name) {
     im_test_gpu_answer_next(name, IM_D3D_E_FAIL, 0);
 }
@@ -451,6 +458,9 @@ static void release_device(im_gpu *gpu) {
     if (gpu->factory) (void)IM_IDXGIFactory2_Release(gpu->factory);
     if (gpu->context) (void)IM_ID3D11DeviceContext_Release(gpu->context);
     if (gpu->device) (void)IM_ID3D11Device_Release(gpu->device);
+#ifdef IM_GPU_TEST_HOOKS
+    gpu->removed_at = IM_GPU_REMOVED_NEVER;
+#endif
     gpu->raster = NULL;
     gpu->factory = NULL;
     gpu->context = NULL;

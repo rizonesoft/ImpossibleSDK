@@ -30,6 +30,9 @@
     "src/gpu/draw.c",
     "src/gpu/device.c"
   ],
+  "windows_layer_test": [
+    "src/gpu/test_hook.c"
+  ],
   "parts": [
     {
       "name": "ui",

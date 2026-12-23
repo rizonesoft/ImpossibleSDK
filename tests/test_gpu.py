@@ -104,6 +104,37 @@ class Drawing(unittest.TestCase):
         self.draws("card")
 
 
+class HooksStayOut(unittest.TestCase):
+    """The hooks of the test build are in no program that ships, and they have no way of their own to Direct3D (D09 T03 §8)."""
+    SOURCES = sorted((ROOT / "src" / "gpu").glob("*.c"))
+
+    def left(self, path, *more):
+        import bootstrap
+        llvm = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
+        clang = bootstrap.home(llvm) / "bin" / ("x86_64-w64-mingw32-clang" + (".exe" if os.name == "nt" else ""))
+        run = subprocess.run([str(clang), "-E", "-P", "-I", str(ROOT / "include"), *more, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def test_nothing_of_the_hooks_is_in_what_ships(self):
+        import link_check
+        self.assertEqual(json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer_test"], ["src/gpu/test_hook.c"])
+        self.assertNotIn("test_hook.c", repr(link_check.validate_sdk_windows_layer(ROOT)))
+        ships = [p for p in self.SOURCES if p.name != "test_hook.c"]
+        self.assertEqual({f"src/gpu/{p.name}" for p in ships}, {s for s in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"] if s.startswith("src/gpu/")})
+        for path in ships:
+            text = self.left(path)
+            for trace in ("im_test_", "IM_GPU_REMOVED", "removed_at"):
+                with self.subTest(path.name, trace=trace):
+                    self.assertNotIn(trace, text)
+        self.assertIn("removed_at", self.left(ROOT / "src/gpu/device.c", "-DIM_GPU_TEST_HOOKS=1"))  # the same look finds them where they are
+
+    def test_direct3d_is_called_through_the_generated_wrappers(self):
+        for path in [*self.SOURCES, *(p for p in (ROOT / "src" / "gpu").glob("*.h") if p.name != "im_d3d.h")]:
+            with self.subTest(path.name):
+                self.assertNotIn("lpVtbl", path.read_text(encoding="utf-8"))
+
+
 class GpuLoaderAndShippingConsumer(unittest.TestCase):
     def test_gpu_loader_fixture_runs_all_fault_ownership_and_reopen_cases(self):
         exe = BUILD / "test" / "gpu-loader-test.exe"
@@ -256,10 +287,12 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
                 '#include <impossible/base.h>\n'
                 '#include <impossible/gpu.h>\n'
                 'extern "C" void im_test_gpu_set_open_fault(int fault);\n'
+                'extern "C" void im_test_gpu_remove_device(im_gpu *gpu, int when);\n'
                 'int im_main(void) {\n'
                 '    im_test_gpu_set_open_fault(0);\n'
                 '    im_gpu *gpu = nullptr;\n'
                 '    im_gpu_open(&gpu);\n'
+                '    im_test_gpu_remove_device(gpu, 1);\n'
                 '    im_gpu_close(gpu);\n'
                 '    return 0;\n'
                 '}\n',
@@ -274,6 +307,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
             )
             self.assertNotEqual(bad.returncode, 0, "shipping target linking test hook unexpectedly succeeded")
             self.assertIn("im_test_gpu_set_open_fault", bad.stdout + bad.stderr)
+            self.assertIn("im_test_gpu_remove_device", bad.stdout + bad.stderr)
 
 
 if __name__ == "__main__":

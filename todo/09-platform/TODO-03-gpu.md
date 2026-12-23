@@ -43,7 +43,7 @@ title: "TODO-03 -- The GPU Tier"
 | 5 | §5 | The `gpu` part and its run-time loading | §4, D09 T02 §8 | [x] |
 | 6 | §6 | GPU devices, resources and draw calls | §3, §5 | [ ] |
 | 7 | §7 | Lost status on every call that can see it | §6 | [ ] |
-| 8 | §8 | Test hook for removing the device | §6 | [ ] |
+| 8 | §8 | Test hook for removing the device | §6, §7 | [ ] |
 | 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [ ] |
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [ ] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
@@ -270,16 +270,18 @@ The test build of the `gpu` part takes the device of one `im_gpu` away on demand
 
 **Threat model:** The hook is in no program that ships: a shipping target that names it does not link, and the shipping library holds neither its file nor its mark in `struct im_gpu`. What was asked for one `im_gpu` never strikes another, on the same thread or not. It strikes once, at the call it was asked for: other calls of Direct3D before it work, a present or a change of size that Windows is not asked for (a hidden window, the same size) leaves it waiting, and `im_gpu_recreate` and `im_gpu_close` take it back. After it strikes, the `im_gpu` is lost by the rules of §7.
 
+**Corrected 2026-12-23 (plan review):** What was asked for waits as long as the device lives, not longer: `im_gpu_recreate` of a healthy `im_gpu` does nothing and leaves it waiting, a new device after another loss knows nothing of it, and an `im_gpu` that was closed while a canvas holds its device still loses it at that canvas. For the moment now there is no call before it: the `im_gpu` is lost when the function returns.
+
 **Build order:**
 
 1. Write `src/gpu/test_hook.c` and add it to `ImpossibleGpuTest` in `cmake/ImpossibleSDK.cmake`. Done when: a shipping target that references it fails to link.
 2. Use it in `tests/fixtures/gpu_draw_test.c`. Done when: each moment loses the device there and nowhere else.
 
-- [ ] Add `im_test_gpu_remove_device(im_gpu *, im_test_gpu_moment)` in `src/gpu/test_hook.c`, declared in `src/gpu/gpu_hooks.h` and compiled only into `ImpossibleGpuTest`. Done when: the shipping consumer in `tests/test_gpu.py` that names it fails to link with its name in the message, and `ImpossibleGpu` has no `test_hook.c`. Cheaper substitute: an environment variable.
-- [ ] Choose the moment among the next present, the next change of size and now, by one line before `Present` and one before `ResizeBuffers` in `src/gpu/device.c` that is empty in a shipping build. Done when: a table in `tests/fixtures/gpu_draw_test.c` arms each moment, makes the other calls first and sees them work, and only the chosen call answers `IM_GPU_LOST`. Cheaper substitute: now only.
-- [ ] Keep it to its `im_gpu` in `src/gpu/gpu_state.h`. Done when: with two of them on one thread and a window each, arming one leaves the present and the change of size of the other alone, and a recreated or closed one has nothing waiting. Cheaper substitute: the next call of the thread.
-- [ ] Add no method: `src/gpu/test_hook.c` calls only wrappers of `src/gpu/im_d3d.h`. Done when: `python3 tools/gen_imports.py --d3d-header src/gpu/im_d3d.h --check` exits 0 with that file unchanged. Cheaper substitute: killing the driver.
-- [ ] Commit: `gpu: a test hook to remove the device`
+- [x] Add `im_test_gpu_remove_device(im_gpu *, im_test_gpu_moment)` in `src/gpu/test_hook.c`, declared in `src/gpu/gpu_hooks.h` and compiled only into `ImpossibleGpuTest`. Done when: the shipping consumer in `tests/test_gpu.py` that names it fails to link with its name in the message, and `ImpossibleGpu` has no `test_hook.c`. Cheaper substitute: an environment variable.
+- [x] Choose the moment among the next present, the next change of size and now, by one line before `Present` and one before `ResizeBuffers` in `src/gpu/device.c` that is empty in a shipping build. Done when: a table in `tests/fixtures/gpu_draw_test.c` arms each moment, makes the other calls and those that Windows is not asked for (a minimized window, the same size) first and sees them answer as usual, and only the chosen call answers `IM_GPU_LOST`; after now the very next call does; after each moment the loss stays, no call of Direct3D is made, and after `im_gpu_recreate` the picture has its pixels. Cheaper substitute: now only.
+- [x] Keep it to its `im_gpu` in `src/gpu/gpu_state.h`. Done when: with two of them on one thread and a window each, arming one leaves the present and the change of size of the other alone, two threads that both asked before either reached its call lose each their own, and a new device has nothing waiting. A test in `tests/test_gpu.py` finds no trace of the hook in what the preprocessor leaves of the shipping sources. Cheaper substitute: the next call of the thread.
+- [x] Add no method: `src/gpu/test_hook.c` calls only wrappers of `src/gpu/im_d3d.h`. Done when: `python3 tools/gen_imports.py --d3d-header src/gpu/im_d3d.h --check` exits 0 with that file unchanged, and a test in `tests/test_gpu.py` finds no `lpVtbl` in any other file of `src/gpu/`. Cheaper substitute: killing the driver.
+- [x] Commit: `gpu: a test hook to remove the device`
 
 **Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and a shipping target that references the hook fails to link.
 

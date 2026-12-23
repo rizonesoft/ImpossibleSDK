@@ -1429,6 +1429,147 @@ static void window_losses(void) {
     turn_messages();
 }
 
+/* Everything but the call that was asked for, on the im_gpu of canvas. */
+static void others_work(im_gpu *gpu, im_gpu_canvas *canvas) {
+    static const float orange[] = { 1, 128 / 255.0f, 0, 1 };
+    im_gpu_buffer *buffer = NULL;
+    uint32_t bytes[4] = { 1, 2, 3, 4 };
+    OK(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, bytes, sizeof bytes, &buffer));
+    OK(im_gpu_buffer_read(buffer, 0, bytes, sizeof bytes));
+    im_gpu_buffer_close(buffer);
+    OK(im_gpu_canvas_resize(canvas)); /* The same size: Windows is not asked. */
+    OK(im_gpu_clear(gpu, &(im_gpu_target){.canvas = canvas}, orange));
+    canvas_is(__LINE__, canvas, 0xFFFF8000u);
+}
+
+/* The other thread has the im_gpu and the canvas of the first window. Both ask before either reaches its call. */
+static struct { im_gpu *gpu; im_gpu_canvas *canvas; _Atomic int step; } g_apart;
+
+static void shows_and_loses(void *context) {
+    (void)context;
+    im_test_gpu_remove_device(g_apart.gpu, IM_GPU_REMOVED_AT_PRESENT);
+    g_apart.step = 1;
+    while (g_apart.step < 2 && !g_faults) im_thread_sleep_ms(1);
+    others_work(g_apart.gpu, g_apart.canvas);
+    SAME(im_gpu_canvas_present(g_apart.canvas, false), IM_GPU_LOST);
+    g_apart.step = 3;
+}
+
+/* The device of one of two is taken away at each moment, and the other never hears of it (D09 T03 §8). */
+static void removals(void) {
+    g_user32 = LoadLibraryW(L"user32.dll");
+    int (*place)(void *, void *, int, int, int, int, uint32_t) = (int (*)(void *, void *, int, int, int, int, uint32_t))(void *)USER("SetWindowPos");
+    int (*show)(void *, int) = (int (*)(void *, int))(void *)USER("ShowWindow");
+    im_window windows[2] = { { .title = L"One", .width = 300, .height = 200, .paint = nothing }, { .title = L"Two", .width = 300, .height = 200, .paint = nothing } };
+    im_gpu *gpu[2] = {0};
+    im_gpu_canvas *canvas[2] = {0};
+    im_test_gpu_stats before, after;
+    im_test_gpu_get_stats(&before, true);
+    for (int i = 0; i < 2; i++) {
+        HOLDS(im_window_open(&windows[i], false));
+        OK(im_gpu_open(&gpu[i]));
+        OK(im_gpu_canvas_open(gpu[i], &windows[i], &canvas[i]));
+        if (!canvas[i]) return;
+    }
+    turn_messages();
+    int wide = 400;
+    for (int when = IM_GPU_REMOVED_AT_PRESENT; when <= IM_GPU_REMOVED_NOW; when++) {
+        im_test_gpu_remove_device(gpu[0], (im_test_gpu_moment)when);
+        if (when != IM_GPU_REMOVED_NOW) {
+            OK(im_gpu_recreate(gpu[0])); /* It is not lost, so nothing happens, and what waits goes on waiting. */
+            others_work(gpu[0], canvas[0]);
+        }
+        for (int i = 1; i >= 0; i--) { /* The other first. */
+            bool gone = i == 0 && when == IM_GPU_REMOVED_NOW;
+            void *native = im_window_native(&windows[i]);
+            others_work(gpu[1], canvas[1]);
+            if (!gone) { /* A window without pixels shows nothing and tells nothing. */
+                show(native, 6);
+                SAME(im_gpu_canvas_present(canvas[i], false), IM_GPU_HIDDEN);
+                SAME(im_gpu_canvas_resize(canvas[i]), IM_GPU_HIDDEN);
+                show(native, 9);
+            }
+            /* The call that is not meant comes first, and works. */
+            for (int step = 0; step < 2; step++) {
+                bool resize = (when == IM_GPU_REMOVED_AT_RESIZE) == (step == 1), meant = i == 0 && step == 1;
+                if (resize) place(native, NULL, 0, 0, wide += 10, 300, 0x16);
+                im_gpu_status status = resize ? im_gpu_canvas_resize(canvas[i]) : im_gpu_canvas_present(canvas[i], false);
+                if (gone || meant ? status != IM_GPU_LOST : status != IM_GPU_OK && (resize || status != IM_GPU_HIDDEN)) fault(__LINE__, "removed at", status, when);
+            }
+        }
+        /* It stays lost, and nothing asks the dead device again. */
+        static uint32_t got[2000 * 1200];
+        im_gpu_buffer *none = NULL;
+        im_test_gpu_get_stats(&after, false);
+        uint32_t calls = after.calls;
+        GONE_NOW(im_gpu_buffer_open(gpu[0], IM_GPU_VERTICES, NULL, 16, &none));
+        GONE_NOW(im_gpu_canvas_resize(canvas[0]));
+        GONE_NOW(im_gpu_canvas_present(canvas[0], false));
+        GONE_NOW(im_gpu_canvas_read(canvas[0], got, sizeof got, 2000 * 4));
+        im_test_gpu_get_stats(&after, false);
+        SAME(after.calls, calls);
+        im_gpu_canvas_close(canvas[0]);
+        canvas[0] = NULL;
+        OK(im_gpu_recreate(gpu[0]));
+        OK(im_gpu_canvas_open(gpu[0], &windows[0], &canvas[0]));
+        if (!canvas[0]) return;
+        others_work(gpu[0], canvas[0]);
+    }
+    /* Two threads ask, each for its own. This one goes on with the messages of both windows. */
+    im_thread *thread = NULL;
+    g_apart.gpu = gpu[0];
+    g_apart.canvas = canvas[0];
+    SAME(im_thread_start(&thread, shows_and_loses, NULL), 0);
+    while (g_apart.step < 1 && !g_faults) turn_messages();
+    im_test_gpu_remove_device(gpu[1], IM_GPU_REMOVED_AT_RESIZE);
+    im_gpu_status shown = im_gpu_canvas_present(canvas[1], false);
+    HOLDS(shown == IM_GPU_OK || shown == IM_GPU_HIDDEN);
+    g_apart.step = 2;
+    while (g_apart.step < 3 && !g_faults) turn_messages();
+    SAME(im_thread_join(&thread), 0);
+    others_work(gpu[1], canvas[1]);
+    place(im_window_native(&windows[1]), NULL, 0, 0, wide += 10, 300, 0x16);
+    SAME(im_gpu_canvas_resize(canvas[1]), IM_GPU_LOST);
+    for (int i = 0; i < 2; i++) {
+        im_gpu_canvas_close(canvas[i]);
+        canvas[i] = NULL;
+        OK(im_gpu_recreate(gpu[i]));
+        OK(im_gpu_canvas_open(gpu[i], &windows[i], &canvas[i]));
+        if (!canvas[i]) return;
+    }
+    /* A refusal that was asked for by name waits on, and the loss is there first. */
+    im_test_gpu_fail_next("IDXGISwapChain1_Present");
+    im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_AT_PRESENT);
+    SAME(im_gpu_canvas_present(canvas[0], false), IM_GPU_LOST);
+    SAME(im_gpu_canvas_present(canvas[1], false), IM_GPU_FAILED);
+    /* What waits for the old device does not reach the new one, and lives as long as the device: here the canvas holds it. */
+    im_gpu_canvas_close(canvas[0]);
+    OK(im_gpu_recreate(gpu[0]));
+    im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_AT_PRESENT);
+    lose(gpu[0]);
+    OK(im_gpu_recreate(gpu[0]));
+    OK(im_gpu_canvas_open(gpu[0], &windows[0], &canvas[0]));
+    shown = im_gpu_canvas_present(canvas[0], false);
+    HOLDS(shown == IM_GPU_OK || shown == IM_GPU_HIDDEN);
+    im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_AT_PRESENT);
+    im_gpu_close(gpu[0]);
+    SAME(im_gpu_canvas_present(canvas[0], false), IM_GPU_LOST);
+    im_gpu_canvas_close(canvas[0]);
+    /* One that is closed with its device leaves nothing behind for another. */
+    OK(im_gpu_open(&gpu[0]));
+    im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_AT_PRESENT);
+    im_gpu_close(gpu[0]);
+    shown = im_gpu_canvas_present(canvas[1], false);
+    HOLDS(shown == IM_GPU_OK || shown == IM_GPU_HIDDEN);
+    im_gpu_canvas_close(canvas[1]);
+    im_gpu_close(gpu[1]);
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.live, before.live);
+    SAME(after.device_acquired, after.device_released);
+    for (int i = 0; i < 2; i++) im_window_close(&windows[i]);
+    turn_messages();
+}
+
 /* What a person sees after im_gpu_canvas_present: the colour of the middle of the window, taken off the screen. */
 static void on_the_screen(const tools *t) {
     g_user32 = LoadLibraryW(L"user32.dll");
@@ -1520,7 +1661,10 @@ int im_main(void) {
         if (word_is_there(im_command_line(), L"window")) window_cases(&t);
     }
     close_tools(&t);
-    if (word_is_there(im_command_line(), L"window")) window_losses();
+    if (word_is_there(im_command_line(), L"window")) {
+        window_losses();
+        removals();
+    }
     failures();
     losses_and_refusals();
     a_loss_at_every_call();

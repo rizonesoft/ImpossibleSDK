@@ -48,8 +48,20 @@ im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu);
    gets its call in turn. NULL takes back what this thread asked for. */
 void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason);
 
-/* The same with E_FAIL and a device that is still there. */
+/* The same before all that wait, for the call that comes at once. */
+void im_test_gpu_answer_now(const char *name, int32_t result);
+
+/* im_test_gpu_answer_next with E_FAIL and a device that is still there. */
 void im_test_gpu_fail_next(const char *name);
+
+/* Windows takes the device of gpu away: when its next picture is shown, when a canvas of it next changes its size, or now.
+   It happens once. A call that Windows is not asked about, as for a hidden window or the same size, leaves it waiting. It
+   waits as long as this device lives, so the one that im_gpu_recreate opens after another loss knows nothing of it. */
+typedef enum im_test_gpu_moment { IM_GPU_REMOVED_NEVER = 0, IM_GPU_REMOVED_AT_PRESENT = 1, IM_GPU_REMOVED_AT_RESIZE = 2, IM_GPU_REMOVED_NOW = 3 } im_test_gpu_moment;
+void im_test_gpu_remove_device(im_gpu *gpu, im_test_gpu_moment when);
+
+/* What device.c says just before it makes the call of that name. */
+void im_test_gpu_reach(im_gpu *gpu, im_test_gpu_moment when, const char *name);
 
 /* What im_d3d.h calls in the test build around each call of Direct3D (gpu_state.h). */
 bool im_test_gpu_fails(const char *name);

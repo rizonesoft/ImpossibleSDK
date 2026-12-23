@@ -11,6 +11,9 @@
 /* The names are such as ID3D11Device_CreateBuffer. */
 #define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? im_test_gpu_failure() : im_test_gpu_made(#name, (call)))
 #define IM_D3D_SEEN(name) im_test_gpu_seen(#name)
+#define IM_GPU_REACH(gpu, when, name) im_test_gpu_reach(gpu, when, #name)
+#else
+#define IM_GPU_REACH(gpu, when, name) ((void)0)
 #endif
 #include "im_d3d.h"
 
@@ -30,6 +33,9 @@ struct im_gpu {
     IM_ID3D11SamplerState *samplers[IM_GPU_SAMPLINGS];
     IM_ID3D11DepthStencilState *depths[IM_GPU_DEPTHS];
     IM_ID3D11RasterizerState *raster;
+#ifdef IM_GPU_TEST_HOOKS
+    im_test_gpu_moment removed_at; /* When a test takes the device away. */
+#endif
 };
 
 struct im_gpu_buffer {

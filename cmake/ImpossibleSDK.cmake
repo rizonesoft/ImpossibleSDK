@@ -412,13 +412,14 @@ if(NOT TARGET ImpossibleGpuTest)
         add_library(ImpossibleGpuTest STATIC EXCLUDE_FROM_ALL
             "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
             ${_im_gpu_sources}
+            "${IMPOSSIBLE_SDK_DIR}/src/gpu/test_hook.c"
             "${IMPOSSIBLE_SDK_DIR}/src/test_marker.c")
         target_include_directories(ImpossibleGpuTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
         target_compile_definitions(ImpossibleGpuTest PRIVATE IM_GPU_TEST_HOOKS=1)
         _impossible_compile(ImpossibleGpuTest)
         set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
             COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
-        set_source_files_properties(${_im_gpu_sources} PROPERTIES
+        set_source_files_properties(${_im_gpu_sources} "${IMPOSSIBLE_SDK_DIR}/src/gpu/test_hook.c" PROPERTIES
             COMPILE_OPTIONS "-include;${_im_private_h}"
             OBJECT_DEPENDS "${_im_private_h}")
         add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)
