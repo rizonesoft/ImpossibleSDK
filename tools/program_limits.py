@@ -164,14 +164,15 @@ def near(program, folder):
 
 
 def sweep(room):
-    """Takes away what runs left that were stopped from outside, a day later, when none of them can still be going."""
+    """Takes away what runs left that were stopped from outside, a day later. One that is still going keeps its folder."""
     for left in room.parent.glob("impossible-limits-*"):
         try:
-            old = time.time() - left.stat().st_mtime > 24 * 3600
+            if left == room or time.time() - left.stat().st_mtime < 24 * 3600:
+                continue
+            (left / "in-use").unlink(missing_ok=True)  # Windows refuses that while its run has it open
         except OSError:
             continue
-        if old and left != room:
-            shutil.rmtree(left, ignore_errors=True)
+        shutil.rmtree(left, ignore_errors=True)
 
 
 class Program:
@@ -450,6 +451,7 @@ def inside(command, only, limits):
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, room = None, tempfile.mkdtemp(prefix="impossible-limits-")
+    held = (Path(room) / "in-use").open("w")  # noqa: SIM115 (open for as long as the run is)
     try:
         sweep(Path(room))
         home, image = Path(room) / "home", near(command[0], room)
@@ -508,6 +510,7 @@ def inside(command, only, limits):
     finally:
         if program:
             program.close()
+        held.close()
         shutil.rmtree(room, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0

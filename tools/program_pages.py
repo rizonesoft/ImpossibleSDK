@@ -33,6 +33,7 @@ import png_look
 import private_desktop
 
 SDK = Path(__file__).resolve().parents[1]
+README_WIDTH = 830  # pixels that GitHub gives the text of a README on a wide screen
 PARTS = ("head", "status", "what", "screenshots", "get", "licence")
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 KINDS = ("family", "program")
@@ -139,8 +140,18 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    return {**data["page"], "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
+    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
+    return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
             "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+
+
+def _width(path):
+    """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
+    try:
+        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
+    except png_look.PngError:
+        return "100%"  # the check of the pictures says what is wrong with it
+    return str(wide) if wide < README_WIDTH else "100%"
 
 
 def _plain(text):
@@ -189,7 +200,7 @@ def parts(fact, members):
         get = "There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):\n"
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
-    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
+    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], s["width"]) for s in fact["screenshots"])
     return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 

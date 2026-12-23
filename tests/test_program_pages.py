@@ -499,9 +499,42 @@ class Website(Program):
                 page = self.site()["docs/start.html"]
                 self.assertNotIn("<figure", page)
                 self.assertIn("&lt;picture&gt;", page)
+        for body, shown, hidden in (
+                ("<!-- note --> Words [x](keys.md).\n\nMore.\n\n<!-- end -->", ("Words", "More."), ()),
+                ("<!--\n```\nsecret\n```\n-->\n\nAfter.", ("After.",), ("secret",)),
+                ("  ~~~\n  <!-- kept -->\n  ~~~", ("&lt;!-- kept --&gt;",), ()),
+                ("```\n<!-- kept -->", ("&lt;!-- kept --&gt;",), ()),
+                ("```program-picture \u00b2\nkept\n```", ("kept",), ("<figure",))):
+            with self.subTest(body):
+                self.guide("start", start + body + "\n")
+                page = self.site()["docs/start.html"]
+                for words in shown:
+                    self.assertIn(words, page)
+                for words in hidden:
+                    self.assertNotIn(words, page)
+        for body in ("<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>"):
+            self.guide("start", start + body + "\n")
+            with self.subTest(body), self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
+                self.site()
         self.guide("start", start + picture("gone"))
         with self.assertRaisesRegex(program_pages.PageError, "docs/screenshots/gone-light.png: missing, and a page shows it"):
             self.site()
+
+    @unittest.skipIf(os.name == "nt", "a link to a folder needs a right of its own there")
+    def test_site_refuses_guides_from_outside(self):
+        other = self.root.parent / "elsewhere"
+        shutil.move(self.root / "docs/guide", other)
+        self.addCleanup(shutil.rmtree, other, True)
+        (self.root / "docs/guide").symlink_to(other, target_is_directory=True)
+        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: is not in the folder of the program"):
+            self.site()
+
+    def test_a_picture_is_never_shown_larger_than_the_window_was(self):
+        shot = self.root / "docs/screenshots/first-run-light.png"
+        for size, width in ((480, "240"), (1656, "828"), (1700, "100%")):
+            shot.write_bytes(png([[0, 0, 0] * size], colour=2))
+            self.assertEqual(program_pages.facts(self.root)["screenshots"][0]["width"], width)
+        self.assertIn('width="100%"', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"

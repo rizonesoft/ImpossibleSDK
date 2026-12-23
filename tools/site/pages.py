@@ -176,15 +176,19 @@ def found_by(name, title, body):
         yield {**entry, "k": " ".join(codes)} if codes else entry
 
 
-def render(text, where, fault, fence, target):
+def render(text, where, fault, fence, target, raw=None):
     """Markdown as HTML. HTML in it is shown as text. fence(token) gives the HTML of a piece of code, target(href) the
-    address of a link, and fault(text) takes what is wrong."""
-    tokens = MarkdownIt("commonmark", {"html": False}).enable("table")
+    address of a link, and fault(text) takes what is wrong. raw(block) may give the HTML that a block of HTML becomes,
+    or None when it is text like any other."""
+    tokens = MarkdownIt("commonmark", {"html": bool(raw)}).enable("table").disable("html_inline")
     parsed = tokens.parse(text)
     for index, token in enumerate(parsed):
         if token.type == "code_block":
             fault(f"{where}: indented code is not checked, use a fence: {token.content.strip().splitlines()[0]}")
-        if token.type == "fence":
+        if token.type == "html_block":  # what this loop makes has gone by already
+            shown = raw(token.content)
+            token.content = render(token.content, where, fault, fence, target) if shown is None else shown
+        elif token.type == "fence":
             token.type, token.content = "html_block", fence(token)
             token.tag, token.children = "", None
         elif token.type == "heading_open":
