@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import zlib
@@ -542,6 +543,25 @@ class Website(Program):
         self.assertEqual(re.findall(r"(\S+): write", deploy), ["pages", "id-token"])
         self.assertIn("github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main'", deploy)
         self.assertNotIn("secrets", text)
+
+    def test_site_workflow_publishes_the_commit_that_passed_or_nothing(self):
+        text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
+        self.assertIn("          PASSED: ${{ inputs.commit }}\n", text)
+        script = textwrap.dedent(text.split("python3 - <<'PY'\n")[1].split("          PY\n")[0])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "program"
+            root.mkdir()
+            git = lambda *command: subprocess.run(["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            (root / "app.json").write_text(json.dumps({"page": {"address": "https://sample.example/"}}), encoding="utf-8")
+            (root / "sdk.json").write_text(json.dumps({"commit": "a" * 40}), encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "one")
+            for passed, address in (("", "https://sample.example/"), (git("rev-parse", "HEAD"), "https://sample.example/"), ("b" * 40, "")):
+                out = Path(folder) / "out"
+                out.write_text("", encoding="utf-8")
+                subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+                self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\n")
 
 
 class Drift(Program):

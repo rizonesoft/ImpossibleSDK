@@ -13,6 +13,7 @@ Only repair writes, and only into the one checkout it is given. When nobody answ
 """
 import argparse
 import datetime
+import hashlib
 import html
 import io
 import json
@@ -609,8 +610,34 @@ def _bytes(repo, blobs):
     return found
 
 
+def noted(family, row, root, old):
+    """The README.md beside a copied file may give its SHA-256, and the one commit of the owner that all such files are from.
+    Both follow the file, the commit once every file with a sum there is the owner's of today. The paths that changed come back."""
+    to = Path(row["to"])
+    name = (to.parent / "README.md").as_posix()
+    at = root / name
+    if not _said(root, "ls-files", "--", name).strip() or at.is_symlink() or not at.resolve().is_relative_to(root):
+        return []
+    text = before = at.read_bytes().decode("utf-8")
+    text = text.replace(hashlib.sha256(old).hexdigest(), hashlib.sha256((root / to).read_bytes()).hexdigest())
+    if text == before:
+        return []
+    owner, behind = family.repo(row["owner"]), False
+    for one in family.data["rows"]:
+        file = root / one["to"]
+        if one["kind"] == "copy" and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) and Path(one["to"]).parent == to.parent and file.is_file():
+            if hashlib.sha256(file.read_bytes()).hexdigest() in text:
+                behind |= owner.files(one["from"]).get(one["from"]) != _said(root, "hash-object", "--no-filters", "--", one["to"]).strip()
+    commits = set(re.findall(r"\b[0-9a-f]{40}\b", text))
+    if not behind and len(commits) == 1:
+        text = text.replace(*commits, owner.commit)
+    program_pages._replace(at, text.encode("utf-8"))
+    return [name]
+
+
 def take(family, row, root):
-    """Write the owner's files over the copy in a checkout. Where the copy has only some of them, only those are taken."""
+    """Write the owner's files over the copy in a checkout, and say which paths may have changed.
+    Where the copy has only some of them, only those are taken."""
     owner, source, to, root = family.repo(row["owner"]), row["from"], row["to"], Path(root).resolve()
     files = owner.files(source)
     if not files:
@@ -632,12 +659,14 @@ def take(family, row, root):
         if name not in old and at.exists():
             raise RuntimeError(f"{name} is there and not committed")
     data = _bytes(owner, set(new.values()))
+    was = (root / to).read_bytes() if to in new and to in old else None
     for name, blob in new.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         program_pages._replace(root / name, data[blob])
     if not row.get("part"):
         for name in set(old) - set(want):
             (root / name).unlink()
+    return [to, *(noted(family, row, root, was) if was is not None else [])]
 
 
 def prove(proof, root, said):
@@ -681,9 +710,9 @@ def repair(family, name, root, pins=False, proof=None):
         try:
             if row["kind"] == "copy":
                 def change(root, row=row):
-                    take(family, row, root)
+                    paths = take(family, row, root)
                     prove(proof, root, family.repo(row["owner"]).commit[:8])
-                    return [row["to"]], f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
+                    return paths, f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
                     with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:

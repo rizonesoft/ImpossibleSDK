@@ -11,6 +11,12 @@ name: Program site
 # audited, and nothing is published.
 on:
   workflow_call:
+    inputs:
+      commit:
+        description: The commit that the program's own checks passed on. Nothing is published once main is another one, whose own run does that. Without it, what main is now.
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
   push:
     branches: [main]
@@ -52,9 +58,11 @@ jobs:
           python3 SDK/tests/fixtures/sample_program.py program
       - name: The program and the SDK it names
         id: program
+        env:
+          PASSED: ${{ inputs.commit }}
         run: |
           python3 - <<'PY'
-          import json, os, re
+          import json, os, re, subprocess
           from pathlib import Path
           page = json.loads(Path("program/app.json").read_text(encoding="utf-8")).get("page") or {}
           address = page.get("address") or ""
@@ -65,6 +73,10 @@ jobs:
               raise SystemExit("error: app.json: page.address is not the address of a site")
           if not address:
               print("::notice::app.json names no page.address, so this program has no website yet")
+          passed = os.environ["PASSED"]
+          if passed and subprocess.check_output(["git", "-C", "program", "rev-parse", "HEAD"], text=True).strip() != passed:
+              print("::notice::main has moved on since its checks passed, and the run of the newer commit publishes")
+              address = ""
           Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"address={address}\ncommit={commit}\n")
           PY
       - uses: actions/checkout@v7
