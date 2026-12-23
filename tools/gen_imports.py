@@ -623,6 +623,8 @@ def collect_gpu_contract(path=TIERS):
     if len(gpu_tiers) != 1:
         raise GenImportsError(f"expected exactly one GPU tier in {Path(path).name}, found {len(gpu_tiers)}")
     gpu = gpu_tiers[0]
+    if not gpu.get("shaders"):
+        raise GenImportsError(f"GPU tier {gpu['tier']} does not say which shaders it takes")
     raw_methods = gpu.get("methods") or {}
     if not raw_methods:
         raise GenImportsError(f"GPU tier {gpu['tier']} declares no COM methods")
@@ -724,7 +726,9 @@ def render_os_need(gpu, by_iface, resolved_pairs):
         "# What the GPU tier needs of Impossible OS",
         "",
         f"Tier {gpu['tier']} (`{gpu['name']}`) of `abi/tiers.json`, whole: what the `gpu` part calls and nothing else. "
-        "A program of this tier starts as soon as the imported functions are there. Without the libraries, names and methods it draws with the processor, as every feature of the tier can, so the system can add those in any order.",
+        "A program of this tier starts as soon as the imported functions are there. Without the libraries or the names below it draws with the processor, as every feature of the tier can.",
+        "",
+        "The methods come before the names. A method that is missing or stands at another place is not noticed: the program calls it and stops. So a system provides `D3D11CreateDevice` and `CreateDXGIFactory1` once every method below is there, and until then `GetProcAddress` does not find them.",
         "",
         "## Functions that a program imports",
         "",
@@ -851,11 +855,20 @@ def main(argv=None):
                 build_import_lib(by_dll, args.lib, dlltool=args.dlltool, ar=args.ar, machine=args.machine)
         if args.d3d_header or args.os_need:
             by_iface, resolved_pairs = collect_gpu_contract(args.tiers)
+        stale = []
         if args.d3d_header:
-            write_d3d_header(by_iface, resolved_pairs, args.d3d_header, check=args.check)
+            try:
+                write_d3d_header(by_iface, resolved_pairs, args.d3d_header, check=args.check)
+            except GenImportsError as err:
+                stale.append(str(err))
         if args.os_need:
             gpu = next(tier for tier in tiers_mod.load(args.tiers)["tiers"] if tier.get("methods"))
-            write_os_need(gpu, by_iface, resolved_pairs, args.os_need, check=args.check)
+            try:
+                write_os_need(gpu, by_iface, resolved_pairs, args.os_need, check=args.check)
+            except GenImportsError as err:
+                stale.append(str(err))
+        if stale:
+            raise GenImportsError("; ".join(stale))
     except (GenImportsError, tiers_mod.TiersError, OSError) as err:
         print(f"gen_imports: {err}", file=sys.stderr)
         return 1

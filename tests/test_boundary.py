@@ -471,9 +471,9 @@ class GpuNeedOfImpossibleOS(unittest.TestCase):
         tier = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
         page = (ROOT / "docs/impossible-os-gpu.md").read_text(encoding="utf-8")
         self.assertEqual(_page_of_the_tier(page), _pairs_of_the_tier(tier))
-        for left_out in ("`LoadLibraryW`", "`D3D11CreateDevice`", "- `Flush`\n", "### ID3D11Buffer\n\n- `Release`\n"):
-            self.assertEqual(page.count(left_out) > 0, True, left_out)
-            self.assertNotEqual(_page_of_the_tier(page.replace(left_out, "", 1) if left_out != "`LoadLibraryW`" else page.replace(", " + left_out, "", 1)), _pairs_of_the_tier(tier), left_out)
+        for left_out in (", `LoadLibraryW`", "- `d3d11.dll`: `D3D11CreateDevice`\n", "- `Flush`\n", "### ID3D11Buffer\n\n- `Release`\n"):
+            self.assertEqual(page.count(left_out), 1, left_out)
+            self.assertTrue(_page_of_the_tier(page.replace(left_out, "")) < _pairs_of_the_tier(tier), left_out)
 
     def test_the_guide_shows_a_whole_program_and_the_tested_recovery(self):
         guide = (ROOT / "docs/guide/gpu.md").read_text(encoding="utf-8")
@@ -481,9 +481,11 @@ class GpuNeedOfImpossibleOS(unittest.TestCase):
         project = {language: code for language, kind, _, code in blocks if kind == "project"}
         self.assertRegex(project["cmake"], r"impossible_add_program\(\w+ \w+ GPU TIER 6 ")
         self.assertIn("im_gpu_open(", project["c"])
-        quoted = "".join(code for _, kind, name, code in blocks if (kind, name) == ("from", "samples/gpu/main.c"))
-        for step in ("close_drawing(at);", "im_gpu_recreate(at->gpu)", "im_window_open(next,"):
-            self.assertIn(step, quoted)
+        quoted = [code for _, kind, name, code in blocks if (kind, name) == ("from", "samples/gpu/main.c")]
+        sample = (ROOT / "samples/gpu/main.c").read_text(encoding="utf-8")
+        for name in ("static bool card_did_it(", "static void move_out("):  # whole, from the name to the brace that closes it
+            start = sample.index(name)
+            self.assertTrue(any(sample[start:sample.index("\n}\n", start) + 3] in code for code in quoted), name)
         self.assertIn("impossible_add_shader(", "".join(code for _, kind, _, code in blocks if kind == "from"))
 
     def test_a_changed_tier_or_page_is_refused(self):
@@ -495,11 +497,20 @@ class GpuNeedOfImpossibleOS(unittest.TestCase):
             told = self.check("--tiers", changed, "--os-need", ROOT / "docs/impossible-os-gpu.md")
             self.assertEqual(told.returncode, 1, told.stdout)
             self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
-            self.assertEqual(self.check("--tiers", changed).returncode, 1)
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("im_d3d.h is out of date", told.stderr)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
             made = Path(folder, "made.md")
             self.assertEqual(_run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--tiers", str(changed), "--os-need", str(made)]).returncode, 0)
             self.assertEqual(self.check("--tiers", changed, "--os-need", made).returncode, 0)
             self.assertNotIn("`Flush`", made.read_text(encoding="utf-8"))
+            del tiers["tiers"][6]["shaders"]
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stderr)
+            self.assertIn("gen_imports: ", told.stderr)
+            self.assertNotIn("Traceback", told.stderr)
             self.assertEqual(self.check("--os-need", Path(folder, "no-page.md")).returncode, 1)
             self.assertFalse(Path(folder, "no-page.md").exists())
 

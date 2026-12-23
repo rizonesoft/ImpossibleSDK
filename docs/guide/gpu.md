@@ -5,7 +5,7 @@ When does a program need the graphics card? When it draws large pictures many ti
 
 ## How does a program ask for it?
 
-With `GPU` and `TIER 6` in `CMakeLists.txt`, and `im_gpu_open`. This program says whether there is a card it can use:
+With `GPU` and `TIER 6` in `CMakeLists.txt`, and `im_gpu_open`. This program says who draws:
 
 ```cmake project=Card
 cmake_minimum_required(VERSION 4.0)
@@ -21,18 +21,20 @@ impossible_add_program(Card CONSOLE GPU TIER 6 SOURCES src/main.c)
 int im_main(void) {
     im_gpu *gpu;
     im_gpu_status status = im_gpu_open(&gpu);
-    bool said = im_print(status == IM_GPU_OK ? "the card draws\n" : "the processor draws: ");
-    if (status != IM_GPU_OK) said = im_print(im_gpu_status_name(status)) && im_print("\n");
-    im_gpu_close(gpu); /* NULL without a card, and that is fine. */
-    return said ? 0 : 1; /* No card is no error. */
+    bool said = status == IM_GPU_OK ? im_print("Direct3D draws\n")
+                                    : im_print("the program draws: ") && im_print(im_gpu_status_name(status)) && im_print("\n");
+    im_gpu_close(gpu); /* NULL without Direct3D, and that is fine. */
+    return said ? 0 : 1; /* No Direct3D is no error. */
 }
 ```
 
+Where no card is good enough, Windows has a Direct3D of its own that runs on the processor. `im_gpu_open` takes it when the card fails, so `IM_GPU_OK` means that Direct3D draws and not that a card does.
+
 The parts of a drawing program below come from [`samples/gpu/main.c`](../../samples/gpu/main.c): three layers that can be dragged. The tests run it without the libraries, without a device and with a card that goes away in the middle of a frame.
 
-## Does the program still start without a card?
+## Does the program still start without Direct3D?
 
-Yes, and that is the rule of the tier: every feature has a path on the processor. A computer without a card, a remote desktop or an old driver is no error. `d3d11.dll` and `dxgi.dll` are loaded while the program runs, so it starts where they are missing too. `im_gpu_open` then sets the pointer to `NULL` and answers with a status for which `im_gpu_status_is_no_gpu` is true, and the program draws by itself.
+Yes, and that is the rule of the tier: every feature has a path on the processor that needs no Direct3D at all. A computer without it is no error. `d3d11.dll` and `dxgi.dll` are loaded while the program runs, so it starts where they are missing too. `im_gpu_open` then sets the pointer to `NULL` and answers with a status for which `im_gpu_status_is_no_gpu` is true, and the program draws by itself.
 
 Write the processor's path first. It is what the tests compare the card with, and what runs on Impossible OS until that has Direct3D.
 

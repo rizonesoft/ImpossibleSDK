@@ -2,7 +2,9 @@
 
 # What the GPU tier needs of Impossible OS
 
-Tier 6 (`GPU`) of `abi/tiers.json`, whole: what the `gpu` part calls and nothing else. A program of this tier starts as soon as the imported functions are there. Without the libraries, names and methods it draws with the processor, as every feature of the tier can, so the system can add those in any order.
+Tier 6 (`GPU`) of `abi/tiers.json`, whole: what the `gpu` part calls and nothing else. A program of this tier starts as soon as the imported functions are there. Without the libraries or the names below it draws with the processor, as every feature of the tier can.
+
+The methods come before the names. A method that is missing or stands at another place is not noticed: the program calls it and stops. So a system provides `D3D11CreateDevice` and `CreateDXGIFactory1` once every method below is there, and until then `GetProcAddress` does not find them.
 
 ## Functions that a program imports
 
