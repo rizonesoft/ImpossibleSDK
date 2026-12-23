@@ -30,7 +30,8 @@ class Station(unittest.TestCase):
         started.assert_not_called()
 
     def test_nothing_else_that_fails_before_the_start_is_a_crash(self):
-        for error in (OSError(5, "no desktop"), RuntimeError("no launcher")):
+        for error in (OSError(5, "no desktop"), RuntimeError("no launcher"),
+                      subprocess.CalledProcessError(1, ["wslpath"])):
             with (self.subTest(error), mock.patch.object(private_station, "make_station", return_value="station"),
                   mock.patch.object(private_desktop, "_run_windows_private", side_effect=error),
                   mock.patch.object(private_station, "run", side_effect=error), mock.patch.object(sys, "stderr")):

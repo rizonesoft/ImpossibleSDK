@@ -238,15 +238,41 @@ static int isolated(void) {
     return 0;
 }
 
-/* A program that took every slot for values of a thread still hears that a copy lost what was there. */
+/* The same without the SDK. */
+static bool put_text(const char *text) {
+    HGLOBAL block = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 2 * (cstr_len(text) + 1));
+    WCHAR *to = block ? (WCHAR *)GlobalLock(block) : NULL;
+    if (!to) return false;
+    for (size_t i = 0; text[i]; i++) to[i] = (WCHAR)text[i];
+    GlobalUnlock(block);
+    HWND window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    bool ok = window && OpenClipboard(window) && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
+    return CloseClipboard() && ok;
+}
+
+static bool has_text(const char *text) {
+    if (!OpenClipboard(NULL)) return false;
+    HANDLE block = GetClipboardData(CF_UNICODETEXT);
+    const WCHAR *is = block ? (const WCHAR *)GlobalLock(block) : NULL;
+    size_t i = 0;
+    while (is && text[i] && is[i] == (WCHAR)text[i]) i++;
+    bool ok = is && !text[i] && !is[i];
+    if (is) GlobalUnlock(block);
+    CloseClipboard();
+    return ok;
+}
+
+/* A program that took every slot for values of a thread cannot be told of a loss, so nothing is cleared at all. */
 static int without_slots(void) {
+    CHECK(put_text("old"), "text of before, not by the SDK, which has no slot yet");
     int taken = 0;
     while (FlsAlloc(NULL) != FLS_OUT_OF_INDEXES) taken++;
     CHECK(taken, "there were slots");
-    CHECK(im_clipboard_last_error() == IM_CLIPBOARD_OK, "no error at first");
-    im_win_clipboard_test_fail_stage(2);
-    CHECK(!im_clipboard_set_text(NULL, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_LOST, "LOST is said");
-    CHECK(im_clipboard_set_text(NULL, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_OK, "and ends");
+    for (int kind = 0; kind < 3; kind++) {
+        CHECK(!copy_kind(NULL, kind, "new", 3), "no copy is made");
+        CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "and the error says why");
+        CHECK(!GetOpenClipboardWindow() && has_text("old"), "the text of before is still there");
+    }
     im_print("clipboard without slots OK\n");
     return 0;
 }

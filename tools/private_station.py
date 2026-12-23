@@ -93,7 +93,7 @@ def main(argv=None):
     except subprocess.TimeoutExpired:
         print(f"private_station: stopped after {args.timeout:g} seconds", file=sys.stderr)
         return 124
-    except (OSError, RuntimeError) as error:  # no station, or no desktop or program on it
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:  # no station, desktop, program or path
         print(f"private_station: {error}. The program was not started.", file=sys.stderr)
         return FAILED
 

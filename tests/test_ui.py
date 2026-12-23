@@ -9641,7 +9641,8 @@ class ClipboardTests(unittest.TestCase):
                 os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
                 "hosted windows-latest CI must enable IMPOSSIBLE_LIVE_CLIPBOARD=1 and never skip live clipboard tests",
             )
-        if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1":
+        # Never on the computer of a person, whatever its environment says: this clears the clipboard of the screen.
+        if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
             self.skipTest("live clipboard tests run only on hosted windows-latest CI with IMPOSSIBLE_LIVE_CLIPBOARD=1")
         exe = self._build_dir() / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
