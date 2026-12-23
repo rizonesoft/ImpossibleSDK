@@ -7404,20 +7404,39 @@ typedef struct pn_rec {
     uint32_t colour, next_colour; /* what this paint draws, and those after the act */
     pn_act act; /* done once, after the drawing */
     im_window *other;
-    int asked; /* rectangles that a callback asks for before it paints at once */
-    bool called, result, inner, alive;
-    int paints_then, keys_then;
+    bool asked; /* a callback asks for a rectangle before it paints at once */
+    bool called, result, whole, inner, alive;
+    int themes_then;
     im_window_error error;
 } pn_rec;
 
+/* Read from the window itself. This program is held to tier 1, so the three calls are looked up. */
+static uint32_t pn_pixel(HWND h, int x, int y) {
+    HMODULE user = LoadLibraryW(L"user32.dll"), gdi = LoadLibraryW(L"gdi32.dll");
+    HDC (WINAPI *get)(HWND) = (HDC (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDC");
+    int (WINAPI *release)(HWND, HDC) = (int (WINAPI *)(HWND, HDC))(void *)GetProcAddress(user, "ReleaseDC");
+    COLORREF (WINAPI *pixel)(HDC, int, int) = (COLORREF (WINAPI *)(HDC, int, int))(void *)GetProcAddress(gdi, "GetPixel");
+    if (!get || !release || !pixel) return 0xFFFFFFFFu;
+    HDC dc = get(h);
+    COLORREF c = pixel(dc, x, y);
+    release(h, dc);
+    return (uint32_t)GetRValue(c) << 16 | (uint32_t)GetGValue(c) << 8 | GetBValue(c);
+}
+
 static void pn_call(im_window *w, pn_rec *r) {
-    for (int i = 0; i < r->asked; i++) im_window_invalidate(w, 10 + i, 10, 20 + i, 20);
-    r->asked = 0;
+    HWND h = w->state->native;
+    int paints = r->paints, keys = r->keys;
+    r->themes_then = r->themes;
+    bool waits = PostMessageW(h, WM_KEYDOWN, 'Q', 0);
+    if (r->asked) im_window_invalidate(w, 10, 10, 20, 20);
+    r->asked = false;
     r->result = im_window_paint_now(w);
     r->called = true;
-    r->paints_then = r->paints;
-    r->keys_then = r->keys;
     r->alive = w->state != NULL;
+    /* One paint of that rectangle, on the window already, and the input still waits. */
+    r->whole = r->result && r->alive && waits && r->paints == paints + 1 && r->keys == keys && r->themes == r->themes_then &&
+               r->dirty.left == 10 && r->dirty.top == 10 && r->dirty.right == 20 && r->dirty.bottom == 20 &&
+               pn_pixel(h, 15, 15) == r->colour && pn_pixel(h, 5, 5) != r->colour;
     r->error = w->last_error;
 }
 
@@ -7437,8 +7456,7 @@ static void pn_paint(im_window *w, im_canvas *c) {
         im_window_invalidate(w, 30, 30, 40, 40);
         r->inner = im_window_paint_now(w);
     } else if (act == PN_OTHER) {
-        im_window_invalidate(r->other, 0, 0, 50, 50);
-        r->inner = im_window_paint_now(r->other);
+        pn_call(r->other, (pn_rec *)r->other->user);
     } else if (act == PN_CLOSE) {
         im_window_close(w);
     } else if (act == PN_REOPEN) {
@@ -7448,7 +7466,8 @@ static void pn_paint(im_window *w, im_canvas *c) {
         r->inner = im_window_set_client_size(w, 320, 260);
     } else if (act == PN_SCALE) {
         RECT to = {160, 160, 160 + 500, 160 + 420};
-        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(192, 192), (LPARAM)&to);
+        int dpi = w->state->current_dpi == 192 ? 144 : 192;
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&to);
     } else {
         SendMessageW(h, WM_ACTIVATE, w->active ? WA_INACTIVE : WA_ACTIVE, 0);
     }
@@ -7465,7 +7484,7 @@ static bool pn_event(im_window *w, const im_event *e) {
 
 static void pn_tick(im_window *w) {
     pn_rec *r = (pn_rec *)w->user;
-    if (!r->ticks++) pn_call(w, r);
+    if (!r->ticks++ || r->asked) pn_call(w, r);
 }
 
 static bool pn_close(im_window *w) {
@@ -7473,19 +7492,6 @@ static bool pn_close(im_window *w) {
     if (r->closes++) return true;
     pn_call(w, r);
     return false;
-}
-
-/* Read from the window itself. This program is held to tier 1, so the three calls are looked up. */
-static uint32_t pn_pixel(HWND h, int x, int y) {
-    HMODULE user = LoadLibraryW(L"user32.dll"), gdi = LoadLibraryW(L"gdi32.dll");
-    HDC (WINAPI *get)(HWND) = (HDC (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDC");
-    int (WINAPI *release)(HWND, HDC) = (int (WINAPI *)(HWND, HDC))(void *)GetProcAddress(user, "ReleaseDC");
-    COLORREF (WINAPI *pixel)(HDC, int, int) = (COLORREF (WINAPI *)(HDC, int, int))(void *)GetProcAddress(gdi, "GetPixel");
-    if (!get || !release || !pixel) return 0xFFFFFFFFu;
-    HDC dc = get(h);
-    COLORREF c = pixel(dc, x, y);
-    release(h, dc);
-    return (uint32_t)GetRValue(c) << 16 | (uint32_t)GetGValue(c) << 8 | GetBValue(c);
 }
 
 /* Nothing waits and nothing is asked for. */
@@ -7514,15 +7520,12 @@ static int test_paint_now(void) {
     CHECK(r.paints && pn_pixel(h, 15, 15) == A && pn_pixel(h, 5, 5) == A, "paint now: the first picture");
 
     /* Within an event, with an input that waits. */
-    int before = r.paints;
+    int before;
     r.colour = B;
-    r.asked = 1;
-    CHECK(PostMessageW(h, WM_KEYDOWN, 'Q', 0), "paint now: an input waits");
+    r.asked = true;
     SendMessageW(h, WM_KEYDOWN, 'P', 0);
     CHECK(r.called && r.result, "paint now: true with a picture");
-    CHECK(r.paints_then == before + 1 && r.keys_then == 1, "paint now: one paint within the call, and no input");
-    CHECK(r.dirty.left == 10 && r.dirty.top == 10 && r.dirty.right == 20 && r.dirty.bottom == 20, "paint now: the rectangle asked for");
-    CHECK(pn_pixel(h, 15, 15) == B && pn_pixel(h, 5, 5) == A, "paint now: it is on the window, and nothing else is");
+    CHECK(r.whole, "paint now: one paint of what was asked for, on the window, before the input that waits");
     CHECK(pn_refused(&w, &r), "paint now: refused right after, with nothing asked for");
     pn_rest(&w);
     CHECK(r.keys == 2, "paint now: the input comes afterwards");
@@ -7549,19 +7552,21 @@ static int test_paint_now(void) {
     /* From the paint of another window, a tick and a close request. */
     r.act = PN_OTHER;
     r.other = &other;
-    r.inner = false;
-    before = r2.paints;
-    CHECK(im_window_invalidate(&w, 0, 0, 10, 10) && im_window_paint_now(&w) && r.inner && r2.paints == before + 1,
-          "paint now: another window from within a paint");
-    r.called = r.result = false;
-    r.asked = 1;
+    r2.colour = 0x774411;
+    r2.asked = true;
+    CHECK(im_window_invalidate(&w, 0, 0, 10, 10) && im_window_paint_now(&w) && r2.whole, "paint now: another window from within a paint");
+    pn_rest(&other);
+    r.whole = false;
+    r.colour = 0x557700;
+    r.asked = true;
     CHECK(im_window_request_frame(&w, 0), "paint now: ask for a tick");
     pn_rest(&w);
-    CHECK(r.called && r.result, "paint now: from a tick");
-    r.called = r.result = false;
-    r.asked = 1;
+    CHECK(r.whole, "paint now: from a tick");
+    r.whole = false;
+    r.colour = 0x005577;
+    r.asked = true;
     SendMessageW(h, WM_CLOSE, 0, 0);
-    CHECK(r.called && r.result && w.state, "paint now: from a close request that is refused");
+    CHECK(r.whole && w.state, "paint now: from a close request that is refused");
 
     /* Hidden, minimized and marked to close. What was asked for comes when the window does. */
     for (int minimized = 0; minimized < 2; minimized++) {
@@ -7595,32 +7600,36 @@ static int test_paint_now(void) {
         pn_rest(&w);
         CHECK(pn_pixel(h, 5, 5) == r.next_colour, "paint now: the settled picture follows");
         CHECK(acts[i] == PN_ACTIVATE ? w.active != active : r.width != width, "paint now: in the new size and state");
-        CHECK(acts[i] != PN_SCALE || (scale != 192 && w.state->current_dpi == 192), "paint now: at the new scale");
+        CHECK(acts[i] != PN_SCALE || w.state->current_dpi != scale, "paint now: at the new scale");
     }
 
     /* A callback that closes, one that then wants to open it again, and drawings that fail. */
     r.act = PN_REOPEN;
-    r.asked = 1;
+    r.asked = true;
     r.called = false;
     r.result = true;
     SendMessageW(h, WM_KEYDOWN, 'P', 0);
     CHECK(r.called && !r.result && !r.inner && !w.state, "paint now: closed in its paint, where it cannot open again");
     CHECK(im_window_open(&w, false), "paint now: it opens afterwards");
     pn_rest(&w);
-    for (int fault = 0; fault < 3; fault++) {
+    for (int fault = 0; fault < 4; fault++) {
         h = w.state->native;
-        r.asked = 1;
+        r.asked = true;
         r.called = false;
         r.result = true;
         if (!fault) r.act = PN_CLOSE;
         else if (fault == 1) im_win_test_fail_next_draw(1);
-        else im_win_test_fail_next_present();
+        else if (fault == 2) im_win_test_fail_next_present();
+        else {
+            w.capacity = 0; /* as after it has grown */
+            im_win_test_fail_next_buffer();
+        }
         SendMessageW(h, WM_KEYDOWN, 'P', 0);
         CHECK(r.called && !r.result, "paint now: a closed window and a failed drawing give false");
         CHECK(!fault || (r.alive && r.error == IM_WINDOW_ERR_DRAW_FAILED), "paint now: a failed one ends after the callback, with its error");
         CHECK(!w.state && pn_refused(&other, &r2) && !im_window_paint_now(&w), "paint now: the window has ended, the other has not");
         w.failed = false;
-        if (fault < 2) {
+        if (fault < 3) {
             CHECK(im_window_open(&w, false), "paint now: open it again");
             pn_rest(&w);
         }
@@ -7633,24 +7642,35 @@ static int test_paint_now(void) {
                                  .get_caret_blink_time = tm_fake_blink, .get_double_click_time = tm_fake_dblclk, .user = &app};
     im_win_set_appearance_ops(&ops);
     pn_rec r3 = {.colour = A};
-    im_window themed = {.title = L"PaintNow3", .width = 200, .height = 150, .user = &r3, .paint = pn_paint, .event = pn_event};
+    im_window themed = {.title = L"PaintNow3", .width = 200, .height = 150, .user = &r3, .paint = pn_paint, .event = pn_event, .tick = pn_tick};
     bool opened = im_window_open(&themed, false);
     if (opened) pn_rest(&themed);
     r3.themes = 0;
     app.light_theme = 0u;
-    bool painted = false, silent = false;
+    bool painted = false, silent = false, told = false, ticked = false;
     if (opened) {
         themed.state->palette_retry_pending = true;
         im_window_invalidate(&themed, 0, 0, 10, 10);
         painted = im_window_paint_now(&themed);
         silent = !r3.themes;
         SendMessageW(themed.state->native, WM_KEYDOWN, 'Q', 0);
+        told = r3.themes == 1;
+        /* An animation whose every paint is taken at once hears of it with its next tick. */
+        pn_rest(&themed);
+        app.light_theme = 1u;
+        themed.state->palette_retry_pending = true;
+        r3.asked = true;
+        r3.colour = B;
+        im_window_request_frame(&themed, 0);
+        pn_rest(&themed);
+        ticked = r3.whole && r3.themes_then == 2;
         im_window_close(&themed);
     }
     im_win_set_appearance_ops(NULL);
     CHECK(opened && painted, "paint now: with a missed appearance");
     CHECK(silent, "paint now: no event within the call");
-    CHECK(r3.themes == 1, "paint now: the appearance is told with the next event");
+    CHECK(told, "paint now: the appearance is told with the next event");
+    CHECK(ticked, "paint now: and before a tick that paints at once");
     return 0;
 }
 

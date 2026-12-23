@@ -40,6 +40,7 @@ void im_win_test_activation_result(int result) {
 }
 static int g_fail_next_draw = 0;
 static bool g_fail_next_present;
+static bool g_fail_next_buffer;
 static int g_closing_invalidates = 0;
 static int g_fail_next_invalidate = 0;
 static int g_fail_next_post = 0;
@@ -154,6 +155,10 @@ void im_win_test_fail_next_create(int fail_flag) {
 
 void im_win_test_fail_next_present(void) {
     g_fail_next_present = true;
+}
+
+void im_win_test_fail_next_buffer(void) {
+    g_fail_next_buffer = true;
 }
 
 void im_win_test_fail_next_draw(int fail_flag) {
@@ -1331,6 +1336,14 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
     return true;
 }
 
+/* A program that paints at once from its ticks takes every paint that would read a missed appearance again. */
+static void tick(im_window *window, HWND handle) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    if (st->palette_retry_pending) sync_window_palette(window, handle, true);
+    if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending && window->tick) window->tick(window);
+}
+
 static void paint(im_window *window, HWND handle) {
     if (!window_is_live(window)) {
         PAINTSTRUCT dummy;
@@ -1443,7 +1456,8 @@ static void paint(im_window *window, HWND handle) {
         } else {
             if (need > window->capacity) {
                 if (window->buffer) VirtualFree(window->buffer, 0, MEM_RELEASE);
-                window->buffer = VirtualAlloc(NULL, need, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                window->buffer = g_fail_next_buffer ? NULL : VirtualAlloc(NULL, need, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                g_fail_next_buffer = false;
                 window->capacity = window->buffer ? need : 0;
             }
             target_buf = window->buffer;
@@ -2140,7 +2154,7 @@ dispatch:
         if (window_is_live(window) && window->frame_timer_active && !window->frame_timer_is_posted &&
             wide == (WPARAM)window->frame_token) {
             window->frame_timer_active = false;
-            if (window->tick) window->tick(window);
+            tick(window, handle);
         }
         break;
     case IM_WM_WTSSESSION_CHANGE:
@@ -2171,7 +2185,7 @@ dispatch:
             wide == (WPARAM)window->frame_token) {
             window->frame_timer_active = false;
             window->frame_timer_is_posted = false;
-            if (window->tick) window->tick(window);
+            tick(window, handle);
         }
         break;
     case IM_MSG_REDRAW_RETRY:
@@ -4002,7 +4016,7 @@ bool im_window_paint_now(im_window *window) {
     LONG_PTR style = GetWindowLongPtrW(st->native, GWL_STYLE);
     if (!st->asked || st->paint_depth > 0 || !(style & WS_VISIBLE) || (style & WS_MINIMIZE)) return false;
     st->painting_now = true;
-    SendMessageW(st->native, WM_PAINT, 0, 0);
+    UpdateWindow(st->native);
     if (window->state != st || st->instance_id != sid) return false;
     st->painting_now = false;
     return window_is_live(window) && st->frames != frames;
