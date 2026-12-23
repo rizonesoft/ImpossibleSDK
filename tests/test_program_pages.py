@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import zlib
@@ -579,6 +580,59 @@ class Website(Program):
         self.assertIn("github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main'", deploy)
         self.assertNotIn("secrets", text)
 
+    def test_site_workflow_publishes_the_commit_that_passed_or_nothing(self):
+        text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
+        self.assertIn("          PASSED: ${{ inputs.commit }}\n", text)
+        self.assertIn("\n  group: program-site-${{ github.ref }}-${{ inputs.commit }}\n", text)
+        script = textwrap.dedent(text.split("python3 - <<'PY'\n")[1].split("          PY\n")[0])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "program"
+            root.mkdir()
+            git = lambda *command: subprocess.run(["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            (root / "app.json").write_text(json.dumps({"page": {"address": "https://sample.example/"}}), encoding="utf-8")
+            (root / "sdk.json").write_text(json.dumps({"commit": "a" * 40}), encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "one")
+            for passed, address in (("", "https://sample.example/"), (git("rev-parse", "HEAD"), "https://sample.example/"), ("b" * 40, "")):
+                out = Path(folder) / "out"
+                out.write_text("", encoding="utf-8")
+                subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+                self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\n")
+
+    @unittest.skipIf(os.name == "nt", "the step runs in the shell of a Linux runner")
+    def test_site_workflow_publishes_nothing_once_main_has_moved_on(self):
+        deploy = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8").split("\n  deploy:\n")[1]
+        ask, publish = deploy.split("      - id: deployment\n")
+        self.assertIn("        id: newest\n        env:\n          PASSED: ${{ inputs.commit }}\n", ask)
+        self.assertTrue(publish.startswith("        if: steps.newest.outputs.is == 'yes'\n        uses: actions/deploy-pages@"))
+        self.assertIn("    if: needs.deploy.outputs.published != ''\n", publish)
+        script = textwrap.dedent(ask.split("        run: |\n")[1])
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *command: subprocess.run(["git", "-C", folder, "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "passed")
+            passed, out = git("rev-parse", "HEAD"), Path(folder) / "out"
+
+            def step(commit, repository=folder):
+                out.write_text("", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "GITHUB_OUTPUT": str(out)}, capture_output=True).returncode
+                return code, out.read_text(encoding="utf-8")
+            self.assertEqual((step(passed), step("")), ((0, "is=yes\n"), (0, "is=yes\n")))
+            git("commit", "-q", "--allow-empty", "-m", "newer")  # while the site of the first was built
+            self.assertEqual((step(passed), step("")), ((0, ""), (0, "is=yes\n")))
+            code, said = step(passed, folder + "/none")  # GitHub gave no answer
+            self.assertEqual((code != 0, said), (True, ""))
+            # The live look: a difference counts, unless a newer commit is on its way.
+            look = textwrap.dedent(publish.split("        run: |\n")[1])
+            tool = Path(folder) / "SDK/tools/site/live.py"
+            tool.parent.mkdir(parents=True)
+            newest = git("rev-parse", "HEAD")
+            for same, commit, repository, right in ((0, newest, folder, True), (3, newest, folder, False), (3, passed, folder, True), (3, "", folder, False), (3, passed, folder + "/none", False), (1, passed, folder, False), (2, passed, folder, False)):
+                tool.write_text(f"raise SystemExit({same})", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True).returncode
+                self.assertEqual(code == 0, right, (same, commit, repository))
+
 
 class Drift(Program):
     """What the pages say and what the program is may part ways: each difference is named, and no answer is no pass."""
@@ -844,6 +898,25 @@ class Drift(Program):
                 self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list"])
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
+
+    def test_repair_brings_what_the_tests_of_the_program_need_before_it_proves(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        needs = [i for i, step in enumerate(steps) if "-r $needs" in step]
+        proofs = [i for i, step in enumerate(steps) if "--proof python" in step]
+        self.assertEqual((len(needs), len(proofs)), (1, 3))
+        self.assertLess(needs[0], proofs[0])
+        for step in (steps[needs[0]], steps[proofs[0]]):  # always run, and the first proof only after an install that passed
+            self.assertNotRegex(step, r"\n        (if|continue-on-error):")
+        for step in steps[proofs[0] + 1:]:  # they go on after a fault of another, but never without what they need
+            self.assertIn("if: ${{ !cancelled() && steps.needs.outcome == 'success' }}", step)
+        step = steps[needs[0]]
+        self.assertIn("\n        id: needs\n", step)
+        self.assertIn("\n            python -m pip install --disable-pip-version-check -r $needs\n            if ($LASTEXITCODE) { exit $LASTEXITCODE }\n", step)
+        self.assertIn("\n            if (Select-String -Quiet '^playwright\\b' $needs) { python -m playwright install --with-deps chromium }\n", step)
+        self.assertIn('$needs = "program/tools/ci-requirements.txt"', step)
+        self.assertIn("if (Test-Path $needs)", step)  # most programs need nothing
+        self.assertNotIn("GH_TOKEN", step)
 
     def test_repair_workflow_has_the_least_rights(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")

@@ -5,6 +5,7 @@ name: Program repair
 #
 # The README of a program is made from its app.json. The copies, made parts and pins are the rows that name the
 # repository in site/family.json of the SDK. In a program each of them is taken only where its build and tests pass with it.
+# What those tests need of Python stands in the program's own tools/ci-requirements.txt, with a browser for playwright.
 #
 # It works on main as it is at that moment and never on a pull request. The About box and the live website are compared,
 # not changed: this token may not change the first, and the website is published again by the job after this one.
@@ -105,6 +106,15 @@ jobs:
           ref: ${{ needs.repair.outputs.commit }}  # it says how the pages of this program are written
           path: pinned
           persist-credentials: false
+      - name: What the tests of the program need
+        id: needs
+        run: |
+          $needs = "program/tools/ci-requirements.txt"
+          if (Test-Path $needs) {
+            python -m pip install --disable-pip-version-check -r $needs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (Select-String -Quiet '^playwright\b' $needs) { python -m playwright install --with-deps chromium }
+          }
       - name: The pages of the program, once it passes with them
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,12 +124,12 @@ jobs:
           $tool = if ((Test-Path pinned/tools/program_repair.py) -and (Select-String -Quiet -SimpleMatch '"--proof"' pinned/tools/program_repair.py)) { "pinned" } else { "SDK" }
           python "$tool/tools/program_repair.py" program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
-        if: ${{ !cancelled() }}  # each of these has its own issue, and one that failed says nothing about the next
+        if: ${{ !cancelled() && steps.needs.outcome == 'success' }}  # each of these has its own issue, and one that failed says nothing about the next
         env:
           GH_TOKEN: ${{ github.token }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: The newest SDK whose Build is green, once the program passes with it
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.needs.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --proof python ../SDK/tools/app_build.py .

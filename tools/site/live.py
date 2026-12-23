@@ -4,7 +4,7 @@
     python tools/site/live.py same _site            every file, byte for byte
     python tools/site/live.py links outward.txt     links to GitHub, Impossible OS and others
 
-`same` waits for a fresh publish with --wait seconds. A link fails when its
+`same` waits for a fresh publish with --wait seconds, and exits with 3 where the site answers and is another one. A link fails when its
 server says it is not there; a server that does not answer, or refuses robots,
 is only reported, unless not one of them answers.
 """
@@ -35,21 +35,22 @@ def differ(folder, base, mark):
         missing = name == "404.html"
         status, body = get(f"{base}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
         right, same = status == (404 if missing else 200), body == (folder / name).read_bytes()
-        return None if right and same else f"{name}: {status or 'no answer'}{', other content' if right else ''}"
+        return None if right and same else (status in (200, 404), f"{name}: {status or 'no answer'}{', other content' if right else ''}")
     with ThreadPoolExecutor(8) as pool:
-        return [wrong for wrong in pool.map(look, names) if wrong], len(names)
+        wrong = [one for one in pool.map(look, names) if one]
+    return [said for _, said in wrong], len(names), all(answered for answered, _ in wrong)
 
 
 def same(args):
     until = time.monotonic() + args.wait
     while True:
-        wrong, count = differ(args.what, args.base, int(time.time()))
+        wrong, count, answered = differ(args.what, args.base, int(time.time()))
         if not wrong or time.monotonic() > until:
             break
         time.sleep(15)
     if wrong:
         print(f"the site is not this build: {len(wrong)} of {count} files\n" + "\n".join(wrong[:40]), file=sys.stderr)
-        return 1
+        return 3 if answered else 1
     print(f"{count} files are live as built")
     return 0
 
