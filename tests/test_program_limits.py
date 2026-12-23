@@ -123,6 +123,14 @@ class Verdict(unittest.TestCase):
             with self.subTest(call), mock.patch.object(limits.Program, "settle"), self.assertRaises(limits.NotMeasured):
                 program.enlarge()
 
+    def test_a_program_on_a_share_is_measured_from_a_disk_of_windows(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(limits.shutil, "copyfile") as copied:
+            self.assertEqual(limits.near(r"C:\made\Game.exe", folder), r"C:\made\Game.exe")
+            copied.assert_not_called()
+            made = r"\\wsl.localhost\Ubuntu\made\Game.exe"
+            self.assertEqual(limits.near(made, folder), str(Path(folder) / "Game.exe"))
+            copied.assert_called_once_with(made, Path(folder) / "Game.exe")
+
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
