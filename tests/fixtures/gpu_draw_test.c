@@ -1312,12 +1312,12 @@ static void window_cases(const tools *t) {
         uint64_t start = UINT64_MAX, end = UINT64_MAX;
         im_test_gpu_get_stats(&first, false);
         /* After the first 100, in which the pictures of each size are made, the least of 100 changes is held against the least
-           of the 100 that come 1,000 later: a single look goes up and down by 1 MB with what the driver has under way. */
-        for (int i = 0; i < 1200; i++) {
+           of 100 that come at least 1,000 later: a single look goes up and down by 1 MB with what the driver has under way. */
+        for (int i = 0; i < 1300; i++) {
             uint64_t bytes = private_bytes();
             HOLDS(bytes > 0);
             if (i >= 100 && i < 200 && bytes < start) start = bytes;
-            if (i >= 1100 && bytes < end) end = bytes;
+            if (i >= 1200 && bytes < end) end = bytes;
             place(native, NULL, 0, 0, 300 + i % 40 * 5, 250 + i % 30 * 4, 0x16);
             if (i % 50 == 0) turn_messages();
             OK(im_gpu_canvas_resize(canvas));

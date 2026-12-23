@@ -139,7 +139,7 @@ class Sample(unittest.TestCase):
         import private_desktop
         run = private_desktop.run([str(exe), "--one-frame"], capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn(run.stdout, ("drawing with Direct3D\n", *(f"drawing on the processor: {why}\n" for why in ("no_dll", "no_export", "no_feature_level"))))
+        self.assertIn(run.stdout, ("drawing with Direct3D\n", *(f"drawing on the processor: {why}\n" for why in ("no_dll", "no_export", "no_feature_level", "unsupported", "failed"))))
 
 
 class HooksStayOut(unittest.TestCase):

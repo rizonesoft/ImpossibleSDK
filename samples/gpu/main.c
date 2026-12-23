@@ -238,14 +238,15 @@ static void paint(im_window *window, im_canvas *canvas) {
         return;
     }
     if (!card_did_it(at, window)) {
-        draw_on_processor(at, canvas);
         /* Windows shows nothing that the processor draws in a window that had a frame of the card. */
         if (at->shown && window == &at->windows[0]) at->move = true;
+        else draw_on_processor(at, canvas);
     }
     if (at->move || at->one_frame) (void)im_window_request_frame(window, 0);
 }
 
-/* Goes on in a new window of the same place, size and state. */
+/* Goes on in a new window of the same place, size and state. im_window_set_placement keeps a window whole on one display, so
+   one that lay across two comes to one of them. */
 static void move_out(sample *at, im_window *old) {
     im_window *next = &at->windows[1];
     im_window_placement place;
@@ -259,7 +260,7 @@ static void move_out(sample *at, im_window *old) {
         (void)im_print(im_window_error_name(im_window_last_error(next)));
         (void)im_print("\n");
     }
-    (void)im_window_close(old); /* After the new one is there, or the message loop would end. */
+    (void)im_window_close(old); /* Last, so that there is no moment without a window. */
 }
 
 static void tick(im_window *window) {
@@ -298,6 +299,8 @@ static bool event(im_window *window, const im_event *event) {
         at->layers[at->held].y = y - at->grab_y;
         return true;
     case IM_POINTER_UP:
+        if (event->mouse_button != IM_MOUSE_BUTTON_PRIMARY) return false; /* Another button leaves the drag alone. */
+        /* fall through */
     case IM_TOUCH_UP:
     case IM_POINTER_CANCEL:
     case IM_TOUCH_CANCEL:

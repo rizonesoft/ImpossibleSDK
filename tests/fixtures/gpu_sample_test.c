@@ -11,7 +11,7 @@
 
 void im_win_test_fail_next_create(int fail_flag);
 
-enum { WIDEST = 3000, HIGHEST = 2000, NOTHING = 0, CARD = 1, PROCESSOR = 2, FRAMES = 4 };
+enum { NOTHING = 0, CARD = 1, PROCESSOR = 2, FRAMES = 4 };
 typedef struct frame {
     uint32_t *pixels;
     int width, height, by;
@@ -27,6 +27,8 @@ static int g_shown;              /* Frames that the card showed. */
 static char g_said[512];
 static void (*g_paint)(im_window *, im_canvas *);
 static void (*g_script)(void);
+static size_t g_room;            /* Pixels that g_seen has room for. */
+static int g_inside;             /* Frames still to see before the script that runs inside the loop closes the window. */
 
 static size_t length_of(const char *text) {
     size_t length = 0;
@@ -68,7 +70,18 @@ static void fault(int line, const char *what, int64_t a, int64_t b) {
 
 /* What the sample calls. */
 
+static bool make_room(int width, int height) {
+    size_t need = (size_t)width * (size_t)height;
+    if (need <= g_room) return true;
+    im_free(g_seen.pixels);
+    g_seen.pixels = im_alloc(need * 4u);
+    g_room = g_seen.pixels ? need : 0;
+    HOLDS(g_seen.pixels);
+    return g_seen.pixels != NULL;
+}
+
 static void keep(const uint32_t *pixels, int width, int height, int by) {
+    if (!make_room(width, height)) return;
     g_seen.width = width;
     g_seen.height = height;
     g_seen.by = by;
@@ -78,8 +91,7 @@ static void keep(const uint32_t *pixels, int width, int height, int by) {
 static im_gpu_status seen_present(im_gpu_canvas *canvas, bool wait) {
     int width, height;
     im_gpu_canvas_size(canvas, &width, &height);
-    if (width > WIDEST || height > HIGHEST) return IM_GPU_FAILED;
-    SAME(im_gpu_canvas_read(canvas, g_seen.pixels, WIDEST * HIGHEST * 4u, (size_t)width * 4u), IM_GPU_OK);
+    if (make_room(width, height)) SAME(im_gpu_canvas_read(canvas, g_seen.pixels, g_room * 4u, (size_t)width * 4u), IM_GPU_OK);
     im_gpu_status status = im_gpu_canvas_present(canvas, wait);
     if (status == IM_GPU_OK || status == IM_GPU_HIDDEN) {
         keep(NULL, width, height, CARD);
@@ -96,6 +108,7 @@ static void seen_paint(im_window *window, im_canvas *canvas) {
     g_seen.scale = canvas->scale;
     g_paint(window, canvas);
     if (g_shown == before && window->state) keep(canvas->pixels, canvas->width, canvas->height, window == g_had_card ? NOTHING : PROCESSOR);
+    if (g_inside && !--g_inside && window->state) PostMessageW(im_window_native(window), WM_CLOSE, 0, 0);
 }
 
 static bool seen_open(im_window *window, bool activate) {
@@ -115,7 +128,7 @@ static void turn_messages(void) {
 static bool seen_loop(void) {
     turn_messages();
     g_script();
-    if (g_window->state) PostMessageW(im_window_native(g_window), WM_CLOSE, 0, 0);
+    if (g_window->state && !g_inside) PostMessageW(im_window_native(g_window), WM_CLOSE, 0, 0);
     return im_window_run_loop();
 }
 
@@ -212,6 +225,7 @@ static void remember(int i) {
     im_free(g_to[i].pixels);
     g_to[i] = g_seen;
     g_to[i].pixels = im_alloc(bytes);
+    HOLDS(g_to[i].pixels);
     if (g_to[i].pixels) memcpy(g_to[i].pixels, g_seen.pixels, bytes);
 }
 
@@ -222,6 +236,8 @@ static void life(void) {
     press(470, 100);
     move(500, 140, true);
     SCENE(by, 30, 40);
+    SendMessageW(native(), WM_RBUTTONDOWN, MK_LBUTTON | MK_RBUTTON, place(500, 140)); /* Another button changes nothing. */
+    SendMessageW(native(), WM_RBUTTONUP, MK_LBUTTON, place(500, 140));
     move(530, 190, true);
     let_go(530, 190);
     SCENE(by, 60, 90);
@@ -234,6 +250,11 @@ static void life(void) {
     SCENE(by, 60, 90);
     press(530, 190); /* And a drag that Windows takes away ends. */
     SendMessageW(native(), WM_CAPTURECHANGED, 0, 0);
+    move(300, 100, true);
+    let_go(300, 100);
+    SCENE(by, 60, 90);
+    press(530, 190); /* As does one from which the person goes to another program. */
+    SendMessageW(native(), WM_KILLFOCUS, 0, 0);
     move(300, 100, true);
     let_go(300, 100);
     SCENE(by, 60, 90);
@@ -411,6 +432,15 @@ static void refused_later(void) {
     moved(30, 40);
 }
 
+/* All of it in the message loop of the sample itself, which must not end between the two windows. */
+static void inside_the_loop(void) {
+    im_test_gpu_remove_device(it()->gpu, IM_GPU_REMOVED_AT_PRESENT);
+    im_test_gpu_set_open_fault(IM_GPU_FAULT_FEATURE_LEVEL);
+    PostMessageW(native(), WM_LBUTTONDOWN, MK_LBUTTON, place(470, 100));
+    PostMessageW(native(), WM_MOUSEMOVE, MK_LBUTTON, place(500, 140));
+    g_inside = 2; /* The one that is lost, and the first of the new window. */
+}
+
 static void no_second_window(void) {
     im_test_gpu_fail_next("IDXGISwapChain1_Present");
     im_win_test_fail_next_create(1);
@@ -429,9 +459,6 @@ int im_main(void) {
         return card ? 3 : 1;
     }
     im_gpu_close(gpu);
-    g_seen.pixels = im_alloc(WIDEST * HIGHEST * 4u);
-    if (!g_seen.pixels) return 1;
-
     g_to = g_card;
     g_by = CARD;
     SAME(run("the card", life), 0);
@@ -485,6 +512,12 @@ int im_main(void) {
     SAME(run("lost twice", lost_twice), 0);
     HOLDS(has("drawing on the processor: lost\n"));
     SAME(run("refused after a frame", refused_later), 0);
+    SAME(run("lost inside the loop", inside_the_loop), 0);
+    SAME(g_seen.by, PROCESSOR);
+    SAME(g_inside, 0);
+    is_at(__LINE__, 500, 140, 0xC24262);
+    is_at(__LINE__, 470, 100, 0x1E2430);
+    is_at(__LINE__, 335, 65, 0x1E2430);
     SAME(run("no second window", no_second_window), 1);
     HOLDS(has("no new window: "));
 
