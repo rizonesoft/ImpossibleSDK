@@ -11,6 +11,7 @@ from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
+import app_json
 import png_look
 from pages import MarkdownIt, check_links, clean, code_block, found_by, not_so, render
 
@@ -199,9 +200,12 @@ class Site:
             if not path.resolve().is_relative_to(self.root.resolve()):
                 self.fault(f"{where}: is not in the folder of the program")
                 continue
-            text, pictures = self.guide(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            if self.fact["held"] and app_json.names_version(text, self.fact["held"]):
+                self.fault(f"{where}: names version {self.fact['held']}, and app.json says that it is not out")
+            text, pictures = self.guide(text)
             title, _, rest = text.strip().partition("\n")
-            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["says"])):
+            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
                 self.fault(f"{where}: {wrong}")
             body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
                           lambda href: self.target(href, where))

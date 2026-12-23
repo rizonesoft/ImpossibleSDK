@@ -120,9 +120,12 @@ class Readme(Program):
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.assertIn("no download yet", self.text())
         self.assertNotIn("1.2.0", self.text())
-        with (self.root / "README.md").open("a", encoding="utf-8") as readme:
-            readme.write("\nSample 1.2.0 is out.\n")
-        self.assertIn("README.md: says Sample 1.2.0, and app.json says 1.2.0 is not out", program_pages.check(self.root, pictures=False, online=False)[0])
+        page = self.text()
+        named = "names version 1.2.0, and app.json says that it is not out"
+        for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", [])):
+            (self.root / "README.md").write_text(f"{page}\n{words}\n", encoding="utf-8")
+            with self.subTest(words):
+                self.assertEqual(program_pages.prose(self.root, program_pages.facts(self.root)), wrong)
         shot = PAGE["screenshots"][0]
         for field, change in (("line", {"line": "Sample 1.2.0 is out for Windows."}), ("highlights[1]", {"highlights": ["Starts in less than a second.", "Version 1.2.0 is here."]}),
                               ("screenshots[0].alt", {"screenshots": [{**shot, "alt": "The window of Sample 1.2.0 with a sum in it."}]})):
@@ -132,6 +135,8 @@ class Readme(Program):
                 self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), said)
                 del page["unreleased"]
                 self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), [])
+        said = [("label", "names version 1.2.0, and `unreleased` says that it is not out")]
+        self.assertEqual(app_json.validate_data({**self.manifest, "label": "Sample 1.2.0"}, tiers=[0, 1]), said)
 
     def test_readme_keeps_the_bytes_of_the_prose(self):
         for line in ("\n", "\r\n"):
@@ -455,6 +460,16 @@ class Website(Program):
         entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "start.html#open-it")
         self.assertEqual(entry["k"], "Ctrl+F9")
         self.assertIn('href="start.html#open-it"', files["docs/index.html"])
+
+    def test_site_refuses_a_guide_that_names_a_version_that_is_not_out(self):
+        self.guide("start", "# Start\n\nDownload version 1.2.0 first.\n")
+        self.manifest["version"] = "1.2.0"
+        self.save()
+        self.site()
+        self.manifest["page"]["unreleased"] = True
+        self.save()
+        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: names version 1.2.0, and app.json says that it is not out"):
+            self.site()
 
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),

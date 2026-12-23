@@ -151,7 +151,7 @@ def facts(program):
     shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
     return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
             "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
-            "says": data["version"] + (" is not out" if "unreleased" in data["page"] else "")}
+            "held": data["version"] if "unreleased" in data["page"] else None}
 
 
 def _width(path):
@@ -455,7 +455,9 @@ def prose(root, fact):
 
     def read(name):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
-    wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["says"]))
+    wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
+    if fact["held"] and app_json.names_version(text, fact["held"]):
+        wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
     for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
         path = href.partition("#")[0]
         if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):
