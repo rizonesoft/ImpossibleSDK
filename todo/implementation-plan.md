@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 64 | Checklist items: 351
+Sections: 64 | Checklist items: 354
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -75,7 +75,7 @@ Sections: 64 | Checklist items: 351
 | [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
-| [ ]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 5     |
+| [ ]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
 ### Phase 2: First controls
 
@@ -232,52 +232,58 @@ Sections: 126 | Checklist items: 1208
 
 ### Phase 4: Formats and services
 
-Sections: 42 | Checklist items: 230
+Sections: 48 | Checklist items: 258
 
-| Status | Reference   | Deliverable                            | Needs                         | Items |
-| ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
-| [x]    | D02 T01 §2  | Inflate and checksums                  | none                          | 5     |
-| [x]    | D02 T01 §3  | PNG decoder                            | none                          | 5     |
-| [ ]    | D02 T01 §4  | JPEG decoder                           | none                          | 5     |
-| [x]    | D02 T01 §5  | BMP decoder                            | none                          | 5     |
-| [x]    | D02 T01 §6  | GIF decoder                            | none                          | 5     |
-| [ ]    | D02 T01 §7  | WebP lossless decoder                  | none                          | 7     |
-| [ ]    | D02 T01 §8  | WebP lossy decoder and alpha           | none                          | 7     |
-| [ ]    | D02 T01 §9  | Animated WebP and GIF playback         | none                          | 5     |
-| [ ]    | D02 T01 §10 | JPEG writer                            | windows-host                  | 6     |
-| [ ]    | D02 T01 §12 | Picture orientation and facts          | none                          | 5     |
-| [ ]    | D03 T01 §1  | Random numbers and kept secrets        | windows-host                  | 4     |
-| [ ]    | D03 T01 §2  | Connections                            | windows-host                  | 6     |
-| [ ]    | D03 T01 §3  | TLS                                    | windows-host                  | 4     |
-| [ ]    | D03 T01 §4  | HTTP                                   | none                          | 5     |
-| [ ]    | D03 T01 §5  | JSON                                   | none                          | 6     |
-| [ ]    | D04 T01 §1  | HTML tokenizer                         | none                          | 4     |
-| [ ]    | D04 T01 §2  | HTML tree builder                      | none                          | 5     |
-| [ ]    | D04 T01 §3  | Safe subset                            | none                          | 4     |
-| [ ]    | D04 T01 §4  | CSS syntax and selectors               | none                          | 4     |
-| [ ]    | D04 T01 §5  | Values and cascade                     | none                          | 4     |
-| [x]    | D06 T01 §2  | Deflate                                | none                          | 5     |
-| [ ]    | D06 T01 §3  | Hashes                                 | none                          | 4     |
-| [ ]    | D06 T01 §4  | Text buffer                            | none                          | 4     |
-| [ ]    | D06 T01 §6  | Time zones and recurrence              | none                          | 4     |
-| [ ]    | D06 T01 §7  | Lossless sound                         | none                          | 5     |
-| [ ]    | D06 T01 §8  | Lossy sound                            | none                          | 5     |
-| [ ]    | D06 T01 §9  | SSH transport                          | windows-host                  | 7     |
-| [x]    | D06 T01 §10 | PNG and BMP writers                    | windows-host                  | 5     |
-| [x]    | D02 T01 §11 | ICO and CUR, both ways                 | windows-host                  | 6     |
-| [ ]    | D06 T01 §11 | Picture scaler                         | none                          | 5     |
-| [ ]    | D06 T01 §12 | Pinned locale data                     | none                          | 5     |
-| [ ]    | D06 T01 §13 | Numbers, units and dates by locale     | none                          | 8     |
-| [ ]    | D06 T01 §14 | Collation by locale                    | none                          | 5     |
-| [ ]    | D06 T01 §15 | Plural and gender message selection    | none                          | 4     |
-| [x]    | D07 T01 §12 | Sound playback                         | windows-host                  | 14    |
-| [ ]    | D07 T01 §13 | Sound recording                        | windows-host, display-session | 5     |
-| [ ]    | D07 T01 §14 | Program settings                       | windows-host                  | 7     |
-| [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
-| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags | windows-host, display-session | 6     |
-| [ ]    | D07 T01 §18 | Durable document saving                | windows-host                  | 10    |
-| [ ]    | D07 T01 §19 | Services sample program                | windows-host                  | 3     |
-| [ ]    | D07 T01 §46 | Interface sounds of the Windows host   | windows-host                  | 5     |
+| Status | Reference   | Deliverable                                        | Needs                         | Items |
+| ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
+| [x]    | D02 T01 §2  | Inflate and checksums                              | none                          | 5     |
+| [x]    | D02 T01 §3  | PNG decoder                                        | none                          | 5     |
+| [ ]    | D02 T01 §4  | JPEG decoder                                       | none                          | 5     |
+| [x]    | D02 T01 §5  | BMP decoder                                        | none                          | 5     |
+| [x]    | D02 T01 §6  | GIF decoder                                        | none                          | 5     |
+| [ ]    | D02 T01 §7  | WebP lossless decoder                              | none                          | 7     |
+| [ ]    | D02 T01 §8  | WebP lossy decoder and alpha                       | none                          | 7     |
+| [ ]    | D02 T01 §9  | Animated WebP and GIF playback                     | none                          | 5     |
+| [ ]    | D02 T01 §10 | JPEG writer                                        | windows-host                  | 6     |
+| [ ]    | D02 T01 §12 | Picture orientation and facts                      | none                          | 5     |
+| [ ]    | D03 T01 §1  | Random numbers and kept secrets                    | windows-host                  | 4     |
+| [ ]    | D03 T01 §2  | Connections                                        | windows-host                  | 6     |
+| [ ]    | D03 T01 §3  | TLS                                                | windows-host                  | 4     |
+| [ ]    | D03 T01 §4  | HTTP                                               | none                          | 5     |
+| [ ]    | D03 T01 §5  | JSON                                               | none                          | 6     |
+| [ ]    | D04 T01 §1  | HTML tokenizer                                     | none                          | 4     |
+| [ ]    | D04 T01 §2  | HTML tree builder                                  | none                          | 5     |
+| [ ]    | D04 T01 §3  | Safe subset                                        | none                          | 4     |
+| [ ]    | D04 T01 §4  | CSS syntax and selectors                           | none                          | 4     |
+| [ ]    | D04 T01 §5  | Values and cascade                                 | none                          | 4     |
+| [x]    | D06 T01 §2  | Deflate                                            | none                          | 5     |
+| [ ]    | D06 T01 §3  | Hashes                                             | none                          | 4     |
+| [ ]    | D06 T01 §4  | Text buffer                                        | none                          | 4     |
+| [ ]    | D06 T01 §6  | Time zones and recurrence                          | none                          | 4     |
+| [ ]    | D06 T01 §7  | Lossless sound                                     | none                          | 5     |
+| [ ]    | D06 T01 §8  | Lossy sound                                        | none                          | 5     |
+| [ ]    | D06 T01 §9  | SSH transport                                      | windows-host                  | 7     |
+| [x]    | D06 T01 §10 | PNG and BMP writers                                | windows-host                  | 5     |
+| [x]    | D02 T01 §11 | ICO and CUR, both ways                             | windows-host                  | 6     |
+| [ ]    | D06 T01 §11 | Picture scaler                                     | none                          | 5     |
+| [ ]    | D06 T01 §12 | Pinned locale data                                 | none                          | 5     |
+| [ ]    | D06 T01 §13 | Numbers, units and dates by locale                 | none                          | 8     |
+| [ ]    | D06 T01 §14 | Collation by locale                                | none                          | 5     |
+| [ ]    | D06 T01 §15 | Plural and gender message selection                | none                          | 4     |
+| [x]    | D07 T01 §12 | Sound playback                                     | windows-host                  | 14    |
+| [ ]    | D07 T01 §13 | Sound recording                                    | windows-host, display-session | 5     |
+| [ ]    | D07 T01 §14 | Program settings                                   | windows-host                  | 7     |
+| [ ]    | D07 T01 §15 | Starting programs and opening links                | windows-host                  | 7     |
+| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags             | windows-host, display-session | 6     |
+| [ ]    | D07 T01 §18 | Durable document saving                            | windows-host                  | 10    |
+| [ ]    | D07 T01 §19 | Services sample program                            | windows-host                  | 3     |
+| [ ]    | D07 T01 §46 | Interface sounds of the Windows host               | windows-host                  | 5     |
+| [ ]    | D09 T06 §1  | The level that the system tells                    | windows-host                  | 5     |
+| [ ]    | D09 T06 §2  | The level that Windows does not tell               | windows-host                  | 6     |
+| [ ]    | D09 T06 §3  | Animation, material and shadow follow the level    | windows-host                  | 5     |
+| [ ]    | D09 T06 §4  | Caches follow the level                            | none                          | 4     |
+| [ ]    | D09 T06 §5  | The limits hold on a small machine                 | windows-host                  | 5     |
+| [ ]    | D09 T06 §6  | Guide of the levels, and the programs hear of them | none                          | 3     |
 
 ### Phase 5: Printing
 
@@ -315,7 +321,7 @@ Sections: 13 | Checklist items: 69
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 26 | Checklist items: 134
+Sections: 26 | Checklist items: 136
 
 | Status | Reference   | Deliverable                                     | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------- | ----------------------------- | ----- |
@@ -333,8 +339,8 @@ Sections: 26 | Checklist items: 134
 | [ ]    | D09 T02 §15 | Boundary checks on the site                     | none                          | 4     |
 | [x]    | D09 T02 §16 | Header-check walk order regression              | none                          | 4     |
 | [x]    | D09 T02 §17 | Skip foreign-repo bosun jobs in heartbeat-still | none                          | 4     |
-| [ ]    | D09 T04 §1  | arm64 compiler selection                        | none                          | 4     |
-| [ ]    | D09 T04 §2  | arm64 start, stack probe and compile flags      | windows-host                  | 4     |
+| [ ]    | D09 T04 §1  | arm64 compiler selection                        | none                          | 5     |
+| [ ]    | D09 T04 §2  | arm64 start, stack probe and compile flags      | windows-host                  | 5     |
 | [ ]    | D09 T04 §3  | The arm64 machine type in the import check      | none                          | 5     |
 | [ ]    | D09 T04 §4  | arm64 private-name import library               | windows-host                  | 4     |
 | [ ]    | D09 T04 §5  | A sample proved on Windows arm64                | arm64-host                    | 5     |
@@ -357,6 +363,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 106/295 verified sections, 65 ready to run now.
+Progress: 106/301 verified sections, 66 ready to run now.
 
-Checklist: 753/2117 items completed (includes Commit items).
+Checklist: 760/2150 items completed (includes Commit items).

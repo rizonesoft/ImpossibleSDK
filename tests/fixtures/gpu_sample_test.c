@@ -26,9 +26,12 @@ static im_window *g_had_card;    /* Had a frame of the card: Windows shows no ot
 static int g_shown;              /* Frames that the card showed. */
 static char g_said[512];
 static void (*g_paint)(im_window *, im_canvas *);
+static bool (*g_event)(im_window *, const im_event *);
 static void (*g_script)(void);
 static size_t g_room;            /* Pixels that g_seen has room for. */
-static int g_inside;             /* Frames still to see before the script that runs inside the loop closes the window. */
+static int g_empty;              /* Paints in which the card showed nothing. */
+static int g_inside;             /* The script inside the loop: 2 until the drag was taken, 1 until the new window showed it, 0 when it closed that. */
+static bool dragged_and_lost(void);
 
 static size_t length_of(const char *text) {
     size_t length = 0;
@@ -105,15 +108,31 @@ static im_gpu_status seen_present(im_gpu_canvas *canvas, bool wait) {
 
 static void seen_paint(im_window *window, im_canvas *canvas) {
     int before = g_shown;
+    /* Windows may ask for a frame at any time, so what counts is what the sample did, never how many frames it drew. */
+    if (g_inside == 2 && dragged_and_lost()) g_inside = 1;
     g_seen.scale = canvas->scale;
     g_paint(window, canvas);
+    if (g_shown == before) g_empty++;
     if (g_shown == before && window->state) keep(canvas->pixels, canvas->width, canvas->height, window == g_had_card ? NOTHING : PROCESSOR);
-    if (g_inside && !--g_inside && window->state) PostMessageW(im_window_native(window), WM_CLOSE, 0, 0);
+    if (g_inside == 1 && g_seen.by == PROCESSOR && window->state) {
+        g_inside = 0;
+        PostMessageW(im_window_native(window), WM_CLOSE, 0, 0);
+    }
+}
+
+/* Inside the loop of the sample nobody can turn the messages of the computer's pointer away, so they end here: a drag of
+   the script goes to one place. */
+static bool seen_event(im_window *window, const im_event *event) {
+    int x = (int)(500 * g_seen.scale + 0.5f), y = (int)(140 * g_seen.scale + 0.5f);
+    if (g_inside && event->kind == IM_POINTER_MOVE && (event->x != x || event->y != y)) return false;
+    return g_event(window, event);
 }
 
 static bool seen_open(im_window *window, bool activate) {
     g_paint = window->paint;
     window->paint = seen_paint;
+    g_event = window->event;
+    window->event = seen_event;
     if (!im_window_open(window, activate)) return false;
     g_window = window;
     return true;
@@ -321,11 +340,11 @@ static void losses(void) {
         im_test_gpu_remove_device(it()->gpu, IM_GPU_REMOVED_AT_PRESENT);
         press(470 + dx, 100 + dy);
         float to_x = i % 2 ? 0 : 60, to_y = i % 2 ? 0 : 90;
-        int shown = g_shown;
+        int shown = g_shown, empty = g_empty;
         move(470 + to_x, 100 + to_y, true);
         dx = to_x;
         dy = to_y;
-        SAME(g_shown, shown + 1); /* That very frame, not the next one. */
+        HOLDS(g_shown > shown && g_empty == empty); /* That very frame, not the next one, which Windows may ask for when it watches the new canvas. */
         SCENE(CARD, dx, dy);
         let_go(470 + dx, 100 + dy);
         im_test_gpu_remove_device(it()->gpu, IM_GPU_REMOVED_AT_RESIZE);
@@ -438,12 +457,20 @@ static void refused_later(void) {
 }
 
 /* All of it in the message loop of the sample itself, which must not end between the two windows. */
-static void inside_the_loop(void) {
+static bool dragged_and_lost(void) {
+    if (it()->layers[2].x == start[2].x) return false;
     im_test_gpu_remove_device(it()->gpu, IM_GPU_REMOVED_AT_PRESENT);
+    return true;
+}
+
+static void inside_the_loop(void) {
+    (void)im_window_invalidate(g_window, 0, 0, 32767, 32767);
     im_test_gpu_set_open_fault(IM_GPU_FAULT_FEATURE_LEVEL);
     PostMessageW(native(), WM_LBUTTONDOWN, MK_LBUTTON, place(470, 100));
+    PostMessageW(native(), WM_PAINT, 0, 0); /* A frame that nobody waits for, before the drag. */
     PostMessageW(native(), WM_MOUSEMOVE, MK_LBUTTON, place(500, 140));
-    g_inside = 2; /* The one that is lost, and the first of the new window. */
+    PostMessageW(native(), WM_MOUSEMOVE, MK_LBUTTON, place(600, 300)); /* The pointer of the computer, before the frame. */
+    g_inside = 2;
 }
 
 static void no_second_window(void) {

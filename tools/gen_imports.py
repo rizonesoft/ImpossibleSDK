@@ -196,6 +196,8 @@ _D3D_INTERFACE_CATALOG = {
             2: ("Release", "uint32_t", "IM_IDXGIFactory2 *This", ""),
             8: ("MakeWindowAssociation", "IM_D3D_HRESULT", "IM_IDXGIFactory2 *This, IM_D3D_HWND window, uint32_t flags", "window, flags"),
             15: ("CreateSwapChainForHwnd", "IM_D3D_HRESULT", "IM_IDXGIFactory2 *This, IM_IUnknown *pDevice, IM_D3D_HWND hWnd, const IM_DXGI_SWAP_CHAIN_DESC1 *pDesc, const IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc, IM_IDXGIOutput *pRestrictToOutput, IM_IDXGISwapChain1 **ppSwapChain", "pDevice, hWnd, pDesc, pFullscreenDesc, pRestrictToOutput, ppSwapChain"),
+            21: ("RegisterOcclusionStatusWindow", "IM_D3D_HRESULT", "IM_IDXGIFactory2 *This, IM_D3D_HWND window, uint32_t message, uint32_t *cookie", "window, message, cookie"),
+            23: ("UnregisterOcclusionStatus", "void", "IM_IDXGIFactory2 *This, uint32_t cookie", "cookie"),
         },
     },
     "IDXGISwapChain1": {

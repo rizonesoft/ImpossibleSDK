@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <impossible/base.h>
 #include <impossible/gpu.h>
+#include <impossible/thread.h>
 
 #ifdef IM_GPU_TEST_HOOKS
 #include "gpu_hooks.h"
@@ -12,8 +13,12 @@
 #define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? im_test_gpu_failure() : im_test_gpu_made(#name, (call)))
 #define IM_D3D_SEEN(name) im_test_gpu_seen(#name)
 #define IM_GPU_REACH(gpu, when, name) im_test_gpu_reach(gpu, when, #name)
+#define IM_GPU_WATCHED(factory, cookie, begins) im_test_gpu_watched(factory, cookie, begins)
+#define IM_GPU_STARTS(call) (im_test_gpu_fails("im_thread_start") ? ((void)im_test_gpu_failure(), IM_ERR_NO_RESOURCES) : (call))
 #else
 #define IM_GPU_REACH(gpu, when, name) ((void)0)
+#define IM_GPU_WATCHED(factory, cookie, begins) ((void)0)
+#define IM_GPU_STARTS(call) (call)
 #endif
 #include "im_d3d.h"
 
@@ -27,7 +32,7 @@ struct im_gpu {
     uint32_t driver;
     uint32_t objects; /* What was made and is not closed. */
     bool closed;      /* The program is done with it: the last object takes it along. */
-    bool lost;        /* Windows took the device away: only Release is called until im_gpu_recreate. */
+    bool lost;        /* Windows took the device away: until im_gpu_recreate only Release is called, and what the factory was asked is taken back. */
     bool bound;       /* The context holds objects of the last draw. */
     IM_ID3D11BlendState *blends[IM_GPU_BLENDS];
     IM_ID3D11SamplerState *samplers[IM_GPU_SAMPLINGS];
@@ -78,6 +83,15 @@ struct im_gpu_canvas {
     IM_ID3D11Texture2D *picture; /* NULL with target when Windows refused it. */
     IM_ID3D11RenderTargetView *target;
     int width, height;
+    bool watched;    /* Windows tells the window when it may be seen again. */
+    uint32_t cookie; /* The number that takes that back. */
+    struct im_gpu_clock { /* Where Windows refuses that. */
+        im_thread *thread; /* NULL where none is needed. */
+        im_mutex lock;     /* Of the three below. */
+        im_cond change;
+        bool hidden; /* The last frame was not seen. */
+        bool ends;
+    } clock;
 };
 
 /* The status of a result of Direct3D. Every result comes through here, because any refusal may hide that the device is gone. */
