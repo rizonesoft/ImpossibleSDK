@@ -157,11 +157,16 @@ class Site:
         return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
                      if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
 
+    def own(self, name):
+        """Whether the program has this file, and has it inside its own folder, whatever link stands on the way."""
+        path = (self.root / name).resolve()
+        return path.is_file() and path.is_relative_to(self.root.resolve())
+
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
             where = f"docs/guide/{path.name}"
-            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink():
-                self.fault(f"{where}: must be called by small letters, digits and single dashes, and not index")
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink() or not self.own(where):
+                self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
                 continue
             text = re.sub(r"\A(<!--.*?-->\s*)+", "", path.read_text(encoding="utf-8"), flags=re.S).strip()
             title, _, rest = text.partition("\n")
@@ -204,7 +209,7 @@ class Site:
     def build(self, get, build):
         fact, identity = self.fact, self.root / "identity"
         self.faults += [f"app.json: page.{name}: a website needs it" for name in ("address", "repository") if not fact[name]]
-        self.faults += [f"identity/{name}: missing" for name in ("icon-256.png", "icon.ico") if not (identity / name).is_file()]
+        self.faults += [f"identity/{name}: missing, or outside the program" for name in ("icon-256.png", "icon.ico") if not self.own(f"identity/{name}")]
         if self.faults:
             raise SiteError(self.faults)
         self.address = fact["address"].rstrip("/") + "/"
@@ -227,7 +232,7 @@ class Site:
         self.files["app.js"] = (SDK / "site/app.js").read_text(encoding="utf-8")
         self.files["icon.png"], self.files["favicon.ico"] = (identity / "icon-256.png").read_bytes(), (identity / "icon.ico").read_bytes()
         social = identity / "social-preview.png"
-        self.files["social.png"] = (social if social.is_file() else identity / "icon-256.png").read_bytes()
+        self.files["social.png"] = (social if self.own("identity/social-preview.png") else identity / "icon-256.png").read_bytes()
         self.files["CNAME"] = self.address.split("/")[2] + "\n"
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.address}sitemap.xml\n"
         urls = "".join(f"<url><loc>{self.address}{n.removesuffix('index.html')}</loc></url>" for n in sorted(self.files) if n.endswith(".html") and n != "404.html")

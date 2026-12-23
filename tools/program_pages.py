@@ -226,6 +226,18 @@ def _replace(path, data):
         raise
 
 
+def _alone(text, name):
+    """The marks of a part stand on lines of their own, and no heading of a person is between them: that is where a mark was moved."""
+    start, end = _between(text, name)
+    faults = [f"README.md: {mark} must stand alone on its line" for mark in (f"<!-- page:{name} -->", f"<!-- /page:{name} -->")
+              if not re.search(rf"^{re.escape(mark)}\r?$", text, re.M)]
+    if heading := re.search(r"^##+ .*$", text[start:end], re.M):
+        faults.append(f"README.md: the part {name} holds {heading[0].strip()!r}, which is a person's: put <!-- /page:{name} --> before it")
+    if faults:
+        raise PageError(faults)
+    return start, end
+
+
 def readme(program, write=False, members=None):
     """The names of the parts of the README that were not as they should be. They are, once written."""
     root = Path(program)
@@ -241,11 +253,13 @@ def readme(program, write=False, members=None):
     old, faults, places = [], [], []
     for name in PARTS:
         try:
-            places.append((*_between(text, name), name))
+            places.append((*_alone(text, name), name))
         except PageError as error:
             faults += error.faults
     places.sort()
     faults += [f"README.md: the parts {a[2]} and {b[2]} stand in each other" for a, b in zip(places, places[1:]) if b[0] < a[1]]
+    if not faults and [name for *_, name in places] != list(PARTS):
+        faults = [f"README.md: the parts stand as {', '.join(name for *_, name in places)}, and their order is {', '.join(PARTS)}"]
     if faults:
         raise PageError(faults)
     for start, end, name in reversed(places):
@@ -447,6 +461,19 @@ def prose(root, fact):
     return wrong
 
 
+def outward(files, address, repository, get=_get):
+    """(the links of the site that lead to a page that is gone, the ones where nobody answered). A server that answers and refuses is there."""
+    from pages import check_links
+    from web import UNTRUSTED
+    own = (f"{repository}/edit/", f"{repository}/blob/main/", f"{repository}/tree/main/")  # an edit needs a sign-in, and a file may not be pushed yet
+    urls = sorted(u for u in check_links(files, address.rstrip("/") + "/", lambda _: None) if u.startswith("https://") and not u.startswith(own))
+    with ThreadPoolExecutor(6) as pool:
+        said = list(zip(urls, pool.map(lambda url: get(url)[0], urls)))
+    wrong = {404: "is not there any more", 410: "is not there any more", UNTRUSTED: "has no good certificate"}
+    return ([f"the website links to {url}, which {wrong[status]}" for url, status in said if status in wrong],
+            [f"the link of the website to {url}: {status or 'no answer'}" for url, status in said if status not in wrong and (status == 0 or status >= 500)])
+
+
 def check(program, built=None, pictures=True, online=False, members=None, get=_get):
     """(what is not as the program says, what is not known because nobody answered). Nothing is written."""
     old, unknown = [], []
@@ -470,7 +497,7 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
         except PageError as error:
             old += error.faults
     if online and fact["repository"]:
-        for more in (about(fact, get), published(files, fact["address"], get) if files else ([], [])):
+        for more in (about(fact, get), *((published(files, fact["address"], get), outward(files, fact["address"], fact["repository"], get)) if files else ())):
             old, unknown = old + more[0], unknown + more[1]
     return old, unknown
 
@@ -480,6 +507,22 @@ def new_readme(label, prose):
     mark = {name: f"<!-- page:{name} -->\n<!-- /page:{name} -->\n" for name in PARTS}
     return (f"{mark['head']}\n{mark['status']}\n{mark['what']}\n{mark['screenshots']}\n## How do I get {_plain(label)}?\n\n{mark['get']}\n"
             f"{prose}\n## License\n\n{mark['licence']}")
+
+
+def pinned_tool(program):
+    """This tool as the SDK has it that the program is pinned to, or None when that is this one. app_build.py checks the README with that
+    one, whose list of the family may be another. A copy of a commit has no history and is asked for itself."""
+    if not (Path(program) / "sdk.json").is_file() or not (SDK / ".git").exists():
+        return None
+    import app_build
+    commit = app_build.pinned(Path(program))
+    here = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if commit == here:
+        return None
+    tool = app_build.sdk_at(commit) / "tools/program_pages.py"
+    if not tool.is_file():
+        raise PageError([f"sdk.json: the SDK at {commit[:8]} does not write a README yet: name a newer commit first"])
+    return tool
 
 
 def main():
@@ -522,6 +565,8 @@ def main():
             print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
             return
         if args.command == "readme":
+            if tool := pinned_tool(args.program):
+                raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]]).returncode)
             old, what = readme(args.program, write=not args.check), "README.md: the part"
         else:
             old, what = screenshots(args.program, args.built, write=not args.check), "screenshot"

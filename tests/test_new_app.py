@@ -1,4 +1,6 @@
 """A refused start leaves nothing behind, so it can be repeated."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -6,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/new_app.py"
@@ -44,6 +47,50 @@ class OnCall(unittest.TestCase):
         for rule in (new_app.PUSH, new_app.QUEUE):
             for brief in ("docs/unattended-prompt.md", "AGENTS.md"):
                 self.assertIn(rule[2:].strip(), (ROOT / brief).read_text(encoding="utf-8"))
+
+
+class Art(unittest.TestCase):
+    def test_the_rules_of_a_new_program_name_the_owner_of_each_kind_of_art(self):
+        members = {m["name"]: m["repository"] for m in program_pages.family()}
+        for name in ("Impossible Icons", "Impossible Cursors", "Impossible Wallpapers", "Impossible Sounds"):
+            self.assertIn(f"{name} ({members[name]})", new_app.ART)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path, text in ((".claude/settings.json", "{}"), ("docs/unattended-prompt.md", "Work.\n"), (".conclave/unattended.json", "{}"), ("AGENTS.md", "Not stated yet: x\n")):
+                (root / path).parent.mkdir(exist_ok=True)
+                (root / path).write_text(text)
+            with mock.patch.object(new_app.subprocess, "run"):
+                new_app.kits(root, "Demo", "A goal.", root)
+            self.assertIn(new_app.ART, (root / "docs/unattended-prompt.md").read_text(encoding="utf-8"))
+
+
+class Stopped(unittest.TestCase):
+    def test_a_program_that_is_half_written_is_taken_away_and_the_next_run_makes_it(self):
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, who):
+            licence, root = Path(folder, "LICENSE"), Path(folder, "Demo")
+            licence.write_bytes(sample_program.LICENSE)
+            argv = ["new_app.py", str(root), "--label", "Demo", "--tier", "1", "--license", str(licence)]
+            real = new_app.write
+            for error, says in ((OSError(28, "No space left on device"), "No space left on device.*run this again"), (KeyboardInterrupt("stopped"), "stopped")):
+                def full(path, text):
+                    if path.name == "main.c":
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(text[:5])
+                        raise error
+                    real(path, text)
+                with self.subTest(says), mock.patch.object(sys, "argv", argv), mock.patch.object(new_app, "write", full):
+                    with self.assertRaises((SystemExit, KeyboardInterrupt)) as ended:
+                        new_app.main()
+                    self.assertRegex(str(ended.exception), says)
+                    self.assertEqual([p.name for p in Path(folder).iterdir()], ["LICENSE"])
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()) as said:
+                new_app.main()
+            self.assertIn("is ready", said.getvalue())
+            (root / "mine.txt").write_text("mine")
+            with mock.patch.object(sys, "argv", argv), self.assertRaisesRegex(SystemExit, "already exists: choose another name"):
+                new_app.main()
+            self.assertEqual((root / "mine.txt").read_text(), "mine")
 
 
 class Refused(unittest.TestCase):

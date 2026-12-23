@@ -147,6 +147,42 @@ class Readme(Program):
                 (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
                 self.refused("README.md: ")
 
+    def test_readme_parts_that_a_person_moved_are_refused_and_named(self):
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        whole = self.text()
+        part = {name: whole[whole.index(f"<!-- page:{name} -->"):whole.index(f"<!-- /page:{name} -->") + len(f"<!-- /page:{name} -->")] for name in program_pages.PARTS}
+        close = "<!-- /page:get -->"
+        for says, text in {
+            "the parts stand as status, head, ": whole.replace(part["head"], "@").replace(part["status"], part["head"]).replace("@", part["status"]),
+            "the part get holds '## My own words', which is a person's": whole.replace(close, "").replace("They stay, `<b>` and all.\n", "They stay, `<b>` and all.\n" + close + "\n"),
+            "<!-- page:what --> must stand alone on its line": whole.replace("<!-- page:what -->", "Write <!-- page:what --> above it."),
+            "<!-- page:head --> and then": whole + "\n```\n<!-- page:head -->\n<!-- /page:head -->\n```\n",  # an example of the marks
+        }.items():
+            with self.subTest(says):
+                self.assertNotEqual(text, whole)
+                (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
+                self.refused("README.md: .*" + re.escape(says))
+
+    def test_readme_is_written_by_the_sdk_that_the_program_is_pinned_to(self):
+        import app_build
+        here = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        pin = lambda commit: (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": commit}), encoding="utf-8")  # noqa: E731
+        self.assertIsNone(program_pages.pinned_tool(self.root))  # no pin
+        pin(here)
+        self.assertIsNone(program_pages.pinned_tool(self.root))
+        old = self.root.parent / "old"
+        (old / "tools").mkdir(parents=True)
+        pin("0" * 40)
+        with mock.patch.object(app_build, "sdk_at", return_value=old) as asked:
+            with self.assertRaisesRegex(program_pages.PageError, "the SDK at 00000000 does not write a README yet"):
+                program_pages.pinned_tool(self.root)
+            (old / "tools/program_pages.py").write_text("import sys\nprint('the old one', *sys.argv[1:])\nraise SystemExit(3)\n", encoding="utf-8")
+            before = self.text()
+            with mock.patch.object(sys, "argv", ["program_pages.py", "readme", str(self.root)]), self.assertRaises(SystemExit) as ended:
+                program_pages.main()
+            self.assertEqual((ended.exception.code, self.text()), (3, before))
+            asked.assert_called_with("0" * 40)
+
     def test_readme_needs_the_files_it_names(self):
         for name, says in (("identity/banner-light.png", "not the other"), ("docs/screenshots/first-run-dark.png", "first-run-dark.png: missing"), ("LICENSE", "LICENSE: missing")):
             with self.subTest(name):
@@ -497,6 +533,25 @@ class Website(Program):
         with self.assertRaisesRegex(program_pages.PageError, "first-run-dark.png: the picture is not a PNG"):
             self.site()
 
+    @unittest.skipIf(os.name == "nt", "Windows makes a link only for an administrator")
+    def test_site_takes_no_file_from_outside_the_program(self):
+        outside = self.root.parent / "outside"
+        outside.mkdir()
+        for name, says in (("identity", "identity/icon-256.png: missing, or outside the program"), ("docs/guide", "docs/guide/keys.md: .*a file of the program itself")):
+            with self.subTest(name):
+                folder, moved = self.root / name, outside / Path(name).name
+                folder.rename(moved)
+                folder.symlink_to(moved, target_is_directory=True)
+                try:
+                    with self.assertRaisesRegex(program_pages.PageError, says):
+                        self.site()
+                finally:
+                    folder.unlink()
+                    moved.rename(folder)
+        (outside / "private.png").write_bytes(b"not for anybody")
+        (self.root / "identity/social-preview.png").symlink_to(outside / "private.png")
+        self.assertNotIn(b"not for anybody", self.site().values())
+
     def test_site_takes_its_colour_from_the_icon_and_stays_readable(self):
         red = self.site()["style.css"]
         blue = png([[v for x in range(240) for v in (20, 60, 220)] for _ in range(240)], colour=2)
@@ -558,10 +613,13 @@ class Drift(Program):
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"], "topics": ["windows", "sample"]}
         self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        self.elsewhere = {}
 
     def get(self, url, token=None):
         if url.startswith("https://api.github.com/"):
             return 200, json.dumps(self.about).encode()
+        if not url.startswith(PAGE["address"]):
+            return self.elsewhere.get(url, 200), b""
         name = url.removeprefix(PAGE["address"]).partition("?")[0]
         name = "404.html" if name.startswith("nothing-is-here") else name + "index.html" if name in ("", "docs/") else name
         return (404 if name == "404.html" else 200), self.live[name]
@@ -596,6 +654,13 @@ class Drift(Program):
         self.live["docs/keys.html"] += b" "
         self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/keys.html: is not what the program says (200)"], []))
 
+    def test_a_link_to_another_site_that_is_gone_is_named(self):
+        os_site = "https://impossibleos.co/"
+        for status, old, unknown in ((404, [f"the website links to {os_site}, which is not there any more"], []), (495, [f"the website links to {os_site}, which has no good certificate"], []), (0, [], [f"the link of the website to {os_site}: no answer"]), (403, [], [])):
+            with self.subTest(status):
+                self.elsewhere = {os_site: status}
+                self.assertEqual(self.look(), (old, unknown))
+
     def test_a_download_without_its_release_is_named(self):
         manifest = json.loads((self.root / "app.json").read_text(encoding="utf-8"))
         (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3"}), encoding="utf-8")
@@ -610,6 +675,7 @@ class Drift(Program):
             with self.subTest(answer):
                 old, unknown = self.look(get=lambda url, token=None: answer)
                 self.assertEqual(old, [])
+                unknown = [text for text in unknown if not text.startswith("the link of the website to ")]
                 self.assertEqual(len(unknown), len(self.live))  # each file but CNAME, and the About box
 
     def git(self, where, *arguments):

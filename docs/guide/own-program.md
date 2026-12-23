@@ -66,7 +66,7 @@ What the program says about itself: its `name`, `label`, `version`, `tier`, the 
 
 ## Who writes its README?
 
-You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
+You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. A mark stands alone on its line, the parts keep their order, and what is between two marks is written over, so your words go outside them. The part is written by the SDK that `sdk.json` names, as the build checks it. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
 
 ## Who makes its website?
 
@@ -76,7 +76,7 @@ A new program has `.github/workflows/site.yml`, which builds, audits and publish
 
 ## What if the pages and the program part ways?
 
-`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and ends with 1, because nobody looked.
+`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too, and follows the links that leave it; where nobody answers it says so and ends with 1, because nobody looked.
 
 Your own words are read too, in the README and in each guide: a link or a file that is not there, a command or an option that the tool does not have, another version of your program than the one in `app.json`, and a setting written as `name = value` that a JSON or TOML source of the guide says otherwise.
 
