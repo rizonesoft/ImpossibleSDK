@@ -1564,8 +1564,8 @@ class TiersReader(unittest.TestCase):
 
     @staticmethod
     def _parse_gpu_workloads(text):
-        """Parse Workload 1 (Recto), Shared pipeline (both), and Workload 2 (Canvas) tables from docs/gpu-workloads.md."""
-        workloads = {"recto": {}, "canvas": {}}
+        """Parse Workload 1 (Recto), Shared pipeline (every one), Workload 2 (Canvas) and Workload 3 (Screensavers) tables from docs/gpu-workloads.md."""
+        workloads = {"recto": {}, "canvas": {}, "screensavers": {}}
         targets = None
         section_name = None
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -1574,12 +1574,16 @@ class TiersReader(unittest.TestCase):
                 section_name = "recto"
                 continue
             if line.startswith("## Shared textured-quad pipeline"):
-                targets = ("recto", "canvas")
+                targets = tuple(workloads)
                 section_name = "shared"
                 continue
             if line.startswith("## Workload 2:"):
                 targets = ("canvas",)
                 section_name = "canvas"
+                continue
+            if line.startswith("## Workload 3:"):
+                targets = ("screensavers",)
+                section_name = "screensavers"
                 continue
             if line.startswith("## "):
                 targets = None
@@ -1620,6 +1624,25 @@ class TiersReader(unittest.TestCase):
             problems.append(f"missing needed method {iface}::{m} required by {','.join(sorted(owners[(iface, m)]))}")
         return problems
 
+    @staticmethod
+    def _wrong_sources(text, sources):
+        """The rows that name a file of src/gpu/ which does not make their call."""
+        wrong = []
+        for iface, method, source in re.findall(r"^\| (I\w+) \| (\w+) \| (src/gpu/\S+) \|", text, re.M):
+            if not re.search(rf"\bIM_{iface}_{method}\(", sources.get(source, "")):
+                wrong.append(f"{iface}::{method} is not called in {source}")
+        return wrong
+
+    def test_the_gpu_workloads_name_the_file_that_makes_each_call(self):
+        text = (ROOT / "docs/gpu-workloads.md").read_text(encoding="utf-8")
+        sources = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in (ROOT / "src/gpu").glob("*.c")}
+        self.assertEqual(self._wrong_sources(text, sources), [])
+        rows = [line for line in text.split("## Shared textured-quad pipeline", 1)[1].splitlines() if line.startswith("| I") and not line.startswith("| Interface")]
+        self.assertEqual([row for row in rows if "| src/gpu/" not in row], [])  # each of these is a call of the part
+        self.assertGreater(len(rows), 60)
+        moved = text.replace("| ID3D11DeviceContext | CopyResource | src/gpu/resources.c |", "| ID3D11DeviceContext | CopyResource | src/gpu/draw.c |")
+        self.assertEqual(self._wrong_sources(moved, sources), ["ID3D11DeviceContext::CopyResource is not called in src/gpu/draw.c"])
+
     def test_gpu_methods_equal_exact_union_of_two_workloads(self):
         import tiers as tiers_mod
 
@@ -1630,9 +1653,10 @@ class TiersReader(unittest.TestCase):
         self.assertIn("D3D_FEATURE_LEVEL_11_0", wl_text)
 
         workloads = self._parse_gpu_workloads(wl_text)
-        self.assertEqual(set(workloads), {"recto", "canvas"})
+        self.assertEqual(set(workloads), {"recto", "canvas", "screensavers"})
         self.assertTrue(workloads["recto"], "Recto workload table must be non-empty")
         self.assertTrue(workloads["canvas"], "Layered canvas workload table must be non-empty")
+        self.assertTrue(workloads["screensavers"], "Screensavers workload table must be non-empty")
         # Both workloads own the shared textured-quad draw calls (not only canvas).
         self.assertIn("DrawIndexed", workloads["recto"]["ID3D11DeviceContext"])
         self.assertIn("PSSetShaderResources", workloads["recto"]["ID3D11DeviceContext"])
@@ -2157,8 +2181,10 @@ class TestBuildPathToolchain(unittest.TestCase):
             if ninja_path.is_file():
                 ninja_text = ninja_path.read_text(encoding="utf-8")
                 blocks = ninja_text.split("\nbuild ")
+                manifest = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+                test_only = set(manifest["windows_layer_test"])  # of the layer too, and in the libraries of tests alone
                 win_expected = {
-                    *json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"],
+                    *(name for name in manifest["windows_layer"] if name.endswith(".c")), *test_only,
                     *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
                 }
                 seen_with_inc = set()
@@ -2175,6 +2201,8 @@ class TestBuildPathToolchain(unittest.TestCase):
                         )
                         if has_inc:
                             self.assertIsNotNone(matched, f"non-Windows-layer source received -include im_private.h: {first}")
+                            if matched in test_only:
+                                self.assertRegex(first, r"CMakeFiles/\w*Test\.dir/", f"{matched} is in a library that ships")
                             seen_with_inc.add(matched)
                         elif matched is not None:
                             self.fail(f"Windows-layer source missing -include im_private.h in FLAGS: {first}")

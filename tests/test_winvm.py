@@ -98,6 +98,20 @@ class LivePass(unittest.TestCase):
         command = self.commands[-1]
         self.assertEqual(command[command.index("--min-avail-mb") + 1], "0")
 
+    @unittest.skipIf(os.name == "nt", "the machine is started from WSL")
+    def test_the_line_for_a_slot_does_not_use_up_the_time_of_the_build(self):
+        tools = self.root / "tools-of-the-test"
+        tools.mkdir()
+        for name, text in (("bosun", "sleep 2\nshift 2\nexec \"$@\"\n"), ("dotnet.exe", "exec sleep $(cat slow)\n")):
+            (tools / name).write_text("#!/bin/sh\n" + text)
+            (tools / name).chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"):
+            (self.root / "slow").write_text("0")
+            live.publish(self.root, "out", seconds=1)
+            (self.root / "slow").write_text("30")
+            with self.assertRaises(subprocess.CalledProcessError):
+                live.publish(self.root, "out", seconds=1)
+
     def test_the_packed_program_is_rebuilt_only_when_the_reference_changes(self):
         before = live.reference_digest(self.root, live.files(self.root))
         (self.root / "other.txt").write_text("two")

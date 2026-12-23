@@ -14,6 +14,9 @@ import new_app
 import private_desktop
 import program_pages
 import tiers as tiers_mod
+import workers
+sys.path.insert(0, str(ROOT / "tests/fixtures"))
+import sample_program
 
 
 @unittest.skipIf(os.name == "nt", "the run's shell is bash on Linux")
@@ -62,7 +65,7 @@ class Refused(unittest.TestCase):
     def test_gpu_tier_app_is_generated_with_tier_6(self):
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT License\n", encoding="utf-8")
+            licence.write_bytes(sample_program.LICENSE)
             dest = Path(folder, "GpuDemo")
             env = dict(os.environ)
             env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")
@@ -82,7 +85,7 @@ class Refused(unittest.TestCase):
     def test_invalid_label_is_refused_before_writing_anything(self):
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT License\n", encoding="utf-8")
+            licence.write_bytes(sample_program.LICENSE)
             dest = Path(folder, "BadLabel")
             done = subprocess.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "  bad  ", "--tier", "1", "--license", str(licence)],
@@ -93,8 +96,6 @@ class Refused(unittest.TestCase):
             self.assertFalse(dest.exists())
 
     def test_generated_window_starter_passes_first_app_build(self):
-        import errno as _errno
-        import signal
 
         def run_kill_tree(cmd, timeout, env):
             kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env}
@@ -107,21 +108,12 @@ class Refused(unittest.TestCase):
                 out_s, err_s = proc.communicate(timeout=timeout)
                 return proc.returncode, out_s, err_s
             except BaseException:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except OSError as err:
-                        if err.errno != _errno.ESRCH:
-                            raise
-                proc.wait()
+                workers.end(proc)
                 raise
 
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT License\n", encoding="utf-8")
+            licence.write_bytes(sample_program.LICENSE)
             dest = Path(folder, "HelloStarter")
             env = dict(os.environ)
             env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")

@@ -19,6 +19,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 - `abi/tiers.json`: the only Windows functions the Windows layer may call.
 - `todo/01-interface/TODO-02-text.md`: the text engine beyond the first lines of §5.
 - -> XREF: D09 T05 §1 -- the stable draw interface for outside toolkits, over the engine built here
+- -> XREF: D09 T06 §5 -- the limits of §25 on a small machine
 
 ## Outcome
 
@@ -54,7 +55,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
-| 22 | §22 | Corner worked out once per row | §18 | [ ] |
+| 22 | §22 | Corner worked out once per row | §18 | [x] |
 | 23 | §23 | Time from input to picture | §18, §22 | [ ] |
 | 24 | §24 | Resource use of a running program | §23 | [ ] |
 | 25 | §25 | Speed and resource limits in every program | §23, §24 | [ ] |
@@ -65,6 +66,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 30 | §30 | One map of what repositories take from each other | §26 | [ ] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
+| 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -666,22 +668,28 @@ Follow-up P3 documentation fixes filed from `D01 T01 §1` reconciliation (`docs/
 
 ## 20. Native 150% DPI fractional layout
 
+> **Started:** 2026-12-23T03:55Z
+
 Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface/D01-T01-s17-chain2.md`): capture and commit a live WinUI `scale_mode="native-dpi"` 150% fractional-DIP layout case on a Windows display session explicitly configured to 150% OS scaling (where `XamlRoot.RasterizationScale == 1.5`), and verify that `tests/test_ui.py` accepts the native 150% rounded rectangle while rejecting its enlarged 100% counterpart.
 
 **Phase:** 99
-**Needs:** windows-host, display-session, operator
+**Needs:** windows-host, display-session
 **Surface:** no
+
+**Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference. Nothing of the person's files is read.
+
+**Corrected 2026-12-23 (build):** Beside the threat model above, a capture is refused too when its display changed meanwhile, when somebody disturbed it or when it could not be watched to its end, and the person's own fonts are not read either.
 
 **Build order:**
 
-1. On a Windows display session configured to 150% OS scaling, capture a fractional-DIP layout case (`scale: 1.5`) via `reference/run.py` confirming `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured case records a native 150%-rounded rectangle that differs from an enlarged 100% layout.
+1. On a Windows display session configured to 150% OS scaling, capture the fractional-DIP layout cases of `reference/native-dpi.json` (`scale: 1.5`) with the packed `reference/native_dpi.py --display desktop --out FILE --until HH:MM`, which waits for a quiet desktop, stops at the first input and keeps the old file then, confirming `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured case records a native 150%-rounded rectangle that differs from an enlarged 100% layout.
 2. Add a regression test in `tests/test_ui.py` asserting the committed native-DPI 150% rectangle passes while an enlarged 100% layout fails. Done when: `python3 tools/build.py` exits 0 and substituting the enlarged 100% width fails the test.
 
-- [ ] Capture a live `native-dpi` 150% fractional-DIP layout case on a 150%-scaled Windows display session and verify `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured layout rectangle reflects native 150% WinUI rounding distinct from enlarged 100% geometry. Cheaper substitute: `viewbox-vector` capture on a 100% host.
-- [ ] Add a `tests/test_ui.py` check verifying the native 150% rectangle passes and an enlarged 100% rectangle fails. Done when: `python3 tools/build.py` exits 0 and substituting the enlarged 100% rectangle fails. Cheaper substitute: checking scale metadata without geometry.
-- [ ] Commit: `reference: native 150% DPI fractional-layout reference capture`
+- [x] Capture a live `native-dpi` 150% fractional-DIP layout case on a 150%-scaled Windows display session with `reference/native_dpi.py` into `tests/fixtures/native_dpi.json` and verify `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured layout rectangle reflects native 150% WinUI rounding distinct from enlarged 100% geometry. Cheaper substitute: `viewbox-vector` capture on a 100% host.
+- [x] Add a `tests/test_ui.py` check verifying the native 150% rectangle passes and an enlarged 100% rectangle fails. Done when: `python3 tools/build.py` exits 0 and substituting the enlarged 100% rectangle fails. Cheaper substitute: checking scale metadata without geometry.
+- [x] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and substituting an enlarged 100% rectangle fails the new test.
+**Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_native_dpi` exits 0 with each refusal of the capture, and `layout-dump.exe` equals the capture; an enlarged 100% rectangle fails the new test, and so does a layout that rounds to whole DIPs.
 
 ## 21. Transition and bench P3 polish
 
@@ -727,13 +735,16 @@ The operator found Calculator slow on 2026-12-22 at 20:39, and the Watcher measu
 1. Record the pictures of the present code for made-up scenes. Done when: a check in the fixture compares the new path with the reference path, pixel by pixel.
 2. Take the repeated work out, one cause at a time, each with its cycles before and after. Done when: every scene has the same bytes and the budget of the new scenes holds.
 
-- [ ] Find the chords of a corner once per shape and the curve once per row for corners of one size, in `fit` and `extent` of `ui/draw.c`. Done when: the bytes are equal to the reference path for 2,000 made-up shapes, strokes and strokes with unequal edges, also under a transform and in a layer, some of them past 32,767 px, and `corner_chords` is 1 for a shape whose corners are alike. Cheaper substitute: a cache in static memory, which two threads would share.
-- [ ] Leave the empty middle of a stroke out, in `shade_color` of `ui/draw.c`. Done when: `visited_pixels` of `im_draw_get_stats` is under 1,000 for a stroke of 200 by 40 px, where the old code looked at more than 7,000, and the bytes are equal. Cheaper substitute: a fast path for square corners only.
-- [ ] Give premultiplied surfaces the fast rows, in `shade_color` and `dispatch_const_span` of `ui/draw.c`. Done when: the bytes, alpha included, are equal to `blend_premul` for every pixel over made-up pictures below, and the counters show a span for opaque, translucent and partly covered rows. Cheaper substitute: opaque colours alone.
-- [ ] Add the scenes `strokes_100`, `premul_100` and `gradients_3` to `tests/fixtures/bench.c` with their budgets in `tests/budgets.json`. Done when: `python3 tools/bench.py --check` passes, and fails with the old code put back. Cheaper substitute: one measurement by hand.
-- [ ] Commit: `ui: a corner is worked out once per row, and the middle of a stroke is left out`
+- [x] Find the chords of a corner once per shape and the curve once per row for corners of one size, in `fit` and `extent` of `ui/draw.c`. Done when: the bytes are equal to the reference path for 2,000 made-up shapes, strokes and strokes with unequal edges, also under a transform and in a layer, some of them past 32,767 px, and `corner_chords` is 1 for a shape whose corners are alike. Cheaper substitute: a cache in static memory, which two threads would share.
+- [x] Leave the empty middle of a stroke out, in `shade_color` of `ui/draw.c`. Done when: `visited_pixels` of `im_draw_get_stats` is under 1,000 for a stroke of 200 by 40 px, where the old code looked at more than 7,000, and the bytes are equal. Cheaper substitute: a fast path for square corners only.
+- [x] Give premultiplied surfaces the fast rows, in `shade_color` and `dispatch_const_span` of `ui/draw.c`. Done when: the bytes, alpha included, are equal to `blend_premul` for every pixel over made-up pictures below, and the counters show a span for opaque, translucent and partly covered rows. Cheaper substitute: opaque colours alone.
+- [x] Add the scenes `strokes_100`, `premul_100` and `gradients_3` to `tests/fixtures/bench.c` with their budgets in `tests/budgets.json`. Done when: `python3 tools/bench.py --check` passes, and fails with the old code put back. Cheaper substitute: one measurement by hand.
+- [x] Commit: `ui: a corner is worked out once per row, and the middle of a stroke is left out`
 
 **Test checkpoint:** `python3 tools/build.py --no-test && python3 -m unittest tests.test_ui -k test_drawing_speed_budgets_parity_and_scroll` exits 0, and fails with the old `ui/draw.c`.
+
+> **Verified:** 2026-12-23 | §22 | a3c164d181afa9862331466e606453588796d678
+> **Review:** `docs/reviews/d01-t01-s22.json`
 
 ## 23. Time from input to picture
 
@@ -754,10 +765,10 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 1. Measure a hover, a press and a key in a fixture window, from the message to the picture on the surface, and the start of the program to its first picture. Done when: a planted wait of 60 ms in the paint of the fixture is found.
 2. Add the counts of work and the three rounds. Done when: the verdict on the fixture is the same on an idle and on a loaded machine.
 
-- [ ] Write `tools/program_limits.py`, which moves the pointer over the window of a program, presses, and types, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers, presses and keys for a fixture window with the pixels it has at 150 percent. Cheaper substitute: the time of one paint call without its message.
-- [ ] Time the start of the process to its first picture in `tools/program_limits.py`. Done when: a fixture that waits 600 ms before its window is over 500 ms, and the plain one is under. Cheaper substitute: the time until the process exists.
-- [ ] Count the pixels that one hover asks to draw, with a counter that `src/window.c` gives to a test. Done when: a fixture that redraws its whole window for one hover is told apart from one that redraws a button, also with six busy processes beside it. Cheaper substitute: the time alone, which a busy computer blurs.
-- [ ] Commit: `tools: time from input to picture on the real window of a program`
+- [x] Write `tools/program_limits.py`, which moves the pointer over the window of a program, presses, and types, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers, presses and keys for a fixture window with the pixels it has at 150 percent. Cheaper substitute: the time of one paint call without its message.
+- [x] Time the start of the process to its first picture in `tools/program_limits.py`. Done when: a fixture that waits 600 ms before its window is over 500 ms, and the plain one is under. Cheaper substitute: the time until the process exists.
+- [x] Count the pixels that one hover asks to draw, with a counter that `src/window.c` gives to a test. Done when: a fixture that redraws its whole window for one hover is told apart from one that redraws a button, also with six busy processes beside it. Cheaper substitute: the time alone, which a busy computer blurs.
+- [x] Commit: `tools: time from input to picture on the real window of a program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k time` exits 0 on Windows, and each planted wait fails.
 
@@ -780,10 +791,10 @@ A program that leaks or works while nothing happens is not seen by any test of i
 1. Read the numbers of a process that runs, in `tools/program_limits.py`. Done when: each is equal to what a fixture with known use has taken.
 2. Take them while idle and after 100 and 1,000 actions. Done when: each planted fault fails alone.
 
-- [ ] Measure processor time over 10 idle seconds after the window has settled, in `tools/program_limits.py`. Done when: a fixture with a timer of 15 ms fails and the plain one uses none. Cheaper substitute: one second.
-- [ ] Compare private memory, handles, and GDI and USER objects after 1,000 actions with those after 100, in `tools/program_limits.py`. Done when: fixtures that lose 4 KB, one handle, one bitmap, or one window object for each action fail one by one, and the plain one passes. Cheaper substitute: the memory alone.
-- [ ] Read the size of the program file and its private memory after the first picture, in `tools/program_limits.py`. Done when: both are in the result and equal what Windows says. Cheaper substitute: the working set, which other programs change.
-- [ ] Commit: `tools: idle processor time, memory, handles and size of a running program`
+- [x] Measure processor time over 10 idle seconds after the window has settled, in `tools/program_limits.py`. Done when: a fixture with a timer of 15 ms fails and the plain one uses none. Cheaper substitute: one second.
+- [x] Compare private memory, handles, and GDI and USER objects after 1,000 actions with those after 100, in `tools/program_limits.py`. Done when: fixtures that lose 4 KB, one handle, one bitmap, or one window object for each action fail one by one, and the plain one passes. Cheaper substitute: the memory alone.
+- [x] Read the size of the program file and its private memory after the first picture, in `tools/program_limits.py`. Done when: both are in the result and equal what Windows says. Cheaper substitute: the working set, which other programs change.
+- [x] Commit: `tools: idle processor time, memory, handles and size of a running program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k resources` exits 0 on Windows, and each planted fault fails.
 
@@ -807,12 +818,12 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 2. Run the check in `tools/app_build.py` and give it to new programs and to the SDK's own. Done when: a planted slow program fails its build.
 3. Ask the programs to adopt it. Done when: every program that has a lane has a request with the commit.
 
-- [ ] Add `limits` to `docs/app-json.md` and `tools/app_json.py`: input to picture 50 ms, first picture 500 ms, no idle processor time, no growth, and the size and private memory as measured plus a tenth. Done when: a window program without one of them is refused by name, and a time above the shared limit needs its reason beside it. Cheaper substitute: limits in the tool that a program cannot see.
-- [ ] Run `tools/program_limits.py` after the tests of every program in `tools/app_build.py`. Done when: `tests/test_apps.py` shows that one planted fault of each kind fails the build with its number and its limit in the message. Cheaper substitute: a page that asks programs to run it.
-- [ ] Write the limits into each new program in `tools/new_app.py`. Done when: a program it writes passes its first build with the check on. Cheaper substitute: a comment in the file.
-- [ ] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the Windows jobs of the Build. Cheaper substitute: one sample.
-- [ ] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
-- [ ] Commit: `tools: every program is held to its limits of speed and resources`
+- [x] Add `limits` to `docs/app-json.md` and `tools/app_json.py`: input to picture 50 ms, first picture 500 ms, no idle processor time, no growth, and the size and private memory as measured plus a tenth. Done when: a window program without one of them is refused by name, and a time above the shared limit needs its reason beside it. Cheaper substitute: limits in the tool that a program cannot see.
+- [x] Run `tools/program_limits.py` after the tests of every program in `tools/app_build.py`. Done when: `tests/test_apps.py` shows that one planted fault of each kind fails the build with its number and its limit in the message. Cheaper substitute: a page that asks programs to run it.
+- [x] Write the limits into each new program in `tools/new_app.py`. Done when: a program it writes passes its first build with the check on. Cheaper substitute: a comment in the file.
+- [x] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the Windows jobs of the Build. Cheaper substitute: one sample.
+- [x] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [x] Commit: `tools: every program is held to its limits of speed and resources`
 
 **Test checkpoint:** `python3 -m unittest tests.test_apps tests.test_program_limits` exits 0 on Windows, and each planted fault fails the build.
 
@@ -894,8 +905,8 @@ A program gets a home page and its documentation at its own address, from one te
 
 - [x] Build a home page and the pages of `docs/` in `tools/program_pages.py`, with the header of the family, a sitemap, a social card and a page for 404. Done when: a made-up program has all of them and no link is dead. Cheaper substitute: the README as a page.
 - [x] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
-- [ ] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
-- [ ] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
+- [x] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
+- [x] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
 - [ ] Commit: `tools: the website of a program from one template`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k site` exits 0, and a dead link, a missing picture and a script in a page each fail.
@@ -920,9 +931,9 @@ What the pages say and what the program is may part ways. A check in every build
 
 - [x] Add `--check` to `tools/program_pages.py` and run it in `tools/app_build.py`. Done when: a changed part, an old screenshot, a dead link and a program missing from the family list each fail by name. Cheaper substitute: a check of the README alone.
 - [x] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
-- [ ] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
-- [ ] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
-- [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
+- [x] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
+- [x] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [x] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
 
@@ -947,7 +958,7 @@ Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consu
 - [x] Compare copies by digest and made parts by making them again, in `tools/family_sync.py`. Done when: one changed byte in a copy and in a made part is each named, and unreleased work in the owner's folder changes nothing. Cheaper substitute: the date of the file.
 - [x] Compare pins with the newest commit whose Build is green, in `tools/family_sync.py`. Done when: a pin of 8 days or two releases is behind, one of 6 days is in step, and a commit that is gone has its own word. Cheaper substitute: the count of commits.
 - [x] Find a taken file that has no row, in `tools/family_sync.py`. Done when: a copy of a symbol or an icon that is planted in a repository without its row fails the check. Cheaper substitute: trust in the map.
-- [ ] Commit: `tools: one map of what the repositories take from each other, and its check`
+- [x] Commit: `tools: one map of what the repositories take from each other, and its check`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k rows` exits 0, and each planted difference is named.
 
@@ -971,7 +982,7 @@ A page of this site names the files it speaks of and the day it was read against
 - [x] Compare a page with the sources it names since its review, in `tools/family_sync.py`, by the rule that `tools/site/build.py` holds. Done when: a source that changed after the review, one that is gone and a guide that names none are each a finding with the page and the source. Cheaper substitute: the age of the page.
 - [x] Hold the commands, settings, paths, versions and numbers of a guide against their source where it can be read, in `tools/family_sync.py`. Done when: a planted option that the tool does not have and a wrong version are each named. Cheaper substitute: a reminder to look.
 - [x] Compare the live website and its links with what was built, in `tools/family_sync.py`, as `tools/site/live.py` does here. Done when: a changed page, a page that is missing and a dead link are each named, and no answer has its own word. Cheaper substitute: the status code of the first page.
-- [ ] Commit: `tools: a guide that no longer fits its sources is found in every repository`
+- [x] Commit: `tools: a guide that no longer fits its sources is found in every repository`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k docs` exits 0, and each planted stale fact is named.
 
@@ -996,10 +1007,32 @@ What a machine can put right is put right by the repository that is behind, and 
 - [x] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
 - [ ] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
 - [x] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
-- [ ] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
-- [ ] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
+- [x] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
+- [x] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
+
+## 33. Memory that a plain window keeps at first
+
+Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 actions and then stops, more than 256 KB in each of three spans of 900. `tools/program_limits.py` therefore waits for eight spans before it calls memory a loss, and three are enough for everything else. Filed from `D01 T01 §24` (reconciliation 2, `docs/reviews/01-interface/D01-T01-s24.md`).
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** As `§24`. The measure is taken from outside the program, on a private desktop, and nothing outside the build folder is written.
+
+**Build order:**
+
+1. Find what asks for the memory, with a fixture that leaves out one part at a time: the painter, the presenter, the input queue, the accessibility tree. Done when: the part that keeps the memory is named with its number.
+2. Repair it there, or measure in `tools/program_limits.py` what the heap itself holds beside it. Done when: the plain window passes with three spans.
+
+- [ ] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
+- [ ] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
+- [ ] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
+- [ ] Commit: `tools: memory that is lost is found after three spans too`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
 
 ## Verification
 

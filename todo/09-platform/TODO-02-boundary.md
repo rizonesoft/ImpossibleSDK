@@ -274,12 +274,12 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 1. Write `tools/source_check.py`. Done when: it scans a folder and exits 1 on a Windows, COM or DirectX header.
 2. Run it on the SDK itself and on an app folder. Done when: the Windows layer is exempt and nothing else fails.
 
-- [ ] Write `tools/source_check.py` that follows `#include` and C++23 `import` of headers in a tree and fails on `<windows.h>`, `<winsock2.h>`, `<d3d11.h>`, `<dxgi.h>`, `<unknwn.h>`, `<objbase.h>` and every other header of the Windows SDK set. Done when: a table of 40 headers is judged right. Cheaper substitute: a regex over `#include <windows.h>`.
-- [ ] Take the header list from the pinned llvm-mingw's include folder, in `tools/source_check.py`. Done when: a header the toolchain adds is covered with no edit. Cheaper substitute: a list typed in by hand.
-- [ ] Exempt only the files named in `windows_layer` of `parts.json`. Done when: an app file that includes `<windows.h>` only for a type fails. Cheaper substitute: exempting a folder by name.
-- [ ] Check dependencies too, by taking a folder list. Done when: a header in a vendored dependency fails with its path. Cheaper substitute: the app's own folder only.
-- [ ] Run it in CI for the SDK and expose it for apps in `tests/test_apps.py`. Done when: the same command runs on an app tree and prints each violation as `path:line`. Cheaper substitute: running it by hand.
-- [ ] Commit: `tools: the source check for Windows headers`
+- [x] Write `tools/source_check.py` that follows `#include` and C++23 `import` of headers in a tree and fails on `<windows.h>`, `<winsock2.h>`, `<d3d11.h>`, `<dxgi.h>`, `<unknwn.h>`, `<objbase.h>` and every other header of the Windows SDK set. Done when: a table of 40 headers is judged right. Cheaper substitute: a regex over `#include <windows.h>`.
+- [x] Take the header list from the pinned llvm-mingw's include folder, in `tools/source_check.py`. Done when: a header the toolchain adds is covered with no edit. Cheaper substitute: a list typed in by hand.
+- [x] Exempt only the files named in `windows_layer` of `parts.json`. Done when: an app file that includes `<windows.h>` only for a type fails. Cheaper substitute: exempting a folder by name.
+- [x] Check dependencies too, by taking a folder list. Done when: a header in a vendored dependency fails with its path. Cheaper substitute: the app's own folder only.
+- [x] Run it in CI for the SDK and expose it for apps in `tests/test_apps.py`. Done when: the same command runs on an app tree and prints each violation as `path:line`. Cheaper substitute: running it by hand.
+- [x] Commit: `tools: the source check for Windows headers`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a fixture that includes `<windows.h>` only for `HANDLE` fails with its own diagnostic.
 
@@ -338,23 +338,27 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 ## 12. Portable parts stay portable
 
-`draw`, `text`, `ui` and the other portable parts are built without the private header and pass the existing no-import, no-undefined-symbol check of Impossible UI, now extended to every portable part.
+Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing and the text layout, and the parts of pictures, sound, compression, Unicode and the GPU interface. Each is built alone for the operating system, without the private header, and asks for nothing that it does not bring. Its objects in the library for Windows ask for nothing more. The build of the library itself refuses one that reads the private header or names a private function.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+> **Started:** 2026-12-23
+
+**Threat model:** A slip in the source of a part, of this repository or of one that is admitted, not an attack on the build. A part may include the private header, name a private or a Windows function by hand, or bring one in through a macro or a header. Each is refused with the name of the part. An object without a receipt of its source is refused already.
+
 **Build order:**
 
-1. Find the existing check in `tests/test_parts.py` (the freestanding allow-list). Done when: the code that applies it to `ui` is named in the commit.
-2. Apply it to every part. Done when: each portable part passes alone.
+1. Hold the objects of the library for Windows in `tests/test_parts.py` as `compile_part_isolated` holds each part for the operating system. Done when: both go through every portable part, and `cxx` is the only one left out.
+2. Refuse in `tools/link_check.py`, where the library is compiled and joined. Done when: the header and the name are each refused with the name of the part.
 
-- [ ] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile. Cheaper substitute: a review rule.
-- [ ] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: `llvm-nm -u` of each part's objects lists only allow-listed symbols. Cheaper substitute: checking `ui` only.
-- [ ] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic. Cheaper substitute: the generic one.
+- [x] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile, and in the build of the library `tools/link_check.py` refuses a part whose compiler read the header, by a flag, another header or a branch for Windows. Cheaper substitute: a review rule.
+- [x] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: what `llvm-nm` lists as undefined, less what the part and the parts it depends on define, is on the allow-list, for the operating system and for Windows, and a call behind `#ifdef _WIN32` fails with its name. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and `tools/check_parts.py` refuses every other part that says so.**
+- [x] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic, which names the part, the symbol and the file, when the library is made and at the last link. Cheaper substitute: the generic one.
 - [ ] Commit: `tests: every portable part is checked`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and a planted portable part that calls a private name fails.
+**Test checkpoint:** `python3 tools/build.py` exits 0, and `tests.test_parts.PortableParts` and `PrivateNameBoundary` pass with their planted parts.
 
 ## 13. One effective tier for build and packaging
 
@@ -384,25 +388,29 @@ A program's tier is the highest of the tier measured from its imports and the ti
 
 ## 14. Planted cases and accepted controls
 
-One case per class, each asserting its own diagnostic so one rule cannot pass for another. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
+One case per class. All programs and libraries are built in one run and each is refused by its own rule alone, with its own diagnostic. The same run is made again without each rule: its cases are then built to a program and no other rule speaks up, while every other case is still refused. A step after the link, as the look at the finished program, is not reached by a case that does not link, and none of them counts as passed by it. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+> **Started:** 2026-12-23
+
+**Threat model:** A slip of somebody who writes a program, a library for one or a part, not an attack on the build. The cases stand for what such a person would do: link a library that came as a binary, call Windows by hand, take the private header, use a type of Windows, or let one out in a public header. The build runs in a copy of the SDK in a temporary folder, and nothing that is planted is run.
+
 **Build order:**
 
-1. Write the planted sources under `tests/fixtures/boundary/`. Done when: each builds from admitted source.
-2. Write `tests/test_boundary.py` that builds each and asserts its diagnostic. Done when: all fail as listed and the controls pass.
+1. Write the planted sources and one CMake project with a target for each under `tests/fixtures/boundary/`. Done when: each builds from admitted source, but the archive that comes without one.
+2. Write the class `Planted` in `tests/test_boundary.py`, which puts each case through every rule. Done when: the table of who refuses what is as listed and the controls pass.
 
-- [ ] Plant a vendor archive linked prebuilt in `tests/fixtures/boundary/vendor.lib`. Done when: it fails with the rule 2 diagnostic. Cheaper substitute: a name check.
-- [ ] Plant a library built from source that calls `CreateFileW`, and one that calls `GetProcAddress`. Done when: each fails with the rule 1 undefined-symbol diagnostic. Cheaper substitute: one case for both.
-- [ ] Plant one compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
-- [ ] Plant a source file that includes `<windows.h>` only for a type. Done when: it fails with the rule 4 diagnostic and links fine without the check. Cheaper substitute: a file that also calls Windows.
-- [ ] Plant a public header with a Windows handle field and one with a callback that passes an interface pointer. Done when: each fails with the header named. Cheaper substitute: a field only.
-- [ ] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.
-- [ ] Plant a portable part that uses a private name. Done when: it fails with the portable-part diagnostic. Cheaper substitute: the generic undefined-symbol message.
-- [ ] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run. Cheaper substitute: running the checks on one header.
+- [x] Plant a vendor archive that is linked prebuilt, `vendor.lib`. The test makes it from `tests/fixtures/boundary/vendor.c` outside the build, so that the repository holds no binary. Done when: it fails with the rule 2 diagnostic, that the input is not recorded. Cheaper substitute: a name check.
+- [x] Plant a library built from source that calls `CreateFileW`, and one that calls `GetProcAddress`. Done when: each fails with the rule 1 undefined-symbol diagnostic. Cheaper substitute: one case for both.
+- [x] Plant one compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
+- [x] Plant a source file that includes `<windows.h>` only for a type. Done when: it fails with the rule 4 diagnostic and links fine without the check. Cheaper substitute: a file that also calls Windows.
+- [x] Plant a public header with a Windows handle field and one with a callback that passes an interface pointer. Done when: each fails with the header, the line and the name of the type, and passes the same check with that one word changed, so that it is no other fault of the header. Cheaper substitute: a field only.
+- [x] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.
+- [x] Plant a portable part that uses a private name. Done when: it fails with the portable-part diagnostic. Cheaper substitute: the generic undefined-symbol message.
+- [x] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run, the three are in the list that the build checks, and `<windows.h>` planted in each header of `cxx` is found, so that each was read. Cheaper substitute: running the checks on one header.
 - [ ] Commit: `tests: planted boundary cases and accepted controls`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and each case fails when its own rule is disabled.

@@ -43,11 +43,12 @@ title: "TODO-03 -- The GPU Tier"
 | 5 | §5 | The `gpu` part and its run-time loading | §4, D09 T02 §8 | [x] |
 | 6 | §6 | GPU devices, resources and draw calls | §3, §5 | [ ] |
 | 7 | §7 | Lost status on every call that can see it | §6 | [ ] |
-| 8 | §8 | Test hook for removing the device | §6 | [ ] |
+| 8 | §8 | Test hook for removing the device | §6, §7 | [ ] |
 | 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [ ] |
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [ ] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
 | 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
+| 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [ ] |
 
 ## 1. The GPU tier entry in the tier list
 
@@ -192,107 +193,163 @@ What the workloads use, behind a small C interface in `include/impossible/gpu.h`
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-23 (plan review):** The twelve findings of `docs/reviews/09-platform/D09-T03-s6.md` are taken as its disposition says. Pixels are only given to a colour texture with one sample; four samples and depth are filled by drawing. Each upload and each read names the bytes that it may touch. Every made object has its own close call, in any order. Beside the threat model below: pixels shorter than their rows are refused too, and a pointer that is not NULL must lead to as many bytes as the call names; the container of a shader and each part of it are measured before Windows holds the checksum; what a graphics card cannot do is `IM_GPU_UNSUPPORTED`, and any other refusal of Windows, such as no memory of the card, is `IM_GPU_FAILED`, with a NULL output, nothing half made, and what was there before still working; a window may also be minimized; two `im_gpu` on two threads share only the loader and its lock; loss of the device is `§7`.
+
+**Corrected 2026-12-23 (build):** No screen shows the private desktop, and Windows says so (`IM_GPU_HIDDEN`), so what a person sees after `Present` is read off the screen of the `live` job of `build.yml` instead. The driver of a graphics card keeps the memory of closed objects for the next ones, about 26 MB within the first 3,000 rounds on the card that was measured, so memory is compared after them; the count of objects holds from the first round.
+
+**Threat model:** Every number, size, pointer and shader comes from the program that calls: a size of 0, one that overflows, a level or slice that is not there, a texture that is target and source of one draw, a buffer shorter than what is drawn, or an object of another `im_gpu` is refused with `IM_GPU_INVALID` before the driver sees it, for a driver may take the whole computer down. Shader bytes are read only within the size given. A window may change its size at any moment, and another one may cover it. One thread uses an `im_gpu` with all that belongs to it; two of them on two threads share nothing. Without a graphics card the same calls run on the software device of Windows, and without that `im_gpu_open` says so and the program paints on the processor. Sensitive data plays no part; reading back returns only pixels the program drew.
+
 **Build order:**
 
-1. Write `src/gpu/device.c`. Done when: a device and swap chain are created on a window.
-2. Write `src/gpu/resources.c` and `src/gpu/draw.c`. Done when: a textured quad is drawn.
+1. List the methods of workload 3 in `docs/gpu-workloads.md`, `abi/tiers.json` and the catalogue of `tools/gen_imports.py`, and generate `src/gpu/im_d3d.h` again. Done when: `tests/test_boundary.py` finds each slot equal to that of the pinned toolchain's `d3d11.h`.
+2. Move `struct im_gpu` to `src/gpu/gpu_state.h`, and write `src/gpu/resources.c` (`im_gpu_buffer_*`, `im_gpu_texture_*`, `im_gpu_program_*`) and `src/gpu/draw.c` (`im_gpu_clear`, `im_gpu_draw`). Done when: a textured quad is drawn into a texture and read back.
+3. Write `src/gpu/device.c` (`im_gpu_canvas_open`, `im_gpu_canvas_resize`, `im_gpu_canvas_present`, `im_gpu_canvas_close`). Done when: the same quad is drawn into a window and its size follows the window.
+4. Put the new files into `ImpossibleGpu`, `ImpossibleGpuTest` and `windows_layer` of `parts.json`. Done when: a program outside the SDK links a draw.
 
-- [ ] Create the device and a swap chain for an `im_window` through its Windows half in `src/gpu/device.c`. Done when: a cleared window presents its colour, read back by pixels. Cheaper substitute: a hidden device.
-- [ ] Create vertex, index and constant buffers and 2D textures in `src/gpu/resources.c`. Done when: uploaded bytes read back equal. Cheaper substitute: one buffer kind.
-- [ ] Load compiled shaders from the bytes of §3 in `src/gpu/resources.c`. Done when: a shader of the wrong format is refused with a status. Cheaper substitute: running it.
-- [ ] Draw and present in `src/gpu/draw.c`. Done when: a textured quad equals its CPU rendering within the sample's tolerance. Cheaper substitute: a clear.
-- [ ] Resize the swap chain in `src/gpu/device.c`. Done when: resizing 1,000 times leaves no leaked resource. Cheaper substitute: recreating the window.
-- [ ] Commit: `gpu: devices, resources and draw calls`
+- [x] Add the methods of workload 3 to `abi/tiers.json`, `docs/gpu-workloads.md` and the catalogue in `tools/gen_imports.py`. Done when: `tests/test_seed.py` holds the list equal to the calls of all three workloads, and `tests/test_boundary.py` reads each slot out of the pinned headers. Cheaper substitute: numbers copied by hand.
+- [x] Create the swap chain for an `im_window` through its Windows half in `src/gpu/device.c`. Done when: a cleared window presents its colour, read back before `Present` and off the screen of the `live` job after it. Cheaper substitute: a hidden device.
+- [x] Create vertex, index, instance and constant buffers in `src/gpu/resources.c`. Done when: uploaded bytes of each kind read back equal, and a size of 0 or above 128 MB is refused. Cheaper substitute: one buffer kind.
+- [x] Create textures in `src/gpu/resources.c`: 2D with one or all levels, 2D with four samples, 3D and depth, as `IM_GPU_BGRA8`, `IM_GPU_RGBA8`, `IM_GPU_R8`, `IM_GPU_RGBA16F` or `IM_GPU_DEPTH`. Done when: pixels given to each colour format, level and slice read back equal, also from a pitch wider than the row and with a last row that ends at its last pixel, the bytes between the rows of the reader stay untouched, and pixels for four samples or depth are refused. Cheaper substitute: one format.
+- [x] Load compiled shaders from the bytes of §3 in `src/gpu/resources.c`. Done when: bytes that are cut short, of another format or profile, or with an offset or length that leads out of them are refused before Windows sees them, and one changed byte is refused by the checksum. Cheaper substitute: running it.
+- [x] Draw in `src/gpu/draw.c`, with the whole state in the call so that no draw depends on the one before. Done when: a textured quad equals its CPU rendering within 1 step of 255 per channel, and draws in a row that differ in clip, sampling, blend, constants and target, one of which reads what the last one drew into, each give the pixels worked out for it alone. Cheaper substitute: a clear.
+- [x] Draw as workload 3 asks in `src/gpu/draw.c`: instances with their own buffer, a texture read in the vertex shader, one slice of a 3D texture as target, adding and alpha to coverage. Done when: each has a case in `tests/fixtures/gpu_draw_test.c` whose pixels are worked out by hand and change when the state is left out, and the slices beside the target stay. Cheaper substitute: one picture of a scene.
+- [x] Draw one `IM_GPU_RGBA16F` picture with four samples and a depth of its own in `tests/fixtures/gpu_draw_test.c`, resolve it and make all its levels on the card. Done when: the resolved edge has the mean of its samples, the nearer of two crossing shapes wins whatever comes first, and each level has the mean of the one above it. Cheaper substitute: each step alone, with another format.
+- [x] Refuse what the threat model names in `src/gpu/draw.c` and `src/gpu/resources.c`. Done when: each refusal has a case that returns `IM_GPU_INVALID` with no call to Direct3D, counted in the test build. Cheaper substitute: the driver's own error.
+- [x] Answer a refusal of Windows in `src/gpu/resources.c` and `src/gpu/device.c`. Done when: each call that makes something is failed once in the test build, returns `IM_GPU_FAILED` with NULL and nothing left behind, and the next one succeeds. Cheaper substitute: stopping the program.
+- [x] Follow the window in `src/gpu/device.c`. Done when: 1,000 changes of size leave no object by the count of `Release` and less than 1 MB of private memory, a minimized window returns `IM_GPU_HIDDEN` and draws again after it is restored, and the picture has the pixels of the window after each step. Cheaper substitute: recreating the window.
+- [x] Close in any order in `src/gpu/resources.c`. Done when: 1,000 rounds of make, draw and close leave as many objects as before, also when the `im_gpu` is closed first. Cheaper substitute: a rule that callers must keep.
+- [x] Run `tests/fixtures/gpu_draw_test.c` from `tests/test_gpu.py` on the software device and on the graphics card. Done when: it prints which one it used and a run on the other fails the test, a computer without a card says so by name, and two threads with a device each draw different pictures at once. Cheaper substitute: whichever device opens.
+- [x] Commit: `gpu: devices, resources and draw calls`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the pixel-compare test fails when `src/gpu/draw.c` swaps two channels.
+**Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_gpu` exits 0 on the graphics card and on the software device, and the pixel-compare test fails when `src/gpu/draw.c` swaps two channels.
 
 ## 7. Lost status on every call that can see it
 
-Any `gpu` call that can see the device lost (presenting, resizing the swap chain, creating a resource) returns a lost status on the calling thread; the device and everything made on it are then invalid.
+Windows takes the device away when the driver is updated, hangs or the card goes. Every `gpu` call that Windows tells about it returns `IM_GPU_LOST` on the calling thread; from then on the `im_gpu` and everything made with it answer the same without touching the dead device, until the program has closed what it made and calls `im_gpu_recreate`.
 
 **Requested-by:** impossible/screensavers 1797466157632118-df992e
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-23:** Direct3D tells only calls that make something, read back, present or change a size; a draw, a clear and an upload return nothing, so before one of those four has seen the loss they still answer `IM_GPU_OK`. Any other refusal of Windows may hide a loss as well, so `GetDeviceRemovedReason` is asked after each. The device lives in `src/gpu/gpu_win.c`, where `im_gpu_recreate` goes. It works on the same `im_gpu`, because every pointer that the program keeps stays right then, and it is refused while anything made with the lost device is open, because a window takes no second canvas before the first is gone.
+
+**Threat model:** Windows may take the device at any moment, also between two calls of a frame and while something is being made: nothing half made stays, the output is NULL, and no call of Direct3D but `Release` follows on the dead device. A program that goes on drawing gets `IM_GPU_LOST` each time and never a picture that nobody drew. A refusal that is no loss stays `IM_GPU_FAILED`. Wrong arguments, objects of another `im_gpu` among them, are `IM_GPU_INVALID` as before, lost or not. When no new device is there, `im_gpu_recreate` says why and the program goes on with its CPU path or asks again later: the lost `im_gpu` stays lost, can be asked again and can be closed. Another `im_gpu` on another thread has a device of its own and notices its own loss.
+
+**Corrected 2026-12-23 (plan review):** A draw makes its blend, depth, rasterizer and sampler states the first time it needs them, and each of those can be told of the loss: such a draw answers `IM_GPU_LOST` and draws nothing. A draw whose states are there is told nothing, as said above. The way back of a refused change of size is not taken after a loss, and a loss on that way back is a loss. `im_test_gpu_answer_next` in `src/gpu/gpu_win.c` takes the result of the call and the reason that `GetDeviceRemovedReason` gives after it, so that a test can make each kind of refusal; the removal by Windows itself comes with §8.
+
 **Build order:**
 
-1. Define `IM_GPU_LOST` in `include/impossible/gpu.h`. Done when: it is documented with the recovery rule.
-2. Return it from each call. Done when: a table of calls and loss points is covered.
+1. Add the two missing results to `tools/gen_imports.py`, and define `IM_GPU_LOST` and `im_gpu_recreate` in `include/impossible/gpu.h` with the rule for coming back. Done when: `python3 tools/gen_imports.py --check` exits 0 and `tests/fixtures/gpu_loader_test.c`, which uses both names, compiles.
+2. Map each result of Direct3D in `src/gpu/resources.c`, `src/gpu/device.c` and `src/gpu/draw.c`. Done when: the table of calls and loss points in `tests/fixtures/gpu_draw_test.c` passes.
+3. Open a new device in `src/gpu/gpu_win.c`. Done when: the scene drawn after `im_gpu_recreate` has the pixels of the one before the loss.
 
-- [ ] Map the device-removed and device-reset results to `IM_GPU_LOST` in `src/gpu/device.c`, `src/gpu/resources.c` and `src/gpu/draw.c`. Done when: each call that can see them returns it on the calling thread. Cheaper substitute: a flag read later.
-- [ ] Mark every `im_gpu` object invalid after a loss in `src/gpu/device.c`. Done when: using one after a loss returns `IM_GPU_LOST` and never touches the dead device. Cheaper substitute: undefined behaviour.
-- [ ] Add `im_gpu_recreate` in `src/gpu/device.c`. Done when: a new device and resources are made after a loss and the program draws again. Cheaper substitute: restarting the program.
-- [ ] Document that the program recreates or carries on with its CPU path, in `include/impossible/gpu.h`. Done when: the site build shows the rule above the function. Cheaper substitute: the design record.
-- [ ] Commit: `gpu: a lost status on every call`
+- [x] Map `DXGI_ERROR_DEVICE_REMOVED`, `DXGI_ERROR_DEVICE_RESET`, `DXGI_ERROR_DEVICE_HUNG` and `DXGI_ERROR_DRIVER_INTERNAL_ERROR` to `IM_GPU_LOST` in `im_gpu_result` of `src/gpu/resources.c`, and ask `GetDeviceRemovedReason` after any other refusal. Done when: a table in `tests/fixtures/gpu_draw_test.c` loses the device at each call of Direct3D that returns a result, and the call of the program that made it returns `IM_GPU_LOST` with a NULL output on the calling thread. Cheaper substitute: a flag read later.
+- [x] Tell a loss from any other refusal in `im_gpu_result` of `src/gpu/resources.c`. Done when: a table in `tests/fixtures/gpu_draw_test.c` gives a call each of the four results directly, an ordinary refusal with each of the four as the reason, and an ordinary refusal of a healthy device: the first eight are `IM_GPU_LOST`, the last is `IM_GPU_FAILED` and the next call works; a format that the card has not stays `IM_GPU_UNSUPPORTED`. Cheaper substitute: one result for all.
+- [x] Take no way back after a loss in `im_gpu_canvas_resize` of `src/gpu/device.c`. Done when: a loss at the change of size makes no second one, a loss on the way back after an ordinary refusal answers `IM_GPU_LOST`, and neither makes a call of Direct3D but `Release` afterwards. Cheaper substitute: the way back in every case.
+- [x] Name the status in `im_gpu_status_name` of `parts/gpu/gpu.c`. Done when: `tests/fixtures/gpu_loader_test.c` reads `lost`, and `im_gpu_status_is_no_gpu` is false for it, because the program had a device and may get one again. Cheaper substitute: `unknown`.
+- [x] Mark the `im_gpu` lost in `src/gpu/resources.c`, and answer `IM_GPU_LOST` first in every call that takes it or an object made with it, in `src/gpu/resources.c`, `src/gpu/draw.c` and `src/gpu/device.c`. Done when: each public call that returns a status is made after a loss, returns `IM_GPU_LOST`, and the count of calls of Direct3D stays where it was; wrong arguments are `IM_GPU_INVALID` still. Cheaper substitute: undefined behaviour.
+- [x] Close after a loss in `src/gpu/resources.c` and `src/gpu/device.c`. Done when: from the moment in which the loss is told, inside the call that hears of it too, nothing but `Release` is called: a loss while a canvas is opened, after a draw that left its resources bound, and at the end of the device itself in `src/gpu/gpu_win.c`; closing in any order leaves no object by the count. Cheaper substitute: leaving them to the end of the program.
+- [x] Add `im_gpu_recreate` in `src/gpu/gpu_win.c`. Done when: after a loss and the closing of what was made, the same `im_gpu` draws the same pixels into a texture and into the window whose canvas was lost; an `im_gpu` that is not lost is left as it is with `IM_GPU_OK`; one with open objects is `IM_GPU_INVALID`; the device, the context and the factory are taken anew and the old ones given back, so that 100 losses one after the other leave as many given back as taken; and for each step of the opening that fails, the answer is the one that `im_gpu_open` gives for it, nothing half opened stays, the `im_gpu` stays lost, a later call works and closing it without one works too. Cheaper substitute: restarting the program.
+- [x] Keep each loss to its own `im_gpu` in `src/gpu/gpu_win.c` and `src/gpu/gpu_state.h`: what a test makes fail belongs to the thread that asked for it. Done when: in `tests/fixtures/gpu_draw_test.c` one thread loses its device and opens it again 20 times while another draws and reads the right pixels, and then the other loses its own. Cheaper substitute: two healthy devices.
+- [x] Document the rule in `include/impossible/gpu.h`: close everything, call `im_gpu_recreate`, make it again, or go on with the CPU path. Done when: the site build shows the rule above the function. Cheaper substitute: the design record.
+- [x] Commit: `gpu: a lost status on every call`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the loss test fails when `src/gpu/draw.c` returns success after a removed device.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and `gpu-draw-test.exe` fails when `src/gpu/draw.c` returns success after a lost device.
 
 ## 8. Test hook for removing the device
 
-The Windows half of the `gpu` part carries a test hook that removes the device on demand, so loss can be tested at presentation and during a resize.
+> **Started:** 2026-12-23T07:31Z
+
+The test build of the `gpu` part takes the device of one `im_gpu` away on demand: at its next present, at its next change of size, or at once.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-23:** Direct3D 11 has no method that removes a device, so the hook gives `DXGI_ERROR_DEVICE_REMOVED` in place of the call of Direct3D, as the hooks of §7 do, and needs no method that `abi/tiers.json` does not list. Those work by the name of a call and by thread; this one belongs to one `im_gpu`, because §10 names the moment and not the call. The tests of the part stand in `tests/fixtures/gpu_draw_test.c`; there is no `tests/fixtures/test_gpu.c`.
+
+**Threat model:** The hook is in no program that ships: a shipping target that names it does not link, and the shipping library holds neither its file nor its mark in `struct im_gpu`. What was asked for one `im_gpu` never strikes another, on the same thread or not. It strikes once, at the call it was asked for: other calls of Direct3D before it work, a present or a change of size that Windows is not asked for (a hidden window, the same size) leaves it waiting, and `im_gpu_recreate` and `im_gpu_close` take it back. After it strikes, the `im_gpu` is lost by the rules of §7.
+
+**Corrected 2026-12-23 (plan review):** What was asked for waits as long as the device lives, not longer: `im_gpu_recreate` of a healthy `im_gpu` does nothing and leaves it waiting, a new device after another loss knows nothing of it, and an `im_gpu` that was closed while a canvas holds its device still loses it at that canvas. For the moment now there is no call before it: the `im_gpu` is lost when the function returns.
+
 **Build order:**
 
-1. Write `src/gpu/test_hook.c` compiled into test programs only. Done when: a shipping target referencing it fails to link.
-2. Use it in `tests/fixtures/test_gpu.c`. Done when: the device is removed on request.
+1. Write `src/gpu/test_hook.c` and add it to `ImpossibleGpuTest` in `cmake/ImpossibleSDK.cmake`. Done when: a shipping target that references it fails to link.
+2. Use it in `tests/fixtures/gpu_draw_test.c`. Done when: each moment loses the device there and nowhere else.
 
-- [ ] Add `im_test_gpu_remove_device(im_gpu *, when)` in `src/gpu/test_hook.c`, built only through `impossible_add_test_program` of `D09 T02 §1`. Done when: a shipping target using it fails to link. Cheaper substitute: an environment variable.
-- [ ] Choose `when` among next present, next resize and now, in `src/gpu/test_hook.c`. Done when: each fires its loss at that call and no other. Cheaper substitute: now only.
-- [ ] Use the supported removal call of the device, listed in `methods`, in `src/gpu/test_hook.c`. Done when: the hook adds no unlisted method. Cheaper substitute: killing the driver. **Corrected 2026-12-01:** Direct3D 11 has no `RemoveDevice` COM method on `ID3D11Device` (only `GetDeviceRemovedReason` to query removal after the fact); `src/gpu/test_hook.c` injects `DXGI_ERROR_DEVICE_REMOVED` at the `src/gpu/` D3D11 call boundary on next present, next resize, or now without adding any unlisted COM method.
-- [ ] Commit: `gpu: a test hook to remove the device`
+- [x] Add `im_test_gpu_remove_device(im_gpu *, im_test_gpu_moment)` in `src/gpu/test_hook.c`, declared in `src/gpu/gpu_hooks.h` and compiled only into `ImpossibleGpuTest`. Done when: the shipping consumer in `tests/test_gpu.py` that names it fails to link with its name in the message, and `ImpossibleGpu` has no `test_hook.c`. Cheaper substitute: an environment variable.
+- [x] Choose the moment among the next present, the next change of size and now, by one line before `Present` and one before `ResizeBuffers` in `src/gpu/device.c` that is empty in a shipping build. Done when: a table in `tests/fixtures/gpu_draw_test.c` arms each moment, makes the other calls and those that Windows is not asked for (a minimized window, the same size) first and sees them answer as usual, and only the chosen call answers `IM_GPU_LOST`; after now the very next call does; after each moment the loss stays, no call of Direct3D is made, and after `im_gpu_recreate` the picture has its pixels. Cheaper substitute: now only.
+- [x] Keep it to its `im_gpu` in `src/gpu/gpu_state.h`. Done when: with two of them on one thread and a window each, arming one leaves the present and the change of size of the other alone, two threads that both asked before either reached its call lose each their own, and a new device has nothing waiting. A test in `tests/test_gpu.py` finds no trace of the hook in what the preprocessor leaves of the shipping sources. Cheaper substitute: the next call of the thread.
+- [x] Add no method: `src/gpu/test_hook.c` calls only wrappers of `src/gpu/im_d3d.h`. Done when: `python3 tools/gen_imports.py --d3d-header src/gpu/im_d3d.h --check` exits 0 with that file unchanged, and a test in `tests/test_gpu.py` finds no `lpVtbl` in any other file of `src/gpu/`. Cheaper substitute: killing the driver.
+- [x] Commit: `gpu: a test hook to remove the device`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and a shipping target that references the hook fails to link.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and a shipping target that references the hook fails to link.
 
 ## 9. GPU proof sample and start-up failures
 
-One executable draws a canvas on the GPU and, through its ordinary start-up path, reaches the same canvas on the CPU in three failure cases made at the start-up boundary.
+> **Started:** 2026-12-23T07:58Z
+
+One executable draws a layered canvas in its window with the graphics card and, through the same start-up path, reaches the same picture on the processor when there is no Direct3D to use.
 
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-23:** The three failures are there already: `im_test_gpu_set_open_fault` of `src/gpu/gpu_hooks.h` makes a DLL that does not load, an export that is missing and a device that no adapter gives, inside `im_gpu_open`. The sample needs no hook of its own: `tests/fixtures/gpu_sample_test.c` compiles `samples/gpu/main.c` itself with the test build of the part, puts the failure in place and starts it through its own `im_main`. The sample ships as `hello-gpu`, as `hello-window` does.
+
+**Threat model:** A program always starts: without `d3d11.dll`, without its export or without an adapter the window opens and shows the picture that the card would show. A person who drags a layer sees it follow on both paths. A card that opens and then refuses a texture, a shader or the canvas leads to the processor too, with nothing left open. A window without pixels draws nothing and is no failure. The processor's picture may differ by 2 of 255 in a channel, because each side rounds each of the three layers once, and by nothing else: no layer missing, moved or in another order.
+
+**Corrected after the plan review:** Both painters are held against numbers worked out by hand for each layer, each overlap, the ground and the place that a layer left, and then against each other. A drag comes in as pointer messages and ends with the button, with a lost capture and with a lost focus. A frame that nobody can see (`IM_GPU_HIDDEN`) is no failure: the card goes on. A refusal that is no loss, after a frame was shown, leads to the processor in a new window, as §10 does it.
+
 **Build order:**
 
-1. Write `samples/gpu/main.c` (a layered canvas) with a CPU path. Done when: both paths draw the same canvas.
-2. Add the three failure cases through the same start-up code. Done when: each reaches the CPU canvas.
+1. Write `samples/gpu/main.c` with one description of the layers, `samples/gpu/layer.hlsl` and both painters. Done when: `hello-gpu --one-frame` prints its path and exits 0.
+2. Write `tests/fixtures/gpu_sample_test.c` and the cases in `tests/test_gpu.py`. Done when: each failure ends in the processor's picture.
+3. Correct `docs/gpu-workloads.md`. Done when: its check passes.
 
-- [ ] Draw the canvas on the GPU and on the CPU in `samples/gpu/main.c` from one scene description, building and consuming both its vertex and pixel shaders through `impossible_add_shader` from §3. Done when: the two frames are equal within the stated tolerance and `samples/gpu/` carries no hand-embedded shader blobs. Cheaper substitute: two different scenes or embedded blobs.
-- [ ] Make the case where `d3d11.dll` cannot be loaded, by a loader hook of the test build in `src/gpu/test_hook.c`. Done when: the sample starts, draws on the CPU and prints which path it took. Cheaper substitute: renaming the DLL on disk.
-- [ ] Make the case where it loads but a required export is missing, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: a fake DLL.
-- [ ] Make the case where device creation fails because no adapter offers the required feature level, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: forcing an error code later in the call.
-- [ ] Assert all three in `tests/test_gpu.py` by the sample's printed path and by the canvas bytes. Done when: the canvas equals the CPU canvas in each case and the test fails when the CPU path is removed. Cheaper substitute: checking the exit code.
-- [ ] Reconcile `docs/gpu-workloads.md` (both the Shared textured-quad pipeline table and the Workload 2 table) against the compiled `samples/gpu/main.c` and `src/gpu/*.c` call sites, dropping any method neither workload calls while preserving Recto ownership in the union. Done when: every Shared pipeline and Workload 2 row cites a real compiled call site in `samples/gpu/` or `src/gpu/`. Cheaper substitute: leaving §2's planned call sites unverified.
-- [ ] Commit: `samples: the GPU proof sample`
+- [x] Describe the canvas once in `samples/gpu/main.c`: a background and three layers, each a premultiplied picture with a place and an opacity. Done when: both painters read this description and neither holds a place, a colour or an order of its own. Cheaper substitute: two scenes.
+- [x] Draw it with the graphics card through `im_gpu_canvas` in `samples/gpu/main.c`, with the two shaders of `samples/gpu/layer.hlsl` built by `impossible_add_shader` from §3. Done when: `samples/gpu/` holds no shader bytes and the frame read before it is shown has the three layers. Cheaper substitute: embedded bytes.
+- [x] Draw it on the processor into the pixels of the window in `samples/gpu/main.c`. Done when: at two window sizes and with a layer dragged to another place the two frames differ by at most 2 in each channel. Cheaper substitute: a message that there is no card.
+- [x] Go to the processor when `im_gpu_open` or anything after it fails in `samples/gpu/main.c`. Done when: `tests/test_gpu.py` starts the sample with a DLL that does not load, a missing export and no adapter, and with a refused canvas, shader and texture; each run prints `drawing on the processor: <status>`, shows the processor's picture, leaves no object and exits 0, and a sample without its processor path fails the test. Cheaper substitute: checking the exit code.
+- [x] Say in `include/impossible/gpu.h` that a window which has shown a frame of a canvas takes no other drawing any more, also after the canvas is closed, so that a program goes on without the card in a new window. Done when: the header names it at `im_gpu_canvas` and at `im_gpu_recreate`. Cheaper substitute: finding a black window.
+- [x] Make the sources in `docs/gpu-workloads.md` true: the shared table and those of the canvas and of the savers name the file of `src/gpu/` that makes each call, and the five methods that only Recto needs leave the table of the canvas. Done when: a test in `tests/test_seed.py` finds each call in the file its row names, and the union still equals `abi/tiers.json`. Cheaper substitute: planned call sites.
+- [x] Commit: `samples: the GPU proof sample`
 
-**Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` has no CPU path.
+**Test checkpoint:** `python3 tools/build.py --no-test`, `python3 -m unittest tests.test_gpu` and `python3 -m unittest tests.test_seed -k gpu` exit 0. `tests.test_gpu` fails when `samples/gpu/main.c` has no processor path or shows no frame.
 
 ## 10. Device loss at present and on resize
 
-The runtime loss case: with the sample's canvas open, the device is removed, once at presentation and once during a resize, and the canvas must keep drawing.
+> **Started:** 2026-12-23T07:58Z
+
+With the window of the sample open, Windows takes the device away, once while a frame is shown and once while the size changes, and the window goes on showing the canvas: with a new device, or on the processor when there is none.
 
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-23:** After the first frame of a flip swap chain GDI no longer works with that window, also when the chain is gone (Microsoft, `DXGI_SWAP_EFFECT` remarks), and `im_window` shows the pixels of the processor through GDI. A sample that lost its device for good therefore opens a second window at the place of the first, closes the first and draws there. The loss is made with `im_test_gpu_remove_device` of §8, and no new device with `im_test_gpu_set_open_fault`.
+
+**Threat model:** The device goes while a frame is shown or while the size changes: the sample closes what it made, asks for a new device once and draws the same frame again, so the person sees the canvas and not a hole. With no new device the canvas stands in a new window of the same size, place and state, on the processor, and the program does not end when the old window closes. A second loss is met as the first was. Nothing asks for a device without end: one attempt for each loss.
+
+**Corrected after the plan review:** A new device may refuse a texture, a shader, a buffer or the canvas, or go before its first frame: what was made is closed and the processor takes over in a new window, without a third device. The loss comes while a layer is dragged, so the frame after it is the new one and not the one before. The new window works: it takes a drag, a change of size and a close, and a maximized one comes maximized with the place to return to. When Windows gives no second window the program says why and ends with 1. When only the place is refused the window opens where Windows puts it. A window that lay across two displays comes whole to one, which is the rule of `im_window_set_placement`.
+
 **Build order:**
 
-1. Add the two cases to `samples/gpu/main.c` and `tests/test_gpu.py`. Done when: each removes the device with §8's hook.
-2. Assert the canvas keeps drawing. Done when: the frame after each loss equals the CPU canvas or the recreated GPU canvas.
+1. Come back from a loss in `samples/gpu/main.c`. Done when: the frame after it is drawn by the card.
+2. Go on in a new window when no device comes. Done when: that window shows the processor's picture.
+3. Add the cases to `tests/fixtures/gpu_sample_test.c` and `tests/test_gpu.py`. Done when: each fails when the sample ignores `IM_GPU_LOST`.
 
-- [ ] Remove the device at presentation in `tests/test_gpu.py`. Done when: the next frame returns `IM_GPU_LOST`, the sample recreates or falls back, and the canvas bytes equal the expected frame. Cheaper substitute: removing between frames.
-- [ ] Remove the device during a resize in `tests/test_gpu.py`. Done when: the same holds and no resource leaks. Cheaper substitute: a resize without loss.
-- [ ] Prove the program recreates on a loss in `samples/gpu/main.c`. Done when: after `im_gpu_recreate` succeeds the sample draws on the GPU again. Cheaper substitute: CPU only.
-- [ ] Prove the program carries on when recreation fails in `samples/gpu/main.c`. Done when: with creation forced to fail the sample stays on the CPU path. Cheaper substitute: exiting.
-- [ ] Commit: `gpu: survive device loss at presentation and resize`
+- [x] Come back after a loss at a present in `samples/gpu/main.c`: close the pictures, the shaders and the canvas, call `im_gpu_recreate`, make them again and draw the frame. Done when: `tests/test_gpu.py` takes the device at a present and the same paint shows the frame of the drag with the new device. Cheaper substitute: removing between frames.
+- [x] Come back after a loss at a change of size in the same way. Done when: the device goes inside `im_gpu_canvas_resize`, the frame has the new size and the right pixels, and after 20 losses at each moment no object is left. Cheaper substitute: a resize without loss.
+- [x] Go on without a card in a new window in `samples/gpu/main.c`. Done when: with no new device after either loss one window is open, it stands where the first stood with its size, it shows the processor's picture, the path is printed and the program runs on until that window closes. Cheaper substitute: drawing into the old window, which stays as it was.
+- [x] Commit: `gpu: survive device loss at presentation and resize`
 
-**Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` ignores `IM_GPU_LOST`.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, the software device without a skip on Windows. The latter fails when `samples/gpu/main.c` ignores `IM_GPU_LOST` and when it stays in the old window.
 
 ## 11. Effective tier and the GPU planted cases
+
+> **Started:** 2026-12-23
 
 With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a correctly declared GPU program must pass through packaging.
 
@@ -300,14 +357,16 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 **Needs:** windows-host
 **Surface:** no
 
+**Threat model:** A slip of somebody who writes a program or a source of the `gpu` part, not an attack on the build. A program that links the part and says it is a Desktop program would be offered to a system that has no graphics card to give it. The rule stands in two places, the build and the packaging, and each is asked by itself: the packaging gets the program that the build refused. A source of the part that calls Windows by hand is refused like that of every other part. Nothing that is planted is run.
+
 **Build order:**
 
-1. Declare the GPU tier on the `gpu` part in `parts.json`. Done when: `tools/tiers.py` reports it.
-2. Add the two cases to `tests/test_boundary.py`. Done when: both are asserted.
+1. Keep the GPU tier that `parts.json` declares on the `gpu` part. Done when: the build and the packaging each refuse the Desktop program for it, and take it when the part has a lower tier.
+2. Hold the cases that stand in the class `Planted` of `tests/test_boundary.py`, which `D09 T02 §14` made. Done when: each is asserted with every rule on, and gets through when its rule is off.
 
-- [ ] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named. Cheaper substitute: checking imports only.
-- [ ] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
-- [ ] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
+- [x] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named, the packaging also as a command with a program that was built right and an `app.json` that says too little (`tests/test_apps.py`). Cheaper substitute: checking imports only.
+- [x] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
+- [x] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
 - [ ] Commit: `tests: the GPU planted cases`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and the Desktop case fails (the planted program is wrongly accepted) when the tier is removed from the `gpu` entry in `parts.json`.
@@ -316,21 +375,55 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 The site documents the tier, and the OS gets what it needs to implement.
 
+**Corrected 2026-12-23 (plan review):** `gen_imports.py --check` checks nothing yet, a generator that is compared with itself proves no whole list, and a recovery that is only compiled may be wrong. So the bare `--check` covers both generated files, a test reads the page back and compares it with the tier, the guide quotes the recovery from the tested sample, and its own program is a whole project that names the GPU part.
+
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 
+**Threat model:** A page that says something else than the tier does, not an attack. A program that is written after the guide would stop where there is no graphics card, or draw nothing after the card was lost; so the programs of the guide are built from the page itself, and the statuses and the order of closing are those of `include/impossible/gpu.h`. A list for the OS that leaves out a method would let a program in that then stops; so the list is generated from the same file as the build check, and a changed tier with an old page is refused. Nothing of the OS repository is written.
+
 **Build order:**
 
-1. Write `docs/guide/gpu.md`. Done when: the site build compiles its programs.
-2. Write the OS need in `docs/impossible-os-gpu.md`. Done when: it lists functions, resolved names and methods from `abi/tiers.json`.
+1. Write `docs/guide/gpu.md`. Done when: the site build compiles its program, and its recovery is quoted from `samples/gpu/main.c`.
+2. Generate the OS need as `docs/impossible-os-gpu.md`. Done when: a test reads every function, resolved name and method of `abi/tiers.json` back from it, each under its library or interface.
 
-- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. Done when: `tools/site/build.py --check` passes. Cheaper substitute: the design record.
-- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` in `tools/gen_imports.py`. Done when: it lists each function, resolved name and method under its interface and regeneration is clean. Cheaper substitute: a hand list.
+- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. It has one whole C and CMake project with `GPU TIER 6`, and quotes the recovery after a loss, the move to a new window and the shader line with `from=`, so that they are the lines the tests of `D09 T03 §9` run. Done when: `python3 tools/site/build.py --check` builds the project and finds the quotes in their files, and `tests.test_boundary.GpuNeedOfImpossibleOS` fails when the project, its `GPU` or a step of the recovery is gone. Cheaper substitute: the design record, or recovery code of the page's own that nothing runs.
+- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` with `tools/gen_imports.py --os-need`, and let the bare `--check` compare it and `src/gpu/im_d3d.h`. Done when: the test reads the page back into (kind, library or interface, name) and finds the tier's own set, a page without one function, one resolved name, one method or one `Release` of several is told apart, a changed tier with the old page exits 1 with "is missing or out of date", a new run makes the check exit 0, and the test runs in the normal build. Cheaper substitute: a hand list, or a generator compared with itself.
 - [ ] State in it that reading `resolved` and `methods` is a change to the OS's `scripts/imports.py --needs`, made in the OS import section of the tier and reporting an unprovided method under its interface. Done when: the page says so and the SDK edits nothing in the OS repository. Cheaper substitute: editing the OS repository.
 - [ ] Commit: `docs: the GPU tier and the OS need`
 
-**Test checkpoint:** `python3 tools/site/build.py --check` exits 0 and `python3 tools/gen_imports.py --check` fails when `abi/tiers.json` changes without regeneration.
+**Test checkpoint:** `python3 tools/site/build.py --check` exits 0, `python3 tools/gen_imports.py --check` exits 0 on the kept files and 1 with the page named when `abi/tiers.json` changes without regeneration, and `python3 -m unittest tests.test_boundary.GpuNeedOfImpossibleOS` passes.
+
+## 13. A hidden canvas asks nothing until it is seen
+
+Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a program can only draw again later and ask. The sample does so twice a second, which takes 60 ms of processor time in 10 seconds, six times what a program at rest may take. Windows can say when the window is seen again.
+
+**Corrected 2026-12-23 (plan review):** the threat model stands as it was accepted, and is met this way. The message carries nothing: it makes the whole window due for painting, which Windows joins into one paint, and the paint of the program draws on the canvas that it has then. So a message that is late, doubled or from another program costs one paint at most. Where Windows refuses to tell, a clock of the window of its own paints it every 500 ms until a frame is seen; where it refuses that clock too, a posted message takes its place. A window that comes back from minimized or from the lock screen is painted by what says so already, also when Windows told nothing.
+
+**Phase:** 1
+**Needs:** windows-host
+**Surface:** no
+
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the window gets a frame twice a second, as the sample asks for today. A message with the same number from another program causes one frame at most.
+
+**Build order:**
+
+1. Add both methods to the catalogue of `tools/gen_imports.py` and to `abi/tiers.json`. Done when: `--check` is clean.
+2. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back with the same number.
+3. Take the message in `src/window.c` and make the window due. Done when: the sample needs no clock.
+4. Start the clock of the window from the canvas where Windows refused. Done when: no program needs to know which of the two it is.
+
+- [x] Add `RegisterOcclusionStatusWindow` (21) and `UnregisterOcclusionStatus` (23) to `tools/gen_imports.py` and `abi/tiers.json`, and generate `src/gpu/im_d3d.h`. Done when: `--check` is clean and a call through each reaches Windows. Cheaper substitute: a call through a number in the table.
+- [x] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: `tests/test_gpu.py` counts 100 and more registrations that worked, each taken back once with its own number, over 100 canvases and 20 losses. Cheaper substitute: leaving it to the factory.
+- [x] Make the window due in `src/window.c` when the message comes, without the frame clock of the program. Done when: a window without `tick` and one with a frame already asked for are both painted once, two messages at once bring one paint, and one after the canvas closed, after the window closed or for a new canvas does no harm. Cheaper substitute: `im_window_request_frame`, which only calls `tick` and takes the place of the clock of the program.
+- [x] Paint every 500 ms from a clock of the window while a canvas is hidden that Windows refused to watch. Done when: with a refused registration paints come one after another and end with the first frame that is seen or with the canvas, and with a refused clock too a posted message brings the next one. Cheaper substitute: leaving it to each program.
+- [x] Hold the way back from minimized and from the lock screen. Done when: a minimized window that is restored presents again without any message of ours, and an unlocked session makes the window due. Cheaper substitute: trusting the message alone.
+- [x] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the paint comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
+- [x] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: `tools/program_limits.py` measures `own_idle_ms` under 10 for the sample on the private desktop, drawing with Direct3D and hidden, and measures more with the clock put back. Cheaper substitute: a longer wait.
+- [ ] Commit: `sdk: a hidden canvas is told when it is seen`
+
+**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0, and the measure of the sample goes over its limit when its clock is put back. The way from hidden to seen is run on GitHub, whose machine has no person at it: a second desktop is shown there and taken away again, and the canvas presents by itself.
 
 ## Verification
 

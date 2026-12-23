@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from web import get, there  # noqa: E402
+from web import UNTRUSTED, get, there  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))
@@ -65,11 +65,14 @@ def links(args):
     with ThreadPoolExecutor(6) as pool:
         answers = list(zip(urls, pool.map(lambda u: there(u), urls)))
     for url, status in answers:
-        if status not in (200, 404, 410):
+        if status not in (200, 404, 410, UNTRUSTED):
             print(f"not judged ({status or 'no answer'}): {url}")
     gone = [url for url, status in answers if status in (404, 410)]
-    if gone:
-        print("not there any more:\n" + "\n".join(gone), file=sys.stderr)
+    untrusted = [url for url, status in answers if status == UNTRUSTED]
+    for says, urls_so in (("not there any more", gone), ("its certificate is not good", untrusted)):
+        if urls_so:
+            print(f"{says}:\n" + "\n".join(urls_so), file=sys.stderr)
+    if gone or untrusted:
         return 1
     judged = sum(bool(status) for _, status in answers)
     print(f"{judged} of {len(urls)} links were judged, and none leads nowhere")

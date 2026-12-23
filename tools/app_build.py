@@ -14,6 +14,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -52,8 +53,13 @@ def sdk_at(commit, sdk=SDK, cache=None):
 
     try:
         archive = git("archive", "--format=tar", commit)
-    except (OSError, subprocess.CalledProcessError):
-        raise SystemExit(f"error: {sdk} does not have the pinned commit {commit}: fetch it first") from None
+    except OSError as error:
+        raise SystemExit(f"error: git could not be started, so the pinned commit {commit} could not be read ({error})") from None
+    except subprocess.CalledProcessError as error:
+        said = error.stderr.decode("utf-8", "replace").strip().splitlines()[-1:]
+        if "not a valid object name" in "".join(said) or "not a tree object" in "".join(said):
+            raise SystemExit(f"error: {sdk} does not have the pinned commit {commit}: fetch it first") from None
+        raise SystemExit(f"error: git could not read the pinned commit {commit} in {sdk}: {''.join(said) or f'it ended with {error.returncode}'}") from None
     target = (cache or bootstrap.tools_root()) / f"sdk-{commit}"
     if not target.is_dir():
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +73,8 @@ def sdk_at(commit, sdk=SDK, cache=None):
                     raise
     with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
         files = {m.name: bundle.extractfile(m).read() for m in bundle if m.isfile()}
+    for made in target.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
+        shutil.rmtree(made, ignore_errors=True)
     there = {p.relative_to(target).as_posix(): p for p in target.rglob("*") if not p.is_dir()}
     if set(there) != set(files) or any(there[name].read_bytes() != data for name, data in files.items()):
         raise SystemExit(f"error: {target} is not the SDK at that commit: delete it and build again")
@@ -387,11 +395,15 @@ def hold_limits(built, out):
 
 def hold_pages(program, out, pictures=True):
     """Refuse a program whose README, pictures or website say something else than app.json and the program do."""
-    if "page" not in json.loads((program / "app.json").read_text(encoding="utf-8")):
+    described = program / "app.json"  # a program without one says nothing that could be old
+    if not described.exists() or "page" not in json.loads(described.read_text(encoding="utf-8")):
         return
     import private_desktop
     import program_pages
-    old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    try:
+        old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    except program_pages.NotLooked as error:
+        raise SystemExit(f"error: {error}")
     if old:
         raise SystemExit("\n".join(f"error: {fault}" for fault in old))
 
@@ -400,7 +412,11 @@ def hold_source(out, built):
     """Refuse a program that ships and was compiled from a file that names a Windows header."""
     import source_check
     targets = [Path(path).resolve().relative_to(Path(out).resolve()).as_posix() for _, path, _ in built]
-    faults, _ = source_check.check(source_check.compiled(out, targets)) if targets else ([], 0)
+    if not targets:
+        return
+    files, read, said = source_check.compiled(out, targets)
+    layer = [SDK / path for path in json.loads((SDK / "parts.json").read_text(encoding="utf-8"))["windows_layer"]]
+    faults, _ = source_check.check(files, layer, read=read, said=said)
     if faults:
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 

@@ -1,0 +1,134 @@
+{
+ "cases": [
+  {
+   "id": "layout-rounding-s150",
+   "scale": 1.5,
+   "host_rasterization_scale": 1.5,
+   "effective_rasterization_scale": 1.5,
+   "scale_mode": "native-dpi",
+   "layout": {
+    "Type": "Grid",
+    "Name": "",
+    "Visibility": "Visible",
+    "IsText": false,
+    "IsIcon": false,
+    "Rect": {
+     "X": 0,
+     "Y": 0,
+     "Width": 160,
+     "Height": 120
+    },
+    "Children": [
+     {
+      "Type": "StackPanel",
+      "Name": "",
+      "Visibility": "Visible",
+      "IsText": false,
+      "IsIcon": false,
+      "Rect": {
+       "X": 5.333,
+       "Y": 3.333,
+       "Width": 11.333,
+       "Height": 28.667
+      },
+      "Children": [
+       {
+        "Type": "Border",
+        "Name": "eleven",
+        "Visibility": "Visible",
+        "IsText": false,
+        "IsIcon": false,
+        "Rect": {
+         "X": 5.333,
+         "Y": 3.333,
+         "Width": 11.333,
+         "Height": 11.333
+        },
+        "Children": []
+       },
+       {
+        "Type": "Border",
+        "Name": "seven",
+        "Visibility": "Visible",
+        "IsText": false,
+        "IsIcon": false,
+        "Rect": {
+         "X": 5.333,
+         "Y": 14.667,
+         "Width": 7.333,
+         "Height": 7.333
+        },
+        "Children": []
+       },
+       {
+        "Type": "Border",
+        "Name": "ten",
+        "Visibility": "Visible",
+        "IsText": false,
+        "IsIcon": false,
+        "Rect": {
+         "X": 5.333,
+         "Y": 22,
+         "Width": 10,
+         "Height": 10
+        },
+        "Children": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "button-layout-s150",
+   "scale": 1.5,
+   "host_rasterization_scale": 1.5,
+   "effective_rasterization_scale": 1.5,
+   "scale_mode": "native-dpi",
+   "layout": {
+    "Type": "Grid",
+    "Name": "",
+    "Visibility": "Visible",
+    "IsText": false,
+    "IsIcon": false,
+    "Rect": {
+     "X": 0,
+     "Y": 0,
+     "Width": 160,
+     "Height": 64
+    },
+    "Children": [
+     {
+      "Type": "Button",
+      "Name": "",
+      "Visibility": "Visible",
+      "IsText": false,
+      "IsIcon": false,
+      "Rect": {
+       "X": 5.333,
+       "Y": 3.333,
+       "Width": 121.333,
+       "Height": 33.333
+      },
+      "Children": [
+       {
+        "Type": "ContentPresenter",
+        "Name": "ContentPresenter",
+        "Visibility": "Visible",
+        "IsText": false,
+        "IsIcon": false,
+        "Rect": {
+         "X": 5.333,
+         "Y": 3.333,
+         "Width": 121.333,
+         "Height": 33.333
+        },
+        "Children": []
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

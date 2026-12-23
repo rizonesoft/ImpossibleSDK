@@ -15,9 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import app_build
 import app_json
+import bootstrap
 import check_imports
 import private_desktop
 import source_check
+import workers
 
 
 def git(folder, *arguments):
@@ -63,9 +65,27 @@ class Pin(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
             (copy / name).write_text("one") if name == "file" else None
 
+    def test_what_python_keeps_beside_a_tool_that_was_imported_from_the_copy_is_taken_away(self):
+        copy = self.sdk_used()
+        for folder in (copy / "__pycache__", copy / "tools/__pycache__"):
+            folder.mkdir(parents=True)
+            (folder / "app_json.cpython-314.pyc").write_bytes(b"old")
+        self.assertEqual(self.sdk_used(), copy)
+        self.assertEqual([p for p in copy.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"], [])
+        (copy / "tools/more.py").write_text("changed")  # and nothing else is
+        self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
+
+    def test_a_git_that_does_not_answer_is_not_a_commit_that_is_missing(self):
+        no = subprocess.CalledProcessError(128, "git", stderr=b"a hint\nfatal: detected dubious ownership in repository\n")
+        for error, says in ((FileNotFoundError(2, "No such file or directory", "git"), "git could not be started, so the pinned commit"),
+                            (no, "git could not read the pinned commit .*: fatal: detected dubious ownership"), (subprocess.CalledProcessError(9, "git", stderr=b""), "it ended with 9")):
+            with self.subTest(says), mock.patch.object(app_build.subprocess, "run", side_effect=error), self.assertRaisesRegex(SystemExit, says) as said:
+                self.sdk_used()
+            self.assertNotIn("fetch it first", str(said.exception))
+
     def test_an_unknown_commit_a_short_or_a_missing_pin_is_refused(self):
         self.pin("0" * 40)
-        self.assertRaisesRegex(SystemExit, "does not have the pinned commit", self.sdk_used)
+        self.assertRaisesRegex(SystemExit, "does not have the pinned commit 0{40}: fetch it first", self.sdk_used)
         self.pin("abc")
         self.assertRaisesRegex(SystemExit, "not a full hash", self.sdk_used)
         (self.program / "sdk.json").unlink()
@@ -111,8 +131,6 @@ class Pin(unittest.TestCase):
         self.addCleanup(shutil.rmtree, snap, True)
         out = Path(self.temp.name, "app_out")
         def run_kill_tree(cmd, timeout):
-            import errno as _errno
-            import signal
             sys.path.insert(0, str(self.sdk / "tools"))
             import private_desktop as _pd
             if cmd and _pd._is_windows_exe(cmd[0]):
@@ -128,16 +146,7 @@ class Pin(unittest.TestCase):
                 out_s, err_s = proc.communicate(timeout=timeout)
                 return proc.returncode, out_s, err_s
             except BaseException:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except OSError as exc:
-                        if exc.errno != _errno.ESRCH:
-                            raise
-                proc.wait(timeout=10)
+                workers.end(proc)
                 if proc.stdout is not None:
                     proc.stdout.close()
                 if proc.stderr is not None:
@@ -176,8 +185,6 @@ class CxxProgramBuild(unittest.TestCase):
 
     @staticmethod
     def _run_kill_tree(cmd, timeout=180, env=None, cwd=None):
-        import errno as _errno
-        import signal
         tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
         if tools_dir not in sys.path:
             sys.path.insert(0, tools_dir)
@@ -195,16 +202,7 @@ class CxxProgramBuild(unittest.TestCase):
             out_s, err_s = proc.communicate(timeout=timeout)
             return proc.returncode, out_s, err_s
         except BaseException:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError as exc:
-                    if exc.errno != _errno.ESRCH:
-                        raise
-            proc.wait(timeout=10)
+            workers.end(proc)
             if proc.stdout is not None:
                 proc.stdout.close()
             if proc.stderr is not None:
@@ -1399,6 +1397,17 @@ class SourceCheck(unittest.TestCase):
         self.assertEqual([name for name in windows.split() if name not in headers], [])
         self.assertEqual([name for name in portable.split() if name in headers], [])
 
+    def test_a_header_without_an_ending_is_code_and_another_file_without_one_is_not(self):
+        self.tree({"include/__config_site": "#pragma once\n#include <windows.h>\n", "include/vector": " # include_next <vector>\n%:  include <objbase.h>\n",
+                   "include/masked": "/* a word */ #/**/include \\\n <windows.h>\n",
+                   "LICENSE": "Copyright. #include <windows.h> is a line of C.\n", "Makefile": "# include the rules\nall:\n", "one.c": "int one;\n"})
+        code, said, _ = self.run_on(".")
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split(" is a header")[0] for line in said.splitlines() if "is a header of Windows" in line],
+                         ["include/__config_site:2: <windows.h>", "include/masked:1: <windows.h>", "include/vector:2: <objbase.h>"], said)
+        self.assertNotIn("LICENSE", said)
+        self.assertNotIn("Makefile", said)
+
     def test_each_way_to_name_a_windows_header_is_found_with_its_line(self):
         self.tree({"src/type.c": "#include <stdint.h>\n#include <windows.h>\nHANDLE kept;\n",
                    "src/ways.cpp": '#include <Windows.h>\n#  include\\\n <d3d11.h>\n#include "shlobj.h"\nimport <objbase.h>;\nexport import <winsock2.h>;\n'
@@ -1410,14 +1419,14 @@ class SourceCheck(unittest.TestCase):
                          [("src/type.c:2", "windows.h"), ("src/ways.cpp:1", "Windows.h"), ("src/ways.cpp:2", "d3d11.h"), ("src/ways.cpp:4", "shlobj.h"),
                           ("src/ways.cpp:5", "objbase.h"), ("src/ways.cpp:6", "winsock2.h"), ("src/ways.cpp:8", "dxgi.h"), ("src/ways.cpp:10", "./unknwn.h"),
                           ("src/ways.cpp:11", ""), ("vendor/lib/deep.inl:2", "winuser.h")])
-        self.assertIn("4 files, 10 faults" if "4 files" in said else "3 files, 10 faults", said)
+        self.assertIn("3 files, 10 faults", said)
 
     def test_what_only_looks_like_one_passes(self):
         self.tree({"src/a.c": '// #include <windows.h>\n/*\n#include <windows.h>\n*/\nconst char *t = "\\\n#include <windows.h>";\n#include "reason.h"\n#include "../data.x"\n',
-                   "engine/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "build/out.c": "#include <windows.h>\n"})
+                   "src/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "readme.txt": "#include <windows.h>\n"})
         self.assertEqual(self.run_on(".")[0], 0, self.run_on("."))
         self.tree({"data.x": "#include <windows.h>\n"})  # read under any ending, once a file includes it
-        self.assertIn("data.x:1", self.run_on("src")[1])
+        self.assertIn("data.x:1", self.run_on(".")[1])
 
     def test_a_program_has_no_layer_of_its_own_and_an_empty_folder_is_no_pass(self):
         self.tree({"parts.json": '{"windows_layer": ["src/a.c"]}', "src/a.c": "#include <windows.h>\n", "empty/readme.txt": "", "bad/x.c": b"\xff\xfe"})
@@ -1435,8 +1444,10 @@ class SourceCheck(unittest.TestCase):
         else:
             self.assertIn("src/more:1: is a link, which is not followed", self.run_on("src")[1])
         self.assertIn("src/cut.c:2: '<windows.h' is worked out by the compiler", self.run_on("src")[1])
-        with mock.patch.object(source_check.os, "walk", lambda folder, onerror: onerror(PermissionError(13, "Permission denied", str(self.root / "shut"))) or iter(())):
-            faults, count = source_check.check([self.root])
+        headers = source_check.windows_headers()
+        with mock.patch.object(source_check, "other_headers", set), \
+                mock.patch.object(source_check.os, "walk", lambda folder, onerror: onerror(PermissionError(13, "Permission denied", str(self.root / "shut"))) or iter(())):
+            faults, count = source_check.check([self.root], read=[], headers=headers)
         self.assertEqual((count, faults), (0, [f"{(self.root / 'shut').as_posix()}:1: cannot be read: Permission denied"]))
 
     def test_the_build_of_a_program_reads_what_its_compiler_read(self):
@@ -1444,7 +1455,7 @@ class SourceCheck(unittest.TestCase):
             "app/app.json": json.dumps({"name": "Peek", "label": "Peek", "version": "0.0.0", "tier": 0, "opens": [], "needs": []}),
             "app/CMakeLists.txt": 'cmake_minimum_required(VERSION 4.0)\nproject(Peek LANGUAGES C)\ninclude("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                                   "impossible_add_program(Peek CONSOLE TIER 0 SOURCES src/main.c)\ntarget_include_directories(Peek PRIVATE ../vendor/include)\n"
-                                  "impossible_add_test_program(PeekTest CONSOLE TIER 0 SOURCES src/test.c)\n",
+                                  "impossible_add_program(PeekTest CONSOLE NOT_SHIPPED TIER 0 SOURCES src/test.c)\n",
             "app/src/main.c": '#include <impossible/base.h>\n#include <kind.h>\nint im_main(void) {\n    static const unsigned char data[] = {\n#embed "data.bin"\n    };\n    return data[0] + (int)sizeof(kind) * 0;\n}\n',
             "app/src/data.bin": b"\0\1#include <windows.h>\n", "app/src/test.c": "#include <impossible/base.h>\n#include <windows.h>\nint im_main(void) { return 0; }\n",
             "vendor/include/kind.h": "typedef void *kind;\n"})
@@ -1462,13 +1473,168 @@ class SourceCheck(unittest.TestCase):
         code, said = build()
         self.assertNotEqual(code, 0)
         self.assertIn("vendor/include/kind.h:1: <windows.h> is a header of Windows", said)
+        self.tree({"vendor/include/kind.h": "#ifdef __APPLE__\n#include <apple.h>\n#endif\ntypedef void *kind;\n"})
+        code, said = build()
+        self.assertEqual(code, 0, said[-3000:])  # the compiler never read apple.h, so nothing came of it
+        self.tree({"app/src/first": b"// a header that the command takes in\n#include <windows.h>\n", "app/src/main.c":
+                   '#include <impossible/base.h>\n#if 0\n#embed "first"\n#endif\nint im_main(void) { return 0; }\n'})
+        listed = self.root / "app/CMakeLists.txt"
+        listed.write_text(listed.read_text(encoding="utf-8") + 'target_compile_options(Peek PRIVATE "-include${CMAKE_CURRENT_SOURCE_DIR}/src/first")\n', encoding="utf-8")
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("app/src/first:2: <windows.h> is a header of Windows", said)
+        listed.write_text(re.sub(r'"-include[^"]*"', '"SHELL:-include windows.h"', listed.read_text(encoding="utf-8")), encoding="utf-8")
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("its command takes in <windows.h>, a header of Windows", said)  # no line of any file names it
 
-    def test_a_header_belongs_to_the_layer_only_while_nothing_else_includes_it(self):
-        self.tree({"layer.c": '#include "inner.h"\n', "inner.h": '#include "deep.h"\n', "deep.h": "#include <windows.h>\n"})
+    def test_only_a_file_that_is_named_is_the_layer_and_nobody_else_takes_it_in(self):
+        self.tree({"layer.c": '#include "inner.h"\n', "inner.h": "#include <windows.h>\n"})
         layer = [self.root / "layer.c"]
+        self.assertIn("inner.h:1: <windows.h> is a header", "\n".join(source_check.check([self.root], layer)[0]))
+        layer.append(self.root / "inner.h")
         self.assertEqual(source_check.check([self.root], layer)[0], [])
-        self.tree({"other.c": '#include "deep.h"\n'})
-        self.assertEqual(len(source_check.check([self.root], layer)[0]), 1)
+        self.tree({"other.c": '#include "inner.h"\n'})
+        self.assertIn("other.c:1: 'inner.h' belongs to the Windows layer", "\n".join(source_check.check([self.root], layer)[0]))
+        self.tree({"other.c": "", "layer.c": b"int a;\n\n\xff\n"})  # the layer may name Windows, but it has to be readable
+        self.assertIn("layer.c:3: cannot be read", "\n".join(source_check.check([self.root], layer)[0]))
+
+    def test_a_name_that_leads_nowhere_or_out_of_the_folders_is_a_fault(self):
+        self.tree({"src/a.cpp": '#include "missing.h"\n#include <kind/away.h>\n#include "../out.h"\n#include <C:/sdk/include/windows.h>\n#include "/usr/include/x.h"\n'
+                                "import HEADER;\nimport\nimport <objbase.h\nimport std;\n#include <vector>\n#include <immintrin.h>\n#include <impossible/base.h>\n"
+                                "import own;\nimport :part;\n#include <../include/windows.h>\n",
+                   "src/own.cppm": "export module own;\n", "src/part.cppm": "module own:part;\n", "out.h": "", "unused/windows.h": "", "src/hidden.c": '#include "windows.h"\n'})
+        _, said, _ = self.run_on("src")
+        self.assertEqual(re.findall(r"^src/a.cpp:(\d+): ", said, re.M), ["1", "2", "3", "4", "5", "7", "8", "15", "6"])
+        self.assertIn("src/a.cpp:3: '../out.h' leads out of the folders", said)
+        self.assertIn("src/hidden.c:1: <windows.h> is a header", self.run_on("src", "unused")[1])  # a file of that name elsewhere proves nothing
+        self.assertEqual(source_check.check([self.root / "src/hidden.c"], read=[self.root / "unused/windows.h"])[0], [])  # the compiler took that one
+        self.tree({"src/a.cpp": "#include <sys/mman.h>\n"})
+        faults = source_check.check([self.root / "src/a.cpp"], absent=["sys/mman.h"])[0]
+        self.assertEqual(faults, [])
+
+    def test_each_folder_has_code_and_no_file_is_a_link_or_endless(self):
+        self.tree({"src/a.c": "int a;\n", "empty/readme.txt": "", "away.h": "int b;\n"})
+        code, said, _ = self.run_on("src", "empty")
+        self.assertEqual((code, "empty:1: has no C or C++ file" in said), (2, True))
+        with mock.patch.object(source_check, "LONGEST", 3):
+            self.assertIn("is longer than", source_check.check([self.root / "src"])[0][0])
+        try:
+            (self.root / "src/foreign.h").symlink_to(self.root / "away.h")
+            (self.root / "linked").symlink_to(self.root / "empty", target_is_directory=True)
+        except OSError:
+            self.assertEqual(os.name, "nt")
+        else:
+            self.assertIn("src/foreign.h:1: is a link, which is not followed", self.run_on("src")[1])
+            for given in ("src/foreign.h", "linked"):  # the name that was given may be one itself
+                self.assertIn(f"{given}:1: is a link, which is not followed", self.run_on(given)[1])
+
+    def test_no_folder_is_left_out_for_its_name(self):
+        names = [".vendor/a.c", "build/b.c", "node_modules/c/c.h", "__pycache__/d.c"]
+        self.tree({"src/ok.c": "int a;\n", **{f"src/{name}": "#include <windows.h>\n" for name in names}})
+        code, said, _ = self.run_on("src")
+        self.assertEqual((code, sorted(re.findall(r"^src/(\S+):1: <windows.h> is a header", said, re.M))), (1, sorted(names)))
+
+    def test_the_name_of_a_module_may_be_a_macro(self):
+        self.tree({"src/a.cpp": "import std;\nimport std.compat;\n"})
+        self.assertEqual(self.run_on("src")[0], 0)
+        for name in ("std", "compat"):
+            self.tree({"src/kind.h": f"#define {name} <windows.h>\n"})
+            self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
+        for ways in ("%:define std <windows.h>\nimport std;\n", "??=define std <windows.h>\nimport std;\n", "#def\\\nine std <windows.h>\nimport std;\n",
+                     "/* */ # /* */ define std <windows.h>\nimport std;\n"):
+            self.tree({"src/kind.h": "", "src/a.cpp": ways})
+            with self.subTest(ways):  # C++23 has no trigraphs, and the option -trigraphs brings them back
+                self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
+        self.tree({"src/a.cpp": "import std;\n"})
+        faults = source_check.check([self.root / "src/a.cpp"], read=[], said={"code": {"a.cpp"}, "macros": {"std"}})[0]
+        self.assertIn("a macro may stand for a header here", "".join(faults))  # the command may define it
+
+    def test_a_trigraph_that_may_or_may_not_count_hides_nothing(self):
+        for name in ("a.c", "a.cpp", "a.h"):
+            self.tree({f"src{name[1:]}/{name}": "// what is this??/\n#include <windows.h>\n??=include <d3d11.h>\n"})
+            with self.subTest(name):
+                self.assertEqual(re.findall(r"a\.\w+:(\d): <", self.run_on(f"src{name[1:]}")[1]), ["2", "3"])
+
+    def test_a_line_in_a_raw_string_is_no_directive(self):
+        for name in ("a.cpp", "a.ixx", "a.hh"):
+            self.tree({f"raw{name[1:]}/{name}": 'auto example = R"doc(\n#include HEADER\n#include <windows.h>\n)doc";\n'})
+            with self.subTest(name):
+                self.assertEqual(self.run_on(f"raw{name[1:]}")[0], 0)
+
+    def test_a_header_of_windows_that_only_the_command_names_is_a_fault(self):
+        clang = (bootstrap.home({one["name"]: one for one in bootstrap.components()}["llvm-mingw"])).resolve() / "x86_64-w64-mingw32/include/windows.h"
+        self.tree({"a.c": "int a;\n", "own/windows.h": "int b;\n"})
+        for name, read, faults in (("windows.h", [clang], 1), (clang.as_posix(), [clang], 1), ("windows.h", [], 0), ((self.root / "own/windows.h").as_posix(), [], 0), ("Windows.h", [clang], 1)):
+            with self.subTest(name=name, read=bool(read)):
+                said, _ = source_check.check([self.root / "a.c", self.root / "own/windows.h"], read=read, said={"code": {"a.c", "windows.h"}, "macros": set(), "forced": {("src/a.c", name)}})
+                self.assertEqual(said, [f"src/a.c:1: its command takes in <{name}>, a header of Windows, and only the Windows layer of the SDK may name one"] * faults)
+
+    def test_every_way_to_write_the_sign_of_a_directive_is_read(self):
+        self.tree({"src/a.cpp": '%:include <windows.h>\n  %: include <d3d11.h>\n%:include HEADER\n'})
+        self.assertEqual(re.findall(r"^src/a.cpp:(\d): ", self.run_on("src")[1], re.M), ["1", "2", "3"])
+
+    def test_the_line_of_the_first_byte_that_is_wrong_is_named(self):
+        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff", b"//ok\r\0", b"//ok\r//\xff\r\0", b"//ok\n//\0\n\xff", b"//ok\n//\xc3\0"):
+            self.tree({"src/a.c": wrong})
+            self.assertIn("src/a.c:2: cannot be read", self.run_on("src")[1])
+
+    def test_only_what_an_embed_names_is_data(self):
+        self.tree({"src/a.c": '#embed "picture"\n#include "kind"\n#include "both"\n#embed "both"\n', "src/picture": b"\0#include <windows.h>\n",
+                   "src/kind": b"int a;\n\0#include <windows.h>\n", "src/both": b"\0", "src/forced": b"\0", "src/text": "#include <windows.h>\n"})
+        files = [self.root / "src" / name for name in ("a.c", "picture", "kind", "both", "forced", "text")]
+        said = "\n".join(source_check.check(files, read=[ROOT / "x/include/windows.h"])[0]).replace(self.root.as_posix() + "/src/", "")
+        self.assertEqual(re.findall(r"^(\w+(?:\.c)?:\d+): ", said, re.M), ["kind:2", "both:1", "forced:1", "text:1"])
+        self.tree({"src/a.c": '#if 0\n#embed "forced"\n#endif\n#embed "picture"\n'})  # an #embed proves nothing for a file that a command takes in
+        said = "\n".join(source_check.check([self.root / "src" / name for name in ("a.c", "picture", "forced")], read=[], said={"code": {"forced"}, "macros": ()})[0])
+        self.assertEqual(re.findall(r"src/(\w+):1: ", said), ["forced"])
+
+    def test_a_file_without_an_ending_that_is_endless_or_too_long_stops_nothing(self):
+        self.tree({"src/a.c": "int a;\n"})
+        with (self.root / "src/data").open("wb") as data:
+            data.truncate(source_check.LONGEST + 1)
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.root / "src/pipe")
+        code, said, _ = self.run_on("src")
+        self.assertEqual(code, 0, said)
+
+    def test_what_a_command_takes_in_and_defines_is_asked_of_the_compiler(self):
+        part = {one["name"]: one for one in bootstrap.components()}["llvm-mingw"]
+        clang = (bootstrap.home(part) / "bin/x86_64-w64-mingw32-clang").as_posix()
+        self.tree({"a.cpp": "", "first": "", "options": "-includefirst -Dstd=1"})
+        for options, taken in (("-includefirst", True), ("-include first", True), ("-Xclang -includefirst", True), ("-Xclang -include -Xclang first", True),
+                               ("--include=first", True), ("-imacros first", True), ('"-Wp,-Dstd=<windows.h>"', False), ("-D std=1", False), ("-Xclang -Dstd", False),
+                               ("-Xpreprocessor -Dstd", False), ("--define-macro=std=2", False), ('-D "std(x)=x"', False), ("@options", None)):
+            with self.subTest(options):
+                code, macros, forced = source_check.understood({"command": f"python link_check.py compile -- {clang} {options} -o a.obj -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+                self.assertEqual((code, "std" in macros), ({"a.cpp"} if taken is False else {"a.cpp", "first"}, not taken))
+                self.assertEqual(forced, set() if taken is False else {("a.cpp", "first")})
+        ran = self.root / "ran"
+        for program in (f'"{Path(sys.executable).as_posix()}" -c "open({ran.as_posix()!r}, chr(119))"', "clang", "./clang"):
+            with self.subTest(program), self.assertRaisesRegex(SystemExit, "a.obj is not compiled by the pinned compiler"):
+                source_check.understood({"command": f"{program} -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+        self.assertFalse(ran.exists())
+        with self.assertRaisesRegex(SystemExit, "what the compiler makes of its options is not known for a.obj"):
+            source_check.understood({"command": f"{clang} --no-such-option -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+
+    def test_a_file_that_calls_itself_a_compiled_module_is_read_like_any_other(self):
+        """The compiler does not say that it read a compiled module, so one that it names was taken in as text."""
+        self.tree({"vendor.pcm": b"CPCH\n#include <windows.h>\n\0", "a.cpp": ""})
+        answers = {"inputs": "a.obj\0", "compdb-targets": json.dumps([{"command": "clang", "file": "a.cpp", "output": "a.obj"}]),
+                   "deps": "a.obj: #deps 2, deps mtime 1 (VALID)\n    a.cpp\n    vendor.pcm\n"}
+
+        def ninja(command, **_):
+            return subprocess.CompletedProcess(command, 0, stdout=answers[command[4]], stderr="")
+        with mock.patch.object(source_check.subprocess, "run", side_effect=ninja), mock.patch.object(source_check, "understood", return_value=({"a.cpp"}, set(), set())):
+            files, _, said = source_check.compiled(self.root, ["app"])
+        faults, _ = source_check.check(files, read=[], said=said)
+        self.assertEqual([Path(fault.split(": ")[0]).name for fault in faults], ["vendor.pcm:3"])
+
+    def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
+        def shut(folder, onerror):
+            onerror(PermissionError(13, "Permission denied", str(folder)))
+        with mock.patch.object(source_check.os, "walk", shut), self.assertRaisesRegex(SystemExit, "cannot be read: Permission denied"):
+            source_check.windows_headers()
 
     def test_the_sdk_itself_holds_it_and_its_build_asks(self):
         code, said, _ = self.run_on()
@@ -1541,7 +1707,7 @@ class ProgramLimits(unittest.TestCase):
 
     @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built samples and Windows")
     def test_every_window_sample_of_the_sdk_holds_its_limits(self):
-        held = {entry["entry"]: {**app_json.SHARED_LIMITS, **entry["limits"]}
+        held = {entry["entry"]: {**app_json.SHARED_LIMITS, **{name: app_json.limit_number(value) for name, value in entry["limits"].items()}}
                 for entry in json.loads((ROOT / "tests/program-limits.json").read_text(encoding="utf-8"))}
         built = {path.name for path in BUILT.glob("*.exe") if app_build.opens_window(path.read_bytes())} - {"reopen.exe"}  # a fixture that closes itself
         self.assertEqual(built, set(held), "each window sample has its limits in tests/program-limits.json, and only those")
@@ -1562,6 +1728,8 @@ class ProgramLimits(unittest.TestCase):
                 self.hold(LIMITS, *arguments)
         with self.assertRaisesRegex(SystemExit, "size of the program file: [0-9]+ KB, the limit is 10 KB"):
             self.hold({**LIMITS, "file_kb": 10})
+        with self.assertRaisesRegex(SystemExit, "private memory after the first picture: [0-9]+ KB, the limit is 10 KB"):
+            self.hold({**LIMITS, "private_kb": 10})  # more memory at the start, and none lost after it
 
 
 class EffectiveTier(unittest.TestCase):
@@ -1807,10 +1975,13 @@ class EffectiveTier(unittest.TestCase):
             ok_all = self._run_app_build(app_dir, out)
             self.assertEqual(ok_all.returncode, 0, ok_all.stderr + ok_all.stdout)
 
-            # Packaging tier-5 mismatch on GpuApp names measured tier 6 and gpu.
+            # Packaging tier-5 mismatch on GpuApp names measured tier 6 and gpu, from the command and from the function alike.
             bad_m = json.loads(json.dumps(full_manifest))
             bad_m["programs"][0]["tier"] = 5
             (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
+            too_low = self._run_app_build(app_dir, out)
+            self.assertNotEqual(too_low.returncode, 0)
+            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5")
             with self.assertRaises(SystemExit) as ctx:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))

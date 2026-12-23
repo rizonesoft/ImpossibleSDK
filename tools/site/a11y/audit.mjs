@@ -1,7 +1,8 @@
 // WCAG 2.2 AA on every page of a built site: node audit.mjs <folder> [program]
 // With "program" it is the site of a program, whose header has its own mark and whose docs may be missing.
-// Desktop and phone, light and dark, plus keyboard, search and width checks. A page with
-// planted faults runs first, so that a check that finds nothing is known to be able to.
+// Desktop and phone, light and dark, plus keyboard, search, width, theme and copy checks, and
+// what the browser hands to a screen reader: its own tree of roles, names and states. A page
+// with planted faults runs first, so that a check that finds nothing is known to be able to.
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {readFile, readdir} from 'node:fs/promises';
@@ -35,6 +36,26 @@ const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 const faults = [];
 const browser = await chromium.launch();
 const check = (page, part = 'html', rules = {}) => page.evaluate(async ([t, part, rules]) => (await axe.run(part, {runOnly: t, rules})).violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`), [tags, part, rules]);
+// What a screen reader is given: every node that it can reach, as {role, name, and its states}.
+const heard = async page => {
+  const session = await page.context().newCDPSession(page);
+  const {nodes} = await session.send('Accessibility.getFullAXTree');
+  await session.detach();
+  return nodes.filter(n => !n.ignored).map(n => ({role: n.role?.value, name: (n.name?.value ?? '').trim(), ...Object.fromEntries((n.properties ?? []).map(p => [p.name, p.value.relatedNodes?.length ?? p.value.value]))}));
+};
+// Without a landmark, a title or a name nobody finds the way through a page by ear.
+const unheard = async page => {
+  const nodes = await heard(page), of = role => nodes.filter(n => n.role === role), wrong = [];
+  for (const role of ['main', 'banner']) if (of(role).length !== 1) wrong.push(`a screen reader finds ${of(role).length} of ${role}`);
+  if (of('contentinfo').length > 1) wrong.push('a screen reader finds more than one footer');  // a page of the docs has none
+  const titles = of('heading').filter(n => n.level === 1);
+  if (titles.length !== 1 || !titles[0].name) wrong.push(`a screen reader finds ${titles.length} titles`);
+  const ways = of('navigation').map(n => n.name);
+  if (ways.includes('') || new Set(ways).size !== ways.length) wrong.push(`a screen reader cannot tell the navigations apart: ${ways.join(', ')}`);
+  for (const role of ['link', 'button', 'combobox', 'textbox', 'img', 'image', 'tab', 'listbox']) if (of(role).some(n => !n.name)) wrong.push(`a screen reader hears a ${role} without a name`);
+  return wrong;
+};
+const ground = page => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const sideways = page => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 try {
@@ -44,6 +65,8 @@ try {
   const found = (await check(control)).map(v => v.split(':')[0]);
   for (const id of ['image-alt', 'link-name', 'color-contrast', 'label', 'document-title', 'html-has-lang'])
     if (!found.includes(id)) faults.push(`the audit does not see a planted ${id}`);
+  const mute = (await unheard(control)).join('\n');
+  for (const what of ['0 of main', '0 titles', 'a link without a name']) if (!mute.includes(what)) faults.push(`the audit does not hear a planted ${what}`);
   await control.close();
 
   // High contrast as Windows sets it, and the narrowest width that has to work.
@@ -77,6 +100,7 @@ try {
         await page.evaluate(() => document.fonts.ready.then(() => 0));
         await page.addScriptTag({content: axe});
         for (const fault of await check(page)) faults.push(`${path}, ${name}, ${colorScheme}: ${fault}`);
+        if (colorScheme === 'light') for (const fault of await unheard(page)) faults.push(`${path}, ${name}: ${fault}`);
         const wide = await sideways(page);
         if (wide > 0) faults.push(`${path}, ${name}: the page scrolls sideways by ${wide}`);
       }
@@ -92,7 +116,10 @@ try {
       if (!program && String(places) !== '69,24,16,36,36') faults.push(`${name}, ${colorScheme}: the header is not impossibleos.co's: ${places}`);
       const across = page.locator('.links a[href="https://impossibleos.co/"]');
       if (name === 'phone') {
+        const button = async () => (await heard(page)).find(n => n.role === 'button' && n.name === 'Menu')?.expanded;
+        if (await button() !== false) faults.push('phone: a screen reader does not hear that the menu is closed');
         await page.click('#menu');
+        if (await button() !== true) faults.push('phone: a screen reader does not hear that the menu is open');
         if (String((await look()).slice(1)) !== String(places.slice(1))) faults.push(`the menu moves the mark: ${await look()}`);
         await page.addScriptTag({content: axe});
         for (const fault of await check(page, '.top')) faults.push(`menu open, ${colorScheme}: ${fault}`);
@@ -101,6 +128,19 @@ try {
       if (!await across.isVisible()) faults.push(`${name}: no link to impossibleos.co in the header`);
       await page.keyboard.press('Escape');
       if (name === 'phone' && await across.isVisible()) faults.push('phone: Escape does not close the menu');
+      if (name === 'desktop') {
+        // The switch changes what is seen, and the choice holds on the next page, after a reload, and until it is pressed again.
+        const first = await ground(page);
+        await page.click('#theme');
+        const second = await ground(page);
+        if (second === first) faults.push(`${colorScheme}: the switch of the theme changes nothing`);
+        for (const go of [() => page.goto(`${base}/${sample}`), () => page.reload()]) {
+          await go();
+          if (await ground(page) !== second) faults.push(`${colorScheme}: the chosen theme is lost`);
+        }
+        await page.click('#theme');
+        if (await ground(page) !== first) faults.push(`${colorScheme}: the theme does not switch back`);
+      }
       await page.goto(`${base}/${sample}`);
       await page.keyboard.press('Tab');
       if (await page.evaluate(() => document.activeElement.className) !== 'skip') faults.push(`${name}: the first stop is not the way to the content`);
@@ -116,6 +156,9 @@ try {
       }
       await page.setViewportSize(viewport);
       for (const fault of await check(page, '.search')) faults.push(`search open, ${name}, ${colorScheme}: ${fault}`);
+      const tree = await heard(page), search = tree.find(n => n.role === 'combobox'), option = tree.find(n => n.role === 'option' && n.selected);
+      if (search?.name !== 'Search the docs' || !search.expanded || !search.activedescendant) faults.push(`${name}: a screen reader hears the search as ${JSON.stringify(search)}`);
+      if (!option?.name.includes(entry.t)) faults.push(`${name}: a screen reader hears the chosen answer as ${JSON.stringify(option)}`);
       const active = () => page.evaluate(() => [document.activeElement.getAttribute('aria-activedescendant'), document.querySelector('#results').hidden]);
       await page.keyboard.type('x');
       await page.waitForFunction(() => !document.querySelector('#q').hasAttribute('aria-activedescendant'), null, {timeout: 3000}).catch(() => faults.push(`${name}: a new search keeps the old choice`));
@@ -131,9 +174,50 @@ try {
       await page.waitForURL(url => url.href === chosen, {timeout: 5000}).catch(() => faults.push(`${name}: searching for ${entry.t} led to ${page.url()}`));
       await context.close();
     }
+
+  // A browser that keeps nothing and copies nothing: the theme still switches, and the code is selected for the reader to copy.
+  const context = await browser.newContext({viewport: {width: 1440, height: 900}});
+  await context.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('no', 'SecurityError'); }});
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: () => Promise.reject(new Error('no'))}});
+  });
+  const page = await context.newPage();
+  page.on('pageerror', error => faults.push(`without storage: ${error.message}`));
+  let copied = 0;
+  for (const path of [sample, 'index.html', ...pages.filter(n => n.startsWith('docs/'))]) {
+    await page.goto(`${base}/${path}`);
+    const before = await ground(page);
+    await page.click('#theme');
+    if (await ground(page) === before) faults.push(`${path}, without storage: the theme does not switch`);
+    const button = page.locator('.code .copy').first();
+    if (!await button.count()) continue;
+    await button.click();
+    await page.waitForFunction(b => b.textContent === 'Selected', await button.elementHandle(), {timeout: 3000}).catch(() => faults.push(`${path}: the code is neither copied nor selected`));
+    if (!await page.evaluate(() => getSelection().toString().trim() === document.querySelector('.code code').innerText.trim())) faults.push(`${path}: something else than the code is selected`);
+    if (++copied === 2) break;
+  }
+  if (!copied && !program) faults.push('no page has code to copy');
+  await context.close();
+
+  // The page of the family shows each state that was found, those without a row of their own included.
+  if (pages.includes('docs/family.html')) {
+    const page = await browser.newPage();
+    await page.goto(`${base}/docs/family.html`);
+    const listed = await page.evaluate(() => [...document.querySelectorAll('#family-rows tbody tr[data-row]')].map(row => row.dataset.row));
+    const [consumer, ...to] = listed[0].split(' '), row = (consumer, to, state) => ({consumer, to, state, owner: 'Somebody', kind: 'copy'});
+    const said = {looked: '2026-12-23T04:05Z', rows: [row(consumer, to.join(' '), 'behind'), row('Taker', 'taken.svg', 'no row'), row('Mute', 'every file', 'unreachable')]};
+    await page.route('**/family-status.json', route => route.fulfill({json: said}));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#family-looked').textContent.includes('2026-12-23')).catch(() => faults.push('the page of the family does not say when somebody looked'));
+    const shown = await page.evaluate(() => [...document.querySelectorAll('#family-rows tbody tr')].map(row => row.innerText.replace(/\s+/g, ' ')));
+    for (const [what, ...words] of [['behind', consumer, 'behind'], ['no row', 'Taker taken.svg', 'no row'], ['unreachable', 'Mute every file', 'unreachable']])
+      if (!shown.some(line => words.every(w => line.includes(w)))) faults.push(`the page of the family does not show what is ${what}`);
+    if (shown.length !== listed.length + 2) faults.push(`the page of the family has ${shown.length} rows, and ${listed.length + 2} are known`);
+    await page.close();
+  }
 } finally {
   await browser.close();
   server.close();
 }
 if (faults.length) { console.error(faults.join('\n')); process.exit(1); }
-console.log(`${pages.length} pages, 6 ways each: no fault`);
+console.log(`${pages.length} pages, 6 ways each, and heard: no fault`);

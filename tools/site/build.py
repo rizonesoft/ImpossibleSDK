@@ -10,6 +10,7 @@ Run tools/build.py first: sizes and pictures come from the programs it built.
 that did not run. --no-run is for a machine that cannot start Windows programs.
 """
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -65,7 +66,7 @@ class Site:
         self.project = json.loads(self.read("project.json"))
         try:
             self.members = program_pages.family(self.root / "site/family.json")
-        except program_pages.PageError as error:
+        except (program_pages.PageError, program_pages.NotLooked) as error:
             raise Drift(str(error)) from None
         try:
             tiers_doc = tiers_mod.load(self.root / "abi/tiers.json")
@@ -89,6 +90,8 @@ class Site:
         return (self.root / path).read_text(encoding="utf-8")
 
     def git(self, *command):
+        if not self.built:  # the names of the files alone are asked for, and no history changes one
+            return ""
         safe_dir = str(self.root.resolve()).replace("\\", "/")
         if safe_dir.startswith("//"):
             safe_dir = f"%(prefix)/{safe_dir}"
@@ -104,6 +107,10 @@ class Site:
 
     def fault(self, text):
         self.faults.append(text)
+
+    def weight(self, name):
+        """The bytes of a program that was built."""
+        return (self.built / name).stat().st_size if self.built else 0
 
     # What the code says
 
@@ -121,12 +128,14 @@ class Site:
         return self.functions(tier_num) - prev
 
     def plan(self):
+        if not self.built:  # it reads the history, and no name of a file comes out of it
+            return {"sections": [], "phases": {}}
         if not hasattr(self, "_plan"):
             self._plan = json.loads(self.tool("scripts/todo-graph.py", "query", "plan"))
         return self._plan
 
     def state(self, row):
-        if "tests" in row:
+        if "tests" in row or not self.built:
             return "Works"
         sections = [s for s in self.plan()["sections"] if s["path"] in row["todo"]]
         missing = set(row["todo"]) - {s["path"] for s in sections}
@@ -254,6 +263,9 @@ class Site:
             path = found.get(name)
             if not path:
                 raise Drift(f"tools/site/build.py: no header is called {name}.h any more")
+            if not self.built:  # the page has the name of its header, whatever stands in it
+                add(f"api-{name}", path.removeprefix("include/"), "Reference", order, "", "", [path], kind="Generated")
+                continue
             try:
                 header = headers.read(clang, self.root, path, header_includes)
             except headers.Undocumented as error:
@@ -271,7 +283,7 @@ class Site:
             add(f"api-{name}", title, "Reference", order, clean(lead.replace(tag[0] + ".", "").strip() if tag else lead),
                 (f'<p><span class="tag">{tag[0]}</span></p>' if tag else "") + body, [path], kind="Generated")
         add("commands", "Commands", "Reference", 50, "Every tool of the SDK and what it takes, as the tool itself says it.",
-            "".join(f'<h2 id="{t.replace("_", "-")}">{t}.py</h2>' + code_block(self.tool(f"tools/{t}.py", "--help"), "text", f"python tools/{t}.py --help")
+            "".join(f'<h2 id="{t.replace("_", "-")}">{t}.py</h2>' + code_block(self.tool(f"tools/{t}.py", "--help") if self.built else "", "text", f"python tools/{t}.py --help")
                     for t in COMMANDS), [f"tools/{t}.py" for t in COMMANDS])
         add("toolchain", "Toolchain", "Reference", 51, "The programs every build uses, pinned by version and hash.", self.toolchain_page(), ["toolchain.json"])
         add("values", "Theme values", "Impossible UI", 20, "Every number WinUI's templates name, in the three themes.", self.values_page(), ["ui/theme_data.c", "tools/winui/pin.json"])
@@ -385,7 +397,7 @@ class Site:
     def status_page(self):
         plan = self.plan()
         phases = [(plan["phases"][str(n)], [s for s in plan["sections"] if s["phase"] == n]) for n in sorted({s["phase"] for s in plan["sections"]}) if n != 99]
-        most = max(len(s) for _, s in phases)
+        most = max((len(s) for _, s in phases), default=1)
         bars = "".join(f'<li><span>{clean(name)}</span><span class="bar"><i style="width:{len(s) * 100 / most:.1f}%"><s style="width:{sum(x["status"] == "verified" for x in s) * 100 / len(s):.1f}%"></s></i></span>'
                        f'<b>{sum(x["status"] == "verified" for x in s)} / {len(s)}</b></li>' for name, s in phases)
         done = sum(s["status"] == "verified" for s in plan["sections"])
@@ -544,7 +556,7 @@ class Site:
         if build_examples:
             self.examples()
         self.picture()
-        sample = (self.built / "hello-window.exe").stat().st_size
+        sample = self.weight("hello-window.exe")
         hello = self.sizes.get("Hello", 0)
         if build_examples and not hello and not self.faults:
             raise Drift("the program of the first page was not built")
@@ -567,6 +579,7 @@ class Site:
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.project['site_url']}/sitemap.xml\n"
         urls = "".join(f"<url><loc>{self.project['site_url']}/{'' if f == 'index.html' else f.removesuffix('index.html')}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        self.files["site.json"] = json.dumps({"commit": self.commit, "files": {name: hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest() for name, data in sorted(self.files.items())}}, indent=1) + "\n"
         self.readme()
         self.links()
 
@@ -613,7 +626,7 @@ class Site:
         mark = {"Works": "✅", "Planned": "📋"}
         tiers = "| Tier | Name | Adds |\n| :-: | --- | --- |\n" + "".join(f"| {t['tier']} | {t['name']} | {a} |\n" for t, a in zip(self.tiers, self.project["tiers"]))
         status = "| Area | Status | What you get |\n| --- | :---: | --- |\n" + "".join(f"| {r['area']} | {mark.get(self.state(r), '🚧')} | {r['get']} |\n" for r in self.status)
-        size = {n: -(-(self.built / f"hello-{n}.exe").stat().st_size // 1024) for n in ("console", "window")}
+        size = {n: -(-self.weight(f"hello-{n}.exe") // 1024) for n in ("console", "window")}
         small = f"- **Small.** The console sample is {size['console']} KB and the window sample {size['window']} KB, with nothing beside them to install.\n"
         block = lambda path, language: f"```{language if language != 'sh' else ''}\n{self.part(path, language)}```\n"  # noqa: E731
         family = " · ".join(f"[{name}]({address})" for _, name, address in self.family()) + "\n"
@@ -668,19 +681,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--sync", action="store_true")
+    parser.add_argument("--build", action="store_true", help="build the SDK first, on a computer that has not")
     parser.add_argument("--prove", action="store_true")
     parser.add_argument("--no-run", action="store_true")
     parser.add_argument("--no-examples", action="store_true", help="for the tests of this tool")
+    parser.add_argument("--names", action="store_true", help="print the name of every file of the site, as a list in JSON; nothing has to be built for it")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--outward", type=Path, help="write the links that leave the site here")
     parser.add_argument("--root", type=Path, default=ROOT, help="for the tests of this tool")
     args = parser.parse_args()
-    if not (args.check or args.sync or args.out):
-        parser.error("say --check, --sync or --out")
+    if not (args.check or args.sync or args.out or args.names):
+        parser.error("say --check, --sync, --names or --out")
     root = args.root.resolve()
+    if args.names:
+        site = Site(root, None, run=False)
+        site.assemble(build_examples=False)
+        print(json.dumps(sorted(set(site.files) - {"site.json"})))
+        return 0
     if args.out and (args.no_run or args.no_examples) and root == ROOT:
         parser.error("--no-run and --no-examples leave parts out, so there is no site to write")
     built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
+    if args.build:
+        subprocess.run([sys.executable, str(ROOT / "tools/build.py"), "--no-test"], check=True)
     if not (built / "hello-window.exe").is_file():
         raise Drift(f"nothing is built in {built}: run python tools/build.py first")
     site = Site(root, built, run=not args.no_run)

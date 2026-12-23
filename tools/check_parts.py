@@ -575,6 +575,8 @@ def load_manifest(manifest_path):
         portable = entry.get("portable", True)
         if not isinstance(portable, bool):
             raise PartsError(f"{manifest_path}: part {name!r} 'portable' must be a boolean")
+        if not portable and name != "cxx":  # it stands on the runtime of C++, and its own test holds the names that it needs
+            raise PartsError(f"{manifest_path}: part {name!r} cannot be \"portable\": false: only cxx can")
         tier = None
         if "tier" in entry:
             tier = entry["tier"]
@@ -1209,7 +1211,8 @@ def check_d3d_header_scope(root, manifest_path):
     inc_re = INCLUDE_DIRECTIVE_RE
 
     raw_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    raw_wl = raw_manifest.get("windows_layer", [])
+    # The files of windows_layer_test are in test builds only: link_check.py does not know the list and refuses them in what ships.
+    raw_wl = [*raw_manifest.get("windows_layer", []), *raw_manifest.get("windows_layer_test", [])]
     declared_gpu_win = {
         (root / rel).resolve()
         for rel in raw_wl

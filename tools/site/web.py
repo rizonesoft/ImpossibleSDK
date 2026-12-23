@@ -2,11 +2,13 @@
 
 It has a name of its own: tests import tools of several folders at once, and tools/winvm has a live.py too."""
 import http.client
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 
+UNTRUSTED = 495  # the status of a host whose certificate is not its own, or has run out: it answers, and no browser opens it
 MOST, LONGEST = 64 << 20, 120  # bytes and seconds of one answer
 AGENT = {"User-Agent": "site-check/1.0", "Cache-Control": "no-cache"}
 
@@ -29,6 +31,9 @@ def _ask(request):
                         return
                     parts.append(piece)
                 answer.append((reply.status, b"".join(parts)))
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, ssl.SSLCertVerificationError):
+                answer.append((UNTRUSTED, b""))
         except (OSError, ValueError, http.client.HTTPException):
             pass
     late, asking = threading.Event(), threading.Thread(target=ask, daemon=True)

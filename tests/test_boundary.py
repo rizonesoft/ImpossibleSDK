@@ -1,4 +1,5 @@
 """Boundary tests for generated src/gpu/im_d3d.h, vtable/signature/IID parity, and check_parts scope."""
+import contextlib
 import ctypes
 import json
 import os
@@ -16,11 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import app_build
 import bootstrap
 import check_parts
 import gen_imports
+import header_check
 import private_desktop
+import source_check
 import tiers as tiers_mod
+import workers
 
 
 def _ui_static_libs():
@@ -124,6 +129,160 @@ def _clang_builtin_include_dir():
     return Path(res.stdout.strip()) / "include"
 
 
+class Planted(unittest.TestCase):
+    """What somebody could do to a boundary of the SDK, one case for each rule (D09 T02 §14). All of them go through all the
+    rules, and what is held is who refuses what: a rule that is off leaves its case out, and one that takes another's case adds to it."""
+    CASES = ROOT / "tests/fixtures/boundary"
+
+    def test_programs_libraries_and_parts(self):
+        part = {p["name"]: p for p in bootstrap.components()}
+        cmake, ninja = (str(bootstrap.home(part[name]) / part[name]["probe"]) for name in ("cmake", "ninja"))
+        ar = str(_pinned_llvm() / ("bin/llvm-ar.exe" if os.name == "nt" else "bin/llvm-ar"))
+        plain = {k: v for k, v in os.environ.items() if k not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_TOOLCHAIN_FILE")}
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            sdk, out = Path(tmp, "sdk"), Path(tmp, "out")
+            for name in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "fonts", "licenses"):
+                shutil.copytree(ROOT / name, sdk / name, ignore=shutil.ignore_patterns("__pycache__", "node_modules", "build"))
+            shutil.copy2(ROOT / "toolchain.json", sdk / "toolchain.json")
+            (sdk / "parts/planted").mkdir()
+            shutil.copy2(self.CASES / "planted_part.c", sdk / "parts/planted/planted.c")
+            shutil.copy2(self.CASES / "gpu_part.c", sdk / "parts/gpu/planted.c")
+            parts = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+            parts["parts"].append({"name": "planted", "folder": "parts/planted", "depends": [], "sources": ["parts/planted/planted.c"]})
+            gpu = next(one for one in parts["parts"] if one["name"] == "gpu")
+            gpu["optional"] = [*gpu.get("optional", []), "parts/gpu/planted.c"]
+            (sdk / "parts.json").write_text(json.dumps(parts), encoding="utf-8")
+            out.mkdir()
+            app_build._prepare_cmake_file_api(out)
+            done = _run_kill_tree([cmake, "-S", str(self.CASES), "-B", str(out), "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", f"-DCMAKE_TOOLCHAIN_FILE={sdk / 'cmake/toolchain.cmake'}",
+                                   f"-DIMPOSSIBLE_LLVM={_pinned_llvm()}", f"-DIMPOSSIBLE_SDK_DIR={sdk}", f"-DPython3_EXECUTABLE={sys.executable}", "-DCMAKE_BUILD_TYPE=Release"], env=plain, timeout=300)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            made = Path(tmp, "vendor.obj")
+            for command in ([str(_pinned_cc()), "-c", str(self.CASES / "vendor.c"), "-o", str(made)], [ar, "qc", str(out / "vendor.lib"), str(made)]):
+                done = _run_kill_tree(command, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
+            def build(of="tools/link_check.py", old=None, new=None):
+                """Who refuses what, and the programs that are accepted, with one rule of the copy changed."""
+                whole = (sdk / of).read_text(encoding="utf-8")
+                if old:
+                    self.assertEqual(whole.count(old), 1, old)
+                    (sdk / of).write_text(whole.replace(old, new), encoding="utf-8")
+                for made in out.glob("*.exe"):
+                    made.unlink()
+                done = _run_kill_tree([cmake, "--build", str(out), "--", "-k", "0", "-j", str(workers.count())], env=plain, timeout=600)
+                said = (done.stdout + done.stderr).replace("\\", "/")
+                refused = {rule: sorted(set(re.findall(pattern, said))) for rule, pattern in (
+                    ("not built here", r"([\w.]+): link input is not recorded in objects\.json"),
+                    ("undefined symbol", r"ld\.lld: error: undefined symbol: (\S+)"),
+                    ("private name", r"([\w.]+)\.obj: private symbol im\$GetLastError is only allowed in the Windows layer"),
+                    ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/\1/planted\.c"),
+                    ("tier", r"(\w+)\.exe: part 'gpu' requires tier 6, which is above tier 5"))}
+                (sdk / of).write_text(whole, encoding="utf-8")
+                failed = re.findall(r"^FAILED: .*?(\w+)\.exe", said, re.M)
+                return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe") if path.stem not in failed), said
+
+            all_of_them = {"not built here": ["vendor.lib"], "undefined symbol": ["CreateFileW", "GetProcAddress"], "private name": ["names_a_private_one.c"], "portable part": ["gpu", "planted"], "tier": ["gpu_desktop"]}
+            refused, built, said = build()
+            self.assertEqual((refused, built), (all_of_them, ["gpu_ok", "no_fault", "only_a_type"]), said)
+            app = Path(tmp, "app")
+            app.mkdir()
+            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5")):
+                (app / "app.json").write_text(json.dumps({"name": "Planted", "label": "Planted", "version": "0.1.0", "opens": [], "needs": [],
+                                                          "programs": [{"name": "Planted", "entry": f"{name}.exe", "tier": tier}]}), encoding="utf-8")
+                with self.subTest(package=name):
+                    if says:
+                        self.assertRaisesRegex(SystemExit, says, app_build.verify_app_manifest, app, out, sdk=sdk)
+                        whole = (sdk / "parts.json").read_text(encoding="utf-8")
+                        (sdk / "parts.json").write_text(whole.replace('"tier": 6', '"tier": 5'), encoding="utf-8")
+                    app_build.verify_app_manifest(app, out, sdk=sdk)  # the same program: with the tier of the part out of the way nothing else refuses it
+                    if says:
+                        (sdk / "parts.json").write_text(whole, encoding="utf-8")
+            # Without its rule each case gets through, and the others do not.
+            for rules, cases, *change in (
+                    (["not built here"], ["vendor"], "tools/link_check.py", """    if real_rel is None or real_rel not in by_real:
+        raise LinkCheckError(f"{file_arg}: link input is not recorded in objects.json")
+    rec = by_real[real_rel]
+    slot_dir""", """    rec = by_real.get(real_rel) or {"path": real_rel, "source": "", "sha256": _sha256_file(abs_path)}
+    slot_dir"""),
+                    (["undefined symbol"], ["looks_up_a_function", "opens_a_file"], "tools/link_check.py", "        res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)\n",
+                     "        res = _run_with_optional_rsp(cmd[0], [*staged_argv, '-Wl,-Xlink=-force:unresolved'], stage_dir)\n"),
+                    (["private name"], ["names_a_private_one"], "tools/link_check.py", '    raise LinkCheckError(f"{where}: private symbol {sym} is only allowed', '    str(f"{where}: private symbol {sym} is only allowed'),
+                    (["portable part"], ["gpu_part", "part"], "tools/link_check.py", "    if part:\n        raise LinkCheckError(f\"{where}: portable", "    if part:\n        return str(f\"{where}: portable"),
+                    (["tier"], ["gpu_desktop"], "parts.json", '"tier": 6', '"tier": 0')):
+                with self.subTest(off=rules):
+                    refused, built, said = build(*change)
+                    self.assertEqual((refused, built), ({rule: names for rule, names in all_of_them.items() if rule not in rules}, sorted(["gpu_ok", "no_fault", "only_a_type", *cases])), said)
+
+    def test_sources(self):
+        """The one that takes a type builds and links, as the test above shows. Only the source tells, and without that rule nothing does."""
+        faults, _ = source_check.check([self.CASES, ROOT / "include"])
+        self.assertEqual(faults, [f"{(self.CASES / 'only_a_type.c').as_posix()}:2: <windows.h> is a header of Windows, and only the Windows layer of the SDK may name one"])
+        with mock.patch.object(source_check, "other_headers", return_value=source_check.other_headers() | {"windows.h"}):
+            self.assertEqual(source_check.check([self.CASES, ROOT / "include"], headers={"none"})[0], [])  # the rule is off, the case is the same
+
+    def test_headers(self):
+        """The planted ones stand in both places that programs see, and each accepted table is held in the same run. Without a rule its own cases pass."""
+        rules = {"none": contextlib.nullcontext(), "names of Windows": mock.patch.object(header_check, "_mingw_windows_type_names", return_value=frozenset()),
+                 "markers": mock.patch.object(header_check, "_find_unmarked_void_ptr", return_value=None)}
+        said = {off: {} for off in rules}
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            root = Path(tmp).resolve()
+            for name in ("include", "ui", "parts"):
+                shutil.copytree(ROOT / name, root / name)
+            places = [root / name for name in ("include", "ui", "parts/png", "parts/image", "parts/inflate", "parts/deflate", "parts/checksum")]
+            planted = [(root / "include/impossible/handle_in_a_field.h", "handle_in_a_field.h"), (root / "ui/interface_in_a_callback.h", "interface_in_a_callback.h"),
+                       (root / "include/impossible/unmarked_pointer.h", "unmarked_pointer.h"), (root / "parts/png/unmarked_pointer.h", "unmarked_pointer.h")]
+            for path, name in planted:
+                shutil.copy2(self.CASES / name, path)
+            for path in [path for path, _ in planted] + [root / "include/impossible/base.h", root / "ui/host.h", root / "parts/png/png.h"]:
+                whole = path.read_text(encoding="utf-8")
+                for fault, fixed in (("struct HWND__ *native", "struct im_native *native"), ("struct IUnknown *made", "struct im_made *made"), ("    void *native", "    IM_CONTEXT void *native")):
+                    if path in dict(planted) and fault in whole:  # with that one word right, nothing else is the matter
+                        path.write_text(whole.replace(fault, fixed), encoding="utf-8")
+                        self.assertGreater(header_check.check_one_header(path, root, places), 0)
+                        path.write_text(whole, encoding="utf-8")
+                for off, change in rules.items():
+                    try:
+                        with change:
+                            header_check.check_one_header(path, root, places)
+                        said[off][path.relative_to(root).as_posix()] = "passes"
+                    except header_check.HeaderCheckError as error:
+                        said[off][path.relative_to(root).as_posix()] = str(error)
+        unmarked = "declaration 'native' exposes unmarked 'void *' in 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+        whole = {
+            "include/impossible/handle_in_a_field.h": "include/impossible/handle_in_a_field.h:6: exported header must not declare Windows/COM type 'HWND__'",
+            "ui/interface_in_a_callback.h": "ui/interface_in_a_callback.h:5: exported header must not declare Windows/COM type 'IUnknown'",
+            "include/impossible/unmarked_pointer.h": f"include/impossible/unmarked_pointer.h:7: {unmarked}",
+            "parts/png/unmarked_pointer.h": f"parts/png/unmarked_pointer.h:7: {unmarked}",
+            "include/impossible/base.h": "passes", "ui/host.h": "passes", "parts/png/png.h": "passes"}
+        self.assertEqual(said, {"none": whole, "names of Windows": {name: "passes" if "Windows/COM" in fault else fault for name, fault in whole.items()},
+                                "markers": {name: "passes" if "unmarked" in fault else fault for name, fault in whole.items()}})
+        given = {path.relative_to(ROOT).as_posix() for path, _, _ in check_parts.exported_headers(ROOT)}
+        self.assertLessEqual({"include/impossible/base.h", "ui/host.h", "parts/png/png.h"}, given)  # the build looks at them too
+
+    def test_headers_of_the_part_for_cxx(self):
+        """Those of libc++ follow the standard, so no marker is asked of them. The source check reads them like any other file."""
+        here = {path.relative_to(ROOT).as_posix() for path in (ROOT / "parts/cxx").rglob("*") if path.is_file() and (path.suffix == ".h" or path.parent.name == "include")}
+        held = {path.relative_to(ROOT).as_posix() for path, _, owner in check_parts.exported_headers(ROOT) if owner == "cxx"}
+        self.assertEqual(held, {"parts/cxx/threading_abi.h", "parts/cxx/unwind_abi.h", "parts/cxx/libc/im_libc.h"})
+        self.assertEqual({path for path in here - held if not path.startswith("parts/cxx/include/")}, set())
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            copy = Path(tmp, "cxx")
+            shutil.copytree(ROOT / "parts/cxx", copy)
+            with mock.patch.object(source_check, "_lines", wraps=source_check._lines) as read:
+                self.assertEqual(source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)[0], [])
+            self.assertEqual(here - {f"parts/cxx/{Path(call.args[0]).relative_to(copy).as_posix()}" for call in read.call_args_list if Path(call.args[0]).is_relative_to(copy)}, set())  # as they are, before anything is planted
+            for name in sorted(here):
+                path = copy / Path(name).relative_to("parts/cxx")
+                whole = path.read_bytes()
+                path.write_bytes(b"#include <windows.h>\n" + whole)
+                with self.subTest(name):
+                    faults, _ = source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)
+                    self.assertEqual(faults, [f"{path.as_posix()}:1: <windows.h> is a header of Windows, and only the Windows layer of the SDK may name one"])
+                path.write_bytes(whole)
+
+
 class WindowsHostProbe(unittest.TestCase):
     def test_slow_interop_startup_retries_only_the_probe(self):
         timeout = subprocess.TimeoutExpired("cmd.exe", 10)
@@ -170,7 +329,9 @@ _TYPE_EQUIV = {
     "IM_D3D_HWND": "HWND",
     "IM_D3D_HMODULE": "HMODULE",
     "uint32_t": "UINT",
+    "uint8_t": "UINT8",
     "ULONG": "UINT",
+    "DWORD": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
     "size_t": "SIZE_T",
@@ -262,6 +423,99 @@ def _extract_pinned_header_signatures(inc_dir):
     return methods, resolved
 
 
+def _layout_checks(im_d3d_text):
+    """An assertion for the size and each field of every struct, and for every constant, that im_d3d.h declares."""
+    def of_windows(name):
+        return re.sub(r"^(?:IM_D3D_(?=GUID$|RECT$|S_OK$|E_)|IM_)", "", name)
+    checks, structs = [], re.findall(r"typedef struct (IM_\w+) \{\n(.*?)\n\} \1;", im_d3d_text, re.S)
+    for name, body in structs:
+        checks.append(f'_Static_assert(sizeof({name}) == sizeof({of_windows(name)}), "{name}");')
+        fields = []
+        for line in re.sub(r"/\*.*?\*/", "", body, flags=re.S).splitlines():
+            for one in line.split(";")[0].split(",") if ";" in line and "}" not in line else ():
+                fields.append(re.search(r"(\w+)\s*(?:\[\w+\])?\s*$", one).group(1))
+        for field in fields:
+            if field != "_raw":
+                checks.append(f'_Static_assert(offsetof({name}, {field}) == offsetof({of_windows(name)}, {field}), "{name}.{field}");')
+                checks.append(f'_Static_assert(sizeof((({name} *)0)->{field}) == sizeof((({of_windows(name)} *)0)->{field}), "size of {name}.{field}");')
+    constants = re.findall(r"^#define (IM_\w+) +(?=\(\(IM_D3D_HRESULT\)|\d)", im_d3d_text, re.M)
+    checks += [f'_Static_assert((long long)({name}) == (long long)({of_windows(name)}), "{name}");' for name in constants]
+    if len(structs) < 24 or len(constants) < 70:
+        raise AssertionError(f"im_d3d.h was not read whole: {len(structs)} structs, {len(constants)} constants")
+    return checks
+
+
+def _pairs_of_the_tier(tier):
+    return {(kind, owner, name) for kind in ("functions", "resolved", "methods") for owner, names in tier[kind].items() for name in names}
+
+
+def _page_of_the_tier(page):
+    """What the page says, read back: (kind, library or interface, name)."""
+    imported, looked_up, methods = re.split(r"^## (?:Functions|Names|Methods)[^\n]*\n", page, flags=re.M)[1:]
+    pairs = {(kind, dll, name) for kind, part in (("functions", imported), ("resolved", looked_up))
+             for dll, names in re.findall(r"^- `(\S+?)`: (.*)$", part, re.M) for name in re.findall(r"`(\w+)`", names)}
+    for part in re.split(r"^### ", methods.split("\n## ")[0], flags=re.M)[1:]:
+        pairs |= {("methods", part.split()[0], name) for name in re.findall(r"^- `(\w+)`$", part, re.M)}
+    return pairs
+
+
+class GpuNeedOfImpossibleOS(unittest.TestCase):
+    def check(self, *more):
+        return _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--check", *map(str, more)])
+
+    def test_the_kept_files_are_current(self):
+        told = self.check()
+        self.assertEqual(told.returncode, 0, told.stderr)
+
+    def test_nothing_can_be_left_out_of_the_page(self):
+        """Compared with the tier by itself, not with what the generator writes: one of each kind left out is missed."""
+        tier = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
+        page = (ROOT / "docs/impossible-os-gpu.md").read_text(encoding="utf-8")
+        self.assertEqual(_page_of_the_tier(page), _pairs_of_the_tier(tier))
+        for left_out in (", `LoadLibraryW`", "- `d3d11.dll`: `D3D11CreateDevice`\n", "- `Flush`\n", "### ID3D11Buffer\n\n- `Release`\n"):
+            self.assertEqual(page.count(left_out), 1, left_out)
+            self.assertTrue(_page_of_the_tier(page.replace(left_out, "")) < _pairs_of_the_tier(tier), left_out)
+
+    def test_the_guide_shows_a_whole_program_and_the_tested_recovery(self):
+        guide = (ROOT / "docs/guide/gpu.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(\w+) (\w+)=(\S+)\n(.*?)^```", guide, re.M | re.S)
+        project = {language: code for language, kind, _, code in blocks if kind == "project"}
+        self.assertRegex(project["cmake"], r"impossible_add_program\(\w+ \w+ GPU TIER 6 ")
+        self.assertIn("im_gpu_open(", project["c"])
+        quoted = [code for _, kind, name, code in blocks if (kind, name) == ("from", "samples/gpu/main.c")]
+        sample = (ROOT / "samples/gpu/main.c").read_text(encoding="utf-8")
+        for name in ("static bool card_did_it(", "static void move_out("):  # whole, from the name to the brace that closes it
+            start = sample.index(name)
+            self.assertTrue(any(sample[start:sample.index("\n}\n", start) + 3] in code for code in quoted), name)
+        self.assertIn("impossible_add_shader(", "".join(code for _, kind, _, code in blocks if kind == "from"))
+
+    def test_a_changed_tier_or_page_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tiers = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            tiers["tiers"][6]["methods"]["ID3D11DeviceContext"].remove("Flush")
+            changed = Path(folder, "tiers.json")
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed, "--os-need", ROOT / "docs/impossible-os-gpu.md")
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("im_d3d.h is out of date", told.stderr)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
+            made = Path(folder, "made.md")
+            self.assertEqual(_run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--tiers", str(changed), "--os-need", str(made)]).returncode, 0)
+            self.assertEqual(self.check("--tiers", changed, "--os-need", made).returncode, 0)
+            self.assertNotIn("`Flush`", made.read_text(encoding="utf-8"))
+            del tiers["tiers"][6]["shaders"]
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stderr)
+            self.assertIn("gen_imports: ", told.stderr)
+            self.assertNotIn("Traceback", told.stderr)
+            self.assertEqual(self.check("--os-need", Path(folder, "no-page.md")).returncode, 1)
+            self.assertFalse(Path(folder, "no-page.md").exists())
+
+
 class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_d3d_header_generation_check_and_refusals(self):
         d3d_h = ROOT / "src" / "gpu" / "im_d3d.h"
@@ -345,9 +599,9 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 57)
+        self.assertEqual(total_methods, 75)
 
-        # 1. Verify ALL 57 COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
+        # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
         inc_dir = next(
             d for d in (llvm_root / "x86_64-w64-mingw32/include", llvm_root / "include")
@@ -386,7 +640,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             "signature verifier failed to catch mutated Map parameter",
         )
 
-        # 2. Compile-time _Static_assert over ALL 57 vtable slot offsets, ALL struct sizes/offsets, and runtime IID check.
+        # 2. Compile-time _Static_assert over ALL vtable slot offsets, ALL struct sizes/offsets and constants, and runtime IID check.
         checks = [
             "#include <stddef.h>",
             "#include <string.h>",
@@ -395,142 +649,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             "#include <dxgi1_2.h>",
             f'#include "{(ROOT / "src/gpu/im_d3d.h").as_posix()}"',
             "",
-            "_Static_assert(sizeof(IM_D3D_GUID) == sizeof(GUID), \"GUID size\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data1) == offsetof(GUID, Data1), \"GUID.Data1\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data2) == offsetof(GUID, Data2), \"GUID.Data2\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data3) == offsetof(GUID, Data3), \"GUID.Data3\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data4) == offsetof(GUID, Data4), \"GUID.Data4\");",
-            "_Static_assert(sizeof(IM_D3D_RECT) == sizeof(RECT), \"RECT size\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, left) == offsetof(RECT, left), \"RECT.left\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, top) == offsetof(RECT, top), \"RECT.top\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, right) == offsetof(RECT, right), \"RECT.right\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, bottom) == offsetof(RECT, bottom), \"RECT.bottom\");",
-            "_Static_assert(sizeof(IM_DXGI_SAMPLE_DESC) == sizeof(DXGI_SAMPLE_DESC), \"DXGI_SAMPLE_DESC size\");",
-            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Count) == offsetof(DXGI_SAMPLE_DESC, Count), \"SAMPLE.Count\");",
-            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Quality) == offsetof(DXGI_SAMPLE_DESC, Quality), \"SAMPLE.Quality\");",
-            "_Static_assert(sizeof(IM_DXGI_RATIONAL) == sizeof(DXGI_RATIONAL), \"DXGI_RATIONAL size\");",
-            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Numerator) == offsetof(DXGI_RATIONAL, Numerator), \"RAT.Num\");",
-            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Denominator) == offsetof(DXGI_RATIONAL, Denominator), \"RAT.Den\");",
-            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_DESC1) == sizeof(DXGI_SWAP_CHAIN_DESC1), \"DXGI_SWAP_CHAIN_DESC1 size\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Width) == offsetof(DXGI_SWAP_CHAIN_DESC1, Width), \"SC.Width\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Height) == offsetof(DXGI_SWAP_CHAIN_DESC1, Height), \"SC.Height\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Format) == offsetof(DXGI_SWAP_CHAIN_DESC1, Format), \"SC.Format\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Stereo) == offsetof(DXGI_SWAP_CHAIN_DESC1, Stereo), \"SC.Stereo\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SampleDesc) == offsetof(DXGI_SWAP_CHAIN_DESC1, SampleDesc), \"SC.SampleDesc\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferUsage) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferUsage), \"SC.BufferUsage\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferCount) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferCount), \"SC.BufferCount\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Scaling) == offsetof(DXGI_SWAP_CHAIN_DESC1, Scaling), \"SC.Scaling\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SwapEffect) == offsetof(DXGI_SWAP_CHAIN_DESC1, SwapEffect), \"SC.SwapEffect\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, AlphaMode) == offsetof(DXGI_SWAP_CHAIN_DESC1, AlphaMode), \"SC.AlphaMode\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Flags) == offsetof(DXGI_SWAP_CHAIN_DESC1, Flags), \"SC.Flags\");",
-            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC) == sizeof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC), \"FULLSCREEN_DESC size\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate), \"FS.RefreshRate\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering), \"FS.Scanline\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling), \"FS.Scaling\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed), \"FS.Windowed\");",
-            "_Static_assert(sizeof(IM_D3D11_BUFFER_DESC) == sizeof(D3D11_BUFFER_DESC), \"BUFFER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, ByteWidth) == offsetof(D3D11_BUFFER_DESC, ByteWidth), \"BUF.ByteWidth\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, Usage) == offsetof(D3D11_BUFFER_DESC, Usage), \"BUF.Usage\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, BindFlags) == offsetof(D3D11_BUFFER_DESC, BindFlags), \"BUF.BindFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, CPUAccessFlags) == offsetof(D3D11_BUFFER_DESC, CPUAccessFlags), \"BUF.CPUAccessFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, MiscFlags) == offsetof(D3D11_BUFFER_DESC, MiscFlags), \"BUF.MiscFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, StructureByteStride) == offsetof(D3D11_BUFFER_DESC, StructureByteStride), \"BUF.Stride\");",
-            "_Static_assert(sizeof(IM_D3D11_SUBRESOURCE_DATA) == sizeof(D3D11_SUBRESOURCE_DATA), \"SUBRESOURCE_DATA size\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, pSysMem) == offsetof(D3D11_SUBRESOURCE_DATA, pSysMem), \"SRD.pSysMem\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemPitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemPitch), \"SRD.Pitch\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemSlicePitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemSlicePitch), \"SRD.SlicePitch\");",
-            "_Static_assert(sizeof(IM_D3D11_MAPPED_SUBRESOURCE) == sizeof(D3D11_MAPPED_SUBRESOURCE), \"MAPPED_SUBRESOURCE size\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, pData) == offsetof(D3D11_MAPPED_SUBRESOURCE, pData), \"MAP.pData\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, RowPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, RowPitch), \"MAP.RowPitch\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, DepthPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, DepthPitch), \"MAP.DepthPitch\");",
-            "_Static_assert(sizeof(IM_D3D11_TEXTURE2D_DESC) == sizeof(D3D11_TEXTURE2D_DESC), \"TEXTURE2D_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Width) == offsetof(D3D11_TEXTURE2D_DESC, Width), \"TEX.Width\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Height) == offsetof(D3D11_TEXTURE2D_DESC, Height), \"TEX.Height\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MipLevels) == offsetof(D3D11_TEXTURE2D_DESC, MipLevels), \"TEX.MipLevels\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, ArraySize) == offsetof(D3D11_TEXTURE2D_DESC, ArraySize), \"TEX.ArraySize\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Format) == offsetof(D3D11_TEXTURE2D_DESC, Format), \"TEX.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, SampleDesc) == offsetof(D3D11_TEXTURE2D_DESC, SampleDesc), \"TEX.SampleDesc\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Usage) == offsetof(D3D11_TEXTURE2D_DESC, Usage), \"TEX.Usage\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, BindFlags) == offsetof(D3D11_TEXTURE2D_DESC, BindFlags), \"TEX.BindFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, CPUAccessFlags) == offsetof(D3D11_TEXTURE2D_DESC, CPUAccessFlags), \"TEX.CPUAccessFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MiscFlags) == offsetof(D3D11_TEXTURE2D_DESC, MiscFlags), \"TEX.MiscFlags\");",
-            "_Static_assert(sizeof(IM_D3D11_TEX2D_SRV) == sizeof(D3D11_TEX2D_SRV), \"TEX2D_SRV size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MostDetailedMip) == offsetof(D3D11_TEX2D_SRV, MostDetailedMip), \"TEX2D_SRV.MostDetailedMip\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MipLevels) == offsetof(D3D11_TEX2D_SRV, MipLevels), \"TEX2D_SRV.MipLevels\");",
-            "_Static_assert(sizeof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC) == sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC), \"SRV_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Format) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Format), \"SRV.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension), \"SRV.Dim\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D), \"SRV.Tex2D\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip), \"SRV.Tex2D.MostDetailedMip\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels), \"SRV.Tex2D.MipLevels\");",
-            "_Static_assert(sizeof(IM_D3D11_TEX2D_RTV) == sizeof(D3D11_TEX2D_RTV), \"TEX2D_RTV size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_RTV, MipSlice) == offsetof(D3D11_TEX2D_RTV, MipSlice), \"TEX2D_RTV.MipSlice\");",
-            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_VIEW_DESC) == sizeof(D3D11_RENDER_TARGET_VIEW_DESC), \"RTV_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Format) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Format), \"RTV.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension), \"RTV.Dim\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D), \"RTV.Tex2D\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice), \"RTV.Tex2D.MipSlice\");",
-            "_Static_assert(sizeof(IM_D3D11_INPUT_ELEMENT_DESC) == sizeof(D3D11_INPUT_ELEMENT_DESC), \"INPUT_ELEMENT_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticName) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticName), \"IE.SemanticName\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticIndex) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticIndex), \"IE.SemanticIndex\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, Format) == offsetof(D3D11_INPUT_ELEMENT_DESC, Format), \"IE.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlot) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlot), \"IE.InputSlot\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset) == offsetof(D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset), \"IE.Offset\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlotClass) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlotClass), \"IE.Class\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate) == offsetof(D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate), \"IE.StepRate\");",
-            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_BLEND_DESC) == sizeof(D3D11_RENDER_TARGET_BLEND_DESC), \"RT_BLEND_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable), \"RTB.Enable\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend), \"RTB.Src\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlend), \"RTB.Dest\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOp) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOp), \"RTB.Op\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha), \"RTB.SrcA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha), \"RTB.DestA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha), \"RTB.OpA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask), \"RTB.Mask\");",
-            "_Static_assert(sizeof(IM_D3D11_BLEND_DESC) == sizeof(D3D11_BLEND_DESC), \"BLEND_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, AlphaToCoverageEnable) == offsetof(D3D11_BLEND_DESC, AlphaToCoverageEnable), \"BL.A2C\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, IndependentBlendEnable) == offsetof(D3D11_BLEND_DESC, IndependentBlendEnable), \"BL.Indep\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, RenderTarget) == offsetof(D3D11_BLEND_DESC, RenderTarget), \"BL.RT\");",
-            "_Static_assert(sizeof(IM_D3D11_RASTERIZER_DESC) == sizeof(D3D11_RASTERIZER_DESC), \"RASTERIZER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FillMode) == offsetof(D3D11_RASTERIZER_DESC, FillMode), \"RS.Fill\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, CullMode) == offsetof(D3D11_RASTERIZER_DESC, CullMode), \"RS.Cull\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FrontCounterClockwise) == offsetof(D3D11_RASTERIZER_DESC, FrontCounterClockwise), \"RS.CCW\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBias) == offsetof(D3D11_RASTERIZER_DESC, DepthBias), \"RS.Bias\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBiasClamp) == offsetof(D3D11_RASTERIZER_DESC, DepthBiasClamp), \"RS.Clamp\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, SlopeScaledDepthBias) == offsetof(D3D11_RASTERIZER_DESC, SlopeScaledDepthBias), \"RS.Slope\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthClipEnable) == offsetof(D3D11_RASTERIZER_DESC, DepthClipEnable), \"RS.DepthClip\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, ScissorEnable) == offsetof(D3D11_RASTERIZER_DESC, ScissorEnable), \"RS.Scissor\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, MultisampleEnable) == offsetof(D3D11_RASTERIZER_DESC, MultisampleEnable), \"RS.MSAA\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, AntialiasedLineEnable) == offsetof(D3D11_RASTERIZER_DESC, AntialiasedLineEnable), \"RS.AA\");",
-            "_Static_assert(sizeof(IM_D3D11_SAMPLER_DESC) == sizeof(D3D11_SAMPLER_DESC), \"SAMPLER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, Filter) == offsetof(D3D11_SAMPLER_DESC, Filter), \"SMP.Filter\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressU) == offsetof(D3D11_SAMPLER_DESC, AddressU), \"SMP.U\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressV) == offsetof(D3D11_SAMPLER_DESC, AddressV), \"SMP.V\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressW) == offsetof(D3D11_SAMPLER_DESC, AddressW), \"SMP.W\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MipLODBias) == offsetof(D3D11_SAMPLER_DESC, MipLODBias), \"SMP.Bias\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxAnisotropy) == offsetof(D3D11_SAMPLER_DESC, MaxAnisotropy), \"SMP.Aniso\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, ComparisonFunc) == offsetof(D3D11_SAMPLER_DESC, ComparisonFunc), \"SMP.Cmp\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, BorderColor) == offsetof(D3D11_SAMPLER_DESC, BorderColor), \"SMP.Border\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MinLOD) == offsetof(D3D11_SAMPLER_DESC, MinLOD), \"SMP.MinLOD\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxLOD) == offsetof(D3D11_SAMPLER_DESC, MaxLOD), \"SMP.MaxLOD\");",
-            "_Static_assert(sizeof(IM_D3D11_VIEWPORT) == sizeof(D3D11_VIEWPORT), \"VIEWPORT size\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftX) == offsetof(D3D11_VIEWPORT, TopLeftX), \"VP.X\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftY) == offsetof(D3D11_VIEWPORT, TopLeftY), \"VP.Y\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Width) == offsetof(D3D11_VIEWPORT, Width), \"VP.W\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Height) == offsetof(D3D11_VIEWPORT, Height), \"VP.H\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MinDepth) == offsetof(D3D11_VIEWPORT, MinDepth), \"VP.MinD\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MaxDepth) == offsetof(D3D11_VIEWPORT, MaxDepth), \"VP.MaxD\");",
-            "_Static_assert(sizeof(IM_D3D11_BOX) == sizeof(D3D11_BOX), \"BOX size\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, left) == offsetof(D3D11_BOX, left), \"BOX.left\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, top) == offsetof(D3D11_BOX, top), \"BOX.top\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, front) == offsetof(D3D11_BOX, front), \"BOX.front\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, right) == offsetof(D3D11_BOX, right), \"BOX.right\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, bottom) == offsetof(D3D11_BOX, bottom), \"BOX.bottom\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, back) == offsetof(D3D11_BOX, back), \"BOX.back\");",
-            "_Static_assert(IM_D3D11_SDK_VERSION == D3D11_SDK_VERSION, \"SDK_VERSION\");",
-            "_Static_assert(IM_D3D_FEATURE_LEVEL_11_0 == D3D_FEATURE_LEVEL_11_0, \"FL 11_0\");",
-            "_Static_assert(IM_DXGI_ERROR_DEVICE_REMOVED == DXGI_ERROR_DEVICE_REMOVED, \"DEVICE_REMOVED\");",
-            "_Static_assert(IM_DXGI_ERROR_DEVICE_RESET == DXGI_ERROR_DEVICE_RESET, \"DEVICE_RESET\");",
+            *_layout_checks(im_text),
         ]
         for iface, mlist in sorted(by_iface.items()):
             for mname in mlist:
@@ -1663,6 +1782,10 @@ int im_main(void) {
         src = (ROOT / "src" / "window.c").read_text(encoding="utf-8")
         # Strip C block/line comments so comments mentioning InvalidateRect do not false-positive.
         stripped = re.sub(r"/\*.*?\*/|//[^\n]*", "", src, flags=re.S)
+        # The one that any thread may call knows only the handle: it cannot read the state that the owner's way checks.
+        away = re.search(r"^void im_window_look_again\([^)]*\) \{\n.*?^\}", stripped, re.S | re.M).group(0)
+        self.assertEqual(away.count("InvalidateRect("), 1)
+        stripped = stripped.replace(away, "")
         matches = list(re.finditer(r"\bInvalidateRect\s*\(", stripped))
         self.assertEqual(len(matches), 1, f"expected exactly 1 InvalidateRect( call in src/window.c, found {len(matches)}")
         fn = re.search(r"static\s+bool\s+window_invalidate_native\s*\([^)]*\)\s*\{", stripped)

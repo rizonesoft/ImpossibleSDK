@@ -2,6 +2,7 @@
 #include <impossible/settings.h>
 #include <impossible/window.h>
 #include "window_state.h"
+#include "window_native.h"
 #include "monitor_lookup.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -990,6 +991,11 @@ static bool post_msg_checked(HWND handle, UINT msg, WPARAM w, LPARAM l) {
         return false;
     }
     return PostMessageW(handle, msg, w, l) != 0;
+}
+
+/* A paint needs no place in a queue, so it is never refused, and any thread may ask for one. */
+void im_window_look_again(void *native) {
+    (void)InvalidateRect(native, NULL, FALSE);
 }
 
 static bool one_frame_is_settled(const im_window *window, const im_window_state *st) {
@@ -2176,7 +2182,12 @@ dispatch:
                 }
             }
             send(window, handle, (im_event){.kind = IM_SESSION_LOCK_CHANGED, .session_locked = locked});
+            /* What the graphics card showed behind the lock screen nobody saw. */
+            if (!locked && window->state == st && st->instance_id == sid) (void)window_invalidate_native(window, handle, NULL);
         }
+        break;
+    case IM_MSG_CANVAS_SEEN:
+        if (window_is_live(window)) (void)window_invalidate_native(window, handle, NULL);
         break;
     case IM_MSG_FRAME_WAKE:
         /* A continuous stream of posted frames can starve WM_TIMER. */
@@ -2804,6 +2815,10 @@ bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {
     window->backdrop_active = (backdrop != IM_BACKDROP_NONE);
     (void)window_invalidate_full(window, handle);
     return true;
+}
+
+void *im_window_native(const im_window *window) {
+    return window && window->state && !window->state->closing ? window->state->native : NULL;
 }
 
 static bool parent_valid(HWND parent, HWND handle, bool preview) {

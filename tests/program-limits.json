@@ -1,4 +1,9 @@
 [
  {"entry": "gallery.exe", "limits": {"file_kb": 1990, "private_kb": 9000}},
- {"entry": "hello-window.exe", "limits": {"file_kb": 710, "private_kb": 9200}}
+ {"entry": "hello-window.exe", "limits": {"file_kb": 710, "private_kb": 9200}},
+ {"entry": "hello-gpu.exe", "limits": {
+  "file_kb": 104,
+  "private_kb": {"limit": 70000, "why": "the driver of a graphics card keeps its memory in the process"},
+  "first_picture_ms": {"limit": 2000, "why": "Windows loads the driver and makes the device before the first frame"},
+  "idle_ms": {"limit": 40, "why": "the driver of a graphics card has threads of its own that turn while nothing is drawn"}}}
 ]

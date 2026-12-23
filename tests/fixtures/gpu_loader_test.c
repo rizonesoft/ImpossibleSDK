@@ -30,6 +30,7 @@ static int check_status_helpers(void) {
     if (!str_eq(im_gpu_status_name(IM_GPU_NO_FEATURE_LEVEL), "no_feature_level")) return fail("name IM_GPU_NO_FEATURE_LEVEL");
     if (!str_eq(im_gpu_status_name(IM_GPU_NO_MEMORY), "no_memory")) return fail("name IM_GPU_NO_MEMORY");
     if (!str_eq(im_gpu_status_name(IM_GPU_INVALID), "invalid")) return fail("name IM_GPU_INVALID");
+    if (!str_eq(im_gpu_status_name(IM_GPU_LOST), "lost")) return fail("name IM_GPU_LOST");
     if (!str_eq(im_gpu_status_name((im_gpu_status)99), "unknown")) return fail("name out-of-range +99");
     if (!str_eq(im_gpu_status_name((im_gpu_status)-1), "unknown")) return fail("name out-of-range -1");
 
@@ -39,6 +40,7 @@ static int check_status_helpers(void) {
     if (!im_gpu_status_is_no_gpu(IM_GPU_NO_FEATURE_LEVEL)) return fail("is_no_gpu IM_GPU_NO_FEATURE_LEVEL");
     if (im_gpu_status_is_no_gpu(IM_GPU_NO_MEMORY)) return fail("is_no_gpu IM_GPU_NO_MEMORY");
     if (im_gpu_status_is_no_gpu(IM_GPU_INVALID)) return fail("is_no_gpu IM_GPU_INVALID");
+    if (im_gpu_status_is_no_gpu(IM_GPU_LOST)) return fail("is_no_gpu IM_GPU_LOST");
     if (im_gpu_status_is_no_gpu((im_gpu_status)99)) return fail("is_no_gpu +99");
     if (im_gpu_status_is_no_gpu((im_gpu_status)-1)) return fail("is_no_gpu -1");
     return 0;
@@ -53,6 +55,7 @@ int im_main(void) {
     /* 1. Null argument and null close contract. */
     im_test_gpu_get_stats(&st, true);
     if (im_gpu_open(NULL) != IM_GPU_INVALID) return fail("im_gpu_open(NULL) != IM_GPU_INVALID");
+    if (im_gpu_recreate(NULL) != IM_GPU_INVALID) return fail("im_gpu_recreate(NULL) != IM_GPU_INVALID");
     im_gpu_close(NULL);
     im_test_gpu_get_stats(&st, true);
     if (st.load_d3d11_calls != 0 || st.device_released != 0 || st.context_released != 0 || st.factory_released != 0) {

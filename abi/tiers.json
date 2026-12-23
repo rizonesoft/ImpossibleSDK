@@ -354,9 +354,18 @@
         "ID3D11Buffer": [
           "Release"
         ],
+        "ID3D11DepthStencilState": [
+          "Release"
+        ],
+        "ID3D11DepthStencilView": [
+          "Release"
+        ],
         "ID3D11Device": [
+          "CheckMultisampleQualityLevels",
           "CreateBlendState",
           "CreateBuffer",
+          "CreateDepthStencilState",
+          "CreateDepthStencilView",
           "CreateInputLayout",
           "CreatePixelShader",
           "CreateRasterizerState",
@@ -364,22 +373,29 @@
           "CreateSamplerState",
           "CreateShaderResourceView",
           "CreateTexture2D",
+          "CreateTexture3D",
           "CreateVertexShader",
           "GetDeviceRemovedReason",
           "QueryInterface",
           "Release"
         ],
         "ID3D11DeviceContext": [
+          "ClearDepthStencilView",
           "ClearRenderTargetView",
           "ClearState",
           "CopyResource",
+          "CopySubresourceRegion",
           "DrawIndexed",
+          "DrawIndexedInstanced",
+          "Flush",
+          "GenerateMips",
           "IASetIndexBuffer",
           "IASetInputLayout",
           "IASetPrimitiveTopology",
           "IASetVertexBuffers",
           "Map",
           "OMSetBlendState",
+          "OMSetDepthStencilState",
           "OMSetRenderTargets",
           "PSSetConstantBuffers",
           "PSSetSamplers",
@@ -389,10 +405,13 @@
           "RSSetState",
           "RSSetViewports",
           "Release",
+          "ResolveSubresource",
           "Unmap",
           "UpdateSubresource",
           "VSSetConstantBuffers",
-          "VSSetShader"
+          "VSSetSamplers",
+          "VSSetShader",
+          "VSSetShaderResources"
         ],
         "ID3D11InputLayout": [
           "Release"
@@ -415,6 +434,9 @@
         "ID3D11Texture2D": [
           "Release"
         ],
+        "ID3D11Texture3D": [
+          "Release"
+        ],
         "ID3D11VertexShader": [
           "Release"
         ],
@@ -429,7 +451,9 @@
         "IDXGIFactory2": [
           "CreateSwapChainForHwnd",
           "MakeWindowAssociation",
-          "Release"
+          "RegisterOcclusionStatusWindow",
+          "Release",
+          "UnregisterOcclusionStatus"
         ],
         "IDXGISwapChain1": [
           "GetBuffer",

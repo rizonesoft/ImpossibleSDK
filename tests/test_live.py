@@ -4129,6 +4129,15 @@ class LiveReference(unittest.TestCase):
                 self.assertLessEqual(worst_edge, 4, f"{theme} focus visual straight edge diff={worst_edge} > 4")
                 self.assertLessEqual(worst_corner, 48, f"{theme} focus visual corner diff={worst_corner} > 48")
 
+    def test_live_a_picture_of_the_gpu_part_is_on_the_screen(self):
+        """What im_gpu_canvas_present shows is what a person sees; everywhere else no screen shows it (tests/test_gpu.py).
+        A window that another desktop hid shows its picture again by itself when it is back."""
+        exe = _test_binary("gpu-draw-test.exe")
+        self.assertTrue(exe.exists(), f"missing {exe}")
+        run = subprocess.run([str(exe), "software", "screen"], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(run.stdout, "device: software\non the screen\n")
+
     def test_live_mica_backdrop_shows_through_the_window_and_falls_back(self):
         """D01 T01 s12: a window asking for Mica through its frame's material regions gets it from Windows (the screen
         under its see-through client is not the magenta fallback), and once transparency is off the host clears the

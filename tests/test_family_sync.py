@@ -1,6 +1,9 @@
 """What the repositories take from each other, on real git repositories: each planted difference is found and named by its row."""
+import contextlib
 import copy
 import datetime
+import hashlib
+import io
 import json
 import os
 import subprocess
@@ -169,6 +172,9 @@ class Rows(Case):
         self.commit("Owner", {"make.py": inside})
         self.commit("Taker", {"made.txt": "mine\n<!-- page:x -->\nWORDS\n<!-- /page:x -->\nmine too\n"})
         self.assertEqual(self.odd(), [])  # it writes only what differs, between its marks
+        for name in ("Owner", "Taker"):
+            self.git(self.root / "beside" / name, "config", "core.autocrlf", "true")
+        self.assertEqual(self.odd(), [])  # as Git for Windows is set up
         self.commit("Owner", {"make.py": "print('nothing to do')\n"})
         self.assertEqual(self.odd(), [("made.txt", "changed")])
 
@@ -274,6 +280,39 @@ class Rows(Case):
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": "art", "consumer": "Taker", "to": "deep/down", "part": True}]
         self.assertEqual(self.odd(), [("deep/down", "gone")])  # art/set/1.svg is no art/1.svg: a row that is wrong is not hidden either
 
+    def test_rows_that_are_missing_are_found_in_the_folders_that_a_repository_owns_too(self):
+        self.data["owned"].append({"owner": "Taker", "path": "mine"})
+        self.commit("Taker", {"mine/own.svg": "of the taker", "mine/taken.svg": "a", "mine/LOUD.PNG": "x"})
+        self.assertEqual(sorted(self.odd()), [("mine/LOUD.PNG", "no row"), ("mine/taken.svg", "no row")])
+        self.commit("Owner", {"art/BIG.SVG": "big"})
+        self.commit("Taker", {"mine/LOUD.PNG": None, "mine/taken.svg": None, "mine/big.svg": "big"})
+        self.assertEqual(sorted(self.odd()), [("art/BIG.SVG", "no row"), ("mine/big.svg", "no row")])  # both say it is theirs
+        # One row says who took it from whom, and that settles both.
+        self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "mine/big.svg", "consumer": "Owner", "to": "art/BIG.SVG"})
+        self.assertEqual(self.odd(), [])
+
+    def test_rows_that_give_a_file_on_do_not_say_where_it_came_from(self):
+        self.commit("Taker", {"from/else/taken.svg": "a"})  # the owner's art/a.svg or the like, without a row
+        before = self.odd()
+        self.assertEqual(before, [("from/else/taken.svg", "no row")])
+        self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "from/else/taken.svg", "consumer": "Third", "to": "here/taken.svg"})
+        self.assertIn(before[0], self.odd())
+        # Nor does a folder that goes back to the owner of this one, as long as it has only other files of it.
+        self.commit("Taker", {"from/else/mine.svg": "of the taker"})
+        self.commit("Owner", {"back/mine.svg": "of the taker"})
+        self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "from/else", "consumer": "Owner", "to": "back", "part": True})
+        self.assertIn(before[0], self.odd())
+        # Nor does a copy of the same bytes that did go there: it settles that one place there and that one here.
+        self.commit("Taker", {"from/else/mine.svg": "a"})
+        self.commit("Owner", {"back/mine.svg": "a"})
+        self.assertEqual([(path, word) for path, word in self.odd() if path.startswith("from")], [before[0]])
+        self.commit("Taker", {"from/else/mine.svg": "of the taker"})
+        self.commit("Owner", {"back/mine.svg": "of the taker"})
+        # The one that has it from here is no source of it, under whichever name the same bytes stand here.
+        self.data["owned"].append({"owner": "Third", "path": "here"})
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/a.svg", "consumer": "Taker", "to": "from/else/taken.svg"})
+        self.assertNotIn(("from/else/taken.svg", "no row"), self.odd())
+
     def test_rows_that_nobody_could_look_for_are_said(self):
         self.said()
         self.family.repos["Taker"] = family_sync.Unreachable("Taker: nobody answered")
@@ -296,9 +335,14 @@ class Rows(Case):
         self.assertEqual(self.family.status(private=False), [])
 
     def test_rows_of_a_website_need_its_builder_whole_or_not_at_all(self):
-        for more, right in (({}, True), ({"from": "a.py", "args": ["{out}"]}, True), ({"from": "a.py"}, False), ({"args": ["{out}"]}, False), ({"from": "a.py", "args": ["out"]}, False)):
+        for more, right in (({}, False), ({"names": ["a.py", "--names"]}, True), ({"names": ["a.py"], "turns": 500}, True), ({"names": ["a.py"], "turns": 5}, False), ({"names": ["a.py"], "turns": True}, False), ({"names": ["../a.py"]}, False),
+                            ({"names": []}, False), ({"names": "a.py"}, False), ({"names": [5]}, False), ({"from": "a.py", "args": ["{out}"], "names": ["a.py"]}, False), ({"from": "a.py", "args": ["{out}"]}, True), ({"from": "a.py"}, False), ({"args": ["{out}"]}, False), ({"from": "a.py", "args": ["out"]}, False)):
             data = {**DATA, "rows": [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "https://taker.example/", **more}]}
             self.assertEqual(family_sync.check_rows(data) == [], right, more)
+        for args in (None, "{out}", 5, [], [None], {}):  # refused by name, and never a crash
+            with self.subTest(args):
+                data["rows"] = [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "https://taker.example/", "from": "a.py", "args": args}]
+                self.assertIn("rows[0].args: must be a list of words", family_sync.check_rows(data))
         data["rows"] = [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "http://taker.example/"}]
         self.assertIn("rows[0].to", family_sync.check_rows(data)[0])
 
@@ -346,6 +390,30 @@ class Repair(Case):
         self.assertEqual(self.repair(), ([], []))  # a second run finds nothing
         self.assertEqual(self.git(self.far, "rev-list", "--count", "main"), count)
 
+    def test_a_pin_is_held_against_the_workflow_that_proves_its_owner(self):
+        row = next(r for r in self.data["rows"] if r["kind"] == "pin")
+        asked = []
+        family = family_sync.Family(self.data, beside=None, cache=self.root / "cache", now=NOW, there=lambda url: 200,
+                                    get=lambda url, token=None: asked.append(url.split("/workflows/")[1].partition("/")[0]) or self.get(url),
+                                    addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        for more in {}, {"proof": "tests.yml"}, {}:
+            family.pin({**row, **more})
+        self.assertEqual(asked, ["build.yml", "tests.yml"])  # and what one workflow said is not asked twice
+        for proof in ("tests.yml/../../x.yml", "", 5, None):
+            self.assertIn("proof", family_sync.check_rows({**self.data, "rows": [{**row, "proof": proof}]})[0])
+
+    def test_the_command_itself_repairs_and_tells(self):
+        """As program-repair.yml calls it."""
+        family = mock.Mock(partly=["the live page was not read"])
+        words = ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker", "--proof", *YES]
+        for unknown, partly, sure in ([], [], True), ([], ["the live page was not read"], False), (["Owner did not answer"], [], False):
+            family.partly = partly
+            with self.subTest(unknown=unknown, partly=partly), mock.patch.object(sys, "argv", words), mock.patch.object(family_sync, "Family", return_value=family), \
+                    mock.patch.object(family_sync, "repair", return_value=(["a"], ["b"], unknown)) as did, mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(family_sync.main(), int(bool(unknown)))
+                self.assertIs(did.call_args.args[0], family)
+                self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["b"]), sure))
+
     def test_repair_moves_a_pin_only_with_its_proof(self):
         new = self.commit("Owner", {"new.txt": "1"}, days=9)
         self.assertEqual(self.repair(), ([], []))  # pins are asked for by themselves
@@ -372,6 +440,12 @@ class Repair(Case):
         self.assertEqual(family_sync.check_rows(self.data), [])
         done, left = self.repair(pins=True, proof=YES)
         self.assertEqual(done, [])
+        self.assertIn("behind, and it moves only with a review", left[0])
+        self.commit("Owner", {"art/a.svg": "newest"}, days=9)
+        next(r for r in self.data["rows"] if r["to"] == "pictures/a.svg")["review"] = True  # such as a folder that the taker has to put together itself
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        done, left = self.repair()
+        self.assertEqual((done, self.shown("pictures/a.svg")), ([], "newer"))
         self.assertIn("behind, and it moves only with a review", left[0])
 
     def test_repair_leaves_uncommitted_files_alone(self):
@@ -468,7 +542,7 @@ class Docs(Case):
     def setUp(self):
         super().setUp()
         self.data["rows"], self.data["owned"] = [{"kind": "docs", "owner": "Taker", "consumer": "Taker", "to": "docs/guide"}], []
-        self.commit("Taker", {"tools/run.py": 'add("--fast")\n', "data/one.txt": "1", "data/set.json": '{"window": {"size": 5}}', "app.json": '{"label": "Sample", "version": "1.2.3"}'}, days=5)
+        self.commit("Taker", {"tools/run.py": 'parser.add_argument("--fast")\n', "data/one.txt": "1", "data/set.json": '{"window": {"size": 5}}', "app.json": '{"label": "Sample", "version": "1.2.3"}'}, days=5)
         self.commit("Taker", {"docs/guide/a.md": self.GUIDE}, days=4)
 
     def one(self, **more):
@@ -532,45 +606,192 @@ class Docs(Case):
         self.commit("Taker", {"tools/site.py": "raise SystemExit('broken')\n"})
         self.assertEqual(self.one(get=get, there=there), ("changed", "tools/site.py says: broken"))
 
-    def test_docs_website_of_any_size_is_looked_at_whole_in_time(self):
-        names, seen = [f"{n:04}.html" for n in range(400)], set()
-        self.said()
-        for day in range(6):
-            self.family.now = NOW + datetime.timedelta(days=day)
-            look = self.family._some(names)
-            self.assertEqual((len(look), len(set(look)), look[0]), (family_sync.MOST, family_sync.MOST, "0000.html"))
-            seen |= set(look)
-        self.assertEqual(seen, set(names))
-        self.assertEqual(self.family._some(names[:9]), names[:9])
+    def test_docs_website_of_any_size_is_looked_at_whole(self):
+        many = SITE + "for n in range(300):\n    (out / f'{n:03}.html').write_text(str(n), newline='\\n')\n"
+        self.commit("Taker", {"tools/site.py": many})
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        old = []
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0]
+            if name.startswith("nothing-is-here"):
+                return 404, b"nothing"
+            return 200, b"old" if name in old else b'<p>words</p><a href="https://else.example/a#b">x</a>' if not name else str(int(name[:3])).encode()
+
+        def look():
+            return self.one(get=get, there=lambda url: 200)
+        self.assertEqual(look(), ("in step", ""))
+        for name in ("000.html", "150.html", "299.html"):  # wherever the difference is, the first look finds it
+            old[:] = [name]
+            self.assertEqual(look(), ("changed", f"1 of 302 files: https://taker.example/{name}: is not what the program says (200)"))
+
+    def test_docs_website_that_is_large_is_read_in_turns_and_says_so(self):
+        every = [f"{n:03}.svg" for n in range(300)] + ["index.html", "404.html"]
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py"], "turns": 52}]
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        wrong = set()
+        head = self.commit("Taker", {"tools/names.py": f"import json\nprint(json.dumps({every!r}))\n"}, days=0)
+        first = f'<a href="https://github.com/rizonesoft/Taker/commit/{head}">x</a><a href="299.svg">y</a>'.encode()
+        data = {name: name.encode() for name in every} | {"index.html": first}
+        site = json.dumps({"commit": head, "files": {name: hashlib.sha256(b).hexdigest() for name, b in data.items()}}).encode()
+        asked = []
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0] or "index.html"
+            asked.append(name)
+            return (200, site) if name == "site.json" else (404, data["404.html"]) if name.startswith("nothing") else (200, b"old" if name in wrong else data[name])
+        seen = set()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            for day in range(7):  # 302 files, 50 of them a day
+                asked.clear()
+                with mock.patch.object(family_sync.Family, "_turn", lambda family, files, most, day=day, turn=family_sync.Family._turn: (setattr(family, "now", family.now + datetime.timedelta(days=day)), turn(family, files, most))[1]):
+                    word, said = self.one(get=get, there=lambda url: 200)
+                self.assertEqual(word, "in part")  # what was read fits, and that is no pass
+                self.assertRegex(said, r"^4\d of 302 files were read this time$|^50 of 302 files were read this time$|^4[4-6] of 302 files were read this time$")
+                self.assertLessEqual(len(asked), 55)
+                seen |= set(asked)
+        self.assertLessEqual(set(every) - {"404.html"}, seen)
+        asked.clear()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):  # not from the computer of a person
+            self.assertEqual(self.one(get=get, there=lambda url: 200), ("in part", "2 of 302 files were read this time"))
+        self.assertLessEqual(len(asked), 4)
+        with mock.patch.object(family_sync, "Family", lambda *_: self.family), mock.patch.object(family_sync, "load", lambda: self.data), \
+                mock.patch.object(sys, "argv", ["family_sync.py", "check"]), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(family_sync.main(), 1)
+        for name in ("000.svg", "150.svg", "299.svg"):  # the first, the middle and the last one: each is found on its day, and on no other day is the site in step
+            wrong.clear()
+            wrong.add(name)
+            words = []
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                for day in range(7):
+                    with mock.patch.object(family_sync.Family, "_turn", lambda family, files, most, day=day, turn=family_sync.Family._turn: (setattr(family, "now", family.now + datetime.timedelta(days=day)), turn(family, files, most))[1]):
+                        words.append(self.one(get=get, there=lambda url: 200)[0])
+            self.assertEqual(sorted(words), ["changed"] + ["in part"] * 6, name)
+
+    def test_docs_website_that_says_nothing_is_not_asked_for_every_file(self):
+        asked = []
+        old, unknown = program_pages.published({f"{n}.html": "x" for n in range(500)}, "https://taker.example/", lambda url, token=None: asked.append(url) or (0, b""))
+        self.assertEqual((old, len(unknown)), ([], 500))
+        self.assertLess(len(asked), 60)
+
+    def test_docs_website_says_every_kind_of_fault_at_once(self):
+        site = SITE.replace('b">x</a>', 'b">x</a><a href="gone.html#a">y</a><a href="404">z</a><a href="/">home</a><a href="https://mute.example/">m</a>')
+        self.commit("Taker", {"tools/site.py": site})
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        word, said = self.one(get=lambda url, token=None: (404, b"nothing") if "nothing-is-here" in url else (200, b"old"),
+                              there=lambda url: {"https://else.example/a": 404, "https://mute.example/": 0}.get(url, 200))
+        self.assertEqual(word, "changed")
+        self.assertEqual(said, "1 of 2 files: https://taker.example/index.html: is not what the program says (200); links that lead nowhere: https://else.example/a, "
+                               "https://taker.example/gone.html; no answer from https://mute.example/")
 
     def test_docs_website_names_the_commit_it_was_published_from(self):
-        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/"}]
-        head = self.commit("Taker", {"new.txt": "1"}, days=3)
-        page = [200, f'<a href="https://github.com/rizonesoft/Taker/commit/{head[:7]}">x</a>'.encode()]
-        plan, lost = [200, b"<urlset><url><loc>https://taker.example/docs/a.html</loc></url></urlset>"], []
-        look = lambda: self.one(get=lambda url, token=None: tuple(plan if "/sitemap.xml" in url else page), there=lambda url: 404 if url in lost else 200)  # noqa: E731
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py", "--names"]}]
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        names = "import json, sys\nassert sys.argv[1:] == ['--names']\nprint(json.dumps(['index.html', 'docs/a.html', '404.html']))\n"
+        head = self.commit("Taker", {"new.txt": "1", "tools/names.py": names}, days=3)
+        pages, lost, answers = {}, [], {}
+
+        def publish(commit, more=b""):
+            """What the build of that commit puts there: the pages and the list of what they are."""
+            pages.clear()
+            pages[""] = f'<a href="https://github.com/rizonesoft/Taker/commit/{commit[:7]}">x</a><a href="docs/a.html#top">a</a><a href="https://else.example/">e</a>'.encode() + more
+            pages["docs/a.html"] = b"a guide"
+            pages["404.html"] = b"nothing is here"
+            files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items()}
+            pages["site.json"] = json.dumps({"commit": commit, "files": files}).encode()
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0]
+            if name.startswith("nothing-is-here"):
+                return 404, pages["404.html"]
+            return answers.get(name) or ((200, pages[name]) if name in pages else (404, b""))
+
+        def look():
+            return self.one(get=get, there=lambda url: 404 if url in lost else 200)
+        publish(head)
         self.assertEqual(look(), ("in step", ""))
-        page[1] += b'<a href="docs/b.html#top">b</a>'
-        for gone in ("https://taker.example/docs/a.html", "https://taker.example/docs/b.html"):  # what it lists, and what it links to
-            lost[:] = [gone]
-            self.assertEqual(look(), ("changed", f"links that lead nowhere: {gone}"))
+        pages["docs/a.html"] += b" that somebody changed"
+        self.assertEqual(look(), ("changed", "1 of 3 files: https://taker.example/docs/a.html: is not what the program says (200)"))
+        publish(head)
+        lost[:] = ["https://else.example/"]
+        self.assertEqual(look(), ("changed", "links that lead nowhere: https://else.example/"))
         lost.clear()
-        for answer, word in ((404, "changed"), (0, "unreachable")):
-            plan[0] = answer
-            self.assertEqual(look()[0], word)
-        plan[0] = 200
+        publish(head, b'<a href="docs/b.html">b</a>')
+        self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/b.html"))
+        # A page that the first one links has links of its own.
+        for link, says in (("https://gone.example/x", "https://gone.example/x"), ("https://gone.example/edit/x", "https://gone.example/edit/x"), ("https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com/css2?family=X"),
+                           ("https://github.com/rizonesoft/Other/edit/main/gone.md", "https://github.com/rizonesoft/Other/blob/main/gone.md"), ("https://github.com/rizonesoft/Taker/edit/main/new.txt", ""), ("https://fonts.googleapis.com", ""), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
+                           ("https://github.com/rizonesoft/Taker/blob/main/away.c", "https://github.com/rizonesoft/Taker/blob/main/away.c"),
+                           ("https://github.com/rizonesoft/Taker/blob/main/new.txt#L1", ""), ("a", ""), ("../docs/a.html", ""), ("../", "")):
+            with self.subTest(link):
+                publish(head)
+                pages["docs/a.html"] = f'<a href="{link}">x</a>'.encode()
+                files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items() if name != "site.json"}
+                pages["site.json"] = json.dumps({"commit": head, "files": files}).encode()
+                lost[:] = ["https://gone.example/x", "https://gone.example/edit/x", "https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com", "https://github.com/rizonesoft/Other/blob/main/gone.md"]
+                self.assertEqual(look(), ("changed", f"links that lead nowhere: {says}") if says else ("in step", ""))
+        lost.clear()
+        publish(head)
+        for name in ("site.json", "docs/a.html"):
+            for answer, word in (((404, b""), "changed"), ((0, b""), "unreachable"), ((503, b""), "unreachable")):
+                with self.subTest(name, answer=answer):
+                    answers[name] = answer
+                    self.assertEqual(look()[0], word)
+            answers.clear()
+        for bad in (b"no list", b"[]", b'{"commit": 1}', b'{"files": {}}', json.dumps({"commit": "f" * 40, "files": {}}).encode(), json.dumps({"commit": head, "files": {}}).encode(),
+                    json.dumps({"commit": head, "files": {"index.html": hashlib.sha256(pages[""]).hexdigest()}}).encode()):  # none, and one that leaves a page out
+            with self.subTest(bad):
+                answers["site.json"] = (200, bad)
+                self.assertEqual(look()[0], "changed")
+        answers.clear()
+        for name in ("404.html", "docs/a.html"):  # a list that leaves out a page, whether another one links to it or not, and one with a page too many
+            for change in (lambda files, name=name: files.pop(name), lambda files, name=name: files.__setitem__("more.html", files[name])):
+                publish(head)
+                listed = json.loads(pages["site.json"])
+                change(listed["files"])
+                pages["site.json"] = json.dumps(listed).encode()
+                self.assertEqual(look(), ("changed", f"its site.json leaves out {name}" if name not in listed["files"] else "its site.json has what is not of the site: more.html"))
+        publish(head)
         self.commit("Taker", {"new.txt": "2"}, days=0.5)
         self.assertEqual(look(), ("in step", ""))  # its publishing may still be on the way
         self.commit("Taker", {"new.txt": "3"}, days=0)
-        old = page[1]
-        page[1] = f'<a href="https://github.com/rizonesoft/Taker/commit/{self.git(self.root / "Taker.git", "rev-parse", "main~3")}">x</a>'.encode()
+        publish(self.git(self.root / "Taker.git", "rev-parse", "main~3"))
         self.assertEqual(look()[0], "behind")
-        page[1] = b"no commit"
+        pages[""] = b"no commit"
         self.assertEqual(look(), ("changed", "names no commit of main"))
-        page[:] = [0, old]
-        self.assertEqual(look()[0], "unreachable")
-        page[:] = [404, old]
-        self.assertEqual(look()[0], "missing")
+        for answer, word in ((0, "unreachable"), (404, "missing")):
+            answers[""] = (answer, b"")
+            self.assertEqual(look()[0], word)
+
+    def test_docs_day_of_review_is_written_in_one_way(self):
+        for day in ("20261220", "2026-W51-7", "2026-12-32"):  # Python reads the first two, and git would never find them
+            with self.subTest(day):
+                self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("reviewed=2026-12-20", f"reviewed={day}")})
+                word, said = self.one()
+                self.assertEqual(word, "changed")
+                self.assertIn("docs/guide/a.md does not say when it was reviewed", said)
+
+    def test_docs_commands_are_found_however_they_are_written(self):
+        for line in ("python3 ./tools/run.py --gone", "./tools/run.py --gone", "python tools\\run.py --gone", "python3 tools/run.py --fast \\\n    --gone"):
+            with self.subTest(line):
+                self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("python3 tools/run.py --fast", line)})
+                self.assertEqual(self.one(), ("changed", "docs/guide/a.md tools/run.py has no --gone"))
+
+    def test_docs_option_is_one_that_the_tool_takes(self):
+        words = {'GONE = "gone"\nif "--slow" in sys.argv: raise SystemExit(GONE)': False, 'CODE = 2\nif "--slow" in sys.argv: sys.exit(CODE)': False, 'if "--slow" in sys.argv: sys.exit("no {}".format(1))': False,
+                 'if "--slow" in sys.argv: raise Gone': False, 'if "--slow" in sys.argv: sys.exit("no " + why)': False, 'if "--slow" in sys.argv: sys.exit(-1)': False, 'if "--slow" in sys.argv: sys.exit(slow())': True, 'if "--slow" in sys.argv: raise SystemExit': True,
+                 'gone.add("--slow")': False, 'if "--slow" in sys.argv:\n    print("it went")\n    sys.exit(2)': False, 'for a in sys.argv[1:]:\n    if a == "--slow":\n        print("x")\n        raise SystemExit(1)': False,
+                 'if "--slow" in names: pass': False, 'def f(argv):\n    if "--slow" in argv: return 2': False, 'if "--slow" in sys.argv:\n    print(1)\n    sys.exit(0)': True, 'if "--slow" not in sys.argv: sys.exit("say --slow")': True,
+                 'add = parser.add_argument\nadd("--slow")': True, 'rest = sys.argv[1:]\nwhile rest:\n    a = rest.pop(0)\nslow = "--slow" in rest': True, 'if sys.argv[1:] == ["--slow"]: pass': True,
+                 'GONE = {"--slow"}': False, 'GONE = ["--slow"]': False, 'if "--slow" in sys.argv: sys.exit(2)': False, 'if "--slow" in sys.argv:\n    raise SystemExit("gone")': False,
+                 'if "--slow" in sys.argv: parser.error("gone")': False, 'slow = "--slow" in sys.argv': True, 'for a in sys.argv:\n    if a == "--slow": slow = 1': True,
+                 'for a in sys.argv:\n    if a == "-h": sys.exit(0)\n    elif a == "--slow": slow = 1': True, 'at = sys.argv.index("--slow")': True, 'parser.add_argument("--fast", choices=["--slow"])': False,
+                 'parser.add_argument("--slow")': True, 'if "--slow" in sys.argv: pass': True, 'add = p.add_argument\nadd("-s", "--slow", help="x")': True, 'print("--slow was taken out")': False, 'print("--slow")': False,
+                 'subprocess.run(["other", "--slow"])': False, 'parser.add_argument("--fast", help="not --slow")': False, '# "--slow"': False, '"""--slow"""': False}
+        for source, takes in words.items():
+            with self.subTest(source):
+                self.commit("Taker", {"tools/run.py": source + "\n", "docs/guide/a.md": self.GUIDE.replace("--fast", "--slow").replace("reviewed=2026-12-20", "reviewed=2026-12-23")})
+                self.assertEqual("tools/run.py has no --slow" in self.one()[1], not takes)
 
 
 if __name__ == "__main__":
