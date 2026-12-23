@@ -9699,14 +9699,17 @@ class ClipboardTests(unittest.TestCase):
             self.assertEqual(dst_f.read_text(encoding="utf-8"), big_text)
 
             # 3. Bidirectional Windows PowerShell 5.1 file-list interop with multiple non-ASCII paths in order.
-            f1 = tdp / "alpha_caf\u00e9.txt"
+            f1 = tdp / "alpha's caf\u00e9.txt"
             f2 = tdp / "beta_\u6587\u6863.txt"
             f1.write_text("one", encoding="utf-8")
             f2.write_text("two", encoding="utf-8")
             want_paths = [str(f1), str(f2)]
 
+            def quoted(path):  # a name of a person can have an apostrophe, and so their folder
+                return "'" + str(path).replace("'", "''") + "'"
+
             ps_set = tdp / "set_files.ps1"
-            ps_set.write_text(f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n", encoding="utf-8-sig")
+            ps_set.write_text(f"Set-Clipboard -Path @({quoted(f1)}, {quoted(f2)})\n", encoding="utf-8-sig")
             rp1 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
@@ -9726,7 +9729,7 @@ class ClipboardTests(unittest.TestCase):
             ps_get.write_text(
                 f"$items = Get-Clipboard -Format FileDropList\n"
                 f"$lines = $items | ForEach-Object {{ $_.FullName }}\n"
-                f"[System.IO.File]::WriteAllLines('{str(ps_out)}', $lines, [System.Text.UTF8Encoding]::new($false))\n",
+                f"[System.IO.File]::WriteAllLines({quoted(ps_out)}, $lines, [System.Text.UTF8Encoding]::new($false))\n",
                 encoding="utf-8-sig",
             )
             rp2 = subprocess.run(

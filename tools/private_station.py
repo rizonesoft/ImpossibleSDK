@@ -8,8 +8,8 @@ writes there writes over what the person copied. Here the program and all that i
 has no screen, made for this run and gone after it. Works from Windows and WSL and needs no administrator. The program does not start when no such station can be made: the exit code is then 125.
 It gets IMPOSSIBLE_PRIVATE_STATION with the station's name. After the timeout, or when this ends, all that it started ends.
 
-As a module: run(cmd, timeout=60, **options of private_desktop.run) gives a subprocess.CompletedProcess. Only there can the
-program be given input, with input=; from the command line it reads an empty one.
+As a module: run(cmd) gives a subprocess.CompletedProcess, with 124 and 125 as above, and OSError when not even the launcher
+ran. Only there can the program be given input, with input=; from the command line it reads an empty one.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def windows_path(path):
         raise OSError(f"no Windows path for {path}: {error}") from error
 
 
-def run(cmd, *, timeout=60, **options):
+def run(cmd, *, timeout=60, cwd=None, env=None, input=None, capture_output=False, text=False):
     """Run `cmd` on a station of its own."""
     program = str(cmd[0])
     if "/" in program:
@@ -41,11 +41,10 @@ def run(cmd, *, timeout=60, **options):
     inside = [*private_desktop.find_windows_python(), windows_path(Path(__file__).resolve()), "--inside",
               "--timeout", str(timeout), "--", program, *map(str, cmd[1:])]
     try:
-        return private_desktop.run(inside, timeout=timeout + 30, **options)
-    except subprocess.SubprocessError as error:
-        if error.cmd == inside:
-            raise
-        raise OSError(f"a step before the start failed: {error}") from error  # its time limit is not the program's
+        return private_desktop.run(inside, timeout=timeout + 30, cwd=cwd, env=env, input=input,
+                                   capture_output=capture_output, text=text)
+    except subprocess.SubprocessError as error:  # the program's own time limit is kept inside, and ends in 124
+        raise OSError(f"the launcher did not start: {error}") from error
 
 
 def make_station():
@@ -102,7 +101,7 @@ def main(argv=None):
             return run(cmd, timeout=args.timeout).returncode
         env = {**os.environ, "IMPOSSIBLE_PRIVATE_STATION": make_station()}
         return private_desktop._run_windows_private(cmd, timeout=args.timeout, passthrough_stdin=True, env=env).returncode
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired:  # of the program: every other one is an OSError by now
         print(f"private_station: stopped after {args.timeout:g} seconds", file=sys.stderr)
         return 124
     except (OSError, RuntimeError) as error:  # no station, desktop, program or path

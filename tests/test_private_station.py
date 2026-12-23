@@ -52,12 +52,15 @@ class Station(unittest.TestCase):
                   mock.patch.object(sys, "stderr")):
                 self.assertEqual(private_station.main(["--", "program.exe"]), private_station.FAILED)
 
-    def test_a_run_that_takes_too_long_is_124(self):
+    def test_a_launcher_that_hangs_is_125_and_a_program_that_does_is_124(self):
         def slow(cmd, **_):
             raise subprocess.TimeoutExpired(cmd, 1)
         with (mock.patch.object(private_desktop, "run", slow), mock.patch.object(sys, "stderr"),
-              mock.patch.object(private_desktop, "find_windows_python", return_value=["python"])):
-            self.assertEqual(private_station.main(["--", "program.exe"]), 124)
+              mock.patch.object(private_desktop, "find_windows_python", return_value=["python"]),
+              mock.patch.object(private_station, "make_station", return_value="station"),
+              mock.patch.object(private_desktop, "_run_windows_private", slow)):
+            self.assertEqual(private_station.main(["--", "program.exe"]), private_station.FAILED)
+            self.assertEqual(private_station.main(["--inside", "--", "program.exe"]), 124)
 
     def test_a_program_is_needed(self):
         with self.assertRaises(SystemExit), mock.patch.object(sys, "stderr"):
