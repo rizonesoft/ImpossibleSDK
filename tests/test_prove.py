@@ -179,6 +179,7 @@ class WindowsLocalStage(unittest.TestCase):
             repo, custom = Path(tmp, "repo"), Path(tmp, "custom-scratch")
             (repo / ".conclave").mkdir(parents=True)
             (repo / ".conclave/local.toml").write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
+            self.enterContext(mock.patch("windows_capture.is_wsl", return_value=True))  # a hosted Linux runs this test too
             with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
                 prove.windows_scratch_root(repo)
             self.assertFalse(custom.exists())

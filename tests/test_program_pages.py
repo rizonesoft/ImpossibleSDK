@@ -293,6 +293,11 @@ class Screenshots(Program):
                 mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=self.root) as place, \
                 self.assertRaisesRegex(program_pages.PageError, "first-run, light: no folder for the picture: .*No space left"):
             program_pages._obeyed(self.capture, {("first-run", "light"): png([[1, 2], [3, 4]])}, {}, self.root)
+        gone = subprocess.CalledProcessError(1, "wslpath")
+        with mock.patch.object(program_pages.private_desktop, "_wsl_to_win", side_effect=gone), \
+                mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=self.root), \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, dark: no folder for the picture: .*wslpath"):
+            program_pages._take(self.capture, "first-run", "dark")
         place.assert_called_once_with(self.root)  # the setting of the program's own repository goes first
 
     def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
