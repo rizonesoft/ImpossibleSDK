@@ -4,6 +4,8 @@
 #include "../window_native.h"
 
 __declspec(dllimport) IM_D3D_BOOL IM_D3D_CALL GetClientRect(IM_D3D_HWND window, IM_D3D_RECT *out);
+__declspec(dllimport) uintptr_t IM_D3D_CALL SetTimer(IM_D3D_HWND window, uintptr_t id, uint32_t milliseconds, void (IM_D3D_CALL *routine)(IM_D3D_HWND, uint32_t, uintptr_t, uint32_t));
+__declspec(dllimport) IM_D3D_BOOL IM_D3D_CALL KillTimer(IM_D3D_HWND window, uintptr_t id);
 
 enum { PICTURES = 2, WIDEST = 16384, LOOK_MS = 500 };
 
@@ -56,16 +58,26 @@ static void look(void *context) {
     (void)im_mutex_unlock(&clock->lock);
 }
 
-/* Where Windows gives no thread either, each frame that is hidden asks for one again, and what paints meanwhile is what
-   Windows posts. */
+static void IM_D3D_CALL timer_looks(IM_D3D_HWND window, uint32_t message, uintptr_t id, uint32_t time) {
+    (void)message, (void)time;
+    (void)KillTimer(window, id);
+    im_window_look_again(window);
+}
+
 static void clock_starts(im_gpu_canvas *canvas) {
-    if (!canvas->watched && !canvas->clock.thread) (void)IM_GPU_STARTS(im_thread_start(&canvas->clock.thread, look, canvas));
+    if (canvas->watched || canvas->clock.thread) return;
+    if (IM_GPU_STARTS(im_thread_start(&canvas->clock.thread, look, canvas)) == IM_STATUS_OK) (void)KillTimer(canvas->window, (uintptr_t)canvas);
 }
 
 static void was_seen(im_gpu_canvas *canvas, bool seen, bool ends) {
     struct im_gpu_clock *clock = &canvas->clock;
+    if (canvas->watched) return;
     if (!seen) clock_starts(canvas);
-    if (!clock->thread) return;
+    if (!clock->thread) { /* Windows gives no thread either: a timer of the window waits, and the next hidden frame asks again. */
+        if (seen) (void)KillTimer(canvas->window, (uintptr_t)canvas);
+        else (void)SetTimer(canvas->window, (uintptr_t)canvas, LOOK_MS, timer_looks);
+        return;
+    }
     (void)im_mutex_lock(&clock->lock);
     bool changes = ends || clock->hidden == seen;
     clock->hidden = !seen;
@@ -85,8 +97,8 @@ static im_gpu_status watch(im_gpu_canvas *canvas) {
 
 static void free_canvas(im_gpu_canvas *canvas) {
     if (canvas->watched) IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie); /* The factory lives on when the device is lost. */
+    was_seen(canvas, true, true);
     if (canvas->clock.thread) {
-        was_seen(canvas, true, true);
         (void)im_thread_join(&canvas->clock.thread);
         (void)im_cond_destroy(&canvas->clock.change);
         (void)im_mutex_destroy(&canvas->clock.lock);
