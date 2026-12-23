@@ -403,23 +403,25 @@ Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a pr
 **Needs:** windows-host
 **Surface:** no
 
-**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the window gets a frame twice a second, as the sample asks for today. A message with the same number from another program causes one frame at most.
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame. The message carries nothing: it makes the whole window due for painting, which Windows joins into one paint, and the paint of the program draws on the canvas that it has then. So a message that is late, doubled or from another program costs one paint at most. Where Windows refuses to tell, a clock of the window of its own paints it every 500 ms until a frame is seen; where it refuses that clock too, a posted message takes its place. A window that comes back from minimized or from the lock screen is painted by what says so already, also when Windows told nothing.
 
 **Build order:**
 
-1. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back.
-2. Take the message in `src/window.c` and ask for a frame. Done when: the sample needs no clock.
-3. Let `im_gpu_canvas_present` ask by itself where Windows refused to tell. Done when: no program needs to know which of the two it is.
+1. Add both methods to the catalogue of `tools/gen_imports.py` and to `abi/tiers.json`. Done when: `--check` is clean.
+2. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back with the same number.
+3. Take the message in `src/window.c` and make the window due. Done when: the sample needs no clock.
+4. Start the clock of the window from the canvas where Windows refused. Done when: no program needs to know which of the two it is.
 
-- [ ] Add the two methods to `abi/tiers.json` and generate `src/gpu/im_d3d.h` with `tools/gen_imports.py`. Done when: `--check` is clean. Cheaper substitute: a call through a number in the table.
-- [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: the count of both is equal after 100 canvases and 20 losses in `tests/test_gpu.py`. Cheaper substitute: leaving it to the factory.
-- [ ] Ask for a frame in `src/window.c` when the message comes. Done when: a message sent by the test brings one frame, and one after the canvas closed does no harm. Cheaper substitute: a public message number.
-- [ ] Send the window a message from `im_gpu_canvas_present` when it answers `IM_GPU_HIDDEN` and Windows refused to tell, so `src/window.c` asks for a frame half a second later. Done when: with a refused registration in `tests/test_gpu.py` a frame comes, and it touches no closed window. Cheaper substitute: leaving it to each program.
-- [ ] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the frame comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
-- [ ] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
+- [ ] Add `RegisterOcclusionStatusWindow` (21) and `UnregisterOcclusionStatus` (23) to `tools/gen_imports.py` and `abi/tiers.json`, and generate `src/gpu/im_d3d.h`. Done when: `--check` is clean and a call through each reaches Windows. Cheaper substitute: a call through a number in the table.
+- [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: `tests/test_gpu.py` counts 100 and more registrations that worked, each taken back once with its own number, over 100 canvases and 20 losses. Cheaper substitute: leaving it to the factory.
+- [ ] Make the window due in `src/window.c` when the message comes, without the frame clock of the program. Done when: a window without `tick` and one with a frame already asked for are both painted once, two messages at once bring one paint, and one after the canvas closed, after the window closed or for a new canvas does no harm. Cheaper substitute: `im_window_request_frame`, which only calls `tick` and takes the place of the clock of the program.
+- [ ] Paint every 500 ms from a clock of the window while a canvas is hidden that Windows refused to watch. Done when: with a refused registration paints come one after another and end with the first frame that is seen or with the canvas, and with a refused clock too a posted message brings the next one. Cheaper substitute: leaving it to each program.
+- [ ] Hold the way back from minimized and from the lock screen. Done when: a minimized window that is restored presents again without any message of ours, and an unlocked session makes the window due. Cheaper substitute: trusting the message alone.
+- [ ] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the paint comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
+- [ ] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: `tools/program_limits.py` measures `own_idle_ms` under 10 for the sample on the private desktop, drawing with Direct3D and hidden, and measures more with the clock put back. Cheaper substitute: a longer wait.
 - [ ] Commit: `sdk: a hidden canvas is told when it is seen`
 
-**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0 and the limit of the sample fails when its clock is put back.
+**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0, and the measure of the sample goes over its limit when its clock is put back. The way from hidden to seen is run on GitHub, whose machine has no person at it: a second desktop is shown there and taken away again, and the canvas presents by itself.
 
 ## Verification
 
