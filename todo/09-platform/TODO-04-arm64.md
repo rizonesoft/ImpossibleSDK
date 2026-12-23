@@ -17,6 +17,7 @@ title: "TODO-04 -- Windows on arm64"
 - `docs/specs/2026-11-27-sdk-as-platform-design.md`: "What does the SDK add?" item 4 and the order rule: arm64 is independent of the other platform work.
 - `todo/README.md`: the `arm64-host` Need, met by the kit's own probe.
 - -> XREF: D09 T02 §6 -- the private-name import library is generated per machine, so §4 here extends that tool
+- -> XREF: D09 T06 §5 -- the limits of a small machine, of which the oldest arm64 processor is one
 - -> XREF: D09 T01 §9 -- the C++ proof sample is the second sample proved on arm64
 - Consumer: Recto `todo/00-workspace/TODO-06-impossible-sdk-platform.md` §14, which keeps its present arm64 build until this file is done
 
@@ -55,6 +56,7 @@ title: "TODO-04 -- Windows on arm64"
 
 - [ ] Add the aarch64 tool hashes (`aarch64-w64-mingw32-clang`, `-windres`) to the `runs` of llvm-mingw in `toolchain.json`. Done when: `tools/bootstrap.py` verifies them on both hosts. Cheaper substitute: trusting the archive.
 - [ ] Set `CMAKE_SYSTEM_PROCESSOR` and the compilers from `IMPOSSIBLE_MACHINE` in `cmake/toolchain.cmake`. Done when: configuring with `arm64` names the aarch64 compiler and the default stays x64. Cheaper substitute: a second toolchain file.
+- [ ] Build arm64 for ARMv8.0-A (`-march=armv8-a`) in `cmake/toolchain.cmake`, the processor of a Raspberry Pi 4, which serves the 3 as well (request `1798038581743748-c0a08f`). Done when: `tests/test_seed.py` finds no instruction of a later version, such as an LSE atomic, in the archives. Cheaper substitute: the default of the compiler.
 - [ ] Make `tools/build.py` build both machines when asked, in `tools/build.py`. Done when: `python3 tools/build.py --machine arm64` configures and builds. Cheaper substitute: manual CMake.
 - [ ] Commit: `cmake: choose the compiler by machine`
 
@@ -75,6 +77,7 @@ The x64 start-up assembly and the x86 floating-point flags do not apply on arm64
 
 - [ ] Write `src/chkstk_arm64.S` and select by machine in `cmake/ImpossibleSDK.cmake`. Done when: a 1 MB stack frame in `tests/fixtures/selftest.c` runs on arm64. Cheaper substitute: a smaller frame limit.
 - [ ] Replace `-mno-mmx -mno-sse -mno-sse2 -mno-80387` by `-mgeneral-regs-only` for arm64 in `cmake/ImpossibleSDK.cmake`. Done when: `ImpossibleParts` and `ImpossibleUI` build and the no-float check of `tests/test_parts.py` passes. Cheaper substitute: allowing floating point.
+- [ ] Give each file of `ui/simd` that is written for x86 its portable way on arm64. Done when: the pixel tests of `tests/test_ui.py` give the same bytes with and without it. Cheaper substitute: leaving the fast way out without a test.
 - [ ] Check `src/*.c` for x64-only code (inline assembly, `__builtin_ia32_*`) in `tests/test_seed.py`. Done when: the test names any use and none remains. Cheaper substitute: a one-time grep.
 - [ ] Commit: `src: arm64 start-up and flags`
 
