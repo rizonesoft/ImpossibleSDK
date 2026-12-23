@@ -217,7 +217,10 @@ def main():
         raise SystemExit(f"error: {name} is not a program name (letters and digits, capital first)")
     manifest = {"name": name, "label": args.label, "version": "0.0.0", "tier": int(args.window), "opens": [], "needs": []}
     said = "".join(ch for ch in args.label if ch not in app_json_mod.PAGE_FORBIDDEN).strip()
-    manifest["page"] = {"line": f"{said or name}, a program for Windows and Impossible OS.", "topics": ["windows", "impossible-os"],
+    line = f"{said or name}, a program for Windows and Impossible OS."
+    if app_json_mod.check_page_text(line, "page.line", 20, 160):  # a label may begin or read as a line of a README may not
+        line = f"{name}, a program for Windows and Impossible OS."
+    manifest["page"] = {"line": line, "topics": ["windows", "impossible-os"],
                         "address": None, "repository": None, "highlights": [], "screenshots": []}
     if args.window and args.tier < 1:
         parser.error("a window needs --tier 1 or higher")
@@ -232,19 +235,24 @@ def main():
     if manifest_faults:
         detail = "; ".join(f"{field}: {msg}" for field, msg in manifest_faults)
         raise SystemExit(f"error: invalid app.json inputs ({detail})")
-    if root.exists():
-        raise SystemExit(f"error: {root} already exists: choose another name, or delete it if an earlier run was stopped while it wrote")
     safe_dir = str(SDK.resolve()).replace("\\", "/")
     if safe_dir.startswith("//"):
         safe_dir = f"%(prefix)/{safe_dir}"
     commit = subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 
+    root.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        root.mkdir()  # whoever makes the folder owns it, and nobody else writes or deletes in it
+    except FileExistsError:
+        raise SystemExit(f"error: {root} already exists: choose another name, or delete it if an earlier run was stopped while it wrote") from None
     try:
         fill(root, name, args, manifest, commit)
-    except BaseException as error:  # the folder is this run's own, and half a program is in the way of the next run
+    except BaseException as error:  # half a program is in the way of the next run
         shutil.rmtree(root, ignore_errors=True)
+        left = f"{root} could not be deleted whole: delete it, and then run this again" if root.exists() else f"nothing of {root} is left: run this again when that is put right"
         if isinstance(error, OSError):
-            raise SystemExit(f"error: {error}; nothing of {root} is left, so run this again when that is put right") from None
+            raise SystemExit(f"error: {error}; {left}") from None
+        print(f"stopped: {left}", file=sys.stderr)
         raise
     if args.tier != manifest["tier"]:
         print(f"note: CMakeLists.txt allows up to tier {args.tier}; app.json starts at tier {manifest['tier']} to match the starter's imports")

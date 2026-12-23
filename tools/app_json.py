@@ -472,7 +472,10 @@ def _parse_json_no_dups(text):
             out[key] = value
         return out
 
-    data = json.loads(text, object_pairs_hook=hook)
+    try:
+        data = json.loads(text, object_pairs_hook=hook)
+    except RecursionError:
+        raise ValueError("lists or objects stand too deep in each other") from None
     if dups:
         return None, [("$", f"duplicate JSON key {key!r}") for key in dups]
     return data, []

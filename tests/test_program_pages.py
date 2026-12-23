@@ -133,7 +133,52 @@ class Readme(Program):
             with mock.patch.object(program_pages.os, "replace", side_effect=error), self.assertRaises(OSError):
                 program_pages.readme(self.root, write=True, members=MEMBERS)
             self.assertEqual((self.text(), sorted(p.name for p in self.root.iterdir())), (before, names))
+        opened = os.fdopen
+
+        class Full:  # the disk fills while the bytes are written, and not when the file is put in its place
+            def __init__(self, handle, mode):
+                self.file = opened(handle, mode)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.file.close()
+
+            def write(self, data):
+                self.file.write(data[:9])
+                raise OSError(28, "No space left on device")
+        with mock.patch.object(program_pages.os, "fdopen", Full), self.assertRaises(OSError):
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertEqual((self.text(), sorted(p.name for p in self.root.iterdir())), (before, names))
         self.assertTrue(program_pages.readme(self.root, write=True, members=MEMBERS))
+
+    def test_readme_that_somebody_saves_meanwhile_keeps_what_they_wrote(self):
+        text, real = self.text().replace("They stay", "They were saved just now, and stay"), program_pages._alone
+
+        def slow(*given):
+            (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
+            return real(*given)
+        with mock.patch.object(program_pages, "_alone", slow), self.assertRaisesRegex(program_pages.PageError, "somebody changed it"):
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertEqual(self.text(), text)
+
+    def test_readme_shows_the_name_as_it_is_written(self):
+        from pages import MarkdownIt
+        (self.root / "identity/banner-dark.png").unlink()
+        (self.root / "identity/banner-light.png").unlink()
+        for label in ("Editor #", "~~Demo~~", "C# *Pad*", "A_b_c"):
+            with self.subTest(label):
+                self.manifest["label"] = label
+                self.save()
+                program_pages.readme(self.root, write=True, members=MEMBERS)
+                self.assertIn(f"<h1>{label}</h1>", MarkdownIt("commonmark").enable("strikethrough").render(self.text()))
+
+    def test_a_list_of_the_family_that_never_ends_is_a_fault(self):
+        path = self.root / "deep.json"
+        path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        with self.assertRaisesRegex(program_pages.PageError, "deep.json: .*too deep"):
+            program_pages.family(path)
 
     def test_readme_marks_that_do_not_fit_are_refused(self):
         whole = self.text()
@@ -165,11 +210,8 @@ class Readme(Program):
 
     def test_readme_is_written_by_the_sdk_that_the_program_is_pinned_to(self):
         import app_build
-        here = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
         pin = lambda commit: (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": commit}), encoding="utf-8")  # noqa: E731
         self.assertIsNone(program_pages.pinned_tool(self.root))  # no pin
-        pin(here)
-        self.assertIsNone(program_pages.pinned_tool(self.root))
         old = self.root.parent / "old"
         (old / "tools").mkdir(parents=True)
         pin("0" * 40)
@@ -182,6 +224,32 @@ class Readme(Program):
                 program_pages.main()
             self.assertEqual((ended.exception.code, self.text()), (3, before))
             asked.assert_called_with("0" * 40)
+
+    def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
+        import app_build
+        sdk = self.root.parent / "SDK"
+        for folder in ("tools", "site", "abi"):
+            shutil.copytree(ROOT / folder, sdk / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+        shutil.copyfile(ROOT / ".gitattributes", sdk / ".gitattributes")
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        git = lambda *more: subprocess.run(["git", "-C", str(sdk), *more], check=True, capture_output=True, text=True, env={**who, **os.environ}).stdout.strip()  # noqa: E731
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "the SDK")
+        (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": git("rev-parse", "HEAD")}), encoding="utf-8")
+        real, listed = app_build.sdk_at, sdk / "site/family.json"
+        with mock.patch.object(program_pages, "SDK", sdk), mock.patch.object(app_build, "sdk_at", lambda commit: real(commit, sdk, self.root.parent / "cache")):
+            self.assertIsNone(program_pages.pinned_tool(self.root))
+            listed.write_text(listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"'), encoding="utf-8")
+            for change in ("not committed", "committed"):
+                with self.subTest(change):
+                    tool = program_pages.pinned_tool(self.root)
+                    for command in ("readme", "check"):
+                        done = subprocess.run([sys.executable, "-B", str(tool), command, str(self.root), *(["--no-pictures"] if command == "check" else [])], capture_output=True, text=True)
+                        self.assertNotIn("README.md: the part", done.stderr)
+                    self.assertIn("[Impossible OS](", self.text())
+                    self.assertNotIn("Renamed Here", self.text())
+                git("commit", "-qam", "a later one") if change == "not committed" else None
 
     def test_readme_needs_the_files_it_names(self):
         for name, says in (("identity/banner-light.png", "not the other"), ("docs/screenshots/first-run-dark.png", "first-run-dark.png: missing"), ("LICENSE", "LICENSE: missing")):
@@ -484,7 +552,7 @@ class Website(Program):
                 with self.assertRaisesRegex(program_pages.PageError, "docs/guide/keys.md: " + re.escape(says)):
                     self.site()
 
-    def test_two_programs_have_their_own_words_and_colours(self):
+    def test_site_of_two_programs_has_the_words_and_colours_of_each(self):
         one = self.site()
         self.manifest.update(name="Other", label="Another One", version="2.0.0")
         self.manifest["page"].update(line="It does something else entirely.", address="https://other.impossibleos.co/", repository="https://github.com/rizonesoft/Other")
@@ -551,6 +619,47 @@ class Website(Program):
         (outside / "private.png").write_bytes(b"not for anybody")
         (self.root / "identity/social-preview.png").symlink_to(outside / "private.png")
         self.assertNotIn(b"not for anybody", self.site().values())
+
+    def test_site_gives_a_name_with_quotes_whole_to_who_links_it(self):
+        self.manifest["label"] = 'Sample "Pro"'
+        self.save()
+        self.assertIn('property="og:title" content="Sample &quot;Pro&quot;"', self.site()["index.html"])
+
+    def test_site_shows_an_example_that_names_another_host_and_refuses_a_page_that_loads_one(self):
+        self.guide("start", "# Start here\n\nWhat to do first.\n\nWrite `url(https://example.org/font)`:\n\n```\n@import \"https://example.org/x.css\"\n```\n")
+        self.assertIn("url(https://example.org/font)", self.site()["docs/start.html"])
+        for text in ('<p style="background:url(https://bad.example/x)">x</p>', "<style>p{background:url(https://bad.example/x)}</style>", '<script src="https://bad.example/x.js"></script>'):
+            with self.subTest(text):
+                said = []
+                page = mock.Mock(files={"index.html": text}, address="https://sample.impossibleos.co/", fault=said.append)
+                program_site.Site.check(page)
+                self.assertRegex("".join(said), "loads from another host: https://bad.example/x")
+
+    def test_site_of_a_guide_whose_name_ends_in_index_has_its_own_address(self):
+        self.guide("reindex", "# Index it again\n\nWhen the list is old.\n")
+        files = self.site()
+        self.assertIn('<link rel="canonical" href="https://sample.impossibleos.co/docs/reindex.html">', files["docs/reindex.html"])
+        self.assertIn("<loc>https://sample.impossibleos.co/docs/reindex.html</loc>", files["sitemap.xml"])
+        self.assertIn("<loc>https://sample.impossibleos.co/docs/</loc>", files["sitemap.xml"])
+
+    def test_site_stands_at_the_root_of_its_host(self):
+        self.manifest["page"]["address"] = "https://example.org/tools/"
+        self.save()
+        with self.assertRaisesRegex(program_pages.PageError, "stands at the root of its host, and not at https://example.org/tools/"):
+            self.site()
+
+    def test_site_search_knows_what_stands_before_the_first_heading(self):
+        self.guide("short", "# Look inside\n\nFor who builds it.\n\nPress `F12` to inspect.\n")
+        entry = next(e for e in json.loads(self.site()["docs/search.json"]) if e["u"] == "short.html")
+        self.assertEqual((entry["k"], "Press F12 to inspect." in entry["x"]), ("F12", True))
+
+    def test_site_that_gets_its_first_guide_replaces_the_one_without(self):
+        out, held = self.root.parent / "grown", self.root.parent / "held"
+        (self.root / "docs/guide").rename(held)
+        program_site.write(self.site(), out)
+        held.rename(self.root / "docs/guide")
+        program_site.write(self.site(), out)
+        self.assertTrue((out / "docs/index.html").is_file())
 
     def test_site_takes_its_colour_from_the_icon_and_stays_readable(self):
         red = self.site()["style.css"]

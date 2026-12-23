@@ -93,6 +93,40 @@ class Stopped(unittest.TestCase):
             self.assertEqual((root / "mine.txt").read_text(), "mine")
 
 
+    def test_a_folder_that_somebody_else_made_meanwhile_is_theirs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            licence, root = Path(folder, "LICENSE"), Path(folder, "Demo")
+            licence.write_bytes(sample_program.LICENSE)
+            real = subprocess.run
+
+            def other(*args, **more):  # another run makes the folder while this one asks for the commit
+                root.mkdir(exist_ok=True)
+                (root / "theirs.txt").write_text("theirs")
+                return real(*args, **more)
+            argv = ["new_app.py", str(root), "--label", "Demo", "--tier", "1", "--license", str(licence)]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(new_app.subprocess, "run", other), self.assertRaisesRegex(SystemExit, "already exists"):
+                new_app.main()
+            self.assertEqual([p.name for p in root.iterdir()], ["theirs.txt"])
+
+    def test_what_could_not_be_deleted_is_said(self):
+        with tempfile.TemporaryDirectory() as folder:
+            licence, root = Path(folder, "LICENSE"), Path(folder, "Demo")
+            licence.write_bytes(sample_program.LICENSE)
+            argv = ["new_app.py", str(root), "--label", "Demo", "--tier", "1", "--license", str(licence)]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(new_app, "write", side_effect=OSError(28, "No space left on device")), \
+                    mock.patch.object(new_app.shutil, "rmtree"), self.assertRaisesRegex(SystemExit, "could not be deleted whole: delete it"):
+                new_app.main()
+
+    def test_a_label_that_no_line_may_begin_with_still_makes_a_program(self):
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, who), contextlib.redirect_stdout(io.StringIO()):
+            licence, root = Path(folder, "LICENSE"), Path(folder, "NetViewer")
+            licence.write_bytes(sample_program.LICENSE)
+            with mock.patch.object(sys, "argv", ["new_app.py", str(root), "--label", ".NET Viewer", "--tier", "1", "--license", str(licence)]):
+                new_app.main()
+            self.assertTrue(json.loads((root / "app.json").read_text(encoding="utf-8"))["page"]["line"].startswith("NetViewer, a program"))
+
+
 class Refused(unittest.TestCase):
     def test_nothing_is_created(self):
         invalid_tier = str(max(tiers_mod.tier_numbers()) + 1)

@@ -31,7 +31,10 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const pages = ['index.html', '404.html', ...(await readdir(join(site, 'docs')).catch(error => { if (program && error.code === 'ENOENT') return []; throw error; })).filter(n => n.endsWith('.html')).map(n => 'docs/' + n)];
 const docs = pages.some(n => n.startsWith('docs/'));
 const sample = program ? (docs ? pages.find(n => n.startsWith('docs/') && n !== 'docs/index.html') : 'index.html') : 'docs/install.html';
-const entry = program && docs ? JSON.parse(await readFile(join(site, 'docs/search.json'), 'utf8'))[0] : {t: 'im_write', u: 'api-file.html#im_write'};
+const known = program && docs ? JSON.parse(await readFile(join(site, 'docs/search.json'), 'utf8')) : [];
+// Where the words of a search may lead first: a title or a heading of the guide has every one of them.
+const answers = text => known.filter(e => text.toLowerCase().split(/\s+/).every(word => `${e.t} ${e.h}`.toLowerCase().includes(word))).map(e => e.u);
+const entry = program && docs ? known[0] : {t: 'im_write', u: 'api-file.html#im_write'};
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const faults = [];
 const browser = await chromium.launch();
@@ -169,7 +172,8 @@ try {
       await page.waitForSelector('#r0');
       await page.keyboard.press('ArrowDown');
       const chosen = await page.evaluate(() => new URL(document.querySelector('#r0').dataset.url, location.href).href);
-      if (!program && !chosen.endsWith('/docs/' + entry.u)) faults.push(`${name}: searching for ${entry.t} offers ${chosen} first`);
+      const right = program ? answers(entry.t) : [entry.u];
+      if (!right.some(u => chosen.endsWith('/docs/' + u))) faults.push(`${name}: searching for ${entry.t} offers ${chosen} first`);
       await page.keyboard.press('Enter');
       await page.waitForURL(url => url.href === chosen, {timeout: 5000}).catch(() => faults.push(`${name}: searching for ${entry.t} led to ${page.url()}`));
       await context.close();
@@ -200,7 +204,7 @@ try {
   await context.close();
 
   // The page of the family shows each state that was found, those without a row of their own included.
-  if (pages.includes('docs/family.html')) {
+  if (!program && pages.includes('docs/family.html')) {
     const page = await browser.newPage();
     await page.goto(`${base}/docs/family.html`);
     const listed = await page.evaluate(() => [...document.querySelectorAll('#family-rows tbody tr[data-row]')].map(row => row.dataset.row));

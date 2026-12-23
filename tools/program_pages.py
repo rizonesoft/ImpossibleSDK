@@ -153,7 +153,7 @@ def facts(program):
 
 def _plain(text):
     """Text that Markdown shows as it is."""
-    return re.sub(r"([\\`*_\[\]|])", r"\\\1", html.escape(text, quote=False))
+    return re.sub(r"([\\`*_\[\]|~#])", r"\\\1", html.escape(text, quote=False))
 
 
 def _picture(dark, light, alt, width):
@@ -178,7 +178,7 @@ def parts(fact, members):
     label, repository = _plain(fact["label"]), fact["repository"]
     head = '<div align="center">\n\n'
     if fact["banner"]:
-        head += _picture("identity/banner-dark.png", "identity/banner-light.png", f"{fact['label']}: {fact['line']}", "100%") + "\n"
+        head += _picture("identity/banner-dark.png", "identity/banner-light.png", f"{fact['label']}: {fact['line']}", "100%") + "\n<br>\n<br>\n\n"
     else:
         head += f"# {label}\n\n"
     if fact["build"] and repository:
@@ -246,7 +246,8 @@ def readme(program, write=False, members=None):
     if not _file(root, "README.md"):
         raise PageError(["README.md: missing"])
     try:
-        text = path.read_bytes().decode("utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
         raise PageError([f"README.md: not UTF-8 ({error})"]) from None
     line = "\r\n" if "\r\n" in text else "\n"
@@ -268,6 +269,8 @@ def readme(program, write=False, members=None):
             old.append(name)
             text = text[:start] + body + text[end:]
     if old and write:
+        if path.read_bytes() != raw:
+            raise PageError(["README.md: somebody changed it while its parts were made: run this again"])
         _replace(path, text.encode("utf-8"))
     return old[::-1]
 
@@ -421,6 +424,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
     """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
     twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes.
     What is live and right goes into bodies, when that is given."""
+    from pages import address_of
     address, mark = address.rstrip("/"), int(time.time())
     names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
 
@@ -430,7 +434,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
         if len(silent) >= 20:
             return None, f"{address}/{name}: not asked for, because nobody answers"
         missing = name == "404.html"
-        status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
+        status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else address_of(name)}?at={mark}")
         want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
         right = (status == 404) == missing and (_digest(body).encode() if digests else body) == want
         if right and bodies is not None:
@@ -510,14 +514,14 @@ def new_readme(label, prose):
 
 
 def pinned_tool(program):
-    """This tool as the SDK has it that the program is pinned to, or None when that is this one. app_build.py checks the README with that
-    one, whose list of the family may be another. A copy of a commit has no history and is asked for itself."""
+    """This tool as the SDK has it that the program is pinned to, or None when that is this one, with nothing of it changed. app_build.py
+    checks the pages with that one, whose list of the family may be another. A copy of a commit has no history and is asked for itself."""
     if not (Path(program) / "sdk.json").is_file() or not (SDK / ".git").exists():
         return None
     import app_build
     commit = app_build.pinned(Path(program))
-    here = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if commit == here:
+    same = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "diff", "--quiet", commit, "--", "tools", "site", "abi"], capture_output=True)
+    if same.returncode == 0:
         return None
     tool = app_build.sdk_at(commit) / "tools/program_pages.py"
     if not tool.is_file():
@@ -544,6 +548,8 @@ def main():
     if args.command == "site" and args.check == bool(args.out):
         parser.error("site needs --out DIR, or --check without it")
     try:
+        if args.command in ("readme", "check") and (tool := pinned_tool(args.program)):
+            raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]]).returncode)
         if args.command == "check":
             old, unknown = check(args.program, args.built, pictures=not args.no_pictures, online=args.live)
             for text in unknown:
@@ -565,8 +571,6 @@ def main():
             print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
             return
         if args.command == "readme":
-            if tool := pinned_tool(args.program):
-                raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]]).returncode)
             old, what = readme(args.program, write=not args.check), "README.md: the part"
         else:
             old, what = screenshots(args.program, args.built, write=not args.check), "screenshot"
