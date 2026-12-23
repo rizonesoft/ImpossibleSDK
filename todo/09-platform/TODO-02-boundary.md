@@ -45,10 +45,10 @@ title: "TODO-02 -- The Windows Boundary"
 | 6 | §6 | Private-name import library | §1, §5 | [x] |
 | 7 | §7 | Link only objects built here | §6 | [x] |
 | 8 | §8 | Private names only in the Windows layer | §6 | [x] |
-| 9 | §9 | Source check for Windows headers | -- | [ ] |
+| 9 | §9 | Source check for Windows headers | -- | [x] |
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [x] |
 | 11 | §11 | Exported-header check | §10 | [x] |
-| 12 | §12 | Portable parts stay portable | §6, §8 | [ ] |
+| 12 | §12 | Portable parts stay portable | §6, §8 | [x] |
 | 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [x] |
 | 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [ ] |
 | 15 | §15 | Boundary checks on the site | §14 | [ ] |
@@ -283,6 +283,9 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a fixture that includes `<windows.h>` only for `HANDLE` fails with its own diagnostic.
 
+> **Verified:** 2026-12-23 | §9 | 8352060c236d91a7e3fba1317e2d2983fc5a7a25
+> **Review:** `docs/reviews/d09-t02-s9.json`
+
 ## 10. Markers on untyped pointers in headers
 
 > **Started:** 2026-12-02T01:29Z
@@ -356,9 +359,12 @@ Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing 
 - [x] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile, and in the build of the library `tools/link_check.py` refuses a part whose compiler read the header, by a flag, another header or a branch for Windows. Cheaper substitute: a review rule.
 - [x] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: what `llvm-nm` lists as undefined, less what the part and the parts it depends on define, is on the allow-list, for the operating system and for Windows, and a call behind `#ifdef _WIN32` fails with its name. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and `tools/check_parts.py` refuses every other part that says so.**
 - [x] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic, which names the part, the symbol and the file, when the library is made and at the last link. Cheaper substitute: the generic one.
-- [ ] Commit: `tests: every portable part is checked`
+- [x] Commit: `tests: every portable part is checked`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, and `tests.test_parts.PortableParts` and `PrivateNameBoundary` pass with their planted parts.
+
+> **Verified:** 2026-12-23 | §12 | 7463b1b1ae75e3e804cc99fc607cb9f7aa8c30db
+> **Review:** `docs/reviews/d09-t02-s12.json`
 
 ## 13. One effective tier for build and packaging
 

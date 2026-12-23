@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,593 symbols, 8,116 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,658 symbols, 8,482 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -270,6 +270,14 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `TicketDiagonal` | four pixels stand between the two notches, and a perforation shorter than two of them would not read | `7bf4aba3b3b8f10e` | 2026-12-23 a794a878 |
 | `BuildingYurt` | the review before asked for this smooth, broad dome, and a yurt has a low round roof on an upright wall | `b836f788184ee1f2` | 2026-12-23 e99a9d4e |
 | `TextAsterisk` | every end is the round cap of the set, on a pixel centre, as in each other symbol with lines of text | `cb0b15fb3e02c308` | 2026-12-23 60440a8d |
+| `SaveImage` | the accent marks the sign at the corner, as in every symbol that carries one | `ab61d5a2c4c7d582` | 2026-12-23 a40ffca6 |
+| `Prompt` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `64619b228aab901f` | 2026-12-23 816597b5 |
+| `ResizeTable` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `cb6580f45dc23a81` | 2026-12-23 5ee8a144 |
+| `ResizeVideo` | two lines meet in the tip at a right angle with the round join of the set, and the frame has the corner of every frame here | `fe37efa0eae1a59d` | 2026-12-23 7f43e341 |
+| `CloudBeaker` | a ground is cut along the box of its mark, a whole pixel away, as beside every mark that is not round | `1147d18de8cfc2d0` | 2026-12-23 5ea19bf6 |
+| `SlideEraser` | a ground is cut along the box of its mark, a whole pixel away, as beside every mark that is not round | `8d449b2824b1f439` | 2026-12-23 998e7d66 |
+| `TextColumnOneWideLightning` | measured: the ink ends at the edge of the live area, 15 of 16, one clear column from the end of the grid | `22ae947b9c06e5db` | 2026-12-23 d201e6f8 |
+| `ContactCardGroup` | the card is the one of every contact card in the set, whose portrait passed with its own symbol | `0c5ec785a0b677fd` | 2026-12-23 9bb069b8 |
 
 ## Artist and font handoff (2026-12-15)
 

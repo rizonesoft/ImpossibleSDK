@@ -19,7 +19,7 @@
 
 <!-- site:family -->
 
-[Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Iodine](https://iodine.impossibleos.co/)
+[Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Icons](https://icons.impossibleos.co/) · [Impossible Cursors](https://cursors.impossibleos.co/) · [Impossible Wallpapers](https://wallpapers.impossibleos.co/) · [Impossible Sounds](https://sounds.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Iodine](https://iodine.impossibleos.co/)
 
 <!-- /site:family -->
 
@@ -212,7 +212,7 @@ Each has its own repository, and all of them are at their start. The list is [`s
 | [Calculator](https://github.com/rizonesoft/Calculator) | A calculator |
 | [Minesweeper](https://github.com/rizonesoft/Minesweeper) | A mine-finding puzzle whose boards never need a guess |
 | [Sudoku](https://github.com/rizonesoft/Sudoku) | Sudoku with a generator, a solver and hints that explain themselves |
-| [Screensavers](https://github.com/rizonesoft/Screensavers) | Original screensavers in one program |
+| [Screensavers](https://github.com/rizonesoft/Screensavers) | Six original screensavers for Windows, drawn live |
 | [Heliograph](https://github.com/rizonesoft/Heliograph) | Messages and jobs between agent sessions on one machine |
 
 <!-- /site:programs -->
