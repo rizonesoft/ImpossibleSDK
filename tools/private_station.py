@@ -6,10 +6,11 @@
 A private desktop (tools/private_desktop.py) hides windows, but all desktops of a station share one clipboard: a test that
 writes there writes over what the person copied. Here the program and all that it starts share a desktop on a station that
 has no screen. Works from Windows and WSL, needs no administrator, and waits when another run of the same person has the
-station. What its clipboard holds at the start can be from an earlier run. The program does not start when no such station can be made: the exit code is then 125.
+station. Its clipboard is empty at the start. The program does not start when no such station can be made: the exit code is then 125.
 It gets IMPOSSIBLE_PRIVATE_STATION with the station's name. After the timeout, or when this ends, all that it started ends.
 
-As a module: run(cmd, timeout=60, **options of private_desktop.run) gives a subprocess.CompletedProcess.
+As a module: run(cmd, timeout=60, **options of private_desktop.run) gives a subprocess.CompletedProcess. Only there can the
+program be given input, with input=; from the command line it reads an empty one.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import ctypes
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -43,7 +45,8 @@ def join_station():
     """Move this process to a station that has no screen, so it is not the person's, or raise OSError.
 
     Only an administrator may make one with a name of its own. For others Windows has one for each sign-in, which another
-    program may have made already. Runs take turns in that one."""
+    program may have made already. Runs take turns in that one, and do not start when somebody else has something on its
+    clipboard. Gives the name and the file that says that what is there is of a run."""
     from ctypes import wintypes
     user32, kernel32 = (ctypes.WinDLL(name, use_last_error=True) for name in ("user32", "kernel32"))
     user32.CreateWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
@@ -77,7 +80,25 @@ def join_station():
     name = private_desktop.current_window_station_name()
     if not name or name.lower() == "winsta0":
         raise OSError(0, f"this is the station {name!r}")
-    return name
+    ours = Path(tempfile.gettempdir(), f"impossible-station-{name.strip('$')}")  # left behind by a run that was killed
+    if user32.CountClipboardFormats() and not ours.exists():
+        raise OSError(0, f"the clipboard of the station {name!r} holds something of another program")
+    ours.touch()
+    clear(user32)
+    return name, ours
+
+
+def clear(user32=None):
+    """Empty the clipboard of this process's station. False when that did not work."""
+    user32 = user32 or ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    for _ in range(20):
+        if user32.OpenClipboard(None):
+            done = user32.EmptyClipboard()
+            user32.CloseClipboard()
+            return bool(done)
+        time.sleep(.05)
+    return False
 
 
 def main(argv=None):
@@ -91,17 +112,20 @@ def main(argv=None):
         parser.error("name a program after --")
     if not args.inside:
         return run(cmd, timeout=args.timeout).returncode
+    ours = None
     try:
-        name = join_station()
-    except OSError as error:
-        print(f"private_station: {error}. The program was not started.", file=sys.stderr)
-        return FAILED
-    try:
+        name, ours = join_station()
         return private_desktop._run_windows_private(cmd, timeout=args.timeout, passthrough_stdin=True,
                                                     env={**os.environ, "IMPOSSIBLE_PRIVATE_STATION": name}).returncode
     except subprocess.TimeoutExpired:
         print(f"private_station: stopped after {args.timeout:g} seconds", file=sys.stderr)
         return 124
+    except OSError as error:  # no station, or no desktop or program on it
+        print(f"private_station: {error}. The program was not started.", file=sys.stderr)
+        return FAILED
+    finally:
+        if ours and clear():
+            ours.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

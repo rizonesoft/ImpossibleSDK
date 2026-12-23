@@ -446,12 +446,31 @@ static HANDLE start_holder(uint32_t ms) {
     return NULL;
 }
 
+#define ONE_FILE "C:\\one.txt"
+
 static bool clipboard_is(const char *want) {
     char *text = NULL;
     size_t length = 0;
     bool ok = im_clipboard_get_text(NULL, &text, &length) && length == cstr_len(want) && str_eq(text, want);
     im_clipboard_free(text);
     return ok;
+}
+
+/* What copy_kind put there, read back. */
+static bool kind_is_there(int kind, const char *text, size_t length) {
+    if (kind == 0) return clipboard_is(text);
+    if (kind == 1) {
+        im_clipboard_files files = {0};
+        bool ok = im_clipboard_get_files(NULL, &files) && files.count == 1 && str_eq(files.paths[0], ONE_FILE);
+        im_clipboard_files_free(&files);
+        return ok;
+    }
+    uint8_t *data = NULL;
+    size_t got = 0;
+    bool ok = im_clipboard_get_private(NULL, "ImpossibleSDK.Lost", &data, &got) && got >= length;
+    for (size_t i = 0; ok && i < length; i++) ok = data[i] == (uint8_t)text[i];
+    im_clipboard_free(data);
+    return ok && clipboard_is(text);
 }
 
 static bool clipboard_is_empty(void) {
@@ -462,20 +481,21 @@ static bool clipboard_is_empty(void) {
     return !got && im_clipboard_last_error() == IM_CLIPBOARD_ERR_NO_DATA && !CountClipboardFormats();
 }
 
+/* The blocks in use, or 0 when they could not all be counted. */
 static size_t heap_blocks(void) {
     HANDLE heap = GetProcessHeap();
     PROCESS_HEAP_ENTRY entry = {0};
     size_t blocks = 0;
-    HeapLock(heap);
+    if (!HeapLock(heap)) return 0;
     while (HeapWalk(heap, &entry))
         if (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) blocks++;
-    HeapUnlock(heap);
-    return blocks;
+    bool all = GetLastError() == ERROR_NO_MORE_ITEMS;
+    return HeapUnlock(heap) && all ? blocks : 0;
 }
 
 /* One way to copy: text, files, or a private format with text. */
 static bool copy_kind(im_window *owner, int kind, const char *text, size_t length) {
-    static const char *const files[] = {"C:\\one.txt"};
+    static const char *const files[] = {ONE_FILE};
     if (kind == 0) return im_clipboard_set_text(owner, text, length);
     if (kind == 1) return im_clipboard_set_files(owner, files, 1);
     return im_clipboard_set_private_with_text(owner, "ImpossibleSDK.Lost", (const uint8_t *)text, length, text, length);
@@ -502,9 +522,12 @@ static int test_isolated(void) {
                 CHECK(error == IM_CLIPBOARD_ERR_LOST, "a failure after the clearing is LOST");
                 CHECK(clipboard_is_empty(), "nothing is there after a failure behind the clearing");
             }
-            CHECK(im_clipboard_set_text(NULL, "again", 5) && im_clipboard_last_error() == IM_CLIPBOARD_OK,
+            /* The same copy again, with the error still standing. */
+            im_win_clipboard_test_fail_stage(stage);
+            CHECK(!copy_kind(&owner, kind, "new", 3) && im_clipboard_last_error() == error, "it fails in the same way");
+            CHECK(copy_kind(&owner, kind, "again", 5) && im_clipboard_last_error() == IM_CLIPBOARD_OK,
                   "trying again works and ends the error");
-            CHECK(clipboard_is("again"), "the text of the second try is there");
+            CHECK(kind_is_there(kind, "again", 5), "what the second try copied is there");
         }
     }
     im_win_clipboard_test_fail_stage(3);
@@ -531,7 +554,9 @@ static int test_isolated(void) {
                 CHECK(!copy_kind(NULL, kind, big, LONG), "each planted failure is a failure");
             }
             CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear it again");
-            CHECK(heap_blocks() < before + TIMES / 2, "forty failed copies keep no memory");
+            size_t after = heap_blocks();
+            CHECK(before && after, "the heap can be counted");
+            CHECK(after < before + TIMES / 2, "forty failed copies keep no memory");
         }
     }
     CHECK(CLIP_FREE(big), "free the long text");
