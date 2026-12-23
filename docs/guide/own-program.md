@@ -66,7 +66,7 @@ What the program says about itself: its `name`, `label`, `version`, `tier`, the 
 
 ## Who writes its README?
 
-You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
+You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. Run it again after a change of `app.json`, or with `--check` to hear which part is old. It shows a screenshot as large as the window is, so the light and the dark picture must be equally wide. The facts are listed in [app.json](../app-json.md).
 
 ## Who makes its website?
 
