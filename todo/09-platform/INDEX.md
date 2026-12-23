@@ -7,5 +7,6 @@
 - [TODO-03 -- The GPU Tier](TODO-03-gpu.md)
 - [TODO-04 -- Windows on arm64](TODO-04-arm64.md)
 - [TODO-05 -- Interfaces for Outside Toolkits](TODO-05-toolkits.md)
+- [TODO-06 -- Machine Levels](TODO-06-machine-levels.md)
 
 ## Completed TODOs
