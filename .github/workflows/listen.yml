@@ -36,8 +36,7 @@ jobs:
           npx playwright-core install chromium
       - name: What it says
         run: node tools/site/a11y/listen.mjs "${{ runner.temp }}/site" "${{ runner.temp }}/spoken.txt"
-      - uses: actions/upload-artifact@v7
+      - name: Every word of it
         if: always()
-        with:
-          name: spoken
-          path: ${{ runner.temp }}/spoken.txt
+        shell: bash
+        run: cat "$RUNNER_TEMP/spoken.txt"
