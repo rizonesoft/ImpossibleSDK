@@ -56,9 +56,9 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [x] |
-| 23 | §23 | Time from input to picture | §18, §22 | [ ] |
-| 24 | §24 | Resource use of a running program | §23 | [ ] |
-| 25 | §25 | Speed and resource limits in every program | §23, §24 | [ ] |
+| 23 | §23 | Time from input to picture | §18, §22 | [x] |
+| 24 | §24 | Resource use of a running program | §23 | [x] |
+| 25 | §25 | Speed and resource limits in every program | §23, §24 | [x] |
 | 26 | §26 | Facts, family list and README of a program | -- | [ ] |
 | 27 | §27 | Real screenshots of a program | §26 | [ ] |
 | 28 | §28 | Website of a program | §26, §27 | [ ] |
@@ -773,6 +773,9 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k time` exits 0 on Windows, and each planted wait fails.
 
+> **Verified:** 2026-12-23 | §23 | 6cc8ae3c8f7bca7464ceae040a63c548731d7c2a
+> **Review:** `docs/reviews/d01-t01-s23.json`
+
 ## 24. Resource use of a running program
 
 A program that leaks or works while nothing happens is not seen by any test of its own. This section measures it with the same driver as `§23`.
@@ -798,6 +801,9 @@ A program that leaks or works while nothing happens is not seen by any test of i
 - [x] Commit: `tools: idle processor time, memory, handles and size of a running program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k resources` exits 0 on Windows, and each planted fault fails.
+
+> **Verified:** 2026-12-23 | §24 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d01-t01-s24.json`
 
 ## 25. Speed and resource limits in every program
 
@@ -827,6 +833,9 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 - [x] Commit: `tools: every program is held to its limits of speed and resources`
 
 **Test checkpoint:** `python3 -m unittest tests.test_apps tests.test_program_limits` exits 0 on Windows, and each planted fault fails the build.
+
+> **Verified:** 2026-12-23 | §25 | ef77fa2856b1780f78146fcef7b83502f056468a
+> **Review:** `docs/reviews/d01-t01-s25.json`
 
 ## 26. Facts, family list and README of a program
 
