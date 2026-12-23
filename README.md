@@ -49,7 +49,7 @@ Impossible SDK is the C kit that the programs of [Impossible OS](https://github.
 
 <!-- site:small -->
 
-- **Small.** The console sample is 3 KB and the window sample 643 KB, with nothing beside them to install.
+- **Small.** The console sample is 4 KB and the window sample 643 KB, with nothing beside them to install.
 
 <!-- /site:small -->
 - **A list, not a promise.** Every function a program may call is in [`abi/tiers.json`](abi/tiers.json). The build reads the finished program's imports and fails on anything else.
@@ -213,6 +213,7 @@ Each has its own repository, and all of them are at their start. The list is [`s
 | [Minesweeper](https://github.com/rizonesoft/Minesweeper) | A mine-finding puzzle whose boards never need a guess |
 | [Sudoku](https://github.com/rizonesoft/Sudoku) | Sudoku with a generator, a solver and hints that explain themselves |
 | [Screensavers](https://github.com/rizonesoft/Screensavers) | Original screensavers in one program |
+| [Heliograph](https://github.com/rizonesoft/Heliograph) | Messages and jobs between agent sessions on one machine |
 
 <!-- /site:programs -->
 
