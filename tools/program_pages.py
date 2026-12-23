@@ -150,7 +150,7 @@ def facts(program):
         raise PageError(faults)
     shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
     return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
-            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"]}
 
 
 def _width(path):
@@ -408,6 +408,12 @@ def about(fact, get=_get):
         if status == 404:
             old.append(f"{where}: has no release v{fact['version']}, and the pages offer it")
         elif status != 200:
+            unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
+    elif fact["version"] != "0.0.0":  # made, and said to be kept back
+        status = get(f"https://api.github.com/repos/{where}/releases/tags/v{fact['version']}", token=os.environ.get("GH_TOKEN"))[0]
+        if status == 200:
+            old.append(f"{where}: has the release v{fact['version']}, and app.json says that it is unreleased")
+        elif status != 404:
             unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
     want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
     return old + [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"

@@ -115,6 +115,12 @@ class Readme(Program):
         self.assertIn("https://github.com/rizonesoft/Sample/releases/tag/v1.2.0", self.text())
         self.assertIn("https://github.com/rizonesoft/Sample/actions/workflows/build.yml/badge.svg?branch=main", self.text())
         self.assertNotIn("no download yet", self.text())
+        self.manifest["page"]["unreleased"] = True  # made, and not out
+        self.save()
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertIn("no download yet", self.text())
+        self.assertNotIn("1.2.0", self.text())
+        self.assertNotIn("1.2.0", program_pages.site(self.root, members=MEMBERS)["index.html"])
 
     def test_readme_keeps_the_bytes_of_the_prose(self):
         for line in ("\n", "\r\n"):
@@ -681,6 +687,12 @@ class Drift(Program):
         for status, old, unknown in ((200, [], []), (404, ["rizonesoft/Sample: has no release v1.2.3, and the pages offer it"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
             with self.subTest(status):
                 self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
+        (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3", "page": {**PAGE, "unreleased": True}}), encoding="utf-8")
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        for status, old, unknown in ((404, [], []), (200, ["rizonesoft/Sample: has the release v1.2.3, and app.json says that it is unreleased"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
+            with self.subTest(status, unreleased=True):
+                self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
 
     def test_no_answer_is_said_and_is_no_difference(self):
         for answer in ((0, b""), (503, b"busy"), (403, b"no")):
@@ -926,6 +938,9 @@ class Facts(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.faults(**{name: "1"}), [(f"page.{name}", "is computed, never written here")])
         self.assertEqual(self.faults(motto="x"), [("page.motto", "unknown key")])
+        self.assertEqual(self.faults(unreleased=True), [])
+        for wrong in (False, "true", 1):
+            self.assertEqual(self.faults(unreleased=wrong), [("page.unreleased", "must be true, or not there: a released version says nothing")])
 
     def test_readme_each_unsafe_value_is_named(self):
         shot = PAGE["screenshots"][0]

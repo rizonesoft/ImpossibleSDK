@@ -214,6 +214,20 @@ static int geometry(void) {
     CHECK(im_content_dialog_input(&d,&drag,false) && d.offset==D(591));
     drag.kind=IM_INPUT_POINTER_UP;
     CHECK(im_content_dialog_input(&d,&drag,false) && !d.captured);
+    // A pen moves the content as a finger does, a mouse does not.
+    im_fixed after=d.offset;
+    im_input_event pen={.kind=IM_INPUT_POINTER_DOWN,.pointer_id=9,.dev_x=D(90),.dev_y=D(185)}, press=pen;
+    pen.device=IM_DEVICE_PEN;
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.captured);
+    pen.kind=IM_INPUT_POINTER_MOVE;
+    pen.dev_y+=D(40);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after-D(40));
+    pen.dev_y-=D(40);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    pen.kind=IM_INPUT_POINTER_UP;
+    CHECK(im_content_dialog_input(&d,&pen,false) && !d.captured);
+    press.device=IM_DEVICE_MOUSE;
+    CHECK(im_content_dialog_input(&d,&press,false) && !d.captured && d.offset==after);
     CHECK(d.layout.buttons[0].bottom==D(275));
     m.width=D(600);
     m.height=D(850);

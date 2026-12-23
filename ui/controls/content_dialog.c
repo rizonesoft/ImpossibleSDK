@@ -245,7 +245,7 @@ static void on_pointer(im_content_dialog *d, const im_input_event *e) {
     }
     d->hover=target;
     if (e->kind==IM_INPUT_POINTER_DOWN && !d->captured) {
-        if (target==IM_DIALOG_ROOT && e->device==IM_DEVICE_TOUCH && inside(d->layout.content,x,y)) {
+        if (target==IM_DIALOG_ROOT && e->device!=IM_DEVICE_MOUSE && inside(d->layout.content,x,y)) {
             target=IM_DIALOG_CONTENT;
             d->drag_y=y;
         } else if (!im_content_dialog_enabled(d,target)) return;
