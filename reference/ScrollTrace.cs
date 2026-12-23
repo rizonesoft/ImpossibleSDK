@@ -62,7 +62,7 @@ public static class ScrollTrace
             view.ScrollTo(x, y, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
             await Task.Delay(250);
         }
-        int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 the rest
+        int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 snap points, bars, screen readers and a view in a view, 3 a wheel at the edges
         async Task Measure(string name, double x, double y, Func<List<double>, Task> act, int milliseconds)
         {
             if (now != part) return;
@@ -225,6 +225,14 @@ public static class ScrollTrace
 
         Save();
         if (part == 1) return;
+        now = 3;
+        // Less way than a notch wants: which edge, how much there is and whether the view is in another one.
+        foreach (int left in new[] { 10, 20, 40 })
+        {
+            await Measure($"edge_first_{left}", 500, left, Wheel(1, 120, 0), 1500);
+            await Measure($"edge_last_{left}", 500, ContentHeight - Height - left, Wheel(1, -120, 0), 1500);
+        }
+        await Measure("edge_last_two", 500, ContentHeight - Height - 60, Wheel(2, -120, 60), 1500);
         now = 2;
         // It has to come to a point by itself: only then it knows, for the next notch, that it stands on one (IdleStateEntered).
         view.ScrollPresenter.VerticalSnapPoints.Add(rows);
@@ -236,10 +244,13 @@ public static class ScrollTrace
             await Wheel(1, -120, 0)(inputs);
         }, 4000);
         view.ScrollPresenter.VerticalSnapPoints.Remove(rows);
-        states = await StatesAsync(window, view);
-        Save();
-        provider = await ProviderAsync(view);
-        Save();
+        if (part == 2)
+        {
+            states = await StatesAsync(window, view);
+            Save();
+            provider = await ProviderAsync(view);
+            Save();
+        }
         canvas.Children.Remove(view);
 
         // A view in a view: what the inner one has no way left for.
@@ -270,6 +281,13 @@ public static class ScrollTrace
         inner.VerticalScrollMode = ScrollingScrollMode.Disabled;
         await Nested("nest_disabled_wheel", 400, Wheel(1, -120, 0));
         await Nested("nest_disabled_drag", 400, Drag(outer, 200, 230, 0, -8, 15));
+        inner.VerticalScrollMode = ScrollingScrollMode.Enabled;
+        now = 3;
+        foreach (int left in new[] { 10, 20, 40 })
+        {
+            await Nested($"nest_edge_first_{left}", left, Wheel(1, 120, 0));
+            await Nested($"nest_edge_last_{left}", 800 - left, Wheel(1, -120, 0));
+        }
 
         Save();
     }
