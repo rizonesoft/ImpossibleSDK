@@ -1598,6 +1598,19 @@ class SourceCheck(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "what the compiler makes of its options is not known for a.obj"):
             source_check.understood({"command": f"{clang} --no-such-option -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
 
+    def test_a_file_that_calls_itself_a_compiled_module_is_read_like_any_other(self):
+        """The compiler does not say that it read a compiled module, so one that it names was taken in as text."""
+        self.tree({"vendor.pcm": b"CPCH\n#include <windows.h>\n\0", "a.cpp": ""})
+        answers = {"inputs": "a.obj\0", "compdb-targets": json.dumps([{"command": "clang", "file": "a.cpp", "output": "a.obj"}]),
+                   "deps": "a.obj: #deps 2, deps mtime 1 (VALID)\n    a.cpp\n    vendor.pcm\n"}
+
+        def ninja(command, **_):
+            return subprocess.CompletedProcess(command, 0, stdout=answers[command[4]], stderr="")
+        with mock.patch.object(source_check.subprocess, "run", side_effect=ninja), mock.patch.object(source_check, "understood", return_value=({"a.cpp"}, set())):
+            files, _, said = source_check.compiled(self.root, ["app"])
+        faults, _ = source_check.check(files, read=[], said=said)
+        self.assertEqual([Path(fault.split(": ")[0]).name for fault in faults], ["vendor.pcm:3"])
+
     def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
         def shut(folder, onerror):
             onerror(PermissionError(13, "Permission denied", str(folder)))

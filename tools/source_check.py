@@ -176,10 +176,7 @@ def compiled(out, targets):
     if not objects or objects - read:
         raise SystemExit(f"error: what the compiler read is not known for {', '.join(sorted(objects - read)[:3]) or ', '.join(targets)}")
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
-    # What this build itself compiled of a module and reads again: the source of it is among the files as well.
-    built = {Path(out, name).resolve() for name, _, rule in (line.rpartition(": ") for line in ask("targets", "all").splitlines()) if "_COMPILER_" in rule}
-    made = {path for path in theirs if path.suffix == ".pcm" and path in built and path.name not in code}
-    return [path for path in theirs if path not in made], sorted(files - set(theirs)), {"code": code, "macros": macros}
+    return theirs, sorted(files - set(theirs)), {"code": code, "macros": macros}
 
 
 def _lines(path):
