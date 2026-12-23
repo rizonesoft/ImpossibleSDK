@@ -9,6 +9,7 @@
 extern "C" {
 #endif
 
+/* The window of <impossible/window.h>. */
 struct im_window;
 
 /* An open GPU session holding the Direct3D 11 device, context and DXGI factory. */
@@ -70,6 +71,7 @@ typedef enum im_gpu_format {
 /* Vertices, instances, indices or the constants of a shader on the card. */
 typedef struct im_gpu_buffer im_gpu_buffer;
 
+/* What a buffer holds. */
 typedef enum im_gpu_buffer_kind {
     IM_GPU_VERTICES = 1, /* Of the vertices of a shape, or of its instances. */
     IM_GPU_INDICES = 2,  /* 16 bits each, or 32 with wide_indices in the draw. */
@@ -91,6 +93,7 @@ void im_gpu_buffer_close(im_gpu_buffer *buffer);
 /* A picture on the card, which shaders read and draws write. */
 typedef struct im_gpu_texture im_gpu_texture;
 
+/* What a texture is. */
 typedef struct im_gpu_texture_info {
     im_gpu_format format;
     int width, height; /* 1 to 16,384 pixels, or 2,048 with depth. */
@@ -122,6 +125,7 @@ void im_gpu_texture_close(im_gpu_texture *texture);
 /* A vertex shader and a pixel shader with what the first one reads from the buffers. */
 typedef struct im_gpu_program im_gpu_program;
 
+/* The type of one input of a vertex shader. */
 typedef enum im_gpu_type {
     IM_GPU_FLOAT = 1,
     IM_GPU_FLOAT2 = 2,
@@ -130,6 +134,7 @@ typedef enum im_gpu_type {
     IM_GPU_COLOR = 5 /* 4 bytes, red first, that the shader reads as four numbers from 0 to 1. */
 } im_gpu_type;
 
+/* One input of a vertex shader, and where it stands in a vertex or instance. */
 typedef struct im_gpu_input {
     const char *name;    /* The semantic in the shader without its number, such as "TEXCOORD". */
     int number;          /* The number behind it. */
@@ -202,6 +207,7 @@ typedef enum im_gpu_sampling {
     IM_GPU_NEAREST_REPEAT = 3
 } im_gpu_sampling;
 
+/* A texture that a shader reads, and how. */
 typedef struct im_gpu_view {
     im_gpu_texture *texture;
     im_gpu_sampling sampling; /* Of the sampler with the same number as the texture. */
@@ -215,12 +221,14 @@ typedef enum im_gpu_blend {
     IM_GPU_COVERAGE = 3 /* Its alpha says how many of the four samples it covers. */
 } im_gpu_blend;
 
+/* What a draw does with the depth of its target. */
 typedef enum im_gpu_depth_use {
     IM_GPU_NO_DEPTH = 0,
     IM_GPU_DEPTH_TEST = 1,          /* Only what is as near as the depth or nearer is drawn. */
     IM_GPU_DEPTH_TEST_AND_WRITE = 2 /* And its own depth is kept. */
 } im_gpu_depth_use;
 
+/* A part of a target. */
 typedef struct im_gpu_rect {
     int x, y, width, height; /* Pixels. All four 0 is the whole target. */
 } im_gpu_rect;
