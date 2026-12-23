@@ -37,7 +37,6 @@ OWN = ("src", "ui", "parts", "include", "samples")
 # What the SDK names and does not hold: a header of Linux, for its tests there, and one of the pinned source of the C++ library.
 ELSEWHERE = ("sys/syscall.h", "include/to_chars_floating_point.h")
 CODE = {".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp", ".ixx", ".cppm"}
-SKIPPED = {"build", "node_modules", "__pycache__"}
 LONGEST = 64 << 20  # bytes of one file; the longest that anybody ships as one, SQLite, has 9 MB
 # What the toolchain's folder holds beside Windows' headers. C++ has a folder of its own there.
 PORTABLE = set("""assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp signal stdalign stdarg stdatomic stdbit
@@ -46,6 +45,8 @@ PORTABLE = set("""assert complex ctype errno fenv float inttypes iso646 limits l
     sys/fcntl sys/file sys/param sys/stat sys/time sys/types sys/unistd sys/utime""".split())
 # In C++ a line that begins so takes in a header or a module, and the name may come out of a macro.
 IMPORT = re.compile(r"^\s*(?:export\s+)?import(?:\s*$|\s*([<\"].*)$|\s*(:(?!:).*)$|\s+([A-Za-z_].*)$)")
+DEFINE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)")
+EMBED = re.compile(r"^\s*#\s*embed\s*(?:<([^>]+)>|\"([^\"]+)\")")
 MODULE = re.compile(r"^\s*(?:export\s+)?module\s+([\w.]+)\s*(:\s*[\w.]+)?")
 
 
@@ -97,11 +98,11 @@ def included(line):
 
 
 def files_of(folder, faults):
-    """Every file in a folder. What cannot be listed, or is a link, is a fault, for nobody looked into it."""
+    """Every file in a folder, whatever the folders in it are called. What cannot be listed, or is a link, is a fault, for nobody looked into it."""
     def closed(error):
         faults.append(f"{Path(error.filename or folder).as_posix()}:1: cannot be read: {error.strerror}")
     for top, folders, names in os.walk(folder, onerror=closed):
-        folders[:] = sorted(n for n in folders if n not in SKIPPED and not n.startswith("."))
+        folders.sort()
         for path in [Path(top, n) for n in [*folders, *sorted(names)]]:
             if path.is_symlink() or path.is_junction():
                 if path.name in folders or path.suffix.lower() in CODE:
@@ -131,9 +132,9 @@ def compiled(out, targets):
     if not objects or objects - read:
         raise SystemExit(f"error: what the compiler read is not known for {', '.join(sorted(objects - read)[:3]) or ', '.join(targets)}")
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
-    rest = sorted(files - set(theirs))
-    # A font or picture that #embed takes in is data. No compiler reads code with a zero byte in it.
-    return [path for path in theirs if path.suffix.lower() in CODE or b"\0" not in path.read_bytes()], rest
+    # What the compiler made of a module and reads again: the source of it is among the files as well.
+    made = {path for path in theirs if path.suffix == ".pcm" and path.read_bytes()[:4] == b"CPCH"}
+    return [path for path in theirs if path not in made], sorted(files - set(theirs))
 
 
 def _lines(path):
@@ -143,8 +144,10 @@ def _lines(path):
             raise OSError("is no file")
         if path.stat().st_size > LONGEST:
             raise OSError(f"is longer than {LONGEST >> 20} MB")
+        if (zero := path.read_bytes().find(b"\0")) >= 0:
+            raise ValueError(path.read_bytes().count(b"\n", 0, zero) + 1, "has a zero byte, which no code has")
         return check_parts._logical_lines_for_file(path, path.as_posix())
-    except (check_parts.PartsError, OSError, UnicodeError) as error:
+    except (check_parts.PartsError, OSError, UnicodeDecodeError) as error:
         cause = error.__cause__ if isinstance(error.__cause__, UnicodeDecodeError) else error
         line = cause.object[:cause.start].count(b"\n") + 1 if isinstance(cause, UnicodeDecodeError) else 1
         raise ValueError(line, str(error)) from error
@@ -153,29 +156,40 @@ def _lines(path):
 def check(folders, layer=(), read=None, absent=(), headers=None):
     """(faults, number of files read). A folder may be one file. `read` is what the compiler read beside these files: it
     knows then what every name led to, and one that led nowhere was in a condition that does not hold. Without it such a
-    name is a fault."""
+    name is a fault. The compiler reads data too: a file without the ending of code is data when an #embed names it and no
+    #include does."""
     headers, others = headers or windows_headers(), other_headers()
     layer = {Path(path).resolve() for path in layer}
     windows = {f"/include/{Path(path).as_posix().lower().rpartition('/include/')[2]}" for path in read or ()}
     toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
     seen, given, faults, imports, modules = set(), set(), [], [], {"std", "std.compat"}
-    waiting, known = deque(), {}
+    waiting, known, macros, maybe, embedded = deque(), {}, set(), [], set()
 
     def learn(path):
         known.setdefault(path.name.lower(), []).append(path)
     for folder in map(Path, folders):
         before = len(faults)
+        if folder.is_symlink() or folder.is_junction():
+            faults.append(f"{folder.as_posix()}:1: is a link, which is not followed: name what it leads to")
+            continue
         files = [folder] if folder.is_file() else list(files_of(folder, faults))
         code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE]
         if not code and len(faults) == before:
             faults.append(f"{folder.as_posix()}:1: has no C or C++ file")
-        waiting += code
+        if read is not None and folder.is_file() and folder.suffix.lower() not in CODE:
+            maybe.append(folder)
+        else:
+            waiting += code
         given |= {path.resolve() for path in files}
         for path in files:
             learn(path)
     for path in read if read is not None else [path for name in OWN for path in files_of(ROOT / name, faults)]:
         learn(Path(path))
-    while waiting:
+    while waiting or maybe:
+        if not waiting:  # all code is read, so what is left is data or was taken in by an option of the compiler
+            waiting += [path for path in maybe if path.resolve() not in embedded]
+            maybe = []
+            continue
         path = waiting.popleft()
         here = path.resolve()
         if here in seen:
@@ -187,6 +201,12 @@ def check(folders, layer=(), read=None, absent=(), headers=None):
             faults.append(f"{path.as_posix()}:{error.args[0]}: cannot be read: {error.args[1]}")
             continue
         for number, line in lines:
+            if macro := DEFINE.match(line):
+                macros.add(macro[1])
+            if data := EMBED.match(line):
+                end = "/" + re.sub(r"^(\.\./)+", "", os.path.normpath(data[1] or data[2]).replace("\\", "/")).lstrip("/")
+                beside = (path.parent / (data[1] or data[2])).resolve()
+                embedded |= {beside} if beside.is_file() else {other.resolve() for other in maybe if other.resolve().as_posix().endswith(end)}
             if module := MODULE.match(line):
                 modules |= {module[1], (module[2] or "").replace(" ", ""), module[1] + (module[2] or "").replace(" ", "")}
             sign, name = included(line) or (None, None)
@@ -226,7 +246,7 @@ def check(folders, layer=(), read=None, absent=(), headers=None):
             elif here not in layer and any(other.resolve() in layer for other in ours):
                 faults.append(f"{where}: {name!r} belongs to the Windows layer of the SDK, and only that layer may take it in")
             waiting += [other for other in ours if other.resolve() in given - seen]
-    faults += [f"{where}: {name!r} is no module of these files: a macro may stand for a header here" for where, name in imports if name not in modules]
+    faults += [f"{where}: {name!r} is no module of these files: a macro may stand for a header here" for where, name in imports if name not in modules or macros & set(re.findall(r"\w+", name))]
     return faults, len(seen)
 
 

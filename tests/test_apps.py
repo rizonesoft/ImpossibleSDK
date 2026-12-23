@@ -1401,7 +1401,7 @@ class SourceCheck(unittest.TestCase):
 
     def test_what_only_looks_like_one_passes(self):
         self.tree({"src/a.c": '// #include <windows.h>\n/*\n#include <windows.h>\n*/\nconst char *t = "\\\n#include <windows.h>";\n#include "reason.h"\n#include "../data.x"\n',
-                   "src/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "build/out.c": "#include <windows.h>\n"})
+                   "src/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "readme.txt": "#include <windows.h>\n"})
         self.assertEqual(self.run_on(".")[0], 0, self.run_on("."))
         self.tree({"data.x": "#include <windows.h>\n"})  # read under any ending, once a file includes it
         self.assertIn("data.x:1", self.run_on(".")[1])
@@ -1488,10 +1488,38 @@ class SourceCheck(unittest.TestCase):
             self.assertIn("is longer than", source_check.check([self.root / "src"])[0][0])
         try:
             (self.root / "src/foreign.h").symlink_to(self.root / "away.h")
+            (self.root / "linked").symlink_to(self.root / "empty", target_is_directory=True)
         except OSError:
             self.assertEqual(os.name, "nt")
         else:
             self.assertIn("src/foreign.h:1: is a link, which is not followed", self.run_on("src")[1])
+            for given in ("src/foreign.h", "linked"):  # the name that was given may be one itself
+                self.assertIn(f"{given}:1: is a link, which is not followed", self.run_on(given)[1])
+
+    def test_no_folder_is_left_out_for_its_name(self):
+        names = [".vendor/a.c", "build/b.c", "node_modules/c/c.h", "__pycache__/d.c"]
+        self.tree({"src/ok.c": "int a;\n", **{f"src/{name}": "#include <windows.h>\n" for name in names}})
+        code, said, _ = self.run_on("src")
+        self.assertEqual((code, sorted(re.findall(r"^src/(\S+):1: <windows.h> is a header", said, re.M))), (1, sorted(names)))
+
+    def test_the_name_of_a_module_may_be_a_macro(self):
+        self.tree({"src/a.cpp": "import std;\nimport std.compat;\n"})
+        self.assertEqual(self.run_on("src")[0], 0)
+        for name in ("std", "compat"):
+            self.tree({"src/kind.h": f"#define {name} <windows.h>\n"})
+            self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
+
+    def test_the_line_of_the_first_byte_that_is_wrong_is_named(self):
+        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff"):
+            self.tree({"src/a.c": wrong})
+            self.assertIn("src/a.c:2: cannot be read", self.run_on("src")[1])
+
+    def test_only_what_an_embed_names_is_data(self):
+        self.tree({"src/a.c": '#embed "picture"\n#include "kind"\n#include "both"\n#embed "both"\n', "src/picture": b"\0#include <windows.h>\n",
+                   "src/kind": b"int a;\n\0#include <windows.h>\n", "src/both": b"\0", "src/forced": b"\0", "src/text": "#include <windows.h>\n"})
+        files = [self.root / "src" / name for name in ("a.c", "picture", "kind", "both", "forced", "text")]
+        said = "\n".join(source_check.check(files, read=[ROOT / "x/include/windows.h"])[0]).replace(self.root.as_posix() + "/src/", "")
+        self.assertEqual(re.findall(r"^(\w+(?:\.c)?:\d+): ", said, re.M), ["kind:2", "both:1", "forced:1", "text:1"])
 
     def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
         def shut(folder, onerror):

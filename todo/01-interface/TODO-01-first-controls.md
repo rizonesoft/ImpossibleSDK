@@ -674,7 +674,9 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 **Needs:** windows-host, display-session, operator
 **Surface:** no
 
-**Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference, and so is one whose display changed meanwhile, that somebody disturbed or that could not be watched to its end. Nothing of the person's files or own fonts is read.
+**Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference. Nothing of the person's files is read.
+
+**Corrected 2026-12-23 (build):** Beside the threat model above, a capture is refused too when its display changed meanwhile, when somebody disturbed it or when it could not be watched to its end, and the person's own fonts are not read either.
 
 **Build order:**
 
