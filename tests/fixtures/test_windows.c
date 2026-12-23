@@ -1561,6 +1561,30 @@ static int test_frame_and_icons(void) {
     CHECK(caption_top.y == oa.top, "caption starts at the native top edge");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + 90, oa.top + 1)) == HTTOP,
           "extended caption keeps its top resize border");
+    /* A window of one height cannot be sized at the top, so its caption takes the press there. */
+    {
+        int least = wa.min_height, least_width = wa.min_width;
+        RECT client;
+        CHECK(GetClientRect(ha, &client), "read the client before it gets one height");
+        int height = (int)((client.bottom * 96 + (LONG)dpi_a / 2) / (LONG)dpi_a);
+        LPARAM top_drag = MAKELPARAM(caption_top.x + dpi_a * 2 / 3, oa.top + 1);
+        LPARAM top_control = MAKELPARAM(caption_top.x + dpi_a / 3, oa.top + 1);
+        own_left = dpi_a * 3 / 5; /* where the caption would drag without a control of the app */
+        own_right = own_left + dpi_a / 2;
+        LPARAM top_own = top_drag;
+        CHECK(im_window_set_min_size(&wa, wa.min_width, height) && im_window_set_max_size(&wa, 0, height),
+              "one height");
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_own) == HTCLIENT, "one height has its own control at the very top");
+        own_left = own_right = 0;
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_drag) == HTCAPTION, "one height drags at the very top");
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_control) == HTCLIENT, "one height takes clicks at the very top");
+        CHECK(im_window_set_max_size(&wa, 0, height + 1), "two heights");
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_control) == HTTOP, "two heights keep the resize border");
+        CHECK(im_window_set_max_size(&wa, 0, 0) && im_window_set_min_size(&wa, 0, 0), "no limits");
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_drag) == HTTOP, "no limits keep the resize border");
+        CHECK(im_window_set_min_size(&wa, least_width, least), "the old least size again");
+        CHECK(SendMessageW(ha, WM_NCHITTEST, 0, top_drag) == HTTOP, "any height keeps the resize border");
+    }
     im_caption_metrics metrics = {0};
     CHECK(im_window_caption_metrics(&wa, &metrics) && metrics.dpi == (unsigned)dpi_a &&
           metrics.right_inset > 0, "native caption reservation");

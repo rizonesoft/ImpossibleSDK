@@ -345,7 +345,8 @@ bool im_window_get_placement(const im_window *window, im_window_placement *out);
 bool im_window_set_placement(im_window *window, const im_window_placement *placement);
 
 /* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority, but a
-   control of the app keeps the points it shares with a native button, as in a window too narrow for both. */
+   control of the app keeps the points it shares with a native button, as in a window too narrow for both. A window
+   whose least and largest height are the same has no resize border at the top. */
 typedef enum im_caption_hit {
     IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON, IM_CAPTION_CONTROL
 } im_caption_hit;
