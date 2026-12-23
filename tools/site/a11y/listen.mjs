@@ -23,6 +23,7 @@ await once(server, 'listening');
 const base = `http://127.0.0.1:${server.address().port}`;
 
 const faults = [], said = [];
+let heard = 0;  // the steps whose words were spoken, and not each try
 // Every step says what it did and what was spoken after it, until the words were heard or nothing more is to be tried.
 const hear = async (step, words, act, tries = 1) => {
   const start = said.length;
@@ -30,7 +31,7 @@ const hear = async (step, words, act, tries = 1) => {
     await act();
     await wait(400);
     said.push(`${step}: ${(await nvda.lastSpokenPhrase()).trim()}`);
-    if (words.every(word => said.at(-1).slice(step.length).toLowerCase().includes(word.toLowerCase()))) return true;
+    if (words.every(word => said.at(-1).slice(step.length).toLowerCase().includes(word.toLowerCase()))) { heard++; return true; }
   }
   faults.push(`${step}: "${words.join('", "')}" was not heard, but ${said.slice(start).slice(-3).join(' / ') || 'nothing'}`);
   return false;
@@ -91,4 +92,4 @@ if (faults.length) {
   console.error(faults.join('\n'));
   process.exit(1);
 }
-console.log(`the screen reader said what stands there, in ${said.length} steps`);
+console.log(`the screen reader said what stands there, in ${heard} steps`);
