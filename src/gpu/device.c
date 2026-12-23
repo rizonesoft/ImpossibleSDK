@@ -91,12 +91,16 @@ static void was_seen(im_gpu_canvas *canvas, bool seen, bool ends) {
 static im_gpu_status watch(im_gpu_canvas *canvas) {
     im_gpu_status status = im_gpu_result(canvas->gpu, IM_IDXGIFactory2_RegisterOcclusionStatusWindow(canvas->gpu->factory, canvas->window, IM_MSG_CANVAS_SEEN, &canvas->cookie));
     canvas->watched = status == IM_GPU_OK;
+    if (canvas->watched) IM_GPU_WATCHED(canvas->gpu->factory, canvas->cookie, true);
     if (status != IM_GPU_LOST) clock_starts(canvas);
     return status == IM_GPU_LOST ? status : IM_GPU_OK;
 }
 
 static void free_canvas(im_gpu_canvas *canvas) {
-    if (canvas->watched) IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie); /* The factory lives on when the device is lost. */
+    if (canvas->watched) { /* The factory lives on when the device is lost. */
+        IM_GPU_WATCHED(canvas->gpu->factory, canvas->cookie, false);
+        IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie);
+    }
     was_seen(canvas, true, true);
     if (canvas->clock.thread) {
         (void)im_thread_join(&canvas->clock.thread);
