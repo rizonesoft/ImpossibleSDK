@@ -9,6 +9,5 @@ void *im_window_native(const struct im_window *window);
    painting. It says nothing else, so one that is late, comes twice or is from somebody else costs one paint. */
 enum { IM_MSG_CANVAS_SEEN = 0x8008 };
 
-/* The same half a second from now, for a canvas that is hidden and that Windows does not watch. From any thread, and
-   harmless when the window is gone. */
+/* All of the window is due for painting. From any thread, and harmless when the window is gone. */
 void im_window_look_again(void *native);

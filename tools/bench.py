@@ -46,7 +46,7 @@ def run_bench(exe: Path, extra_args: list[str], scenes: tuple[str, ...] = EXPECT
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import private_desktop
-    res = private_desktop.run([str(exe), *extra_args], capture_output=True, text=True, timeout=180)
+    res = private_desktop.run([str(exe), *extra_args], capture_output=True, text=True, timeout=180, normal_priority=True)
     if res.returncode != 0:
         raise SystemExit(f"bench failed (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
     samples: dict[str, dict[int, float]] = {s: {} for s in scenes}

@@ -11,10 +11,7 @@
 #define IM_MSG_FRAME_WAKE (WM_APP + 1)
 #define IM_MSG_REDRAW_RETRY (WM_APP + 2)
 #define IM_MSG_LOOP_WAKE (WM_APP + 3)
-#define IM_MSG_CANVAS_HIDDEN (WM_APP + 9)
 #define IM_MAX_REDRAW_RETRIES 4u
-#define IM_CANVAS_TIMER_ID ((UINT_PTR)0x100000004ULL)
-#define IM_CANVAS_TIMER_MS 500u
 #define IM_PARENT_TIMER_ID ((UINT_PTR)0x100000003ULL)
 
 /* Only the specialized open functions link these operations. A framed window
@@ -47,7 +44,6 @@ static bool g_fail_next_present;
 static int g_closing_invalidates = 0;
 static int g_fail_next_invalidate = 0;
 static int g_fail_next_post = 0;
-static int g_fail_next_canvas_timer = 0;
 static void (*g_before_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
 static void *g_before_show_user = NULL;
 static void (*g_after_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
@@ -187,10 +183,6 @@ void im_win_test_fail_next_invalidate(int fail_count) {
 
 void im_win_test_fail_next_post(int fail_count) {
     g_fail_next_post = fail_count;
-}
-
-void im_win_test_fail_next_canvas_timer(int fail_count) {
-    g_fail_next_canvas_timer = fail_count;
 }
 
 void im_win_test_set_before_show_hook(void (*hook)(im_window *window, HWND hwnd, void *user), void *user) {
@@ -996,16 +988,9 @@ static bool post_msg_checked(HWND handle, UINT msg, WPARAM w, LPARAM l) {
     return PostMessageW(handle, msg, w, l) != 0;
 }
 
-static bool canvas_timer_starts(HWND handle) {
-    if (g_fail_next_canvas_timer > 0) {
-        g_fail_next_canvas_timer--;
-        return false;
-    }
-    return SetTimer(handle, IM_CANVAS_TIMER_ID, IM_CANVAS_TIMER_MS, NULL) != 0;
-}
-
+/* A paint needs no place in a queue, so it is never refused, and any thread may ask for one. */
 void im_window_look_again(void *native) {
-    if (!post_msg_checked(native, IM_MSG_CANVAS_HIDDEN, 0, 0)) (void)canvas_timer_starts(native); /* A full queue: the clock needs no place in it. */
+    (void)InvalidateRect(native, NULL, FALSE);
 }
 
 static bool one_frame_is_settled(const im_window *window, const im_window_state *st) {
@@ -2156,11 +2141,6 @@ dispatch:
             }
             break;
         }
-        if (wide == IM_CANVAS_TIMER_ID) {
-            KillTimer(handle, wide);
-            if (window_is_live(window)) (void)window_invalidate_native(window, handle, NULL);
-            break;
-        }
         KillTimer(handle, wide);
         if (window_is_live(window) && window->frame_timer_active && !window->frame_timer_is_posted &&
             wide == (WPARAM)window->frame_token) {
@@ -2193,9 +2173,6 @@ dispatch:
         break;
     case IM_MSG_CANVAS_SEEN:
         if (window_is_live(window)) (void)window_invalidate_native(window, handle, NULL);
-        break;
-    case IM_MSG_CANVAS_HIDDEN:
-        if (window_is_live(window) && !canvas_timer_starts(handle)) (void)post_msg_checked(handle, IM_MSG_CANVAS_SEEN, 0, 0);
         break;
     case IM_MSG_FRAME_WAKE:
         /* A continuous stream of posted frames can starve WM_TIMER. */
