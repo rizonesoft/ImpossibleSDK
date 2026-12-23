@@ -4,7 +4,7 @@
     python tools/site/live.py same _site            every file, byte for byte
     python tools/site/live.py links outward.txt     links to GitHub, Impossible OS and others
 
-`same` waits for a fresh publish with --wait seconds. A link fails when its
+`same` waits for a fresh publish with --wait seconds, and exits with 3 where the site is another one. A link fails when its
 server says it is not there; a server that does not answer, or refuses robots,
 is only reported, unless not one of them answers.
 """
@@ -49,7 +49,7 @@ def same(args):
         time.sleep(15)
     if wrong:
         print(f"the site is not this build: {len(wrong)} of {count} files\n" + "\n".join(wrong[:40]), file=sys.stderr)
-        return 1
+        return 3
     print(f"{count} files are live as built")
     return 0
 

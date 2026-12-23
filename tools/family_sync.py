@@ -639,7 +639,7 @@ def together(family, row, root):
 def take_together(family, rows, root):
     """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
     root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
-    files = [row for row in rows if at and (root / row["to"]).is_file()]
+    files = [row for row in rows if at and (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
     before = at.read_bytes().decode("utf-8") if at else ""
     # One commit that is named there is the one that these very files are from. Another one says something else and stays.

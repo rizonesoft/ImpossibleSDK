@@ -165,7 +165,7 @@ jobs:
         run: |
           code=0
           python3 SDK/tools/site/live.py same _site --base "$ADDRESS" --wait 600 || code=$?
-          [ "$code" = 1 ] || exit "$code"  # 1 is a difference, and everything else a look that did not take place
+          [ "$code" = 3 ] || exit "$code"  # 3 is a difference, and everything else a look that did not take place
           now="$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main | cut -f1)"
           if [ -n "$PASSED" ] && [ -n "$now" ] && [ "$now" != "$PASSED" ]; then
             echo "::notice::a newer commit publishes meanwhile, and its run looks at the live website"

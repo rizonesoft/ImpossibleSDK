@@ -555,6 +555,19 @@ class Answers(unittest.TestCase):
         done = subprocess.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "set()"), done.stderr)
 
+    def test_another_site_and_no_look_are_told_apart(self):
+        """program-site.yml excuses a site that a newer commit published meanwhile, and nothing else."""
+        spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")
+        live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(live)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for wrong, code in (([], 0), (["index.html: 200, other content"], 3)):
+                with mock.patch.object(live, "differ", lambda *_: (wrong, 1)):
+                    self.assertEqual(live.same(mock.Mock(what=None, base="", wait=-1)), code)
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 1)
+
     def test_links_that_nobody_answers_for_are_no_pass(self):
         spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")
         live = importlib.util.module_from_spec(spec)
