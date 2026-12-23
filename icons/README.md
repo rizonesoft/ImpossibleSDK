@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,658 symbols, 8,482 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,754 symbols, 8,980 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -278,6 +278,18 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `SlideEraser` | a ground is cut along the box of its mark, a whole pixel away, as beside every mark that is not round | `8d449b2824b1f439` | 2026-12-23 998e7d66 |
 | `TextColumnOneWideLightning` | measured: the ink ends at the edge of the live area, 15 of 16, one clear column from the end of the grid | `22ae947b9c06e5db` | 2026-12-23 d201e6f8 |
 | `ContactCardGroup` | the card is the one of every contact card in the set, whose portrait passed with its own symbol | `0c5ec785a0b677fd` | 2026-12-23 9bb069b8 |
+| `TextDirectionRotate45Right` | Two lines meet in the tip of the arrowhead at a right angle with the round join of the set, which covers 95 percent of its pixel. | `2ba6ded747340af0` | 2026-12-23 a0fe3b47 |
+| `TextDirectionRotate315Right` | Two lines meet in the tip of the arrowhead at a right angle with the round join of the set, which covers 95 percent of its pixel. The shaft ends on a pixel centre with the round cap of every stroke. | `d176d59f371200e8` | 2026-12-23 208a323b |
+| `CheckmarkStarburst` | The eight points stand on pixel centres, which needs an odd width: 13 of 14 pixels and 17 of 18. An even width would make every point two grey pixels. | `afd457931b31c414` | 2026-12-23 f2555e12 |
+| `ArrowTrendingText` | Two lines meet in the tip of the arrowhead at a right angle with the round join of the set, which covers 95 percent of its pixel. | `164b9b1cd2f72f0a` | 2026-12-23 843ebe04 |
+| `ClipboardLetter` | The clipboard is the one of the set, whose top edge ends at the clip in the same way in every symbol with a clipboard. | `6e5840c8b5ea9c43` | 2026-12-23 5b84da55 |
+| `MailAttach` | The flap is that of every mail with a sign in the corner here, cut a whole pixel away from the sign. | `dd1c8034992cf2cc` | 2026-12-23 ae10ae21 |
+| `DocumentSignature` | A name needs one steep turn between two strokes. Two lines that meet at 45 degrees with the round join of the set cannot fill the pixel of the turn. | `218fd08813eef149` | 2026-12-23 f7a85f35 |
+| `DocumentContract` | A name needs one steep turn between two strokes. Two lines that meet at 45 degrees with the round join of the set cannot fill the pixel of the turn. | `8455e047ea61cb0c` | 2026-12-23 52b73fde |
+| `PeopleTeamAdd` | The team is that of PeopleTeam and PeopleTeamDelete, which passed, cut a whole pixel away from the plus. | `11c389671168a0f4` | 2026-12-23 6db86ed2 |
+| `ArrowTrendingSettings` | The defect is the tip of the arrow: two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel. | `a530c20e4c40f8bd` | 2026-12-23 c5ccdef8 |
+| `ArrowTrendingSparkle` | The defect is the tip of the arrow: two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel. | `a410e3e3c41345ef` | 2026-12-23 843790b7 |
+| `WalletCreditCard` | The wallet stands where Wallet stands, so that the two change places without a jump. | `a29ff263d5302792` | 2026-12-23 866179c3 |
 
 ## Artist and font handoff (2026-12-15)
 

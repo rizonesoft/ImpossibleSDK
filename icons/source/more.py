@@ -615,3 +615,10 @@ import more_day  # noqa: E402,F401
 import more_wild  # noqa: E402,F401
 import more_sorts  # noqa: E402,F401
 import more_signs  # noqa: E402,F401
+import more_turns  # noqa: E402,F401
+import more_plain  # noqa: E402,F401
+import more_kinds  # noqa: E402,F401
+import more_crafts  # noqa: E402,F401
+import more_desk  # noqa: E402,F401
+import more_teams  # noqa: E402,F401
+import more_twins  # noqa: E402,F401

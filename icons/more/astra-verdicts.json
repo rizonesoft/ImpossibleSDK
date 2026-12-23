@@ -10252,5 +10252,610 @@
   ],
   "drawing": "0c5ec785a0b677fd",
   "reviewed": "2026-12-23"
+ },
+ "PollOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57d02e0b81e6d0e7",
+  "reviewed": "2026-12-23"
+ },
+ "WhiteboardOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fab98f916fad4765",
+  "reviewed": "2026-12-23"
+ },
+ "SlideHide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f253342968bfe33",
+  "reviewed": "2026-12-23"
+ },
+ "ImageOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe494b819b8723e5",
+  "reviewed": "2026-12-23"
+ },
+ "CloudBidirectional": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "08ff9bb3db268ea9",
+  "reviewed": "2026-12-23"
+ },
+ "TextDirectionRotate270Right": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a102c45cb3ba0b52",
+  "reviewed": "2026-12-23"
+ },
+ "TextDirectionRotate45Right": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the arrowhead’s bottom-right tip pixel is partially inked. Make the two arms meet in a single fully opaque pixel, preserving their equal lengths and square 90-degree angle."
+  ],
+  "drawing": "2ba6ded747340af0",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarWeekStart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1ade2c5fd0920054",
+  "reviewed": "2026-12-23"
+ },
+ "TextColumnWide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "05b4272db93c0edc",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarToDo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "189808fa69610bf8",
+  "reviewed": "2026-12-23"
+ },
+ "TextDirectionRotate315Right": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 and 20 px: the arrowhead’s outer tip pixel is partially inked. Square the outer corner so the two equal arms meet in one fully solid pixel.",
+   "Regular and Accent, 16 and 20 px: the lower-left end of the arrow shaft is slightly under-inked. Align the cap to fully cover its terminal pixel."
+  ],
+  "drawing": "d176d59f371200e8",
+  "reviewed": "2026-12-23"
+ },
+ "StarArrowRightEnd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "734c203c5cf06be3",
+  "reviewed": "2026-12-23"
+ },
+ "StarArrowRightStart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9567352aa7a7815",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFlowUpRightRectangleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f3b928e02c7f07bd",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFlowSquareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c12a5c77eabdb660",
+  "reviewed": "2026-12-23"
+ },
+ "FlowchartCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6d600f3edba26dab",
+  "reviewed": "2026-12-23"
+ },
+ "CubeTree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5c33281a3df57552",
+  "reviewed": "2026-12-23"
+ },
+ "CompassTrueNorth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a1687315d856cf30",
+  "reviewed": "2026-12-23"
+ },
+ "GroupReturn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4274586f07120de3",
+  "reviewed": "2026-12-23"
+ },
+ "TargetArrow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "850e2b70c036ce7d",
+  "reviewed": "2026-12-23"
+ },
+ "CopySelect": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "56e875e9e7518657",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTheme": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d974238a616fc56f",
+  "reviewed": "2026-12-23"
+ },
+ "CodeText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f91a2b5d2116330c",
+  "reviewed": "2026-12-23"
+ },
+ "BracesVariable": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f09588da340c2465",
+  "reviewed": "2026-12-23"
+ },
+ "Shifts30Minutes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea71d642ea516795",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardTaskList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d1532c70c8b2169c",
+  "reviewed": "2026-12-23"
+ },
+ "Gather": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "38a65e4464bb6087",
+  "reviewed": "2026-12-23"
+ },
+ "PlugConnectedCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "92c208572b2ed709",
+  "reviewed": "2026-12-23"
+ },
+ "PlugConnectedSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "23713895a6e56cab",
+  "reviewed": "2026-12-23"
+ },
+ "PlugConnectedAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec6b4d7d9750b640",
+  "reviewed": "2026-12-23"
+ },
+ "NotebookSectionArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d4d2953801ebb87d",
+  "reviewed": "2026-12-23"
+ },
+ "TagPercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a58850f51ee5521a",
+  "reviewed": "2026-12-23"
+ },
+ "AddStarburst": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df1cb1b31f1c1944",
+  "reviewed": "2026-12-23"
+ },
+ "Premium": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "86b62300fce6d4be",
+  "reviewed": "2026-12-23"
+ },
+ "News": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a1b664f1fa194f9e",
+  "reviewed": "2026-12-23"
+ },
+ "AppFolder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c0d10bba5825a32a",
+  "reviewed": "2026-12-23"
+ },
+ "ShiftsActivity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "05846ac835006f92",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentHeartPulse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "324c495a00a447bd",
+  "reviewed": "2026-12-23"
+ },
+ "VideoChevronDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e75634e28767a665",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowTrendingText": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the arrowhead’s upper-right tip pixel is partially inked. Make the two arms meet in one fully solid pixel, preserving their equal lengths and square alignment with the shaft."
+  ],
+  "drawing": "164b9b1cd2f72f0a",
+  "reviewed": "2026-12-23"
+ },
+ "TextArrowDownRightColumn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "485be9acd45e0e6b",
+  "reviewed": "2026-12-23"
+ },
+ "KeyboardLayoutResize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5cc16bf01e427aac",
+  "reviewed": "2026-12-23"
+ },
+ "CheckmarkStarburst": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 px and 20 px: the starburst spans only 13 × 13 and 17 × 17 pixels respectively, leaving twice as much clearance on the right and bottom as on the left and top. Expand and centre the outer silhouette to fill the 14 × 14 and 18 × 18 live areas, keeping the tick optically centred."
+  ],
+  "drawing": "afd457931b31c414",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9284dacb823d2836",
+  "reviewed": "2026-12-23"
+ },
+ "CloudCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7119cb38c20548bf",
+  "reviewed": "2026-12-23"
+ },
+ "BookTemplate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0608bbeddf74f43b",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarTemplate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8a05904a0354d3de",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentPill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "98ad22700f188a94",
+  "reviewed": "2026-12-23"
+ },
+ "MailTemplate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf684794f2667f00",
+  "reviewed": "2026-12-23"
+ },
+ "MailDataBar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8db39d48f2ec6857",
+  "reviewed": "2026-12-23"
+ },
+ "PersonPill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79cde18d87d5b370",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentSave": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a9cc92880847fde0",
+  "reviewed": "2026-12-23"
+ },
+ "GlobeLocation": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ed1f1ed621bd736",
+  "reviewed": "2026-12-23"
+ },
+ "CloudArchive": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2122cb7bdf93ea59",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTextClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e064e6fbf6e515dd",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTextToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "824204c5a26d1208",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTextLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7196bbb11c92718",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "042559a16cd022f5",
+  "reviewed": "2026-12-23"
+ },
+ "PeopleCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1369aa0209daa8ee",
+  "reviewed": "2026-12-23"
+ },
+ "PersonCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "67c76fa7480d578c",
+  "reviewed": "2026-12-23"
+ },
+ "WindowBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2aa1457bdef2baae",
+  "reviewed": "2026-12-23"
+ },
+ "MailArrowDoubleBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d6fb8de1d826e61",
+  "reviewed": "2026-12-23"
+ },
+ "ChatArrowDoubleBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cc2b944cdb70985b",
+  "reviewed": "2026-12-23"
+ },
+ "FlagPride": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f7b6fa83b0ba877",
+  "reviewed": "2026-12-23"
+ },
+ "Transmission": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b2b946fa0b2a0047",
+  "reviewed": "2026-12-23"
+ },
+ "DriveTrain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5cca4015d240459f",
+  "reviewed": "2026-12-23"
+ },
+ "LocationArrow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ece1513107ed7aed",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardLetter": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 and 20 px: the two inward-facing ends of the clipboard’s top edge are square-cut. Give both round caps, preserving the 1 px clearance from the clip and fully inked terminal pixels."
+  ],
+  "drawing": "6e5840c8b5ea9c43",
+  "reviewed": "2026-12-23"
+ },
+ "InkStrokeArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8dee502f1185d35e",
+  "reviewed": "2026-12-23"
+ },
+ "RatingMature": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "80aec4b730998e26",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarAssistant": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "379c630e95f1fc8e",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentPrint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ce4e90a39e3dd914",
+  "reviewed": "2026-12-23"
+ },
+ "PersonSupport": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22369a50f0f3d2a2",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentSignature": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 and 20 px: The signature’s first peak and following trough have grey, partially inked tip pixels. Align both turns to pixel centres and give each a solid tip pixel.",
+   "All styles, 16 and 20 px: The signature’s final descending diagonal meets the horizontal tail through a grey pixel. Snap the junction to a pixel centre so the stroke remains solid and continuous."
+  ],
+  "drawing": "218fd08813eef149",
+  "reviewed": "2026-12-23"
+ },
+ "MailAttach": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 and 20 px: The envelope flap has unequal arms ending at different heights, with a wide central break that weakens the mail metaphor. Bring both arms to a common centred V, matching the Filled flap while preserving the 1 px clearance from the paperclip.",
+   "Regular and Accent, 16 and 20 px: The left flap stroke ends in a partially inked pixel. Adjust the endpoint so its terminal pixel is fully solid."
+  ],
+  "drawing": "dd1c8034992cf2cc",
+  "reviewed": "2026-12-23"
+ },
+ "PaintBrushArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "52d71c1a4f4ca5ff",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentContract": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the signature’s central downstroke has grey pixels at its upper and lower turns. Snap both turns to pixel centres so the stroke has solid, clean extremities.",
+   "At 16 px and 20 px in all three styles, the signature’s final horizontal flourish begins with a partially inked pixel. Align its junction with the descending diagonal to produce a solid, continuous join."
+  ],
+  "drawing": "8455e047ea61cb0c",
+  "reviewed": "2026-12-23"
+ },
+ "PeopleTeamDelete": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7db23d159e52cc7b",
+  "reviewed": "2026-12-23"
+ },
+ "PeopleTeamAdd": {
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in all styles, the centre head sits disproportionately high and is larger than the side heads. Match the three head diameters and restore the modest vertical stagger of the 16 px design.",
+   "At 20 px in all styles, the centre shoulder ends in a downward hook that becomes a conspicuous projecting pixel in Filled. Shorten the upper contour to align with the lower endpoint, retaining the clean vertical cut of the 16 px design."
+  ],
+  "drawing": "11c389671168a0f4",
+  "reviewed": "2026-12-23"
+ },
+ "PaintBrushArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "53b169c39eabb095",
+  "reviewed": "2026-12-23"
+ },
+ "PaintBrushSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26c95358677527e2",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowTrendingSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the arrowhead's upper-right tip is slightly under-inked. Make the horizontal and vertical arms meet in one fully opaque tip pixel, preserving their equal lengths and square alignment."
+  ],
+  "drawing": "a530c20e4c40f8bd",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowTrendingSparkle": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the arrowhead’s upper-right tip pixel is slightly grey. Make the two arms meet in one fully inked pixel, preserving their equal lengths and square alignment."
+  ],
+  "drawing": "a410e3e3c41345ef",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTableCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6658129174744c98",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTableArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7df17d9438a4e3fd",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentTableSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e1017d49a87da10b",
+  "reviewed": "2026-12-23"
+ },
+ "WalletCreditCard": {
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in Regular, Filled and Accent, the entire glyph sits 1 px too low, leaving 3 px above and 1 px below. Move the complete glyph up 1 px to equalise the vertical margins."
+  ],
+  "drawing": "a29ff263d5302792",
+  "reviewed": "2026-12-23"
+ },
+ "AppFolderHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "017eba5290fa0f31",
+  "reviewed": "2026-12-23"
+ },
+ "AgentsAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "295dfb4f10073b0d",
+  "reviewed": "2026-12-23"
+ },
+ "AgentsPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d6697c694f91ad34",
+  "reviewed": "2026-12-23"
+ },
+ "AgentsSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "52b2e12016d56df9",
+  "reviewed": "2026-12-23"
+ },
+ "DeskCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4c4a48a419f314f",
+  "reviewed": "2026-12-23"
+ },
+ "CursorProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13283c0501bf1184",
+  "reviewed": "2026-12-23"
+ },
+ "PuzzleCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe581e3663de2a84",
+  "reviewed": "2026-12-23"
+ },
+ "CircleHintCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e87d039836d86527",
+  "reviewed": "2026-12-23"
+ },
+ "CodeTextEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "008eef1a06e608b6",
+  "reviewed": "2026-12-23"
  }
 }
