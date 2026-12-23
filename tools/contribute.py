@@ -21,6 +21,9 @@ the push itself is one at a time, so a slow machine holds nobody up. Then the
 program in this folder is pinned to the commit and the folder is
 removed. What does not pass or does not fit is not pushed to main. A finish that was
 stopped goes on where it was when it is run again.
+
+Run finish without `bosun run`: it waits an hour or more for GitHub, and in the queue it would hold a
+place all that time. The one build it does here takes a place by itself.
 """
 import argparse
 import json
