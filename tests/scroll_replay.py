@@ -98,6 +98,49 @@ def replay(exe, trace, run, lates):
     return {late: stood[n * count:(n + 1) * count] for n, late in enumerate(lates)}
 
 
+def bars(exe, trace):
+    """([(time, change)] of the real view, the same of ours) from the pointer's first move on: which bars show, and the square between them."""
+    real, does, last = [], [], None
+    for one in trace["states"]:
+        if "now" in one:
+            now = dict(part.split("=") for part in one["now"].split(","))
+            stands = {"NoIndicator": 0, "TouchIndicator": 1, "MouseIndicator": 2}[now["ScrollingIndicatorStates"]], 0 if now["square"] == "gone" else float(now["square"])
+            real.append((one["at"], stands))
+            continue
+        at, what = one["at"], one["what"]
+        if what == "finger drags":
+            does += [(at + 16 * n, "touch", (min(n, 2) if n in (0, 1) else 2 if n == 16 else 1, 300 * ONE, (250 - 6 * min(n, 15)) * ONE)) for n in range(17)]
+        elif what in ("off", "on"):
+            does.append((at, "enable", (what == "on",)))
+        elif what != "rest":
+            x, y = {"mouse over the content": (100, 100), "mouse over the upright bar": (394, 120), "mouse over the content again": (100, 120)}[what]
+            does += [(at, "mouse", (x * ONE, y * ONE))] + ([(at + 100, "mouse", (110 * ONE, y * ONE))] if y == 100 else [])
+    said = ["init", "size 0 " + " ".join(str(int(trace[k] * ONE)) for k in ("width", "height", "content_width", "content_height")), f"place 0 {500 * ONE} {1000 * ONE} 0"]
+    first, times = does[0][0], []
+    for at in range(int(first), int(trace["states"][-1]["at"]) + 500, 4):
+        while does and does[0][0] <= at:
+            when, word, numbers = does.pop(0)
+            said.append(" ".join(map(str, (word, int(when), *(int(n) for n in numbers)))))
+        said.append(f"bars {at}")
+        times.append(at)
+    done = subprocess.run([str(exe)], input="\n".join(said) + "\n", capture_output=True, text=True, timeout=60, check=True)
+    ours = [(at, (int(line.split()[1]), int(line.split()[2]) / ONE)) for at, line in zip(times, (line for line in done.stdout.splitlines() if line.startswith("bars")), strict=True)]
+
+    def changes(seen):
+        """When other bars show, and when the square begins and ends to come or go."""
+        found, last = [], None
+        for at, (indicator, square) in seen:
+            now = (indicator, "none" if square < .02 else "whole" if square > .98 else "between")
+            if last and now[0] != last[0]:
+                found.append((at, ("none", "touch", "mouse")[now[0]]))
+            if last and now[1] != last[1]:
+                found.append((at, "square " + now[1]))
+            last = now
+        return found
+    before = [one for one in real if one[0] < first][-1:]
+    return changes(before + [one for one in real if one[0] >= first]), changes(ours)
+
+
 def apart(ours, frame):
     """The larger difference of the two directions; a zoom counts as the way of the far corner of the viewport."""
     return max(abs(ours[0] - frame[1]), abs(ours[1] - frame[2]), 400 * abs(ours[2] - frame[3]), abs(ours[3] - frame[4]) if len(frame) > 4 else 0)

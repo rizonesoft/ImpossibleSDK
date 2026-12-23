@@ -12,6 +12,8 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using WinRT.Interop;
@@ -324,11 +326,22 @@ public static class ScrollTrace
             last = now;
         }
         void Say(string what) => seen.Add(new { at = Math.Round(clock.Elapsed.TotalMilliseconds, 1), what });
+        // What WinUI makes of the pointer: it tells again of one that stands still when something below it has changed.
+        PointerEventHandler Told(string what) => (_, e) => seen.Add(new { at = Math.Round(clock.Elapsed.TotalMilliseconds, 1), told = what, generated = e.IsGenerated, touch = e.Pointer.PointerDeviceType == PointerDeviceType.Touch });
+        view.AddHandler(UIElement.PointerEnteredEvent, Told("entered"), true);
+        view.AddHandler(UIElement.PointerMovedEvent, Told("moved"), true);
+        view.AddHandler(UIElement.PointerExitedEvent, Told("left"), true);
+        foreach (var name in new[] { "PART_HorizontalScrollBar", "PART_VerticalScrollBar" })
+            if (root.FindName(name) is UIElement bar)
+            {
+                bar.AddHandler(UIElement.PointerEnteredEvent, Told("entered " + name), true);
+                bar.AddHandler(UIElement.PointerExitedEvent, Told("left " + name), true);
+            }
         CompositionTarget.Rendering += Look;
         Say("rest"); await Task.Delay(2500);
         Say("mouse over the content"); Script.MoveMouse(window, view, 100, 100); await Task.Delay(100); Script.MoveMouse(window, view, 110, 100); await Task.Delay(3500);
         Say("mouse over the upright bar"); Script.MoveMouse(window, view, Width - 6, 120); await Task.Delay(2500);
-        Say("mouse over the content again"); Script.MoveMouse(window, view, 100, 120); await Task.Delay(3500);
+        Say("mouse over the content again"); Script.MoveMouse(window, view, 100, 120); await Task.Delay(8000);
         Say("finger drags");
         Script.Contact(window, view, 300, 250, Script.Finger.Down, false);
         for (int i = 1; i <= 15; i++) { await Task.Delay(10); Script.Contact(window, view, 300, 250 - 6 * i, Script.Finger.Move, false); }
