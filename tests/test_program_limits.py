@@ -60,6 +60,27 @@ class Verdict(unittest.TestCase):
             self.assertEqual(bool(limits.judge({name: value, "direct3d": True}, {name: most + 1})), name == "file_kb")
             self.assertEqual(len(limits.judge({name: value, "direct3d": True}, {name: value - 1})), 1)
 
+    def test_a_program_on_a_network_share_starts_from_a_disk_of_this_computer(self):
+        class Shared(type(Path())):  # a file that is there, under the name that Windows has for it
+            def __str__(self):
+                return "\\\\wsl.localhost\\Linux" + super().__str__()
+
+            def __fspath__(self):
+                return super().__str__()
+
+            parent = property(lambda self: Path(super().__str__()).parent)
+        with tempfile.TemporaryDirectory() as temp:
+            build, home = Path(temp, "build"), Path(temp, "home")
+            build.mkdir()
+            home.mkdir()
+            for name in ("one.exe", "one.dll", "other.exe", "note.txt"):
+                (build / name).write_text(name)
+            self.assertEqual(limits.near(build / "one.exe", home / "local"), build / "one.exe")
+            self.assertEqual(list(home.iterdir()), [])
+            copy = limits.near(Shared(build / "one.exe"), home / "program")
+            self.assertEqual(copy, home / "program/one.exe")
+            self.assertEqual({file.name: file.read_text() for file in copy.parent.iterdir()}, {"one.exe": "one.exe", "one.dll": "one.dll"})
+
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
         with mock.patch.object(limits.Program, "uses", return_value=(1, 2, 3, 4)), \
@@ -160,6 +181,7 @@ class Verdict(unittest.TestCase):
 class RealWindow(unittest.TestCase):
     def test_time_from_input_to_picture(self):
         plain = limits.measure(FIXTURE, only="time")
+        self.assertEqual(plain["copied"], os.name != "nt")
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
             self.assertGreaterEqual(plain[f"{kind}_answers"], limits.EACH, plain)

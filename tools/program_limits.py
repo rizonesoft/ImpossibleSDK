@@ -16,7 +16,8 @@ median above the limit, the first picture only when twelve starts are, and growt
 drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
-"not measured" (exit code 2), and has to be measured again. A program that draws
+"not measured" (exit code 2), and has to be measured again. A program that is built in WSL is started from a copy on a
+disk of Windows, or its start would be the time of the file share between the two. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
@@ -149,9 +150,20 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     return json.loads(lines[-1][7:])
 
 
+def near(program, folder):
+    """The program on a disk of this computer, with the libraries beside it. For Windows a folder of WSL is on the network: each start
+    reads the whole file through it, for seconds on a busy computer, and none of that is the program's own time."""
+    if not str(program).startswith("\\\\"):
+        return program
+    folder.mkdir()
+    for file in (program, *program.parent.glob("*.dll")):
+        shutil.copyfile(file, folder / file.name)
+    return folder / program.name
+
+
 # ---- inside: Windows only, on the private desktop ----
 class Program:
-    def __init__(self, command, home=None):
+    def __init__(self, command, home=None, folder=None):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -167,7 +179,7 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent)
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=folder or Path(command[0]).parent)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
         self.restless = self.ticks = False
@@ -513,9 +525,11 @@ def inside(command, only, limits):
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
+        folder, command = Path(command[0]).parent, [str(near(Path(command[0]), Path(home, "program"))), *command[1:]]
+        result["copied"] = Path(command[0]).parent != folder
         starts, waits = [], []
         while True:
-            program = Program(command, home)
+            program = Program(command, home, folder)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
