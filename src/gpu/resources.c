@@ -57,20 +57,22 @@ im_gpu_status im_gpu_buffer_open(im_gpu *gpu, im_gpu_buffer_kind kind, const voi
     if (kind == IM_GPU_CONSTANTS && (size > MOST_CONSTANTS || size % 16u != 0u)) return IM_GPU_INVALID;
 
     im_gpu_buffer *made = im_alloc(sizeof *made);
-    void *zeros = bytes ? NULL : im_alloc(size);
-    if (!made || (!bytes && !zeros)) {
-        im_free(zeros);
+    bool kept = kind == IM_GPU_INDICES;
+    void *own = bytes && !kept ? NULL : im_alloc(size); /* Zeros, until bytes come. */
+    if (!made || ((!bytes || kept) && !own)) {
+        im_free(own);
         im_free(made);
         return IM_GPU_NO_MEMORY;
     }
+    if (own && bytes) memcpy(own, bytes, size);
     IM_D3D11_BUFFER_DESC desc = {
         .ByteWidth = (uint32_t)size,
         .Usage = IM_D3D11_USAGE_DEFAULT,
         .BindFlags = kind == IM_GPU_VERTICES ? IM_D3D11_BIND_VERTEX_BUFFER : kind == IM_GPU_INDICES ? IM_D3D11_BIND_INDEX_BUFFER : IM_D3D11_BIND_CONSTANT_BUFFER,
     };
-    IM_D3D11_SUBRESOURCE_DATA data = { .pSysMem = bytes ? bytes : zeros };
+    IM_D3D11_SUBRESOURCE_DATA data = { .pSysMem = own ? own : bytes };
     im_gpu_status status = im_gpu_result(IM_ID3D11Device_CreateBuffer(gpu->device, &desc, &data, &made->buffer));
-    im_free(zeros);
+    if (status != IM_GPU_OK || !kept) im_free(own);
     if (status != IM_GPU_OK) {
         im_free(made);
         return status;
@@ -78,6 +80,7 @@ im_gpu_status im_gpu_buffer_open(im_gpu *gpu, im_gpu_buffer_kind kind, const voi
     made->gpu = gpu;
     made->kind = kind;
     made->size = size;
+    made->indices = kept ? own : NULL;
     im_gpu_keep(gpu);
     *out = made;
     return IM_GPU_OK;
@@ -89,21 +92,30 @@ im_gpu_status im_gpu_buffer_write(im_gpu_buffer *buffer, size_t offset, const vo
     if (buffer->kind == IM_GPU_CONSTANTS && !whole) return IM_GPU_INVALID;
     IM_D3D11_BOX part = { .left = (uint32_t)offset, .right = (uint32_t)(offset + size), .bottom = 1u, .back = 1u };
     IM_ID3D11DeviceContext_UpdateSubresource(buffer->gpu->context, (IM_ID3D11Resource *)buffer->buffer, 0u, whole ? NULL : &part, bytes, 0u, 0u);
+    if (buffer->indices) {
+        memcpy((uint8_t *)buffer->indices + offset, bytes, size);
+        for (int i = 0; i < IM_GPU_RANGES; i++) buffer->ranges[i].count = 0;
+    }
     return IM_GPU_OK;
 }
 
 im_gpu_status im_gpu_buffer_read(im_gpu_buffer *buffer, size_t offset, void *bytes, size_t size) {
     if (!buffer || !bytes || size == 0u || offset > buffer->size || size > buffer->size - offset) return IM_GPU_INVALID;
     im_gpu *gpu = buffer->gpu;
-    IM_D3D11_BUFFER_DESC desc = { .ByteWidth = (uint32_t)buffer->size, .Usage = IM_D3D11_USAGE_STAGING, .CPUAccessFlags = IM_D3D11_CPU_ACCESS_READ };
+    IM_D3D11_BUFFER_DESC desc = { .ByteWidth = (uint32_t)size, .Usage = IM_D3D11_USAGE_STAGING, .CPUAccessFlags = IM_D3D11_CPU_ACCESS_READ };
     IM_ID3D11Buffer *copy = NULL;
     im_gpu_status status = im_gpu_result(IM_ID3D11Device_CreateBuffer(gpu->device, &desc, NULL, &copy));
     if (status != IM_GPU_OK) return status;
-    IM_ID3D11DeviceContext_CopyResource(gpu->context, (IM_ID3D11Resource *)copy, (IM_ID3D11Resource *)buffer->buffer);
+    if (size == buffer->size) {
+        IM_ID3D11DeviceContext_CopyResource(gpu->context, (IM_ID3D11Resource *)copy, (IM_ID3D11Resource *)buffer->buffer);
+    } else {
+        IM_D3D11_BOX part = { .left = (uint32_t)offset, .right = (uint32_t)(offset + size), .bottom = 1u, .back = 1u };
+        IM_ID3D11DeviceContext_CopySubresourceRegion(gpu->context, (IM_ID3D11Resource *)copy, 0u, 0u, 0u, 0u, (IM_ID3D11Resource *)buffer->buffer, 0u, &part);
+    }
     IM_D3D11_MAPPED_SUBRESOURCE seen = {0};
     status = im_gpu_result(IM_ID3D11DeviceContext_Map(gpu->context, (IM_ID3D11Resource *)copy, 0u, IM_D3D11_MAP_READ, 0u, &seen));
     if (status == IM_GPU_OK) {
-        memcpy(bytes, (const uint8_t *)seen.pData + offset, size);
+        memcpy(bytes, seen.pData, size);
         IM_ID3D11DeviceContext_Unmap(gpu->context, (IM_ID3D11Resource *)copy, 0u);
     }
     (void)IM_ID3D11Buffer_Release(copy);
@@ -115,6 +127,7 @@ void im_gpu_buffer_close(im_gpu_buffer *buffer) {
     im_gpu_unbind(buffer->gpu);
     (void)IM_ID3D11Buffer_Release(buffer->buffer);
     im_gpu_drop(buffer->gpu);
+    im_free(buffer->indices);
     im_free(buffer);
 }
 
@@ -250,18 +263,27 @@ im_gpu_status im_gpu_read_pixels(im_gpu *gpu, IM_ID3D11Resource *from, const im_
                                  void *pixels, size_t size, size_t pitch) {
     if (!part_is_there(info, levels, level, slice, pixels, size, pitch)) return IM_GPU_INVALID;
     IM_ID3D11Resource *copy = NULL;
-    im_gpu_status status = make_resource(gpu, info, volume, levels, true, &copy);
+    im_gpu_texture_info part = *info; /* Only the picture that is asked for, however large the rest is. */
+    part.width = (int)level_size(info->width, level);
+    part.height = (int)level_size(info->height, level);
+    part.depth = 1;
+    im_gpu_status status = make_resource(gpu, &part, volume, 1, true, &copy);
     if (status != IM_GPU_OK) return status;
-    IM_ID3D11DeviceContext_CopyResource(gpu->context, copy, from);
+    if (levels == 1 && info->depth == 1) {
+        IM_ID3D11DeviceContext_CopyResource(gpu->context, copy, from);
+    } else {
+        IM_D3D11_BOX box = { .front = (uint32_t)slice, .right = (uint32_t)part.width, .bottom = (uint32_t)part.height, .back = (uint32_t)slice + 1u };
+        IM_ID3D11DeviceContext_CopySubresourceRegion(gpu->context, copy, 0u, 0u, 0u, 0u, from, (uint32_t)level, &box);
+    }
     IM_D3D11_MAPPED_SUBRESOURCE seen = {0};
-    status = im_gpu_result(IM_ID3D11DeviceContext_Map(gpu->context, copy, (uint32_t)level, IM_D3D11_MAP_READ, 0u, &seen));
+    status = im_gpu_result(IM_ID3D11DeviceContext_Map(gpu->context, copy, 0u, IM_D3D11_MAP_READ, 0u, &seen));
     if (status == IM_GPU_OK) {
-        size_t row = (size_t)level_size(info->width, level) * im_gpu_pixel_size(info->format);
-        const uint8_t *source = (const uint8_t *)seen.pData + (size_t)slice * seen.DepthPitch;
-        for (uint32_t y = 0u, rows = level_size(info->height, level); y < rows; y++) {
-            memcpy((uint8_t *)pixels + y * pitch, source + (size_t)y * seen.RowPitch, row);
+        size_t row = (size_t)part.width * im_gpu_pixel_size(info->format);
+        const uint8_t *source = seen.pData;
+        for (int y = 0; y < part.height; y++) {
+            memcpy((uint8_t *)pixels + (size_t)y * pitch, source + (size_t)y * seen.RowPitch, row);
         }
-        IM_ID3D11DeviceContext_Unmap(gpu->context, copy, (uint32_t)level);
+        IM_ID3D11DeviceContext_Unmap(gpu->context, copy, 0u);
     }
     release_resource(copy, volume);
     return status;
@@ -332,6 +354,7 @@ im_gpu_status im_gpu_program_open(im_gpu *gpu, const im_gpu_program_info *info, 
     IM_D3D11_INPUT_ELEMENT_DESC inputs[MOST_INPUTS];
     if (!gpu || !info || !describe_inputs(info, inputs)) return IM_GPU_INVALID;
     if (!im_gpu_shader_is_sound(info->vertex_shader, info->vertex_shader_size, true) || !im_gpu_shader_is_sound(info->pixel_shader, info->pixel_shader_size, false)) return IM_GPU_INVALID;
+    if (info->input_count == 0 && im_gpu_shader_reads_buffers(info->vertex_shader)) return IM_GPU_INVALID;
 
     im_gpu_program *made = im_alloc(sizeof *made);
     if (!made) return IM_GPU_NO_MEMORY;

@@ -63,7 +63,7 @@ impossible_add_test_program(test-controls CONSOLE TIER 0 SOURCES tests/fixtures/
 impossible_add_test_program(test-commands-lists CONSOLE TIER 0 SOURCES tests/fixtures/test_commands_lists.c)
 impossible_add_test_program(gpu-loader-test CONSOLE GPU TIER 6 SOURCES tests/fixtures/gpu_loader_test.c)
 impossible_add_test_program(gpu-draw-test CONSOLE GPU TIER 6 SOURCES tests/fixtures/gpu_draw_test.c)
-foreach(entry IN ITEMS vs_plain vs_many vs_high vs_deep)
+foreach(entry IN ITEMS vs_plain vs_many vs_high vs_deep vs_number)
     impossible_add_shader(gpu-draw-test SOURCE tests/fixtures/gpu_draw.hlsl PROFILE vs_5_0 SYMBOL ${entry} ENTRY ${entry})
 endforeach()
 foreach(entry IN ITEMS ps_picture ps_color)

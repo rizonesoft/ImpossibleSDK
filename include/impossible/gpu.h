@@ -24,7 +24,7 @@ typedef enum im_gpu_status {
     IM_GPU_INVALID = 5,          /* An argument is wrong. Nothing was drawn, made or changed. */
     IM_GPU_UNSUPPORTED = 6,      /* This graphics card cannot do that, such as four samples in a format. */
     IM_GPU_FAILED = 7,           /* Windows refused, for example without memory on the card. What was there still works. */
-    IM_GPU_HIDDEN = 8            /* Nobody sees the window now: it is minimized or covered. Draw again later. */
+    IM_GPU_HIDDEN = 8            /* Nobody sees the window now: it is minimized, or its desktop is not shown. Draw again later. */
 } im_gpu_status;
 
 /* Loads d3d11.dll and dxgi.dll at run time and opens a Direct3D 11.0 device and DXGI factory.
@@ -139,6 +139,8 @@ typedef struct im_gpu_program_info {
     int instance_stride; /* The same of one instance. */
 } im_gpu_program_info;
 
+/* Makes a program. IM_GPU_INVALID when a shader is no whole vs_5_0 or ps_5_0, or when the inputs lead out of a vertex or are
+   not what the vertex shader reads. The bytes and names are not needed afterwards. */
 im_gpu_status im_gpu_program_open(im_gpu *gpu, const im_gpu_program_info *info, im_gpu_program **out);
 
 /* im_gpu_program_close(NULL) does nothing. */
@@ -147,11 +149,13 @@ void im_gpu_program_close(im_gpu_program *program);
 /* The picture of a window, drawn by the card. The window gets no other drawing while it is open. */
 typedef struct im_gpu_canvas im_gpu_canvas;
 
-/* Makes the canvas of an open window, with as many pixels as it has. Close it before the window. */
+/* Makes the canvas of an open window, with as many pixels as it has, up to 16,384 on a side. Close it before the window. */
 im_gpu_status im_gpu_canvas_open(im_gpu *gpu, struct im_window *window, im_gpu_canvas **out);
 
 /* Gives the canvas the pixels that the window has now. Call it before you draw a frame: it does nothing when they are the
-   same. IM_GPU_HIDDEN means that the window is minimized, and the canvas keeps its size. */
+   same. IM_GPU_HIDDEN means that the window is minimized, and IM_GPU_UNSUPPORTED that it has more than 16,384 pixels on a
+   side: the canvas keeps its size. When Windows refuses, it goes back to the size it had; if that is refused too, drawing
+   answers IM_GPU_FAILED until a later call of this works. */
 im_gpu_status im_gpu_canvas_resize(im_gpu_canvas *canvas);
 
 /* The pixels of the canvas. */
@@ -161,7 +165,8 @@ void im_gpu_canvas_size(const im_gpu_canvas *canvas, int *width, int *height);
 im_gpu_status im_gpu_canvas_read(im_gpu_canvas *canvas, IM_MEMORY void *pixels, size_t size, size_t pitch);
 
 /* Shows the frame. With wait it returns with the next picture of the display, so a loop runs at its speed. The next frame
-   starts with unknown pixels: clear it or draw all of it. IM_GPU_HIDDEN means that nobody saw it. */
+   starts with unknown pixels: clear it or draw all of it. IM_GPU_HIDDEN means that nobody saw it: the window is
+   minimized, or its desktop is not shown, as behind the lock screen. Windows does not say when other windows only cover it. */
 im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait);
 
 /* im_gpu_canvas_close(NULL) does nothing. */
@@ -227,6 +232,9 @@ typedef struct im_gpu_draw_info {
     im_gpu_rect clip;     /* Nothing outside is drawn. */
 } im_gpu_draw_info;
 
+/* Draws triangles. IM_GPU_INVALID when something is missing or made with another im_gpu, when a buffer is shorter than the
+   indices, vertices or instances of this draw, when the target is read as well, or when a number is outside its range: then
+   nothing was drawn. */
 im_gpu_status im_gpu_draw(im_gpu *gpu, const im_gpu_draw_info *info);
 
 #ifdef __cplusplus

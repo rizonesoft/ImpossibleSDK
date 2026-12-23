@@ -109,6 +109,7 @@ _D3D_INTERFACE_CATALOG = {
             43: ("RSSetState", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11RasterizerState *pRasterizerState", "pRasterizerState"),
             44: ("RSSetViewports", "void", "IM_ID3D11DeviceContext *This, uint32_t NumViewports, const IM_D3D11_VIEWPORT *pViewports", "NumViewports, pViewports"),
             45: ("RSSetScissorRects", "void", "IM_ID3D11DeviceContext *This, uint32_t NumRects, const IM_D3D_RECT *pRects", "NumRects, pRects"),
+            46: ("CopySubresourceRegion", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, uint32_t DstX, uint32_t DstY, uint32_t DstZ, IM_ID3D11Resource *pSrcResource, uint32_t SrcSubresource, const IM_D3D11_BOX *pSrcBox", "pDstResource, DstSubresource, DstX, DstY, DstZ, pSrcResource, SrcSubresource, pSrcBox"),
             47: ("CopyResource", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, IM_ID3D11Resource *pSrcResource", "pDstResource, pSrcResource"),
             48: ("UpdateSubresource", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, const IM_D3D11_BOX *pDstBox, const void *pSrcData, uint32_t SrcRowPitch, uint32_t SrcDepthPitch", "pDstResource, DstSubresource, pDstBox, pSrcData, SrcRowPitch, SrcDepthPitch"),
             50: ("ClearRenderTargetView", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11RenderTargetView *pRenderTargetView, const float ColorRGBA[4]", "pRenderTargetView, ColorRGBA"),

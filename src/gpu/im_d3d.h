@@ -600,7 +600,7 @@ struct IM_ID3D11DeviceContextVtbl {
     void (IM_D3D_CALL *RSSetState)(IM_ID3D11DeviceContext *This, IM_ID3D11RasterizerState *pRasterizerState);
     void (IM_D3D_CALL *RSSetViewports)(IM_ID3D11DeviceContext *This, uint32_t NumViewports, const IM_D3D11_VIEWPORT *pViewports);
     void (IM_D3D_CALL *RSSetScissorRects)(IM_ID3D11DeviceContext *This, uint32_t NumRects, const IM_D3D_RECT *pRects);
-    void *_im_reserved_slot_46;
+    void (IM_D3D_CALL *CopySubresourceRegion)(IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, uint32_t DstX, uint32_t DstY, uint32_t DstZ, IM_ID3D11Resource *pSrcResource, uint32_t SrcSubresource, const IM_D3D11_BOX *pSrcBox);
     void (IM_D3D_CALL *CopyResource)(IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, IM_ID3D11Resource *pSrcResource);
     void (IM_D3D_CALL *UpdateSubresource)(IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, const IM_D3D11_BOX *pDstBox, const void *pSrcData, uint32_t SrcRowPitch, uint32_t SrcDepthPitch);
     void *_im_reserved_slot_49;
@@ -762,6 +762,10 @@ static inline void IM_ID3D11DeviceContext_RSSetViewports(IM_ID3D11DeviceContext 
 static inline void IM_ID3D11DeviceContext_RSSetScissorRects(IM_ID3D11DeviceContext *This, uint32_t NumRects, const IM_D3D_RECT *pRects) {
     IM_D3D_SEEN(ID3D11DeviceContext_RSSetScissorRects);
     This->lpVtbl->RSSetScissorRects(This, NumRects, pRects);
+}
+static inline void IM_ID3D11DeviceContext_CopySubresourceRegion(IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, uint32_t DstX, uint32_t DstY, uint32_t DstZ, IM_ID3D11Resource *pSrcResource, uint32_t SrcSubresource, const IM_D3D11_BOX *pSrcBox) {
+    IM_D3D_SEEN(ID3D11DeviceContext_CopySubresourceRegion);
+    This->lpVtbl->CopySubresourceRegion(This, pDstResource, DstSubresource, DstX, DstY, DstZ, pSrcResource, SrcSubresource, pSrcBox);
 }
 static inline void IM_ID3D11DeviceContext_CopyResource(IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, IM_ID3D11Resource *pSrcResource) {
     IM_D3D_SEEN(ID3D11DeviceContext_CopyResource);

@@ -14,7 +14,7 @@
 #endif
 #include "im_d3d.h"
 
-enum { IM_GPU_SAMPLINGS = 4, IM_GPU_BLENDS = 4, IM_GPU_DEPTHS = 3, IM_GPU_VERTEX_VIEWS = 4, IM_GPU_PIXEL_VIEWS = 8 };
+enum { IM_GPU_SAMPLINGS = 4, IM_GPU_BLENDS = 4, IM_GPU_DEPTHS = 3, IM_GPU_VERTEX_VIEWS = 4, IM_GPU_PIXEL_VIEWS = 8, IM_GPU_RANGES = 8 };
 
 struct im_gpu {
     IM_ID3D11Device *device;
@@ -36,6 +36,13 @@ struct im_gpu_buffer {
     IM_ID3D11Buffer *buffer;
     im_gpu_buffer_kind kind;
     size_t size;
+    void *indices; /* The same bytes for the processor, because a draw needs the greatest index. NULL for the other kinds. */
+    struct im_gpu_range { /* The ranges that were drawn last, with that index. */
+        int first, count; /* count is 0 where none is. */
+        bool wide;
+        uint32_t greatest;
+    } ranges[IM_GPU_RANGES];
+    int next_range;
 };
 
 struct im_gpu_texture {
@@ -89,3 +96,6 @@ im_gpu_status im_gpu_read_pixels(im_gpu *gpu, IM_ID3D11Resource *from, const im_
 
 /* Measures compiled shader bytes, vertex or pixel, without reading outside them. */
 bool im_gpu_shader_is_sound(const void *bytes, size_t size, bool vertex);
+
+/* True when a sound vertex shader reads something that a buffer has to hold, not only the number of the vertex or instance. */
+bool im_gpu_shader_reads_buffers(const void *bytes);

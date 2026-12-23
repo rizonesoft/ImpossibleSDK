@@ -16,9 +16,6 @@ static bool window_pixels(void *window, int *width, int *height) {
     return true;
 }
 
-static int held(int size) {
-    return size < 1 ? 1 : size > WIDEST ? WIDEST : size;
-}
 
 static im_gpu_status take_picture(im_gpu_canvas *canvas) {
     im_gpu_status status = im_gpu_result(IM_IDXGISwapChain1_GetBuffer(canvas->chain, 0u, &IM_IID_ID3D11Texture2D, (void **)&canvas->picture));
@@ -32,6 +29,14 @@ static void drop_picture(im_gpu_canvas *canvas) {
     if (canvas->picture) (void)IM_ID3D11Texture2D_Release(canvas->picture);
     canvas->target = NULL;
     canvas->picture = NULL;
+}
+
+static im_gpu_status change_size(im_gpu_canvas *canvas, int width, int height) {
+    drop_picture(canvas); /* Windows changes no size while anybody holds a picture. */
+    im_gpu_status status = im_gpu_result(IM_IDXGISwapChain1_ResizeBuffers(canvas->chain, 0u, (uint32_t)width, (uint32_t)height, IM_DXGI_FORMAT_UNKNOWN, 0u));
+    if (status == IM_GPU_OK) status = take_picture(canvas);
+    if (status != IM_GPU_OK) drop_picture(canvas);
+    return status;
 }
 
 static void free_canvas(im_gpu_canvas *canvas) {
@@ -50,13 +55,14 @@ im_gpu_status im_gpu_canvas_open(im_gpu *gpu, struct im_window *window, im_gpu_c
     void *native = window ? im_window_native(window) : NULL;
     int width = 0, height = 0;
     if (!gpu || !native || !window_pixels(native, &width, &height)) return IM_GPU_INVALID;
+    if (width > WIDEST || height > WIDEST) return IM_GPU_UNSUPPORTED;
 
     im_gpu_canvas *made = im_alloc(sizeof *made);
     if (!made) return IM_GPU_NO_MEMORY;
     made->gpu = gpu;
     made->window = native;
-    made->width = held(width);
-    made->height = held(height);
+    made->width = width > 0 ? width : 1;
+    made->height = height > 0 ? height : 1;
     IM_DXGI_SWAP_CHAIN_DESC1 desc = {
         .Width = (uint32_t)made->width, .Height = (uint32_t)made->height, .Format = IM_DXGI_FORMAT_B8G8R8A8_UNORM, .SampleDesc = { .Count = 1u },
         .BufferUsage = IM_DXGI_USAGE_RENDER_TARGET_OUTPUT, .BufferCount = PICTURES, .Scaling = IM_DXGI_SCALING_NONE,
@@ -79,18 +85,15 @@ im_gpu_status im_gpu_canvas_resize(im_gpu_canvas *canvas) {
     int width = 0, height = 0;
     if (!window_pixels(canvas->window, &width, &height)) return IM_GPU_FAILED;
     if (width < 1 || height < 1) return IM_GPU_HIDDEN;
-    width = held(width);
-    height = held(height);
+    if (width > WIDEST || height > WIDEST) return IM_GPU_UNSUPPORTED;
     if (width == canvas->width && height == canvas->height && canvas->target) return IM_GPU_OK;
-    drop_picture(canvas); /* Windows changes no size while anybody holds a picture. */
-    im_gpu_status status = im_gpu_result(IM_IDXGISwapChain1_ResizeBuffers(canvas->chain, 0u, (uint32_t)width, (uint32_t)height, IM_DXGI_FORMAT_UNKNOWN, 0u));
+    im_gpu_status status = change_size(canvas, width, height);
     if (status == IM_GPU_OK) {
         canvas->width = width;
         canvas->height = height;
+    } else {
+        (void)change_size(canvas, canvas->width, canvas->height); /* Back to what was there, so that drawing goes on. */
     }
-    im_gpu_status taken = take_picture(canvas); /* After a refusal, that of the old size. */
-    if (taken != IM_GPU_OK) drop_picture(canvas);
-    if (status == IM_GPU_OK) status = taken;
     return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
 }
 
@@ -109,6 +112,8 @@ im_gpu_status im_gpu_canvas_read(im_gpu_canvas *canvas, void *pixels, size_t siz
 im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
     if (!canvas) return IM_GPU_INVALID;
     if (!canvas->target) return IM_GPU_FAILED;
+    int width = 0, height = 0;
+    if (window_pixels(canvas->window, &width, &height) && (width < 1 || height < 1)) return IM_GPU_HIDDEN;
     IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
     if (result == IM_DXGI_STATUS_OCCLUDED) return IM_GPU_HIDDEN;
     im_gpu_status status = im_gpu_result(result);

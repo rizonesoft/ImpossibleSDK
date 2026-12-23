@@ -14,8 +14,8 @@ typedef intptr_t (*farproc)(void);
 __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
 __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
 
-extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], ps_picture[], ps_color[];
-extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, ps_picture_size, ps_color_size;
+extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
+extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
 
 static int g_faults;
 
@@ -259,6 +259,56 @@ static void beside_the_picture(const tools *t) {
     im_gpu_buffer_close(vertices);
     im_gpu_texture_close(from);
     im_gpu_texture_close(to);
+}
+
+/* A program without vertices: its shader makes them from their number. */
+static void without_vertices(const tools *t) {
+    im_gpu_program *program = NULL;
+    im_gpu_texture *to = texture(t, IM_GPU_RGBA8, 4, 4);
+    OK(im_gpu_program_open(t->gpu, &(im_gpu_program_info){.vertex_shader = vs_number, .vertex_shader_size = vs_number_size, .pixel_shader = ps_color, .pixel_shader_size = ps_color_size}, &program));
+    im_gpu_draw_info draw = { .target = {.texture = to}, .program = program, .indices = t->indices, .index_count = 3 };
+    OK(im_gpu_draw(t->gpu, &draw));
+    uint32_t want[16];
+    for (int i = 0; i < 16; i++) want[i] = 0xFFFFFF00u;
+    PIXELS(to, 0, 4, 4, want, 0);
+    im_gpu_program_close(program);
+    im_gpu_texture_close(to);
+}
+
+/* The vertices reach as far as the greatest index of this draw, in each way to write one, and after the indices changed. */
+static void vertices_reach_the_indices(const tools *t) {
+    static const uint32_t wide[] = { 0, 1, 2, 2, 1, 4 };
+    im_gpu_buffer *indices = NULL;
+    im_gpu_texture *to = texture(t, IM_GPU_RGBA8, 4, 4), *from = texture(t, IM_GPU_RGBA8, 1, 1);
+    OK(im_gpu_buffer_open(t->gpu, IM_GPU_INDICES, wide, sizeof wide, &indices));
+    im_gpu_draw_info draw = quad(t, to, from);
+    draw.indices = indices;
+    draw.wide_indices = true;
+    im_test_gpu_stats seen;
+    im_test_gpu_get_stats(&seen, true);
+    for (int again = 0; again < 2; again++) SAME(im_gpu_draw(t->gpu, &draw), IM_GPU_INVALID); /* 4 is the fifth of four. */
+    im_test_gpu_get_stats(&seen, false);
+    SAME(seen.calls, 0);
+    draw.index_count = 3;
+    OK(im_gpu_draw(t->gpu, &draw));
+    static const uint32_t three = 3, five = 5;
+    OK(im_gpu_buffer_write(indices, 20, &three, 4));
+    draw.index_count = 6;
+    OK(im_gpu_draw(t->gpu, &draw));
+    OK(im_gpu_buffer_write(indices, 0, &five, 4));
+    SAME(im_gpu_draw(t->gpu, &draw), IM_GPU_INVALID);
+    draw.first_index = 3;
+    draw.index_count = 3;
+    OK(im_gpu_draw(t->gpu, &draw));
+    im_gpu_buffer *one = NULL;
+    OK(im_gpu_buffer_open(t->gpu, IM_GPU_VERTICES, NULL, sizeof(corner), &one));
+    draw = quad(t, to, from);
+    draw.vertices = one;
+    SAME(im_gpu_draw(t->gpu, &draw), IM_GPU_INVALID);
+    im_gpu_buffer_close(one);
+    im_gpu_buffer_close(indices);
+    im_gpu_texture_close(to);
+    im_gpu_texture_close(from);
 }
 
 /* Draws in a row that differ in everything. Each has the pixels worked out for it alone. */
@@ -612,6 +662,8 @@ static void refusals(const tools *t) {
     }
     info.inputs = NULL;
     REFUSED(im_gpu_program_open(t->gpu, &info, &program));
+    info.input_count = info.vertex_stride = 0; /* The shader reads two. */
+    REFUSED(im_gpu_program_open(t->gpu, &info, &program));
     info.inputs = PLAIN;
     for (int i = 0; i < 4; i++) {
         static const int counts[] = { -1, 17, 2, 2 }, strides[] = { 16, 16, 2052, 17 };
@@ -702,13 +754,14 @@ static void failures(void) {
         "ID3D11Device_CreatePixelShader", "ID3D11Device_CreateInputLayout", "ID3D11Device_CreateBlendState", "ID3D11Device_CreateDepthStencilState",
         "ID3D11Device_CreateRasterizerState", "ID3D11Device_CreateSamplerState", "ID3D11DeviceContext_Map" };
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        for (int again = 0; again < 2; again++) {
-            tools t = {0};
-            OK(im_gpu_open(&t.gpu));
-            if (!t.gpu) return;
-            im_test_gpu_stats before, after;
-            im_test_gpu_get_stats(&before, true);
-            if (!again) im_test_gpu_fail_next(names[i]);
+        im_gpu *gpu = NULL;
+        OK(im_gpu_open(&gpu));
+        if (!gpu) return;
+        im_test_gpu_stats before, after;
+        im_test_gpu_get_stats(&before, true);
+        im_test_gpu_fail_next(names[i]);
+        for (int again = 0; again < 2; again++) { /* The second time on the device that saw the failure. */
+            tools t = { .gpu = gpu };
             int failed = 0;
             im_gpu_buffer *indices = NULL;
             im_gpu_texture *pictures[4] = {0};
@@ -732,10 +785,10 @@ static void failures(void) {
             im_gpu_buffer_close(t.quad);
             for (int k = 0; k < 4; k++) im_gpu_texture_close(pictures[k]);
             im_gpu_program_close(t.plain);
-            im_gpu_close(t.gpu);
-            im_test_gpu_get_stats(&after, false);
-            if (after.live != before.live || after.device_released != 1) fault(__LINE__, names[i], after.live, before.live);
         }
+        im_gpu_close(gpu);
+        im_test_gpu_get_stats(&after, false);
+        if (after.live != before.live || after.device_released != 1) fault(__LINE__, names[i], after.live, before.live);
     }
     im_test_gpu_fail_next(NULL);
 }
@@ -747,16 +800,16 @@ static uint64_t private_bytes(void) {
     return read && read((void *)(intptr_t)-1, &counters, sizeof counters) ? counters.numbers[8] : 0;
 }
 
-/* 2,000 rounds of making, drawing and closing, in both orders. The driver of a card keeps what it was given for the next
-   time, which fills up within the first 1,000 (25 MB on the card that was measured), and work that waits needs memory as well: the least of
-   rounds 1,800 to 2,000 may not be above the least of 1,000 to 1,200. */
+/* 4,500 rounds of making, drawing and closing, in both orders. The driver of a card keeps what it was given for the next
+   time, which goes on growing for the first 3,000 (26 MB on the card that was measured over 12,000), and then goes up and down
+   by 1 MB with the work that waits: the least of the last 800 rounds may not be 1 MB above the least of 2,500 to 3,300. */
 static void closing_in_any_order(void) {
     im_test_gpu_stats before, after;
     im_test_gpu_get_stats(&before, true);
     uint64_t early = UINT64_MAX, late = UINT64_MAX;
     tools t = {0};
     if (!open_tools(&t)) return;
-    for (int i = 0; i < 2000; i++) {
+    for (int i = 0; i < 4500; i++) {
         im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 64, 64), *to = texture(&t, IM_GPU_RGBA8, 64, 64);
         im_gpu_draw_info draw = quad(&t, to, from);
         OK(im_gpu_draw(t.gpu, &draw));
@@ -769,8 +822,8 @@ static void closing_in_any_order(void) {
             im_gpu_texture_close(last);
             uint64_t now = private_bytes();
             HOLDS(now > 0);
-            if (i >= 1000 && i < 1200 && now < early) early = now;
-            if (i >= 1800 && now < late) late = now;
+            if (i >= 2500 && i < 3300 && now < early) early = now;
+            if (i >= 3700 && now < late) late = now;
         }
     }
     if (late > early + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((late - early) / 1024), 1024);
@@ -898,9 +951,19 @@ static void window_cases(const tools *t) {
         show(native, 6);
         turn_messages();
         SAME(im_gpu_canvas_resize(canvas), IM_GPU_HIDDEN);
+        SAME(im_gpu_canvas_present(canvas, false), IM_GPU_HIDDEN);
         show(native, 9);
         turn_messages();
         OK(im_gpu_canvas_resize(canvas));
+        OK(im_gpu_clear(t->gpu, &target, orange));
+        canvas_is(__LINE__, canvas, 0xFFFF8000u);
+
+        /* Wider than any texture: the canvas stays as it is, and is not made smaller than the window. */
+        im_gpu_canvas_size(canvas, &width, &height);
+        place(native, NULL, 0, 0, 17000, 300, 0x416);
+        area(native, rect);
+        HOLDS(rect[2] > 16384);
+        SAME(im_gpu_canvas_resize(canvas), IM_GPU_UNSUPPORTED);
         OK(im_gpu_clear(t->gpu, &target, orange));
         canvas_is(__LINE__, canvas, 0xFFFF8000u);
 
@@ -910,8 +973,12 @@ static void window_cases(const tools *t) {
             place(native, NULL, 0, 0, 400 + i * 10, 300, 0x16);
             im_test_gpu_fail_next(calls[i]);
             SAME(im_gpu_canvas_resize(canvas), IM_GPU_FAILED);
-            im_gpu_status after_it = im_gpu_clear(t->gpu, &target, orange);
-            SAME(after_it, i == 0 ? IM_GPU_OK : IM_GPU_FAILED);
+            int kept_width = 0, kept_height = 0;
+            im_gpu_canvas_size(canvas, &kept_width, &kept_height);
+            SAME(kept_width, width);
+            SAME(kept_height, height);
+            OK(im_gpu_clear(t->gpu, &target, orange));
+            canvas_is(__LINE__, canvas, 0xFFFF8000u);
             OK(im_gpu_canvas_resize(canvas));
             area(native, rect);
             im_gpu_canvas_size(canvas, &width, &height);
@@ -935,7 +1002,7 @@ static void window_cases(const tools *t) {
             SAME(width, rect[2]);
             SAME(height, rect[3]);
             OK(im_gpu_clear(t->gpu, &target, orange));
-            if (i % 100 == 0) canvas_is(__LINE__, canvas, 0xFFFF8000u);
+            canvas_is(__LINE__, canvas, 0xFFFF8000u);
             shown = im_gpu_canvas_present(canvas, false);
             HOLDS(shown == IM_GPU_OK || shown == IM_GPU_HIDDEN);
         }
@@ -1039,6 +1106,8 @@ int im_main(void) {
         textures(&t);
         picture_as_the_processor_draws_it(&t);
         beside_the_picture(&t);
+        without_vertices(&t);
+        vertices_reach_the_indices(&t);
         no_draw_depends_on_the_one_before(&t);
         many_shapes_in_one_draw(&t);
         a_picture_read_for_each_vertex(&t);

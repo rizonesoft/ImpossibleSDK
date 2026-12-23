@@ -41,5 +41,14 @@ Point vs_deep(float3 place : POSITION0, float4 color : COLOR0) {
     return p;
 }
 
+// Three corners from their number alone: a triangle over the whole target.
+Point vs_number(uint which : SV_VertexID) {
+    Point p;
+    p.at = float2(which == 1 ? 2 : 0, which == 2 ? 2 : 0);
+    p.place = float4(p.at.x * 2 - 1, 1 - p.at.y * 2, 0, 1);
+    p.color = float4(0, 1, 1, 1);
+    return p;
+}
+
 float4 ps_picture(Point p) : SV_Target { return picture.Sample(between, p.at) * number; }
 float4 ps_color(Point p) : SV_Target { return p.color; }

@@ -39,7 +39,7 @@ Pinned repository: `rizonesoft/Recto` at commit `e4cb80a4251714159058d1603ebef0c
 
 ## Shared textured-quad pipeline (Recto tiles and layered canvas)
 
-Both workloads draw uploaded `ID3D11Texture2D` surfaces onto the `im_window` swap chain through the SDK's `gpu` textured-quad pipeline (replacing Direct2D `DrawBitmap` for Recto's page tiles and compositing layers for the layered canvas sample). Removing any method below breaks both workloads.
+Every workload draws uploaded `ID3D11Texture2D` surfaces onto the `im_window` swap chain through the SDK's `gpu` textured-quad pipeline (replacing Direct2D `DrawBitmap` for Recto's page tiles and compositing layers for the layered canvas sample); Screensavers draws its scenes with the same calls. Removing any method below breaks all three.
 
 | Interface | Method | Source | Why |
 | --- | --- | --- | --- |
@@ -125,6 +125,7 @@ The savers of `rizonesoft/Screensavers` draw scenes with depth and four samples 
 | ID3D11DeviceContext | DrawIndexedInstanced | src/gpu/draw.c | Thousands of equal shapes |
 | ID3D11DeviceContext | VSSetShaderResources | src/gpu/draw.c | Heights read per vertex |
 | ID3D11DeviceContext | VSSetSamplers | src/gpu/draw.c | Sampler of that texture |
+| ID3D11DeviceContext | CopySubresourceRegion | src/gpu/resources.c | Read one slice or level |
 | ID3D11DeviceContext | Flush | src/gpu/device.c | Free a swap chain of a window |
 | ID3D11Texture3D | Release | src/gpu/resources.c | Release the volume |
 | ID3D11DepthStencilView | Release | src/gpu/resources.c | Release the depth view |

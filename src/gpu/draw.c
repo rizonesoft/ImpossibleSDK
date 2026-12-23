@@ -101,6 +101,25 @@ static bool buffer_holds(const im_gpu *gpu, const im_gpu_buffer *buffer, im_gpu_
     return buffer && buffer->gpu == gpu && buffer->kind == kind && buffer->size >= bytes;
 }
 
+/* The greatest index of a range that the buffer holds. A buffer keeps the last ranges, so a shape is searched once. */
+static uint32_t greatest_index(im_gpu_buffer *indices, int first, int count, bool wide) {
+    for (int i = 0; i < IM_GPU_RANGES; i++) {
+        const struct im_gpu_range *known = &indices->ranges[i];
+        if (known->count == count && known->first == first && known->wide == wide) return known->greatest;
+    }
+    uint32_t most = 0u;
+    if (wide) {
+        const uint32_t *at = (const uint32_t *)indices->indices + first;
+        for (int i = 0; i < count; i++) most = at[i] > most ? at[i] : most;
+    } else {
+        const uint16_t *at = (const uint16_t *)indices->indices + first;
+        for (int i = 0; i < count; i++) most = at[i] > most ? at[i] : most;
+    }
+    indices->ranges[indices->next_range] = (struct im_gpu_range){ .first = first, .count = count, .wide = wide, .greatest = most };
+    indices->next_range = (indices->next_range + 1) % IM_GPU_RANGES;
+    return most;
+}
+
 /* Fills what a stage reads. A texture that the draw writes, that has four samples or that is depth cannot be read. */
 static im_gpu_status find_views(im_gpu *gpu, const im_gpu_draw_info *info, const im_gpu_view *views, int count, IM_ID3D11ShaderResourceView **out) {
     for (int i = 0; i < count; i++) {
@@ -133,8 +152,10 @@ im_gpu_status im_gpu_draw(im_gpu *gpu, const im_gpu_draw_info *info) {
     uint32_t index_size = info->wide_indices ? 4u : 2u;
     if (info->first_index < 0 || info->index_count < 1 || info->instance_count < 0) return IM_GPU_INVALID;
     if (!buffer_holds(gpu, info->indices, IM_GPU_INDICES, ((uint64_t)info->first_index + (uint64_t)info->index_count) * index_size)) return IM_GPU_INVALID;
-    /* An index past the last vertex reads zeros: Direct3D holds that, and one vertex has to be there. */
-    if (program->vertex_stride && !buffer_holds(gpu, info->vertices, IM_GPU_VERTICES, program->vertex_stride)) return IM_GPU_INVALID;
+    if (program->vertex_stride) {
+        uint64_t vertices = (uint64_t)greatest_index(info->indices, info->first_index, info->index_count, info->wide_indices) + 1u;
+        if (!buffer_holds(gpu, info->vertices, IM_GPU_VERTICES, vertices * program->vertex_stride)) return IM_GPU_INVALID;
+    }
     if (program->instance_stride && (info->instance_count == 0
             || !buffer_holds(gpu, info->instances, IM_GPU_VERTICES, (uint64_t)info->instance_count * program->instance_stride))) return IM_GPU_INVALID;
     if (info->vertex_constants && !buffer_holds(gpu, info->vertex_constants, IM_GPU_CONSTANTS, 0u)) return IM_GPU_INVALID;
