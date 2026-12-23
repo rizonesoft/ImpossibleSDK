@@ -41,6 +41,24 @@ class TestAsWinUIMoved(unittest.TestCase):
                 with self.subTest(run["name"]):
                     self.assertLessEqual(away, scroll_replay.allowed(run), f"{late} ms late, WinUI and ours: {where}")
 
+    def test_what_a_screen_reader_is_told(self):
+        asked = list(scroll_replay.provider(self.exe, self.trace))
+        self.assertEqual([what for what, _, _ in asked], list(scroll_replay.ASKED))
+        for what, (*real_words, px, py, sx, sy, x, y), (*words, our_px, our_py, our_sx, our_sy, our_x, our_y) in asked:
+            with self.subTest(what):
+                self.assertEqual(words, real_words)
+                for real, ours, most in ((px, our_px, .1), (py, our_py, .1), (sx, our_sx, .01), (sy, our_sy, .01), (x, our_x, 1), (y, our_y, 1)):
+                    self.assertAlmostEqual(ours, real, delta=most)
+        self.assertGreater(len({real[-2:] for _, real, _ in asked}), 3, "the recording holds a view that never moved")
+
+    def test_which_bars_show(self):
+        """The same bars in the same order, each within three frames of the real one."""
+        real, ours = scroll_replay.bars(self.exe, self.trace)
+        self.assertEqual([what for _, what in ours], [what for _, what in real])
+        self.assertEqual({"mouse", "touch", "none", "square between", "square whole", "square none"}, {what for _, what in real})
+        for (at, what), (our_at, _) in zip(real, ours):
+            self.assertLessEqual(abs(our_at - at), 50, f"{what}: WinUI at {at:.0f} ms, ours at {our_at}")
+
     def test_a_movement_that_is_another_one_is_told(self):
         """Each kind of run, played as if something else had been done."""
         for name, other in (("wheel_down", "wheel_half"), ("touch_fast", "touch_faster"), ("key_PageDown", "key_Down"), ("snap_touch", "touch_fast"), ("zoom_2", "scroll_400")):
