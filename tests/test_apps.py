@@ -1396,6 +1396,16 @@ class SourceCheck(unittest.TestCase):
         self.assertEqual([name for name in windows.split() if name not in headers], [])
         self.assertEqual([name for name in portable.split() if name in headers], [])
 
+    def test_a_header_without_an_ending_is_code_and_another_file_without_one_is_not(self):
+        self.tree({"include/__config_site": "#pragma once\n#include <windows.h>\n", "include/vector": " # include_next <vector>\n%:  include <objbase.h>\n",
+                   "LICENSE": "Copyright. #include <windows.h> is a line of C.\n", "Makefile": "# include the rules\nall:\n", "one.c": "int one;\n"})
+        code, said, _ = self.run_on(".")
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split(" is a header")[0] for line in said.splitlines() if "is a header of Windows" in line],
+                         ["include/__config_site:2: <windows.h>", "include/vector:2: <objbase.h>"], said)
+        self.assertNotIn("LICENSE", said)
+        self.assertNotIn("Makefile", said)
+
     def test_each_way_to_name_a_windows_header_is_found_with_its_line(self):
         self.tree({"src/type.c": "#include <stdint.h>\n#include <windows.h>\nHANDLE kept;\n",
                    "src/ways.cpp": '#include <Windows.h>\n#  include\\\n <d3d11.h>\n#include "shlobj.h"\nimport <objbase.h>;\nexport import <winsock2.h>;\n'

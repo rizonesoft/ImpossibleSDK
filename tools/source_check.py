@@ -111,6 +111,13 @@ def files_of(folder, faults):
                 yield path
 
 
+def bare_header(path):
+    """The headers of C++ have no ending, and one that only the library of the toolchain takes in is named by no file here."""
+    try:
+        return not path.suffix and re.search(rb"^[ \t]*(?:#|%:|\?\?=)[ \t]*(include|include_next|import|embed)\b[^\n]*[<\"]", path.read_bytes(), re.M) is not None
+    except OSError:
+        return True  # it is a fault when it is read
+
 def compiled(out, targets):
     """(the files to check, the rest, what the commands say) of all that the compiler read for these targets of a build folder. The rest is the
     toolchain with the pinned source of its C++ library, which tools/link_check.py holds, and the folders that the build of
@@ -184,7 +191,7 @@ def check(folders, layer=(), read=None, absent=(), headers=None, said=None):
             faults.append(f"{folder.as_posix()}:1: is a link, which is not followed: name what it leads to")
             continue
         files = [folder] if folder.is_file() else list(files_of(folder, faults))
-        code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE]
+        code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE or bare_header(path)]
         if not code and len(faults) == before:
             faults.append(f"{folder.as_posix()}:1: has no C or C++ file")
         if read is not None and folder.is_file() and folder.suffix.lower() not in CODE and folder.name not in said["code"]:

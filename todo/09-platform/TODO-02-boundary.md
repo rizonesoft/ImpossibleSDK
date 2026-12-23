@@ -388,7 +388,7 @@ A program's tier is the highest of the tier measured from its imports and the ti
 
 ## 14. Planted cases and accepted controls
 
-One case per class. Every case goes through every rule, and exactly one of them may refuse it, with its own diagnostic, so one rule cannot pass for another and a rule that is switched off leaves its case unrefused. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
+One case per class. All programs and libraries are built in one run and each is refused by its own rule alone, with its own diagnostic. The same run is made again without each rule: its cases are then built to a program and no other rule speaks up, while every other case is still refused. A step after the link, as the look at the finished program, is not reached by a case that does not link, and none of them counts as passed by it. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
 
 **Phase:** 1
 **Needs:** windows-host
@@ -407,10 +407,10 @@ One case per class. Every case goes through every rule, and exactly one of them 
 - [ ] Plant a library built from source that calls `CreateFileW`, and one that calls `GetProcAddress`. Done when: each fails with the rule 1 undefined-symbol diagnostic. Cheaper substitute: one case for both.
 - [ ] Plant one compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
 - [ ] Plant a source file that includes `<windows.h>` only for a type. Done when: it fails with the rule 4 diagnostic and links fine without the check. Cheaper substitute: a file that also calls Windows.
-- [ ] Plant a public header with a Windows handle field and one with a callback that passes an interface pointer. Done when: each fails with the header named. Cheaper substitute: a field only.
+- [ ] Plant a public header with a Windows handle field and one with a callback that passes an interface pointer. Done when: each fails with the header, the line and the name of the type, and passes the same check with that one word changed, so that it is no other fault of the header. Cheaper substitute: a field only.
 - [ ] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.
 - [ ] Plant a portable part that uses a private name. Done when: it fails with the portable-part diagnostic. Cheaper substitute: the generic undefined-symbol message.
-- [ ] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run. Cheaper substitute: running the checks on one header.
+- [ ] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run, the three are in the list that the build checks, and `<windows.h>` planted in each header of `cxx` is found, so that each was read. Cheaper substitute: running the checks on one header.
 - [ ] Commit: `tests: planted boundary cases and accepted controls`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and each case fails when its own rule is disabled.
