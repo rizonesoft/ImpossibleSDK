@@ -1,0 +1,43 @@
+name: Screen reader
+
+# NVDA itself goes through the docs and the search of a program's site. By hand, when a page or its search changed: the
+# speech of a screen reader in a machine that somebody else shares is too slow and too moody to hold every push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  listen:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The site of the sample
+        run: |
+          python tests/fixtures/sample_program.py "${{ runner.temp }}/program"
+          python tools/program_pages.py site "${{ runner.temp }}/program" --out "${{ runner.temp }}/site"
+      - name: The screen reader
+        working-directory: tools/site/a11y
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund @guidepup/guidepup@0.41.1
+          npx -y @guidepup/setup@0.30.0 setup --ci
+          npx -y @guidepup/setup@0.30.0 install
+          npx playwright-core install chromium
+      - name: What it says
+        run: node tools/site/a11y/listen.mjs "${{ runner.temp }}/site" "${{ runner.temp }}/spoken.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spoken
+          path: ${{ runner.temp }}/spoken.txt

@@ -225,7 +225,8 @@ def main():
     manifest_faults = app_json_mod.validate_data(manifest, tiers=tiers)
     try:
         program_pages.licence(args.license)
-    except program_pages.PageError as error:
+        program_pages.family()  # the README names it, so it is read before the first file is written
+    except (program_pages.PageError, program_pages.NotLooked) as error:
         parser.error(str(error))
     if manifest_faults:
         detail = "; ".join(f"{field}: {msg}" for field, msg in manifest_faults)

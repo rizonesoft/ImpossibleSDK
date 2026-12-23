@@ -1,4 +1,5 @@
 """Boundary tests for generated src/gpu/im_d3d.h, vtable/signature/IID parity, and check_parts scope."""
+import contextlib
 import ctypes
 import json
 import os
@@ -16,11 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import app_build
 import bootstrap
 import check_parts
 import gen_imports
+import header_check
 import private_desktop
+import source_check
 import tiers as tiers_mod
+import workers
 
 
 def _ui_static_libs():
@@ -122,6 +127,160 @@ def _clang_builtin_include_dir():
     if res.returncode != 0:
         raise AssertionError(f"clang -print-resource-dir failed: {res.stderr}{res.stdout}")
     return Path(res.stdout.strip()) / "include"
+
+
+class Planted(unittest.TestCase):
+    """What somebody could do to a boundary of the SDK, one case for each rule (D09 T02 §14). All of them go through all the
+    rules, and what is held is who refuses what: a rule that is off leaves its case out, and one that takes another's case adds to it."""
+    CASES = ROOT / "tests/fixtures/boundary"
+
+    def test_programs_libraries_and_parts(self):
+        part = {p["name"]: p for p in bootstrap.components()}
+        cmake, ninja = (str(bootstrap.home(part[name]) / part[name]["probe"]) for name in ("cmake", "ninja"))
+        ar = str(_pinned_llvm() / ("bin/llvm-ar.exe" if os.name == "nt" else "bin/llvm-ar"))
+        plain = {k: v for k, v in os.environ.items() if k not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_TOOLCHAIN_FILE")}
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            sdk, out = Path(tmp, "sdk"), Path(tmp, "out")
+            for name in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "fonts", "licenses"):
+                shutil.copytree(ROOT / name, sdk / name, ignore=shutil.ignore_patterns("__pycache__", "node_modules", "build"))
+            shutil.copy2(ROOT / "toolchain.json", sdk / "toolchain.json")
+            (sdk / "parts/planted").mkdir()
+            shutil.copy2(self.CASES / "planted_part.c", sdk / "parts/planted/planted.c")
+            shutil.copy2(self.CASES / "gpu_part.c", sdk / "parts/gpu/planted.c")
+            parts = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+            parts["parts"].append({"name": "planted", "folder": "parts/planted", "depends": [], "sources": ["parts/planted/planted.c"]})
+            gpu = next(one for one in parts["parts"] if one["name"] == "gpu")
+            gpu["optional"] = [*gpu.get("optional", []), "parts/gpu/planted.c"]
+            (sdk / "parts.json").write_text(json.dumps(parts), encoding="utf-8")
+            out.mkdir()
+            app_build._prepare_cmake_file_api(out)
+            done = _run_kill_tree([cmake, "-S", str(self.CASES), "-B", str(out), "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", f"-DCMAKE_TOOLCHAIN_FILE={sdk / 'cmake/toolchain.cmake'}",
+                                   f"-DIMPOSSIBLE_LLVM={_pinned_llvm()}", f"-DIMPOSSIBLE_SDK_DIR={sdk}", f"-DPython3_EXECUTABLE={sys.executable}", "-DCMAKE_BUILD_TYPE=Release"], env=plain, timeout=300)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            made = Path(tmp, "vendor.obj")
+            for command in ([str(_pinned_cc()), "-c", str(self.CASES / "vendor.c"), "-o", str(made)], [ar, "qc", str(out / "vendor.lib"), str(made)]):
+                done = _run_kill_tree(command, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
+            def build(of="tools/link_check.py", old=None, new=None):
+                """Who refuses what, and the programs that are accepted, with one rule of the copy changed."""
+                whole = (sdk / of).read_text(encoding="utf-8")
+                if old:
+                    self.assertEqual(whole.count(old), 1, old)
+                    (sdk / of).write_text(whole.replace(old, new), encoding="utf-8")
+                for made in out.glob("*.exe"):
+                    made.unlink()
+                done = _run_kill_tree([cmake, "--build", str(out), "--", "-k", "0", "-j", str(workers.count())], env=plain, timeout=600)
+                said = (done.stdout + done.stderr).replace("\\", "/")
+                refused = {rule: sorted(set(re.findall(pattern, said))) for rule, pattern in (
+                    ("not built here", r"([\w.]+): link input is not recorded in objects\.json"),
+                    ("undefined symbol", r"ld\.lld: error: undefined symbol: (\S+)"),
+                    ("private name", r"([\w.]+)\.obj: private symbol im\$GetLastError is only allowed in the Windows layer"),
+                    ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/\1/planted\.c"),
+                    ("tier", r"(\w+)\.exe: part 'gpu' requires tier 6, which is above tier 5"))}
+                (sdk / of).write_text(whole, encoding="utf-8")
+                failed = re.findall(r"^FAILED: .*?(\w+)\.exe", said, re.M)
+                return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe") if path.stem not in failed), said
+
+            all_of_them = {"not built here": ["vendor.lib"], "undefined symbol": ["CreateFileW", "GetProcAddress"], "private name": ["names_a_private_one.c"], "portable part": ["gpu", "planted"], "tier": ["gpu_desktop"]}
+            refused, built, said = build()
+            self.assertEqual((refused, built), (all_of_them, ["gpu_ok", "no_fault", "only_a_type"]), said)
+            app = Path(tmp, "app")
+            app.mkdir()
+            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5")):
+                (app / "app.json").write_text(json.dumps({"name": "Planted", "label": "Planted", "version": "0.1.0", "opens": [], "needs": [],
+                                                          "programs": [{"name": "Planted", "entry": f"{name}.exe", "tier": tier}]}), encoding="utf-8")
+                with self.subTest(package=name):
+                    if says:
+                        self.assertRaisesRegex(SystemExit, says, app_build.verify_app_manifest, app, out, sdk=sdk)
+                        whole = (sdk / "parts.json").read_text(encoding="utf-8")
+                        (sdk / "parts.json").write_text(whole.replace('"tier": 6', '"tier": 5'), encoding="utf-8")
+                    app_build.verify_app_manifest(app, out, sdk=sdk)  # the same program: with the tier of the part out of the way nothing else refuses it
+                    if says:
+                        (sdk / "parts.json").write_text(whole, encoding="utf-8")
+            # Without its rule each case gets through, and the others do not.
+            for rules, cases, *change in (
+                    (["not built here"], ["vendor"], "tools/link_check.py", """    if real_rel is None or real_rel not in by_real:
+        raise LinkCheckError(f"{file_arg}: link input is not recorded in objects.json")
+    rec = by_real[real_rel]
+    slot_dir""", """    rec = by_real.get(real_rel) or {"path": real_rel, "source": "", "sha256": _sha256_file(abs_path)}
+    slot_dir"""),
+                    (["undefined symbol"], ["looks_up_a_function", "opens_a_file"], "tools/link_check.py", "        res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)\n",
+                     "        res = _run_with_optional_rsp(cmd[0], [*staged_argv, '-Wl,-Xlink=-force:unresolved'], stage_dir)\n"),
+                    (["private name"], ["names_a_private_one"], "tools/link_check.py", '    raise LinkCheckError(f"{where}: private symbol {sym} is only allowed', '    str(f"{where}: private symbol {sym} is only allowed'),
+                    (["portable part"], ["gpu_part", "part"], "tools/link_check.py", "    if part:\n        raise LinkCheckError(f\"{where}: portable", "    if part:\n        return str(f\"{where}: portable"),
+                    (["tier"], ["gpu_desktop"], "parts.json", '"tier": 6', '"tier": 0')):
+                with self.subTest(off=rules):
+                    refused, built, said = build(*change)
+                    self.assertEqual((refused, built), ({rule: names for rule, names in all_of_them.items() if rule not in rules}, sorted(["gpu_ok", "no_fault", "only_a_type", *cases])), said)
+
+    def test_sources(self):
+        """The one that takes a type builds and links, as the test above shows. Only the source tells, and without that rule nothing does."""
+        faults, _ = source_check.check([self.CASES, ROOT / "include"])
+        self.assertEqual(faults, [f"{(self.CASES / 'only_a_type.c').as_posix()}:2: <windows.h> is a header of Windows, and only the Windows layer of the SDK may name one"])
+        with mock.patch.object(source_check, "other_headers", return_value=source_check.other_headers() | {"windows.h"}):
+            self.assertEqual(source_check.check([self.CASES, ROOT / "include"], headers={"none"})[0], [])  # the rule is off, the case is the same
+
+    def test_headers(self):
+        """The planted ones stand in both places that programs see, and each accepted table is held in the same run. Without a rule its own cases pass."""
+        rules = {"none": contextlib.nullcontext(), "names of Windows": mock.patch.object(header_check, "_mingw_windows_type_names", return_value=frozenset()),
+                 "markers": mock.patch.object(header_check, "_find_unmarked_void_ptr", return_value=None)}
+        said = {off: {} for off in rules}
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            root = Path(tmp).resolve()
+            for name in ("include", "ui", "parts"):
+                shutil.copytree(ROOT / name, root / name)
+            places = [root / name for name in ("include", "ui", "parts/png", "parts/image", "parts/inflate", "parts/deflate", "parts/checksum")]
+            planted = [(root / "include/impossible/handle_in_a_field.h", "handle_in_a_field.h"), (root / "ui/interface_in_a_callback.h", "interface_in_a_callback.h"),
+                       (root / "include/impossible/unmarked_pointer.h", "unmarked_pointer.h"), (root / "parts/png/unmarked_pointer.h", "unmarked_pointer.h")]
+            for path, name in planted:
+                shutil.copy2(self.CASES / name, path)
+            for path in [path for path, _ in planted] + [root / "include/impossible/base.h", root / "ui/host.h", root / "parts/png/png.h"]:
+                whole = path.read_text(encoding="utf-8")
+                for fault, fixed in (("struct HWND__ *native", "struct im_native *native"), ("struct IUnknown *made", "struct im_made *made"), ("    void *native", "    IM_CONTEXT void *native")):
+                    if path in dict(planted) and fault in whole:  # with that one word right, nothing else is the matter
+                        path.write_text(whole.replace(fault, fixed), encoding="utf-8")
+                        self.assertGreater(header_check.check_one_header(path, root, places), 0)
+                        path.write_text(whole, encoding="utf-8")
+                for off, change in rules.items():
+                    try:
+                        with change:
+                            header_check.check_one_header(path, root, places)
+                        said[off][path.relative_to(root).as_posix()] = "passes"
+                    except header_check.HeaderCheckError as error:
+                        said[off][path.relative_to(root).as_posix()] = str(error)
+        unmarked = "declaration 'native' exposes unmarked 'void *' in 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+        whole = {
+            "include/impossible/handle_in_a_field.h": "include/impossible/handle_in_a_field.h:6: exported header must not declare Windows/COM type 'HWND__'",
+            "ui/interface_in_a_callback.h": "ui/interface_in_a_callback.h:5: exported header must not declare Windows/COM type 'IUnknown'",
+            "include/impossible/unmarked_pointer.h": f"include/impossible/unmarked_pointer.h:7: {unmarked}",
+            "parts/png/unmarked_pointer.h": f"parts/png/unmarked_pointer.h:7: {unmarked}",
+            "include/impossible/base.h": "passes", "ui/host.h": "passes", "parts/png/png.h": "passes"}
+        self.assertEqual(said, {"none": whole, "names of Windows": {name: "passes" if "Windows/COM" in fault else fault for name, fault in whole.items()},
+                                "markers": {name: "passes" if "unmarked" in fault else fault for name, fault in whole.items()}})
+        given = {path.relative_to(ROOT).as_posix() for path, _, _ in check_parts.exported_headers(ROOT)}
+        self.assertLessEqual({"include/impossible/base.h", "ui/host.h", "parts/png/png.h"}, given)  # the build looks at them too
+
+    def test_headers_of_the_part_for_cxx(self):
+        """Those of libc++ follow the standard, so no marker is asked of them. The source check reads them like any other file."""
+        here = {path.relative_to(ROOT).as_posix() for path in (ROOT / "parts/cxx").rglob("*") if path.is_file() and (path.suffix == ".h" or path.parent.name == "include")}
+        held = {path.relative_to(ROOT).as_posix() for path, _, owner in check_parts.exported_headers(ROOT) if owner == "cxx"}
+        self.assertEqual(held, {"parts/cxx/threading_abi.h", "parts/cxx/unwind_abi.h", "parts/cxx/libc/im_libc.h"})
+        self.assertEqual({path for path in here - held if not path.startswith("parts/cxx/include/")}, set())
+        with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
+            copy = Path(tmp, "cxx")
+            shutil.copytree(ROOT / "parts/cxx", copy)
+            with mock.patch.object(source_check, "_lines", wraps=source_check._lines) as read:
+                self.assertEqual(source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)[0], [])
+            self.assertEqual(here - {f"parts/cxx/{Path(call.args[0]).relative_to(copy).as_posix()}" for call in read.call_args_list if Path(call.args[0]).is_relative_to(copy)}, set())  # as they are, before anything is planted
+            for name in sorted(here):
+                path = copy / Path(name).relative_to("parts/cxx")
+                whole = path.read_bytes()
+                path.write_bytes(b"#include <windows.h>\n" + whole)
+                with self.subTest(name):
+                    faults, _ = source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)
+                    self.assertEqual(faults, [f"{path.as_posix()}:1: <windows.h> is a header of Windows, and only the Windows layer of the SDK may name one"])
+                path.write_bytes(whole)
 
 
 class WindowsHostProbe(unittest.TestCase):

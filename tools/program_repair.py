@@ -116,6 +116,9 @@ def main():
             print(f"::warning::not known: {text}")
     except program_pages.PageError as error:
         faults += error.faults
+    except program_pages.NotLooked as error:
+        unknown.append(str(error))
+        print(f"::warning::not known: {error}")
     except (RuntimeError, subprocess.SubprocessError) as error:
         faults.append(str(error))
     for fault in faults:
