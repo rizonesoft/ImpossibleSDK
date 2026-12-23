@@ -842,6 +842,8 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 **Treatment:** the README of the SDK, part by part, in both themes of GitHub.
 **Chrome:** the page of GitHub; no control of our own.
 
+> **Started:** 2026-12-23T01:06Z
+
 **Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list comes over the network and may be missing, cut short or changed: the last good copy stays. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
 
 **Build order:**
@@ -867,6 +869,8 @@ A page shows the real program. The pictures come from the program that was built
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
+
+> **Started:** 2026-12-23T01:06Z
 
 **Threat model:** Windows 11 x64. The program runs on a private desktop with a time limit, and its whole process tree is stopped. The picture must hold nothing of the computer it was taken on: no user name, path, or wallpaper. Files are written beside the old one and then replaced.
 
@@ -947,6 +951,8 @@ Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consu
 **Phase:** 1
 **Needs:** none
 **Surface:** no
+
+> **Started:** 2026-12-23T01:06Z
 
 **Threat model:** Rows and files come from other repositories and over the network: a row may be missing, doubled, hold a path outside its repository, or name a commit that is gone. The owner is read at its `origin/main` or its release, never at its working tree, where unreleased work stands. A fetch may fail or stop half way: the last good copy stays, and no answer is reported and is never a pass. The check writes nothing. Python 3.13 and only its library, on Windows and Linux.
 
