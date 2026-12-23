@@ -115,20 +115,23 @@ class Scale(unittest.TestCase):
     def test_a_capture_at_another_scale_is_refused(self):
         good = {"id": "a-s150", "scale": 1.5, "host_rasterization_scale": 1.5, "effective_rasterization_scale": 1.5, "scale_mode": "native-dpi"}
         cases = [(good, 0, 0, ""), ({**good, "effective_rasterization_scale": 1}, 0, 1, "a-s150: WinUI worked at 1 on"), ({**good, "host_rasterization_scale": 1}, 0, 1, "on a window at 1,"),
-                 ({**good, "scale_mode": "viewbox-vector"}, 0, 1, "a-s150"), (good, -2, 1, "changed while the capture waited")]  # the last display stands at 100 % by now
-        for case, now, code, words in cases:
-            with self.subTest(case=case, now=now), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                 ({**good, "scale_mode": "viewbox-vector"}, 0, 1, "a-s150"), (good, (-2, -2), 1, "changed while the capture waited"),  # the display stands at 100 % by now
+                 (good, (0, -2), 1, "changed while the capture ran")]
+        for case, stands, code, words in cases:
+            stands = stands or (0, 0)
+            now = iter(stands)
+            with self.subTest(case=case, stands=stands), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
                 root = Path(folder) / "repo"
                 (root.parent / "exe").mkdir()
                 (root.parent / "exe/Reference.exe").touch()
                 out = Path(folder) / "native-dpi.json"
                 capture = mock.Mock(return_value=[case])
                 system = SimpleNamespace(name="nt", environ={}, replace=os.replace, getpid=os.getpid)
-                with mock.patch.multiple(native_dpi, ROOT=root, os=system, read_scale=lambda: SimpleNamespace(least=-2, now=now, most=3), capture=capture), \
+                with mock.patch.multiple(native_dpi, ROOT=root, os=system, read_scale=lambda: SimpleNamespace(least=-2, now=next(now), most=3), capture=capture), \
                         mock.patch.dict(sys.modules, run=mock.Mock()):
                     self.assertEqual(native_dpi.main(["--display", "desktop", "--now", "--out", str(out)]), code)
                     self.assertEqual(system.environ["IMPOSSIBLE_REFERENCE_FONTS"], "machine")
-                self.assertEqual((out.exists(), capture.call_count), (code == 0, 0 if now else 1))
+                self.assertEqual((out.exists(), capture.call_count), (code == 0, 0 if stands[0] else 1))
                 self.assertIn(words, said.getvalue())
 
     def test_nothing_starts_without_the_name_of_a_display(self):

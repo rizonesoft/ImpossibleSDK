@@ -271,7 +271,7 @@ def main(argv=None):
     if given.display == "vm":
         subprocess.Popen([sys.executable, __file__, "--guard", str(os.getpid()), str(before), str(seconds)], creationflags=subprocess.CREATE_NO_WINDOW,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    found = []
+    found, after = [], None
     try:
         with tempfile.TemporaryDirectory(prefix="impossible-native-dpi-") as folder:
             for scale in SCALES if given.display == "vm" else (150,):
@@ -282,7 +282,11 @@ def main(argv=None):
     finally:
         if given.display == "vm":
             set_scale(before)
-        print(f"scale after: {percent(read_scale())} %", flush=True)
+        after = percent(read_scale())
+        print(f"scale after: {after} %", flush=True)
+    if after != before:
+        print("the primary display changed while the capture ran, so nobody knows what it saw")
+        return 1
     wrong = [case for case in found if case["scale_mode"] != "native-dpi" or not case["scale"] == case["host_rasterization_scale"] == case["effective_rasterization_scale"]]
     if wrong:   # Windows enlarged the picture, so nothing was rounded at this scale
         print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']} on a window at {wrong[0]['host_rasterization_scale']}, not at {wrong[0]['scale']}")
