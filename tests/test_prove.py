@@ -183,9 +183,17 @@ class WindowsLocalStage(unittest.TestCase):
                 f'[paths]\nscratch = "{custom_scratch.as_posix()}"\n',
                 encoding="utf-8",
             )
-            resolved = prove.windows_scratch_root(repo)
+            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=True):
+                resolved = prove.windows_scratch_root(repo)
             self.assertEqual(resolved, custom_scratch)
             self.assertTrue(resolved.is_dir())
+            # A folder that is on no disk of Windows is not used: the files would be read over the network again.
+            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), contextlib.redirect_stdout(io.StringIO()) as said, \
+                    mock.patch("windows_capture._scratch_base_dir", side_effect=[root / "disk", None]):
+                self.assertEqual(prove.windows_scratch_root(repo), root / "disk")
+                self.assertIn("is on no disk of Windows", said.getvalue())
+                with self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
+                    prove.windows_scratch_root(repo)
 
     def test_from_windows_path_skips_wslpath_on_native_windows(self):
         with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(

@@ -1,6 +1,8 @@
 """Tests for tools/windows_capture.py (D08 T01 section 14)."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import math
 import os
@@ -120,6 +122,23 @@ class WindowsCaptureUnitTests(unittest.TestCase):
                 self.assertFalse(win_existing.startswith("\\\\wsl"), f"expected local drive path, got {win_existing}")
                 self.assertTrue(win_leaf.endswith(r"\not yet created\frame.png"), win_leaf)
                 self.assertTrue(win_leaf.startswith(win_existing), f"{win_leaf} vs {win_existing}")
+
+    def test_a_temporary_folder_whose_file_is_let_go_late_is_removed_and_one_that_stays_is_named(self):
+        real, tries = shutil.rmtree, []
+
+        def late(folder, **_):
+            tries.append(folder)
+            if len(tries) == 3:
+                real(folder)
+        with tempfile.TemporaryDirectory() as disk, mock.patch.object(windows_capture, "_scratch_base_dir", return_value=Path(disk)), \
+                mock.patch.object(windows_capture.time, "sleep"), contextlib.redirect_stderr(io.StringIO()) as said:
+            with mock.patch.object(windows_capture.shutil, "rmtree", side_effect=late):
+                with windows_capture.capture_temp_dir():
+                    pass
+            self.assertEqual((len(tries), said.getvalue(), list(Path(disk).iterdir())), (3, "", []))
+            with mock.patch.object(windows_capture.shutil, "rmtree"), windows_capture.capture_temp_dir() as held:
+                pass
+            self.assertEqual(said.getvalue(), f"{held} is still in use, and is left there\n")
 
     def test_find_windows_python_precedence_and_missing_error(self):
         # Explicit WINDOWS_PYTHON with spaces takes highest precedence (and is validated as Windows Python 3.10+).

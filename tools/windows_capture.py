@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Iterator, Mapping, Sequence
 
@@ -159,7 +160,13 @@ def capture_temp_dir(prefix: str = "im-capture-") -> Iterator[Path]:
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        for _ in range(50):  # Windows lets go of the file of a program that was ended a moment later
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not tmp.exists():
+                break
+            time.sleep(0.1)
+        else:
+            print(f"{tmp} is still in use, and is left there", file=sys.stderr)
 
 
 def _convert_flagged_args(args: Sequence[str | Path], path_flags: Sequence[str]) -> list[str]:

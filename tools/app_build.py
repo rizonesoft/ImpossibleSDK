@@ -383,7 +383,7 @@ def hold_limits(built, out):
         return
     for prog, exe in windows if not errors else ():
         try:
-            faults, result = program_limits.hold(exe, prog["limits"])
+            faults, result = program_limits.hold(exe, prog["limits"], package=sorted(named))
         except program_limits.NotMeasured as why:
             errors.append(f"{prog['name']}: not measured: {why}")
             continue

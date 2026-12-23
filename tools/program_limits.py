@@ -16,24 +16,24 @@ median above the limit, the first picture only when twelve starts are, and growt
 drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
-"not measured" (exit code 2), and has to be measured again. A program that is built in WSL and stands alone is
-started from a copy on a disk of Windows, or its start would be the time of the file share between the two. A program that draws
+"not measured" (exit code 2), and has to be measured again. A program in a folder of WSL starts over the file share
+between WSL and Windows, which can take seconds: tools/app_build.py, which knows every file that a program ships with,
+measures a copy on a disk of Windows. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
-import re
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -56,10 +56,6 @@ ROUNDS, EACH, STARTS = 3, 40, 12
 SPANS = {"memory_growth_kb": 8, "handle_growth": 3, "gdi_growth": 3, "user_growth": 3}
 LATE = 5000  # so many milliseconds a picture may still come that the window waits for
 THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
-HOME = "impossible-limits-"  # the temporary folder of one run
-HOME_IS_LEFT = "the temporary folder is still in use"
-OF_THE_BUILD = {"CMakeFiles", "CMakeCache.txt", "cmake_install.cmake", "build.ninja", "objects.json", "generated", "test", "visual"}
-MADE = {".exe", ".a", ".lib", ".obj", ".o", ".pdb", ".dbg", ".h"}  # other programs of the build too
 BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
 # How far a limit may be above twice what the program takes. With Direct3D the driver takes its memory in the process: the
 # same program has 12 MB on a computer without a graphics card and 60 MB on one with, so a limit that fits both is not loose.
@@ -100,10 +96,31 @@ def said(result, name):
     return f"{name} {result[name]:g}" + (f" (slowest {slowest:g}{few})" if slowest is not None else "")
 
 
-def hold(program, limits, arguments=()):
-    """The faults of a program against the limits of its app.json, and its numbers. Raises NotMeasured."""
-    result = measure(program, arguments, limits=limits)
+def hold(program, limits, arguments=(), package=()):
+    """The faults of a program against the limits of its app.json, and its numbers. `package` is every file that ships with it.
+    Raises NotMeasured."""
+    with on_windows(program, package) as here:
+        result = measure(here, arguments, limits=limits)
     return judge(result, limits), result
+
+
+@contextlib.contextmanager
+def on_windows(program, package):
+    """The program in a copy of its package on a disk of Windows, for as long as it is measured. For Windows a folder of WSL is on the
+    network: each start reads the whole file through it, and none of that is the program's own time."""
+    import private_desktop
+    if os.name == "nt" or not package or not private_desktop._wsl_to_win(Path(program).resolve()).startswith("\\\\"):
+        yield program
+        return
+    import windows_capture
+    with contextlib.ExitStack() as stack:
+        try:
+            folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-"))
+            for file in package:
+                shutil.copyfile(file, folder / Path(file).name)
+        except (OSError, RuntimeError) as why:
+            raise NotMeasured(f"{Path(program).name}: no copy on a disk of Windows: {why}") from None
+        yield folder / Path(program).name
 
 
 def suggest(result):
@@ -143,49 +160,17 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     windows = os.name == "nt"
     name = str if windows else private_desktop._wsl_to_win
     python = [sys.executable] if windows else private_desktop.find_windows_python()
-    tool = [*python, "-B", name(Path(__file__).resolve())]
-    home = f"{HOME}{uuid.uuid4().hex}"
-    command = [*tool, "--inside", name(Path(program).resolve()), "--home", home,
+    command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
-    done = left = None
     try:
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True)
     except subprocess.TimeoutExpired:
-        pass
-    finally:
-        # A run that was ended, by its time or by a person, takes nothing away, and a helper of the program can hold a file until all ends.
-        if not done or HOME_IS_LEFT in done.stderr:
-            left = not forget(tool, home)
-    more = f", and its folder {home} is left in the temporary folder of Windows" if left else ""
-    if not done:
-        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s{more}")
+        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
-        raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:] + more)
-    if left:
-        print(f"{Path(program).name} is measured{more}", file=sys.stderr)
+        raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])
     return json.loads(lines[-1][7:])
-
-
-def forget(tool, home):
-    """Take the folder of a run away once everything that it started has ended, and say whether it is gone."""
-    import private_desktop
-    try:
-        return private_desktop.run([*tool, "--forget", home], capture_output=True, timeout=300, force_private=True).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
-def near(program, folder):
-    """The program on a disk of this computer, if it stands alone. For Windows a folder of WSL is on the network: each start reads the
-    whole file through it, for seconds on a busy computer, and none of that is the program's own time. One with anything beside it
-    that no build made may read that, so it stays where it is and its start counts with the network."""
-    if not str(program).startswith("\\\\") or any(each.name != program.name and each.name[0] != "." and each.name not in OF_THE_BUILD
-                                                 and each.suffix.lower() not in MADE for each in program.parent.iterdir()):
-        return program
-    folder.mkdir()
-    return Path(shutil.copyfile(program, folder / program.name))
 
 
 # ---- inside: Windows only, on the private desktop ----
@@ -544,21 +529,17 @@ def growth(program, limits):
     return {**kept, "from_100_to_1000": began}
 
 
-def inside(command, only, limits, home):
+def inside(command, only, limits):
     import ctypes
     import private_desktop
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, home = None, Path(tempfile.gettempdir(), home)
+    program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
-        user = home / "user"
-        user.mkdir(parents=True)
-        place = near(Path(command[0]), home / "program")
-        result["copied"], command = str(place) != command[0], [str(place), *command[1:]]
         starts, waits = [], []
         while True:
-            program = Program(command, user)
+            program = Program(command, home)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
@@ -609,39 +590,22 @@ def inside(command, only, limits, home):
         if program:
             program.close()
         shutil.rmtree(home, ignore_errors=True)
-        if home.exists():
-            print(HOME_IS_LEFT, file=sys.stderr)
     print("RESULT " + json.dumps(result))
     return 0
 
 
-def folder_name(text):
-    """Only a folder that this tool names itself is ever made or taken away."""
-    if not re.fullmatch(HOME + "[0-9a-f]{32}", text):
-        raise argparse.ArgumentTypeError("not a folder of this tool")
-    return text
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("program", type=Path, nargs="?")
+    parser.add_argument("program", type=Path)
     parser.add_argument("arguments", nargs="*")
     parser.add_argument("--only", choices=("time", "resources"))
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--home", type=folder_name, help=argparse.SUPPRESS)
-    parser.add_argument("--forget", type=folder_name, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.forget:
-        folder = Path(tempfile.gettempdir(), args.forget)
-        shutil.rmtree(folder, ignore_errors=True)
-        return int(folder.exists())
-    if not args.program:
-        parser.error("the following arguments are required: program")
     if args.inside:
-        return inside([str(args.program), *args.arguments], args.only, args.limits, args.home)
+        return inside([str(args.program), *args.arguments], args.only, args.limits)
     try:
         result = measure(args.program, args.arguments, args.only)
     except NotMeasured as why:

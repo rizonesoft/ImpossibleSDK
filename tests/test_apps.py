@@ -1650,7 +1650,7 @@ class ProgramLimits(unittest.TestCase):
     def hold(self, limits, *arguments, data=WINDOW):
         import program_limits
         real = program_limits.hold
-        with mock.patch("program_limits.hold", side_effect=lambda exe, limits: real(exe, limits, arguments)):
+        with mock.patch("program_limits.hold", side_effect=lambda exe, limits, package: real(exe, limits, arguments, package)):
             with tempfile.TemporaryDirectory() as out:
                 app_build.hold_limits([({"name": "Demo", **({"limits": limits} if limits else {})}, FIXTURE, data)], out)
 
@@ -1682,11 +1682,14 @@ class ProgramLimits(unittest.TestCase):
         package = [({"name": name, **({"limits": limits} if limits else {})}, Path(f"{name}.exe"), data) for name, limits, data in (
             ("First", LIMITS, WINDOW), ("Second", {**LIMITS, "file_kb": 90}, WINDOW), ("cli", None, b""))]
         numbers = {name: 0 for name in LIMITS} | {"file_kb": 100}
-        with mock.patch("program_limits.measure", return_value=numbers), mock.patch("private_desktop._is_wsl", return_value=True), \
+        ways = mock.Mock(side_effect=lambda program, _: contextlib.nullcontext(program))
+        with mock.patch("program_limits.measure", return_value=numbers), mock.patch("program_limits.on_windows", ways), mock.patch("private_desktop._is_wsl", return_value=True), \
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as stop:
                 app_build.hold_limits(package, out)
             self.assertEqual(str(stop.exception), "error: Second: size of the program file: 100 KB, the limit is 90 KB")
+            everything = [Path("First.exe"), Path("Second.exe"), Path("cli.exe")]  # a program may start another one of its package
+            self.assertEqual([tuple(call.args) for call in ways.call_args_list], [(Path("First.exe"), everything), (Path("Second.exe"), everything)])
             package[1][0]["limits"]["file_kb"] = 110
             app_build.hold_limits(package, out)
 

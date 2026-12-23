@@ -3,7 +3,7 @@
 
 Builds the committed work in WSL, copies the committed tree and built programs
 to a Windows-local scratch folder (under paths.scratch in .conclave/local.toml
-or R:\\scratch), runs Windows' own Python tests there, and cleans up the copy
+or on another disk of Windows), runs Windows' own Python tests there, and cleans up the copy
 afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
 """
 import argparse
@@ -24,6 +24,7 @@ SDK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SDK / "tools"))
 import app_build
 import private_desktop
+import windows_capture
 import workers
 
 
@@ -73,11 +74,13 @@ def windows_scratch_root(folder):
     configured = _read_scratch_setting(folder)
     if configured:
         root = _from_windows_path(configured)
-    elif Path("/mnt/r/scratch").is_dir() or Path("/mnt/r").is_dir():
-        root = Path("/mnt/r/scratch")
-    else:
-        root = Path("/mnt/c/Windows/Temp")
-    root.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True)
+        if windows_capture._is_local_windows_drive_dir(root):
+            return root
+        print(f"{configured} is on no disk of Windows, so the copy goes elsewhere", flush=True)
+    root = windows_capture._scratch_base_dir()  # a drive that is not mounted is a folder of WSL, and Windows would run over the network
+    if root is None:
+        raise SystemExit("error: no folder on a disk of Windows can be written")
     return root
 
 

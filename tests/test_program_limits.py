@@ -1,9 +1,6 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
-import contextlib
-import io
 import os
-import shutil
 import statistics
 import subprocess
 import sys
@@ -63,73 +60,44 @@ class Verdict(unittest.TestCase):
             self.assertEqual(bool(limits.judge({name: value, "direct3d": True}, {name: most + 1})), name == "file_kb")
             self.assertEqual(len(limits.judge({name: value, "direct3d": True}, {name: value - 1})), 1)
 
-    def test_a_program_on_a_network_share_starts_from_a_disk_of_this_computer(self):
-        class Shared(type(Path())):  # a file that is there, under the name that Windows has for it
-            def __str__(self):
-                return "\\\\wsl.localhost\\Linux" + super().__str__()
-
-            def __fspath__(self):
-                return super().__str__()
-
-            parent = property(lambda self: Path(super().__str__()).parent)
+    def test_a_package_in_wsl_is_measured_on_a_disk_of_windows(self):
         with tempfile.TemporaryDirectory() as temp:
-            build, home = Path(temp, "build"), Path(temp, "home")
-            for folder in (home, build / "CMakeFiles", build / ".objects"):
-                folder.mkdir(parents=True)
-            for name in ("one.exe", "other.exe", "libone.a", ".ninja_log", "build.ninja"):
-                (build / name).write_text(name)
-            self.assertEqual(limits.near(build / "one.exe", home / "local"), build / "one.exe")
-            self.assertEqual(list(home.iterdir()), [])
-            copy = limits.near(Shared(build / "one.exe"), home / "program")
-            self.assertEqual((copy, [each.name for each in copy.parent.iterdir()]), (home / "program/one.exe", ["one.exe"]))
-            self.assertEqual(copy.read_text(), "one.exe")
-            for beside in ("one.dll", "words.dat", "data"):  # it may read them, wherever it looks for them
-                with self.subTest(beside):
-                    (build / beside).mkdir() if beside == "data" else (build / beside).write_text("")
-                    self.assertEqual(os.fspath(limits.near(Shared(build / "one.exe"), home / beside)), str(build / "one.exe"))
-                    self.assertFalse((home / beside).exists())
-                    (build / beside).rmdir() if beside == "data" else (build / beside).unlink()
+            build, disk = Path(temp, "build"), Path(temp, "disk")
+            build.mkdir(), disk.mkdir()
+            package = [build / "one.exe", build / "two.exe"]
+            for file in (*package, build / "libone.a"):
+                file.write_text(file.name)
+            seen, late = [], limits.NotMeasured("no end")
 
-    def test_only_a_folder_of_the_tool_is_ever_taken_away(self):
-        for name in ("", ".", "..", "work", limits.HOME, limits.HOME + "../work", limits.HOME + "0" * 31, "x" + limits.HOME + "0" * 32):
-            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                limits.main(["--forget", name])
-        with tempfile.TemporaryDirectory() as temp, mock.patch("tempfile.gettempdir", return_value=temp):
-            Path(temp, "work").mkdir()
-            own = Path(temp, limits.HOME + "0" * 32, "program")
-            own.mkdir(parents=True)
-            self.assertEqual(limits.main(["--forget", own.parent.name]), 0)
-            self.assertEqual([each.name for each in Path(temp).iterdir()], ["work"])
-            own.mkdir(parents=True)
-            with mock.patch("shutil.rmtree"):  # a file that something still holds
-                self.assertEqual(limits.main(["--forget", own.parent.name]), 1)
+            def measured(program, *_, **__):
+                seen.append((Path(program), {file.name: file.read_text() for file in Path(program).parent.iterdir()}))
+                if len(seen) > 1:
+                    raise late
+                return {}
 
-    def test_a_run_that_was_ended_leaves_no_folder_or_names_it(self):
-        def ended(first, second):
-            """The words of the refusal and the commands, when the measurement and then the taking away end like this."""
-            answers, calls = iter((first, second)), []
-
-            def run(command, **_):
-                calls.append(command)
-                answer = next(answers)
-                if isinstance(answer, BaseException):
-                    raise answer
-                return subprocess.CompletedProcess(command, *answer)
-            with mock.patch("private_desktop.run", side_effect=run), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
-                    mock.patch("private_desktop._wsl_to_win", side_effect=str):
-                try:
-                    said = str(limits.measure(FIXTURE, timeout=1))
-                except (limits.NotMeasured, KeyboardInterrupt) as why:
-                    said = str(why)
-            self.assertEqual(calls[1][-2:], ["--forget", calls[0][calls[0].index("--home") + 1]])
-            return said
-        late, gone, held = subprocess.TimeoutExpired("x", 1), (0, "", ""), (1, "", "")
-        self.assertRegex(ended(late, gone), "no end within 1 s$")
-        for refused in (held, late, OSError("no start")):
-            self.assertRegex(ended(late, refused), "no end within 1 s, and its folder impossible-limits-[0-9a-f]{32} is left")
-        self.assertEqual(ended(KeyboardInterrupt("stop"), gone), "stop")
-        self.assertEqual(ended((0, 'RESULT {"file_kb": 1}\n', limits.HOME_IS_LEFT), gone), "{'file_kb': 1}")
-        self.assertRegex(ended((2, "", limits.HOME_IS_LEFT), held), "is left")
+            def held(where="\\\\wsl.localhost\\Linux\\one.exe", files=package):
+                with mock.patch("private_desktop._wsl_to_win", return_value=where), mock.patch("windows_capture._scratch_base_dir", return_value=disk), \
+                        mock.patch.object(limits, "measure", side_effect=measured), mock.patch.object(limits.os, "name", "posix"):
+                    return limits.hold(package[0], {}, package=files)
+            held()
+            self.assertEqual((seen[0][0].name, seen[0][0].parent.parent, seen[0][1]), ("one.exe", disk, {"one.exe": "one.exe", "two.exe": "two.exe"}))
+            self.assertEqual(list(disk.iterdir()), [])
+            for late in (limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
+                with self.assertRaises(type(late)):
+                    held()
+                self.assertNotEqual(seen[-1][0], package[0])
+                self.assertEqual(list(disk.iterdir()), [])
+            for options in ({"where": "C:\\build\\one.exe"}, {"files": ()}):
+                with self.assertRaises(KeyboardInterrupt):
+                    held(**options)
+                self.assertEqual(seen[-1][0], package[0])
+            with self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows"):
+                held(files=[*package, build / "gone.exe"])
+            self.assertEqual(list(disk.iterdir()), [])
+            with mock.patch("private_desktop._wsl_to_win", return_value="\\\\wsl"), mock.patch("windows_capture._scratch_base_dir", return_value=None), \
+                    mock.patch("windows_capture.is_wsl", return_value=True), mock.patch.object(limits.os, "name", "posix"), \
+                    self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows: no writable"):
+                limits.hold(package[0], {}, package=package)
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
@@ -230,10 +198,6 @@ class Verdict(unittest.TestCase):
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class RealWindow(unittest.TestCase):
     def test_time_from_input_to_picture(self):
-        with tempfile.TemporaryDirectory() as temp:
-            alone = Path(shutil.copyfile(FIXTURE, Path(temp, FIXTURE.name)))
-            shared = os.name != "nt" and private_desktop._wsl_to_win(alone).startswith("\\\\")
-            self.assertEqual(limits.measure(alone, only="time")["copied"], shared)
         plain = limits.measure(FIXTURE, only="time")
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
