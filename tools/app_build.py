@@ -52,8 +52,13 @@ def sdk_at(commit, sdk=SDK, cache=None):
 
     try:
         archive = git("archive", "--format=tar", commit)
-    except (OSError, subprocess.CalledProcessError):
-        raise SystemExit(f"error: {sdk} does not have the pinned commit {commit}: fetch it first") from None
+    except OSError as error:
+        raise SystemExit(f"error: git could not be started, so the pinned commit {commit} could not be read ({error})") from None
+    except subprocess.CalledProcessError as error:
+        said = error.stderr.decode("utf-8", "replace").strip().splitlines()[-1:]
+        if "not a valid object name" in "".join(said) or "not a tree object" in "".join(said):
+            raise SystemExit(f"error: {sdk} does not have the pinned commit {commit}: fetch it first") from None
+        raise SystemExit(f"error: git could not read the pinned commit {commit} in {sdk}: {''.join(said) or f'it ended with {error.returncode}'}") from None
     target = (cache or bootstrap.tools_root()) / f"sdk-{commit}"
     if not target.is_dir():
         target.parent.mkdir(parents=True, exist_ok=True)

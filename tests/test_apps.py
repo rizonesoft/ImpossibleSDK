@@ -63,9 +63,17 @@ class Pin(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
             (copy / name).write_text("one") if name == "file" else None
 
+    def test_a_git_that_does_not_answer_is_not_a_commit_that_is_missing(self):
+        no = subprocess.CalledProcessError(128, "git", stderr=b"a hint\nfatal: detected dubious ownership in repository\n")
+        for error, says in ((FileNotFoundError(2, "No such file or directory", "git"), "git could not be started, so the pinned commit"),
+                            (no, "git could not read the pinned commit .*: fatal: detected dubious ownership"), (subprocess.CalledProcessError(9, "git", stderr=b""), "it ended with 9")):
+            with self.subTest(says), mock.patch.object(app_build.subprocess, "run", side_effect=error), self.assertRaisesRegex(SystemExit, says) as said:
+                self.sdk_used()
+            self.assertNotIn("fetch it first", str(said.exception))
+
     def test_an_unknown_commit_a_short_or_a_missing_pin_is_refused(self):
         self.pin("0" * 40)
-        self.assertRaisesRegex(SystemExit, "does not have the pinned commit", self.sdk_used)
+        self.assertRaisesRegex(SystemExit, "does not have the pinned commit 0{40}: fetch it first", self.sdk_used)
         self.pin("abc")
         self.assertRaisesRegex(SystemExit, "not a full hash", self.sdk_used)
         (self.program / "sdk.json").unlink()
