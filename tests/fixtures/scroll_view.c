@@ -134,7 +134,7 @@ static void test_a_finger(void) {
     CHECK(!send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 5, 5, 900u));
     (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 100, 1000u);
     for (int i = 1; i <= 8; i++) (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 100 - i * 10, 1000u + (uint32_t)i * 16u);
-    CHECK(v->scroller.axis[1].offset == U(80));
+    CHECK(v->scroller.axis[1].offset == U(72)); /* the first 8 only show that it is a movement */
     CHECK(im_scroll_view_indicator(v, 1128u) == IM_SCROLL_INDICATOR_TOUCH);
     CHECK(send(v, IM_INPUT_POINTER_UP, IM_DEVICE_TOUCH, 100, 20, 1140u));
     CHECK(im_scroll_view_step(v, 1200u));
@@ -149,8 +149,83 @@ static void test_a_finger(void) {
     v = fresh(&one, 200, 5000);
     (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_PEN, 100, 100, 1000u);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60, 1016u);
-    CHECK(v->scroller.axis[1].offset == U(40));
+    CHECK(v->scroller.axis[1].offset == U(32));
     CHECK(im_scroll_view_indicator(v, 1016u) == IM_SCROLL_INDICATOR_MOUSE);
+}
+
+/* Contacts that do not end by being lifted over the view, and what comes after them. */
+static void test_a_contact_that_ends_otherwise(void) {
+    const im_pointer_device devices[2] = {IM_DEVICE_TOUCH, IM_DEVICE_PEN};
+    for (int d = 0; d < 2; d++) {
+        im_pointer_device device = devices[d];
+        im_scroll_view *v = fresh(&one, 200, 5000);
+        /* Windows takes the contact away: the content stays where it is, without a throw. */
+        (void)send(v, IM_INPUT_POINTER_DOWN, device, 100, 100, 1000u);
+        for (int i = 1; i <= 4; i++) (void)send(v, IM_INPUT_POINTER_MOVE, device, 100, 100 - i * 10, 1000u + (uint32_t)i * 16u);
+        (void)send(v, IM_INPUT_POINTER_CANCEL, device, 100, 60, 1070u);
+        CHECK(!v->scroller.dragging);
+        settle(v, 1080u);
+        CHECK(v->scroller.axis[1].offset == U(32));
+        CHECK(!send(v, IM_INPUT_POINTER_MOVE, device, 100, 20, 8000u) && v->scroller.axis[1].offset == U(32));
+        /* The next contact moves it again, also outside the view, and is let go there. */
+        (void)send(v, IM_INPUT_POINTER_DOWN, device, 100, 100, 9000u);
+        (void)send(v, IM_INPUT_POINTER_MOVE, device, 100, -60, 9200u);
+        CHECK(v->scroller.axis[1].offset == U(32 + 152));
+        (void)send(v, IM_INPUT_POINTER_MOVE, device, 100, -60, 9500u);
+        CHECK(send(v, IM_INPUT_POINTER_UP, device, 100, -60, 9500u));
+        settle(v, 9510u);
+        CHECK(v->scroller.axis[1].offset == U(32 + 152));
+        /* A view that is turned off while it is held lets go. */
+        (void)send(v, IM_INPUT_POINTER_DOWN, device, 100, 100, 20000u);
+        (void)send(v, IM_INPUT_POINTER_MOVE, device, 100, 60, 20020u);
+        im_fixed held = v->scroller.axis[1].offset;
+        im_scroll_view_set_enabled(v, false, 20030u);
+        CHECK(!v->scroller.dragging);
+        CHECK(!send(v, IM_INPUT_POINTER_MOVE, device, 100, 20, 20040u) && v->scroller.axis[1].offset == held);
+        im_scroll_view_set_enabled(v, true, 20050u);
+        CHECK(!send(v, IM_INPUT_POINTER_MOVE, device, 100, 0, 20060u) && v->scroller.axis[1].offset == held);
+    }
+    /* A pen above the view moves nothing and shows the bars, until it goes. */
+    im_scroll_view *v = fresh(&one, 200, 5000);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60, 1000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 30, 1016u);
+    CHECK(v->scroller.axis[1].offset == 0 && im_scroll_view_indicator(v, 1016u) == IM_SCROLL_INDICATOR_MOUSE);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_PEN, 0, 0, 1100u);
+    CHECK(im_scroll_view_indicator(v, 3101u) == IM_SCROLL_INDICATOR_NONE);
+}
+
+/* Any program can send any number: the view stays within its content and the arithmetic within its types. */
+static void test_any_number(void) {
+    static const int32_t ends[] = {INT32_MIN, INT32_MIN + 1, -65536, -1, 0, 1, 120, 65535, INT32_MAX - 1, INT32_MAX};
+    uint32_t seed = 12345u;
+#define NEXT() (seed = seed * 1664525u + 1013904223u, seed >> 8)
+#define ANY() (NEXT() % 3u ? ends[NEXT() % 10u] : (int32_t)(NEXT() ^ (NEXT() << 16)))
+    im_scroll_view *outer = fresh(&two, 200, 1000), *v = fresh(&one, 200, 300);
+    v->scroller.outer = &outer->scroller;
+    for (int turn = 0; turn < 60000; turn++) {
+        uint32_t now = NEXT() % 4u ? (uint32_t)turn * 16u + 0xFFFFF000u : (uint32_t)ANY();
+        im_input_event e = {.kind = (im_input_event_kind)(NEXT() % 14u), .device = (im_pointer_device)(NEXT() % 3u), .pointer_id = NEXT() % 4u, .dev_x = ANY(),
+                            .dev_y = ANY(), .wheel_dx = ANY(), .wheel_dy = ANY(), .key = 0x21 + (int32_t)(NEXT() % 8u), .mods = NEXT() % 4u, .timestamp_ms = now};
+        if (NEXT() % 2u) { e.dev_x = U(20 + (int)(NEXT() % 180u)); e.dev_y = U(30 + (int)(NEXT() % 80u)); }
+        switch (NEXT() % 8u) {
+        case 0: im_scroll_view_layout(v, (im_rect){ANY(), ANY(), ANY(), ANY()}, ANY(), ANY(), now); break;
+        case 1: im_scroll_view_layout(v, (im_rect){U(10), U(20), U(210), U(120)}, U(200 + (int)(NEXT() % 900u)), U(NEXT() % 32000u), now); break;
+        case 2: (void)im_scroll_view_scroll_to(v, ANY(), ANY(), NEXT() & 1u, now); break;
+        case 3: (void)im_scroll_view_zoom_to(v, ANY(), ANY(), ANY(), NEXT() & 1u, now); break;
+        case 4: (void)im_scroll_view_bring_into_view(v, (im_rect){ANY(), ANY(), ANY(), ANY()},
+                                                     &(im_scroller_view_options){ANY(), ANY(), ANY(), ANY(), NEXT() & 1u, NEXT() & 1u}, now); break;
+        case 5: (void)im_scroll_view_scroll_by(v, ANY(), ANY(), NEXT() & 1u, now); break;
+        default: v->scroller.zoom_enabled = NEXT() & 1u; (void)im_scroll_view_on_event(v, &e, NEXT() % 3u ? IM_ONE : ANY()); break;
+        }
+        (void)im_scroll_view_step(v, now + NEXT() % 300u);
+        for (int i = 0; i < 2; i++) {
+            const im_scroller_axis *a = &v->scroller.axis[i];
+            if (a->offset < 0 || a->offset > im_scroller_max(&v->scroller, i)) { printf("turn %d, direction %d: %d of %d\n", turn, i, a->offset, im_scroller_max(&v->scroller, i)); bad++; return; }
+        }
+        if (v->scroller.zoom < IM_SCROLLER_MIN_ZOOM || v->scroller.zoom > IM_SCROLLER_MAX_ZOOM) { printf("turn %d: zoom %d\n", turn, v->scroller.zoom); bad++; return; }
+    }
+#undef ANY
+#undef NEXT
 }
 
 static void test_wheel_and_keys(void) {
@@ -306,6 +381,8 @@ int main(void) {
     test_no_bars_without_need();
     test_the_square_between_the_bars();
     test_a_finger();
+    test_a_contact_that_ends_otherwise();
+    test_any_number();
     test_wheel_and_keys();
     test_zoom_with_ctrl();
     test_other_theme_and_density();

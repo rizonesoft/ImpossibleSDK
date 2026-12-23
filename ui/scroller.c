@@ -36,7 +36,9 @@ static int64_t ratio(int64_t a, int64_t b, int64_t c) {
     return p >= 0 ? (p + c / 2) / c : (p - c / 2) / c;
 }
 
+/* Within two ends, and within what an im_fixed holds: content that is zoomed can be longer than that. */
 static im_fixed keep(int64_t value, int64_t low, int64_t high) {
+    if (high > INT32_MAX) high = INT32_MAX;
     if (value > high) value = high;
     return (im_fixed)(value < low ? low : value);
 }

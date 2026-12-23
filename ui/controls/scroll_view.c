@@ -167,15 +167,21 @@ im_rect im_scroll_view_viewport(const im_scroll_view *ctl) {
     return r;
 }
 
+/* An edge no further out than 16,000 units, so that no size, border or margin of the view leaves its type. */
+static im_fixed within(im_fixed edge) {
+    const im_fixed most = 16000 * IM_ONE;
+    return edge > most ? most : edge < -most ? -most : edge;
+}
+
 void im_scroll_view_layout(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, im_fixed content_h, uint32_t now_ms) {
     if (!ctl) return;
-    ctl->bounds = bounds;
+    ctl->bounds = (im_rect){within(bounds.left), within(bounds.top), within(bounds.right), within(bounds.bottom)};
     im_rect place = im_scroll_view_viewport(ctl);
     im_scroller_resize(&ctl->scroller, place.right - place.left, place.bottom - place.top, content_w, content_h);
     if (!ctl->auto_hide) im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
     (void)im_engine_states_go_to(&ctl->sm, ctl->content_not_clipped ? "ContentNotClipped" : "ContentClipped", now_ms);
-    if (has_peer(ctl)) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, bounds);
+    if (has_peer(ctl)) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, ctl->bounds);
 }
 
 void im_scroll_view_origin(const im_scroll_view *ctl, im_fixed *out_x, im_fixed *out_y) {
@@ -246,7 +252,6 @@ static bool on_key(im_scroll_view *ctl, int32_t key, uint32_t now_ms) {
     return moved(ctl, im_scroller_take_key(&ctl->scroller, way, now_ms), now_ms);
 }
 
-/* A finger, or a pen that touches, takes the content with it. */
 /* What a movement goes in one direction beyond the way that only showed that it is one: WinUI does not make up for that. */
 static im_fixed beyond(const im_scroll_view *ctl, im_fixed part, im_fixed other) {
     const int64_t x = part / 256, y = other / 256;
@@ -258,6 +263,7 @@ static im_fixed beyond(const im_scroll_view *ctl, im_fixed part, im_fixed other)
     return way <= (uint64_t)lost ? 0 : (im_fixed)(part - (int64_t)part * lost / (int64_t)way);
 }
 
+/* A finger, or a pen that touches, takes the content with it. */
 static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale) {
     im_scroller *s = &ctl->scroller;
     const uint32_t now = ev->timestamp_ms;
@@ -318,10 +324,10 @@ static bool on_pointer(im_scroll_view *ctl, const im_input_event *ev, im_fixed d
     /* A finger or pen that began here belongs to the view until it lets go. */
     if (ev->device == IM_DEVICE_TOUCH || ev->device == IM_DEVICE_PEN) {
         if (ev->kind == IM_INPUT_POINTER_DOWN && !contains(ctl->bounds, x, y)) return false;
-        if (ev->device == IM_DEVICE_PEN) return on_pen(ctl, ev, dpi_scale);
-        return on_touch(ctl, ev, dpi_scale);
+        const bool used = ev->device == IM_DEVICE_PEN ? on_pen(ctl, ev, dpi_scale) : on_touch(ctl, ev, dpi_scale);
+        if (ev->device == IM_DEVICE_TOUCH || used || (ev->kind != IM_INPUT_POINTER_MOVE && ev->kind != IM_INPUT_POINTER_LEAVE)) return used;
     }
-    /* A mouse only makes the bars appear, and they stay while it is over one. */
+    /* A mouse, or a pen above the view, only makes the bars appear, and they stay while it is over one. */
     if (!ctl->auto_hide) return false;
     if (ev->kind == IM_INPUT_POINTER_LEAVE || !contains(ctl->bounds, x, y)) {
         if (ctl->over_bar[0] || ctl->over_bar[1]) {
