@@ -379,6 +379,8 @@ The site documents the tier, and the OS gets what it needs to implement.
 **Needs:** none
 **Surface:** no
 
+**Threat model:** A page that says something else than the tier does, not an attack. A program that is written after the guide would stop where there is no graphics card, or draw nothing after the card was lost; so the programs of the guide are built from the page itself, and the statuses and the order of closing are those of `include/impossible/gpu.h`. A list for the OS that leaves out a method would let a program in that then stops; so the list is generated from the same file as the build check, and a changed tier with an old page is refused. Nothing of the OS repository is written.
+
 **Build order:**
 
 1. Write `docs/guide/gpu.md`. Done when: the site build compiles its programs.
