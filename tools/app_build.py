@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True
 import app_json
 import bootstrap
 import check_imports
+import workers
 from build import build
 
 SDK = Path(__file__).resolve().parents[1]
@@ -345,9 +346,9 @@ def verify_app_manifest(program, out, sdk=SDK):
 
 
 def opens_window(data):
-    """True for a program without a console (PE subsystem 2) that calls CreateWindowExW."""
+    """True for a program without a console (PE subsystem 2) that names CreateWindowEx, as an import or as a text to look up."""
     subsystem = int.from_bytes(data[0x3C:0x40], "little") + 24 + 68
-    return data[subsystem:subsystem + 2] == b"\2\0" and b"\0CreateWindowExW\0" in data
+    return data[subsystem:subsystem + 2] == b"\2\0" and b"CreateWindowEx" in data
 
 
 def hold_limits(built, out):
@@ -356,12 +357,13 @@ def hold_limits(built, out):
     import program_limits
     errors = []
     named = {exe for _, exe, _ in built}
-    others = sorted(path for path in Path(out).resolve().rglob("*.exe")
-                    if "CMakeFiles" not in path.parts and path not in named and opens_window(path.read_bytes()))
-    if others and not built:
-        raise SystemExit(f"error: {', '.join(path.name for path in others)}: a program with a window needs an app.json with its limits")
-    for path in others:  # an aid of the tests; one that ships belongs in app.json
-        print(f"{path.name}: not in app.json, so not measured", flush=True)
+    aids = Path(out) / ".im-parts/not-shipped.txt"
+    aids = set(aids.read_text(encoding="utf-8").split()) if aids.exists() else set()
+    others = sorted(path for path in Path(out).resolve().rglob("*.exe") if "CMakeFiles" not in path.parts
+                    and path not in named and path.name not in aids and opens_window(path.read_bytes()))
+    if others:
+        raise SystemExit(f"error: {', '.join(path.name for path in others)}: a program with a window needs its limits in app.json, "
+                         "or NOT_SHIPPED in its impossible_add_program when it is an aid of the tests")
     windows = [(prog, exe) for prog, exe, data in built if opens_window(data)]
     for prog, exe in windows:
         missing = app_json.missing_limits(prog.get("limits"))
@@ -383,6 +385,17 @@ def hold_limits(built, out):
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
 
 
+def hold_pages(program, out):
+    """Refuse a program whose README, pictures or website say something else than app.json and the program do."""
+    if "page" not in json.loads((program / "app.json").read_text(encoding="utf-8")):
+        return
+    import private_desktop
+    import program_pages
+    old, _ = program_pages.check(program, built=out, pictures=os.name == "nt" or private_desktop._is_wsl())
+    if old:
+        raise SystemExit("\n".join(f"error: {fault}" for fault in old))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
@@ -391,6 +404,8 @@ def main():
     parser.add_argument("--any-sdk", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
+    if not args.only_limits:  # measured on programs that are built already
+        workers.take_a_place()
     program = args.program.resolve()
     out = (args.out or program / "build" / bootstrap.host()).resolve()
     sdk = SDK if args.any_sdk else sdk_at(pinned(program))
@@ -412,6 +427,7 @@ def main():
         built = verify_app_manifest(program, out, sdk=SDK)
         if not args.no_test:
             hold_limits(built, out)
+            hold_pages(program, out)
     refuse_test_builds(out)
 
 

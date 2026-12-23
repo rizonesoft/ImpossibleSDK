@@ -23,13 +23,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ICONS = ROOT / "icons"
-sys.path.insert(0, str(ICONS / "source"))
+sys.path[:0] = [str(ICONS / "source"), str(Path(__file__).resolve().parent)]
 
 import export
 import fluent
 import segoe
 import sheets
-from checks import gate, workers
+import workers
+from checks import gate
 from glyphs2 import GLYPHS
 from more import MORE
 
@@ -125,7 +126,7 @@ def _gate(name: str) -> list[str]:
 
 
 def check_gates(names) -> list[str]:
-    with cf.ProcessPoolExecutor(max_workers=workers()) as ex:
+    with cf.ProcessPoolExecutor(max_workers=workers.count()) as ex:
         return [d for defects in ex.map(_gate, names, chunksize=8) for d in defects]
 
 

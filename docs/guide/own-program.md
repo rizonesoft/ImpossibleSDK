@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-18 -->
+<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-18 -->
 # A program of your own
 
 Where does your program live? In its own folder and repository, pinned to one commit of the SDK.
@@ -22,7 +22,7 @@ include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 impossible_add_program(Hello CONSOLE TIER 0 SOURCES src/main.c)
 ```
 
-`impossible_add_program` takes `CONSOLE` or `WINDOW`, optional `CXX` for C++23 programs, the highest [tier](site:tiers.html) (validated through `tools/tiers.py`) the program needs, and its source files. Separate external test harnesses that exercise file fault boundaries via [file_test.h](site:api-file_test.html) may link the `EXCLUDE_FROM_ALL` target `ImpossibleFileTest` (which embeds `.imtest` so shipping checks refuse it).
+`impossible_add_program` takes `CONSOLE` or `WINDOW`, optional `CXX` for C++23 programs, the highest [tier](site:tiers.html) (validated through `tools/tiers.py`) the program needs, and its source files. A window that never ships, such as one that takes pictures for the tests, also gets `NOT_SHIPPED`: every other window needs its limits in `app.json`. Separate external test harnesses that exercise file fault boundaries via [file_test.h](site:api-file_test.html) may link the `EXCLUDE_FROM_ALL` target `ImpossibleFileTest` (which embeds `.imtest` so shipping checks refuse it).
 
 ## C++ programs and MSVC developer tools
 
@@ -63,6 +63,28 @@ What the program says about itself: its `name`, `label`, `version`, `tier`, the 
   "needs": []
 }
 ```
+
+## Who writes its README?
+
+You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
+
+## Who makes its website?
+
+`python tools/program_pages.py site ../Hello --out site` does, from the same facts. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A dead link, a picture that is no good or anything loaded from another host stops the build, and HTML in your text is shown as text.
+
+A new program has `.github/workflows/site.yml`, which builds, audits and publishes the site on every push to main. It waits until `page.address` in `app.json` is set. Choose GitHub Actions as the source and enter your domain under Pages in the settings of the repository.
+
+## What if the pages and the program part ways?
+
+`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and does not guess.
+
+## How does it stay in step with the other repositories?
+
+What one repository takes from another is a row in [`site/family.json`](../../site/family.json) of the SDK: a copy such as your icon, the commit in `sdk.json`, a part that a tool makes, a website or a folder of guides. `python tools/family_sync.py status` shows how each row stands, and so does [the page of the family](site:family.html). A copied picture or symbol without a row is reported too, so send a pull request with the row when you take one.
+
+A pin is behind when a commit with a green Build has waited for more than seven days, or two releases have. A guide is behind when a file that its first line names in `sources` changed after the guide did.
+
+The workflow of a new program also runs once a day. It takes your copies again and moves your pin once your own build and tests pass with the new SDK; when they fail, the pin stays and the issue names the first test that failed. It commits the generated parts of `README.md` when they are old, publishes the website again, and keeps one issue open with what a person has to do. It never changes your own words.
 
 ## How fast and how small must it be?
 

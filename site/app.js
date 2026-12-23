@@ -27,11 +27,11 @@ const unfold = on => { tools.classList.toggle('unfold', on); menu.setAttribute('
 menu.onclick = () => unfold(!tools.classList.contains('unfold'));
 addEventListener('keydown', e => { /* one Escape closes one thing, wherever the focus is */
   if (e.key !== 'Escape') return;
-  if (!list.hidden) close();
+  if (list && !list.hidden) close();
   else if (tools.classList.contains('unfold')) { unfold(false); menu.focus(); }
 });
 
-/* Search: every word has to be in the page's title, a heading or the text below it. */
+/* Search: every word has to be in the page's title, a heading or the text below it. A site without docs has no search. */
 const box = $('#q'), list = $('#results');
 let entries, shown = [], at = -1;
 let asked = 0;
@@ -75,16 +75,32 @@ async function find() {
   box.setAttribute('aria-expanded', 'true');
   at = -1;
 }
-box.oninput = find;
-box.onkeydown = e => {
-  if (e.key === 'ArrowDown' && shown.length) { e.preventDefault(); pick((at + 1) % shown.length); }
-  else if (e.key === 'ArrowUp' && shown.length) { e.preventDefault(); pick((at + shown.length) % shown.length - (at < 1 ? 0 : 1)); }
-  else if (e.key === 'Enter' && shown.length && !list.hidden) location.href = shown[Math.max(at, 0)].dataset.url;
-};
-addEventListener('click', e => { if (!e.target.closest('.search')) close(); });
-addEventListener('keydown', e => {
-  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (menu.offsetParent) unfold(true); box.focus(); }
-});
+if (box) {
+  box.oninput = find;
+  box.onkeydown = e => {
+    if (e.key === 'ArrowDown' && shown.length) { e.preventDefault(); pick((at + 1) % shown.length); }
+    else if (e.key === 'ArrowUp' && shown.length) { e.preventDefault(); pick((at + shown.length) % shown.length - (at < 1 ? 0 : 1)); }
+    else if (e.key === 'Enter' && shown.length && !list.hidden) location.href = shown[Math.max(at, 0)].dataset.url;
+  };
+  addEventListener('click', e => { if (!e.target.closest('.search')) close(); });
+  addEventListener('keydown', e => {
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (menu.offsetParent) unfold(true); box.focus(); }
+  });
+}
+
+/* The page of the family: how each row stood when the site was published. */
+if ($('#family-rows')) (async () => {
+  let said;
+  try { said = await (await fetch(base + 'family-status.json')).json(); } catch { return; } /* the page says that nobody looked */
+  const states = new Map(said.rows.map(row => [row.consumer + ' ' + row.to, row.state]));
+  $$('#family-rows tbody tr').forEach(row => {
+    const state = states.get(row.dataset.row), mark = row.querySelector('.st');
+    if (!state) return;
+    mark.textContent = state;
+    mark.className = 'st ' + (state === 'in step' ? 'works' : state === 'unreachable' ? '' : 'part');
+  });
+  $('#family-looked').textContent = 'Looked at on ' + said.looked.slice(0, 10) + ' at ' + said.looked.slice(11, 16) + ' UTC.';
+})();
 
 /* The first page: the two files, the case of tiers, and the comparison. */
 const tabs = $$('.tabs button');

@@ -14,6 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import bootstrap
 import private_desktop
+import workers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -129,7 +130,7 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
                     "-DCMAKE_STATIC_LINKER_FLAGS_RELEASE=",
                     *(f"-D{name}={value}" for name, value in (definitions or {}).items())],
                    check=True, env=clean_env)
-    build_cmd = [exe["cmake"], "--build", str(out)]
+    build_cmd = [exe["cmake"], "--build", str(out), "--parallel", str(workers.count())]
     if targets:
         for t in targets:
             build_cmd.extend(["--target", str(t)])
@@ -184,6 +185,7 @@ def main():
     some.add_argument("--modules", nargs="+", help="run only these test modules (e.g. test_text test_ui)")
     parser.add_argument("--visual-dump", action="store_true", help="dump compared visual-test PNGs and index.html into <out>/visual/")
     args = parser.parse_args()
+    workers.take_a_place()
     build(
         ROOT,
         (args.out or ROOT / "build" / bootstrap.host()).resolve(),

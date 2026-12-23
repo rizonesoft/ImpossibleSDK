@@ -1038,6 +1038,8 @@ static bool window_invalidate_native(im_window *window, HWND handle, const RECT 
         ok = InvalidateRect(handle, rect, FALSE) != 0;
     }
     if (ok) {
+        if (!rect || (rect->right > 0 && rect->bottom > 0 && rect->left < window->last_width && rect->top < window->last_height))
+            window->state->drawing_waits = true;
         if (!rect) {
             window->state->full_invalidate_count++;
             window->state->redraw_retry_pending = false;
@@ -1356,6 +1358,7 @@ static void paint(im_window *window, HWND handle) {
     }
     PAINTSTRUCT state;
     RECT area;
+    window->state->drawing_waits = false; /* the drawing below may ask for the next one */
     HDC screen = BeginPaint(handle, &state);
     if (!screen) {
         fail(window);
@@ -2186,10 +2189,12 @@ dispatch:
         }
         break;
     case WM_GETOBJECT:
-        if (window_is_live(window) && longer >= IM_ASK_FRAMES && longer <= IM_ASK_LAST_INPUT) {
+        if (window_is_live(window) && longer >= IM_ASK_FRAMES && longer <= IM_ASK_WAITING) {
             result = longer == IM_ASK_FRAMES ? (LRESULT)((st->frames & 0x7FFFFFu) << 40 | (st->frame_pixels & 0xFFFFFFFFFFu))
                    : longer == IM_ASK_LAST_FRAME ? (LRESULT)st->last_frame
-                   : longer == IM_ASK_FIRST_FRAME ? (LRESULT)st->first_frame : (LRESULT)st->last_input;
+                   : longer == IM_ASK_FIRST_FRAME ? (LRESULT)st->first_frame
+                   : longer == IM_ASK_LAST_INPUT ? (LRESULT)st->last_input
+                   : (LRESULT)((st->drawing_waits ? 1 : 0) | (window->frame_timer_active ? 2 : 0));
             break;
         }
         if (window_is_live(window) && st->uia_getobject_fn && st->uia_ctx) {

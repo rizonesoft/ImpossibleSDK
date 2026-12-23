@@ -1,0 +1,137 @@
+"""What the site of the SDK and the site of a program share: text to HTML, code with its colours, and the check of links."""
+import html
+import posixpath
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vendor"))
+from markdown_it import MarkdownIt  # noqa: E402
+
+
+def clean(text):
+    return html.escape(text, quote=False)
+
+
+class Marks(HTMLParser):
+    """The names and the links of a page, read as a browser reads them."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.ids, self.hrefs = [], []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attributes):
+        for name, value in attributes:
+            if name == "id":
+                self.ids.append(value or "")
+            elif name in ("href", "src"):
+                self.hrefs.append(value or "")
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"<[^>]+>", "", text).lower()).strip("-")
+
+
+# Colours in code: one pass, so nothing is coloured twice.
+WORDS = (r"return|if|else|for|while|switch|case|break|static|const|extern|inline|typedef|struct|enum|bool|int|void|char|float|double|"
+         r"size_t|u?int(?:8|16|32|64)_t|wchar_t|long|short|unsigned|true|false|NULL|project|include|LANGUAGES")
+TOKENS = re.compile(r"""(?P<c>/\*.*?\*/|//[^\n]*|(?<=\s)\#\s[^\n]*|^\#\s[^\n]*)|(?P<s>L?"(?:\\.|[^"\\\n])*"|<[a-z_/]+\.h>)|(?P<p>^\#\w+)"""
+                    r"""|(?P<f>\b(?:im|impossible)_\w+)|(?P<n>\bIM_\w+|\bTIER\b|\bWINDOW\b|\bCONSOLE\b|\bSOURCES\b)|(?P<k>\b(?:""" + WORDS + r""")\b)""",
+                    re.S | re.M)
+
+
+def coloured(code, language):
+    if language in ("text", "json", ""):
+        return clean(code)
+    if language == "sh":
+        return re.sub(r"(\s{2,}#.*)$", r'<i class="c">\1</i>', clean(code), flags=re.M)
+    out, at = [], 0
+    for match in TOKENS.finditer(code):
+        out += [clean(code[at:match.start()]), f'<i class="{match.lastgroup}">{clean(match[0])}</i>']
+        at = match.end()
+    return "".join(out) + clean(code[at:])
+
+
+def code_block(code, language, name=""):
+    return (f'<div class="code"><div class="code-bar"><span>{clean(name)}</span><button class="copy" type="button">Copy</button></div>'
+            f'<pre tabindex="0"><code>{coloured(code.rstrip(), language)}</code></pre></div>\n')
+
+
+# What a written page says about itself on its first line, and whether it still holds
+
+DIRECTIVE = re.compile(r"<!-- page: (.*?) -->\n")
+
+
+def facts_of(line):
+    return dict(re.findall(r'(\w+)="?((?<=")[^"]*|[^\s"]+)"?', line))
+
+
+def changed_since(git, page, sources, at=None):
+    """The sources that changed after the page did, up to the commit `at`, or up to the files as they are now."""
+    to = [at] if at else []
+    there = git("log", "-1", "--format=%H", *to, "--", page)
+    return [s for s in sources if git("diff", "--name-only", there, *to, "--", s)] if there else []
+
+
+def wrong_commands(code, read):
+    """What a terminal example says that is not so. read(path) gives the text of a file, or None."""
+    wrong = []
+    for tool, rest in re.findall(r"(?<![\w./-])((?:tools|scripts)/[\w/.-]+\.py)([^\n#]*)", code):
+        source = read(tool)
+        if source is None:
+            wrong.append(f"no such command: {tool}")
+            continue
+        wrong += [f"{tool} has no {option}" for option in re.findall(r"(?<!\S)--[a-z-]+", rest) if f'"{option}"' not in source]
+    return wrong
+
+
+def render(text, where, fault, fence, target):
+    """Markdown as HTML. HTML in it is shown as text. fence(token) gives the HTML of a piece of code, target(href) the
+    address of a link, and fault(text) takes what is wrong."""
+    tokens = MarkdownIt("commonmark", {"html": False}).enable("table")
+    parsed = tokens.parse(text)
+    for index, token in enumerate(parsed):
+        if token.type == "code_block":
+            fault(f"{where}: indented code is not checked, use a fence: {token.content.strip().splitlines()[0]}")
+        if token.type == "fence":
+            token.type, token.content = "html_block", fence(token)
+            token.tag, token.children = "", None
+        elif token.type == "heading_open":
+            token.attrSet("id", slug(parsed[index + 1].content))
+        elif token.type == "table_open":
+            token.type, token.content = "html_block", '<div class="tw"><table>\n'
+        elif token.type == "table_close":
+            token.type, token.content = "html_block", "</table></div>\n"
+        elif token.type == "inline":
+            for child in token.children:
+                if child.type == "link_open":
+                    child.attrSet("href", target(child.attrGet("href")))
+    out = tokens.renderer.render(parsed, tokens.options, {})
+    return re.sub(r"<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING)\]\s*", lambda m: f'<blockquote><p><b>{m[1].capitalize()}</b> ', out)
+
+
+def check_links(files, own, fault):
+    """Hands every link inside the site that leads nowhere to fault(text), and returns the addresses outside it."""
+    outward = set()
+    pages = {name: Marks(data) for name, data in files.items() if name.endswith(".html")}
+    ids = {name: set(page.ids) for name, page in pages.items()}
+    for name, page in pages.items():
+        for twice in sorted({i for i in page.ids if page.ids.count(i) > 1}):
+            fault(f"{name}: two things are called #{twice}")
+        for href in page.hrefs:
+            if href == own[:-1] or href.startswith(own):
+                href = "/" + href[len(own):]
+            if "://" in href or href.startswith("mailto:"):
+                outward.add(href.split("#")[0])
+                continue
+            path, _, part = href.partition("#")
+            full = path.lstrip("/") if path.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(name), path)) if path else name
+            if path.endswith("/") or full in ("", "."):
+                full = posixpath.join("" if full == "." else full, "index.html").lstrip("/")
+            if full not in files:
+                fault(f"{name}: leads nowhere: {href}")
+            elif part and full in ids and part not in ids[full]:
+                fault(f"{name}: no such part: {href}")
+    return outward

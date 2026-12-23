@@ -1,0 +1,262 @@
+"""The website of a program: a home page and the pages of docs/guide, from site/program and the facts of app.json.
+tools/program_pages.py starts it. Every page is checked before a file is written."""
+import html
+import json
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+SDK = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
+import png_look
+from pages import check_links, clean, code_block, render
+
+SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
+
+
+class SiteError(ValueError):
+    def __init__(self, faults):
+        self.faults = list(faults)
+        super().__init__("\n".join(self.faults))
+
+
+# A colour for the program, from its icon
+
+def _light(colour):
+    parts = [c / 255 for c in colour]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    a, b = sorted((_light(a), _light(b)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def _mix(colour, other, share):
+    return tuple(round(c + (o - c) * share) for c, o in zip(colour, other))
+
+
+def _hex(colour):
+    return "#%02x%02x%02x" % colour
+
+
+def own_colour(rows):
+    """The strongest colour of an icon: the kind of colour that covers the most of it, weighed by how strong it is."""
+    kinds = {}
+    for row in rows:
+        for r, g, b, a in row:
+            strong = max(r, g, b) - min(r, g, b)
+            if a > 200 and strong > 60:
+                top = max(r, g, b)
+                hue = ((g - b) / strong % 6 if top == r else (b - r) / strong + 2 if top == g else (r - g) / strong + 4)
+                kind = kinds.setdefault(int(hue * 2), [0, 0, 0, 0])
+                for i, c in enumerate((r, g, b, 1)):
+                    kind[i] += c * strong
+    if not kinds:
+        return 10, 95, 196  # an icon without colour takes that of the family
+    r, g, b, weight = max(kinds.values(), key=lambda kind: kind[3])
+    return round(r / weight), round(g / weight), round(b / weight)
+
+
+def theme(colour):
+    """The colour as text and as a button in light and in dark, each at 4.5 to 1 or more on every ground it stands on."""
+    light = dark = colour
+    lit = _mix(colour, (255, 255, 255), 0.84)
+    dim = _mix(colour, (10, 15, 28), 0.76)
+    while min(contrast(light, ground) for ground in ((255, 255, 255), (233, 240, 250), lit)) < 4.6:
+        light = _mix(light, (0, 0, 0), 0.06)
+    while min(contrast(dark, ground) for ground in ((20, 30, 51), (34, 48, 74), dim)) < 4.6 or contrast(dark, (0, 19, 31)) < 4.6:
+        dark = _mix(dark, (255, 255, 255), 0.06)
+    return {"light": _hex(light), "dark": _hex(dark), "light_ground": _hex(lit), "dark_ground": _hex(dim)}
+
+
+class Site:
+    def __init__(self, root, fact, members):
+        self.root, self.fact, self.members = Path(root), fact, members
+        self.files, self.faults, self.docs = {}, [], []
+
+    def fault(self, text):
+        self.faults.append(text)
+
+    def fill(self, name, **values):
+        text = (SDK / "site/program" / name).read_text(encoding="utf-8")
+        # One pass: what a value holds is never filled again.
+        return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], text)
+
+    def header(self, base, current=""):
+        links = [(f"{base}docs/", "Docs", "", current == "docs")] if self.docs else []
+        links += [(address, m["short"], m["name"], False) for m, address in self.members if m["header"]]
+        links += [(self.fact["repository"], "GitHub", "", False)]
+        nav = "".join(f'<a href="{html.escape(href)}"{f""" title="{html.escape(title)}" """.rstrip() if title else ""}{" aria-current=true" if on else ""}>{clean(text)}</a>'
+                      for href, text, title, on in links)
+        search = ('<div class="search"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search docs" autocomplete="off" role="combobox" '
+                  'aria-expanded="false" aria-controls="results" aria-autocomplete="list"><kbd aria-hidden="true">/</kbd><ul id="results" class="results" role="listbox" '
+                  'aria-label="Search results" hidden></ul></div>') if self.docs else ""
+        return self.fill("header.html", base=base, label=clean(self.fact["label"]), nav=nav, search=search).rstrip("\n")
+
+    def footer(self):
+        links = "".join(f'<a href="{html.escape(address)}">{clean(m["name"])}</a>' for m, address in self.members)
+        repository = self.fact["repository"]
+        return (f'<footer><div class="wrap"><span>{links}<a href="{repository}">GitHub</a><a href="{repository}/issues">Issues</a></span>'
+                f'<span>{clean(self.fact["licence"])}. Built by Rizonetech (Pty) Ltd with <a href="{SDK_URL}">Impossible SDK</a></span></div></footer>')
+
+    def shot(self, shot, first=False):
+        load = ' fetchpriority="high"' if first else ' loading="lazy"'
+        pictures = ""
+        for theme_name, kind in (("light", "day"), ("dark", "night")):
+            name = f"img/{shot['name']}-{theme_name}.png"
+            self.files[name] = (self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png").read_bytes()
+            fault = png_look.fault(self.files[name])
+            if fault:
+                self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: the picture {fault}")
+                continue
+            width, height, _ = png_look.read(self.files[name])
+            pictures += f'<img class="{kind}" src="{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
+        return f'<figure class="shot">{pictures}</figure>'
+
+    def home(self, get, build):
+        fact = self.fact
+        shots = [self.shot(s, first=not i) for i, s in enumerate(fact["screenshots"])]
+        actions = [(f"{fact['repository']}/releases/tag/v{fact['version']}", f"Download {fact['label']}")] if fact["released"] else []
+        actions += [("docs/", "Read the docs")] if self.docs else []
+        actions += [(fact["repository"], "See the source")]
+        buttons = "".join(f'<a class="btn{"" if i else " acc"}" href="{html.escape(href)}">{clean(text)}</a>' for i, (href, text) in enumerate(actions))
+        good = "".join(f"<li>{clean(text)}</li>" for text in fact["highlights"])
+        self.files["index.html"] = self.fill(
+            "home.html", label=clean(fact["label"]), line=html.escape(fact["line"]), address=self.address, header=self.header(""), footer=self.footer(),
+            shape="hg" if shots else "one", first=shots[0] if shots else "", actions=buttons,
+            status=clean(f"Version {fact['version']} for 64-bit Windows." if fact["released"] else "No release yet. It is being built, and parts of it are missing."),
+            highlights=f'<section class="band"><div class="wrap"><h2>What does it do?</h2><ul class="good">{good}</ul></div></section>\n' if good else "",
+            pictures=f'<section><div class="wrap"><h2>How does it look?</h2><div class="shots">{"".join(shots[1:])}</div></div></section>\n' if shots[1:] else "",
+            get=get, build=code_block(build, "sh", "Terminal"))
+
+    # The pages of docs/guide
+
+    def target(self, href, where):
+        if "://" in href or href.startswith(("#", "mailto:")):
+            if not href.startswith(("https://", "#", "mailto:")):
+                self.fault(f"{where}: no link a page may have: {href}")
+                return "#"
+            return href
+        path, _, part = href.partition("#")
+        there = (self.root / "docs/guide" / path).resolve()
+        if ":" in path or not there.is_relative_to(self.root.resolve()) or not there.exists():
+            self.fault(f"{where}: leads nowhere: {href}")
+            return "#"
+        part = f"#{part}" if part else ""
+        if there.parent == (self.root / "docs/guide").resolve() and there.suffix == ".md":
+            return there.stem + ".html" + part
+        kind = "tree" if there.is_dir() else "blob"
+        return f"{self.fact['repository']}/{kind}/main/{there.relative_to(self.root.resolve()).as_posix()}{part}"
+
+    def read(self):
+        for path in sorted((self.root / "docs/guide").glob("*.md")):
+            where = f"docs/guide/{path.name}"
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink():
+                self.fault(f"{where}: must be called by small letters, digits and single dashes, and not index")
+                continue
+            text = re.sub(r"\A(<!--.*?-->\s*)+", "", path.read_text(encoding="utf-8"), flags=re.S).strip()
+            title, _, rest = text.partition("\n")
+            lead, _, rest = rest.strip().partition("\n\n")
+            if not title.startswith("# ") or not lead or lead.startswith("#"):
+                self.fault(f"{where}: must begin with a title and one paragraph")
+                continue
+            body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
+                           lambda href: self.target(href, where)) for piece in (lead, rest)]
+            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
+
+    def document(self, doc):
+        side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)
+        heads = re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', doc["body"], re.S)
+        toc = "<p>On this page</p><ul>" + "".join(f'<li><a href="#{i}">{re.sub(r"</?a[^>]*>", "", t)}</a></li>' for i, t in heads) + "</ul>" if heads else ""
+        edit = f'<a href="{self.fact["repository"]}/edit/main/docs/guide/{doc["name"]}.md">Edit this page</a>' if doc["name"] != "index" else ""
+        body = (f'<div class="layout"><nav class="side" aria-label="Documentation" tabindex="0"><ul>{side}</ul></nav>\n'
+                f'<main class="doc" id="main" tabindex="-1"><h1>{clean(doc["title"])}</h1><p class="lead">{doc["lead"]}</p>\n{doc["body"]}\n<div class="truth">{edit}</div></main>\n'
+                f'<aside class="toc" aria-label="On this page" tabindex="0">{toc}</aside></div>')
+        plain = html.unescape(re.sub(r"<[^>]+>", "", doc["lead"]))
+        self.page(f"docs/{doc['name']}.html", "../", doc["title"], plain, body, "docs")
+
+    def page(self, name, base, title, description, body, current=""):
+        path = name.removesuffix("index.html")
+        found = name != "404.html"
+        self.files[name] = self.fill("page.html", base=base, title=clean(title), description=html.escape(description[:200]), label=clean(self.fact["label"]), body=body,
+                                     robots="" if found else '<meta name="robots" content="noindex">', canonical=f'<link rel="canonical" href="{self.address}{path}">\n' if found else "",
+                                     header=self.header(base, current), footer=self.footer())
+
+    def index(self):
+        entries = []
+        for doc in self.docs:
+            text = lambda piece: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", piece))).strip()  # noqa: E731
+            entries.append({"t": doc["title"], "h": "", "u": f"{doc['name']}.html", "x": text(doc["lead"])[:160]})
+            parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', doc["body"], flags=re.S)
+            for head, piece in zip(parts[1::2], parts[2::2]):
+                anchor, title = re.match(r'<h[23] id="([^"]+)">(.*?)</h', head, re.S).groups()
+                entries.append({"t": doc["title"], "h": text(title), "u": f"{doc['name']}.html#{anchor}", "x": text(piece)[:240]})
+        return entries
+
+    def build(self, get, build):
+        fact, identity = self.fact, self.root / "identity"
+        self.faults += [f"app.json: page.{name}: a website needs it" for name in ("address", "repository") if not fact[name]]
+        self.faults += [f"identity/{name}: missing" for name in ("icon-256.png", "icon.ico") if not (identity / name).is_file()]
+        if self.faults:
+            raise SiteError(self.faults)
+        self.address = fact["address"].rstrip("/") + "/"
+        self.read()
+        self.home(get, build)
+        for doc in self.docs:
+            self.document(doc)
+        if self.docs:
+            rows = "".join(f'<li><a href="{d["name"]}.html">{clean(d["title"])}</a><span>{d["lead"]}</span></li>' for d in self.docs)
+            self.document({"name": "index", "title": "Documentation", "lead": clean(f"How to use {fact['label']}."), "body": f'<ul class="toc-list">{rows}</ul>'})
+            self.files["docs/search.json"] = json.dumps(self.index(), ensure_ascii=False, separators=(",", ":"))
+        self.page("404.html", "/", "Not found", "This page is not here.",
+                  '<main class="wrap phome" id="main" tabindex="-1"><h1>This page is not here</h1><p>It may have moved. Start again from <a href="/index.html">the first page</a>.</p></main>')
+        try:
+            colours = theme(own_colour(png_look.read((identity / "icon-256.png").read_bytes())[2]))
+        except png_look.PngError as error:
+            raise SiteError([f"identity/icon-256.png: {error}"]) from None
+        self.files["style.css"] = (SDK / "site/style.css").read_text(encoding="utf-8") + re.sub(r"\{\{(\w+)\}\}", lambda m: colours[m[1]], (SDK / "site/program/style.css").read_text(encoding="utf-8"))
+        self.files["app.js"] = (SDK / "site/app.js").read_text(encoding="utf-8")
+        self.files["icon.png"], self.files["favicon.ico"] = (identity / "icon-256.png").read_bytes(), (identity / "icon.ico").read_bytes()
+        social = identity / "social-preview.png"
+        self.files["social.png"] = (social if social.is_file() else identity / "icon-256.png").read_bytes()
+        self.files["CNAME"] = self.address.split("/")[2] + "\n"
+        self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.address}sitemap.xml\n"
+        urls = "".join(f"<url><loc>{self.address}{n.removesuffix('index.html')}</loc></url>" for n in sorted(self.files) if n.endswith(".html") and n != "404.html")
+        self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        self.check()
+        if self.faults:
+            raise SiteError(dict.fromkeys(self.faults))
+        return self.files
+
+    def check(self):
+        check_links(self.files, self.address, self.fault)
+        for name, text in self.files.items():
+            if isinstance(text, bytes) or not name.endswith((".html", ".css", ".js")):
+                continue
+            for part in re.findall(r"""(?:<(?:script|img|iframe|video|source)\b[^>]*\bsrc="|<link\b[^>]*rel="(?:stylesheet|preconnect|icon)"[^>]*href="|url\(["']?|@import\s+["']?)((?:https?:)?//[^"')\s]+)""", text):
+                self.fault(f"{name}: loads from another host: {part}")
+
+
+def write(files, out):
+    """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
+    out = Path(out)
+    if out.exists() and any(out.iterdir()) and not (out / "sitemap.xml").is_file():
+        raise SiteError([f"{out}: holds something else than a site"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    new = Path(tempfile.mkdtemp(dir=out.parent, prefix=out.name + "."))
+    try:
+        for name, data in files.items():
+            path = new / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        new.chmod(0o755)
+        if out.exists():
+            shutil.rmtree(out)
+        new.rename(out)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise

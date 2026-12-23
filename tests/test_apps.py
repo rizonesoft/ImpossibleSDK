@@ -1375,16 +1375,22 @@ class ProgramLimits(unittest.TestCase):
             self.hold({name: value for name, value in LIMITS.items() if name != "key_ms"})
         self.assertIsNone(self.hold(None, data=WINDOW.replace(b"\2\0", b"\3\0")))
         self.assertIsNone(self.hold(None, data=WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")))
+        with self.assertRaisesRegex(SystemExit, "missing hover_ms"):  # the number before the name of an import may be anything
+            self.hold(None, data=WINDOW.replace(b"\0CreateWindowExW", b"\1CreateWindowExW"))
 
-    def test_a_window_program_without_an_app_json_is_refused_and_an_aid_of_the_tests_is_named(self):
-        with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
+    def test_a_window_without_limits_beside_others_is_refused_unless_it_is_marked_as_not_shipped(self):
+        with tempfile.TemporaryDirectory() as out:
             app_build.hold_limits([], out)
             Path(out, "bin").mkdir()
             Path(out, "bin/Aid.exe").write_bytes(WINDOW)
-            with self.assertRaisesRegex(SystemExit, "Aid.exe: a program with a window needs an app.json"):
+            with self.assertRaisesRegex(SystemExit, "Aid.exe: a program with a window needs its limits in app.json, or NOT_SHIPPED"):
                 app_build.hold_limits([], out)
-            app_build.hold_limits([({"name": "cli"}, Path(out, "cli.exe"), b"")], out)
-        self.assertEqual(said.getvalue(), "Aid.exe: not in app.json, so not measured\n")
+            declared = [({"name": "cli"}, Path(out, "cli.exe"), b"")]
+            with self.assertRaisesRegex(SystemExit, "Aid.exe: .* or NOT_SHIPPED"):
+                app_build.hold_limits(declared, out)
+            Path(out, ".im-parts").mkdir()
+            Path(out, ".im-parts/not-shipped.txt").write_text("Other.exe\nAid.exe\n", encoding="utf-8")
+            app_build.hold_limits(declared, out)
 
     def test_in_a_package_each_window_has_its_own_limits_and_the_configured_number_is_the_one_that_counts(self):
         package = [({"name": name, **({"limits": limits} if limits else {})}, Path(f"{name}.exe"), data) for name, limits, data in (
@@ -1410,6 +1416,7 @@ class ProgramLimits(unittest.TestCase):
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
             app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
         self.assertIn("hover_ms: never answered with a picture, press_ms 2.5 (slowest 200)", said.getvalue())
+        self.assertEqual(program_limits.said({"key_ms": 2, "key_answers": 3, "key_slowest_ms": 4}, "key_ms"), "key_ms 2 (slowest 4, of 3)")
         self.assertEqual(program_limits.said({"idle_ms": 3}, "idle_ms"), "idle_ms 3")
 
     @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built samples and Windows")

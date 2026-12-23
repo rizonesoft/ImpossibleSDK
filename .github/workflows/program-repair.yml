@@ -1,0 +1,101 @@
+name: Program repair
+
+# Puts right what a repository of the family is behind in, and says in one issue what a person has to do. The repository
+# calls it on a schedule, and it changes only that one, with its own token. tools/new_app.py writes the caller.
+#
+# The README of a program is made from its app.json. The copies, made parts and pins are the rows that name the
+# repository in site/family.json of the SDK. A pin moves only where the build and the tests of the program pass with it.
+#
+# It works on main as it is at that moment and never on a pull request. The About box and the live website are compared, not changed: this token may
+# not change the first, and the website is published again by the job after this one.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: program-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      program: ${{ steps.sdk.outputs.commit != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0  # when a guide and its sources changed
+          path: program
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: The SDK it names
+        id: sdk
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          pin = Path("program/sdk.json")
+          commit = json.loads(pin.read_text(encoding="utf-8"))["commit"] if pin.is_file() else ""
+          if not re.fullmatch(r"([0-9a-f]{40})?", commit):
+              raise SystemExit("error: sdk.json: commit is not a commit")
+          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"commit={commit}\n")
+          PY
+      - uses: actions/checkout@v7
+        if: steps.sdk.outputs.commit != ''
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ steps.sdk.outputs.commit }}
+          path: SDK
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: main
+          path: family
+          persist-credentials: false
+      - name: What this repository takes from others
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY"
+      - name: The pages of a program
+        if: steps.sdk.outputs.commit != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 SDK/tools/program_repair.py program --repository "$GITHUB_REPOSITORY"
+
+  pin:
+    needs: repair
+    if: needs.repair.outputs.program == 'true'
+    runs-on: windows-latest  # the tests of a program start it
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: program
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: main
+          fetch-depth: 0  # app_build.py takes the commit that the new pin names from it
+          path: SDK
+          persist-credentials: false
+      - name: The newest SDK whose Build is green, once the program passes with it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --proof python ../SDK/tools/app_build.py .

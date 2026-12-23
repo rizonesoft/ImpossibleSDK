@@ -1,0 +1,108 @@
+name: Program site
+
+# The website of a program, for its own repository to call:
+#
+#   jobs:
+#     site:
+#       uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
+#       permissions: {contents: read, pages: write, id-token: write}
+#
+# The site is made with the commit of the SDK that sdk.json names. Here, where no program is, a sample is built and
+# audited, and nothing is published.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "tools/program_pages.py"
+      - "tools/program_site.py"
+      - "tools/png_look.py"
+      - "tools/site/**"
+      - "tests/fixtures/sample_program.py"
+      - ".github/workflows/program-site.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: program-site-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      address: ${{ steps.program.outputs.address }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}  # what main is now: the repair before this job may have changed it
+          path: program
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: The sample, in the repository of the SDK
+        if: github.repository == 'rizonesoft/ImpossibleSDK'
+        run: |
+          mv program SDK
+          python3 SDK/tests/fixtures/sample_program.py program
+      - name: The program and the SDK it names
+        id: program
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          page = json.loads(Path("program/app.json").read_text(encoding="utf-8")).get("page") or {}
+          address = page.get("address") or ""
+          commit = "" if Path("SDK").is_dir() else json.loads(Path("program/sdk.json").read_text(encoding="utf-8"))["commit"]
+          if not re.fullmatch(r"([0-9a-f]{40})?", commit):
+              raise SystemExit("error: sdk.json: commit is not a commit")
+          if address and not re.fullmatch(r"https://[a-z0-9.-]+/?", address):
+              raise SystemExit("error: app.json: page.address is not the address of a site")
+          if not address:
+              print("::notice::app.json names no page.address, so this program has no website yet")
+          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"address={address}\ncommit={commit}\n")
+          PY
+      - uses: actions/checkout@v7
+        if: steps.program.outputs.commit != ''
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ steps.program.outputs.commit }}
+          path: SDK
+          persist-credentials: false
+      - name: Build the site
+        if: steps.program.outputs.address != ''
+        run: python3 SDK/tools/program_pages.py site program --out _site
+      - uses: actions/setup-node@v7
+        if: steps.program.outputs.address != ''
+        with:
+          node-version: 24
+      - name: Accessibility, every page
+        if: steps.program.outputs.address != ''
+        run: |
+          npm ci --prefix SDK/tools/site/a11y --no-audit --no-fund
+          npx --prefix SDK/tools/site/a11y playwright-core install --with-deps chromium-headless-shell
+          node SDK/tools/site/a11y/audit.mjs _site program
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.program.outputs.address != ''
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.address != '' && github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

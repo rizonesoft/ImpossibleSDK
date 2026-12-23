@@ -837,12 +837,12 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 1. Take the facts into `app.json` and publish the family list. Done when: a missing fact is refused by name and the list is served by the site of the SDK.
 2. Write the parts of the README between markers. Done when: a second run changes nothing and the prose outside the markers keeps its bytes.
 
-- [ ] Add `page` to `docs/app-json.md` and `tools/app_json.py`: one line of description, topics, address, highlights, and screenshots with their alt text. Done when: each missing or unsafe value is refused by name, and counts, version, status and commit are refused because they are computed. Cheaper substitute: free text.
-- [ ] Publish the family list as one file of `site/`, read by the site and README of the SDK. Done when: a program without a public repository is not linked, and a test compares the list with what the pages show. Cheaper substitute: the same names typed in each repository.
-- [ ] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
-- [ ] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
-- [ ] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
-- [ ] Commit: `tools: facts, family list and README parts of a program`
+- [x] Add `page` to `docs/app-json.md` and `tools/app_json.py`: one line of description, topics, address, highlights, and screenshots with their alt text. Done when: each missing or unsafe value is refused by name, and counts, version, status and commit are refused because they are computed. Cheaper substitute: free text.
+- [x] Publish the family list as one file of `site/`, read by the site and README of the SDK. Done when: a program without a public repository is not linked, and a test compares the list with what the pages show. Cheaper substitute: the same names typed in each repository.
+- [x] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
+- [x] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
+- [x] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
+- [x] Commit: `tools: facts, family list and README parts of a program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k readme` exits 0, and each unsafe value fails.
 
@@ -863,10 +863,10 @@ A page shows the real program. The pictures come from the program that was built
 1. Take a picture of a named state of a program through its capture build. Done when: two runs give the same bytes.
 2. Store each with what it was made from. Done when: an old picture is found by its hash.
 
-- [ ] Take each screenshot that `app.json` names in `tools/program_pages.py`, at 200 percent, in the light and the dark theme. Done when: two runs of a sample give the same bytes, and a state the program does not have is refused by name. Cheaper substitute: a picture taken by hand.
-- [ ] Record the hash of the program and of the state beside each picture. Done when: a changed program makes its pictures old, and an unchanged one does not. Cheaper substitute: the date.
-- [ ] Refuse a picture that is empty, of one colour, or cut at its edge. Done when: each planted picture is refused by name. Cheaper substitute: a look at it.
-- [ ] Commit: `tools: screenshots of a program from the program itself`
+- [x] Take each screenshot that `app.json` names in `tools/program_pages.py`, at 200 percent, in the light and the dark theme. Done when: two runs of a sample give the same bytes, and a state the program does not have is refused by name. Cheaper substitute: a picture taken by hand.
+- [x] Record the hash of the program and of the state beside each picture. Done when: a changed program makes its pictures old, and an unchanged one does not. Cheaper substitute: the date.
+- [x] Refuse a picture that is empty, of one colour, or cut at its edge. Done when: each planted picture is refused by name. Cheaper substitute: a look at it.
+- [x] Commit: `tools: screenshots of a program from the program itself`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k screenshot` exits 0 on Windows, and each planted picture fails.
 
@@ -892,8 +892,8 @@ A program gets a home page and its documentation at its own address, from one te
 2. Build the home page and the docs of a made-up program. Done when: every page passes the checks of the SDK's own site.
 3. Publish through one reusable workflow. Done when: a program needs only the workflow file that calls it.
 
-- [ ] Build a home page and the pages of `docs/` in `tools/program_pages.py`, with the header of the family, a sitemap, a social card and a page for 404. Done when: a made-up program has all of them and no link is dead. Cheaper substitute: the README as a page.
-- [ ] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
+- [x] Build a home page and the pages of `docs/` in `tools/program_pages.py`, with the header of the family, a sitemap, a social card and a page for 404. Done when: a made-up program has all of them and no link is dead. Cheaper substitute: the README as a page.
+- [x] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
 - [ ] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
 - [ ] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
 - [ ] Commit: `tools: the website of a program from one template`
@@ -918,8 +918,8 @@ What the pages say and what the program is may part ways. A check in every build
 2. Repair them, publish, and compare the live copy byte for byte. Done when: a planted difference is gone after one run and nothing else has changed.
 3. Ask the programs to adopt it. Done when: the requests are sent.
 
-- [ ] Add `--check` to `tools/program_pages.py` and run it in `tools/app_build.py`. Done when: a changed part, an old screenshot, a dead link and a program missing from the family list each fail by name. Cheaper substitute: a check of the README alone.
-- [ ] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
+- [x] Add `--check` to `tools/program_pages.py` and run it in `tools/app_build.py`. Done when: a changed part, an old screenshot, a dead link and a program missing from the family list each fail by name. Cheaper substitute: a check of the README alone.
+- [x] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
 - [ ] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
 - [ ] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
 - [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
@@ -943,10 +943,10 @@ Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consu
 1. Write the map with a row for each thing taken: owner, path, consumer, path there, and kind. Done when: a row that breaks a rule is refused by name.
 2. Compare each row with its owner. Done when: every planted difference is found and named by its row.
 
-- [ ] Give `family.json` of `§26` its rows and their check in `tools/family_sync.py`, with the kinds copy, pin, made, live and docs. Done when: a missing owner, an unsafe path, a doubled row and an unknown kind are each refused by name. Cheaper substitute: a page that lists the pairs.
-- [ ] Compare copies by digest and made parts by making them again, in `tools/family_sync.py`. Done when: one changed byte in a copy and in a made part is each named, and unreleased work in the owner's folder changes nothing. Cheaper substitute: the date of the file.
-- [ ] Compare pins with the newest commit whose Build is green, in `tools/family_sync.py`. Done when: a pin of 8 days or two releases is behind, one of 6 days is in step, and a commit that is gone has its own word. Cheaper substitute: the count of commits.
-- [ ] Find a taken file that has no row, in `tools/family_sync.py`. Done when: a copy of a symbol or an icon that is planted in a repository without its row fails the check. Cheaper substitute: trust in the map.
+- [x] Give `family.json` of `§26` its rows and their check in `tools/family_sync.py`, with the kinds copy, pin, made, live and docs. Done when: a missing owner, an unsafe path, a doubled row and an unknown kind are each refused by name. Cheaper substitute: a page that lists the pairs.
+- [x] Compare copies by digest and made parts by making them again, in `tools/family_sync.py`. Done when: one changed byte in a copy and in a made part is each named, and unreleased work in the owner's folder changes nothing. Cheaper substitute: the date of the file.
+- [x] Compare pins with the newest commit whose Build is green, in `tools/family_sync.py`. Done when: a pin of 8 days or two releases is behind, one of 6 days is in step, and a commit that is gone has its own word. Cheaper substitute: the count of commits.
+- [x] Find a taken file that has no row, in `tools/family_sync.py`. Done when: a copy of a symbol or an icon that is planted in a repository without its row fails the check. Cheaper substitute: trust in the map.
 - [ ] Commit: `tools: one map of what the repositories take from each other, and its check`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k rows` exits 0, and each planted difference is named.
@@ -968,9 +968,9 @@ A page of this site names the files it speaks of and the day it was read against
 1. Take the rule of `tools/site/build.py` out into the kit. Done when: this site and a made-up repository are judged by the same code.
 2. Add the live copy and the links. Done when: each planted difference is found.
 
-- [ ] Compare a page with the sources it names since its review, in `tools/family_sync.py`, by the rule that `tools/site/build.py` holds. Done when: a source that changed after the review, one that is gone and a guide that names none are each a finding with the page and the source. Cheaper substitute: the age of the page.
-- [ ] Hold the commands, settings, paths, versions and numbers of a guide against their source where it can be read, in `tools/family_sync.py`. Done when: a planted option that the tool does not have and a wrong version are each named. Cheaper substitute: a reminder to look.
-- [ ] Compare the live website and its links with what was built, in `tools/family_sync.py`, as `tools/site/live.py` does here. Done when: a changed page, a page that is missing and a dead link are each named, and no answer has its own word. Cheaper substitute: the status code of the first page.
+- [x] Compare a page with the sources it names since its review, in `tools/family_sync.py`, by the rule that `tools/site/build.py` holds. Done when: a source that changed after the review, one that is gone and a guide that names none are each a finding with the page and the source. Cheaper substitute: the age of the page.
+- [x] Hold the commands, settings, paths, versions and numbers of a guide against their source where it can be read, in `tools/family_sync.py`. Done when: a planted option that the tool does not have and a wrong version are each named. Cheaper substitute: a reminder to look.
+- [x] Compare the live website and its links with what was built, in `tools/family_sync.py`, as `tools/site/live.py` does here. Done when: a changed page, a page that is missing and a dead link are each named, and no answer has its own word. Cheaper substitute: the status code of the first page.
 - [ ] Commit: `tools: a guide that no longer fits its sources is found in every repository`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k docs` exits 0, and each planted stale fact is named.
@@ -993,9 +993,9 @@ What a machine can put right is put right by the repository that is behind, and 
 2. Show every row on one page. Done when: the page takes under a minute.
 3. Ask the owners and the programs to adopt it. Done when: the requests are sent.
 
-- [ ] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
+- [x] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
 - [ ] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
-- [ ] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
+- [x] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
 - [ ] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
 - [ ] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 

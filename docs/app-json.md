@@ -24,6 +24,7 @@ Used when a repository ships one executable (default `<name>.exe`).
 | `icon` | no | string | Safe relative path to a `.ico`, `.png`, or `.bmp` icon file. |
 | `publisher` | no | string | Publisher name: 1 to 120 trimmed printable characters, no control characters. |
 | `limits` | with a window | object | What the program may take of time, memory and size (see `limits` below). |
+| `page` | for public pages | object | What the README and the website of the program say (see `page` below). |
 
 `programs` is forbidden in the single-program form.
 
@@ -41,6 +42,7 @@ Used when one package ships more than one executable (for example `Recto.exe` an
 | `needs` | yes | array | Operating-system needs shared by the package (may be empty `[]`). |
 | `icon` | no | string | Optional package icon path (`.ico`, `.png`, or `.bmp`). |
 | `publisher` | no | string | Optional publisher name (1 to 120 trimmed printable characters). |
+| `page` | for public pages | object | What the README and the website of the program say (see `page` below). |
 
 Top-level `tier` and `entry` are forbidden when `programs` is present so every executable's tier is unambiguous.
 
@@ -77,13 +79,26 @@ Each item in `needs` is an object matching `tools/new_app.py` and Impossible OS'
 
 Unknown keys in a `needs` item are rejected.
 
+### `page` (public pages)
+
+`tools/program_pages.py` writes the README parts of a program from these facts. All of them are required once `page` is there. Text may not contain `<`, `>`, `[`, `]`, `|`, `` ` ``, `*`, `_` or `\`, so that none of it becomes Markdown or HTML.
+
+- `line`: what the program is, in one sentence of 20 to 160 characters.
+- `topics`: 1 to 20 different GitHub topics of small letters, digits and dashes, 50 characters at most.
+- `address`: the `https://` address of its website, or `null` while it has none.
+- `repository`: its public `https://github.com/<owner>/<name>`, or `null` while it is not public.
+- `highlights`: up to 8 sentences of 10 to 200 characters. May be empty.
+- `screenshots`: up to 8 objects with `name` (small letters, digits and single dashes, 40 characters at most) and `alt` (what the picture shows, 20 to 300 characters). Each is stored as `docs/screenshots/<name>-light.png` and `docs/screenshots/<name>-dark.png`. May be empty.
+
+The version, the status, counts, the licence and the commit are computed and are refused here. Version `0.0.0` means that nothing is released; any other is the release with the tag `v<version>`.
+
 ### `limits` (speed and resources)
 
 Every program with a window states all of these. `tools/app_build.py` measures the program it built after the tests and stops the build when one is missing or exceeded; a console program needs none.
 
 | Limit | Every program holds | What is measured |
 | --- | --- | --- |
-| `hover_ms`, `press_ms`, `key_ms` | 50 | Milliseconds from the message to the picture, the median of 40. |
+| `hover_ms`, `press_ms`, `key_ms` | 50 | Milliseconds from the message to the picture, the median of up to 40 answers. |
 | `first_picture_ms` | 500 | Milliseconds from the start of the process to its first picture. |
 | `idle_ms` | 10 | Milliseconds of processor time in 10 seconds without input. |
 | `memory_growth_kb` | 256 | Private memory after 1,000 actions, above that after 100. |
@@ -92,7 +107,7 @@ Every program with a window states all of these. `tools/app_build.py` measures t
 
 The window has its size at 150 percent. The small allowances above zero are what Windows itself moves in a quiet program: a program that loses 4 KB or one handle for each action is far above them. A program that draws without end while nothing happens fails too. A limit of size or memory that is more than twice what the program takes, and 512 KB or 8 MB above that, is refused with the number to write.
 
-A limit is a whole number. One above what every program holds needs its reason beside it: `"first_picture_ms": {"limit": 900, "why": "reads the whole font collection first"}`. `python3 tools/program_limits.py <program.exe> --suggest` measures a program and prints its `limits`. The time limits are counted as exceeded only when three rounds in a row are above them, or twelve starts, so a busy computer does not fail a fast program. Growth counts only when it goes on over the next 900 actions and the 900 after those, since the heap of Windows and a cache that fills grow for a while and then stop.
+A limit is a whole number. One above what every program holds needs its reason beside it: `"first_picture_ms": {"limit": 900, "why": "reads the whole font collection first"}`. `python3 tools/program_limits.py <program.exe> --suggest` measures a program and prints its `limits`. A control that is drawn late, by a timer or by another thread, counts with its whole time. The program is started with empty user folders, so it neither reads nor writes the settings of a person. A window that never ships, such as an aid of the tests, has `NOT_SHIPPED` in its `impossible_add_program`; every other window that is not in `app.json` stops the build. The time limits are counted as exceeded only when three rounds in a row are above them, or twelve starts, so a busy computer does not fail a fast program. Where a thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict at all: the build stops with "not measured", and has to run again. Growth counts only when it goes on over the next 900 actions and the 900 after those, since the heap of Windows and a cache that fills grow for a while and then stop.
 
 ### Windows path rules (`entry` and `icon`)
 

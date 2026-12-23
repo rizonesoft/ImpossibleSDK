@@ -52,6 +52,7 @@ impossible_add_test_program(deflate-tests CONSOLE TIER 0 SOURCES tests/fixtures/
 impossible_add_test_program(gif-tests CONSOLE TIER 0 SOURCES tests/fixtures/gif_tests.c)
 impossible_add_test_program(ico-tests CONSOLE TIER 0 SOURCES tests/fixtures/ico_tests.c)
 impossible_add_test_program(inflate-tests CONSOLE TIER 0 SOURCES tests/fixtures/inflate_tests.c)
+impossible_add_test_program(page-capture CONSOLE TIER 0 SOURCES tests/fixtures/page_capture.c)
 impossible_add_test_program(png-tests CONSOLE TIER 0 SOURCES tests/fixtures/png_tests.c)
 impossible_add_test_program(write-tests CONSOLE TIER 0 SOURCES tests/fixtures/write_tests.c)
 impossible_add_program(unicode-tests CONSOLE TIER 0 SOURCES tests/fixtures/unicode_tests.c)

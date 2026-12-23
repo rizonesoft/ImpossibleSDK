@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""The public pages of a program, made from its app.json. Stdlib only.
+
+    python3 tools/program_pages.py readme <program>          writes the generated parts of its README.md
+    python3 tools/program_pages.py screenshots <program>     takes the pictures that app.json names, from the built program
+    python3 tools/program_pages.py site <program> --out DIR  writes its website, with the pages of its docs/guide
+    python3 tools/program_pages.py check <program>           names everything that is not what the program says; tools/app_build.py
+                                                             runs it. --live asks GitHub and the website too
+    python3 tools/program_pages.py <command> <program> --check  names what is not as it should be, and writes nothing
+
+A part stands between <!-- page:NAME --> and <!-- /page:NAME -->. What stands outside keeps its bytes.
+"""
+import argparse
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "site")]
+import app_json
+import bootstrap
+import png_look
+import private_desktop
+
+SDK = Path(__file__).resolve().parents[1]
+PARTS = ("head", "status", "what", "screenshots", "get", "licence")
+SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
+KINDS = ("family", "program")
+_MEMBER_KEYS = {"name", "short", "header", "kind", "line", "site", "repository"}
+_LICENCES = (("GNU GENERAL PUBLIC LICENSE Version 3", "GPL-3.0-only"), ("MIT License", "MIT"), ("Apache License Version 2.0", "Apache-2.0"))
+
+
+class PageError(ValueError):
+    """Everything that keeps the pages from being written, one line each."""
+
+    def __init__(self, faults):
+        self.faults = list(faults)
+        super().__init__("\n".join(self.faults))
+
+
+def check_family(data):
+    """What is wrong with the family list."""
+    members = data.get("members") if isinstance(data, dict) else None
+    if not isinstance(members, list) or not members:
+        return ["members: must be a list that is not empty"]
+    faults, seen = [], set()
+    for i, member in enumerate(members):
+        where = f"members[{i}]"
+        if not isinstance(member, dict) or set(member) != _MEMBER_KEYS:
+            faults.append(f"{where}: must have exactly {', '.join(sorted(_MEMBER_KEYS))}")
+            continue
+        for key, most in (("name", 60), ("short", 30), ("line", 120)):
+            faults += [f"{f}: {m}" for f, m in app_json._check_clean_text(member[key], f"{where}.{key}", 2, most, forbid_chars=app_json.PAGE_FORBIDDEN)]
+        if member["kind"] not in KINDS:
+            faults.append(f"{where}.kind: must be one of {', '.join(KINDS)}")
+        if not isinstance(member["header"], bool):  # the header is as wide as that of impossibleos.co, so it takes only some
+            faults.append(f"{where}.header: must be true or false")
+        faults += [f"{f}: {m}" for f, m in app_json.check_address(member["site"], f"{where}.site")]
+        faults += [f"{f}: {m}" for f, m in app_json.check_repository(member["repository"], f"{where}.repository")]
+        if str(member["name"]).lower() in seen:
+            faults.append(f"{where}.name: {member['name']!r} stands there twice")
+        seen.add(str(member["name"]).lower())
+    return faults
+
+
+def family(path=SDK / "site/family.json"):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise PageError([f"{Path(path).name}: {error}"]) from None
+    faults = check_family(data)
+    if faults:
+        raise PageError(f"{Path(path).name}: {fault}" for fault in faults)
+    return data["members"]
+
+
+def shown(members, kind="family"):
+    """The members that a page links, as (member, address). One without a public repository is not linked."""
+    return [(m, m["site"] or m["repository"]) for m in members if m["kind"] == kind and m["repository"]]
+
+
+def _file(root, name):
+    """Whether the program has this file, and has it inside its own folder."""
+    path = root / name
+    return path.is_file() and path.resolve().is_relative_to(root.resolve())
+
+
+def licence(path):
+    """The name of the licence that a LICENSE file holds."""
+    start = " ".join(path.read_text(encoding="utf-8", errors="replace")[:600].split())
+    found = next((name for words, name in _LICENCES if words in start), None)
+    if not found:
+        raise PageError(["LICENSE: is none of " + ", ".join(name for _, name in _LICENCES)])
+    return found
+
+
+def facts(program):
+    """The checked app.json of a program, with what is read from its folder."""
+    root = Path(program)
+    try:
+        data = app_json.load_file(root / "app.json")
+    except app_json.AppJsonError as error:
+        raise PageError(str(error).splitlines()) from None
+    if "page" not in data:
+        raise PageError(["app.json: page: missing, and the pages of the program are made from it"])
+    faults = []
+    banners = [name for name in ("banner-dark.png", "banner-light.png") if _file(root, f"identity/{name}")]
+    if len(banners) == 1:
+        faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
+    for shot in data["page"]["screenshots"]:
+        faults += [f"docs/screenshots/{shot['name']}-{theme}.png: missing, and app.json names it"
+                   for theme in ("light", "dark") if not _file(root, f"docs/screenshots/{shot['name']}-{theme}.png")]
+    held = None
+    try:
+        if not _file(root, "LICENSE"):
+            raise PageError(["LICENSE: missing"])
+        held = licence(root / "LICENSE")
+    except PageError as error:
+        faults += error.faults
+    if faults:
+        raise PageError(faults)
+    return {**data["page"], "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
+            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+
+
+def _plain(text):
+    """Text that Markdown shows as it is."""
+    return re.sub(r"([\\`*_\[\]|])", r"\\\1", html.escape(text, quote=False))
+
+
+def _picture(dark, light, alt, width):
+    return (f'<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="{dark}">\n'
+            f'  <source media="(prefers-color-scheme: light)" srcset="{light}">\n'
+            f'  <img alt="{html.escape(alt)}" src="{light}" width="{width}">\n</picture>\n')
+
+
+def _badge(text, picture, address):
+    return f"[![{text}]({picture})]({address})\n"
+
+
+def _from_source(fact):
+    """What a reader types to build the program."""
+    clone = f"git clone {fact['repository']}.git {fact['name']}\n" if fact["repository"] else ""
+    return f"git clone {SDK_URL}.git SDK\n{clone}python SDK/tools/bootstrap.py\npython SDK/tools/app_build.py {fact['name']}\n"
+
+
+def parts(fact, members):
+    """The generated parts of the README by name. One that has nothing to say is empty."""
+    label, repository = _plain(fact["label"]), fact["repository"]
+    head = '<div align="center">\n\n'
+    if fact["banner"]:
+        head += _picture("identity/banner-dark.png", "identity/banner-light.png", f"{fact['label']}: {fact['line']}", "100%") + "\n"
+    else:
+        head += f"# {label}\n\n"
+    if fact["build"] and repository:
+        head += _badge("Build", f"{repository}/actions/workflows/build.yml/badge.svg?branch=main", f"{repository}/actions/workflows/build.yml")
+    head += _badge(f"License: {fact['licence']}", f"https://img.shields.io/badge/license-{fact['licence'].replace('-', '--')}-blue.svg", "LICENSE")
+    head += _badge("Windows x64", "https://img.shields.io/badge/Windows-x64-0078D4", f"{SDK_URL}/blob/main/abi/tiers.json")
+    head += _badge("For Impossible OS", "https://img.shields.io/badge/for-Impossible%20OS-1B6FE0", "https://impossibleos.co/")
+    links = [f"[Website]({fact['address']})"] if fact["address"] else []
+    links += [f"[{m['name']}]({address})" for m, address in shown(members) if m["repository"] != repository]
+    head += "\n" + " · ".join(links) + f"\n\n</div>\n\n{fact['line']}\n"
+    if fact["released"]:
+        status = f"> [!NOTE]\n> **Status: version {fact['version']} is out.**\n"
+        get = f"[Download {label} {fact['version']}]({repository}/releases/tag/v{fact['version']}) for 64-bit Windows, or build it:\n" if repository else "Build it:\n"
+    else:
+        status = "> [!NOTE]\n> **Status: no release yet.** It is being built, and parts of it are missing.\n"
+        get = "There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):\n"
+    get += (f"\n```\n{_from_source(fact)}```\n"
+            "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
+    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
+    return {"head": head, "status": status, "what": "".join(f"- {text}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
+            "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
+
+
+def _between(text, name):
+    """Where the part stands: the first and the last place of what is between its marks."""
+    opening, closing = f"<!-- page:{name} -->", f"<!-- /page:{name} -->"
+    if text.count(opening) != 1 or text.count(closing) != 1 or text.index(opening) > text.index(closing):
+        raise PageError([f"README.md: must have {opening} and then {closing}, once"])
+    return text.index(opening) + len(opening), text.index(closing)
+
+
+def _replace(path, data):
+    """Written beside the old file first, so that a stop half way leaves the old one."""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        if path.exists():
+            shutil.copymode(path, name)
+        else:
+            os.chmod(name, 0o644)
+        os.replace(name, path)
+    except BaseException:
+        os.unlink(name)
+        raise
+
+
+def readme(program, write=False, members=None):
+    """The names of the parts of the README that were not as they should be. They are, once written."""
+    root = Path(program)
+    path = root / "README.md"
+    want = parts(facts(root), family() if members is None else members)
+    if not _file(root, "README.md"):
+        raise PageError(["README.md: missing"])
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise PageError([f"README.md: not UTF-8 ({error})"]) from None
+    line = "\r\n" if "\r\n" in text else "\n"
+    old, faults, places = [], [], []
+    for name in PARTS:
+        try:
+            places.append((*_between(text, name), name))
+        except PageError as error:
+            faults += error.faults
+    places.sort()
+    faults += [f"README.md: the parts {a[2]} and {b[2]} stand in each other" for a, b in zip(places, places[1:]) if b[0] < a[1]]
+    if faults:
+        raise PageError(faults)
+    for start, end, name in reversed(places):
+        body = (f"\n\n{want[name]}\n" if want[name] else "\n").replace("\n", line)
+        if text[start:end] != body:
+            old.append(name)
+            text = text[:start] + body + text[end:]
+    if old and write:
+        _replace(path, text.encode("utf-8"))
+    return old[::-1]
+
+
+SHOTS = "docs/screenshots"
+THEMES = ("light", "dark")
+SCALE = 200  # percent: sharp on the screens that show a README
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _take(capture, state, theme):
+    """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer."""
+    with tempfile.TemporaryDirectory(prefix="impossible-page-", ignore_cleanup_errors=True) as folder:
+        out, home = Path(folder) / "out", Path(folder) / "home"
+        out.mkdir(), home.mkdir()
+        env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA")}}
+        try:
+            done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(SCALE), "--out", private_desktop._wsl_to_win(out)],
+                                       cwd=str(capture.parent), env=env, capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            raise PageError([f"{state}, {theme}: {capture.name} did not end within a minute"]) from None
+        picture = out / f"{state}-{theme}.png"
+        if done.returncode or not picture.is_file():
+            raise PageError([f"{state}, {theme}: {capture.name} has no such picture (exit code {done.returncode})"])
+        return picture.read_bytes()
+
+
+def screenshots(program, built=None, write=False, look=False):
+    """The names of the pictures that were not made from the program as it is. They are, once written.
+    With look, a picture that the changed program still makes byte for byte is not old."""
+    root = Path(program)
+    try:
+        data = app_json.load_file(root / "app.json")
+    except app_json.AppJsonError as error:
+        raise PageError(str(error).splitlines()) from None
+    shots = data.get("page", {}).get("screenshots", [])
+    record = root / SHOTS / "made-from.json"
+    try:
+        old = json.loads(record.read_text(encoding="utf-8"))
+        old = old if isinstance(old, dict) else {}
+    except (OSError, ValueError):
+        old = {}
+    if not shots:
+        return []
+    capture = Path(built or root / "build" / bootstrap.host()) / f"{data['name']}-capture.exe"
+    if not capture.is_file():
+        raise PageError([f"{capture.name}: is not built, and it makes the pictures that app.json names"])
+    of = _digest(capture.read_bytes())
+    names, faults, taken, new = [], [], {}, {}
+    for shot in shots:
+        name = shot["name"]
+        paths = {theme: root / SHOTS / f"{name}-{theme}.png" for theme in THEMES}
+        has = {theme: _digest(path.read_bytes()) if path.is_file() else None for theme, path in paths.items()}
+        if old.get(name) == {"program": of, "scale": SCALE, **has}:
+            new[name] = old[name]
+            continue
+        if look and all(path.is_file() and _take(capture, name, theme) == path.read_bytes() for theme, path in paths.items()):
+            continue
+        names.append(name)
+        if not write:
+            continue
+        for theme, path in paths.items():
+            try:
+                taken[path] = _take(capture, name, theme)
+                fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme) == taken[path] else "is another one each time")
+                if fault:
+                    raise PageError([f"{name}, {theme}: the picture {fault}"])
+            except PageError as error:
+                faults += error.faults
+        new[name] = {"program": of, "scale": SCALE, **{theme: _digest(taken[path]) for theme, path in paths.items() if path in taken}}
+    if faults:
+        raise PageError(faults)
+    if write and (taken or new != old):
+        (root / SHOTS).mkdir(parents=True, exist_ok=True)
+        for path, picture in taken.items():
+            _replace(path, picture)
+        _replace(record, (json.dumps(new, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    return names
+
+
+def site(program, members=None):
+    """The files of the website of a program by name."""
+    import program_site
+    fact = facts(program)
+    get = (f"<p>Download version {html.escape(fact['version'])} for 64-bit Windows, or build it yourself.</p>" if fact["released"]
+           else "<p>There is no download yet. You can build it on Windows or in WSL, with Python 3.12 or newer. In WSL the command is <code>python3</code>.</p>")
+    get += "<p>The two folders stand beside each other. The build uses the commit of Impossible SDK that <code>sdk.json</code> names.</p>"
+    try:
+        return program_site.Site(program, fact, shown(members or family())).build(get, _from_source(fact))
+    except program_site.SiteError as error:
+        raise PageError(error.faults) from None
+
+
+def _get(url, token=None):
+    """(status, body), and status 0 when there was no answer."""
+    import live
+    return live.get(url, token=token)
+
+
+def about(fact, get=_get):
+    """(what the About box on GitHub says else than app.json, what is not known)."""
+    where = fact["repository"].removeprefix("https://github.com/")
+    status, body = get(f"https://api.github.com/repos/{where}", token=os.environ.get("GH_TOKEN"))
+    if status != 200:
+        return [], [f"the About box of {where}: {status or 'no answer'}"]
+    try:
+        said = json.loads(body)
+        said = {"description": said["description"] or "", "homepage": (said["homepage"] or "").rstrip("/"), "topics": sorted(said["topics"])}
+    except (ValueError, KeyError, TypeError):
+        return [], [f"the About box of {where}: an answer that is none"]
+    want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
+    return [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
+            for name in want if said[name] != want[name]], []
+
+
+def published(files, address, get=_get):
+    """(the files of the live website that are not those of this program, what is not known)."""
+    address, mark = address.rstrip("/"), int(time.time())
+    names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
+
+    def look(name):
+        missing = name == "404.html"
+        status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
+        want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
+        if status in (200, 404):
+            return (None if (status == 404) == missing and body == want else f"{address}/{name}: is not what the program says ({status})"), None
+        return None, f"{address}/{name}: {status or 'no answer'}"
+    with ThreadPoolExecutor(6) as pool:
+        found = list(pool.map(look, names))
+    return [old for old, _ in found if old], [unknown for _, unknown in found if unknown]
+
+
+def check(program, built=None, pictures=True, online=False, members=None, get=_get):
+    """(what is not as the program says, what is not known because nobody answered). Nothing is written."""
+    old, unknown = [], []
+    try:
+        fact, members = facts(program), members or family()
+        old += [f"README.md: the part {name} is old: run python3 tools/program_pages.py readme" for name in readme(program, members=members)]
+    except PageError as error:
+        return error.faults, []
+    if fact["repository"] and fact["repository"] not in [m["repository"] for m in members]:
+        old.append(f"site/family.json of Impossible SDK: {fact['repository']} is missing")
+    if pictures:
+        try:
+            old += [f"docs/screenshots: {name} is old: run python3 tools/program_pages.py screenshots" for name in screenshots(program, built, look=True)]
+        except PageError as error:
+            old += error.faults
+    files = None
+    if fact["address"] and fact["repository"]:
+        try:
+            files = site(program, members=members)
+        except PageError as error:
+            old += error.faults
+    if online and fact["repository"]:
+        for more in (about(fact, get), published(files, fact["address"], get) if files else ([], [])):
+            old, unknown = old + more[0], unknown + more[1]
+    return old, unknown
+
+
+def new_readme(label, prose):
+    """The README of a new program: every part, with its prose between them. readme() fills the parts."""
+    mark = {name: f"<!-- page:{name} -->\n<!-- /page:{name} -->\n" for name in PARTS}
+    return (f"{mark['head']}\n{mark['status']}\n{mark['what']}\n{mark['screenshots']}\n## How do I get {_plain(label)}?\n\n{mark['get']}\n"
+            f"{prose}\n## License\n\n{mark['licence']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, about in (("readme", "the generated parts of README.md"), ("screenshots", f"the pictures of {SHOTS}"), ("site", "the website"), ("check", "everything")):
+        one = commands.add_parser(name, help=about)
+        one.add_argument("program", type=Path)
+        if name == "check":
+            one.add_argument("--live", action="store_true", help="ask GitHub and the website too")
+            one.add_argument("--no-pictures", action="store_true", help="for a computer where the program is not built")
+        else:
+            one.add_argument("--check", action="store_true", help="write nothing, and fail when something is not as it should be")
+        if name == "site":
+            one.add_argument("--out", type=Path, help="folder for the site; one that holds something else is refused")
+        if name in ("screenshots", "check"):
+            one.add_argument("--built", type=Path, help="build folder (default <program>/build/<host>)")
+    args = parser.parse_args()
+    if args.command == "site" and args.check == bool(args.out):
+        parser.error("site needs --out DIR, or --check without it")
+    try:
+        if args.command == "check":
+            old, unknown = check(args.program, args.built, pictures=not args.no_pictures, online=args.live)
+            for text in unknown:
+                print(f"not known: {text}")
+            if old:
+                raise PageError(old)
+            print("check: the pages say what the program says")
+            return
+        if args.command == "site":
+            import program_site
+            files = site(args.program)
+            if args.out:
+                try:
+                    program_site.write(files, args.out)
+                except program_site.SiteError as error:
+                    raise PageError(error.faults) from None
+            print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
+            return
+        if args.command == "readme":
+            old, what = readme(args.program, write=not args.check), "README.md: the part"
+        else:
+            old, what = screenshots(args.program, args.built, write=not args.check), "screenshot"
+    except PageError as error:
+        raise SystemExit("\n".join(f"error: {fault}" for fault in error.faults))
+    if args.check and old:
+        raise SystemExit("\n".join(f"error: {what} {name} is old: run python3 tools/program_pages.py {args.command} {args.program}" for name in old))
+    print(f"{args.command}: {', '.join(old) + ' written' if old else 'as it should be'}")
+
+
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 37 | Checklist items: 195
+Sections: 62 | Checklist items: 329
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -49,6 +49,31 @@ Sections: 37 | Checklist items: 195
 | [x]    | D01 T02 §3  | Line, word and grapheme breaking                  | windows-host                  | 5     |
 | [x]    | D01 T02 §4  | Paragraph layout                                  | windows-host                  | 7     |
 | [x]    | D01 T02 §5  | Caret, hit testing and selection                  | windows-host, display-session | 6     |
+| [x]    | D08 T01 §2  | The `app.json` format                             | none                          | 7     |
+| [x]    | D09 T02 §1  | Test-only build path for test programs            | windows-host                  | 5     |
+| [x]    | D09 T02 §2  | Opaque `im_window` type                           | windows-host                  | 6     |
+| [x]    | D09 T02 §5  | Functions, resolved and methods records           | windows-host                  | 6     |
+| [x]    | D09 T02 §6  | Private-name import library                       | windows-host                  | 6     |
+| [x]    | D09 T02 §7  | Link only objects built here                      | windows-host                  | 5     |
+| [x]    | D09 T02 §8  | Private names only in the Windows layer           | windows-host                  | 4     |
+| [ ]    | D09 T02 §9  | Source check for Windows headers                  | none                          | 6     |
+| [x]    | D09 T02 §10 | Markers on untyped pointers in headers            | none                          | 5     |
+| [x]    | D09 T02 §11 | Exported-header check                             | windows-host                  | 6     |
+| [ ]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
+| [x]    | D09 T02 §13 | One effective tier for build and packaging        | windows-host                  | 5     |
+| [ ]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
+| [x]    | D09 T03 §1  | The GPU tier entry in the tier list               | windows-host                  | 6     |
+| [x]    | D09 T03 §2  | Method list set by the two workloads              | none                          | 5     |
+| [x]    | D09 T03 §3  | Shader bytecode format and its compiler           | windows-host                  | 5     |
+| [x]    | D09 T03 §4  | Generated header of the listed methods            | windows-host                  | 4     |
+| [x]    | D09 T03 §5  | The `gpu` part and its run-time loading           | windows-host                  | 5     |
+| [ ]    | D09 T03 §6  | GPU devices, resources and draw calls             | windows-host, display-session | 6     |
+| [ ]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 5     |
+| [ ]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 4     |
+| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
+| [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 5     |
+| [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
+| [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
 
 ### Phase 2: First controls
 
@@ -267,12 +292,11 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 14 | Checklist items: 76
+Sections: 13 | Checklist items: 69
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
 | [ ]    | D08 T01 §1  | Parts for drawing, text and controls                  | none                          | 5     |
-| [x]    | D08 T01 §2  | The `app.json` format                                 | none                          | 7     |
 | [ ]    | D08 T01 §3  | Package builder                                       | windows-host                  | 6     |
 | [ ]    | D08 T01 §4  | Installer                                             | windows-host, display-session | 9     |
 | [ ]    | D08 T01 §5  | File types                                            | windows-host, display-session | 5     |
@@ -288,7 +312,7 @@ Sections: 14 | Checklist items: 76
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 50 | Checklist items: 261
+Sections: 26 | Checklist items: 134
 
 | Status | Reference   | Deliverable                                     | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------- | ----------------------------- | ----- |
@@ -301,35 +325,11 @@ Sections: 50 | Checklist items: 261
 | [x]    | D09 T01 §7  | Constructors, destructors and `atexit`          | windows-host                  | 6     |
 | [x]    | D09 T01 §8  | The C++ program build in CMake                  | windows-host                  | 5     |
 | [x]    | D09 T01 §9  | C++ proof sample                                | windows-host                  | 6     |
-| [x]    | D09 T02 §1  | Test-only build path for test programs          | windows-host                  | 5     |
-| [x]    | D09 T02 §2  | Opaque `im_window` type                         | windows-host                  | 6     |
 | [ ]    | D09 T02 §3  | Callers on the opaque window                    | windows-host                  | 6     |
 | [ ]    | D09 T02 §4  | Test accessors for the window and timer         | windows-host                  | 6     |
-| [x]    | D09 T02 §5  | Functions, resolved and methods records         | windows-host                  | 6     |
-| [x]    | D09 T02 §6  | Private-name import library                     | windows-host                  | 6     |
-| [x]    | D09 T02 §7  | Link only objects built here                    | windows-host                  | 5     |
-| [x]    | D09 T02 §8  | Private names only in the Windows layer         | windows-host                  | 4     |
-| [ ]    | D09 T02 §9  | Source check for Windows headers                | none                          | 6     |
-| [x]    | D09 T02 §10 | Markers on untyped pointers in headers          | none                          | 5     |
-| [x]    | D09 T02 §11 | Exported-header check                           | windows-host                  | 6     |
-| [ ]    | D09 T02 §12 | Portable parts stay portable                    | windows-host                  | 4     |
-| [x]    | D09 T02 §13 | One effective tier for build and packaging      | windows-host                  | 5     |
-| [ ]    | D09 T02 §14 | Planted cases and accepted controls             | windows-host                  | 9     |
 | [ ]    | D09 T02 §15 | Boundary checks on the site                     | none                          | 4     |
 | [x]    | D09 T02 §16 | Header-check walk order regression              | none                          | 4     |
 | [x]    | D09 T02 §17 | Skip foreign-repo bosun jobs in heartbeat-still | none                          | 4     |
-| [x]    | D09 T03 §1  | The GPU tier entry in the tier list             | windows-host                  | 6     |
-| [x]    | D09 T03 §2  | Method list set by the two workloads            | none                          | 5     |
-| [x]    | D09 T03 §3  | Shader bytecode format and its compiler         | windows-host                  | 5     |
-| [x]    | D09 T03 §4  | Generated header of the listed methods          | windows-host                  | 4     |
-| [x]    | D09 T03 §5  | The `gpu` part and its run-time loading         | windows-host                  | 5     |
-| [ ]    | D09 T03 §6  | GPU devices, resources and draw calls           | windows-host, display-session | 6     |
-| [ ]    | D09 T03 §7  | Lost status on every call that can see it       | windows-host                  | 5     |
-| [ ]    | D09 T03 §8  | Test hook for removing the device               | windows-host                  | 4     |
-| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures          | windows-host, display-session | 7     |
-| [ ]    | D09 T03 §10 | Device loss at present and on resize            | windows-host, display-session | 5     |
-| [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases        | windows-host                  | 4     |
-| [ ]    | D09 T03 §12 | GPU tier docs and the OS need                   | none                          | 4     |
 | [ ]    | D09 T04 §1  | arm64 compiler selection                        | none                          | 4     |
 | [ ]    | D09 T04 §2  | arm64 start, stack probe and compile flags      | windows-host                  | 4     |
 | [ ]    | D09 T04 §3  | The arm64 machine type in the import check      | none                          | 5     |
@@ -356,4 +356,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 104/292 verified sections, 63 ready to run now.
 
-Checklist: 624/2084 items completed (includes Commit items).
+Checklist: 647/2084 items completed (includes Commit items).

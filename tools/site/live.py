@@ -24,11 +24,14 @@ SITE, REPO = PROJECT["site_url"], PROJECT["repo_url"]
 AGENT = {"User-Agent": "site-check/1.0", "Cache-Control": "no-cache"}
 
 
-def get(url, method="GET"):
-    """(status, body); status 0 when there was no answer."""
+def get(url, method="GET", token=None):
+    """(status, body); status 0 when there was no answer. A token is for api.github.com alone."""
+    request = urllib.request.Request(url, headers=AGENT, method=method)
+    if token and url.startswith("https://api.github.com/"):
+        request.add_unredirected_header("Authorization", f"Bearer {token}")  # it goes to no other host
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT, method=method), timeout=30) as reply:
+            with urllib.request.urlopen(request, timeout=30) as reply:
                 return reply.status, reply.read()
         except urllib.error.HTTPError as error:
             if error.code not in (429, 500, 502, 503, 504):

@@ -22,7 +22,6 @@ import sys
 import tempfile
 import unittest
 import zlib
-from html.parser import HTMLParser
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -33,65 +32,17 @@ import tiers as tiers_mod
 sys.path[:0] = [str(ROOT / "tools/vendor"), str(ROOT / "tools"), str(HERE)]
 import bootstrap  # noqa: E402
 import headers  # noqa: E402
-from markdown_it import MarkdownIt  # noqa: E402
+import program_pages  # noqa: E402
+import family_sync  # noqa: E402
+from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, render, slug, wrong_commands  # noqa: E402
 
 FIRST = ["base", "text", "file", "window", "theme", "draw", "button", "image"]  # the order to read them in; any other header follows
-COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "prove", "contribute"]
+COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "program_pages", "prove", "contribute"]
 GROUPS = ["Start here", "Guide", "Reference", "Impossible UI", "Project"]
-DIRECTIVE = re.compile(r"<!-- page: (.*?) -->\n")
 
 
 class Drift(Exception):
     pass
-
-
-def clean(text):
-    return html.escape(text, quote=False)
-
-
-class Marks(HTMLParser):
-    """The names and the links of a page, read as a browser reads them."""
-
-    def __init__(self, text):
-        super().__init__()
-        self.ids, self.hrefs = [], []
-        self.feed(text)
-
-    def handle_starttag(self, tag, attributes):
-        for name, value in attributes:
-            if name == "id":
-                self.ids.append(value or "")
-            elif name in ("href", "src"):
-                self.hrefs.append(value or "")
-
-
-def slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"<[^>]+>", "", text).lower()).strip("-")
-
-
-# Colours in code: one pass, so nothing is coloured twice.
-WORDS = (r"return|if|else|for|while|switch|case|break|static|const|extern|inline|typedef|struct|enum|bool|int|void|char|float|double|"
-         r"size_t|u?int(?:8|16|32|64)_t|wchar_t|long|short|unsigned|true|false|NULL|project|include|LANGUAGES")
-TOKENS = re.compile(r"""(?P<c>/\*.*?\*/|//[^\n]*|(?<=\s)\#\s[^\n]*|^\#\s[^\n]*)|(?P<s>L?"(?:\\.|[^"\\\n])*"|<[a-z_/]+\.h>)|(?P<p>^\#\w+)"""
-                    r"""|(?P<f>\b(?:im|impossible)_\w+)|(?P<n>\bIM_\w+|\bTIER\b|\bWINDOW\b|\bCONSOLE\b|\bSOURCES\b)|(?P<k>\b(?:""" + WORDS + r""")\b)""",
-                    re.S | re.M)
-
-
-def coloured(code, language):
-    if language in ("text", "json", ""):
-        return clean(code)
-    if language == "sh":
-        return re.sub(r"(\s{2,}#.*)$", r'<i class="c">\1</i>', clean(code), flags=re.M)
-    out, at = [], 0
-    for match in TOKENS.finditer(code):
-        out += [clean(code[at:match.start()]), f'<i class="{match.lastgroup}">{clean(match[0])}</i>']
-        at = match.end()
-    return "".join(out) + clean(code[at:])
-
-
-def code_block(code, language, name=""):
-    return (f'<div class="code"><div class="code-bar"><span>{clean(name)}</span><button class="copy" type="button">Copy</button></div>'
-            f'<pre tabindex="0"><code>{coloured(code.rstrip(), language)}</code></pre></div>\n')
 
 
 def png(width, height, rows):
@@ -112,6 +63,10 @@ class Site:
     def __init__(self, root, built, run=True):
         self.root, self.built, self.run = root, built, run
         self.project = json.loads(self.read("project.json"))
+        try:
+            self.members = program_pages.family(self.root / "site/family.json")
+        except program_pages.PageError as error:
+            raise Drift(str(error)) from None
         try:
             tiers_doc = tiers_mod.load(self.root / "abi/tiers.json")
         except tiers_mod.TiersError as error:
@@ -199,28 +154,7 @@ class Site:
     # Written pages
 
     def markdown(self, text, where, folder="docs/guide"):
-        out, tokens = [], MarkdownIt("commonmark", {"html": False}).enable("table")
-        parsed = tokens.parse(text)
-        for index, token in enumerate(parsed):
-            if token.type == "code_block":
-                self.fault(f"{where}: indented code is not checked, use a fence: {token.content.strip().splitlines()[0]}")
-            if token.type == "fence":
-                token.type, token.content = "html_block", self.fence(token, where)
-                token.tag, token.children = "", None
-            elif token.type == "heading_open":
-                title = parsed[index + 1].content
-                token.attrSet("id", slug(title))
-            elif token.type == "table_open":
-                token.type, token.content = "html_block", '<div class="tw"><table>\n'
-            elif token.type == "table_close":
-                token.type, token.content = "html_block", "</table></div>\n"
-            elif token.type == "inline":
-                for child in token.children:
-                    if child.type == "link_open":
-                        child.attrSet("href", self.target(child.attrGet("href"), where, folder))
-        html_out = tokens.renderer.render(parsed, tokens.options, {})
-        out.append(re.sub(r"<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING)\]\s*", lambda m: f'<blockquote><p><b>{m[1].capitalize()}</b> ', html_out))
-        return "".join(out)
+        return render(text, where, self.fault, lambda token: self.fence(token, where), lambda href: self.target(href, where, folder))
 
     def target(self, href, where, folder):
         own = f"{self.project['repo_url']}/"
@@ -262,14 +196,8 @@ class Site:
             else:
                 self.fault(f"{where}: say program=, project= or from= for this code: {code.strip().splitlines()[0]}")
         elif language == "sh":
-            for tool, rest in re.findall(r"\b((?:tools|scripts)/[\w/.-]+\.py)([^\n#]*)", code):
-                if not (self.root / tool).is_file():
-                    self.fault(f"{where}: no such command: {tool}")
-                    continue
-                source = self.read(tool)
-                for option in re.findall(r"(?<!\S)--[a-z-]+", rest):
-                    if f'"{option}"' not in source:
-                        self.fault(f"{where}: {tool} has no {option}")
+            for wrong in wrong_commands(code, lambda tool: self.read(tool) if (self.root / tool).is_file() else None):
+                self.fault(f"{where}: {wrong}")
         elif language == "json":
             try:
                 json.loads(code)
@@ -285,7 +213,7 @@ class Site:
             match = DIRECTIVE.match(text)
             if not match:
                 raise Drift(f"{where}: starts with no <!-- page: ... --> line")
-            fields = dict(re.findall(r'(\w+)="?((?<=")[^"]*|[^\s"]+)"?', match[1]))
+            fields = facts_of(match[1])
             if set(fields) != {"group", "order", "sources", "reviewed"} or fields["group"] not in GROUPS:
                 raise Drift(f"{where}: the first line gives group, order, sources and reviewed, and a known group")
             sources = self.describes = fields["sources"].split(",")
@@ -305,11 +233,9 @@ class Site:
         """Whether the files a page describes changed after the page did."""
         if self.git("rev-parse", "--is-shallow-repository") == "true":
             raise Drift("this copy of the history is cut short: fetch all of it")
-        there = self.git("log", "-1", "--format=%H", "--", page)
-        if not there or self.git("status", "--porcelain", "--", page):
+        if self.git("status", "--porcelain", "--", page):
             return "Up to date"
-        changed = [s for s in sources if (self.root / s).exists() and self.git("diff", "--name-only", there, "--", s)]
-        return "Review needed" if changed else "Up to date"
+        return "Review needed" if changed_since(self.git, page, [s for s in sources if (self.root / s).exists()]) else "Up to date"
 
     # Generated pages
 
@@ -432,6 +358,21 @@ class Site:
                         f'<td><span class="st {"works" if done else "planned"}">{"Works" if done else "Planned"}</span></td></tr>')
             out += "</tbody></table></div>"
         return out
+
+    def shared(self):
+        """What the repositories take from each other. What stands is written; how it stands today is put in by the browser."""
+        data = json.loads(self.read("site/family.json"))
+        faults = family_sync.check_rows(data)
+        if faults:
+            raise Drift("\n".join(f"site/family.json: {fault}" for fault in faults))
+        names = {m["repository"].rsplit("/", 1)[1]: m for m in data["members"] if m["repository"]}
+        rows = "".join(f'<tr data-row="{html.escape(row["consumer"])} {html.escape(row["to"])}"><td><a href="{names[row["consumer"]]["repository"]}">{clean(names[row["consumer"]]["name"])}</a></td>'
+                       f'<td><code>{clean(row["to"])}</code></td><td>{clean(names[row["owner"]]["name"])}</td><td>{row["kind"]}</td><td><span class="st">not looked at</span></td></tr>' for row in data["rows"])
+        kinds = "".join(f"<li><b>{kind}</b>: {what}</li>" for kind, what in family_sync.KINDS.items())
+        body = (f'<p id="family-looked">How each row stands is looked up when this site is published.</p><div class="tw"><table id="family-rows"><thead><tr><th>Repository</th><th>What it has</th>'
+                f'<th>Whose it is</th><th>Kind</th><th>State</th></tr></thead><tbody>{rows}</tbody></table></div><h2 id="kinds">What do the kinds mean?</h2><ul>{kinds}</ul>'
+                f'<p>The rows stand in <a href="{self.repository_link("site/family.json", "docs/family")}">one file</a>. <code>tools/family_sync.py</code> checks them, and each repository puts itself right.</p>')
+        return Page("family", "The family", "Project", 2, "Which repositories belong together, what does each take from another, and is it up to date?", body, ["site/family.json", "tools/family_sync.py"])
 
     def status_table(self):
         rows = ""
@@ -574,11 +515,16 @@ class Site:
         return self.fill("page.html", title=clean(page.title), group=page.group, lead=page.lead, body=body, side=side, toc=f'<p>On this page</p><ul>{toc}</ul>' if toc else "",
                          truth=truth + edit, description=html.escape(plain[:200]), path=f"docs/{page.name}.html", header=self.header("../", page.name))
 
+    def family(self, kind="family", key="name"):
+        """The members that a page links, without this repository."""
+        return [(m, m[key], address) for m, address in program_pages.shown(self.members, kind) if m["repository"] != self.project["repo_url"]]
+
     def header(self, base, current=""):
         on = {"first-window": "docs", "tiers": "tiers", "status": "status"}.get(current, "api" if current.startswith("api-") else "docs" if current else "")
         links = [("docs", "docs/", "Docs"), ("api", "docs/api-base.html", "API"), ("tiers", "docs/tiers.html", "Tiers"), ("status", "docs/status.html", "Status")]
         nav = "".join(f'<a href="{base}{href}"{" aria-current=true" if key == on else ""}>{label}</a>' for key, href, label in links)
-        return self.fill("header.html", base=base, nav=nav)
+        family = "".join(f'<a href="{address}" title="{html.escape(m["name"])}">{html.escape(short)}</a>' for m, short, address in self.family(key="short") if m["header"])
+        return self.fill("header.html", base=base, nav=nav, family=family)
 
     def side(self, current):
         out = ""
@@ -593,6 +539,7 @@ class Site:
         status = Page("status", "What works today", "Project", 1, "What is built, what is planned, and whether these pages still describe the code.", "", ["site/status.json", "todo"])
         self.pages.append(status)
         status.body = self.status_page()
+        self.pages.append(self.shared())
         home = self.home()
         if build_examples:
             self.examples()
@@ -615,6 +562,7 @@ class Site:
             self.files[name] = self.read(f"site/{name}")
         for name, source in (("icon.svg", "brand/icon/icon.svg"), ("favicon.ico", "brand/icon.ico"), ("icon.png", "brand/png/icon-256.png"), ("social.png", "brand/social-preview.png"), ("os.svg", "site/os.svg")):
             self.files[name] = (self.root / source).read_bytes()
+        self.files["family.json"] = self.read("site/family.json")
         self.files["CNAME"] = self.project["site_url"].split("//")[1] + "\n"
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.project['site_url']}/sitemap.xml\n"
         urls = "".join(f"<url><loc>{self.project['site_url']}/{'' if f == 'index.html' else f.removesuffix('index.html')}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
@@ -635,7 +583,8 @@ class Site:
             for t in self.tiers
         ], separators=(",", ":"))
         return self.fill("home.html", header=self.header(""), hello=coloured(hello.rstrip(), "c"), cmake=coloured(cmake.rstrip(), "cmake"), quick=code_block(quick, "sh", "Terminal"),
-                         drawers=drawers, tiers_json=data.replace("</", "<\\/"), status=self.status_table(), tier_count=str(len(self.tiers)))
+                         drawers=drawers, tiers_json=data.replace("</", "<\\/"), status=self.status_table(), tier_count=str(len(self.tiers)),
+                         family="".join(f'<a href="{address}">{html.escape(name)}</a>' for _, name, address in self.family()))
 
     def part(self, path, language):
         match = re.search(rf"^```{language}\b[^\n]*\n(.*?)^```", self.read(path), re.S | re.M)
@@ -679,7 +628,9 @@ class Site:
         size = {n: -(-(self.built / f"hello-{n}.exe").stat().st_size // 1024) for n in ("console", "window")}
         small = f"- **Small.** The console sample is {size['console']} KB and the window sample {size['window']} KB, with nothing beside them to install.\n"
         block = lambda path, language: f"```{language if language != 'sh' else ''}\n{self.part(path, language)}```\n"  # noqa: E731
-        return {"tiers": tiers, "status": status, "small": small, "start": block("docs/guide/install.md", "sh"),
+        family = " · ".join(f"[{name}]({address})" for _, name, address in self.family()) + "\n"
+        programs = "| Program | What it is |\n| --- | --- |\n" + "".join(f"| [{name}]({address}) | {m['line']} |\n" for m, name, address in self.family("program"))
+        return {"family": family, "programs": programs, "tiers": tiers, "status": status, "small": small, "start": block("docs/guide/install.md", "sh"),
                 "hello": block("docs/guide/own-program.md", "c"), "cmake": block("docs/guide/own-program.md", "cmake")}
 
     def readme(self, write=False):
@@ -701,26 +652,7 @@ class Site:
             os.replace(temporary, self.root / "README.md")
 
     def links(self):
-        pages = {name: Marks(data) for name, data in self.files.items() if name.endswith(".html")}
-        ids = {name: set(page.ids) for name, page in pages.items()}
-        own = self.project["site_url"] + "/"
-        for name, page in pages.items():
-            for twice in sorted({i for i in page.ids if page.ids.count(i) > 1}):
-                self.fault(f"{name}: two things are called #{twice}")
-            for href in page.hrefs:
-                if href == own[:-1] or href.startswith(own):
-                    href = "/" + href[len(own):]
-                if "://" in href or href.startswith("mailto:"):
-                    self.outward.add(href.split("#")[0])
-                    continue
-                path, _, part = href.partition("#")
-                full = path.lstrip("/") if path.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(name), path)) if path else name
-                if path.endswith("/") or full in ("", "."):
-                    full = posixpath.join("" if full == "." else full, "index.html").lstrip("/")
-                if full not in self.files:
-                    self.fault(f"{name}: leads nowhere: {href}")
-                elif part and full in ids and part not in ids[full]:
-                    self.fault(f"{name}: no such part: {href}")
+        self.outward |= check_links(self.files, self.project["site_url"] + "/", self.fault)
 
     def prove(self):
         """Runs the tests that the rows that work name; one that is skipped proves nothing."""

@@ -3,6 +3,8 @@ import concurrent.futures
 import os
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -63,7 +65,8 @@ class Verdict(unittest.TestCase):
 
     def test_growth_that_stops_is_no_loss_and_growth_that_goes_on_is(self):
         kb = 1024
-        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 900 * kb, 1800 * kb, 2600 * kb], 800, 3)):
+        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1436 * kb, 1440 * kb], 4, 4),
+                                    ([0, 900 * kb, *[(1700 + 850 * i) * kb for i in range(7)]], 800, 8)):
             program = mock.Mock(sample=mock.Mock(side_effect=[(size, 5, 6, 7) for size in memory]))
             self.assertEqual(limits.growth(program, limits.LIMITS), {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
             self.assertEqual(program.act.call_args_list, [mock.call(900)] * asked)
@@ -83,6 +86,38 @@ class Verdict(unittest.TestCase):
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10, 20, 90])
         rounds = iter([[80, 90, 100], [60, 70, 90], [75, 80, 90]])
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [60, 70, 90])
+        self.assertEqual(limits.best_round(lambda: [], 50), [])
+        rounds = iter([[201, 202, 203, 204, 205], [10] * 5])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [201, 202, 203, 204, 205])  # no busy moment does that to all of them
+        rounds = iter([[190, 202, 203, 204, 205], [10] * 5])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 5)
+
+    def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
+        limits.too_busy([])
+        limits.too_busy([1, 10, 90])
+        with self.assertRaisesRegex(limits.NotMeasured, "too busy .* waits 10.1 ms"):
+            limits.too_busy([1, 10.04, 90])
+
+    def test_a_number_just_above_its_limit_does_not_become_the_limit(self):
+        self.assertEqual([limits.up(value) for value in (50, 50.04, 49.91, 0.3)], [50, 50.1, 50, 0.3])
+
+    def test_the_spots_reach_every_field_of_the_window_and_none_is_beside_the_one_before(self):
+        program = limits.Program.__new__(limits.Program)
+        program.width, program.height = 240, 160
+        spots = [program.spot(i) for i in range(97)]
+        self.assertEqual(len(set(spots[:96])), 96)
+        for a, b in zip(spots, spots[1:]):
+            self.assertGreater(abs((a & 0xFFFF) - (b & 0xFFFF)), 40)
+
+    def test_a_window_that_windows_does_not_enlarge_is_not_measured(self):
+        for call in ("GetWindowRect", "GetDpiForWindow", "SetWindowPos", "GetClientRect"):
+            program = limits.Program.__new__(limits.Program)
+            program.window, program.w, program.c = 1, mock.MagicMock(), mock.Mock()
+            program.w.RECT.return_value = mock.Mock(left=0, top=0, right=480, bottom=320)
+            program.user = mock.Mock(**{"GetWindowRect.return_value": 1, "GetDpiForWindow.return_value": 96, "SetWindowPos.return_value": 1,
+                                        "GetClientRect.return_value": 1, f"{call}.return_value": 0})
+            with self.subTest(call), mock.patch.object(limits.Program, "settle"), self.assertRaises(limits.NotMeasured):
+                program.enlarge()
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
@@ -106,6 +141,8 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(len(words(late, ("hover_ms", "press_ms", "key_ms"))), 3, late)
         later = limits.measure(FIXTURE, ["--defer", "200"], only="time")  # it answers at once, and draws long after
         self.assertEqual(len(words(later, ("hover_ms", "press_ms", "key_ms"))), 3, later)
+        longer = limits.measure(FIXTURE, ["--defer", "1500"], only="time")  # each new input would put the picture off again
+        self.assertEqual(len(words(longer, ("hover_ms", "press_ms", "key_ms"))), 3, longer)
         for fault in ("--start-wait", "--first-wait"):
             with self.subTest(fault):
                 self.assertIn("first picture", words(limits.measure(FIXTURE, [fault, "600"], only="time"), TIMES)[-1])
@@ -113,10 +150,29 @@ class RealWindow(unittest.TestCase):
     def test_time_ignores_pictures_that_no_input_asked_for(self):
         found = limits.measure(FIXTURE, ["--timer", "--event-wait", "60"], only="time")
         self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
+        # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
+        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
+                                                                                       {**limits.LIMITS, "idle_ms": 100000})))
+
+    def test_time_of_a_clock_is_not_the_time_of_an_input(self):
+        found = limits.measure(FIXTURE, ["--clock"], only="time")
+        self.assertEqual(words(found, ("hover_ms", "press_ms", "key_ms")), [], found)
 
     def test_time_of_a_kind_of_input_that_is_not_answered_is_said(self):
+        start = time.monotonic()
         still = limits.measure(FIXTURE, ["--still"], only="time")
+        self.assertLess(time.monotonic() - start, 60)  # 2 s for each kind, and the start
         self.assertEqual([still[f"{kind}_answers"] for kind in ("hover", "press", "key")], [0, 0, 0], still)
+
+    def test_time_is_measured_without_the_settings_of_a_person_and_nothing_stays_where_the_tool_was_started(self):
+        with tempfile.TemporaryDirectory(dir=BUILD) as at:
+            found = subprocess.run([sys.executable, "-B", ROOT / "tools/program_limits.py", FIXTURE, "--only", "time", "--", "--write"], cwd=at,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+            self.assertEqual(found.returncode, 0, found.stderr)
+            self.assertEqual(list(Path(at).iterdir()), [])
+        written = FIXTURE.with_name("input-time.txt")
+        self.addCleanup(written.unlink)
+        self.assertIn("impossible-limits-", written.read_text(encoding="utf-16-le"))
 
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):

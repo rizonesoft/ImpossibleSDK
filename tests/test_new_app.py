@@ -12,6 +12,7 @@ TOOL = ROOT / "tools/new_app.py"
 sys.path.insert(0, str(ROOT / "tools"))
 import new_app
 import private_desktop
+import program_pages
 import tiers as tiers_mod
 
 
@@ -37,6 +38,9 @@ class OnCall(unittest.TestCase):
 
     def test_the_brief_of_this_repository_has_the_same_section(self):
         self.assertTrue((ROOT / "docs/unattended-prompt.md").read_text(encoding="utf-8").endswith(new_app.ON_CALL))
+        for rule in (new_app.PUSH, new_app.QUEUE):
+            for brief in ("docs/unattended-prompt.md", "AGENTS.md"):
+                self.assertIn(rule[2:].strip(), (ROOT / brief).read_text(encoding="utf-8"))
 
 
 class Refused(unittest.TestCase):
@@ -58,7 +62,7 @@ class Refused(unittest.TestCase):
     def test_gpu_tier_app_is_generated_with_tier_6(self):
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT\n", encoding="utf-8")
+            licence.write_text("MIT License\n", encoding="utf-8")
             dest = Path(folder, "GpuDemo")
             env = dict(os.environ)
             env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")
@@ -78,7 +82,7 @@ class Refused(unittest.TestCase):
     def test_invalid_label_is_refused_before_writing_anything(self):
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT\n", encoding="utf-8")
+            licence.write_text("MIT License\n", encoding="utf-8")
             dest = Path(folder, "BadLabel")
             done = subprocess.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "  bad  ", "--tier", "1", "--license", str(licence)],
@@ -117,7 +121,7 @@ class Refused(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
-            licence.write_text("MIT\n", encoding="utf-8")
+            licence.write_text("MIT License\n", encoding="utf-8")
             dest = Path(folder, "HelloStarter")
             env = dict(os.environ)
             env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")
@@ -129,6 +133,7 @@ class Refused(unittest.TestCase):
                 timeout=60, env=env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
+            self.assertEqual(program_pages.readme(dest), [])  # its README is what its app.json says
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--out", str(out)],

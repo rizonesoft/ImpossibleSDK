@@ -19,6 +19,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import bootstrap
 import check_parts
+import workers
 
 # Core Windows SDK scalar, struct, handle, and COM interface names that must never appear in exported headers.
 _CORE_WIN_TYPES = frozenset({
@@ -1595,7 +1596,7 @@ def check_exported_headers(root, manifest_path=None, *, list_decls=False):
     _mingw_windows_inventory()  # read once, before the threads that share it
     # Nearly all the time goes to waiting for clang, several starts for each header, so the headers are checked side by
     # side. The results are taken in the order of the list: the same header is reported first however fast each one is.
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers.count())
     try:
         for (hp, _dirs, owner), (decls, names) in zip(
             items, pool.map(lambda item: check_one_header(item[0], root, item[1], return_decls=True), items)

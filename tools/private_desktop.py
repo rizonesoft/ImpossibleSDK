@@ -1603,10 +1603,12 @@ def require_private_job() -> None:
     """Refuse to go on unless this process runs on a private desktop that run() made, in the job that ends with it."""
     desktop = current_desktop_name()
     active = input_desktop_name()
+    refused = ctypes.get_last_error() if os.name == "nt" and not active else 0
     if (os.name != "nt" or os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE") != "1"
             or not desktop or not desktop.startswith("im-test-")
             or desktop != os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_NAME")
-            or (active and active.casefold() == desktop.casefold())):  # none is known while the screen is locked
+            or (not active and refused != 5)  # access denied is what a locked screen answers: its desktop is not ours
+            or (active and active.casefold() == desktop.casefold())):
         raise RuntimeError("a verified private Windows desktop is required")
     in_job = wintypes.BOOL()
     if not _kernel32.IsProcessInJob(_kernel32.GetCurrentProcess(), None, ctypes.byref(in_job)) or not in_job.value:

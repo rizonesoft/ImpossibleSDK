@@ -15,9 +15,10 @@ import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tools")]
 from card import card
-from checks import gate, workers
+import workers
+from checks import gate
 from export import drawing_digest
 from glyphs2 import GLYPHS
 from more import MORE
@@ -108,7 +109,7 @@ def main(argv=None):
     cards = a.cards or a.mode == "review"
 
     failed = []
-    with cf.ProcessPoolExecutor(max_workers=workers()) as ex:
+    with cf.ProcessPoolExecutor(max_workers=workers.count()) as ex:
         paths = [str(a.out / f"{n}.png") if cards else None for n in names]
         for name, defects in zip(names, ex.map(gate_one, names, paths, chunksize=4)):
             if defects:

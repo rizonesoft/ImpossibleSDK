@@ -1,0 +1,115 @@
+"""Look at the pixels of a PNG that a program of this kit wrote: 1 to 8 bits a sample, not interlaced. Stdlib only."""
+import struct
+import zlib
+
+_MOST = 64_000_000  # pixels
+
+
+class PngError(ValueError):
+    pass
+
+
+def _chunks(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise PngError("is not a PNG")
+    at, last = 8, b""
+    while last != b"IEND":
+        if at + 12 > len(data):
+            raise PngError("ends too early")
+        size, = struct.unpack_from(">I", data, at)
+        last, body = data[at + 4:at + 8], data[at + 8:at + 8 + size]
+        if len(body) != size or data[at + 8 + size:at + 12 + size] != struct.pack(">I", zlib.crc32(last + body)):
+            raise PngError("is cut short or damaged")
+        yield last, body
+        at += 12 + size
+
+
+def _unfilter(kind, line, above, step):
+    if kind == 0:
+        return
+    if kind > 4:
+        raise PngError("has a filter that does not exist")
+    for i in range(len(line)):
+        left = line[i - step] if i >= step else 0
+        up = above[i]
+        if kind == 1:
+            guess = left
+        elif kind == 2:
+            guess = up
+        elif kind == 3:
+            guess = (left + up) >> 1
+        else:
+            corner = above[i - step] if i >= step else 0
+            a, b, c = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
+            guess = left if a <= b and a <= c else up if b <= c else corner
+        line[i] = (line[i] + guess) & 255
+
+
+def read(data):
+    """(width, height, rows), each row a list of (r, g, b, a)."""
+    chunks = list(_chunks(data))
+    if chunks[0][0] != b"IHDR" or len(chunks[0][1]) != 13:
+        raise PngError("does not begin with its size")
+    width, height, bits, colour, packing, filters, interlaced = struct.unpack(">IIBBBBB", chunks[0][1])
+    samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if not samples or packing or filters or interlaced or bits not in ((1, 2, 4, 8) if colour in (0, 3) else (8,)):
+        raise PngError("is of a kind that no program of this kit writes")
+    if not width or not height or width * height > _MOST:
+        raise PngError(f"is {width} by {height} pixels")
+    of = {name: body for name, body in chunks if name in (b"PLTE", b"tRNS")}
+    row = (width * bits * samples + 7) // 8
+    unpack = zlib.decompressobj()
+    try:
+        raw = unpack.decompress(b"".join(body for name, body in chunks if name == b"IDAT"), (row + 1) * height)
+    except zlib.error:
+        raise PngError("is damaged") from None
+    if len(raw) != (row + 1) * height:
+        raise PngError("holds fewer rows than it says")
+    if colour == 3:
+        plain, clear = of.get(b"PLTE", b""), of.get(b"tRNS", b"")
+        table = [(*plain[i * 3:i * 3 + 3], clear[i] if i < len(clear) else 255) for i in range(len(plain) // 3)]
+    elif colour == 0:
+        most = (1 << bits) - 1
+        table = [(v * 255 // most,) * 3 + (255,) for v in range(most + 1)]
+    step, above, rows = max(1, bits * samples // 8), bytearray(row), []
+    for y in range(height):
+        line = bytearray(raw[y * (row + 1) + 1:(y + 1) * (row + 1)])
+        _unfilter(raw[y * (row + 1)], line, above, step)
+        above = line
+        if samples == 1:
+            values = line if bits == 8 else [line[x * bits // 8] >> (8 - bits - x * bits % 8) & ((1 << bits) - 1) for x in range(width)]
+            try:
+                rows.append([table[v] for v in values])
+            except IndexError:
+                raise PngError("uses a colour that it does not have") from None
+        elif colour == 2:
+            rows.append([(*line[i:i + 3], 255) for i in range(0, row, 3)])
+        elif colour == 4:
+            rows.append([(line[i], line[i], line[i], line[i + 1]) for i in range(0, row, 2)])
+        else:
+            rows.append([tuple(line[i:i + 4]) for i in range(0, row, 4)])
+    return width, height, rows
+
+
+def fault(data):
+    """What is wrong with a picture of a whole window, or None."""
+    try:
+        width, height, rows = read(data)
+    except PngError as error:
+        return str(error)
+    if min(width, height) < 200:
+        return f"is only {width} by {height} pixels"
+    if not any(p[3] for row in rows for p in row):
+        return "is empty"
+    colours = set()
+    for row in rows:
+        colours.update(row)
+        if len(colours) > 7:
+            break
+    else:
+        return "is of one colour" if len(colours) == 1 else f"has only {len(colours)} colours"
+    for side, line in (("top", rows[0]), ("bottom", rows[-1]), ("left", [r[0] for r in rows]), ("right", [r[-1] for r in rows])):
+        # The edge of a window is a quiet line. Text or a control that is cut there changes along it, back and forth.
+        if sum(max(abs(a - b) for a, b in zip(p, q)) > 48 for p, q in zip(line, line[1:])) > 6:
+            return f"is cut at its {side} edge"
+    return None

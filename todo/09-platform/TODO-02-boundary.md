@@ -61,7 +61,7 @@ title: "TODO-02 -- The Windows Boundary"
 
 Three test programs must keep the system import libraries: `tests/fixtures/test_host.c` calls `GetWindowLongPtrW`, `tests/fixtures/test_dirty.c` uses Windows DC and message APIs, and `tests/fixtures/forbidden.c` must link so the import check can reject it. They get a separate path that cannot make a shipping program.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -87,7 +87,7 @@ Three test programs must keep the system import libraries: `tests/fixtures/test_
 
 `include/impossible/window.h` exposes `native` (an `HWND`) and `cursor` (an `HCURSOR`) in a struct programs fill by value. They move behind an opaque type; the program-visible fields stay.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -158,7 +158,7 @@ Every caller that built the window by value or read `native` is updated in one s
 
 `abi/tiers.json` gains the two kinds of record the boundary needs beside `functions`: `resolved` (names looked up at run time) and `methods` (COM interface methods, by interface).
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -185,7 +185,7 @@ Every caller that built the window by value or read `native` is updated in one s
 
 No system import library is linked. The SDK generates its own from `functions`, in which each function carries a private name such as `im$CreateFileW`, and only the Windows layer is compiled against that header.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -212,7 +212,7 @@ No system import library is linked. The SDK generates its own from `functions`, 
 
 A shipping program links no prebuilt object or archive. The SDK's link step takes only objects its own build recorded.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -240,7 +240,7 @@ A shipping program links no prebuilt object or archive. The SDK's link step take
 
 The link step lists the undefined symbols of every input object with `llvm-nm -u` and fails when any object outside the Windows layer refers to a private name.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -263,7 +263,7 @@ The link step lists the undefined symbols of every input object with `llvm-nm -u
 
 A type or constant taken from a Windows header leaves no symbol for the link to catch, so the source is checked. It is Recto's `--seam-check` (`impossible-os` `todo/11-apps/TODO-05-pdf-viewer.md` §12), generalised, and runs in each app's CI and again when Impossible OS imports the app.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** none
 **Surface:** no
 
@@ -287,7 +287,7 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 
 A handle can hide in a `void *`, so each untyped pointer in an exported header says what it is: `IM_MEMORY` (bytes the program owns or asked for) or `IM_CONTEXT` (a context the caller or the SDK passes back to itself).
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** none
 **Surface:** no
 
@@ -313,7 +313,7 @@ A handle can hide in a `void *`, so each untyped pointer in an exported header s
 
 A header check fails when a header a shipping target exports declares a Windows type, handle or interface pointer in a function, a struct field or a callback argument, or an unmarked `void *`.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -338,7 +338,7 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 `draw`, `text`, `ui` and the other portable parts are built without the private header and pass the existing no-import, no-undefined-symbol check of Impossible UI, now extended to every portable part.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -360,7 +360,7 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 A program's tier is the highest of the tier measured from its imports and the tiers its linked parts declare in `parts.json`. The build check and the package builder use one calculation.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -384,7 +384,7 @@ A program's tier is the highest of the tier measured from its imports and the ti
 
 One case per class, each asserting its own diagnostic so one rule cannot pass for another. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 

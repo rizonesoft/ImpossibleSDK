@@ -1,0 +1,77 @@
+"""Heavy work takes a place in the computer's shared queue, once."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import workers
+
+
+class Count(unittest.TestCase):
+    def test_two_beside_other_work_and_every_processor_alone(self):
+        for cpus, shared, alone in ((None, 1, 1), (1, 1, 1), (6, 2, 6), (256, 2, 61)):
+            with self.subTest(cpus=cpus), mock.patch.object(workers.os, "cpu_count", return_value=cpus):
+                with mock.patch.dict(os.environ, BOSUN_SLOT="1", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value=None):
+                    self.assertEqual(workers.count(), shared)
+                with mock.patch.dict(os.environ, BOSUN_SLOT="", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value="bosun"):
+                    self.assertEqual(workers.count(), shared)
+                with mock.patch.dict(os.environ, BOSUN_SLOT="", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value=None):
+                    self.assertEqual((workers.count(), workers.count(6)), (alone, min(alone, 6)))
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in for the queue is a shell script")
+class Queue(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.log = Path(folder.name) / "log"
+        self.queue = Path(folder.name) / "bosun"
+        # Notes what it was given, and goes no further with a build: only a command of this test is started.
+        self.queue.write_text('#!/bin/sh\n[ "$1 $2" = "run --" ] || exit 9\nshift 2\necho "$*" >> "$LOG"\n'
+                              '[ -n "$GO_ON" ] || exit 7\nBOSUN_SLOT=1 exec "$@"\n', encoding="utf-8")
+        self.queue.chmod(0o755)
+
+    def run_it(self, *command, **env):
+        base = {k: v for k, v in os.environ.items() if k not in ("BOSUN_SLOT", "BOSUN_NS", "GITHUB_ACTIONS")}
+        done = subprocess.run([sys.executable, *map(str, command)], capture_output=True, text=True, timeout=60,
+                              env={**base, "PATH": f"{self.queue.parent}{os.pathsep}{base['PATH']}", "LOG": str(self.log), **env})
+        asked = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        self.log.unlink(missing_ok=True)
+        return done, asked
+
+    def test_each_build_command_asks_for_a_place_and_its_help_does_not(self):
+        for tool in (["build.py", "--no-test"], ["app_build.py", "nowhere", "--no-test"], ["prove.py", "nowhere"]):
+            tool = [ROOT / "tools" / tool[0], *tool[1:]]
+            with self.subTest(tool=tool[0].name):
+                done, asked = self.run_it("-B", *tool)
+                self.assertEqual((done.returncode, len(asked)), (7, 1), done.stdout + done.stderr)
+                self.assertTrue(asked[0].endswith(" ".join(["-B", *map(str, tool)])), asked[0])  # the whole command, as it was given
+                done, asked = self.run_it(tool[0], "--help")
+                self.assertEqual((done.returncode, asked), (0, []))
+
+    def test_limits_are_measured_without_a_place(self):
+        done, asked = self.run_it(ROOT / "tools/app_build.py", "nowhere", "--any-sdk", "--only-limits")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(asked, [])
+
+    def test_a_command_inside_a_command_waits_for_no_second_place(self):
+        script = self.queue.parent / "work.py"
+        script.write_text(f"import json, os, subprocess, sys\nsys.path.insert(0, {str(ROOT / 'tools')!r})\nimport workers\n"
+                          "workers.take_a_place()\n"
+                          "if len(sys.argv) == 1:\n    sys.exit(subprocess.run([sys.executable, __file__, 'inner']).returncode)\n"
+                          "print(json.dumps([os.environ.get('BOSUN_SLOT'), sys.argv[1:]]))\nsys.exit(5)\n", encoding="utf-8")
+        done, asked = self.run_it(script, GO_ON="1")
+        self.assertEqual((done.returncode, len(asked)), (5, 1), done.stdout + done.stderr)
+        self.assertEqual(json.loads(done.stdout), ["1", ["inner"]])
+        done, asked = self.run_it(script, GO_ON="1", GITHUB_ACTIONS="true")
+        self.assertEqual((done.returncode, asked, json.loads(done.stdout)), (5, [], [None, ["inner"]]))
+
+
+if __name__ == "__main__":
+    unittest.main()

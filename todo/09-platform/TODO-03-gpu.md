@@ -57,7 +57,7 @@ title: "TODO-03 -- The GPU Tier"
 
 A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The tier's number is the next free one in `abi/tiers.json`.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -84,7 +84,7 @@ A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The 
 
 The exact method list is the union of what two workloads need and nothing more: Recto's page tiles (its Direct3D and DirectComposition use) and a layered canvas sample shaped like Isotone's planned one.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** none
 **Surface:** no
 
@@ -110,7 +110,7 @@ The exact method list is the union of what two workloads need and nothing more: 
 
 Shaders are compiled when the program is built, and the tier fixes the bytecode format, so no compiler runs on the user's machine and Impossible OS knows what to load.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -136,7 +136,7 @@ Shaders are compiled when the program is built, and the tier fixes the bytecode 
 
 The `gpu` part reaches Direct3D only through a generated header that declares the listed methods and no others.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -161,7 +161,7 @@ The `gpu` part reaches Direct3D only through a generated header that declares th
 
 The `gpu` part loads `d3d11.dll` and `dxgi.dll` at run time, so a system without them still starts the program.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -186,7 +186,9 @@ The `gpu` part loads `d3d11.dll` and `dxgi.dll` at run time, so a system without
 What the workloads use, behind a small C interface in `include/impossible/gpu.h`. Includes Screensavers workload 3 D3D11 calls (`ID3D11Device`: `CreateTexture3D`, `CreateDepthStencilView`, `CreateDepthStencilState`, `CheckMultisampleQualityLevels`; `ID3D11DeviceContext`: `ClearDepthStencilView`, `OMSetDepthStencilState`, `ResolveSubresource`, `GenerateMips`, `DrawIndexedInstanced`, `VSSetShaderResources`, `VSSetSamplers`; `Release` of `ID3D11Texture3D`, `ID3D11DepthStencilView`, `ID3D11DepthStencilState`) and GPU-part support for `R16G16B16A16_FLOAT` targets (including 4x MSAA + depth + resolve), full mip generation on GPU, rendering into one 3D texture slice, per-instance instanced draws, additive blending and alpha-to-coverage, vertex-shader texture reads, and frame readback for tests.
 
 **Requested-by:** impossible/screensavers 1797466157632118-df992e
-**Phase:** 7
+**Decided 2026-12-23 00:42 (operator, through the Watcher):** the screensaver import needs the graphics card too, so sections 6 to 12 come after the speed checks and the program pages (`D01 T01 §22` to `§32`) and before new controls. A program always starts without a graphics card: no device means the processor painter, never an error. Impossible OS gets its Direct3D rows from its own session.
+
+**Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
@@ -209,7 +211,7 @@ What the workloads use, behind a small C interface in `include/impossible/gpu.h`
 Any `gpu` call that can see the device lost (presenting, resizing the swap chain, creating a resource) returns a lost status on the calling thread; the device and everything made on it are then invalid.
 
 **Requested-by:** impossible/screensavers 1797466157632118-df992e
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -230,7 +232,7 @@ Any `gpu` call that can see the device lost (presenting, resizing the swap chain
 
 The Windows half of the `gpu` part carries a test hook that removes the device on demand, so loss can be tested at presentation and during a resize.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -250,7 +252,7 @@ The Windows half of the `gpu` part carries a test hook that removes the device o
 
 One executable draws a canvas on the GPU and, through its ordinary start-up path, reaches the same canvas on the CPU in three failure cases made at the start-up boundary.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
@@ -273,7 +275,7 @@ One executable draws a canvas on the GPU and, through its ordinary start-up path
 
 The runtime loss case: with the sample's canvas open, the device is removed, once at presentation and once during a resize, and the canvas must keep drawing.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
@@ -294,7 +296,7 @@ The runtime loss case: with the sample's canvas open, the device is removed, onc
 
 With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a correctly declared GPU program must pass through packaging.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
@@ -314,7 +316,7 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 The site documents the tier, and the OS gets what it needs to implement.
 
-**Phase:** 7
+**Phase:** 1
 **Needs:** none
 **Surface:** no
 

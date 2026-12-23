@@ -55,6 +55,12 @@ jobs:
         run: python tools/build.py --no-test
       - name: Build the site and refuse drift
         run: python tools/site/build.py --prove --out _site --outward outward.txt
+      - name: How the repositories of the family stand
+        continue-on-error: true   # the page says that nobody looked
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/family_sync.py status --public --json _site/family-status.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

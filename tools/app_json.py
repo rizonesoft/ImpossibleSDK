@@ -35,8 +35,8 @@ WIN_RESERVED = frozenset({
 })
 WIN_FORBIDDEN_CHARS = set('<>:"|?*\\/')
 
-_SINGLE_TOP_KEYS = frozenset({"name", "label", "version", "tier", "opens", "needs", "entry", "icon", "publisher", "limits"})
-_MULTI_TOP_KEYS = frozenset({"name", "label", "version", "programs", "opens", "needs", "icon", "publisher"})
+_SINGLE_TOP_KEYS = frozenset({"name", "label", "version", "tier", "opens", "needs", "entry", "icon", "publisher", "limits", "page"})
+_MULTI_TOP_KEYS = frozenset({"name", "label", "version", "programs", "opens", "needs", "icon", "publisher", "page"})
 _PROGRAM_KEYS = frozenset({"name", "entry", "tier", "label", "opens", "icon", "limits"})
 _OPEN_OBJ_KEYS = frozenset({"ext", "label", "icon"})
 _NEED_KEYS = frozenset({"id", "what", "fallback"})
@@ -248,6 +248,71 @@ def _check_limits(raw, field):
     return faults
 
 
+# What a public page of the program says about it. Text goes into Markdown and HTML, so what could be either is refused.
+PAGE_FORBIDDEN = "<>[]|`*_\\"
+_PAGE_KEYS = ("line", "topics", "address", "repository", "highlights", "screenshots")
+_COMPUTED = frozenset({"version", "status", "commit", "release", "licence", "license", "count", "counts", "tests", "size", "stars"})
+_TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
+_SHOT_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_ADDRESS_RE = re.compile(r"https://[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}/(?:[A-Za-z0-9_~-]+(?:\.[A-Za-z0-9_~-]+)*/?)*")
+_REPOSITORY_RE = re.compile(r"https://github\.com/[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
+
+
+def check_address(value, field):
+    if value is None or isinstance(value, str) and len(value) <= 200 and _ADDRESS_RE.fullmatch(value):
+        return []
+    return [(field, f"must be null, or an address such as https://calculator.impossibleos.co/ (got {value!r})")]
+
+
+def check_repository(value, field):
+    if value is None or isinstance(value, str) and _REPOSITORY_RE.fullmatch(value) and not value.endswith(".git"):
+        return []
+    return [(field, f"must be null, or a repository such as https://github.com/rizonesoft/Calculator (got {value!r})")]
+
+
+def _check_texts(raw, field, most, shortest, longest):
+    if not isinstance(raw, list) or len(raw) > most:
+        return [(field, f"must be an array of at most {most}")]
+    return [fault for i, text in enumerate(raw) for fault in _check_clean_text(text, f"{field}[{i}]", shortest, longest, forbid_chars=PAGE_FORBIDDEN)]
+
+
+def _check_page(raw, field):
+    if not isinstance(raw, dict):
+        return [(field, "must be an object")]
+    faults = [(f"{field}.{key}", "is computed, never written here" if key in _COMPUTED else "unknown key") for key in sorted(set(raw) - set(_PAGE_KEYS))]
+    faults += [(f"{field}.{key}", "missing required field") for key in _PAGE_KEYS if key not in raw]
+    if "line" in raw:
+        faults += _check_clean_text(raw["line"], f"{field}.line", 20, 160, forbid_chars=PAGE_FORBIDDEN)
+    if "topics" in raw:
+        topics = raw["topics"]
+        if not isinstance(topics, list) or not 1 <= len(topics) <= 20 or not all(isinstance(t, str) and _TOPIC_RE.fullmatch(t) for t in topics) or len(set(topics)) != len(topics):
+            faults.append((f"{field}.topics", "must be 1 to 20 different topics of small letters, digits and dashes, 50 characters at most"))
+    if "address" in raw:
+        faults += check_address(raw["address"], f"{field}.address")
+    if "repository" in raw:
+        faults += check_repository(raw["repository"], f"{field}.repository")
+    if "highlights" in raw:
+        faults += _check_texts(raw["highlights"], f"{field}.highlights", 8, 10, 200)
+    if "screenshots" in raw:
+        shots, seen = raw["screenshots"], set()
+        if not isinstance(shots, list) or len(shots) > 8:
+            return [*faults, (f"{field}.screenshots", "must be an array of at most 8")]
+        for i, shot in enumerate(shots):
+            where = f"{field}.screenshots[{i}]"
+            if not isinstance(shot, dict) or set(shot) != {"name", "alt"}:
+                faults.append((where, "must be an object with 'name' and 'alt'"))
+                continue
+            name = shot["name"]
+            if not isinstance(name, str) or len(name) > 40 or not _SHOT_RE.fullmatch(name) or _is_win_reserved(name):
+                faults.append((f"{where}.name", f"must be small letters, digits and single dashes, 40 characters at most (got {name!r})"))
+            elif name in seen:
+                faults.append((f"{where}.name", f"{name!r} stands there twice"))
+            else:
+                seen.add(name)
+            faults += _check_clean_text(shot["alt"], f"{where}.alt", 20, 300, forbid_chars=PAGE_FORBIDDEN)
+    return faults
+
+
 def _resolve_tiers(tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
     if tiers is not None:
         return sorted(tiers)
@@ -296,6 +361,9 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
         faults.extend(_check_icon_path(data["icon"], "icon"))
     if "publisher" in data:
         faults.extend(_check_clean_text(data["publisher"], "publisher", 1, 120))
+
+    if "page" in data:
+        faults.extend(_check_page(data["page"], "page"))
 
     # Needs
     pkg_prefix = f"{pkg_name.lower()}-" if isinstance(pkg_name, str) and PACKAGE_NAME_RE.fullmatch(pkg_name) else None

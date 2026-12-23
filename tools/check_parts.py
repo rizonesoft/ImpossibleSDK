@@ -15,6 +15,8 @@ import sys
 from collections import deque
 from pathlib import Path
 
+import workers
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Freestanding C headers legal in portable OS/SDK parts.
@@ -1425,7 +1427,7 @@ def _compile_cached(jobs, cache_dir, stamp_data):
             raise PartsError(f"compile failed for {src}: {res.stderr.strip()}")
         return obj
 
-    with ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 2)) as pool:
+    with ThreadPoolExecutor(max_workers=workers.count(6)) as pool:
         objs = list(pool.map(run_one, jobs))
     stamp_file.write_text(want_stamp, encoding="utf-8")
     return objs

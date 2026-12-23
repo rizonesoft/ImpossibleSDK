@@ -76,7 +76,7 @@ The OS imports one part at a commit without the rest.
 
 One checked format for what every program says about itself.
 
-**Phase:** 6
+**Phase:** 1
 **Needs:** none
 **Surface:** no
 

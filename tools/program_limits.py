@@ -10,19 +10,24 @@ window, so no button is ever carried out. Then come 10 seconds without input, an
 program whose times are too long is not measured further: the rest would take many minutes and it has failed already.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
-median above the limit, the first picture only when twelve starts are, and growth only when it goes on for 2,700
+median above the limit, the first picture only when twelve starts are, and growth only when it goes on for 7,200
 actions. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
-that the program does not answer with a picture is printed with 0 answers and is not a fault. A program that draws
+that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
+thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
+"not measured" (exit code 2), and has to be measured again. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
 import argparse
 import json
+import math
 import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -41,9 +46,12 @@ SAID = {
     "file_kb": "size of the program file", "private_kb": "private memory after the first picture",
 }
 ROUNDS, EACH, STARTS = 3, 40, 12
-PATIENCE = 5  # so many inputs without a picture get a whole second, in case the program draws later on its own
+SPANS = 8  # of 900 actions each. The heap of a plain window grows by 1.3 MB in its first 2,800 actions and then stops
+LATE = 5000  # so many milliseconds a picture may still come that the window waits for
+THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
+BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
 ROOM = {"file_kb": 512, "private_kb": 8192}  # how far a limit may be above twice what the program takes
-ASK_FRAMES, ASK_LAST_FRAME, ASK_FIRST_FRAME, ASK_LAST_INPUT = 0x494D4601, 0x494D4602, 0x494D4603, 0x494D4604  # src/window_state.h
+ASK_FRAMES, ASK_LAST_FRAME, ASK_FIRST_FRAME, ASK_LAST_INPUT, ASK_WAITING = range(0x494D4601, 0x494D4606)  # src/window_state.h
 KEYS = (0x09, 0x27, 0x28, 0x25, 0x26)  # Tab and the arrows: they move the focus and write nothing.
 
 
@@ -74,8 +82,9 @@ def said(result, name):
     kind = name.removesuffix("_ms")
     if result.get(f"{kind}_answers") == 0:
         return f"{name}: never answered with a picture"
-    slowest = result.get(f"{kind}_slowest_ms")
-    return f"{name} {result[name]:g}" + (f" (slowest {slowest:g})" if slowest is not None else "")
+    slowest, answers = result.get(f"{kind}_slowest_ms"), result.get(f"{kind}_answers", EACH)
+    few = f", of {answers}" if answers < EACH else ""
+    return f"{name} {result[name]:g}" + (f" (slowest {slowest:g}{few})" if slowest is not None else "")
 
 
 def hold(program, limits, arguments=()):
@@ -94,11 +103,30 @@ def best_round(measure, limit, rounds=ROUNDS):
     best = None
     for _ in range(rounds):
         times = measure()
+        if not times:
+            return best or times  # it does not answer this input, and another round would not either
         if best is None or statistics.median(times) < statistics.median(best):
             best = times
-        if statistics.median(best) <= limit:
+        if statistics.median(best) <= limit or hopeless(times, limit):
             break
     return best
+
+
+def hopeless(times, limit):
+    """Even the fastest of five answers takes four times the limit. No busy moment does that, and more of them say no more."""
+    return len(times) >= 5 and min(times) > 4 * limit
+
+
+def up(value):
+    """One decimal, rounded up, so that a number above its limit never becomes the limit."""
+    return math.ceil(value * 10 - 1e-6) / 10
+
+
+def too_busy(waits):
+    """Refuse to judge times on a computer where a ready thread waits for the processor as long as a slow program takes."""
+    wait = statistics.median(waits) if waits else 0
+    if wait > BUSY:
+        raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
 def measure(program, arguments=(), only=None, timeout=600, limits=None):
@@ -122,7 +150,7 @@ def measure(program, arguments=(), only=None, timeout=600, limits=None):
 
 # ---- inside: Windows only, on the private desktop ----
 class Program:
-    def __init__(self, command):
+    def __init__(self, command, home=None):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -136,10 +164,13 @@ class Program:
         self.kernel.QueryPerformanceFrequency(c.byref(frequency))
         self.frequency = frequency.value
         self.started = self.now()
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+        # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
+        own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
-        self.restless = False
+        self.restless = self.ticks = False
+        self.turn, self.waits = 0, []
 
     def now(self):
         count = self.c.c_int64()
@@ -148,6 +179,12 @@ class Program:
 
     def ms(self, ticks):
         return ticks * 1000 / self.frequency
+
+    def rest(self):
+        """Sleep for 1 ms, and remember how much longer it took until this thread had the processor again."""
+        start = self.now()
+        time.sleep(0.001)
+        self.waits.append(self.ms(self.now() - start) - 1)
 
     def sample(self):
         """What it uses, from a program that still answers afterwards: one that hangs or ended keeps its last numbers."""
@@ -213,50 +250,77 @@ class Program:
     def enlarge(self):
         """Give the window the pixels it has at 150 percent."""
         rect = self.w.RECT()
-        self.user.GetWindowRect(self.window, self.c.byref(rect))
-        by = 144 / (self.user.GetDpiForWindow(self.window) or 96)
-        self.user.SetWindowPos(self.window, None, 0, 0, round((rect.right - rect.left) * by), round((rect.bottom - rect.top) * by), 0x0016)
-        self.settle(0.3)
-        self.user.GetClientRect(self.window, self.c.byref(rect))
+        dpi = self.user.GetWindowRect(self.window, self.c.byref(rect)) and self.user.GetDpiForWindow(self.window)
+        if not dpi or not self.user.SetWindowPos(self.window, None, 0, 0, round((rect.right - rect.left) * 144 / dpi),
+                                                 round((rect.bottom - rect.top) * 144 / dpi), 0x0016):
+            raise NotMeasured("Windows did not give the window its size at 150 percent")
+        self.settle(0.3)  # a program may hold its window smaller; that is the size a person gets too, and it is printed
+        if not self.user.GetClientRect(self.window, self.c.byref(rect)):
+            raise NotMeasured("Windows gave no size of the window")
         self.width, self.height = rect.right, rect.bottom
         if self.width < 8 or self.height < 8:
             raise NotMeasured("the window has no room")
 
     def spot(self, index):
-        """Points all over the window, so that one is seldom on the same part as the one before."""
-        x, y = (index * 5 + 2) % 12, (index * 3 + 1) % 8
+        """All 96 fields of the window in turn, each far from the one before."""
+        y, x = divmod(index * 41 % 96, 12)
         return ((2 * y + 1) * self.height // 16) << 16 | ((2 * x + 1) * self.width // 24)
 
+    def ticking(self):
+        """2 where a clock or a caret has its next picture coming, input or not. The late picture of an earlier input comes
+        once: the window is waited for, and it is a clock when it waits again after that picture."""
+        if self.ticks or not self.send(0x003D, 0, ASK_WAITING) & 2:
+            return self.send(0x003D, 0, ASK_WAITING) & 2
+        frames, start = self.frames()[0], self.now()
+        while self.ms(self.now() - start) < LATE and self.frames()[0] == frames and self.send(0x003D, 0, ASK_WAITING) & 2:
+            self.rest()
+        self.settle()
+        self.ticks = bool(self.send(0x003D, 0, ASK_WAITING) & 2)
+        return 2 * self.ticks
+
     def answer(self, message, wide, longer):
-        """Milliseconds from a message to the picture and the share of the window drawn, or None when nothing was drawn."""
+        """Milliseconds from a message to the picture and the share of the window drawn, or None when no picture is to come."""
+        self.clock = self.ticking()
         frames, pixels = self.frames()
         start = self.now()
         if not self.user.PostMessageW(self.window, message, wide, longer):
             raise NotMeasured("the window is gone")
-        idle, patience = 0.0, 1000 if self.unanswered < PATIENCE else 100
-        while idle < patience:  # milliseconds in which it answered at once and had drawn nothing
-            asked = self.now()
-            after = self.frames()
-            waited = self.ms(self.now() - asked)
-            end = self.send(0x003D, 0, ASK_LAST_FRAME) if after[0] != frames else 0
-            if end > self.send(0x003D, 0, ASK_LAST_INPUT) >= start:
-                return self.ms(end - start), (after[1] - pixels) / (self.width * self.height)
-            time.sleep(0.001)
-            if waited < 5:
-                idle += min(5.0, self.ms(self.now() - asked))
-        self.unanswered += 1
+        self.asked = start, frames, pixels
+        while self.ms(self.now() - start) < LATE:
+            taken = self.send(0x003D, 0, ASK_LAST_INPUT) >= start  # it has the message, and what it asked for is known
+            waiting = self.send(0x003D, 0, ASK_WAITING) & ~self.clock
+            if taken and (got := self.picture()):
+                return got
+            if taken and not waiting:
+                return None
+            self.rest()
         return None
 
-    def times(self, kind):
+    def picture(self):
+        """What answer() gives, when a picture came after the last input."""
+        start, frames, pixels = self.asked
+        after = self.frames()
+        end = self.send(0x003D, 0, ASK_LAST_FRAME) if after[0] != frames else 0
+        if end > self.send(0x003D, 0, ASK_LAST_INPUT) >= start:
+            return self.ms(end - start), (after[1] - pixels) / (self.width * self.height)
+        return None
+
+    def late(self):
+        """The picture of another thread's work, which the window does not know of before it comes."""
+        while not self.clock and self.ms(self.now() - self.asked[0]) < THREAD:
+            if got := self.picture():
+                return got
+            time.sleep(0.005)
+        return None
+
+    def times(self, kind, limit):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
-        times, shares, self.unanswered = [], [], 0
+        times, shares = [], []
         for i in range(EACH * 3):
-            if len(times) == EACH:
-                break
-            if i == EACH and not times:
+            if len(times) == EACH or hopeless(times, limit):
                 break
             at = self.spot(self.turn)
-            self.turn += 1
+            self.turn += kind != "key"
             if kind == "hover":
                 got = self.answer(0x0200, 0, at)
             elif kind == "press":
@@ -268,6 +332,8 @@ class Program:
                 key = KEYS[i % len(KEYS)]
                 got = self.answer(0x0100, key, 1)
                 self.send(0x0101, key, 0xC0000001 - (1 << 32))
+            if not times and not got and i % EACH == EACH - 1:
+                got = self.late()
             self.settle()
             if got:
                 times.append(got[0])
@@ -335,9 +401,9 @@ class Program:
 
 def growth(program, limits):
     """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
-    growth above a limit counts only when the next 900 actions, and the 900 after those, bring as much again."""
+    growth above a limit counts only when each of eight times 900 actions brings as much again."""
     names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
-    for _ in range(ROUNDS):
+    for _ in range(SPANS):
         program.act(900)
         last = program.sample()
         for i, name in enumerate(names):
@@ -355,34 +421,41 @@ def inside(command, only, limits):
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program = None
+    program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
-        starts = []
+        starts, waits = [], []
         while True:
-            program = Program(command)
-            program.turn = 0
+            program = Program(command, home)
             starts.append(program.open())
+            waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
                 break
             program.close()
+            for _ in range(100):
+                program.rest()
+            waits += program.waits
             time.sleep(1)  # one start is one number, so a busy moment gets time to pass
         program.settle(0.3)
         result["private_kb"] = -(-program.sample()[0] // 1024)
         program.enlarge()
         result["window"] = [program.width, program.height]
         if only != "resources":
-            result["first_picture_ms"] = round(min(starts), 1)
+            result["first_picture_ms"] = up(min(starts))
+            if min(starts) > limits["first_picture_ms"]:
+                too_busy(waits)
             for kind in ("hover", "press", "key"):
-                shares, silent = [], False
+                shares, program.waits = [], []
 
                 def round_of():
-                    times, drawn = program.times(kind)
+                    times, drawn = program.times(kind, limits[f"{kind}_ms"])
                     shares.extend(drawn)
-                    return times or [0.0]
+                    return times
                 times = best_round(round_of, limits[f"{kind}_ms"])
-                result[f"{kind}_ms"] = round(statistics.median(times), 1)
-                result[f"{kind}_slowest_ms"] = round(max(times), 1)
-                result[f"{kind}_answers"] = len(shares)
+                if times and statistics.median(times) > limits[f"{kind}_ms"]:
+                    too_busy(program.waits)
+                result[f"{kind}_ms"] = up(statistics.median(times)) if times else 0.0
+                result[f"{kind}_slowest_ms"] = up(max(times, default=0))
+                result[f"{kind}_answers"] = len(times)
                 result[f"{kind}_share"] = round(statistics.median(shares), 3) if shares else 0
             if any(result[name] > limits[name] for name in ("hover_ms", "press_ms", "key_ms")):
                 result["stopped_after_times"] = True
@@ -391,7 +464,7 @@ def inside(command, only, limits):
             each = program.cycles_per_ms()
             before = program.cycles()
             time.sleep(10)
-            result["idle_ms"] = round((program.cycles() - before) / each, 1)
+            result["idle_ms"] = up((program.cycles() - before) / each)
             program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["restless"] = program.restless
             program.act(100)
@@ -402,6 +475,7 @@ def inside(command, only, limits):
     finally:
         if program:
             program.close()
+        shutil.rmtree(home, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0
 

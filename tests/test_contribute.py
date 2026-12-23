@@ -121,6 +121,38 @@ class Contribute(unittest.TestCase):
         self.assertEqual([c for c in steps if "unittest" in c or "tests" in " ".join(c)], [])
         self.assertEqual(len([c for c in steps if "--no-test" in c]), 2)  # before GitHub is asked, and with the newer code
 
+    def test_the_commits_that_a_review_names_stay_on_main(self):
+        folder = self.started("two", "two")
+        seen = self.git(folder, "rev-parse", "HEAD")
+        (folder / "docs/reviews").mkdir(parents=True)
+        (folder / "docs/reviews/a.md").write_text(f"- Candidate: {seen}\n")
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-qm", "a review")
+        main = [self.main()]
+
+        def move(name):  # main gets a commit of somebody else
+            (self.root / "sdk" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / "sdk" / name).write_text(name)
+            self.git(self.root / "sdk", "fetch", "-q")
+            self.git(self.root / "sdk", "checkout", "-q", "-B", "main", "origin/main")
+            self.git(self.root / "sdk", "add", "-A")
+            self.git(self.root / "sdk", "commit", "-qm", name)
+            self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
+            main.append(self.main())
+        move("three")
+        proven = []
+
+        def prove(commit, branch):
+            proven.append(commit)
+            move("docs/reviews/of-another.md")  # a record: this one is not proven again
+        contribute.finish(folder, self.root / "A", prove=prove)
+        self.assertEqual(len(proven), 1)
+        for commit in (seen, *main):
+            self.git(self.root / "remote.git", "merge-base", "--is-ancestor", commit, "main")
+        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "-r", "--name-only", "main").split(), ["docs/reviews/a.md", "docs/reviews/of-another.md", "one", "three", "two"])
+        self.assertEqual(self.git(self.root / "remote.git", "log", "-1", "--format=%s", "main"), contribute.KEPT)
+        self.assertEqual(self.git(self.root / "remote.git", "rev-list", "--count", "--merges", "main"), "1")
+
     def test_a_finish_that_stopped_after_the_push_goes_on(self):
         folder = self.started("a", "a")
         real, seen = contribute.git, []

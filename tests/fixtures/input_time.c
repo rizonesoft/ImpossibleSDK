@@ -5,14 +5,15 @@
    --defer N draws the answer to an input only N ms after it, --lose-memory, --lose-handle, --lose-bitmap and
    --lose-window keep one thing for each key, and so for each action of the tool, --warm keeps memory and handles only
    for the first 50 keys, --late loses handles from key 601 on, --still reacts to nothing, --hang N stops answering a
-   moment after key N, --end N leaves there. */
+   moment after key N, --end N leaves there, --clock draws its corner each second and sets that clock again at every
+   event, and --write leaves the folder of the user settings in a file with a relative path. */
 #include <impossible/base.h>
 #include <impossible/thread.h>
 #include <impossible/window.h>
 #include <windows.h>
 
 static int g_wait, g_first_wait, g_event_wait, g_start_wait, g_defer, g_hang, g_end, g_hover = -1, g_pressed = -1, g_keys;
-static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_still, g_asked;
+static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_still, g_asked, g_clock, g_write;
 
 static im_dirty_rect button(const im_window *window, int index) {
     int w = window->last_width / 4, h = window->last_height / 2;
@@ -38,8 +39,9 @@ static void tick(im_window *window) {
     if (g_hang && g_keys >= g_hang) Sleep(INFINITE);
     if (g_end && g_keys >= g_end) ExitProcess(7);
     if (g_asked) im_window_invalidate(window, 0, 0, window->last_width, window->last_height);
-    else if (g_timer) im_window_invalidate(window, 0, 0, 8, 8);
+    else if (g_timer || g_clock) im_window_invalidate(window, 0, 0, 8, 8);
     g_asked = false;
+    if (g_clock) im_window_request_frame(window, 1000);
 }
 
 static void show(im_window *window, int index) {
@@ -64,6 +66,7 @@ static void keep(void) {
 static bool receive(im_window *window, const im_event *event) {
     if (g_still) return false;
     if (g_event_wait) Sleep((DWORD)g_event_wait);
+    if (g_clock) im_window_request_frame(window, 1000);
     int before = -2;
     if (event->kind == IM_POINTER_MOVE && window->last_width >= 4 && window->last_height >= 2) {
         int index = event->x / (window->last_width / 4) + event->y / (window->last_height / 2) * 4;
@@ -116,6 +119,7 @@ int im_main(void) {
         {L"--first-wait", &g_first_wait, NULL}, {L"--event-wait", &g_event_wait, NULL}, {L"--full", NULL, &g_full}, {L"--timer", NULL, &g_timer},
         {L"--lose-memory", NULL, &g_memory}, {L"--lose-handle", NULL, &g_handle}, {L"--lose-bitmap", NULL, &g_bitmap},
         {L"--lose-window", NULL, &g_window}, {L"--warm", NULL, &g_warm}, {L"--late", NULL, &g_late}, {L"--work", NULL, &g_work}, {L"--end", &g_end, NULL}, {L"--defer", &g_defer, NULL},
+        {L"--clock", NULL, &g_clock}, {L"--write", NULL, &g_write},
         {L"--still", NULL, &g_still}, {L"--hang", &g_hang, NULL}};
     for (const wchar_t *at = im_command_line(); *at;) {
         size_t i = 0;
@@ -129,6 +133,15 @@ int im_main(void) {
     }
     if (g_work) CreateThread(NULL, 0, work, NULL, 0, NULL);
     if (g_start_wait) Sleep((DWORD)g_start_wait);
+    if (g_write) {
+        wchar_t folder[MAX_PATH];
+        DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH), done;
+        HANDLE file = CreateFileW(L"input-time.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        if (file != INVALID_HANDLE_VALUE) {
+            WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
+            CloseHandle(file);
+        }
+    }
     im_window window = {.title = L"Input time", .width = 480, .height = 320, .paint = draw, .event = receive, .tick = tick};
     return im_window_run(&window, false) ? 0 : 1;
 }

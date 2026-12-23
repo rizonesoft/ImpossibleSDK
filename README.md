@@ -15,7 +15,13 @@
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](abi/tiers.json)
 [![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](https://github.com/rizonesoft/impossible-os)
 
-[Documentation](https://sdk.impossibleos.co/docs/) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://rizonesoft.github.io/ImpossibleBrand/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Roadmap](todo/implementation-plan.md) · [Contributing](CONTRIBUTING.md) · [Discussions](https://github.com/rizonesoft/ImpossibleSDK/discussions)
+[Documentation](https://sdk.impossibleos.co/docs/) · [Roadmap](todo/implementation-plan.md) · [Contributing](CONTRIBUTING.md) · [Discussions](https://github.com/rizonesoft/ImpossibleSDK/discussions)
+
+<!-- site:family -->
+
+[Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Iodine](https://iodine.impossibleos.co/)
+
+<!-- /site:family -->
 
 </div>
 
@@ -33,6 +39,7 @@ Impossible SDK is the C kit that the programs of [Impossible OS](https://github.
 - [Tiers: which Windows functions may a program call?](#tiers-which-windows-functions-may-a-program-call)
 - [Impossible UI](#impossible-ui)
 - [How does it work with Impossible OS?](#how-does-it-work-with-impossible-os)
+- [Which programs are built with it?](#which-programs-are-built-with-it)
 - [Repository layout](#repository-layout)
 - [FAQ](#faq)
 - [Contributing](#contributing)
@@ -193,6 +200,21 @@ flowchart LR
 More programs are on the way, from Notepad and Calculator to a browser with its own engine. Each is published with its first working version.
 
 <a href="brand/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="brand/badge-dark.png"><img alt="Built with Impossible SDK" src="brand/badge-light.png" height="34"></picture></a>
+
+## Which programs are built with it?
+
+Each has its own repository, and all of them are at their start. The list is [`site/family.json`](site/family.json), which the website [publishes](https://sdk.impossibleos.co/family.json).
+
+<!-- site:programs -->
+
+| Program | What it is |
+| --- | --- |
+| [Calculator](https://github.com/rizonesoft/Calculator) | A calculator |
+| [Minesweeper](https://github.com/rizonesoft/Minesweeper) | A mine-finding puzzle whose boards never need a guess |
+| [Sudoku](https://github.com/rizonesoft/Sudoku) | Sudoku with a generator, a solver and hints that explain themselves |
+| [Screensavers](https://github.com/rizonesoft/Screensavers) | Original screensavers in one program |
+
+<!-- /site:programs -->
 
 ## Repository layout
 

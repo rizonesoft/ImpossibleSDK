@@ -24,6 +24,7 @@ SDK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SDK / "tools"))
 import app_build
 import private_desktop
+import workers
 
 
 def git(folder, *arguments):
@@ -334,6 +335,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path)
     folder = parser.parse_args().folder.resolve()
+    workers.take_a_place()
     commit = committed(folder)
     import pointer_rules
     moves = pointer_rules.check(folder)

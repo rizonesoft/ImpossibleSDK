@@ -178,7 +178,31 @@ def related(ours, theirs):
     return False
 
 
+KEPT = "contribute: the commits as their review saw them"
+
+
+def tied(result, seen, main):
+    """The rebased commits, and beside them those that a review record names by their hash. A section is stamped only for commits
+    that are on main, and a rebase gives every commit a new hash. The files are those of the rebased commits."""
+    if result == main or git(SDK, "merge-base", result, seen) == seen:
+        return result
+    new = set(git(SDK, "rev-list", f"{main}..{seen}").split())
+    found = subprocess.run(["git", "-C", str(SDK), "grep", "-h", "-o", "-E", "[0-9a-f]{40}", result, "--", "docs/reviews"], capture_output=True, text=True, timeout=600, env=clean())
+    if found.returncode not in (0, 1):
+        raise SystemExit(f"contribute: git grep: {found.stderr.strip() or found.returncode}")
+    if not new & set(found.stdout.split()):
+        return result
+    return git(SDK, "commit-tree", f"{result}^{{tree}}", "-p", result, "-p", seen, "-m", KEPT)
+
+
 def placed(commit, main, fresh=True):
+    seen = commit
+    if git(SDK, "log", "-1", "--format=%s", commit) == KEPT:  # placed before, on an older main
+        commit, seen = git(SDK, "rev-parse", f"{commit}^1", f"{commit}^2").split()
+    return tied(_rebased(commit, main, fresh), seen, main)
+
+
+def _rebased(commit, main, fresh):
     """The commit on top of main, with README.md's generated parts made again, in a folder of its own: the program's folder
     stays as it is. Not fresh: main has only new records, and README.md is as good as it was."""
     with tempfile.TemporaryDirectory(dir=WORK, prefix="test-") as temp:

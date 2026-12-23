@@ -25,6 +25,7 @@ import check_icons
 sys.path.insert(0, str(ROOT / "icons" / "source"))
 sys.path.insert(0, str(ROOT / "tools" / "winui"))
 import checks
+import workers
 import core
 import cutback
 import export
@@ -554,11 +555,8 @@ class IconGateTests(unittest.TestCase):
         self.assertEqual([n for n in calls if verdicts[n]["verdict"] == "PASS"], [])
 
     def test_the_gates_never_ask_for_more_processes_than_windows_can_wait_on(self):
-        for cpus, want in ((None, 1), (1, 1), (6, 4), (64, 61), (256, 61)):
-            with mock.patch.object(checks.os, "cpu_count", return_value=cpus):
-                self.assertEqual(checks.workers(), max(1, want) if cpus else checks.workers())
         used = []
-        with mock.patch.object(checks.os, "cpu_count", return_value=256):
+        with mock.patch.object(workers.os, "cpu_count", return_value=256), mock.patch.dict(workers.os.environ, GITHUB_ACTIONS="true", BOSUN_SLOT=""):
             for module, run in ((check_icons, lambda: check_icons.check_gates([])), (icon_run, lambda: icon_run.main(["check", "Save"]))):
                 with mock.patch.object(module.cf, "ProcessPoolExecutor", side_effect=lambda max_workers: used.append(max_workers) or 1 / 0), \
                         self.assertRaises(ZeroDivisionError):

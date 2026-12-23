@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Put the generated parts of a program's README right on its main branch, and say in one issue what a person has to do.
+
+    python3 tools/program_repair.py <checkout> --repository OWNER/NAME
+
+.github/workflows/program-repair.yml runs it on a schedule. It commits README.md and nothing else, and only when the
+parts between the page marks changed. It works on what main is at that moment, never on a pull request.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import program_pages
+
+TITLE = "The pages of this program are not what the program says"
+WHO = ("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com")
+
+
+def _git(root, *arguments, check=True):
+    return subprocess.run(["git", "-C", str(root), *arguments], check=check, capture_output=True, text=True, encoding="utf-8", timeout=300)
+
+
+def must_be_clean(root):
+    if _git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise RuntimeError("this checkout has changes that are not committed, and the repair would throw them away")
+
+
+def publish(root, change, tries=3):
+    """Commit what change(root) does on the newest main and push it. It returns (paths it may have changed, message, answer),
+    or None as the message when there is nothing to do. None comes back when it changed no byte. Another push in between starts it again from the new main."""
+    must_be_clean(root)
+    for _ in range(tries):
+        _git(root, "fetch", "-q", "origin", "main")
+        _git(root, "checkout", "-q", "--force", "--detach", "origin/main")
+        paths, message, answer = change(root)
+        if not message:
+            return answer
+        _git(root, "add", "-A", "--", *paths)
+        changed = [n for n in _git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if n]
+        beside = _git(root, "diff", "--name-only").stdout.split("\n")[:-1]
+        if beside or [n for n in changed if not any(n == p or n.startswith(p + "/") for p in paths)]:
+            raise RuntimeError(f"more than {', '.join(paths)} changed: {beside or changed}")
+        if not changed:
+            return None
+        _git(root, *WHO, "commit", "-qm", message)
+        if _git(root, "push", "-q", "origin", "HEAD:refs/heads/main", check=False).returncode == 0:
+            return answer
+    raise RuntimeError("main could not be pushed to: it changed each time, or this token may not write to it")
+
+
+def repair(root):
+    """The parts of README.md that were old, now committed on main."""
+    def change(root):
+        parts = program_pages.readme(root, write=True)
+        return ["README.md"], f"docs: the generated parts of the README ({', '.join(parts)})" if parts else None, parts
+    return publish(root, change)
+
+
+def tell(repository, faults, run=subprocess.run, title=TITLE):
+    """One open issue with what is wrong; it is brought up to date, and closed when nothing is left."""
+    def gh(*arguments, text=None):
+        return run(["gh", *arguments, "--repo", repository], check=True, capture_output=True, text=True, encoding="utf-8", input=text, timeout=120).stdout
+    listed = json.loads(gh("issue", "list", "--state", "open", "--limit", "200", "--search", f'"{title}" in:title', "--json", "number,title,body"))
+    issue = next((i for i in listed if i["title"] == title), None)
+    if not faults:
+        if issue:
+            gh("issue", "close", str(issue["number"]), "--comment", "Nothing is left.")
+        return
+    # A fault may quote text of the program: in a code block it is no markup and calls nobody.
+    said = "\n".join("    " + re.sub(r"[\x00-\x1f]", " ", fault)[:300] for fault in faults[:50])
+    body = f"A machine cannot put this right:\n\n{said}\n\nThis issue closes itself when nothing is left.\n"
+    if not issue:
+        gh("issue", "create", "--title", title, "--body-file", "-", text=body)
+    elif issue["body"].replace("\r\n", "\n").strip() != body.strip():
+        gh("issue", "edit", str(issue["number"]), "--body-file", "-", text=body)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("checkout", type=Path)
+    parser.add_argument("--repository", required=True, help="OWNER/NAME, for the issue")
+    args = parser.parse_args()
+    faults = []
+    try:
+        parts = repair(args.checkout)
+        print(f"written: {', '.join(parts)}" if parts else "README.md is as it should be")
+        old, unknown = program_pages.check(args.checkout, pictures=False, online=True)
+        faults += old
+        for text in unknown:  # no answer is no proof of either
+            print(f"::warning::not known: {text}")
+    except program_pages.PageError as error:
+        faults += error.faults
+    for fault in faults:
+        print(f"::warning::{fault}")
+    tell(args.repository, faults)
+
+
+if __name__ == "__main__":
+    main()
