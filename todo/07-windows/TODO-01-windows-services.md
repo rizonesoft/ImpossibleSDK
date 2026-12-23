@@ -1405,7 +1405,7 @@ A program that has slow work of its own to do after an input, such as saving, ha
 **Phase:** 4
 **Needs:** windows-host
 **Surface:** no
-**Threat model:** Windows 11 on x64 and Impossible OS through the same tier 1 functions, C11, C23 and C++23 programs; calls from the thread of the window alone, from event, tick, close and paint callbacks, also while a paint fails, the window closes, its size, scale or activation changes, or a missed appearance of Windows comes back. No file, link or network is touched and nothing comes from outside the program.
+**Threat model:** Windows 11 on x64 and Impossible OS through the same tier 1 functions, C11, C23 and C++23 programs; calls from the thread of the window alone, from event, tick, close and paint callbacks, also while a paint fails, the window closes or its size changes. No file, link or network is touched and nothing comes from outside the program.
 
 **Build order:**
 
