@@ -1,18 +1,9 @@
-/* Windows half of the gpu part: run-time loading of d3d11.dll and dxgi.dll (D09 T03 §5).
+/* Windows half of the gpu part: run-time loading of d3d11.dll and dxgi.dll, and the life of an im_gpu (D09 T03 §5).
    Compiled with -include im_private.h so LoadLibraryW, GetProcAddress, GetModuleHandleW and
    GetModuleFileNameW remap to private import names in libim_win.a; never includes Windows or
    Direct3D SDK headers and never calls FreeLibrary. */
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <impossible/base.h>
-#include <impossible/gpu.h>
+#include "gpu_state.h"
 #include <impossible/thread.h>
-#include "im_d3d.h"
-
-#ifdef IM_GPU_TEST_HOOKS
-#include "gpu_hooks.h"
-#endif
 
 typedef intptr_t (IM_D3D_CALL *im_win_farproc)(void);
 
@@ -20,13 +11,6 @@ __declspec(dllimport) IM_D3D_HMODULE IM_D3D_CALL GetModuleHandleW(const wchar_t 
 __declspec(dllimport) uint32_t IM_D3D_CALL GetModuleFileNameW(IM_D3D_HMODULE module, wchar_t *buf, uint32_t size);
 __declspec(dllimport) IM_D3D_HMODULE IM_D3D_CALL LoadLibraryW(const wchar_t *name);
 __declspec(dllimport) im_win_farproc IM_D3D_CALL GetProcAddress(IM_D3D_HMODULE module, const char *name);
-
-struct im_gpu {
-    IM_ID3D11Device *device;
-    IM_ID3D11DeviceContext *context;
-    IM_IDXGIFactory2 *factory;
-    uint32_t feature_level;
-};
 
 static im_mutex g_gpu_loader_lock = IM_MUTEX_INIT;
 static bool g_d3d11_loaded = false;
@@ -79,7 +63,10 @@ void im_test_gpu_reset_loader_cache(void) {
 void im_test_gpu_get_stats(im_test_gpu_stats *out, bool reset) {
     im_mutex_lock(&g_gpu_loader_lock);
     if (out) *out = g_gpu_stats;
-    if (reset) memset(&g_gpu_stats, 0, sizeof(g_gpu_stats));
+    if (reset) {
+        int32_t live = g_gpu_stats.live; /* What is there stays there. */
+        g_gpu_stats = (im_test_gpu_stats){ .live = live };
+    }
     im_mutex_unlock(&g_gpu_loader_lock);
 }
 
@@ -100,79 +87,68 @@ static bool im_gpu_take_fault(im_test_gpu_fault expected) {
     return matched;
 }
 
-/* COM vtable spies observe Release() at the real COM vtable dispatch boundary so omitting
-   any IM_*_Release call in production fails the balance check. */
-typedef struct im_gpu_dev_spy {
-    const IM_ID3D11DeviceVtbl *lpVtbl;
-    IM_ID3D11Device *real;
-} im_gpu_dev_spy;
+/* Every call of Direct3D goes through these three (gpu_state.h), so a Release that production leaves out is a count that
+   does not come back to where it was. */
+static uint32_t g_gpu_driver = 0u;
+static const char *g_gpu_failing = NULL;
 
-typedef struct im_gpu_ctx_spy {
-    const IM_ID3D11DeviceContextVtbl *lpVtbl;
-    IM_ID3D11DeviceContext *real;
-} im_gpu_ctx_spy;
-
-typedef struct im_gpu_fac_spy {
-    const IM_IDXGIFactory2Vtbl *lpVtbl;
-    IM_IDXGIFactory2 *real;
-} im_gpu_fac_spy;
-
-static uint32_t IM_D3D_CALL im_spy_dev_release(IM_ID3D11Device *self) {
-    im_gpu_dev_spy *spy = (im_gpu_dev_spy *)(void *)self;
-    uint32_t rc = IM_ID3D11Device_Release(spy->real);
+void im_test_gpu_use_driver(im_test_gpu_driver driver) {
     im_mutex_lock(&g_gpu_loader_lock);
-    g_gpu_stats.device_released++;
+    g_gpu_driver = driver == IM_GPU_DRIVER_CARD ? IM_D3D_DRIVER_TYPE_HARDWARE : driver == IM_GPU_DRIVER_SOFTWARE ? IM_D3D_DRIVER_TYPE_WARP : 0u;
     im_mutex_unlock(&g_gpu_loader_lock);
-    im_free(spy);
-    return rc;
 }
 
-static uint32_t IM_D3D_CALL im_spy_ctx_release(IM_ID3D11DeviceContext *self) {
-    im_gpu_ctx_spy *spy = (im_gpu_ctx_spy *)(void *)self;
-    uint32_t rc = IM_ID3D11DeviceContext_Release(spy->real);
+im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu) {
+    return gpu->driver == IM_D3D_DRIVER_TYPE_WARP ? IM_GPU_DRIVER_SOFTWARE : IM_GPU_DRIVER_CARD;
+}
+
+void im_test_gpu_fail_next(const char *name) {
     im_mutex_lock(&g_gpu_loader_lock);
-    g_gpu_stats.context_released++;
+    g_gpu_failing = name;
     im_mutex_unlock(&g_gpu_loader_lock);
-    im_free(spy);
-    return rc;
 }
 
-static uint32_t IM_D3D_CALL im_spy_fac_release(IM_IDXGIFactory2 *self) {
-    im_gpu_fac_spy *spy = (im_gpu_fac_spy *)(void *)self;
-    uint32_t rc = IM_IDXGIFactory2_Release(spy->real);
+static bool same_text(const char *a, const char *b) {
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+static bool ends_with(const char *text, const char *end) {
+    for (; *text; text++) {
+        if (same_text(text, end)) return true;
+    }
+    return false;
+}
+
+bool im_test_gpu_fails(const char *name) {
     im_mutex_lock(&g_gpu_loader_lock);
-    g_gpu_stats.factory_released++;
+    g_gpu_stats.calls++;
+    bool fails = g_gpu_failing && same_text(g_gpu_failing, name);
+    if (fails) g_gpu_failing = NULL;
     im_mutex_unlock(&g_gpu_loader_lock);
-    im_free(spy);
-    return rc;
+    return fails;
 }
 
-static const IM_ID3D11DeviceVtbl g_spy_dev_vtbl = { .Release = im_spy_dev_release };
-static const IM_ID3D11DeviceContextVtbl g_spy_ctx_vtbl = { .Release = im_spy_ctx_release };
-static const IM_IDXGIFactory2Vtbl g_spy_fac_vtbl = { .Release = im_spy_fac_release };
-
-static IM_ID3D11Device *im_spy_wrap_device(IM_ID3D11Device *real) {
-    im_gpu_dev_spy *spy = (im_gpu_dev_spy *)im_alloc(sizeof(*spy));
-    if (!spy) return real;
-    spy->lpVtbl = &g_spy_dev_vtbl;
-    spy->real = real;
-    return (IM_ID3D11Device *)(void *)spy;
+int32_t im_test_gpu_made(const char *name, int32_t result) {
+    static const char *const nothing[] = { "_CheckMultisampleQualityLevels", "_GetDeviceRemovedReason", "_Map", "_Present", "_ResizeBuffers", "_MakeWindowAssociation" };
+    if (IM_D3D_FAILED(result)) return result;
+    for (size_t i = 0u; i < sizeof nothing / sizeof nothing[0]; i++) {
+        if (ends_with(name, nothing[i])) return result;
+    }
+    im_mutex_lock(&g_gpu_loader_lock);
+    g_gpu_stats.live++;
+    im_mutex_unlock(&g_gpu_loader_lock);
+    return result;
 }
 
-static IM_ID3D11DeviceContext *im_spy_wrap_context(IM_ID3D11DeviceContext *real) {
-    im_gpu_ctx_spy *spy = (im_gpu_ctx_spy *)im_alloc(sizeof(*spy));
-    if (!spy) return real;
-    spy->lpVtbl = &g_spy_ctx_vtbl;
-    spy->real = real;
-    return (IM_ID3D11DeviceContext *)(void *)spy;
-}
-
-static IM_IDXGIFactory2 *im_spy_wrap_factory(IM_IDXGIFactory2 *real) {
-    im_gpu_fac_spy *spy = (im_gpu_fac_spy *)im_alloc(sizeof(*spy));
-    if (!spy) return real;
-    spy->lpVtbl = &g_spy_fac_vtbl;
-    spy->real = real;
-    return (IM_IDXGIFactory2 *)(void *)spy;
+void im_test_gpu_seen(const char *name) {
+    im_mutex_lock(&g_gpu_loader_lock);
+    g_gpu_stats.calls++;
+    if (same_text(name, "ID3D11Device_Release")) g_gpu_stats.device_released++;
+    else if (same_text(name, "ID3D11DeviceContext_Release")) g_gpu_stats.context_released++;
+    else if (same_text(name, "IDXGIFactory2_Release")) g_gpu_stats.factory_released++;
+    else if (ends_with(name, "_Release")) g_gpu_stats.live--;
+    im_mutex_unlock(&g_gpu_loader_lock);
 }
 #endif
 
@@ -287,10 +263,18 @@ im_gpu_status im_gpu_open(im_gpu **out) {
     inject_no_fl = im_gpu_take_fault(IM_GPU_FAULT_FEATURE_LEVEL);
 #endif
 
+    uint32_t driver = IM_D3D_DRIVER_TYPE_HARDWARE;
+    bool only_this = false; /* A test asked for one of the two. */
+#ifdef IM_GPU_TEST_HOOKS
+    if (g_gpu_driver) {
+        driver = g_gpu_driver;
+        only_this = true;
+    }
+#endif
     if (!inject_no_fl) {
         hr = fn_create_device(
             NULL,
-            IM_D3D_DRIVER_TYPE_HARDWARE,
+            driver,
             NULL,
             0u,
             &required_level,
@@ -311,10 +295,11 @@ im_gpu_status im_gpu_open(im_gpu **out) {
         }
         actual_level = 0u;
         hr = IM_DXGI_ERROR_UNSUPPORTED;
-        if (!inject_no_fl) {
+        if (!inject_no_fl && !only_this) {
+            driver = IM_D3D_DRIVER_TYPE_WARP;
             hr = fn_create_device(
                 NULL,
-                IM_D3D_DRIVER_TYPE_WARP,
+                driver,
                 NULL,
                 0u,
                 &required_level,
@@ -331,8 +316,6 @@ im_gpu_status im_gpu_open(im_gpu **out) {
         return IM_GPU_NO_FEATURE_LEVEL;
     }
 #ifdef IM_GPU_TEST_HOOKS
-    device = im_spy_wrap_device(device);
-    context = im_spy_wrap_context(context);
     im_mutex_lock(&g_gpu_loader_lock);
     g_gpu_stats.device_acquired++;
     g_gpu_stats.context_acquired++;
@@ -358,7 +341,6 @@ im_gpu_status im_gpu_open(im_gpu **out) {
         return IM_GPU_NO_FEATURE_LEVEL;
     }
 #ifdef IM_GPU_TEST_HOOKS
-    factory = im_spy_wrap_factory(factory);
     im_mutex_lock(&g_gpu_loader_lock);
     g_gpu_stats.factory_acquired++;
     im_mutex_unlock(&g_gpu_loader_lock);
@@ -383,18 +365,36 @@ im_gpu_status im_gpu_open(im_gpu **out) {
     gpu->context = context;
     gpu->factory = factory;
     gpu->feature_level = actual_level;
+    gpu->driver = driver;
     *out = gpu;
     return IM_GPU_OK;
 }
 
-void im_gpu_close(im_gpu *gpu) {
-    if (!gpu) return;
-    if (gpu->factory) IM_IDXGIFactory2_Release(gpu->factory);
-    if (gpu->context) IM_ID3D11DeviceContext_Release(gpu->context);
-    if (gpu->device) IM_ID3D11Device_Release(gpu->device);
-    gpu->factory = NULL;
-    gpu->context = NULL;
-    gpu->device = NULL;
-    gpu->feature_level = 0u;
+static void free_gpu(im_gpu *gpu) {
+    if (gpu->bound) IM_ID3D11DeviceContext_ClearState(gpu->context);
+    for (int i = 0; i < IM_GPU_BLENDS; i++) {
+        if (gpu->blends[i]) (void)IM_ID3D11BlendState_Release(gpu->blends[i]);
+    }
+    for (int i = 0; i < IM_GPU_SAMPLINGS; i++) {
+        if (gpu->samplers[i]) (void)IM_ID3D11SamplerState_Release(gpu->samplers[i]);
+    }
+    for (int i = 0; i < IM_GPU_DEPTHS; i++) {
+        if (gpu->depths[i]) (void)IM_ID3D11DepthStencilState_Release(gpu->depths[i]);
+    }
+    if (gpu->raster) (void)IM_ID3D11RasterizerState_Release(gpu->raster);
+    (void)IM_IDXGIFactory2_Release(gpu->factory);
+    (void)IM_ID3D11DeviceContext_Release(gpu->context);
+    (void)IM_ID3D11Device_Release(gpu->device);
     im_free(gpu);
+}
+
+void im_gpu_drop(im_gpu *gpu) {
+    gpu->objects--;
+    if (gpu->closed && gpu->objects == 0u) free_gpu(gpu);
+}
+
+void im_gpu_close(im_gpu *gpu) {
+    if (!gpu || gpu->closed) return;
+    gpu->closed = true;
+    if (gpu->objects == 0u) free_gpu(gpu);
 }

@@ -170,6 +170,7 @@ _TYPE_EQUIV = {
     "IM_D3D_HWND": "HWND",
     "IM_D3D_HMODULE": "HMODULE",
     "uint32_t": "UINT",
+    "uint8_t": "UINT8",
     "ULONG": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
@@ -262,6 +263,28 @@ def _extract_pinned_header_signatures(inc_dir):
     return methods, resolved
 
 
+def _layout_checks(im_d3d_text):
+    """An assertion for the size and each field of every struct, and for every constant, that im_d3d.h declares."""
+    def of_windows(name):
+        return re.sub(r"^(?:IM_D3D_(?=GUID$|RECT$|S_OK$|E_)|IM_)", "", name)
+    checks, structs = [], re.findall(r"typedef struct (IM_\w+) \{\n(.*?)\n\} \1;", im_d3d_text, re.S)
+    for name, body in structs:
+        checks.append(f'_Static_assert(sizeof({name}) == sizeof({of_windows(name)}), "{name}");')
+        fields = []
+        for line in re.sub(r"/\*.*?\*/", "", body, flags=re.S).splitlines():
+            for one in line.split(";")[0].split(",") if ";" in line and "}" not in line else ():
+                fields.append(re.search(r"(\w+)\s*(?:\[\w+\])?\s*$", one).group(1))
+        for field in fields:
+            if field != "_raw":
+                checks.append(f'_Static_assert(offsetof({name}, {field}) == offsetof({of_windows(name)}, {field}), "{name}.{field}");')
+                checks.append(f'_Static_assert(sizeof((({name} *)0)->{field}) == sizeof((({of_windows(name)} *)0)->{field}), "size of {name}.{field}");')
+    constants = re.findall(r"^#define (IM_\w+) +(?=\(\(IM_D3D_HRESULT\)|\d)", im_d3d_text, re.M)
+    checks += [f'_Static_assert((long long)({name}) == (long long)({of_windows(name)}), "{name}");' for name in constants]
+    if len(structs) < 24 or len(constants) < 70:
+        raise AssertionError(f"im_d3d.h was not read whole: {len(structs)} structs, {len(constants)} constants")
+    return checks
+
+
 class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_d3d_header_generation_check_and_refusals(self):
         d3d_h = ROOT / "src" / "gpu" / "im_d3d.h"
@@ -345,9 +368,9 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 57)
+        self.assertEqual(total_methods, 72)
 
-        # 1. Verify ALL 57 COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
+        # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
         inc_dir = next(
             d for d in (llvm_root / "x86_64-w64-mingw32/include", llvm_root / "include")
@@ -386,7 +409,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             "signature verifier failed to catch mutated Map parameter",
         )
 
-        # 2. Compile-time _Static_assert over ALL 57 vtable slot offsets, ALL struct sizes/offsets, and runtime IID check.
+        # 2. Compile-time _Static_assert over ALL vtable slot offsets, ALL struct sizes/offsets and constants, and runtime IID check.
         checks = [
             "#include <stddef.h>",
             "#include <string.h>",
@@ -395,142 +418,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             "#include <dxgi1_2.h>",
             f'#include "{(ROOT / "src/gpu/im_d3d.h").as_posix()}"',
             "",
-            "_Static_assert(sizeof(IM_D3D_GUID) == sizeof(GUID), \"GUID size\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data1) == offsetof(GUID, Data1), \"GUID.Data1\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data2) == offsetof(GUID, Data2), \"GUID.Data2\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data3) == offsetof(GUID, Data3), \"GUID.Data3\");",
-            "_Static_assert(offsetof(IM_D3D_GUID, Data4) == offsetof(GUID, Data4), \"GUID.Data4\");",
-            "_Static_assert(sizeof(IM_D3D_RECT) == sizeof(RECT), \"RECT size\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, left) == offsetof(RECT, left), \"RECT.left\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, top) == offsetof(RECT, top), \"RECT.top\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, right) == offsetof(RECT, right), \"RECT.right\");",
-            "_Static_assert(offsetof(IM_D3D_RECT, bottom) == offsetof(RECT, bottom), \"RECT.bottom\");",
-            "_Static_assert(sizeof(IM_DXGI_SAMPLE_DESC) == sizeof(DXGI_SAMPLE_DESC), \"DXGI_SAMPLE_DESC size\");",
-            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Count) == offsetof(DXGI_SAMPLE_DESC, Count), \"SAMPLE.Count\");",
-            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Quality) == offsetof(DXGI_SAMPLE_DESC, Quality), \"SAMPLE.Quality\");",
-            "_Static_assert(sizeof(IM_DXGI_RATIONAL) == sizeof(DXGI_RATIONAL), \"DXGI_RATIONAL size\");",
-            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Numerator) == offsetof(DXGI_RATIONAL, Numerator), \"RAT.Num\");",
-            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Denominator) == offsetof(DXGI_RATIONAL, Denominator), \"RAT.Den\");",
-            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_DESC1) == sizeof(DXGI_SWAP_CHAIN_DESC1), \"DXGI_SWAP_CHAIN_DESC1 size\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Width) == offsetof(DXGI_SWAP_CHAIN_DESC1, Width), \"SC.Width\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Height) == offsetof(DXGI_SWAP_CHAIN_DESC1, Height), \"SC.Height\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Format) == offsetof(DXGI_SWAP_CHAIN_DESC1, Format), \"SC.Format\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Stereo) == offsetof(DXGI_SWAP_CHAIN_DESC1, Stereo), \"SC.Stereo\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SampleDesc) == offsetof(DXGI_SWAP_CHAIN_DESC1, SampleDesc), \"SC.SampleDesc\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferUsage) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferUsage), \"SC.BufferUsage\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferCount) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferCount), \"SC.BufferCount\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Scaling) == offsetof(DXGI_SWAP_CHAIN_DESC1, Scaling), \"SC.Scaling\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SwapEffect) == offsetof(DXGI_SWAP_CHAIN_DESC1, SwapEffect), \"SC.SwapEffect\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, AlphaMode) == offsetof(DXGI_SWAP_CHAIN_DESC1, AlphaMode), \"SC.AlphaMode\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Flags) == offsetof(DXGI_SWAP_CHAIN_DESC1, Flags), \"SC.Flags\");",
-            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC) == sizeof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC), \"FULLSCREEN_DESC size\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate), \"FS.RefreshRate\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering), \"FS.Scanline\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling), \"FS.Scaling\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed), \"FS.Windowed\");",
-            "_Static_assert(sizeof(IM_D3D11_BUFFER_DESC) == sizeof(D3D11_BUFFER_DESC), \"BUFFER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, ByteWidth) == offsetof(D3D11_BUFFER_DESC, ByteWidth), \"BUF.ByteWidth\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, Usage) == offsetof(D3D11_BUFFER_DESC, Usage), \"BUF.Usage\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, BindFlags) == offsetof(D3D11_BUFFER_DESC, BindFlags), \"BUF.BindFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, CPUAccessFlags) == offsetof(D3D11_BUFFER_DESC, CPUAccessFlags), \"BUF.CPUAccessFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, MiscFlags) == offsetof(D3D11_BUFFER_DESC, MiscFlags), \"BUF.MiscFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, StructureByteStride) == offsetof(D3D11_BUFFER_DESC, StructureByteStride), \"BUF.Stride\");",
-            "_Static_assert(sizeof(IM_D3D11_SUBRESOURCE_DATA) == sizeof(D3D11_SUBRESOURCE_DATA), \"SUBRESOURCE_DATA size\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, pSysMem) == offsetof(D3D11_SUBRESOURCE_DATA, pSysMem), \"SRD.pSysMem\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemPitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemPitch), \"SRD.Pitch\");",
-            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemSlicePitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemSlicePitch), \"SRD.SlicePitch\");",
-            "_Static_assert(sizeof(IM_D3D11_MAPPED_SUBRESOURCE) == sizeof(D3D11_MAPPED_SUBRESOURCE), \"MAPPED_SUBRESOURCE size\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, pData) == offsetof(D3D11_MAPPED_SUBRESOURCE, pData), \"MAP.pData\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, RowPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, RowPitch), \"MAP.RowPitch\");",
-            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, DepthPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, DepthPitch), \"MAP.DepthPitch\");",
-            "_Static_assert(sizeof(IM_D3D11_TEXTURE2D_DESC) == sizeof(D3D11_TEXTURE2D_DESC), \"TEXTURE2D_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Width) == offsetof(D3D11_TEXTURE2D_DESC, Width), \"TEX.Width\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Height) == offsetof(D3D11_TEXTURE2D_DESC, Height), \"TEX.Height\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MipLevels) == offsetof(D3D11_TEXTURE2D_DESC, MipLevels), \"TEX.MipLevels\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, ArraySize) == offsetof(D3D11_TEXTURE2D_DESC, ArraySize), \"TEX.ArraySize\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Format) == offsetof(D3D11_TEXTURE2D_DESC, Format), \"TEX.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, SampleDesc) == offsetof(D3D11_TEXTURE2D_DESC, SampleDesc), \"TEX.SampleDesc\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Usage) == offsetof(D3D11_TEXTURE2D_DESC, Usage), \"TEX.Usage\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, BindFlags) == offsetof(D3D11_TEXTURE2D_DESC, BindFlags), \"TEX.BindFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, CPUAccessFlags) == offsetof(D3D11_TEXTURE2D_DESC, CPUAccessFlags), \"TEX.CPUAccessFlags\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MiscFlags) == offsetof(D3D11_TEXTURE2D_DESC, MiscFlags), \"TEX.MiscFlags\");",
-            "_Static_assert(sizeof(IM_D3D11_TEX2D_SRV) == sizeof(D3D11_TEX2D_SRV), \"TEX2D_SRV size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MostDetailedMip) == offsetof(D3D11_TEX2D_SRV, MostDetailedMip), \"TEX2D_SRV.MostDetailedMip\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MipLevels) == offsetof(D3D11_TEX2D_SRV, MipLevels), \"TEX2D_SRV.MipLevels\");",
-            "_Static_assert(sizeof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC) == sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC), \"SRV_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Format) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Format), \"SRV.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension), \"SRV.Dim\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D), \"SRV.Tex2D\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip), \"SRV.Tex2D.MostDetailedMip\");",
-            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels), \"SRV.Tex2D.MipLevels\");",
-            "_Static_assert(sizeof(IM_D3D11_TEX2D_RTV) == sizeof(D3D11_TEX2D_RTV), \"TEX2D_RTV size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEX2D_RTV, MipSlice) == offsetof(D3D11_TEX2D_RTV, MipSlice), \"TEX2D_RTV.MipSlice\");",
-            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_VIEW_DESC) == sizeof(D3D11_RENDER_TARGET_VIEW_DESC), \"RTV_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Format) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Format), \"RTV.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension), \"RTV.Dim\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D), \"RTV.Tex2D\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice), \"RTV.Tex2D.MipSlice\");",
-            "_Static_assert(sizeof(IM_D3D11_INPUT_ELEMENT_DESC) == sizeof(D3D11_INPUT_ELEMENT_DESC), \"INPUT_ELEMENT_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticName) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticName), \"IE.SemanticName\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticIndex) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticIndex), \"IE.SemanticIndex\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, Format) == offsetof(D3D11_INPUT_ELEMENT_DESC, Format), \"IE.Format\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlot) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlot), \"IE.InputSlot\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset) == offsetof(D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset), \"IE.Offset\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlotClass) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlotClass), \"IE.Class\");",
-            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate) == offsetof(D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate), \"IE.StepRate\");",
-            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_BLEND_DESC) == sizeof(D3D11_RENDER_TARGET_BLEND_DESC), \"RT_BLEND_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable), \"RTB.Enable\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend), \"RTB.Src\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlend), \"RTB.Dest\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOp) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOp), \"RTB.Op\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha), \"RTB.SrcA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha), \"RTB.DestA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha), \"RTB.OpA\");",
-            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask), \"RTB.Mask\");",
-            "_Static_assert(sizeof(IM_D3D11_BLEND_DESC) == sizeof(D3D11_BLEND_DESC), \"BLEND_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, AlphaToCoverageEnable) == offsetof(D3D11_BLEND_DESC, AlphaToCoverageEnable), \"BL.A2C\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, IndependentBlendEnable) == offsetof(D3D11_BLEND_DESC, IndependentBlendEnable), \"BL.Indep\");",
-            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, RenderTarget) == offsetof(D3D11_BLEND_DESC, RenderTarget), \"BL.RT\");",
-            "_Static_assert(sizeof(IM_D3D11_RASTERIZER_DESC) == sizeof(D3D11_RASTERIZER_DESC), \"RASTERIZER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FillMode) == offsetof(D3D11_RASTERIZER_DESC, FillMode), \"RS.Fill\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, CullMode) == offsetof(D3D11_RASTERIZER_DESC, CullMode), \"RS.Cull\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FrontCounterClockwise) == offsetof(D3D11_RASTERIZER_DESC, FrontCounterClockwise), \"RS.CCW\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBias) == offsetof(D3D11_RASTERIZER_DESC, DepthBias), \"RS.Bias\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBiasClamp) == offsetof(D3D11_RASTERIZER_DESC, DepthBiasClamp), \"RS.Clamp\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, SlopeScaledDepthBias) == offsetof(D3D11_RASTERIZER_DESC, SlopeScaledDepthBias), \"RS.Slope\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthClipEnable) == offsetof(D3D11_RASTERIZER_DESC, DepthClipEnable), \"RS.DepthClip\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, ScissorEnable) == offsetof(D3D11_RASTERIZER_DESC, ScissorEnable), \"RS.Scissor\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, MultisampleEnable) == offsetof(D3D11_RASTERIZER_DESC, MultisampleEnable), \"RS.MSAA\");",
-            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, AntialiasedLineEnable) == offsetof(D3D11_RASTERIZER_DESC, AntialiasedLineEnable), \"RS.AA\");",
-            "_Static_assert(sizeof(IM_D3D11_SAMPLER_DESC) == sizeof(D3D11_SAMPLER_DESC), \"SAMPLER_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, Filter) == offsetof(D3D11_SAMPLER_DESC, Filter), \"SMP.Filter\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressU) == offsetof(D3D11_SAMPLER_DESC, AddressU), \"SMP.U\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressV) == offsetof(D3D11_SAMPLER_DESC, AddressV), \"SMP.V\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressW) == offsetof(D3D11_SAMPLER_DESC, AddressW), \"SMP.W\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MipLODBias) == offsetof(D3D11_SAMPLER_DESC, MipLODBias), \"SMP.Bias\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxAnisotropy) == offsetof(D3D11_SAMPLER_DESC, MaxAnisotropy), \"SMP.Aniso\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, ComparisonFunc) == offsetof(D3D11_SAMPLER_DESC, ComparisonFunc), \"SMP.Cmp\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, BorderColor) == offsetof(D3D11_SAMPLER_DESC, BorderColor), \"SMP.Border\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MinLOD) == offsetof(D3D11_SAMPLER_DESC, MinLOD), \"SMP.MinLOD\");",
-            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxLOD) == offsetof(D3D11_SAMPLER_DESC, MaxLOD), \"SMP.MaxLOD\");",
-            "_Static_assert(sizeof(IM_D3D11_VIEWPORT) == sizeof(D3D11_VIEWPORT), \"VIEWPORT size\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftX) == offsetof(D3D11_VIEWPORT, TopLeftX), \"VP.X\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftY) == offsetof(D3D11_VIEWPORT, TopLeftY), \"VP.Y\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Width) == offsetof(D3D11_VIEWPORT, Width), \"VP.W\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Height) == offsetof(D3D11_VIEWPORT, Height), \"VP.H\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MinDepth) == offsetof(D3D11_VIEWPORT, MinDepth), \"VP.MinD\");",
-            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MaxDepth) == offsetof(D3D11_VIEWPORT, MaxDepth), \"VP.MaxD\");",
-            "_Static_assert(sizeof(IM_D3D11_BOX) == sizeof(D3D11_BOX), \"BOX size\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, left) == offsetof(D3D11_BOX, left), \"BOX.left\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, top) == offsetof(D3D11_BOX, top), \"BOX.top\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, front) == offsetof(D3D11_BOX, front), \"BOX.front\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, right) == offsetof(D3D11_BOX, right), \"BOX.right\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, bottom) == offsetof(D3D11_BOX, bottom), \"BOX.bottom\");",
-            "_Static_assert(offsetof(IM_D3D11_BOX, back) == offsetof(D3D11_BOX, back), \"BOX.back\");",
-            "_Static_assert(IM_D3D11_SDK_VERSION == D3D11_SDK_VERSION, \"SDK_VERSION\");",
-            "_Static_assert(IM_D3D_FEATURE_LEVEL_11_0 == D3D_FEATURE_LEVEL_11_0, \"FL 11_0\");",
-            "_Static_assert(IM_DXGI_ERROR_DEVICE_REMOVED == DXGI_ERROR_DEVICE_REMOVED, \"DEVICE_REMOVED\");",
-            "_Static_assert(IM_DXGI_ERROR_DEVICE_RESET == DXGI_ERROR_DEVICE_RESET, \"DEVICE_RESET\");",
+            *_layout_checks(im_text),
         ]
         for iface, mlist in sorted(by_iface.items()):
             for mname in mlist:

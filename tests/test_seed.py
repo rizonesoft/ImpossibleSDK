@@ -1563,8 +1563,8 @@ class TiersReader(unittest.TestCase):
 
     @staticmethod
     def _parse_gpu_workloads(text):
-        """Parse Workload 1 (Recto), Shared pipeline (both), and Workload 2 (Canvas) tables from docs/gpu-workloads.md."""
-        workloads = {"recto": {}, "canvas": {}}
+        """Parse Workload 1 (Recto), Shared pipeline (every one), Workload 2 (Canvas) and Workload 3 (Screensavers) tables from docs/gpu-workloads.md."""
+        workloads = {"recto": {}, "canvas": {}, "screensavers": {}}
         targets = None
         section_name = None
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -1573,12 +1573,16 @@ class TiersReader(unittest.TestCase):
                 section_name = "recto"
                 continue
             if line.startswith("## Shared textured-quad pipeline"):
-                targets = ("recto", "canvas")
+                targets = tuple(workloads)
                 section_name = "shared"
                 continue
             if line.startswith("## Workload 2:"):
                 targets = ("canvas",)
                 section_name = "canvas"
+                continue
+            if line.startswith("## Workload 3:"):
+                targets = ("screensavers",)
+                section_name = "screensavers"
                 continue
             if line.startswith("## "):
                 targets = None
@@ -1629,9 +1633,10 @@ class TiersReader(unittest.TestCase):
         self.assertIn("D3D_FEATURE_LEVEL_11_0", wl_text)
 
         workloads = self._parse_gpu_workloads(wl_text)
-        self.assertEqual(set(workloads), {"recto", "canvas"})
+        self.assertEqual(set(workloads), {"recto", "canvas", "screensavers"})
         self.assertTrue(workloads["recto"], "Recto workload table must be non-empty")
         self.assertTrue(workloads["canvas"], "Layered canvas workload table must be non-empty")
+        self.assertTrue(workloads["screensavers"], "Screensavers workload table must be non-empty")
         # Both workloads own the shared textured-quad draw calls (not only canvas).
         self.assertIn("DrawIndexed", workloads["recto"]["ID3D11DeviceContext"])
         self.assertIn("PSSetShaderResources", workloads["recto"]["ID3D11DeviceContext"])

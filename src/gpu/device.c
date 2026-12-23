@@ -1,0 +1,123 @@
+/* The picture of a window, drawn by the graphics card (D09 T03 §6).
+   Compiled with -include im_private.h as gpu_win.c is, and includes no Windows header. */
+#include "gpu_state.h"
+#include "../window_native.h"
+
+__declspec(dllimport) IM_D3D_BOOL IM_D3D_CALL GetClientRect(IM_D3D_HWND window, IM_D3D_RECT *out);
+
+enum { PICTURES = 2, WIDEST = 16384 };
+
+/* False when the window is gone. A minimized one has no pixels. */
+static bool window_pixels(void *window, int *width, int *height) {
+    IM_D3D_RECT area = {0};
+    if (!GetClientRect(window, &area)) return false;
+    *width = area.right;
+    *height = area.bottom;
+    return true;
+}
+
+static int held(int size) {
+    return size < 1 ? 1 : size > WIDEST ? WIDEST : size;
+}
+
+static im_gpu_status take_picture(im_gpu_canvas *canvas) {
+    im_gpu_status status = im_gpu_result(IM_IDXGISwapChain1_GetBuffer(canvas->chain, 0u, &IM_IID_ID3D11Texture2D, (void **)&canvas->picture));
+    if (status != IM_GPU_OK) return status;
+    return im_gpu_result(IM_ID3D11Device_CreateRenderTargetView(canvas->gpu->device, (IM_ID3D11Resource *)canvas->picture, NULL, &canvas->target));
+}
+
+static void drop_picture(im_gpu_canvas *canvas) {
+    im_gpu_unbind(canvas->gpu);
+    if (canvas->target) (void)IM_ID3D11RenderTargetView_Release(canvas->target);
+    if (canvas->picture) (void)IM_ID3D11Texture2D_Release(canvas->picture);
+    canvas->target = NULL;
+    canvas->picture = NULL;
+}
+
+static void free_canvas(im_gpu_canvas *canvas) {
+    drop_picture(canvas);
+    if (canvas->chain) {
+        (void)IM_IDXGISwapChain1_Release(canvas->chain);
+        /* Direct3D frees it later by itself, and until then the window takes no other canvas. */
+        IM_ID3D11DeviceContext_Flush(canvas->gpu->context);
+    }
+    im_free(canvas);
+}
+
+im_gpu_status im_gpu_canvas_open(im_gpu *gpu, struct im_window *window, im_gpu_canvas **out) {
+    if (!out) return IM_GPU_INVALID;
+    *out = NULL;
+    void *native = window ? im_window_native(window) : NULL;
+    int width = 0, height = 0;
+    if (!gpu || !native || !window_pixels(native, &width, &height)) return IM_GPU_INVALID;
+
+    im_gpu_canvas *made = im_alloc(sizeof *made);
+    if (!made) return IM_GPU_NO_MEMORY;
+    made->gpu = gpu;
+    made->window = native;
+    made->width = held(width);
+    made->height = held(height);
+    IM_DXGI_SWAP_CHAIN_DESC1 desc = {
+        .Width = (uint32_t)made->width, .Height = (uint32_t)made->height, .Format = IM_DXGI_FORMAT_B8G8R8A8_UNORM, .SampleDesc = { .Count = 1u },
+        .BufferUsage = IM_DXGI_USAGE_RENDER_TARGET_OUTPUT, .BufferCount = PICTURES, .Scaling = IM_DXGI_SCALING_NONE,
+        .SwapEffect = IM_DXGI_SWAP_EFFECT_FLIP_DISCARD, .AlphaMode = IM_DXGI_ALPHA_MODE_IGNORE,
+    };
+    im_gpu_status status = im_gpu_result(IM_IDXGIFactory2_CreateSwapChainForHwnd(gpu->factory, (IM_IUnknown *)gpu->device, native, &desc, NULL, NULL, &made->chain));
+    if (status == IM_GPU_OK) status = im_gpu_result(IM_IDXGIFactory2_MakeWindowAssociation(gpu->factory, native, IM_DXGI_MWA_NO_ALT_ENTER));
+    if (status == IM_GPU_OK) status = take_picture(made);
+    if (status != IM_GPU_OK) {
+        free_canvas(made);
+        return status == IM_GPU_INVALID ? IM_GPU_FAILED : status; /* What the caller gave was sound. */
+    }
+    im_gpu_keep(gpu);
+    *out = made;
+    return IM_GPU_OK;
+}
+
+im_gpu_status im_gpu_canvas_resize(im_gpu_canvas *canvas) {
+    if (!canvas) return IM_GPU_INVALID;
+    int width = 0, height = 0;
+    if (!window_pixels(canvas->window, &width, &height)) return IM_GPU_FAILED;
+    if (width < 1 || height < 1) return IM_GPU_HIDDEN;
+    width = held(width);
+    height = held(height);
+    if (width == canvas->width && height == canvas->height && canvas->target) return IM_GPU_OK;
+    drop_picture(canvas); /* Windows changes no size while anybody holds a picture. */
+    im_gpu_status status = im_gpu_result(IM_IDXGISwapChain1_ResizeBuffers(canvas->chain, 0u, (uint32_t)width, (uint32_t)height, IM_DXGI_FORMAT_UNKNOWN, 0u));
+    if (status == IM_GPU_OK) {
+        canvas->width = width;
+        canvas->height = height;
+    }
+    im_gpu_status taken = take_picture(canvas); /* After a refusal, that of the old size. */
+    if (taken != IM_GPU_OK) drop_picture(canvas);
+    if (status == IM_GPU_OK) status = taken;
+    return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
+}
+
+void im_gpu_canvas_size(const im_gpu_canvas *canvas, int *width, int *height) {
+    if (width) *width = canvas ? canvas->width : 0;
+    if (height) *height = canvas ? canvas->height : 0;
+}
+
+im_gpu_status im_gpu_canvas_read(im_gpu_canvas *canvas, void *pixels, size_t size, size_t pitch) {
+    if (!canvas) return IM_GPU_INVALID;
+    if (!canvas->picture) return IM_GPU_FAILED;
+    im_gpu_texture_info info = { .format = IM_GPU_BGRA8, .width = canvas->width, .height = canvas->height, .depth = 1, .samples = 1 };
+    return im_gpu_read_pixels(canvas->gpu, (IM_ID3D11Resource *)canvas->picture, &info, false, 1, 0, 0, pixels, size, pitch);
+}
+
+im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
+    if (!canvas) return IM_GPU_INVALID;
+    if (!canvas->target) return IM_GPU_FAILED;
+    IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
+    if (result == IM_DXGI_STATUS_OCCLUDED) return IM_GPU_HIDDEN;
+    im_gpu_status status = im_gpu_result(result);
+    return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
+}
+
+void im_gpu_canvas_close(im_gpu_canvas *canvas) {
+    if (!canvas) return;
+    im_gpu *gpu = canvas->gpu;
+    free_canvas(canvas);
+    im_gpu_drop(gpu);
+}

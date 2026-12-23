@@ -1,4 +1,4 @@
-/* Test-only loader fault and telemetry hooks for src/gpu/gpu_win.c.
+/* Test-only fault and telemetry hooks for src/gpu/.
    Compiled only when IM_GPU_TEST_HOOKS is defined (ImpossibleGpuTest); never linked into shipping targets. */
 #pragma once
 #include <impossible/gpu.h>
@@ -33,7 +33,22 @@ typedef struct im_test_gpu_stats {
     uint32_t device_released;
     uint32_t context_released;
     uint32_t factory_released;
+    uint32_t calls; /* Of Direct3D and DXGI, a Release included. */
+    int32_t live;   /* Objects of them that were made and not released, without the device, its context and the factory. */
 } im_test_gpu_stats;
+
+/* Which device im_gpu_open takes: the first that opens, as in a program, or one of the two and never the other. */
+typedef enum im_test_gpu_driver { IM_GPU_DRIVER_ANY = 0, IM_GPU_DRIVER_CARD = 1, IM_GPU_DRIVER_SOFTWARE = 2 } im_test_gpu_driver;
+void im_test_gpu_use_driver(im_test_gpu_driver driver);
+im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu);
+
+/* Fails the next call of this name, such as "ID3D11Device_CreateBuffer", without making it. NULL takes that back. */
+void im_test_gpu_fail_next(const char *name);
+
+/* What im_d3d.h calls in the test build around each call of Direct3D (gpu_state.h). */
+bool im_test_gpu_fails(const char *name);
+int32_t im_test_gpu_made(const char *name, int32_t result);
+void im_test_gpu_seen(const char *name);
 
 /* Arms one-shot fault injection at the specified loader/creation operation boundary. */
 void im_test_gpu_set_open_fault(im_test_gpu_fault fault);

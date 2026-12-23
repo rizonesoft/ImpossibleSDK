@@ -49,6 +49,18 @@ _D3D_INTERFACE_CATALOG = {
             2: ("Release", "uint32_t", "IM_ID3D11Buffer *This", ""),
         },
     },
+    "ID3D11DepthStencilState": {
+        "iid": "0x03823efbu, 0x8d8fu, 0x4e1cu, {0x9au, 0xa2u, 0xf6u, 0x4bu, 0xb2u, 0xcbu, 0xfdu, 0xf1u}",
+        "slots": {
+            2: ("Release", "uint32_t", "IM_ID3D11DepthStencilState *This", ""),
+        },
+    },
+    "ID3D11DepthStencilView": {
+        "iid": "0x9fdac92au, 0x1876u, 0x48c3u, {0xafu, 0xadu, 0x25u, 0xb9u, 0x4fu, 0x84u, 0xa9u, 0xb6u}",
+        "slots": {
+            2: ("Release", "uint32_t", "IM_ID3D11DepthStencilView *This", ""),
+        },
+    },
     "ID3D11Device": {
         "iid": "0xdb6f6ddbu, 0xac77u, 0x4e88u, {0x82u, 0x53u, 0x81u, 0x9du, 0xf9u, 0xbbu, 0xf1u, 0x40u}",
         "slots": {
@@ -56,14 +68,18 @@ _D3D_INTERFACE_CATALOG = {
             2: ("Release", "uint32_t", "IM_ID3D11Device *This", ""),
             3: ("CreateBuffer", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_BUFFER_DESC *pDesc, const IM_D3D11_SUBRESOURCE_DATA *pInitialData, IM_ID3D11Buffer **ppBuffer", "pDesc, pInitialData, ppBuffer"),
             5: ("CreateTexture2D", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_TEXTURE2D_DESC *pDesc, const IM_D3D11_SUBRESOURCE_DATA *pInitialData, IM_ID3D11Texture2D **ppTexture2D", "pDesc, pInitialData, ppTexture2D"),
+            6: ("CreateTexture3D", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_TEXTURE3D_DESC *pDesc, const IM_D3D11_SUBRESOURCE_DATA *pInitialData, IM_ID3D11Texture3D **ppTexture3D", "pDesc, pInitialData, ppTexture3D"),
             7: ("CreateShaderResourceView", "IM_D3D_HRESULT", "IM_ID3D11Device *This, IM_ID3D11Resource *pResource, const IM_D3D11_SHADER_RESOURCE_VIEW_DESC *pDesc, IM_ID3D11ShaderResourceView **ppSRView", "pResource, pDesc, ppSRView"),
             9: ("CreateRenderTargetView", "IM_D3D_HRESULT", "IM_ID3D11Device *This, IM_ID3D11Resource *pResource, const IM_D3D11_RENDER_TARGET_VIEW_DESC *pDesc, IM_ID3D11RenderTargetView **ppRTView", "pResource, pDesc, ppRTView"),
+            10: ("CreateDepthStencilView", "IM_D3D_HRESULT", "IM_ID3D11Device *This, IM_ID3D11Resource *pResource, const IM_D3D11_DEPTH_STENCIL_VIEW_DESC *pDesc, IM_ID3D11DepthStencilView **ppDepthStencilView", "pResource, pDesc, ppDepthStencilView"),
             11: ("CreateInputLayout", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_INPUT_ELEMENT_DESC *pInputElementDescs, uint32_t NumElements, const void *pShaderBytecodeWithInputSignature, size_t BytecodeLength, IM_ID3D11InputLayout **ppInputLayout", "pInputElementDescs, NumElements, pShaderBytecodeWithInputSignature, BytecodeLength, ppInputLayout"),
             12: ("CreateVertexShader", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const void *pShaderBytecode, size_t BytecodeLength, IM_ID3D11ClassLinkage *pClassLinkage, IM_ID3D11VertexShader **ppVertexShader", "pShaderBytecode, BytecodeLength, pClassLinkage, ppVertexShader"),
             15: ("CreatePixelShader", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const void *pShaderBytecode, size_t BytecodeLength, IM_ID3D11ClassLinkage *pClassLinkage, IM_ID3D11PixelShader **ppPixelShader", "pShaderBytecode, BytecodeLength, pClassLinkage, ppPixelShader"),
             20: ("CreateBlendState", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_BLEND_DESC *pBlendStateDesc, IM_ID3D11BlendState **ppBlendState", "pBlendStateDesc, ppBlendState"),
+            21: ("CreateDepthStencilState", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_DEPTH_STENCIL_DESC *pDepthStencilDesc, IM_ID3D11DepthStencilState **ppDepthStencilState", "pDepthStencilDesc, ppDepthStencilState"),
             22: ("CreateRasterizerState", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_RASTERIZER_DESC *pRasterizerDesc, IM_ID3D11RasterizerState **ppRasterizerState", "pRasterizerDesc, ppRasterizerState"),
             23: ("CreateSamplerState", "IM_D3D_HRESULT", "IM_ID3D11Device *This, const IM_D3D11_SAMPLER_DESC *pSamplerDesc, IM_ID3D11SamplerState **ppSamplerState", "pSamplerDesc, ppSamplerState"),
+            30: ("CheckMultisampleQualityLevels", "IM_D3D_HRESULT", "IM_ID3D11Device *This, uint32_t Format, uint32_t SampleCount, uint32_t *pNumQualityLevels", "Format, SampleCount, pNumQualityLevels"),
             39: ("GetDeviceRemovedReason", "IM_D3D_HRESULT", "IM_ID3D11Device *This", ""),
         },
     },
@@ -83,16 +99,24 @@ _D3D_INTERFACE_CATALOG = {
             17: ("IASetInputLayout", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11InputLayout *pInputLayout", "pInputLayout"),
             18: ("IASetVertexBuffers", "void", "IM_ID3D11DeviceContext *This, uint32_t StartSlot, uint32_t NumBuffers, IM_ID3D11Buffer *const *ppVertexBuffers, const uint32_t *pStrides, const uint32_t *pOffsets", "StartSlot, NumBuffers, ppVertexBuffers, pStrides, pOffsets"),
             19: ("IASetIndexBuffer", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Buffer *pIndexBuffer, uint32_t Format, uint32_t Offset", "pIndexBuffer, Format, Offset"),
+            20: ("DrawIndexedInstanced", "void", "IM_ID3D11DeviceContext *This, uint32_t IndexCountPerInstance, uint32_t InstanceCount, uint32_t StartIndexLocation, int32_t BaseVertexLocation, uint32_t StartInstanceLocation", "IndexCountPerInstance, InstanceCount, StartIndexLocation, BaseVertexLocation, StartInstanceLocation"),
             24: ("IASetPrimitiveTopology", "void", "IM_ID3D11DeviceContext *This, uint32_t Topology", "Topology"),
+            25: ("VSSetShaderResources", "void", "IM_ID3D11DeviceContext *This, uint32_t StartSlot, uint32_t NumViews, IM_ID3D11ShaderResourceView *const *ppShaderResourceViews", "StartSlot, NumViews, ppShaderResourceViews"),
+            26: ("VSSetSamplers", "void", "IM_ID3D11DeviceContext *This, uint32_t StartSlot, uint32_t NumSamplers, IM_ID3D11SamplerState *const *ppSamplers", "StartSlot, NumSamplers, ppSamplers"),
             33: ("OMSetRenderTargets", "void", "IM_ID3D11DeviceContext *This, uint32_t NumViews, IM_ID3D11RenderTargetView *const *ppRenderTargetViews, IM_ID3D11DepthStencilView *pDepthStencilView", "NumViews, ppRenderTargetViews, pDepthStencilView"),
             35: ("OMSetBlendState", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11BlendState *pBlendState, const float BlendFactor[4], uint32_t SampleMask", "pBlendState, BlendFactor, SampleMask"),
+            36: ("OMSetDepthStencilState", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11DepthStencilState *pDepthStencilState, uint32_t StencilRef", "pDepthStencilState, StencilRef"),
             43: ("RSSetState", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11RasterizerState *pRasterizerState", "pRasterizerState"),
             44: ("RSSetViewports", "void", "IM_ID3D11DeviceContext *This, uint32_t NumViewports, const IM_D3D11_VIEWPORT *pViewports", "NumViewports, pViewports"),
             45: ("RSSetScissorRects", "void", "IM_ID3D11DeviceContext *This, uint32_t NumRects, const IM_D3D_RECT *pRects", "NumRects, pRects"),
             47: ("CopyResource", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, IM_ID3D11Resource *pSrcResource", "pDstResource, pSrcResource"),
             48: ("UpdateSubresource", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, const IM_D3D11_BOX *pDstBox, const void *pSrcData, uint32_t SrcRowPitch, uint32_t SrcDepthPitch", "pDstResource, DstSubresource, pDstBox, pSrcData, SrcRowPitch, SrcDepthPitch"),
             50: ("ClearRenderTargetView", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11RenderTargetView *pRenderTargetView, const float ColorRGBA[4]", "pRenderTargetView, ColorRGBA"),
+            53: ("ClearDepthStencilView", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11DepthStencilView *pDepthStencilView, uint32_t ClearFlags, float Depth, uint8_t Stencil", "pDepthStencilView, ClearFlags, Depth, Stencil"),
+            54: ("GenerateMips", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11ShaderResourceView *pShaderResourceView", "pShaderResourceView"),
+            57: ("ResolveSubresource", "void", "IM_ID3D11DeviceContext *This, IM_ID3D11Resource *pDstResource, uint32_t DstSubresource, IM_ID3D11Resource *pSrcResource, uint32_t SrcSubresource, uint32_t Format", "pDstResource, DstSubresource, pSrcResource, SrcSubresource, Format"),
             110: ("ClearState", "void", "IM_ID3D11DeviceContext *This", ""),
+            111: ("Flush", "void", "IM_ID3D11DeviceContext *This", ""),
         },
     },
     "ID3D11InputLayout": {
@@ -135,6 +159,12 @@ _D3D_INTERFACE_CATALOG = {
         "iid": "0x6f15aaf2u, 0xd208u, 0x4e89u, {0x9au, 0xb4u, 0x48u, 0x95u, 0x35u, 0xd3u, 0x4fu, 0x9cu}",
         "slots": {
             2: ("Release", "uint32_t", "IM_ID3D11Texture2D *This", ""),
+        },
+    },
+    "ID3D11Texture3D": {
+        "iid": "0x037e866eu, 0xf56du, 0x4357u, {0xa8u, 0xafu, 0x9du, 0xabu, 0xbeu, 0x6eu, 0x25u, 0x0eu}",
+        "slots": {
+            2: ("Release", "uint32_t", "IM_ID3D11Texture3D *This", ""),
         },
     },
     "ID3D11VertexShader": {
@@ -208,13 +238,22 @@ typedef struct IM_D3D_RECT {
     int32_t bottom;
 } IM_D3D_RECT;
 
+/* The test build counts each call and may fail the next of a name; everywhere else these are the call alone. */
+#ifndef IM_D3D_TRY
+#define IM_D3D_TRY(name, call) (call)
+#define IM_D3D_SEEN(name) ((void)0)
+#endif
+
 #define IM_D3D_S_OK ((IM_D3D_HRESULT)0)
 #define IM_D3D_FAILED(hr) ((IM_D3D_HRESULT)(hr) < 0)
+#define IM_D3D_E_FAIL ((IM_D3D_HRESULT)0x80004005u)
+#define IM_D3D_E_INVALIDARG ((IM_D3D_HRESULT)0x80070057u)
 #define IM_D3D_SUCCEEDED(hr) ((IM_D3D_HRESULT)(hr) >= 0)
 
 #define IM_DXGI_ERROR_DEVICE_REMOVED ((IM_D3D_HRESULT)0x887A0005u)
 #define IM_DXGI_ERROR_DEVICE_RESET ((IM_D3D_HRESULT)0x887A0007u)
 #define IM_DXGI_ERROR_UNSUPPORTED ((IM_D3D_HRESULT)0x887A0004u)
+#define IM_DXGI_STATUS_OCCLUDED ((IM_D3D_HRESULT)0x087A0001)
 
 #define IM_D3D11_SDK_VERSION 7u
 #define IM_D3D_DRIVER_TYPE_HARDWARE 1u
@@ -223,7 +262,12 @@ typedef struct IM_D3D_RECT {
 
 #define IM_DXGI_FORMAT_UNKNOWN 0u
 #define IM_DXGI_FORMAT_R32G32B32A32_FLOAT 2u
+#define IM_DXGI_FORMAT_R32G32B32_FLOAT 6u
+#define IM_DXGI_FORMAT_R16G16B16A16_FLOAT 10u
 #define IM_DXGI_FORMAT_R32G32_FLOAT 16u
+#define IM_DXGI_FORMAT_D32_FLOAT 40u
+#define IM_DXGI_FORMAT_R32_FLOAT 41u
+#define IM_DXGI_FORMAT_R8_UNORM 61u
 #define IM_DXGI_FORMAT_R8G8B8A8_UNORM 28u
 #define IM_DXGI_FORMAT_R16_UINT 57u
 #define IM_DXGI_FORMAT_R32_UINT 42u
@@ -249,6 +293,9 @@ typedef struct IM_D3D_RECT {
 #define IM_D3D11_BIND_CONSTANT_BUFFER 0x4u
 #define IM_D3D11_BIND_SHADER_RESOURCE 0x8u
 #define IM_D3D11_BIND_RENDER_TARGET 0x20u
+#define IM_D3D11_BIND_DEPTH_STENCIL 0x40u
+#define IM_D3D11_RESOURCE_MISC_GENERATE_MIPS 0x1u
+#define IM_D3D11_CLEAR_DEPTH 0x1u
 
 #define IM_D3D11_CPU_ACCESS_WRITE 0x10000u
 #define IM_D3D11_CPU_ACCESS_READ 0x20000u
@@ -260,8 +307,13 @@ typedef struct IM_D3D_RECT {
 
 #define IM_D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST 4u
 #define IM_D3D11_INPUT_PER_VERTEX_DATA 0u
+#define IM_D3D11_INPUT_PER_INSTANCE_DATA 1u
 #define IM_D3D11_SRV_DIMENSION_TEXTURE2D 4u
 #define IM_D3D11_RTV_DIMENSION_TEXTURE2D 4u
+#define IM_D3D11_RTV_DIMENSION_TEXTURE3D 8u
+#define IM_D3D11_DEPTH_WRITE_MASK_ZERO 0u
+#define IM_D3D11_DEPTH_WRITE_MASK_ALL 1u
+#define IM_D3D11_STENCIL_OP_KEEP 1u
 
 #define IM_D3D11_BLEND_ZERO 1u
 #define IM_D3D11_BLEND_ONE 2u
@@ -279,6 +331,7 @@ typedef struct IM_D3D_RECT {
 #define IM_D3D11_TEXTURE_ADDRESS_WRAP 1u
 #define IM_D3D11_TEXTURE_ADDRESS_CLAMP 3u
 #define IM_D3D11_COMPARISON_NEVER 1u
+#define IM_D3D11_COMPARISON_LESS_EQUAL 4u
 #define IM_D3D11_COMPARISON_ALWAYS 8u
 
 typedef struct IM_DXGI_SAMPLE_DESC {
@@ -346,6 +399,39 @@ typedef struct IM_D3D11_TEXTURE2D_DESC {
     uint32_t MiscFlags;
 } IM_D3D11_TEXTURE2D_DESC;
 
+typedef struct IM_D3D11_TEXTURE3D_DESC {
+    uint32_t Width;
+    uint32_t Height;
+    uint32_t Depth;
+    uint32_t MipLevels;
+    uint32_t Format;
+    uint32_t Usage;
+    uint32_t BindFlags;
+    uint32_t CPUAccessFlags;
+    uint32_t MiscFlags;
+} IM_D3D11_TEXTURE3D_DESC;
+
+typedef struct IM_D3D11_DEPTH_STENCILOP_DESC {
+    uint32_t StencilFailOp;
+    uint32_t StencilDepthFailOp;
+    uint32_t StencilPassOp;
+    uint32_t StencilFunc;
+} IM_D3D11_DEPTH_STENCILOP_DESC;
+
+typedef struct IM_D3D11_DEPTH_STENCIL_DESC {
+    IM_D3D_BOOL DepthEnable;
+    uint32_t DepthWriteMask;
+    uint32_t DepthFunc;
+    IM_D3D_BOOL StencilEnable;
+    uint8_t StencilReadMask;
+    uint8_t StencilWriteMask;
+    IM_D3D11_DEPTH_STENCILOP_DESC FrontFace;
+    IM_D3D11_DEPTH_STENCILOP_DESC BackFace;
+} IM_D3D11_DEPTH_STENCIL_DESC;
+
+/* The view of a whole texture is made without a description, so only its name is needed. */
+typedef struct IM_D3D11_DEPTH_STENCIL_VIEW_DESC IM_D3D11_DEPTH_STENCIL_VIEW_DESC;
+
 typedef struct IM_D3D11_TEX2D_SRV {
     uint32_t MostDetailedMip;
     uint32_t MipLevels;
@@ -364,11 +450,18 @@ typedef struct IM_D3D11_TEX2D_RTV {
     uint32_t MipSlice;
 } IM_D3D11_TEX2D_RTV;
 
+typedef struct IM_D3D11_TEX3D_RTV {
+    uint32_t MipSlice;
+    uint32_t FirstWSlice;
+    uint32_t WSize;
+} IM_D3D11_TEX3D_RTV;
+
 typedef struct IM_D3D11_RENDER_TARGET_VIEW_DESC {
     uint32_t Format;
     uint32_t ViewDimension;
     union {
         IM_D3D11_TEX2D_RTV Texture2D;
+        IM_D3D11_TEX3D_RTV Texture3D;
         uint32_t _raw[3];
     };
 } IM_D3D11_RENDER_TARGET_VIEW_DESC;
@@ -448,7 +541,6 @@ typedef struct IM_IUnknown IM_IUnknown;
 typedef struct IM_ID3D11Resource IM_ID3D11Resource;
 typedef struct IM_ID3D11ClassLinkage IM_ID3D11ClassLinkage;
 typedef struct IM_ID3D11ClassInstance IM_ID3D11ClassInstance;
-typedef struct IM_ID3D11DepthStencilView IM_ID3D11DepthStencilView;
 typedef struct IM_IDXGIOutput IM_IDXGIOutput;
 """
 
@@ -598,8 +690,12 @@ def render_d3d_header(by_iface, resolved_pairs):
             call_args = f"This, {arg_names}" if arg_names else "This"
             lines.append(f"static inline {ret} IM_{iface}_{mname}({params}) {{")
             if ret == "void":
+                lines.append(f"    IM_D3D_SEEN({iface}_{mname});")
                 lines.append(f"    This->lpVtbl->{mname}({call_args});")
+            elif ret == "IM_D3D_HRESULT":
+                lines.append(f"    return IM_D3D_TRY({iface}_{mname}, This->lpVtbl->{mname}({call_args}));")
             else:
+                lines.append(f"    IM_D3D_SEEN({iface}_{mname});")
                 lines.append(f"    return This->lpVtbl->{mname}({call_args});")
             lines.append("}")
         lines.append("")

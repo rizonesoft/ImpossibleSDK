@@ -1,6 +1,6 @@
 # GPU Tier Workloads
 
-Tier 6 (`GPU`) in `abi/tiers.json` lists only the Direct3D 11 and DXGI COM methods required by two concrete workloads and nothing more. Both workloads require feature level `D3D_FEATURE_LEVEL_11_0` (`0xb000`).
+Tier 6 (`GPU`) in `abi/tiers.json` lists only the Direct3D 11 and DXGI COM methods required by three concrete workloads and nothing more. All of them require feature level `D3D_FEATURE_LEVEL_11_0` (`0xb000`).
 
 ## Shader bytecode format and build-time compiler
 
@@ -107,3 +107,25 @@ Target sample: `samples/gpu/main.c` and the Windows half of `gpu` (`src/gpu/devi
 | IDXGISwapChain1 | Present | src/gpu/draw.c (TODO-03-gpu.md:182) | Present canvas frame |
 | IDXGISwapChain1 | ResizeBuffers | src/gpu/device.c (TODO-03-gpu.md:183) | Resize swap chain |
 | IDXGISwapChain1 | Release | src/gpu/device.c (TODO-03-gpu.md:203) | Release swap chain |
+
+## Workload 3: Screensavers
+
+The savers of `rizonesoft/Screensavers` draw scenes with depth and four samples in `R16G16B16A16_FLOAT`, resolve them, make every smaller level on the card for the glow, render a volume of noise slice by slice, draw thousands of shapes in one call, and read a texture in the vertex shader. Their request names each method (Heliograph 1797466157632118-df992e); what they share with the workloads above is listed there.
+
+| Interface | Method | Source | Why |
+| --- | --- | --- | --- |
+| ID3D11Device | CreateTexture3D | src/gpu/resources.c | Noise that is a volume |
+| ID3D11Device | CreateDepthStencilView | src/gpu/resources.c | Depth of a scene |
+| ID3D11Device | CreateDepthStencilState | src/gpu/draw.c | Nearer shapes win |
+| ID3D11Device | CheckMultisampleQualityLevels | src/gpu/resources.c | Are four samples possible |
+| ID3D11DeviceContext | ClearDepthStencilView | src/gpu/draw.c | Empty depth for a frame |
+| ID3D11DeviceContext | OMSetDepthStencilState | src/gpu/draw.c | Test and write depth |
+| ID3D11DeviceContext | ResolveSubresource | src/gpu/resources.c | Four samples to one |
+| ID3D11DeviceContext | GenerateMips | src/gpu/resources.c | Smaller levels for glow |
+| ID3D11DeviceContext | DrawIndexedInstanced | src/gpu/draw.c | Thousands of equal shapes |
+| ID3D11DeviceContext | VSSetShaderResources | src/gpu/draw.c | Heights read per vertex |
+| ID3D11DeviceContext | VSSetSamplers | src/gpu/draw.c | Sampler of that texture |
+| ID3D11DeviceContext | Flush | src/gpu/device.c | Free a swap chain of a window |
+| ID3D11Texture3D | Release | src/gpu/resources.c | Release the volume |
+| ID3D11DepthStencilView | Release | src/gpu/resources.c | Release the depth view |
+| ID3D11DepthStencilState | Release | src/gpu/resources.c | Release the depth state |

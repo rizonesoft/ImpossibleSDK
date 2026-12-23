@@ -23,7 +23,12 @@
     "src/worker_win.c",
     "src/sound_out.c",
     "src/sound_win.c",
-    "src/gpu/gpu_win.c"
+    "src/window_native.h",
+    "src/gpu/gpu_win.c",
+    "src/gpu/shader.c",
+    "src/gpu/resources.c",
+    "src/gpu/draw.c",
+    "src/gpu/device.c"
   ],
   "parts": [
     {

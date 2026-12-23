@@ -378,15 +378,20 @@ if(NOT TARGET ImpossibleUISimd)
         TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
+set(_im_gpu_sources "")
+foreach(_im_gpu_file IN ITEMS gpu_win.c shader.c resources.c draw.c device.c)
+    list(APPEND _im_gpu_sources "${IMPOSSIBLE_SDK_DIR}/src/gpu/${_im_gpu_file}")
+endforeach()
+
 if(NOT TARGET ImpossibleGpu)
     add_library(ImpossibleGpu STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
-        "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c")
+        ${_im_gpu_sources})
     target_include_directories(ImpossibleGpu PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
     _impossible_compile(ImpossibleGpu)
     set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
         COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
-    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
+    set_source_files_properties(${_im_gpu_sources} PROPERTIES
         COMPILE_OPTIONS "-include;${_im_private_h}"
         OBJECT_DEPENDS "${_im_private_h}")
     add_dependencies(ImpossibleGpu ImpossibleWinImportsGen)
@@ -406,14 +411,14 @@ if(NOT TARGET ImpossibleGpuTest)
     if(_im_gpu_src_real STREQUAL _im_gpu_sdk_real)
         add_library(ImpossibleGpuTest STATIC EXCLUDE_FROM_ALL
             "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
-            "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c"
+            ${_im_gpu_sources}
             "${IMPOSSIBLE_SDK_DIR}/src/test_marker.c")
         target_include_directories(ImpossibleGpuTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
         target_compile_definitions(ImpossibleGpuTest PRIVATE IM_GPU_TEST_HOOKS=1)
         _impossible_compile(ImpossibleGpuTest)
         set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
             COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
-        set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
+        set_source_files_properties(${_im_gpu_sources} PROPERTIES
             COMPILE_OPTIONS "-include;${_im_private_h}"
             OBJECT_DEPENDS "${_im_private_h}")
         add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)

@@ -62,6 +62,13 @@ target_include_directories(control-shots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 impossible_add_test_program(test-controls CONSOLE TIER 0 SOURCES tests/fixtures/test_controls.c)
 impossible_add_test_program(test-commands-lists CONSOLE TIER 0 SOURCES tests/fixtures/test_commands_lists.c)
 impossible_add_test_program(gpu-loader-test CONSOLE GPU TIER 6 SOURCES tests/fixtures/gpu_loader_test.c)
+impossible_add_test_program(gpu-draw-test CONSOLE GPU TIER 6 SOURCES tests/fixtures/gpu_draw_test.c)
+foreach(entry IN ITEMS vs_plain vs_many vs_high vs_deep)
+    impossible_add_shader(gpu-draw-test SOURCE tests/fixtures/gpu_draw.hlsl PROFILE vs_5_0 SYMBOL ${entry} ENTRY ${entry})
+endforeach()
+foreach(entry IN ITEMS ps_picture ps_color)
+    impossible_add_shader(gpu-draw-test SOURCE tests/fixtures/gpu_draw.hlsl PROFILE ps_5_0 SYMBOL ${entry} ENTRY ${entry})
+endforeach()
 
 # Breaks the rules on purpose, so the tests can see the check refuse it.
 impossible_add_test_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbidden.c)

@@ -15,6 +15,12 @@ const char *im_gpu_status_name(im_gpu_status status) {
         return "no_memory";
     case IM_GPU_INVALID:
         return "invalid";
+    case IM_GPU_UNSUPPORTED:
+        return "unsupported";
+    case IM_GPU_FAILED:
+        return "failed";
+    case IM_GPU_HIDDEN:
+        return "hidden";
     default:
         return "unknown";
     }

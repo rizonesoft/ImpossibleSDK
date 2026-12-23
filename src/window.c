@@ -2,6 +2,7 @@
 #include <impossible/settings.h>
 #include <impossible/window.h>
 #include "window_state.h"
+#include "window_native.h"
 #include "monitor_lookup.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -2789,6 +2790,10 @@ bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {
     window->backdrop_active = (backdrop != IM_BACKDROP_NONE);
     (void)window_invalidate_full(window, handle);
     return true;
+}
+
+void *im_window_native(const im_window *window) {
+    return window && window->state && !window->state->closing ? window->state->native : NULL;
 }
 
 static bool parent_valid(HWND parent, HWND handle, bool preview) {
