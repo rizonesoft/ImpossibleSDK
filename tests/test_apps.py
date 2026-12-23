@@ -1555,6 +1555,13 @@ class ProgramLimits(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "missing hover_ms"):  # the number before the name of an import may be anything
             self.hold(None, data=WINDOW.replace(b"\0CreateWindowExW", b"\1CreateWindowExW"))
 
+    def test_a_program_that_says_no_window_is_started_whatever_its_file_looks_like(self):
+        for data in (WINDOW, WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")):
+            with mock.patch("program_limits.measure", return_value={"file_kb": 100, "opened": False, "ended": 3}), \
+                    mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Demo: a plain start opens no window and ends with 3"):
+                app_build.hold_limits([({"name": "Demo", "limits": {"no_window": "Windows starts it", "file_kb": 110}}, Path("Demo.exe"), data)], out)
+
     def test_a_window_without_limits_beside_others_is_refused_unless_it_is_marked_as_not_shipped(self):
         with tempfile.TemporaryDirectory() as out:
             app_build.hold_limits([], out)

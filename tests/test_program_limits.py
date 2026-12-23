@@ -67,10 +67,17 @@ class Verdict(unittest.TestCase):
             self.assertEqual(len(faults), len(said))
             self.assertTrue(all(part in fault for part, fault in zip(said, faults)), faults)
 
+    def test_only_a_build_asks_about_the_start(self):
+        with mock.patch.object(limits, "measure") as measure, mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stop:
+            limits.main(["Demo.exe", "--only", "start", "--suggest"])
+        self.assertEqual((stop.exception.code, measure.called), (2, False))
+
     @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
     def test_a_real_start_with_and_without_a_window(self):
         own = {"no_window": "it ends at once", "file_kb": 1000}
         self.assertTrue(limits.hold(FIXTURE, own)[1]["opened"])
+        # Its windows are gone again after a moment and it ends with 0.
+        self.assertTrue(limits.hold(BUILD / "reopen.exe", own)[1]["opened"])
         self.assertEqual(limits.hold(FIXTURE.with_name("test-transform.exe"), own)[1] | {"file_kb": 0}, {"file_kb": 0, "opened": False, "ended": 0})
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):

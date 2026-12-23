@@ -76,7 +76,8 @@ static int host_process(bool parent, bool preview) {
 static WNDPROC shown;
 static int asked;
 static LRESULT CALLBACK count_asked(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
-    if (message == WM_NCHITTEST) asked++;
+    im_window *window = (im_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
+    if (message == WM_NCHITTEST && window && window->state && window->state->closing) asked++;
     return shown(handle, message, wide, longer);
 }
 

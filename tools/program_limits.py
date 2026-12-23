@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure how fast a program answers and what it uses, on its real window.
 
-    python tools/program_limits.py <program.exe> [--json] [--only time|resources|start] [-- <arguments of the program>]
+    python tools/program_limits.py <program.exe> [--json] [--only time|resources] [-- <arguments of the program>]
 
 The program runs on a private desktop, so nothing shows on the screen and no input is taken from it. Its window is made
 as large as it is at 150 percent. It gets 40 hovers, 40 presses and 40 keys, and each is timed until the window has drawn:
@@ -18,7 +18,7 @@ thread that is ready waits longer than 10 ms for the processor, a time above its
 "not measured" (exit code 2), and has to be measured again. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
-A program whose app.json says `no_window` is only started: it has to end with 0 and show no window (`--only start`).
+A program whose app.json says `no_window` is only started: it has to end with 0 and show no window.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
@@ -161,7 +161,7 @@ def measure(program, arguments=(), only=None, timeout=600, limits=None):
 
 # ---- inside: Windows only, on the private desktop ----
 class Program:
-    def __init__(self, command, home=None):
+    def __init__(self, command, home=None, watch=False):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -177,8 +177,12 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent)
+        held = 0x00000004 if watch else 0  # CREATE_SUSPENDED, until the watch below is there
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent,
+                                      creationflags=held)
         self.handle = w.HANDLE(int(self.child._handle))
+        if watch:
+            self.watch()
         self.window = None
         self.restless = self.ticks = False
         self.turn, self.waits = 0, []
@@ -250,14 +254,34 @@ class Program:
             time.sleep(0.005)
         raise NotMeasured("no window of the SDK showed a picture within 30 s")
 
+    def watch(self):
+        """Remember each window that the program shows, also one that is gone a moment later, and let it run."""
+        c, w = self.c, self.w
+        self.shown = []
+        kind = c.WINFUNCTYPE(None, w.HANDLE, w.DWORD, w.HWND, w.LONG, w.LONG, w.DWORD, w.DWORD)
+        self.noted = kind(lambda _hook, _event, window, thing, _child, _thread, _time: self.shown.append(window) if thing == 0 else None)
+        self.user.SetWinEventHook.argtypes = [w.DWORD, w.DWORD, w.HMODULE, kind, w.DWORD, w.DWORD, w.DWORD]
+        self.user.SetWinEventHook.restype = w.HANDLE
+        try:
+            if not self.user.SetWinEventHook(0x8002, 0x8002, None, self.noted, self.child.pid, 0, 0):  # EVENT_OBJECT_SHOW
+                raise NotMeasured("Windows did not say which windows the program shows")
+            if c.WinDLL("ntdll").NtResumeProcess(self.handle):
+                raise NotMeasured("the program could not be started")
+        except NotMeasured:
+            self.close()
+            raise
+
     def end(self):
-        """Whether a plain start opened a window, and the code of one that ended without."""
-        end = time.monotonic() + 30
+        """Whether a plain start showed a window, and the code of one that ended without. Needs `watch`."""
+        message, end = self.w.MSG(), time.monotonic() + 30
         while time.monotonic() < end:
-            if self.windows():
+            ended = self.child.poll()  # before the messages: what it showed until then has been posted
+            while self.user.PeekMessageW(self.c.byref(message), None, 0, 0, 1):
+                self.user.DispatchMessageW(self.c.byref(message))
+            if self.shown:
                 return {"opened": True, "ended": None}
-            if self.child.poll() is not None:
-                return {"opened": False, "ended": self.child.returncode}
+            if ended is not None:
+                return {"opened": False, "ended": ended}
             time.sleep(0.002)
         raise NotMeasured("the program opened no window and did not end within 30 s")
 
@@ -452,7 +476,7 @@ def inside(command, only, limits):
     program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
         if only == "start":
-            program = Program(command, home)
+            program = Program(command, home, watch=True)
             print("RESULT " + json.dumps(result | program.end()))
             return 0
         starts, waits = [], []
@@ -518,7 +542,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
     parser.add_argument("arguments", nargs="*")
-    parser.add_argument("--only", choices=("time", "resources", "start"))
+    parser.add_argument("--only", choices=("time", "resources", "start"), metavar="{time,resources}")
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
@@ -526,6 +550,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.inside:
         return inside([str(args.program), *args.arguments], args.only, args.limits)
+    if args.only == "start":
+        parser.error("argument --only: invalid choice: 'start': the build asks that, from no_window in app.json")
     try:
         result = measure(args.program, args.arguments, args.only)
     except NotMeasured as why:
@@ -533,9 +559,6 @@ def main(argv=None):
         return 2
     if args.suggest:
         print(json.dumps({"limits": suggest(result)}, indent=2))
-        return 0
-    if args.only == "start":
-        print(json.dumps(result))
         return 0
     print(json.dumps(result, indent=1) if args.json else "\n".join(f"{name:22} {value}" for name, value in result.items()))
     keep = [name for name in LIMITS if (name in ("hover_ms", "press_ms", "key_ms", "first_picture_ms")) != (args.only == "resources") or not args.only]
