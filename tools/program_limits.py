@@ -16,8 +16,8 @@ median above the limit, the first picture only when twelve starts are, and growt
 drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
-"not measured" (exit code 2), and has to be measured again. A program that is built in WSL is started from a copy on a
-disk of Windows, or its start would be the time of the file share between the two. A program that draws
+"not measured" (exit code 2), and has to be measured again. A program that is built in WSL and stands alone is
+started from a copy on a disk of Windows, or its start would be the time of the file share between the two. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
@@ -57,8 +57,9 @@ SPANS = {"memory_growth_kb": 8, "handle_growth": 3, "gdi_growth": 3, "user_growt
 LATE = 5000  # so many milliseconds a picture may still come that the window waits for
 THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
 HOME = "impossible-limits-"  # the temporary folder of one run
+HOME_IS_LEFT = "the temporary folder is still in use"
 OF_THE_BUILD = {"CMakeFiles", "CMakeCache.txt", "cmake_install.cmake", "build.ninja", "objects.json", "generated", "test", "visual"}
-MADE = {".exe", ".a", ".lib", ".obj", ".o", ".pdb", ".dbg", ".h"}  # other programs too: each stands for itself
+MADE = {".exe", ".a", ".lib", ".obj", ".o", ".pdb", ".dbg", ".h"}  # other programs of the build too
 BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
 # How far a limit may be above twice what the program takes. With Direct3D the driver takes its memory in the process: the
 # same program has 12 MB on a computer without a graphics card and 60 MB on one with, so a limit that fits both is not loose.
@@ -147,31 +148,49 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     command = [*tool, "--inside", name(Path(program).resolve()), "--home", home,
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
+    done = left = None
     try:
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True)
     except subprocess.TimeoutExpired:
-        # It was ended with everything that it had started, before it could take its folder away.
-        private_desktop.run([*tool, "--forget", home], capture_output=True, timeout=300, force_private=True)
-        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
+        pass
+    finally:
+        # A run that was ended, by its time or by a person, takes nothing away, and a helper of the program can hold a file until all ends.
+        if not done or HOME_IS_LEFT in done.stderr:
+            left = not forget(tool, home)
+    more = f", and its folder {home} is left in the temporary folder of Windows" if left else ""
+    if not done:
+        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s{more}")
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
-        raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])
+        raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:] + more)
+    if left:
+        print(f"{Path(program).name} is measured{more}", file=sys.stderr)
     return json.loads(lines[-1][7:])
 
 
+def forget(tool, home):
+    """Take the folder of a run away once everything that it started has ended, and say whether it is gone."""
+    import private_desktop
+    try:
+        return private_desktop.run([*tool, "--forget", home], capture_output=True, timeout=300, force_private=True).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def near(program, folder):
-    """The program on a disk of this computer, with all that lies beside it but what only the build needs. For Windows a folder of WSL is
-    on the network: each start reads the whole file through it, for seconds on a busy computer, and none of that is the program's own time."""
-    if not str(program).startswith("\\\\"):
+    """The program on a disk of this computer, if it stands alone. For Windows a folder of WSL is on the network: each start reads the
+    whole file through it, for seconds on a busy computer, and none of that is the program's own time. One with anything beside it
+    that no build made may read that, so it stays where it is and its start counts with the network."""
+    if not str(program).startswith("\\\\") or any(each.name != program.name and each.name[0] != "." and each.name not in OF_THE_BUILD
+                                                 and each.suffix.lower() not in MADE for each in program.parent.iterdir()):
         return program
-    shutil.copytree(program.parent, folder, copy_function=shutil.copyfile, ignore=lambda _, names: [
-        name for name in names if name != program.name and (name[0] == "." or name in OF_THE_BUILD or Path(name).suffix.lower() in MADE)])
-    return folder / program.name
+    folder.mkdir()
+    return Path(shutil.copyfile(program, folder / program.name))
 
 
 # ---- inside: Windows only, on the private desktop ----
 class Program:
-    def __init__(self, command, home=None, folder=None):
+    def __init__(self, command, home=None):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -187,7 +206,7 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=folder or Path(command[0]).parent)
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
         self.restless = self.ticks = False
@@ -535,11 +554,11 @@ def inside(command, only, limits, home):
     try:
         user = home / "user"
         user.mkdir(parents=True)
-        folder, command = Path(command[0]).parent, [str(near(Path(command[0]), home / "program")), *command[1:]]
-        result["copied"] = Path(command[0]).parent != folder
+        place = near(Path(command[0]), home / "program")
+        result["copied"], command = str(place) != command[0], [str(place), *command[1:]]
         starts, waits = [], []
         while True:
-            program = Program(command, user, folder)
+            program = Program(command, user)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
@@ -590,6 +609,8 @@ def inside(command, only, limits, home):
         if program:
             program.close()
         shutil.rmtree(home, ignore_errors=True)
+        if home.exists():
+            print(HOME_IS_LEFT, file=sys.stderr)
     print("RESULT " + json.dumps(result))
     return 0
 
@@ -614,8 +635,9 @@ def main(argv=None):
     parser.add_argument("--forget", type=folder_name, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.forget:
-        shutil.rmtree(Path(tempfile.gettempdir(), args.forget), ignore_errors=True)
-        return 0
+        folder = Path(tempfile.gettempdir(), args.forget)
+        shutil.rmtree(folder, ignore_errors=True)
+        return int(folder.exists())
     if not args.program:
         parser.error("the following arguments are required: program")
     if args.inside:

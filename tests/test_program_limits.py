@@ -3,6 +3,7 @@ import concurrent.futures
 import contextlib
 import io
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -73,17 +74,21 @@ class Verdict(unittest.TestCase):
             parent = property(lambda self: Path(super().__str__()).parent)
         with tempfile.TemporaryDirectory() as temp:
             build, home = Path(temp, "build"), Path(temp, "home")
-            for folder in (home, build / "data", build / "CMakeFiles"):
+            for folder in (home, build / "CMakeFiles", build / ".objects"):
                 folder.mkdir(parents=True)
-            for name in ("one.exe", "one.dll", "words.dat", "data/more.dat", "other.exe", "libone.a", ".ninja_log", "CMakeFiles/one.o"):
+            for name in ("one.exe", "other.exe", "libone.a", ".ninja_log", "build.ninja"):
                 (build / name).write_text(name)
             self.assertEqual(limits.near(build / "one.exe", home / "local"), build / "one.exe")
             self.assertEqual(list(home.iterdir()), [])
             copy = limits.near(Shared(build / "one.exe"), home / "program")
-            self.assertEqual(copy, home / "program/one.exe")
-            kept = ("one.exe", "one.dll", "words.dat", "data/more.dat")
-            self.assertEqual({file.relative_to(copy.parent).as_posix(): file.read_text() for file in copy.parent.rglob("*") if file.is_file()},
-                             {name: name for name in kept})
+            self.assertEqual((copy, [each.name for each in copy.parent.iterdir()]), (home / "program/one.exe", ["one.exe"]))
+            self.assertEqual(copy.read_text(), "one.exe")
+            for beside in ("one.dll", "words.dat", "data"):  # it may read them, wherever it looks for them
+                with self.subTest(beside):
+                    (build / beside).mkdir() if beside == "data" else (build / beside).write_text("")
+                    self.assertEqual(os.fspath(limits.near(Shared(build / "one.exe"), home / beside)), str(build / "one.exe"))
+                    self.assertFalse((home / beside).exists())
+                    (build / beside).rmdir() if beside == "data" else (build / beside).unlink()
 
     def test_only_a_folder_of_the_tool_is_ever_taken_away(self):
         for name in ("", ".", "..", "work", limits.HOME, limits.HOME + "../work", limits.HOME + "0" * 31, "x" + limits.HOME + "0" * 32):
@@ -95,18 +100,36 @@ class Verdict(unittest.TestCase):
             own.mkdir(parents=True)
             self.assertEqual(limits.main(["--forget", own.parent.name]), 0)
             self.assertEqual([each.name for each in Path(temp).iterdir()], ["work"])
+            own.mkdir(parents=True)
+            with mock.patch("shutil.rmtree"):  # a file that something still holds
+                self.assertEqual(limits.main(["--forget", own.parent.name]), 1)
 
-    def test_a_run_that_was_ended_leaves_no_folder(self):
-        calls = []
+    def test_a_run_that_was_ended_leaves_no_folder_or_names_it(self):
+        def ended(first, second):
+            """The words of the refusal and the commands, when the measurement and then the taking away end like this."""
+            answers, calls = iter((first, second)), []
 
-        def run(command, **_):
-            calls.append(command)
-            if "--inside" in command:
-                raise subprocess.TimeoutExpired(command, 1)
-        with mock.patch("private_desktop.run", side_effect=run), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
-                mock.patch("private_desktop._wsl_to_win", side_effect=str), self.assertRaisesRegex(limits.NotMeasured, "no end within"):
-            limits.measure(FIXTURE, timeout=1)
-        self.assertEqual(calls[1][-2:], ["--forget", calls[0][calls[0].index("--home") + 1]])
+            def run(command, **_):
+                calls.append(command)
+                answer = next(answers)
+                if isinstance(answer, BaseException):
+                    raise answer
+                return subprocess.CompletedProcess(command, *answer)
+            with mock.patch("private_desktop.run", side_effect=run), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=str):
+                try:
+                    said = str(limits.measure(FIXTURE, timeout=1))
+                except (limits.NotMeasured, KeyboardInterrupt) as why:
+                    said = str(why)
+            self.assertEqual(calls[1][-2:], ["--forget", calls[0][calls[0].index("--home") + 1]])
+            return said
+        late, gone, held = subprocess.TimeoutExpired("x", 1), (0, "", ""), (1, "", "")
+        self.assertRegex(ended(late, gone), "no end within 1 s$")
+        for refused in (held, late, OSError("no start")):
+            self.assertRegex(ended(late, refused), "no end within 1 s, and its folder impossible-limits-[0-9a-f]{32} is left")
+        self.assertEqual(ended(KeyboardInterrupt("stop"), gone), "stop")
+        self.assertEqual(ended((0, 'RESULT {"file_kb": 1}\n', limits.HOME_IS_LEFT), gone), "{'file_kb': 1}")
+        self.assertRegex(ended((2, "", limits.HOME_IS_LEFT), held), "is left")
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
@@ -207,8 +230,11 @@ class Verdict(unittest.TestCase):
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class RealWindow(unittest.TestCase):
     def test_time_from_input_to_picture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            alone = Path(shutil.copyfile(FIXTURE, Path(temp, FIXTURE.name)))
+            shared = os.name != "nt" and private_desktop._wsl_to_win(alone).startswith("\\\\")
+            self.assertEqual(limits.measure(alone, only="time")["copied"], shared)
         plain = limits.measure(FIXTURE, only="time")
-        self.assertEqual(plain["copied"], str(FIXTURE if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)).startswith("\\\\"))
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
             self.assertGreaterEqual(plain[f"{kind}_answers"], limits.EACH, plain)
