@@ -7,12 +7,13 @@ The program runs on a private desktop, so nothing shows on the screen and no inp
 as large as it is at 150 percent. It gets 40 hovers, 40 presses and 40 keys, and each is timed until the window has drawn:
 Windows' own message goes in, and src/window.c says when the next picture after it reached the window. A press is let go outside the
 window, so no button is ever carried out. Then come 10 seconds without input, and 1,000 hovers, presses and keys. A
-round ends after five answers when each of them took more than four times the limit, and a program whose times are too
+round ends early only when more than half of its 40 answers are above the limit: no later answer changes the median
+then. A program whose times are too
 long is not measured further: the rest would take many minutes.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
-median above the limit, the first picture only when twelve starts are, and growth only when it goes on for 7,200
-actions. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
+median above the limit, the first picture only when twelve starts are, and growth only when it goes on: of handles,
+drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
 "not measured" (exit code 2), and has to be measured again. A program that draws
@@ -47,11 +48,15 @@ SAID = {
     "file_kb": "size of the program file", "private_kb": "private memory after the first picture",
 }
 ROUNDS, EACH, STARTS = 3, 40, 12
-SPANS = 8  # of 900 actions each. The heap of a plain window grows by 1.3 MB in its first 2,800 actions and then stops
+# Growth counts when so many spans of 900 actions in a row bring it. The heap of a plain window grows by 1.3 MB in its
+# first 2,800 actions and then stops; nothing that is counted by the piece does that.
+SPANS = {"memory_growth_kb": 8, "handle_growth": 3, "gdi_growth": 3, "user_growth": 3}
 LATE = 5000  # so many milliseconds a picture may still come that the window waits for
 THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
 BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
-ROOM = {"file_kb": 512, "private_kb": 8192}  # how far a limit may be above twice what the program takes
+# How far a limit may be above twice what the program takes. With Direct3D the driver takes its memory in the process: the
+# same program has 12 MB on a computer without a graphics card and 60 MB on one with, so a limit that fits both is not loose.
+ROOM = {"file_kb": 512, "private_kb": 8192}
 ASK_FRAMES, ASK_LAST_FRAME, ASK_FIRST_FRAME, ASK_LAST_INPUT, ASK_WAITING = range(0x494D4601, 0x494D4606)  # src/window_state.h
 KEYS = (0x09, 0x27, 0x28, 0x25, 0x26)  # Tab and the arrows: they move the focus and write nothing.
 
@@ -71,7 +76,7 @@ def judge(result, limits=None):
         elif value > limit:
             unit = "ms" if name.endswith("_ms") else "KB" if name.endswith("_kb") else ""
             faults.append(f"{SAID.get(name, name)}: {value} {unit}, the limit is {limit} {unit}".replace(" ,", ",").rstrip())
-        elif name in ROOM and limit > 2 * value + ROOM[name]:
+        elif name in ROOM and limit > 2 * value + ROOM[name] and not (name == "private_kb" and result.get("direct3d")):
             faults.append(f"{SAID[name]}: {value} KB, and the limit of {limit} KB is far above it: write {-(-value * 11 // 10)}")
         elif name == "idle_ms" and result.get("restless"):
             faults.append("it draws without end while nothing happens")
@@ -113,11 +118,6 @@ def best_round(measure, limit, rounds=ROUNDS):
     return best
 
 
-def hopeless(times, limit):
-    """Even the fastest of five answers takes four times the limit. The round ends there; the verdict still takes three rounds."""
-    return len(times) >= 5 and min(times) > 4 * limit
-
-
 def up(value):
     """One decimal, rounded up, so that a number above its limit never becomes the limit."""
     return math.ceil(value * 10 - 1e-6) / 10
@@ -130,7 +130,7 @@ def too_busy(waits):
         raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
-def measure(program, arguments=(), only=None, timeout=600, limits=None):
+def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     """The numbers of a program, from Windows or WSL. Raises NotMeasured."""
     import private_desktop
     windows = os.name == "nt"
@@ -314,11 +314,11 @@ class Program:
             time.sleep(0.005)
         return None
 
-    def times(self, kind, limit):
+    def times(self, kind):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
         times, shares = [], []
         for i in range(EACH * 3):
-            if len(times) == EACH or hopeless(times, limit):
+            if len(times) == EACH:  # also when the verdict is known before: the next round would begin in the same busy moment
                 break
             at = self.spot(self.turn)
             self.turn += kind != "key"
@@ -364,6 +364,91 @@ class Program:
             raise NotMeasured("Windows gave no processor time")
         return count.value
 
+    def idle(self, seconds):
+        """(the cycles of the process while nothing happens, those of them that are the program's own). Windows has threads of its own in
+        every process: the text service of a private desktop takes 3 to 5 ms in 10 seconds in the first window there. What
+        those take is told by their handles, which keep the count of a thread that has ended, and all the rest is the program's."""
+        known = {}
+        start, before = self.together(known)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            self.threads(known)
+        stop, after = self.together(known)
+        for thread, _ in known.values():
+            self.kernel.CloseHandle(thread)
+        return stop - start, max(0, stop - start - sum(count - before.get(thread, 0) for thread, count in after.items()))
+
+    def together(self, known):
+        """(the cycles of the process, those of each thread of Windows in it), read while neither changed."""
+        for _ in range(50):
+            count, found = self.cycles(), self.threads(known)
+            if self.cycles() == count:
+                break
+        return count, found
+
+    def threads(self, known):
+        """The cycles of each thread that Windows began, also of one that has ended since it was first seen. `known` has all threads."""
+        c, w = self.c, self.w
+
+        class Entry(c.Structure):
+            _fields_ = [("size", w.DWORD), ("uses", w.DWORD), ("thread", w.DWORD), ("process", w.DWORD), ("base", w.LONG), ("change", w.LONG), ("flags", w.DWORD)]
+
+        class Module(c.Structure):
+            _fields_ = [("base", c.c_size_t), ("size", w.DWORD), ("entry", c.c_size_t)]
+        self.kernel.CreateToolhelp32Snapshot.restype = self.kernel.OpenThread.restype = w.HANDLE
+        self.kernel.Thread32First.argtypes = self.kernel.Thread32Next.argtypes = [w.HANDLE, c.c_void_p]
+        self.kernel.QueryThreadCycleTime.argtypes = [w.HANDLE, c.POINTER(c.c_uint64)]
+        self.kernel.K32EnumProcessModules.argtypes = [w.HANDLE, c.c_void_p, w.DWORD, c.POINTER(w.DWORD)]
+        self.kernel.K32GetModuleInformation.argtypes = [w.HANDLE, w.HMODULE, c.c_void_p, w.DWORD]
+        first, room, module, entry = w.HMODULE(), w.DWORD(), Module(), Entry()
+        entry.size = c.sizeof(Entry)
+        if not self.kernel.K32EnumProcessModules(self.handle, c.byref(first), c.sizeof(first), c.byref(room)) or \
+           not self.kernel.K32GetModuleInformation(self.handle, first, c.byref(module), c.sizeof(module)):
+            raise NotMeasured("Windows gave no place of the program in its memory")
+        shot = w.HANDLE(self.kernel.CreateToolhelp32Snapshot(4, 0))
+        try:
+            more = self.kernel.Thread32First(shot, c.byref(entry))
+            if not more:
+                raise NotMeasured("Windows gave no list of threads")
+            while more:
+                if entry.process == self.child.pid and entry.thread not in known:
+                    thread, began = w.HANDLE(self.kernel.OpenThread(0x0840, False, entry.thread)), c.c_size_t()
+                    if thread:  # one that ended since the list was made has none, and counts as the program's
+                        if c.WinDLL("ntdll").NtQueryInformationThread(thread, 9, c.byref(began), c.sizeof(began), None):
+                            raise NotMeasured("Windows gave no beginning of a thread")
+                        known[entry.thread] = thread, module.base <= began.value < module.base + module.size
+                more = self.kernel.Thread32Next(shot, c.byref(entry))
+        finally:
+            self.kernel.CloseHandle(shot)
+        if not any(own for _, own in known.values()):
+            raise NotMeasured("no thread of the program was found")
+        found = {}
+        for number, (thread, own) in known.items():
+            count = c.c_uint64()
+            if not self.kernel.QueryThreadCycleTime(thread, c.byref(count)):
+                raise NotMeasured("Windows gave no processor time of a thread")
+            if not own:
+                found[number] = count.value
+        return found
+
+    def has(self, library):
+        """Whether the process has this library loaded."""
+        self.kernel.K32EnumProcessModules.argtypes = [self.w.HANDLE, self.c.c_void_p, self.w.DWORD, self.c.POINTER(self.w.DWORD)]
+        self.kernel.K32GetModuleBaseNameW.argtypes = [self.w.HANDLE, self.w.HMODULE, self.w.LPWSTR, self.w.DWORD]
+        all_of_them, size, name = (self.w.HMODULE * 1024)(), self.w.DWORD(), self.c.create_unicode_buffer(260)
+        if not self.kernel.K32EnumProcessModules(self.handle, all_of_them, self.c.sizeof(all_of_them), self.c.byref(size)):
+            raise NotMeasured("Windows gave no list of the libraries of the program")
+        for module in all_of_them[:min(1024, size.value // self.c.sizeof(self.w.HMODULE))]:
+            if self.kernel.K32GetModuleBaseNameW(self.handle, module, name, 260) and name.value.lower() == library:
+                return True
+        return False
+
+    def first_memory(self):
+        """Private memory in KB when the first picture has settled, before any input."""
+        self.settle(0.3)
+        return -(-self.sample()[0] // 1024)
+
     def cycles_per_ms(self):
         """Of a thread that does nothing but work, for 50 ms of its own processor time."""
         self.kernel.GetCurrentThread.restype = self.w.HANDLE
@@ -402,18 +487,19 @@ class Program:
 
 def growth(program, limits):
     """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
-    growth above a limit counts only when each of eight times 900 actions brings as much again. The result has the least
-    of them, and beside it what the actions from 100 to 1,000 kept."""
+    growth above a limit counts only when each span of 900 actions, as many as SPANS has, brings as much again. The result
+    has the least of them, and beside it what the actions from 100 to 1,000 kept."""
     names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
     began = {}
-    for _ in range(SPANS):
+    for span in range(max(SPANS.values())):
         program.act(900)
         last = program.sample()
         for i, name in enumerate(names):
             more = max(0, last[i] - first[i]) // (1 if i else 1024)
-            kept[name] = min(kept.get(name, more), more)
+            if span < SPANS[name]:
+                kept[name] = min(kept.get(name, more), more)
             began.setdefault(name, more)
-        if all(kept[name] <= limits[name] for name in names):
+        if all(kept[name] <= limits[name] or span + 1 >= SPANS[name] for name in names):
             break
         first = last
     return {**kept, "from_100_to_1000": began}
@@ -439,8 +525,8 @@ def inside(command, only, limits):
                 program.rest()
             waits += program.waits
             time.sleep(1)  # one start is one number, so a busy moment gets time to pass
-        program.settle(0.3)
-        result["private_kb"] = -(-program.sample()[0] // 1024)
+        result["private_kb"] = program.first_memory()
+        result["direct3d"] = program.has("d3d11.dll")
         program.enlarge()
         result["window"] = [program.width, program.height]
         if only != "resources":
@@ -453,7 +539,7 @@ def inside(command, only, limits):
                 def round_of():
                     if shares:
                         time.sleep(1)  # a busy moment gets time to pass
-                    times, drawn = program.times(kind, limits[f"{kind}_ms"])
+                    times, drawn = program.times(kind)
                     shares.extend(drawn)
                     return times
                 times = best_round(round_of, limits[f"{kind}_ms"])
@@ -468,9 +554,7 @@ def inside(command, only, limits):
         if only != "time" and not result.get("stopped_after_times"):
             program.settle(0.5)
             each = program.cycles_per_ms()
-            before = program.cycles()
-            time.sleep(10)
-            result["idle_ms"] = up((program.cycles() - before) / each)
+            result["idle_ms"], result["own_idle_ms"] = (up(count / each) for count in program.idle(10))
             program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["restless"] = program.restless
             program.act(100)

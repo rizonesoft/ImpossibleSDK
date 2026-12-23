@@ -19,9 +19,11 @@ forgotten. A program for tests alone (impossible_add_test_program) may use Windo
 Exit code: 0 when no file does, 1 with each such line as path:line, 2 when a folder is not there or has no code.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections import deque
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap  # noqa: E402
 import check_parts  # noqa: E402
+import workers  # noqa: E402
 
 OWN = ("src", "ui", "parts", "include", "samples")
 # What the SDK names and does not hold: a header of Linux, for its tests there, and one of the pinned source of the C++ library.
@@ -46,6 +49,8 @@ PORTABLE = set("""assert complex ctype errno fenv float inttypes iso646 limits l
 # In C++ a line that begins so takes in a header or a module, and the name may come out of a macro.
 IMPORT = re.compile(r"^\s*(?:export\s+)?import(?:\s*$|\s*([<\"].*)$|\s*(:(?!:).*)$|\s+([A-Za-z_].*)$)")
 DEFINE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)")
+# A line for which a file without an ending is read as code: it takes something in, or gives a header another name.
+TAKES = re.compile(r"^\s*#\s*(?:(?:include|include_next|import|embed)\s*(?:[<\"]|\w+\s*$)|define\s+\w+\s+[<\"])")
 EMBED = re.compile(r"^\s*#\s*embed\s*(?:<([^>]+)>|\"([^\"]+)\")")
 MODULE = re.compile(r"^\s*(?:export\s+)?module\s+([\w.]+)\s*(:\s*[\w.]+)?")
 
@@ -111,8 +116,42 @@ def files_of(folder, faults):
                 yield path
 
 
+def bare_header(path):
+    """Whether a file without an ending takes a header in, or names one in a macro, as the lines of it read. The headers of
+    C++ have none, and the library of the toolchain takes some in that no file here names. What is no text is a header only
+    when it has such a line all the same, and is a fault then."""
+    if path.suffix:
+        return False
+    try:
+        return any(TAKES.match(line) for _, line in _lines(path))
+    except ValueError:
+        return path.is_file() and path.stat().st_size <= LONGEST and re.search(rb"(?:#|%:)[ \t]*(?:include|import|embed)\w*[ \t]*[<\"]", path.read_bytes()) is not None
+
+
+def understood(entry, out):
+    """(the files that a command compiles or takes in before, the macros that it defines, the names of those that it takes in), as the
+    compiler itself reads its options."""
+    command = entry["command"].rpartition(" -- ")[2]  # what stands before is tools/link_check.py
+    toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
+    if not Path(out, next(filter(None, re.match(r'\s*(?:"([^"]*)"|(\S*))', command).groups()), "")).resolve().is_relative_to(toolchain):
+        raise SystemExit(f"error: {entry['output']} is not compiled by the pinned compiler, so what its command means is not known: {command[:200]}")
+    asked = subprocess.run(f"{command} -###" if os.name == "nt" else [*shlex.split(command), "-###"], cwd=out, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    code, macros, forced = {Path(entry["file"]).name}, set(), set()
+    steps = [[re.sub(r"\\(.)", r"\1", word) for word in re.findall(r'"((?:[^"\\]|\\.)*)"', line)] for line in asked.stderr.splitlines() if re.search(r'^ .*"-cc1(as)?"', line)]
+    if asked.returncode or not steps:
+        raise SystemExit(f"error: what the compiler makes of its options is not known for {entry['output']}: {asked.stderr.strip()[-300:]}")
+    for words in steps:
+        for word, following in zip(words, [*words[1:], ""]):  # what -Xclang hands on may stand in one word with its option
+            if found := re.match(r"--?(?:include-pch|include(?!-)|imacros)=?(.*)", word, re.S):
+                forced.add((entry["file"], (found[1] or following).replace("\\", "/")))
+                code.add(Path((found[1] or following).replace("\\", "/")).name)
+            elif found := re.match(r"(?:-D|--define-macro=?)(.*)", word, re.S):
+                macros |= set(re.findall(r"^\s*([A-Za-z_]\w*)", found[1] or following))
+    return code, macros, forced
+
+
 def compiled(out, targets):
-    """(the files to check, the rest) of all that the compiler read for these targets of a build folder. The rest is the
+    """(the files to check, the rest, what the commands say) of all that the compiler read for these targets of a build folder. The rest is the
     toolchain with the pinned source of its C++ library, which tools/link_check.py holds, and the folders that the build of
     this SDK checks itself."""
     part = {p["name"]: p for p in bootstrap.components()}
@@ -122,6 +161,13 @@ def compiled(out, targets):
         return subprocess.run([ninja, "-C", str(out), "-t", *arguments], check=True, capture_output=True, text=True, encoding="utf-8", timeout=300).stdout
     objects = {name for name in ask("inputs", "-0", "-E", *targets).split("\0") if name.lower().endswith((".obj", ".o"))}
     ours = [path.resolve() for path in (*(ROOT / name for name in OWN), *(bootstrap.home(p) for p in [part["llvm-mingw"], *bootstrap.sources()]))]
+    # A command compiles a file, or takes one in before it, whatever the name of the file ends in, and it defines macros.
+    # A command that is too long stands in a file of its own, which only this tool of ninja writes out.
+    commands = [entry for entry in json.loads(ask("compdb-targets", "-x", *targets))
+                if entry["output"] in objects and not any(Path(out, entry["file"]).resolve().is_relative_to(own) for own in ours)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers.count()) as pool:
+        said = list(pool.map(lambda entry: understood(entry, out), commands))
+    code, macros, forced = (set().union(*(one[i] for one in said)) for i in (0, 1, 2))
     files, read = set(), set()
     for block in re.split(r"\n(?=\S)", ask("deps")):
         first, *paths = block.split("\n")
@@ -132,9 +178,7 @@ def compiled(out, targets):
     if not objects or objects - read:
         raise SystemExit(f"error: what the compiler read is not known for {', '.join(sorted(objects - read)[:3]) or ', '.join(targets)}")
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
-    # What the compiler made of a module and reads again: the source of it is among the files as well.
-    made = {path for path in theirs if path.suffix == ".pcm" and path.read_bytes()[:4] == b"CPCH"}
-    return [path for path in theirs if path not in made], sorted(files - set(theirs))
+    return theirs, sorted(files - set(theirs)), {"code": code, "macros": macros, "forced": forced}
 
 
 def _lines(path):
@@ -144,26 +188,43 @@ def _lines(path):
             raise OSError("is no file")
         if path.stat().st_size > LONGEST:
             raise OSError(f"is longer than {LONGEST >> 20} MB")
-        if (zero := path.read_bytes().find(b"\0")) >= 0:
-            raise ValueError(path.read_bytes().count(b"\n", 0, zero) + 1, "has a zero byte, which no code has")
-        return check_parts._logical_lines_for_file(path, path.as_posix())
-    except (check_parts.PartsError, OSError, UnicodeDecodeError) as error:
-        cause = error.__cause__ if isinstance(error.__cause__, UnicodeDecodeError) else error
-        line = cause.object[:cause.start].count(b"\n") + 1 if isinstance(cause, UnicodeDecodeError) else 1
-        raise ValueError(line, str(error)) from error
+        data = path.read_bytes()
+        wrong, why = data.find(b"\0"), "has a zero byte, which no code has"
+        try:
+            (data if wrong < 0 else data[:wrong]).decode("utf-8")
+        except UnicodeDecodeError as error:
+            wrong, why = error.start, f"is not UTF-8: {error.reason}"
+        if wrong >= 0:  # the first byte that is wrong, on its line as the compiler counts: a carriage return alone ends one too
+            raise ValueError(len(re.findall(rb"\r\n?|\n", data[:wrong])) + 1, why)
+        # "%:" is another way to write "#" at the start of a directive.
+        # Whether trigraphs count depends on an option (-trigraphs, -std=), so the text is read both with them and without. A
+        # file of C++ is read as C++ each time, because C does not know a raw string and would take what stands in it for code.
+        text = check_parts.read_c_source(path, path.as_posix())
+        with_them = re.sub(r"\?\?([=/'()!<>-])", lambda found: check_parts._C11_TRIGRAPHS[found[1]], text)
+        cxx = path.suffix.lower() in CODE - {".c", ".h", ".inc", ".inl"}
+        both = {line: None for lines, modern in ((with_them, cxx), (text, True)) for line in check_parts.preprocess_c_logical_lines(lines, is_cxx=modern)}
+        return [(number, re.sub(r"^(\s*)%:", r"\1#", line)) for number, line in sorted(both, key=lambda line: line[0])]
+    except (check_parts.PartsError, OSError) as error:
+        raise ValueError(1, str(error)) from error
 
 
-def check(folders, layer=(), read=None, absent=(), headers=None):
+def check(folders, layer=(), read=None, absent=(), headers=None, said=None):
     """(faults, number of files read). A folder may be one file. `read` is what the compiler read beside these files: it
     knows then what every name led to, and one that led nowhere was in a condition that does not hold. Without it such a
     name is a fault. The compiler reads data too: a file without the ending of code is data when an #embed names it and no
-    #include does."""
+    #include and no command does; `said` is what compiled() found in the commands."""
+    said = said or {"code": (), "macros": ()}
     headers, others = headers or windows_headers(), other_headers()
     layer = {Path(path).resolve() for path in layer}
     windows = {f"/include/{Path(path).as_posix().lower().rpartition('/include/')[2]}" for path in read or ()}
     toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
     seen, given, faults, imports, modules = set(), set(), [], [], {"std", "std.compat"}
-    waiting, known, macros, maybe, embedded = deque(), {}, set(), [], set()
+    for file, name in sorted(said.get("forced", ())):  # no line of any file names these
+        short = os.path.normpath(name).replace("\\", "/").lower()
+        short = short.rpartition("/include/")[2] if "/include/" in short and not (Path(name).exists() and not Path(name).resolve().is_relative_to(toolchain)) else short
+        if short in headers and f"/include/{short}" in windows:
+            faults.append(f"{Path(file).as_posix()}:1: its command takes in <{name}>, a header of Windows, and only the Windows layer of the SDK may name one")
+    waiting, known, macros, maybe, embedded = deque(), {}, set(said["macros"]), [], set()
 
     def learn(path):
         known.setdefault(path.name.lower(), []).append(path)
@@ -173,10 +234,10 @@ def check(folders, layer=(), read=None, absent=(), headers=None):
             faults.append(f"{folder.as_posix()}:1: is a link, which is not followed: name what it leads to")
             continue
         files = [folder] if folder.is_file() else list(files_of(folder, faults))
-        code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE]
+        code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE or bare_header(path)]
         if not code and len(faults) == before:
             faults.append(f"{folder.as_posix()}:1: has no C or C++ file")
-        if read is not None and folder.is_file() and folder.suffix.lower() not in CODE:
+        if read is not None and folder.is_file() and folder.suffix.lower() not in CODE and folder.name not in said["code"]:
             maybe.append(folder)
         else:
             waiting += code

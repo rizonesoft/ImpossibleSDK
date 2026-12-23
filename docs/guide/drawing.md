@@ -34,7 +34,7 @@ For a two-state CheckBox indicator, call `im_draw_check_box` from `ui/button.h` 
 
 ## What are the numbers?
 
-Positions are `im_fixed`: 16 bits before the point and 16 after, so `IM_ONE` is one pixel. Multiply sizes given at 100 percent by the surface's scale. There is no floating point in Impossible UI, because an operating system's kernel is built without it.
+Positions are `im_fixed`: 16 bits before the point and 16 after, so `IM_ONE` is one pixel. Multiply sizes given at 100 percent by the surface's scale. There is no floating point in Impossible UI, because an operating system's kernel is built without it. All of it is drawn by the processor. A picture that the graphics card draws comes from the `gpu` part, and [`samples/gpu/main.c`](../../samples/gpu/main.c) shows one.
 
 ## Where do the colours come from?
 

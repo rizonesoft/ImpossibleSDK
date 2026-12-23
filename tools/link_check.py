@@ -802,38 +802,56 @@ def _scan_undefined_private_symbols(nm_path, staged_path, label):
     return is_archive, hits
 
 
-def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_wl):
+def _part_folders(sdk_dir):
+    """{folder: name} of the portable parts of parts.json."""
+    try:
+        parts = json.loads(Path(sdk_dir, "parts.json").read_text(encoding="utf-8")).get("parts", []) if sdk_dir else []
+        return {p["folder"].rstrip("/") + "/": p["name"] for p in parts if p.get("portable", True)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        raise LinkCheckError(f"{sdk_dir}/parts.json: the parts could not be read ({type(err).__name__}: {err})") from err
+
+
+def _part_of(origin, rel, part_folders):
+    return next((name for folder, name in part_folders.items() if origin == "sdk" and str(rel).startswith(folder)), None)
+
+
+def _refuse_private_header(cmd, cwd, origin, rel, part_folders):
+    """What the compiler itself read, so that a flag of the build, a header of a header and a branch for Windows count too."""
+    part = _part_of(origin, rel, part_folders)
+    words = expand_args(cmd[1:], cwd) if part else []
+    if "-MF" in words[:-1]:
+        read = Path(cwd, words[words.index("-MF") + 1]).read_text(encoding="utf-8", errors="replace")
+        if re.search(r"(^|[\\/\s])im_private\.h(\s|$)", read):
+            raise LinkCheckError(f"{rel}: portable part {part!r} reads im_private.h: a part calls nothing of the Windows layer")
+
+
+def _refuse_private(where, sym, source, part_folders):
+    """A part hears that it is one: what it needs is a plain function, never a place in the Windows layer."""
+    origin, rel = source
+    part = _part_of(origin, rel, part_folders)
+    if part:
+        raise LinkCheckError(f"{where}: portable part {part!r} uses the private symbol {sym} in {rel}: a part calls nothing of the Windows layer")
+    raise LinkCheckError(f"{where}: private symbol {sym} is only allowed in the Windows layer")
+
+
+def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_wl, part_folders):
     """Refuse any undefined private (im$) symbol outside the declared Windows layer."""
     is_archive, hits = _scan_undefined_private_symbols(nm_path, staged_path, label)
     if not hits:
         return
     if is_archive:
         prov_list = rec.get("member_provenance")
-        if not isinstance(prov_list, list):
-            _, member, sym = hits[0]
-            raise LinkCheckError(
-                f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
-            )
         for m_idx, member, sym in hits:
-            if m_idx < 0 or m_idx >= len(prov_list):
-                raise LinkCheckError(
-                    f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
-                )
-            entry = prov_list[m_idx]
-            if (not isinstance(entry, dict)
-                    or entry.get("name") != member
-                    or not _is_windows_layer_allowed(entry.get("origin"), entry.get("rel"), entry.get("source_sha256"), allowed_wl)):
-                raise LinkCheckError(
-                    f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
-                )
+            entry = prov_list[m_idx] if isinstance(prov_list, list) and 0 <= m_idx < len(prov_list) else None
+            if not isinstance(entry, dict) or entry.get("name") != member:
+                entry = {}
+            if not _is_windows_layer_allowed(entry.get("origin"), entry.get("rel"), entry.get("source_sha256"), allowed_wl):
+                _refuse_private(f"{label}({member})", sym, (entry.get("origin"), entry.get("rel")), part_folders)
         return
     origin = rec.get("source_origin")
     rel = rec.get("source_rel")
     if not _is_windows_layer_allowed(origin, rel, rec.get("source_sha256"), allowed_wl):
-        _, _, sym = hits[0]
-        raise LinkCheckError(
-            f"{label}: private symbol {sym} is only allowed in the Windows layer"
-        )
+        _refuse_private(label, hits[0][2], (origin, rel), part_folders)
 
 
 def _archive_lock_path(objects_dir, real_rel):
@@ -869,6 +887,7 @@ def _handle_ar(cmd, args, cwd):
 
     nm_path = _resolve_nm_tool(args, cmd, label=member_args[0] if member_args else archive_arg)
     allowed_wl = _load_windows_layer_allowlist(args.sdk_dir, runtimes_dir=args.runtimes_dir)
+    part_folders = _part_folders(args.sdk_dir)
 
     real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
     if real_rel is None:
@@ -908,7 +927,7 @@ def _handle_ar(cmd, args, cwd):
         orig_len = len(member_provenance)
         replaced_indices = set()
         for member, staged, rec in staged_items:
-            _check_private_symbols_for_staged(nm_path, staged, member, rec, allowed_wl)
+            _check_private_symbols_for_staged(nm_path, staged, member, rec, allowed_wl, part_folders)
             staged_members.append(str(staged))
             member_logical.append(rec["path"])
             prov_entry = {
@@ -1155,6 +1174,12 @@ def _cmd_compile(args, cmd):
     real_rel, abs_out = _real_rel_in_build(out_path, args.build_dir, cwd)
     if real_rel is None or not abs_out.is_file():
         return 0
+    if src_origin == "sdk":
+        try:
+            _refuse_private_header(cmd, cwd, src_origin, src_rel, _part_folders(args.sdk_dir))
+        except LinkCheckError:
+            abs_out.unlink()
+            raise
     logical_path = _normalize_logical_rel(
         real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
     )
@@ -1391,6 +1416,7 @@ def _cmd_link(args, cmd):
 
     nm_path = _resolve_nm_tool(args, cmd, label=first_input)
     allowed_wl = _load_windows_layer_allowlist(args.sdk_dir, runtimes_dir=args.runtimes_dir)
+    part_folders = _part_folders(args.sdk_dir)
 
     lock_path = Path(args.build_dir) / ".objects.lock"
     with tempfile.TemporaryDirectory(prefix=".link-stage-", dir=args.build_dir) as stage_dir:
@@ -1417,7 +1443,7 @@ def _cmd_link(args, cmd):
 
         # Scan verified private copies outside .objects.lock so unrelated publishers are not blocked.
         for staged, val, rec in staged_to_scan:
-            _check_private_symbols_for_staged(nm_path, staged, val, rec, allowed_wl)
+            _check_private_symbols_for_staged(nm_path, staged, val, rec, allowed_wl, part_folders)
 
         res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)
         if res.returncode != 0:

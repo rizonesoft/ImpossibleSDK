@@ -130,7 +130,21 @@ def fault(data):
               "left": (height, width, lambda at, deep: rows[at][deep]), "right": (height, width, lambda at, deep: rows[at][-1 - deep])}
     for side, (long, far, pixel) in inward.items():
         # A bar or a pane may end at the edge of a window. What stands on a ground there, with the same ground on both sides,
-        # is a control or text that is cut, unless it is a pane: a third of the edge wide, and half of the window deep.
+        # is a control or text that is cut, unless it is a pane or a line. Those end nowhere on the ground: both borders go
+        # straight on to the other side of the window, or past its middle to a bar that crosses the ground on both sides. One
+        # step where the ground lies open across the whole of it is an end, and so is the last step before the other side.
+        def ends_nowhere(start, end):
+            def goes_on(rim, beside, deep):  # where something of its own colour joins it from the side, there is no border
+                own = pixel(rim, deep)
+                return _far(own, pixel(beside, deep)) or not _far(own, pixel(rim, 0)) and _far(own, pixel(beside, 0))
+            good = 0
+            for deep in range(far):
+                if deep > far // 2 and good >= deep * 0.9 and all(_far(pixel(at, deep), pixel(at, deep - 1)) for at in (start - 1, end)):
+                    return True
+                if deep and not any(_far(pixel(at, deep), pixel(start - 1, deep)) for at in range(start, end + 1)):
+                    return False
+                good += goes_on(start, start - 1, deep) and goes_on(end - 1, end, deep)
+            return good >= far * 0.9
         runs = [[pixel(0, 0), 0, pixel(0, 0), 0]]  # its first colour, its length, its last colour, where it begins
         for at in range(long):
             colour = pixel(at, 0)
@@ -139,7 +153,6 @@ def fault(data):
             runs[-1][1] += 1
             runs[-1][2] = colour
         for before, (_, size, _, start), after in zip(runs, runs[1:], runs[2:]):
-            pane = size * 3 >= long and any(not any(_far(pixel(at, deep), pixel(at, deep - 1)) for deep in range(1, far // 2)) for at in range(start, start + size))
-            if not _far(before[2], after[0]) and not pane:
+            if not _far(before[2], after[0]) and not ends_nowhere(start, start + size):
                 return f"is cut at its {side} edge"
     return None

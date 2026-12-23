@@ -14,6 +14,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -72,6 +73,8 @@ def sdk_at(commit, sdk=SDK, cache=None):
                     raise
     with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
         files = {m.name: bundle.extractfile(m).read() for m in bundle if m.isfile()}
+    for made in target.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
+        shutil.rmtree(made, ignore_errors=True)
     there = {p.relative_to(target).as_posix(): p for p in target.rglob("*") if not p.is_dir()}
     if set(there) != set(files) or any(there[name].read_bytes() != data for name, data in files.items()):
         raise SystemExit(f"error: {target} is not the SDK at that commit: delete it and build again")
@@ -397,7 +400,10 @@ def hold_pages(program, out, pictures=True):
         return
     import private_desktop
     import program_pages
-    old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    try:
+        old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    except program_pages.NotLooked as error:
+        raise SystemExit(f"error: {error}")
     if old:
         raise SystemExit("\n".join(f"error: {fault}" for fault in old))
 
@@ -408,9 +414,9 @@ def hold_source(out, built):
     targets = [Path(path).resolve().relative_to(Path(out).resolve()).as_posix() for _, path, _ in built]
     if not targets:
         return
-    files, read = source_check.compiled(out, targets)
+    files, read, said = source_check.compiled(out, targets)
     layer = [SDK / path for path in json.loads((SDK / "parts.json").read_text(encoding="utf-8"))["windows_layer"]]
-    faults, _ = source_check.check(files, layer, read=read)
+    faults, _ = source_check.check(files, layer, read=read, said=said)
     if faults:
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 

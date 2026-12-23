@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Does what the repositories take from each other still fit? The rows stand in site/family.json. Stdlib only.
 
-    python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone or unreachable
+    python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone, unreachable, or in part
     python3 tools/family_sync.py check        the same, and exit code 1 when a row is not in step
     python3 tools/family_sync.py repair DIR --repository OWNER/NAME [--pins --proof COMMAND ...]
                                               put right what this one repository is behind in, on its main branch
 
 A repository is read at the newest commit of its main branch, never in its working tree, where unreleased work stands.
 Where the checkout beside this one has that commit it is read there, otherwise in a copy of its own in the cache.
+A website with `turns` is too large to be read at once: what was read of it fits, and in part is no pass.
 Only repair writes, and only into the one checkout it is given. When nobody answers, the last good copy is read and that is said.
 """
 import argparse
@@ -39,7 +40,7 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args", "names", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -77,12 +78,16 @@ def check_rows(data):
         for name in ("from", "to"):
             if name in row and not (name == "to" and kind == "live" and re.fullmatch(r"https://[a-z0-9.-]+/", str(row[name]))) and not safe(row[name]):
                 faults.append(f"{where}.{name}: {json.dumps(row[name])} is no path inside the repository")
-        for name in ("key", "args"):
+        for name in ("key", "args", "names"):
             if name in row and not (isinstance(row[name], list) and row[name] and all(isinstance(k, str) and k for k in row[name])):
                 faults.append(f"{where}.{name}: must be a list of words")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
-        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a pin that moves only with a review")):
+        if kind == "live" and ("from" in row) == ("names" in row) or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
+            faults.append(f"{where}: a website that is not built here has in names its tool and the words that make it print the name of every file, as a list in JSON")
+        if "turns" in row and not (type(row["turns"]) is int and 50 <= row["turns"] <= 2000):
+            faults.append(f"{where}.turns: is how many files one look reads of a large website, 50 to 2000")
+        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a row that moves only with a review")):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
@@ -122,6 +127,10 @@ def _said(folder, *arguments, text=None):
     if done.returncode:
         raise Unreachable(f"git {arguments[0]}: {' '.join(done.stderr.split())[-160:] or 'failed'}")
     return done.stdout
+
+
+def _under(path, folder):
+    return path == folder or path.startswith(folder + "/")
 
 
 def _within(folder, commit, of):
@@ -225,6 +234,10 @@ class Repo:
         with tarfile.open(fileobj=io.BytesIO(done.stdout)) as files:
             files.extractall(out, filter="data")
 
+    def has(self, path):
+        """Whether there is a file or a folder of that name."""
+        return _git(self.folder, "cat-file", "-e", f"{self.commit}:{path}").returncode == 0
+
     def files(self, path=None):
         """{path: name of its bytes} of every ordinary file."""
         found = {}
@@ -239,6 +252,8 @@ class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
         self.there = there or web.there
+        self.partly = []  # what repair() could look at in part only
+        self.on_github = os.environ.get("GITHUB_ACTIONS") == "true"
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
         self.cache = Path(cache) if cache else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "impossible-family"
         self.beside = {}
@@ -301,15 +316,25 @@ class Family:
         return folder / "owner"
 
     @staticmethod
-    def _run(tool, row, cwd, arguments):
-        """What went wrong, or None. The tool is one of the family that its owner reviewed; it still gets no token and no home."""
+    def _run(tool, name, cwd, arguments):
+        """(what went wrong or None, what it printed). The tool is one of the family that its owner reviewed; it still gets no token and no home."""
         env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL")}
         env |= {"HOME": tempfile.gettempdir(), "USERPROFILE": tempfile.gettempdir(), "PYTHONUTF8": "1"}
         try:
-            done = subprocess.run([sys.executable, "-B", str(tool / row["from"]), *arguments], cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+            done = subprocess.run([sys.executable, "-B", str(tool / name), *arguments], cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         except subprocess.TimeoutExpired:
-            return f"{row['from']} did not end within five minutes"
-        return f"{row['from']} says: {' '.join(done.stderr.split())[-200:]}" if done.returncode else None
+            return f"{name} did not end within five minutes", ""
+        return f"{name} says: {' '.join(done.stderr.split())[-200:]}" if done.returncode else None, done.stdout
+
+    def _turn(self, files, most):
+        """The files that this look reads: all of them, unless the row says that the website is too large for that. Then it is the
+        first page, the page for what is not there, and those whose day it is, so that every file has its turn. GitHub refuses a
+        computer that asks for thousands of files, so away from its own machines the look is those two pages alone."""
+        if not most or len(files) <= most:
+            return files
+        names, days = sorted(files), -(-len(files) // (most - 2))
+        turn = names[self.now.toordinal() % days::days] if self.on_github else []
+        return {name: files[name] for name in {*turn, "index.html", "404.html"} & set(files)}
 
     def live(self, row):
         """Every file of the website against the site that its tool builds. Where that needs more than this computer has: the commit that
@@ -338,13 +363,26 @@ class Family:
                     return "changed", f"names {commit[:8]}, and its site.json is of {str(built['commit'])[:8]}"
             except (ValueError, KeyError, TypeError, AttributeError):
                 return "changed", "its site.json is none"
-            old, unknown = program_pages.published(files, row["to"], self.get, digests=True)
-            pages = {"index.html": text}  # the build looked at the links of every page, and these bytes are the ones it wrote
+            # The list on the site cannot say what it leaves out. The tool of that commit says which files a site has.
+            with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
+                consumer.export(Path(folder) / "at", commit)
+                wrong, said = self._run(Path(folder) / "at", row["names"][0], Path(folder) / "at", row["names"][1:])
+            if wrong:
+                return "changed", wrong
+            try:
+                names = set(json.loads(said))
+            except (ValueError, TypeError):
+                return "changed", f"{row['names'][0]} prints no list of names"
+            if not names or names != set(files):
+                return "changed", "; ".join(f"its site.json {has} {', '.join(sorted(some)[:3])}" for has, some in (("leaves out", names - set(files)), ("has what is not of the site:", set(files) - names)) if some) or "a site without a file"
+            look, bodies = self._turn(files, row.get("turns")), {}
+            old, unknown = program_pages.published(look, row["to"], self.get, digests=True, bodies=bodies)
+            pages = {"index.html": text} | {name: data.decode("utf-8", "replace") for name, data in bodies.items() if name.endswith(".html")}
         else:
             with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
                 out = Path(folder) / "site"
                 tool = self._exports(owner, consumer, Path(folder))
-                wrong = self._run(tool, row, Path(folder) / "consumer", [str(out) if a == "{out}" else a for a in row["args"]])
+                wrong, _ = self._run(tool, row["from"], Path(folder) / "consumer", [str(out) if a == "{out}" else a for a in row["args"]])
                 if wrong:
                     return "changed", wrong
                 files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
@@ -352,23 +390,28 @@ class Family:
                 return "changed", f"{row['from']} built no site"
             old, unknown = program_pages.published(files, row["to"], self.get)
             pages = {name: data.decode("utf-8", "replace") for name, data in files.items() if name.endswith(".html")}
-        gone, asked = set(), set()
+        gone, asked, own = set(), set(), f"{OWNER}{consumer.name}/"
         for name, text in pages.items():
             for href in {urllib.parse.urljoin(row["to"] + name, h).split("#")[0] for h in Marks(text).hrefs}:
                 if href.startswith(row["to"]):  # a page of its own: it is in the site or it is not
-                    path = urllib.parse.unquote(href[len(row["to"]):].partition("?")[0]).rstrip("/")
-                    gone |= set() if {path, f"{path}.html", f"{path}/index.html".lstrip("/")} & set(files) else {href}
+                    path = urllib.parse.unquote(href[len(row["to"]):].partition("?")[0])
+                    # GitHub Pages gives a.html for a, and a/index.html for a/ and for a. It never gives a.html for a/.
+                    there = {f"{path}index.html"} if path.endswith("/") or not path else {path, f"{path}.html", f"{path}/index.html"}
+                    gone |= set() if there & set(files) else {href}
+                elif found := re.match(re.escape(own) + r"(?:blob|tree|edit)/main/([^?]+)", href):  # hundreds of a site: they are known without a question
+                    gone |= set() if consumer.has(urllib.parse.unquote(found[1]).rstrip("/")) else {href}
                 elif href.startswith(("https://", "http://")):
                     asked.add(href)
-        # A page to edit needs a signed-in reader, and a host of fonts has no first page.
-        asked = sorted(h for h in asked if "/edit/" not in h and not h.startswith(("https://fonts.googleapis.com", "https://fonts.gstatic.com")))
+        # To edit a file of GitHub needs a signed-in reader, so the file itself is asked for. The two hosts are only named, to connect early.
+        asked = sorted({re.sub(r"^(https://github\.com/[^/]+/[^/]+)/edit/", r"\1/blob/", h) for h in asked if h.rstrip("/") not in ("https://fonts.googleapis.com", "https://fonts.gstatic.com")})
         with ThreadPoolExecutor(6) as pool:
             answers = list(zip(asked, pool.map(self.there, asked)))
         gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
         silent = [url for url, status in answers if status in (0, 429) or status >= 500]
+        part = f"{len(look)} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
         said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}" if old else "", f"links that lead nowhere: {', '.join(gone[:3])}" if gone else "",
-                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else ""]
-        return "changed" if old or gone else "unreachable" if unknown or silent else "in step", "; ".join(filter(None, said))
+                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else "", part]
+        return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
         """Each guide names its sources and the day it was read against them, on its first line. It is never rewritten here."""
@@ -431,7 +474,7 @@ class Family:
                 text = data.decode("utf-8", "replace")
                 empty = re.sub(r"(<!-- (\w+:[\w-]+) -->).*?(<!-- /\2 -->)", r"\1\n\3", text, flags=re.S)
                 (there / name).unlink() if empty == text else (there / name).write_bytes(empty.encode("utf-8"))
-            wrong = self._run(tool, row, there, row.get("args", []))
+            wrong, _ = self._run(tool, row["from"], there, row.get("args", []))
             if wrong:
                 return "changed", wrong
             after = look()
@@ -508,10 +551,18 @@ class Family:
             if isinstance(self.repos[name], Exception):
                 continue
             rows = [r["to"] for r in self.data["rows"] if r["consumer"] == name and r["kind"] in ("copy", "made")]
-            rows += [r["from"] for r in self.data["rows"] if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy"]  # others have it from here
-            for path, blob in self.repos[name].files().items():
-                of = [w for w in whose.get(blob, ()) if w[0] != name]
-                if of and path.lower().endswith(TAKEN) and not any(path == to or path.startswith(to + "/") for to in rows):
+            files = self.repos[name].files()
+            given = {}  # (who has it from here, where it stands there): where it stands here
+            for r in self.data["rows"]:
+                if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy" and not isinstance(self.repos.get(r["consumer"]), (Exception, type(None))):
+                    has = self.repos[r["consumer"]].files(r["to"])
+                    given |= {(r["consumer"], there): path for path, blob in files.items() if _under(path, r["from"]) and has.get(there := r["to"] + path[len(r["from"]):]) == blob}
+            taken = {(taker, path) for (taker, _), path in given.items()}
+            for path, blob in files.items():
+                # A copy that another really has from here is no source, and this file is none of the one that took it. The same bytes at
+                # any other place, there or here, are not settled by that row.
+                of = [w for w in whose.get(blob, ()) if w[0] != name and w not in given and (w[0], path) not in taken]
+                if of and path.lower().endswith(TAKEN) and not any(_under(path, to) for to in rows):
                     found.append((name, path, *of[0]))
         folders = {}
         for name, path, owner, there in found:  # one line for a folder of them
@@ -612,6 +663,9 @@ def repair(family, name, root, pins=False, proof=None):
         word, more = family.judge(row)
         if word == "in step":
             continue
+        if word == "in part":
+            family.partly.append(f"{said}: {more}")
+            continue
         if word == "unreachable":
             unknown.append(f"{said}: {more}")
             continue
@@ -637,7 +691,7 @@ def repair(family, name, root, pins=False, proof=None):
                         if row["owner"] != name:
                             tool = Path(folder) / "owner"
                             family.repo(row["owner"]).export(tool)
-                        wrong = family._run(tool, row, root, row.get("args", []))
+                        wrong, _ = family._run(tool, row["from"], root, row.get("args", []))
                     if wrong:
                         raise RuntimeError(wrong)
                     prove(proof, root, "it made again")
@@ -679,7 +733,7 @@ def move_pin(family, row, root, proof):
         # The new SDK may word these parts anew, and its build refuses the old ones: both move together, or neither ever would.
         with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
             owner.export(Path(folder) / "SDK", green)
-            wrong = family._run(Path(folder) / "SDK", {"from": "tools/program_pages.py"}, root, ["readme", str(Path(root).resolve())])
+            wrong, _ = family._run(Path(folder) / "SDK", "tools/program_pages.py", root, ["readme", str(Path(root).resolve())])
         if wrong:
             raise RuntimeError(wrong)
         paths.append("README.md")
@@ -708,7 +762,9 @@ def main():
             print(f"::warning::{text}")
         for text in unknown:
             print(f"::warning::not known: {text}")
-        program_repair.tell(args.repository, left, sure=not unknown, title=f"{TITLE}: the pins" if args.pins else TITLE)
+        for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
+            print(f"::notice::{text}")
+        program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown))  # nobody answered, so nobody looked
     family = Family(load())
     said = family.status(private=not args.public)

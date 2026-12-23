@@ -373,8 +373,16 @@ class Pictures(unittest.TestCase):
         bottom, right = "is cut at its bottom edge", "is cut at its right edge"
         for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, bottom), (lambda x, y: 40 < x < 121 and y > 180, bottom), (lambda x, y: 20 < x < 180 and y > 180, bottom),  # buttons
                              (lambda x, y: 40 < y < 121 and x > 150, right), (lambda x, y: y > 180, None),  # one at the side, and a status bar
+                             *((lambda x, y, deep=deep: 40 < y < 81 and x >= 200 - deep, right) for deep in (60, 89, 90, 120, 170, 179, 180, 184, 190, 199)),  # one that is longer than half of the window
+                             *((lambda x, y, deep=deep: 40 < x < 121 and y >= 200 - deep, bottom) for deep in (90, 120, 170, 180, 190, 199)),
+                             (lambda x, y: y < 30 or 60 < x < 120, None), (lambda x, y: y == 30 or 60 < x < 120 and y > 30, None),  # a pane up to a bar, and up to a line
+                             (lambda x, y: 40 < y < 81 and x >= 80 or 90 < x < 95 and 25 < y < 41, right),  # what stands beside it is no bar
+                             (lambda x, y: 40 < y < 81, None), (lambda x, y: 60 < x < 120 and y != 90, "is cut at its top edge"),  # one that goes all the way, and two with a step of ground between
                              (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None),  # a pane at one side, and at both
-                             (lambda x, y: x < 60 or x > 150 or (80 < x < 130 and 20 < y < 60), None)):  # and something in the middle one
+                             (lambda x, y: x < 60 or x > 150 or (80 < x < 130 and 20 < y < 60), None),  # and something in the middle one
+                             (lambda x, y: x == 70 or (40 < x < 121 and y > 180), bottom), (lambda x, y: x == 70 or (40 < x < 100 and y > 180), bottom),  # a line that goes into a button
+                             (lambda x, y: x == 41 or (40 < x < 121 and y > 180), bottom), (lambda x, y: x == 120 or (20 < x < 121 and y > 180), bottom),  # and one along its side
+                             (lambda x, y: x == 100, None), (lambda x, y: 60 < x < 140 and not (70 < x < 130 and 5 < y % 20 < 13), None)):  # a line alone, and a pane full of rows
             rows = [[v for x in range(200) for v in ((0, 90, 200) if stands(x, y) else ground(x, y))] for y in range(200)]
             self.assertEqual(png_look.fault(png(rows, colour=2)), says)
 
@@ -543,6 +551,7 @@ class Drift(Program):
         super().setUp()
         sample_program.make(self.root)
         self.members = [*MEMBERS]
+        self.real_family = program_pages.family
         listed = mock.patch.object(program_pages, "family", lambda *_: self.members)  # the repair reads the real list
         listed.start()
         self.addCleanup(listed.stop)
@@ -696,6 +705,24 @@ class Drift(Program):
             self.assertEqual(self.main(near, issues, self.get)[0], 0)
             self.assertIn("README.md: says Sample 3.0.0, and app.json says 0.0.0", issues[0]["body"])
             self.assertEqual(self.git(near, "status", "--porcelain"), "")
+
+    def test_repair_that_cannot_read_the_list_of_the_family_ends_as_failed(self):
+        far, near = self.repository()
+        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x"}]
+        with tempfile.TemporaryDirectory() as folder:
+            missing, broken = Path(folder) / "none.json", Path(folder) / "broken.json"
+            broken.write_bytes(b"\xff")
+            for path in (missing, broken, Path(folder)):  # not there, no text, and a folder, which gives an error of the file system
+                with self.subTest(path.name), mock.patch.object(program_pages, "family", lambda *_: self.real_family(path)):
+                    code, said = self.main(near, issues, lambda url, token=None: (200, b""))
+                    self.assertEqual((code, len(issues)), (1, 1))
+                    self.assertIn("::warning::not known: the list of the family cannot be read", said)
+
+    def test_repair_runs_with_an_sdk_from_before_the_proof(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        asked = re.search(r"-SimpleMatch '([^']+)' (pinned/\S+?)\)", text)
+        self.assertIn(asked[1], (ROOT / asked[2].removeprefix("pinned/")).read_text(encoding="utf-8"))  # today's tool has it, so it is used
+        self.assertNotIn("run: python pinned/", text)
 
     def test_repair_that_nobody_answered_ends_as_failed(self):
         far, near = self.repository()
@@ -867,6 +894,29 @@ class Family(unittest.TestCase):
             self.assertIn("{{family}}", text)
             self.assertNotRegex(text, r"https://\w+\.impossibleos\.co")
 
+    def test_readme_list_that_cannot_be_read_ends_each_command_with_its_reason(self):
+        import app_build
+        import new_app
+        site_build, real = site_tool(), program_pages.family
+        with tempfile.TemporaryDirectory() as folder:
+            root, broken = Path(folder), Path(folder) / "broken.json"
+            sample_program.make(root / "program")
+            broken.write_bytes(b"\xff")
+
+            def command(module, *arguments):
+                with mock.patch.object(sys, "argv", [module.__name__, *arguments]):
+                    module.main()
+            for path in (root / "none.json", broken, root):  # not there, no text, and an error of the file system
+                for name, run, error in (("site", lambda: site_build.Site(ROOT, ROOT / "build/none", run=False), site_build.Drift),
+                                         ("readme", lambda: command(program_pages, "readme", str(root / "program")), SystemExit),
+                                         ("build", lambda: app_build.hold_pages(root / "program", root, pictures=False), SystemExit),
+                                         ("new", lambda: command(new_app, str(root / "Fresh"), "--label", "Fresh", "--tier", "0", "--license", str(ROOT / "LICENSE")), SystemExit)):
+                    with self.subTest(name, path=path.name), mock.patch.object(program_pages, "family", lambda *_, path=path: real(path)), \
+                            contextlib.redirect_stderr(io.StringIO()) as told, self.assertRaises(error) as ended:
+                        run()
+                    self.assertIn("the list of the family cannot be read", str(ended.exception) + told.getvalue())
+            self.assertFalse((root / "Fresh").exists())
+
     def test_readme_header_and_home_page_have_the_members_of_the_list_and_no_other(self):
         site_build = site_tool()
         page = site_build.Site(ROOT, ROOT / "build/none", run=False)
@@ -875,18 +925,21 @@ class Family(unittest.TestCase):
         new = {**page.members[0], "name": "Newcomer", "short": "New", "site": "https://new.impossibleos.co/", "repository": "https://github.com/rizonesoft/New", "header": True}
         for members in (page.members, page.members[1:] + [new, {**new, "name": "New Program", "short": "Prog", "site": "https://prog.impossibleos.co/", "repository": "https://github.com/rizonesoft/Prog", "kind": "program"}]):
             page.members = members
-            every = {m["site"] or m["repository"] for m in program_pages.family() + members}
             with mock.patch.object(Path, "stat", size), mock.patch.object(page, "state", lambda row: "Works"):
                 parts = page.regions()
-            for where, text, kinds, test in (("header", page.header(""), ("family",), lambda m: m["header"]), ("home page", page.home().split("</header>")[1], ("family",), lambda m: True),
-                                             ("README", parts["family"] + parts["programs"], ("family", "program"), lambda m: True)):
+            # The whole text of the place of the list on each page, so nothing in it can be missing, wrong, moved or one too many.
+            listed = {kind: [(m, m["site"] or m["repository"]) for m in members if m["kind"] == kind and m["repository"] and m["repository"] != page.project["repo_url"]] for kind in ("family", "program")}
+            nav = '<a href="docs/">Docs</a><a href="docs/api-base.html">API</a><a href="docs/tiers.html">Tiers</a><a href="docs/status.html">Status</a>'
+            for where, text, want in (
+                    ("header", re.search(r'aria-label="Main">(.*?)<a href="[^"]+">GitHub</a></nav>', page.header(""), re.S)[1],
+                     nav + "".join(f'<a href="{a}" title="{m["name"]}">{m["short"]}</a>' for m, a in listed["family"] if m["header"])),
+                    ("home page", re.search(r'<footer><div class="wrap"><span>(.*?)<a href="docs/">Docs</a>', page.home(), re.S)[1], "".join(f'<a href="{a}">{m["name"]}</a>' for m, a in listed["family"])),
+                    ("README, family", parts["family"], " · ".join(f"[{m['name']}]({a})" for m, a in listed["family"]) + "\n"),
+                    ("README, programs", parts["programs"], "| Program | What it is |\n| --- | --- |\n" + "".join(f"| [{m['name']}]({a}) | {m['line']} |\n" for m, a in listed["program"]))):
                 with self.subTest(where, members=len(members)):
-                    want = [a for kind in kinds for m, a in program_pages.shown(members, kind) if test(m) and m["repository"] != page.project["repo_url"]]
-                    self.assertGreaterEqual(len(want), 2)
-                    typed = {"https://impossibleos.co/"} if where == "home page" else set()  # its own words name the OS too
-                    found = [a for a in dict.fromkeys(reversed(re.findall(r'(?:href="|\]\()(https://[^")]+)', text))) if a in every - typed and a != page.project["site_url"] + "/"][::-1]
-                    want = [a for a in want if a not in typed]
-                    self.assertEqual(found, want)
+                    self.assertEqual(text, want)
+            self.assertGreaterEqual(min(len([m for m, _ in listed["family"] if m["header"]]), len(listed["program"])), 2)
+            self.assertEqual("https://impossibleos.co/" in [a for _, a in listed["family"]], any(m["name"] == "Impossible OS" for m in members))
 
     def test_readme_bad_list_is_refused_by_name(self):
         good = MEMBERS[0]

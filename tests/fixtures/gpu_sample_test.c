@@ -119,9 +119,13 @@ static bool seen_open(im_window *window, bool activate) {
     return true;
 }
 
+/* The script sends what its person does. A mouse message that waits comes from the pointer of the computer: Windows posts one
+   when a window comes back or changes its size under it, and a drag would go there. */
 static void turn_messages(void) {
     MSG message;
-    while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
+        if (message.message < WM_MOUSEFIRST || message.message > WM_MOUSELAST) DispatchMessageW(&message);
+    }
 }
 
 /* The script, and then somebody closes the window. */
@@ -269,6 +273,7 @@ static void life(void) {
     if (by == CARD) { /* As behind the lock screen: nobody sees the frame, and the card goes on. */
         im_test_gpu_answer_next("IDXGISwapChain1_Present", 0x087A0001, 0);
         press(530, 190);
+        PostMessageW(native(), WM_MOUSEMOVE, 0, place(300, 300)); /* The pointer of the computer, where a window comes back under it. */
         move(470, 100, true);
         let_go(470, 100);
         SCENE(CARD, 0, 0);

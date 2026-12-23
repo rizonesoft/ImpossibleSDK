@@ -102,6 +102,15 @@ class Site(unittest.TestCase):
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.copy, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
         self.assertEqual(said["commit"], head)
         self.assertIn(f"/commit/{head[:7]}", sites[0]["index.html"].decode("utf-8"))
+        # Somebody with the files of that commit alone, without its history and the toolchain, learns the names of all of them.
+        with tempfile.TemporaryDirectory() as folder:
+            bare, home = Path(folder, "sdk"), Path(folder, "home")
+            home.mkdir()
+            shutil.copytree(self.copy, bare, ignore=shutil.ignore_patterns(".git"))
+            done = subprocess.run([sys.executable, "-B", str(bare / "tools/site/build.py"), "--names"], cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                                  env={k: v for k, v in os.environ.items() if not k.startswith("IMPOSSIBLE_")} | {"HOME": str(home), "USERPROFILE": str(home), "LOCALAPPDATA": str(home)})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(done.stdout), sorted(sites[0]))
 
     def test_an_example_that_does_not_build(self):
         self.change("docs/guide/first-window.md", "im_window_run(&window, false)", "im_window_open(&window)")
