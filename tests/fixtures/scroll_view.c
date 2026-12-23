@@ -244,6 +244,18 @@ static void test_a_contact_that_ends_otherwise(void) {
         im_scroll_view_set_enabled(v, true, 20050u);
         CHECK(!send(v, IM_INPUT_POINTER_MOVE, device, 100, 0, 20060u) && v->scroller.axis[1].offset == held);
     }
+    /* Its side button and its eraser change nothing: ScrollPresenter.cpp gives every contact of a pen to the movement, whatever is held. */
+    for (uint32_t flags = 0; flags < 8u; flags++) {
+        im_scroll_view *held = fresh(&one, 200, 5000);
+        const im_input_event_kind kinds[2] = {IM_INPUT_POINTER_DOWN, IM_INPUT_POINTER_MOVE};
+        for (int i = 0; i < 2; i++) {
+            im_input_event e = event(kinds[i], IM_DEVICE_PEN, 100, 100 - i * 40, 1000u + (uint32_t)i * 16u);
+            e.pointer_valid_mask |= IM_POINTER_HAS_PEN_FLAGS;
+            e.pen_flags = flags | IM_PEN_FLAG_IN_CONTACT;
+            (void)im_scroll_view_on_event(held, &e, IM_ONE);
+        }
+        CHECK(held->scroller.axis[1].offset == U(32));
+    }
     /* A pen above the view moves nothing and shows the bars, until it goes. */
     im_scroll_view *v = fresh(&one, 200, 5000);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60, 1000u);
