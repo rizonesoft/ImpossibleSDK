@@ -12,10 +12,8 @@
 #define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? im_test_gpu_failure() : im_test_gpu_made(#name, (call)))
 #define IM_D3D_SEEN(name) im_test_gpu_seen(#name)
 #define IM_GPU_REACH(gpu, when, name) im_test_gpu_reach(gpu, when, #name)
-#define IM_GPU_WATCH(factory, cookie, begins) im_test_gpu_watch(factory, cookie, begins)
 #else
 #define IM_GPU_REACH(gpu, when, name) ((void)0)
-#define IM_GPU_WATCH(factory, cookie, begins) ((void)0)
 #endif
 #include "im_d3d.h"
 

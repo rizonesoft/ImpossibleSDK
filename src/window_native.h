@@ -11,4 +11,7 @@ enum { IM_MSG_CANVAS_SEEN = 0x8008 };
 
 /* The same half a second from now, for a canvas that is hidden and that Windows does not watch. From any thread, and
    harmless when the window is gone. */
-void im_window_look_again(void *native);
+void im_window_look_again(void *native, const void *canvas);
+
+/* The canvas that asked for it is closed. */
+void im_window_look_no_more(void *native, const void *canvas);

@@ -1650,6 +1650,10 @@ static void close_seen(void) {
     g_seen.canvas = NULL;
 }
 
+enum { HIDDEN_MESSAGE = 0x8009 }; /* As src/window.c has it. */
+
+static void look_from_a_thread(void *native) { im_window_look_again(native, NULL); }
+
 static void hidden_and_seen(void) {
     g_user32 = LoadLibraryW(L"user32.dll");
     int (*post)(void *, uint32_t, uintptr_t, intptr_t) = (int (*)(void *, uint32_t, uintptr_t, intptr_t))(void *)USER("PostMessageW");
@@ -1664,6 +1668,7 @@ static void hidden_and_seen(void) {
     (void)paints_in(200, 1000);
 
     /* Every canvas is watched, and what was asked is taken back with its own number, also when the device is lost. */
+    im_test_gpu_spy_watch(g_seen.gpu);
     im_test_gpu_get_stats(&before, false);
     for (int i = 0; i < 120; i++) {
         open_seen(&window, true);
@@ -1672,7 +1677,10 @@ static void hidden_and_seen(void) {
             SAME(im_gpu_canvas_present(g_seen.canvas, false), IM_GPU_LOST);
         }
         close_seen();
-        if (i % 6 == 0) OK(im_gpu_recreate(g_seen.gpu));
+        if (i % 6 == 0) {
+            OK(im_gpu_recreate(g_seen.gpu));
+            im_test_gpu_spy_watch(g_seen.gpu);
+        }
         if (i % 10 == 0) turn_messages();
     }
     im_test_gpu_get_stats(&after, false);
@@ -1720,22 +1728,43 @@ static void hidden_and_seen(void) {
     SAME(paints_in(700, 1), 1);
     SAME(paints_in(1200, 1000), 0);
 
-    /* So it does when its queue is full, and when Windows gives no clock the next message paints at once. */
+    /* Another program that says the same all the time does not put it off. */
+    g_seen.answer = NOT_SEEN;
+    int before_noise = g_seen.paints;
+    for (int i = 0; i < 16; i++) {
+        post(native, HIDDEN_MESSAGE, 0, 0);
+        (void)paints_in(100, 1000);
+    }
+    turns = g_seen.paints - before_noise;
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that is asked again and again", turns, 3);
+    g_seen.answer = SHOWN;
+    SAME(paints_in(700, 1), 1);
+    SAME(paints_in(700, 1000), 0);
+
+    /* A full queue costs one paint at once, also when another thread shows the frame. Without a timer the time is kept as well. */
     g_seen.answer = NOT_SEEN;
     im_win_test_fail_next_post(1);
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    SAME(paints_in(200, 1000), 1);
+    SAME(paints_in(200, 1000), 2);
     SAME(paints_in(700, 1), 1);
     g_seen.answer = SHOWN;
     SAME(paints_in(700, 1), 1);
+    im_thread *other = NULL;
+    im_win_test_fail_next_post(1);
+    SAME(im_thread_start(&other, look_from_a_thread, native), IM_OK);
+    SAME(im_thread_join(&other), IM_OK);
+    SAME(paints_in(200, 1000), 1);
     g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_canvas_timer(3);
+    im_win_test_fail_next_canvas_timer(1000);
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    SAME(paints_in(300, 1000), 4);
+    turns = paints_in(1700, 1000);
+    if (turns < 3 || turns > 5) fault(__LINE__, "paints without a timer", turns, 4);
+    im_win_test_fail_next_canvas_timer(0);
+    HOLDS(paints_in(1200, 1000) >= 1);
 
     /* The clock ends with the canvas. */
     close_seen();
-    HOLDS(paints_in(1200, 1000) <= 1);
+    SAME(paints_in(1200, 1000), 0);
 
     /* Back from minimized and from the lock screen, with nobody watching. */
     g_seen.answer = SHOWN;
@@ -1755,9 +1784,10 @@ static void hidden_and_seen(void) {
     /* A window that is gone. */
     close_seen();
     post(native, IM_MSG_CANVAS_SEEN, 0, 0);
-    im_window_look_again(native);
+    im_window_look_again(native, NULL);
     im_window_close(&window);
-    im_window_look_again(native);
+    im_window_look_again(native, NULL);
+    im_window_look_no_more(native, NULL);
     int gone = g_seen.paints;
     (void)paints_in(700, 1000);
     SAME(g_seen.paints, gone);
