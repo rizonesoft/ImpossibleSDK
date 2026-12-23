@@ -612,3 +612,4 @@ import more_words  # noqa: E402,F401
 import more_objects  # noqa: E402,F401
 import more_places  # noqa: E402,F401
 import more_day  # noqa: E402,F401
+import more_wild  # noqa: E402,F401

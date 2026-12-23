@@ -9538,5 +9538,312 @@
   "defects": [],
   "drawing": "355f0bfe7196fbb3",
   "reviewed": "2026-12-23"
+ },
+ "WeatherRainShowersDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "828d095676e9b03b",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherRainShowersNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1c8bfdbc7edaa694",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHailDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996f8fd979840d5a",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHailNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dba89b3095e359a4",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHumidity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8f44131b5cfd3e9b",
+  "reviewed": "2026-12-23"
+ },
+ "AnimalCat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e0d0636e8a3e1eb6",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherSnowShowerNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d24fd63736b5ef82",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherSnowShowerDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "90600a3fc35b152b",
+  "reviewed": "2026-12-23"
+ },
+ "AnimalPawPrint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bf1b6299137547e1",
+  "reviewed": "2026-12-23"
+ },
+ "FoodPizza": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a57700f8b2b0487",
+  "reviewed": "2026-12-23"
+ },
+ "FoodApple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e9d868d7b7f84f24",
+  "reviewed": "2026-12-23"
+ },
+ "Cookies": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5a15e177eb55fd2",
+  "reviewed": "2026-12-23"
+ },
+ "BowlChopsticks": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996c61c37d767e1f",
+  "reviewed": "2026-12-23"
+ },
+ "SportAmericanFootball": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3c94ceece0977bef",
+  "reviewed": "2026-12-23"
+ },
+ "SportCricketBall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "db8cf088d262699f",
+  "reviewed": "2026-12-23"
+ },
+ "SportCricketBat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a741703e52956d37",
+  "reviewed": "2026-12-23"
+ },
+ "Gavel": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9044b9c167bfbdf6",
+  "reviewed": "2026-12-23"
+ },
+ "Rocket": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02b61f2792e6b4bb",
+  "reviewed": "2026-12-23"
+ },
+ "Showerhead": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "983badece3275341",
+  "reviewed": "2026-12-23"
+ },
+ "Syringe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "272d9a2efcb7724c",
+  "reviewed": "2026-12-23"
+ },
+ "Toilet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7689808c7449ddc0",
+  "reviewed": "2026-12-23"
+ },
+ "SprayCan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62e7b433dfc4c4af",
+  "reviewed": "2026-12-23"
+ },
+ "SpatulaSpoon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b0fa2353cdf4f83",
+  "reviewed": "2026-12-23"
+ },
+ "Wand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f708af98486c18e0",
+  "reviewed": "2026-12-23"
+ },
+ "Gas": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb3512548c7d8a8a",
+  "reviewed": "2026-12-23"
+ },
+ "Dust": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4a3902668c957436",
+  "reviewed": "2026-12-23"
+ },
+ "SquareDovetailJoint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4204248cf5f12662",
+  "reviewed": "2026-12-23"
+ },
+ "ShapeOrganic": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96df2f44a265c059",
+  "reviewed": "2026-12-23"
+ },
+ "TicketDiagonal": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: Both ends of the diagonal perforation crowd the curved ticket notches, leaving less than 1 px of clear space. Reduce the notch depth or reposition the perforation ends to restore a full 1 px gap while retaining solid end pixels."
+  ],
+  "drawing": "7bf4aba3b3b8f10e",
+  "reviewed": "2026-12-23"
+ },
+ "TagMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3bf032e692abb441",
+  "reviewed": "2026-12-23"
+ },
+ "VideoSecurity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1d2ee9b5c13f39a7",
+  "reviewed": "2026-12-23"
+ },
+ "CollectionsEmpty": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4dc404ed46f250fc",
+  "reviewed": "2026-12-23"
+ },
+ "LeafThree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30794f39e55cf40c",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "88e3b888c4223f6c",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingYurt": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles at 16 and 20 px: the domed roof, straight walls and flat base read as a hangar rather than a round tent. Give the roof a shallow conical profile with a short, flat crown and gently curve the base to convey the circular footprint. Preserve the doorway and match the revised silhouette across all three styles."
+  ],
+  "drawing": "b836f788184ee1f2",
+  "reviewed": "2026-12-23"
+ },
+ "Drafts": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a393a6230721d5ed",
+  "reviewed": "2026-12-23"
+ },
+ "BubbleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9fbb079dc03cecb1",
+  "reviewed": "2026-12-23"
+ },
+ "Blur": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "51d9cdec0def71ae",
+  "reviewed": "2026-12-23"
+ },
+ "VehicleBicycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "46f52fb5430f6b8a",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarMonth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f358203685ca0d2",
+  "reviewed": "2026-12-23"
+ },
+ "RealEstate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6eda4806cf26a73c",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherBlowingSnow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7de5b380f38df5b5",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherDuststorm": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "497af4754e740d92",
+  "reviewed": "2026-12-23"
+ },
+ "CircleHighlight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf41fd5946b33212",
+  "reviewed": "2026-12-23"
+ },
+ "SoundSource": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a15ad42cfddf1bc",
+  "reviewed": "2026-12-23"
+ },
+ "LocationTargetSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5243b1d92022303f",
+  "reviewed": "2026-12-23"
+ },
+ "RectanglePortraitLocationTarget": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab502e97c99e80ec",
+  "reviewed": "2026-12-23"
+ },
+ "LightbulbFilament": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc1f9f92708689f8",
+  "reviewed": "2026-12-23"
+ },
+ "TextAsterisk": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the asterisk’s lower-left, upper-right, lower-right and bottom tips are partially inked. Adjust the stroke endpoints for full pixel coverage, especially the lower-left diagonal.",
+   "Regular and accent, 16 px and 20 px: all three horizontal text strokes have slightly under-inked right endpoints. Adjust the caps so every terminal pixel is fully solid."
+  ],
+  "drawing": "cb0b15fb3e02c308",
+  "reviewed": "2026-12-23"
+ },
+ "TextParagraphDirection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d1939418bbdf09f",
+  "reviewed": "2026-12-23"
  }
 }

@@ -41,11 +41,6 @@ def room_remote(n):
 
 
 # ---------------------------------------------------------------- two screens side by side
-def pair(n, *more):
-    y, m = S(n, 2.5, 3.5), n / 2
-    return [bx((1.5, y, n - 1.5, n - y), "case", 1.0, join=("fold",)), *more]
-
-
 @glyph("DualScreenSpan", "one thing over both screens", styles=RA)
 def span(n):
     y, a, m = S(n, (2.5, 4, 7.5), (3.5, 4, 9.5))
