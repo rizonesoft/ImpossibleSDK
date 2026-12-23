@@ -274,12 +274,12 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 1. Write `tools/source_check.py`. Done when: it scans a folder and exits 1 on a Windows, COM or DirectX header.
 2. Run it on the SDK itself and on an app folder. Done when: the Windows layer is exempt and nothing else fails.
 
-- [ ] Write `tools/source_check.py` that follows `#include` and C++23 `import` of headers in a tree and fails on `<windows.h>`, `<winsock2.h>`, `<d3d11.h>`, `<dxgi.h>`, `<unknwn.h>`, `<objbase.h>` and every other header of the Windows SDK set. Done when: a table of 40 headers is judged right. Cheaper substitute: a regex over `#include <windows.h>`.
-- [ ] Take the header list from the pinned llvm-mingw's include folder, in `tools/source_check.py`. Done when: a header the toolchain adds is covered with no edit. Cheaper substitute: a list typed in by hand.
-- [ ] Exempt only the files named in `windows_layer` of `parts.json`. Done when: an app file that includes `<windows.h>` only for a type fails. Cheaper substitute: exempting a folder by name.
-- [ ] Check dependencies too, by taking a folder list. Done when: a header in a vendored dependency fails with its path. Cheaper substitute: the app's own folder only.
-- [ ] Run it in CI for the SDK and expose it for apps in `tests/test_apps.py`. Done when: the same command runs on an app tree and prints each violation as `path:line`. Cheaper substitute: running it by hand.
-- [ ] Commit: `tools: the source check for Windows headers`
+- [x] Write `tools/source_check.py` that follows `#include` and C++23 `import` of headers in a tree and fails on `<windows.h>`, `<winsock2.h>`, `<d3d11.h>`, `<dxgi.h>`, `<unknwn.h>`, `<objbase.h>` and every other header of the Windows SDK set. Done when: a table of 40 headers is judged right. Cheaper substitute: a regex over `#include <windows.h>`.
+- [x] Take the header list from the pinned llvm-mingw's include folder, in `tools/source_check.py`. Done when: a header the toolchain adds is covered with no edit. Cheaper substitute: a list typed in by hand.
+- [x] Exempt only the files named in `windows_layer` of `parts.json`. Done when: an app file that includes `<windows.h>` only for a type fails. Cheaper substitute: exempting a folder by name.
+- [x] Check dependencies too, by taking a folder list. Done when: a header in a vendored dependency fails with its path. Cheaper substitute: the app's own folder only.
+- [x] Run it in CI for the SDK and expose it for apps in `tests/test_apps.py`. Done when: the same command runs on an app tree and prints each violation as `path:line`. Cheaper substitute: running it by hand.
+- [x] Commit: `tools: the source check for Windows headers`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a fixture that includes `<windows.h>` only for `HANDLE` fails with its own diagnostic.
 
