@@ -671,7 +671,7 @@ Follow-up P3 documentation fixes filed from `D01 T01 §1` reconciliation (`docs/
 Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface/D01-T01-s17-chain2.md`): capture and commit a live WinUI `scale_mode="native-dpi"` 150% fractional-DIP layout case on a Windows display session explicitly configured to 150% OS scaling (where `XamlRoot.RasterizationScale == 1.5`), and verify that `tests/test_ui.py` accepts the native 150% rounded rectangle while rejecting its enlarged 100% counterpart.
 
 **Phase:** 99
-**Needs:** windows-host, display-session, operator
+**Needs:** windows-host, display-session
 **Surface:** no
 
 **Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference. Nothing of the person's files is read.
