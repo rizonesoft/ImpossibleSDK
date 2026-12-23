@@ -68,6 +68,7 @@ class Station(unittest.TestCase):
 
     def test_a_plain_name_stays_a_name(self):
         with (mock.patch.object(private_desktop, "run") as run,
+              mock.patch.object(private_desktop, "_wsl_to_win", side_effect=lambda path: f"W:{path}"),
               mock.patch.object(private_desktop, "find_windows_python", return_value=["python"])):
             private_station.run(["program.exe", "/an/argument"])
         self.assertEqual(run.call_args.args[0][-3:], ["--", "program.exe", "/an/argument"])
