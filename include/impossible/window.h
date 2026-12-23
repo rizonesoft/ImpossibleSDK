@@ -285,6 +285,14 @@ bool im_window_invalidate(im_window *window, int left, int top, int right, int b
 /* Invalidates a list of device-pixel rectangles on an open window. Returns true if at least one succeeded. */
 bool im_window_invalidate_rects(im_window *window, const im_dirty_rect *rects, int count);
 
+/* Paints now what the program has asked for with the two calls above, instead of when Windows gets to it. For a program
+   with slow work after an input: ask, paint now, then work. True when the picture has reached the window. No event
+   callback runs because of it, and an input that waits goes on waiting. False, with the request kept for Windows' own
+   paint, when the window is not open, hidden or minimized, when it is painting already, and when nothing was asked for.
+   False too when the drawing failed, or when the paint callback closed the window or changed its size, scale or
+   activation, which is painted anew as always. Call it on the window's own thread. */
+bool im_window_paint_now(im_window *window);
+
 /* Arms a one-shot frame wake-up for an open window (delay_ms == 0 posts an immediate wake-up). */
 bool im_window_request_frame(im_window *window, uint32_t delay_ms);
 

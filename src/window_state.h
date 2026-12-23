@@ -72,6 +72,8 @@ typedef struct im_window_state {
     int dispatch_depth;
     int paint_depth;
     bool nested_paint_occurred;
+    bool asked; /* The program wants a paint, through its own invalidation and not a redraw of ours. */
+    bool painting_now; /* Within im_window_paint_now, where no event may reach the program. */
     uint64_t instance_id;
     uint32_t activation_epoch;
     bool is_minimized;
