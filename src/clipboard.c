@@ -47,6 +47,7 @@ const char *im_clipboard_error_name(im_clipboard_error err) {
         case IM_CLIPBOARD_ERR_OUT_OF_MEMORY: return "out_of_memory";
         case IM_CLIPBOARD_ERR_PARTIAL:       return "partial";
         case IM_CLIPBOARD_ERR_SYSTEM:        return "system";
+        case IM_CLIPBOARD_ERR_LOST:          return "lost";
         default:                             return "unknown";
     }
 }
@@ -80,8 +81,8 @@ void im_clipboard_files_free(im_clipboard_files *files) {
     files->count = 0u;
 }
 
-/* Test-only fault injection for multi-format copy: 1=prep fail before EmptyClipboard,
-   2=first SetClipboardData fails, 3=second SetClipboardData fails (partial). */
+/* Test-only fault injection: 1=multi-format preparation fails before EmptyClipboard, 2=the first or only
+   SetClipboardData fails, 3=the second SetClipboardData fails (partial), 4=EmptyClipboard fails. */
 static int g_test_fail_stage = 0;
 
 void im_win_clipboard_test_fail_stage(int stage) {
@@ -300,18 +301,18 @@ bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len) {
         GlobalFree(h);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
         return false;
     }
-    if (!SetClipboardData(CF_UNICODETEXT, h)) {
+    if (consume_test_fail_stage(2) || !SetClipboardData(CF_UNICODETEXT, h)) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     CloseClipboard();
@@ -582,18 +583,18 @@ bool im_clipboard_set_files(im_window *owner, const char *const *utf8_paths, siz
         GlobalFree(h);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
         return false;
     }
-    if (!SetClipboardData(CF_HDROP, h)) {
+    if (consume_test_fail_stage(2) || !SetClipboardData(CF_HDROP, h)) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     CloseClipboard();
@@ -715,7 +716,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         GlobalFree(h_text);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h_priv);
         GlobalFree(h_text);
@@ -728,7 +729,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         GlobalFree(h_priv);
         GlobalFree(h_text);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     /* Windows now owns h_priv; if CF_UNICODETEXT fails, free ONLY h_text and report IM_CLIPBOARD_ERR_PARTIAL. */

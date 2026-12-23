@@ -18,6 +18,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if o
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 import private_desktop
+import private_station
 import ui_sources
 
 sys.path.insert(0, str(ROOT / "tests"))
@@ -9620,6 +9621,18 @@ class ClipboardTests(unittest.TestCase):
                 rr = subprocess.run([str(c_bin)], capture_output=True, text=True, timeout=60)
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 self.assertIn("linux clipboard pure OK", rr.stdout)
+
+    def test_a_lost_copy_and_a_held_clipboard(self):
+        """On a station without a screen, so also on the computer of a person: nobody's clipboard is touched."""
+        if not self._can_run_win_exe():
+            self.skipTest("needs Windows")
+        exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard.exe")
+        env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
+        done = private_station.run([exe, "--isolated"], env=env, capture_output=True, text=True, timeout=90)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("test-clipboard isolated OK", done.stdout)
+        refused = private_desktop.run([exe, "--isolated"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(refused.returncode, 77, "on the person's own station it does not start: " + refused.stdout)
 
     def test_clipboard_live_windows_roundtrips(self):
         import time

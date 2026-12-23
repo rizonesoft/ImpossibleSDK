@@ -23,6 +23,7 @@ typedef enum im_clipboard_error {
     IM_CLIPBOARD_ERR_OUT_OF_MEMORY = 6,
     IM_CLIPBOARD_ERR_PARTIAL = 7,
     IM_CLIPBOARD_ERR_SYSTEM = 8,
+    IM_CLIPBOARD_ERR_LOST = 9, /* the clipboard was cleared and nothing new is on it: what was there before is gone */
 } im_clipboard_error;
 
 /* One format currently offered on the system clipboard.
@@ -55,7 +56,8 @@ void im_clipboard_free(IM_MEMORY void *ptr);
 void im_clipboard_files_free(im_clipboard_files *files);
 
 /* Write UTF-8 text (0 to 10 million+ characters, no embedded NUL) to the clipboard as CF_UNICODETEXT.
-   owner may be NULL (uses a lazy hidden message-only owner window). Retries a busy clipboard for under 1 second. */
+   owner may be NULL (uses a lazy hidden message-only owner window). Retries a busy clipboard for under 1 second.
+   A copy that fails leaves the clipboard as it was, except with IM_CLIPBOARD_ERR_LOST. Trying again is safe. */
 bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len);
 
 /* Read CF_UNICODETEXT from the clipboard into a newly allocated NUL-terminated UTF-8 buffer.
