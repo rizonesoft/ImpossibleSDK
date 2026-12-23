@@ -821,7 +821,7 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 - [x] Run `tools/program_limits.py` after the tests of every program in `tools/app_build.py`. Done when: `tests/test_apps.py` shows that one planted fault of each kind fails the build with its number and its limit in the message. Cheaper substitute: a page that asks programs to run it.
 - [x] Write the limits into each new program in `tools/new_app.py`. Done when: a program it writes passes its first build with the check on. Cheaper substitute: a comment in the file.
 - [x] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the Windows jobs of the Build. Cheaper substitute: one sample.
-- [ ] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [x] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
 - [x] Commit: `tools: every program is held to its limits of speed and resources`
 
 **Test checkpoint:** `python3 -m unittest tests.test_apps tests.test_program_limits` exits 0 on Windows, and each planted fault fails the build.
@@ -931,7 +931,7 @@ What the pages say and what the program is may part ways. A check in every build
 - [x] Add `--check` to `tools/program_pages.py` and run it in `tools/app_build.py`. Done when: a changed part, an old screenshot, a dead link and a program missing from the family list each fail by name. Cheaper substitute: a check of the README alone.
 - [x] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
 - [x] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
-- [ ] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [x] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
 - [x] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
@@ -1006,7 +1006,7 @@ What a machine can put right is put right by the repository that is behind, and 
 - [x] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
 - [ ] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
 - [x] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
-- [ ] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
+- [x] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
 - [x] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
