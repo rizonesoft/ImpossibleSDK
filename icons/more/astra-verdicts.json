@@ -9845,5 +9845,412 @@
   "defects": [],
   "drawing": "5d1939418bbdf09f",
   "reviewed": "2026-12-23"
+ },
+ "StarLineHorizontal3": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab1e6fc042aced77",
+  "reviewed": "2026-12-23"
+ },
+ "SaveImage": {
+  "verdict": "FIX",
+  "defects": [
+   "Accent, 16 and 20 px: The picture is blue, but the floppy disk represents the Save action. Colour the floppy disk in the accent colour and keep the picture neutral."
+  ],
+  "drawing": "ab61d5a2c4c7d582",
+  "reviewed": "2026-12-23"
+ },
+ "EditLineHorizontal3": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96a814e304899d37",
+  "reviewed": "2026-12-23"
+ },
+ "DrawerArrowDownload": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d2ae46b3932dd15",
+  "reviewed": "2026-12-23"
+ },
+ "ClockArrowDownload": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4811ce1441614022",
+  "reviewed": "2026-12-23"
+ },
+ "CubeQuick": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60acf9bd07d3b8f3",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c9df7f56b9c3a0f",
+  "reviewed": "2026-12-23"
+ },
+ "SlideTextCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f60a426333b596bd",
+  "reviewed": "2026-12-23"
+ },
+ "ImageArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e8af9772a90a6164",
+  "reviewed": "2026-12-23"
+ },
+ "AppRecent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec7c3acf943ee382",
+  "reviewed": "2026-12-23"
+ },
+ "ReceiptSparkles": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1878b64af889651",
+  "reviewed": "2026-12-23"
+ },
+ "ArchiveArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec948fb6eca0e394",
+  "reviewed": "2026-12-23"
+ },
+ "DeleteArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6c4c9582cf81d3cf",
+  "reviewed": "2026-12-23"
+ },
+ "PhoneScreenTime": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0a456a1c9a845501",
+  "reviewed": "2026-12-23"
+ },
+ "EditArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2121d10d2f7d3a41",
+  "reviewed": "2026-12-23"
+ },
+ "BatteryCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ea95d37787137f0",
+  "reviewed": "2026-12-23"
+ },
+ "ProhibitedNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a401754506111335",
+  "reviewed": "2026-12-23"
+ },
+ "BatteryWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a388a26497210a8e",
+  "reviewed": "2026-12-23"
+ },
+ "ColumnEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "045d73bd9743e858",
+  "reviewed": "2026-12-23"
+ },
+ "CircleHintHalfVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57b444a0e56ec1e9",
+  "reviewed": "2026-12-23"
+ },
+ "PlayCircleHintHalf": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22140ea4dcd59931",
+  "reviewed": "2026-12-23"
+ },
+ "CircleMultipleConcentricDashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3437e57066edc572",
+  "reviewed": "2026-12-23"
+ },
+ "StatusRing": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "85da67bca0c59219",
+  "reviewed": "2026-12-23"
+ },
+ "BranchRequestClosed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "93bacae70a065f02",
+  "reviewed": "2026-12-23"
+ },
+ "BranchRequestDraft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2858d8e32661d985",
+  "reviewed": "2026-12-23"
+ },
+ "Class": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "300c25a6b9d06207",
+  "reviewed": "2026-12-23"
+ },
+ "Stream": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "519401d9d0cf5a86",
+  "reviewed": "2026-12-23"
+ },
+ "Connector": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d1675fab5f3c509",
+  "reviewed": "2026-12-23"
+ },
+ "ImageShadow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99c730dec11acbae",
+  "reviewed": "2026-12-23"
+ },
+ "Prompt": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in Regular, Filled and Accent, the chevron apex is slightly under-inked. Make the meeting point a fully solid single pixel, with a fully cleared knockout in Filled, preserving the equal 45-degree arms."
+  ],
+  "drawing": "64619b228aab901f",
+  "reviewed": "2026-12-23"
+ },
+ "ImageReflection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "540490bc5b0609cf",
+  "reviewed": "2026-12-23"
+ },
+ "CheckmarkTextBullet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4b85834c930706a",
+  "reviewed": "2026-12-23"
+ },
+ "AppsBulletList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "591be0125d7181b9",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowWrap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0b350db35879ae4c",
+  "reviewed": "2026-12-23"
+ },
+ "Predictions": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "170c4cbbea73cfa7",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentEndnote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34e37355e5b25ac6",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueue": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996c4ad7e5421a93",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd97d818480a822f",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeTable": {
+  "verdict": "FIX",
+  "defects": [
+   "In all three styles at 16 px and 20 px, the arrowhead’s upper-right tip pixel is partially inked. Make the two arms meet in one fully opaque tip pixel while preserving their equal lengths and square alignment."
+  ],
+  "drawing": "cb6580f45dc23a81",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeVideo": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all three styles, the arrowhead’s upper-right tip is partially inked. Make the shared tip pixel fully solid while preserving the equal arms and centred diagonal shaft.",
+   "At 16 and 20 px in all three styles, the video container’s outer corners are too rounded. Reduce the outer radius to 1 unit and retain the same silhouette across styles."
+  ],
+  "drawing": "fe37efa0eae1a59d",
+  "reviewed": "2026-12-23"
+ },
+ "PersonRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f4ab8d80354239c",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cfdbb621fbcdb48e",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc2f8b8e99bebb65",
+  "reviewed": "2026-12-23"
+ },
+ "CloudBeaker": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The cloud has a large rectangular cutout that leaves excessive empty space beside the beaker neck. Contour the knockout around the rim, neck and sloping shoulder with a consistent 1 px clearance, preserving the cloud silhouette."
+  ],
+  "drawing": "1147d18de8cfc2d0",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentOnePageBeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11db95d7acf1d445",
+  "reviewed": "2026-12-23"
+ },
+ "MoneyCalculator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7b9392fff5e0c1b",
+  "reviewed": "2026-12-23"
+ },
+ "SlideEraser": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The oversized rectangular cutout turns the slide into a thick L and loses the regular silhouette. Fill the slide behind the eraser, cutting back along the eraser’s diagonal contour with a consistent 1 px clearance."
+  ],
+  "drawing": "8d449b2824b1f439",
+  "reviewed": "2026-12-23"
+ },
+ "SquareEraser": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3179394133b15b69",
+  "reviewed": "2026-12-23"
+ },
+ "CircleEraser": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "174a245b14bc5ed8",
+  "reviewed": "2026-12-23"
+ },
+ "TableSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d181cd3f4703ef4",
+  "reviewed": "2026-12-23"
+ },
+ "DatabaseSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e23422216950a7a8",
+  "reviewed": "2026-12-23"
+ },
+ "VideoSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "544891332f0072ed",
+  "reviewed": "2026-12-23"
+ },
+ "SlideMicrophone": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "008b3e5712c5cfdf",
+  "reviewed": "2026-12-23"
+ },
+ "DatabaseWindow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d97626a4cf8e29d2",
+  "reviewed": "2026-12-23"
+ },
+ "TabletSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "518b10496644ea3e",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingCloud": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "950a89f0a4c5c661",
+  "reviewed": "2026-12-23"
+ },
+ "BookArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "98609f1f938eef02",
+  "reviewed": "2026-12-23"
+ },
+ "CalculatorArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6318b6673084f141",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f98ead78d76faaa9",
+  "reviewed": "2026-12-23"
+ },
+ "ImageArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "392538e03cf4d158",
+  "reviewed": "2026-12-23"
+ },
+ "BookCoins": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd656f3f14ab5731",
+  "reviewed": "2026-12-23"
+ },
+ "VideoRecording": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ec7821d8bf29761",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueueAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "72e8f73a400d1461",
+  "reviewed": "2026-12-23"
+ },
+ "TextColumnOneWideLightning": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the lightning bolt extends to x=16, beyond the x=15 live boundary, leaving no right margin. Move the bolt one pixel left and adjust the document cutback to preserve the 1 px clearance, matching the right margin at 20 px."
+  ],
+  "drawing": "22ae947b9c06e5db",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardGroup": {
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in all three styles, the portrait inside the card has a 2 px head over a 6 px torso, making it look disproportionately small and squat. Increase the head to 3 px and rebalance the torso to 5 px wide, keeping both centred on the same axis with a 1 px gap."
+  ],
+  "drawing": "0c5ec785a0b677fd",
+  "reviewed": "2026-12-23"
  }
 }
