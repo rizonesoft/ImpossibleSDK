@@ -74,20 +74,22 @@ class Verdict(unittest.TestCase):
                 with mock.patch("private_desktop._is_wsl", return_value=wsl), \
                         mock.patch("private_desktop._wsl_to_win", side_effect=there if isinstance(there, Exception) else lambda _: there), \
                         mock.patch("windows_capture._scratch_base_dir", side_effect=root if isinstance(root, Exception) else lambda: root), \
-                        limits.on_windows(files):
-                    yield
+                        limits.on_windows(files) as there:
+                    yield there
             for end in (None, limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
                 looked = 0
-                with contextlib.suppress(limits.NotMeasured, KeyboardInterrupt), way():
+                with contextlib.suppress(limits.NotMeasured, KeyboardInterrupt), way() as copies:
                     folder, = disk.iterdir()
                     self.assertEqual({file.name: file.read_text() for file in folder.iterdir()}, {"one.exe": "one.exe", "two.exe": "made.exe"})
+                    self.assertEqual(copies, {name: folder / name for name in package})
                     looked += 1
                     if end:
                         raise end
                 self.assertEqual(looked, 1)
                 self.assertEqual(list(disk.iterdir()), [])
             for elsewhere in ({"wsl": False}, {"there": "C:\\build\\one.exe"}):
-                with way(**elsewhere):
+                with way(**elsewhere) as same:
+                    self.assertEqual(same, package)
                     self.assertEqual(list(disk.iterdir()), [])
             stalled = subprocess.TimeoutExpired("wslpath", 30)
             for fault in ({"files": {**package, "gone.exe": build / "gone.exe"}}, {"there": stalled}, {"root": stalled}, {"root": RuntimeError("no writable")}):
@@ -100,6 +102,10 @@ class Verdict(unittest.TestCase):
         for fault in (subprocess.TimeoutExpired("wslpath", 30), subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
             with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
                     mock.patch("private_desktop._wsl_to_win", side_effect=fault), self.assertRaisesRegex(limits.NotMeasured, "no path of Windows"):
+                limits.measure(FIXTURE)
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=str), mock.patch("private_desktop.run", side_effect=fault), \
+                    self.assertRaisesRegex(limits.NotMeasured, "no start: .*wslpath"):  # the private desktop has paths of its own
                 limits.measure(FIXTURE)
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):

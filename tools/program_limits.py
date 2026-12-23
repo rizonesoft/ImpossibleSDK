@@ -164,8 +164,11 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
     try:
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True)
-    except subprocess.TimeoutExpired:
-        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
+    except subprocess.TimeoutExpired as why:
+        what = f"no end within {timeout} s" if why.timeout == timeout else f"no start: {why}"
+        raise NotMeasured(f"{Path(program).name}: {what}") from None
+    except (OSError, RuntimeError, subprocess.SubprocessError) as why:
+        raise NotMeasured(f"{Path(program).name}: no start: {why}") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
         raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])

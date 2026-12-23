@@ -113,7 +113,8 @@ def _read_local_toml_scratch(local_toml: Path) -> str | None:
     try:
         import tomllib
         data = tomllib.loads(raw)
-        val = (data.get("paths") or {}).get("scratch")
+        paths = data.get("paths")
+        val = paths.get("scratch") if isinstance(paths, dict) else None
         return val.strip() if isinstance(val, str) and val.strip() else None
     except ModuleNotFoundError:
         m = re.search(r'(?m)^\s*scratch\s*=\s*"([^"]+)"', raw)
@@ -124,27 +125,15 @@ def _scratch_base_dir() -> Path | None:
     """Return a Windows-local drive scratch directory accessible from WSL or Windows, or None."""
     if os.name == "nt":
         return Path(tempfile.gettempdir())
-    local_toml = SDK_ROOT / ".conclave" / "local.toml"
-    if local_toml.is_file():
-        scratch = _read_local_toml_scratch(local_toml)
-        if scratch:
-            with contextlib.suppress(OSError, subprocess.SubprocessError):  # a drive that is not there: another one may be
-                if is_wsl() and private_desktop._is_windows_path(scratch):
-                    done = subprocess.run(
-                        ["wslpath", "-u", scratch],
-                        stdin=subprocess.DEVNULL,
-                        capture_output=True,
-                        text=True,
-                        timeout=15,
-                        check=True,
-                    )
-                    scratch = done.stdout.strip()
-                cand = Path(scratch)
-                if _is_local_windows_drive_dir(cand):
-                    return cand
-    for candidate in (Path("/mnt/r/scratch"), Path("/mnt/c/Windows/Temp")):
-        if _is_local_windows_drive_dir(candidate):
-            return candidate
+    # Each is found only when it is its turn, since any of them can be on a drive that is not there.
+    for find in (lambda: _read_local_toml_scratch(SDK_ROOT / ".conclave" / "local.toml"), lambda: "/mnt/r/scratch", lambda: "/mnt/c/Windows/Temp"):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            place = find()
+            if place and is_wsl() and private_desktop._is_windows_path(place):
+                place = subprocess.run(["wslpath", "-u", place], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                       timeout=15, check=True).stdout.strip()
+            if place and _is_local_windows_drive_dir(Path(place)):
+                return Path(place)
     return None
 
 
