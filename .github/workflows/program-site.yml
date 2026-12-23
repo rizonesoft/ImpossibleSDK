@@ -77,6 +77,9 @@ jobs:
       - name: Build the site
         if: steps.program.outputs.address != ''
         run: python3 SDK/tools/program_pages.py site program --out _site
+      - name: The links that leave the site of the sample
+        if: github.repository == 'rizonesoft/ImpossibleSDK'
+        run: python3 SDK/tools/program_pages.py site program --check --links
       - uses: actions/setup-node@v7
         if: steps.program.outputs.address != ''
         with:

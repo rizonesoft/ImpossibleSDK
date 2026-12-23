@@ -421,3 +421,5 @@ LENS record: findings
 HIGHEST: P3
 RECURRING: none
 RECONCILIATION: gaps
+
+**Corrected 2026-12-24:** the listening run 51308692283 is written above as 17 successful steps. That number counted each try and the one step that is meant to hear nothing, so fewer than 17 announcements were heard as expected; how many is not known from the record. The run passed: every step that had to be heard was heard. Since `d7178eba` the tool counts only the steps whose words were spoken.

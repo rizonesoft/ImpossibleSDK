@@ -424,7 +424,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
     """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
     twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes.
     What is live and right goes into bodies, when that is given."""
-    from pages import address_of
+    from web import address_of
     address, mark = address.rstrip("/"), int(time.time())
     names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
 
@@ -469,8 +469,8 @@ def outward(files, address, repository, get=_get):
     """(the links of the site that lead to a page that is gone, the ones where nobody answered). A server that answers and refuses is there."""
     from pages import check_links
     from web import UNTRUSTED
-    own = (f"{repository}/edit/", f"{repository}/blob/main/", f"{repository}/tree/main/")  # an edit needs a sign-in, and a file may not be pushed yet
-    urls = sorted(u for u in check_links(files, address.rstrip("/") + "/", lambda _: None) if u.startswith("https://") and not u.startswith(own))
+    own = f"{repository}/"  # about() asks for it: an edit needs a sign-in, and a file may not be pushed yet
+    urls = sorted(u for u in check_links(files, address.rstrip("/") + "/", lambda _: None) if u.startswith("https://") and not f"{u}/".startswith(own))
     with ThreadPoolExecutor(6) as pool:
         said = list(zip(urls, pool.map(lambda url: get(url)[0], urls)))
     wrong = {404: "is not there any more", 410: "is not there any more", UNTRUSTED: "has no good certificate"}
@@ -541,6 +541,7 @@ def main():
         else:
             one.add_argument("--check", action="store_true", help="write nothing, and fail when something is not as it should be")
         if name == "site":
+            one.add_argument("--links", action="store_true", help="follow the links that leave the site, and fail on one that is gone")
             one.add_argument("--out", type=Path, help="folder for the site; one that holds something else is refused")
         if name in ("screenshots", "check"):
             one.add_argument("--built", type=Path, help="build folder (default <program>/build/<host>)")
@@ -568,6 +569,13 @@ def main():
                     program_site.write(files, args.out)
                 except program_site.SiteError as error:
                     raise PageError(error.faults) from None
+            if args.links:
+                fact = facts(args.program)
+                gone, unknown = outward(files, fact["address"], fact["repository"])
+                for text in unknown:
+                    print(f"not known: {text}")
+                if gone:
+                    raise PageError(gone)
             print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
             return
         if args.command == "readme":

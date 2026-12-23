@@ -11,7 +11,8 @@ from pathlib import Path
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
 import png_look
-from pages import address_of, check_links, clean, code_block, found_by, not_so, render
+from pages import check_links, clean, code_block, found_by, not_so, render
+from web import address_of
 
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 

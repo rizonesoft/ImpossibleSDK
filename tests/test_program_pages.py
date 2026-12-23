@@ -726,6 +726,16 @@ class Website(Program):
         self.assertTrue((out / "index.html").exists())
         self.assertEqual(run().returncode, 2)
 
+    def test_what_the_publishing_job_is_given_is_enough_to_compare_the_site(self):
+        text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
+        listed = re.search(r"name: site\n\s+path: \|\n((?:\s+\S+\n)+?)\n", text)[1].split()
+        self.assertIn("_site", listed)
+        for name in listed[1:]:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name.removeprefix("SDK/"), self.root / name)
+        done = subprocess.run([sys.executable, "-B", str(self.root / "SDK/tools/site/live.py"), "--help"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
     def test_site_workflow_publishes_only_from_a_program_and_only_to_pages(self):
         text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
         build, deploy = text.split("\n  deploy:\n")
@@ -789,6 +799,16 @@ class Drift(Program):
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"].rstrip("/"), "topics": ["sample", "windows"]}
         self.live["docs/keys.html"] += b" "
         self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/keys.html: is not what the program says (200)"], []))
+
+    def test_the_site_command_follows_the_links_when_asked(self):
+        given = mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--check", "--links"])
+        for status, says in ((200, None), (404, "which is not there any more")):
+            with self.subTest(status), given, mock.patch.object(program_pages.outward, "__defaults__", (lambda url: (status, b""),)):
+                if says:
+                    with self.assertRaisesRegex(SystemExit, says):
+                        program_pages.main()
+                else:
+                    program_pages.main()
 
     def test_a_link_to_another_site_that_is_gone_is_named(self):
         os_site = "https://impossibleos.co/"

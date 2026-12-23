@@ -110,13 +110,13 @@ try {
       // The header is impossibleos.co's, so that nothing moves between the two sites: 69 high, its mark's artwork 36 square, 24 in and 16 down.
       await page.goto(`${base}/index.html`);
       await page.evaluate(() => document.fonts.ready.then(() => 0));
-      const look = () => page.evaluate(() => {
+      const look = () => page.evaluate(own => {
         const at = s => document.querySelector(s).getBoundingClientRect(), mark = at('.brand img'), row = at('.top .wrap');
-        const space = mark.width / 12; // the icon's own, on each side of its artwork
+        const space = own ? 0 : mark.width / 12; // the icon's own, on each side of its artwork; that of a program has none
         return [at('.top').height, mark.x + space - row.x, mark.y + space, mark.width - 2 * space, mark.height - 2 * space].map(Math.round);
-      });
+      }, program);
       const places = await look();
-      if (!program && String(places) !== '69,24,16,36,36') faults.push(`${name}, ${colorScheme}: the header is not impossibleos.co's: ${places}`);
+      if (String(places) !== '69,24,16,36,36') faults.push(`${name}, ${colorScheme}: the header is not impossibleos.co's: ${places}`);
       const across = page.locator('.links a[href="https://impossibleos.co/"]');
       if (name === 'phone') {
         const button = async () => (await heard(page)).find(n => n.role === 'button' && n.name === 'Menu')?.expanded;

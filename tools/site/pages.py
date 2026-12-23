@@ -245,11 +245,6 @@ def render(text, where, fault, fence, target):
     return re.sub(r"<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING)\]\s*", lambda m: f'<blockquote><p><b>{m[1].capitalize()}</b> ', out)
 
 
-def address_of(name):
-    """The address of a file of a site: a folder is asked for by its name, and reindex.html is no folder."""
-    return re.sub(r"(^|/)index\.html\Z", r"\1", name)
-
-
 def check_links(files, own, fault):
     """Hands every link inside the site that leads nowhere to fault(text), and returns the addresses outside it."""
     outward = set()

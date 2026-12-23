@@ -17,8 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pages import address_of  # noqa: E402
-from web import UNTRUSTED, get, there  # noqa: E402
+from web import UNTRUSTED, address_of, get, there  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))

@@ -35,7 +35,8 @@ import bootstrap  # noqa: E402
 import headers  # noqa: E402
 import program_pages  # noqa: E402
 import family_sync  # noqa: E402
-from pages import DIRECTIVE, address_of, changed_since, check_links, clean, code_block, coloured, facts_of, found_by, render, slug, wrong_commands  # noqa: E402
+from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, found_by, render, slug, wrong_commands  # noqa: E402
+from web import address_of  # noqa: E402
 
 FIRST = ["base", "text", "file", "window", "theme", "draw", "button", "image"]  # the order to read them in; any other header follows
 COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "program_pages", "prove", "contribute"]
