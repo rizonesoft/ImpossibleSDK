@@ -187,7 +187,7 @@ class Site:
                 word = ""
             else:
                 continue
-            lines[first:end] = [word] + [""] * (end - first - 1)
+            lines[first:end] = [f"\n{word}\n"] + [""] * (end - first - 1)  # a paragraph of its own, whatever stands beside it
         return "\n".join(lines), pictures
 
     def read(self):
@@ -201,17 +201,17 @@ class Site:
                 continue
             text, pictures = self.guide(path.read_text(encoding="utf-8"))
             title, _, rest = text.strip().partition("\n")
-            lead, _, rest = rest.strip().partition("\n\n")
-            if not title.startswith("# ") or not lead or lead.startswith("#"):
-                self.fault(f"{where}: must begin with a title and one paragraph")
-                continue
             for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
                 self.fault(f"{where}: {wrong}")
-            body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                           lambda href: self.target(href, where)) for piece in (lead, rest)]
+            body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
+                          lambda href: self.target(href, where))
             for word, shown in pictures.items():
-                body[1] = body[1].replace(f"<p>{word}</p>", shown)
-            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
+                body = body.replace(f"<p>{word}</p>", shown)
+            lead = re.match(r"<p>(.*?)</p>\s*", body, re.S)
+            if not title.startswith("# ") or not lead:
+                self.fault(f"{where}: must begin with a title and one paragraph")
+                continue
+            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": lead[1], "body": body[lead.end():]})
 
     def document(self, doc):
         side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)

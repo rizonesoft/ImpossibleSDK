@@ -501,6 +501,10 @@ class Website(Program):
                 page = self.site()["docs/start.html"]
                 self.assertNotIn("<figure", page)
                 self.assertIn("&lt;picture&gt;", page)
+        self.guide("start", start + "<pre>text</pre>\n" + picture("first-run") + "\nBeside.\n")
+        page = self.site()["docs/start.html"]
+        self.assertIn("<figure", page)
+        self.assertNotRegex(page, "picture[0-9a-f]{24}")
         for body, shown, hidden in (
                 ("<!-- note --> Words [x](keys.md).\n\nMore.\n\n<!-- end -->", ("Words", "More."), ()),
                 ("<!--\n```\nsecret\n```\n-->\n\nAfter.", ("After.",), ("secret",)),
@@ -517,7 +521,10 @@ class Website(Program):
                     self.assertIn(words, page)
                 for words in hidden:
                     self.assertNotIn(words, page)
-        for body in ("<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>", "<div>\n[x][ref]\n</div>\n\n[ref]: gone.md"):
+        self.guide("start", "# Start\n\n" + picture("first-run") + "\n\nWords.\n")
+        with self.assertRaisesRegex(program_pages.PageError, "must begin with a title and one paragraph"):
+            self.site()
+        for body in ("Lead [x][ref].\n<!-- note -->\n[ref]: gone.md", "<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>", "<div>\n[x][ref]\n</div>\n\n[ref]: gone.md"):
             self.guide("start", start + body + "\n")
             with self.subTest(body), self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
                 self.site()
@@ -533,6 +540,11 @@ class Website(Program):
         (self.root / "docs/guide").symlink_to(other, target_is_directory=True)
         with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: is not in the folder of the program"):
             self.site()
+
+    def test_the_first_picture_fits_a_window(self):
+        for theme in ("light", "dark"):
+            (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[v for x in range(800) for v in (x % 256, y % 256, 9)] for y in range(2000)], colour=2))
+        self.assertIn('width="224" height="560"', self.site()["index.html"])
 
     def test_a_picture_is_never_shown_larger_than_the_window_was(self):
         shot = self.root / "docs/screenshots/first-run-light.png"
