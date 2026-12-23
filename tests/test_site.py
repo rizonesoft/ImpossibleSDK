@@ -560,10 +560,14 @@ class Answers(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")
         live = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(live)
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            for wrong, code in (([], 0), (["index.html: 200, other content"], 3)):
-                with mock.patch.object(live, "differ", lambda *_: (wrong, 1)):
-                    self.assertEqual(live.same(mock.Mock(what=None, base="", wait=-1)), code)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for name in ("index.html", "404.html", "CNAME"):
+                Path(folder, name).write_bytes(b"new")
+            args = mock.Mock(what=Path(folder), base="https://a.example", wait=-1)
+            for home, away, code in (((200, b"new"), (404, b"new"), 0), ((200, b"old"), (404, b"new"), 3), ((404, b""), (404, b"new"), 3),
+                                     ((0, b""), (0, b""), 1), ((200, b"old"), (0, b""), 1), ((503, b""), (404, b"new"), 1)):
+                with self.subTest((home, away)), mock.patch.object(live, "get", lambda url: away if "nothing-is-here" in url else home):
+                    self.assertEqual(live.same(args), code)
         with tempfile.TemporaryDirectory() as empty:
             done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 1)
