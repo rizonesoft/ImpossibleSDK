@@ -41,7 +41,7 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "turns"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -84,13 +84,14 @@ def check_rows(data):
                 faults.append(f"{where}.{name}: must be a list of words")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
-        if kind == "live" and ("from" in row) == ("names" in row) or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
-            faults.append(f"{where}: a website that is not built here has in names its tool and the words that make it print the name of every file, as a list in JSON")
+        if kind == "live" and sum(key in row for key in ("from", "names", "record")) != 1 or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
+            faults.append(f"{where}: a website that is not built here has in names its tool and the words that make it print the name of every file, as a list in JSON, or record where its own repository builds it again and compares it")
         if "turns" in row and not (type(row["turns"]) is int and 50 <= row["turns"] <= 2000):
             faults.append(f"{where}.turns: is how many files one look reads of a large website, 50 to 2000")
         if "proof" in row and not re.fullmatch(r"[a-z0-9-]+\.yml", str(row["proof"])):
             faults.append(f"{where}.proof: is the name of the workflow that proves the owner's main, where that is not build.yml")
-        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a row that moves only with a review")):
+        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a row that moves only with a review"),
+                            ("record", "a website whose site.json is taken for the list of its files")):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
@@ -352,7 +353,9 @@ class Family:
             commit = named and _git(consumer.folder, "rev-parse", "--verify", "-q", f"{named[1]}^{{commit}}").stdout.strip()
             if not commit or not _within(consumer.folder, commit, consumer.commit):
                 return "changed", "names no commit of main"
-            after = _said(consumer.folder, "log", "--first-parent", "--format=%ct", f"{commit}..{consumer.commit}").split()
+            # GitHub starts nothing for a commit that says so, so such a one is never published.
+            quiet = ("-F", "--invert-grep", "--grep=[skip ci]", "--grep=[ci skip]")
+            after = _said(consumer.folder, "log", "--first-parent", *quiet, "--format=%ct", f"{commit}..{consumer.commit}").split()
             hours = (self.now.timestamp() - min(map(int, after))) / 3600 if after else 0
             if hours > HOURS:
                 return "behind", f"published from {commit[:8]}, and the next commit is {hours:.0f} hours old"
@@ -366,18 +369,22 @@ class Family:
                     return "changed", f"names {commit[:8]}, and its site.json is of {str(built['commit'])[:8]}"
             except (ValueError, KeyError, TypeError, AttributeError):
                 return "changed", "its site.json is none"
-            # The list on the site cannot say what it leaves out. The tool of that commit says which files a site has.
-            with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
-                consumer.export(Path(folder) / "at", commit)
-                wrong, said = self._run(Path(folder) / "at", row["names"][0], Path(folder) / "at", row["names"][1:])
-            if wrong:
-                return "changed", wrong
-            try:
-                names = set(json.loads(said))
-            except (ValueError, TypeError):
-                return "changed", f"{row['names'][0]} prints no list of names"
-            if not names or names != set(files):
-                return "changed", "; ".join(f"its site.json {has} {', '.join(sorted(some)[:3])}" for has, some in (("leaves out", names - set(files)), ("has what is not of the site:", set(files) - names)) if some) or "a site without a file"
+            # The list on the site cannot say what it leaves out. The tool of that commit says which files a site has. A row with record has
+            # no such tool: there the repository itself builds its site again and compares it, and a page that another links to is still missed here.
+            if "names" in row:
+                with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
+                    consumer.export(Path(folder) / "at", commit)
+                    wrong, said = self._run(Path(folder) / "at", row["names"][0], Path(folder) / "at", row["names"][1:])
+                if wrong:
+                    return "changed", wrong
+                try:
+                    names = set(json.loads(said))
+                except (ValueError, TypeError):
+                    return "changed", f"{row['names'][0]} prints no list of names"
+                if not names or names != set(files):
+                    return "changed", "; ".join(f"its site.json {has} {', '.join(sorted(some)[:3])}" for has, some in (("leaves out", names - set(files)), ("has what is not of the site:", set(files) - names)) if some) or "a site without a file"
+            elif not files:
+                return "changed", "its site.json names no file"
             look, bodies = self._turn(files, row.get("turns")), {}
             old, unknown = program_pages.published(look, row["to"], self.get, digests=True, bodies=bodies)
             pages = {"index.html": text} | {name: data.decode("utf-8", "replace") for name, data in bodies.items() if name.endswith(".html")}

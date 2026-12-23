@@ -1663,7 +1663,6 @@ static void hidden_and_seen(void) {
     (void)paints_in(200, 1000);
 
     /* Every canvas is watched, and what was asked is taken back with its own number, also when the device is lost. */
-    im_test_gpu_spy_watch(g_seen.gpu);
     im_test_gpu_get_stats(&before, false);
     for (int i = 0; i < 120; i++) {
         open_seen(&window, true);
@@ -1672,10 +1671,7 @@ static void hidden_and_seen(void) {
             SAME(im_gpu_canvas_present(g_seen.canvas, false), IM_GPU_LOST);
         }
         close_seen();
-        if (i % 6 == 0) {
-            OK(im_gpu_recreate(g_seen.gpu));
-            im_test_gpu_spy_watch(g_seen.gpu);
-        }
+        if (i % 6 == 0) OK(im_gpu_recreate(g_seen.gpu));
         if (i % 10 == 0) turn_messages();
     }
     im_test_gpu_get_stats(&after, false);
@@ -1758,18 +1754,28 @@ static void hidden_and_seen(void) {
     close_seen();
     SAME(paints_in(1200, 1000), 0);
 
-    /* With a refused clock too a posted message brings the next frame, and the first clock that Windows gives goes on from
-       there every half second. The clock is refused when the canvas opens and at two hidden frames. */
+    /* With a refused clock too the paints go on every half second by themselves, a posted message brings one at once, and the
+       first clock that Windows gives goes on from there. The clock is refused at the opening and at each of these frames. */
     g_seen.answer = NOT_SEEN;
     im_test_gpu_fail_next("im_thread_start");
     open_seen(&window, false);
-    for (int i = 0; i < 2; i++) {
-        im_test_gpu_fail_next("im_thread_start");
-        post(native, IM_MSG_CANVAS_SEEN, 0, 0);
-        SAME(paints_in(700, 1000), 1);
-    }
+    im_test_gpu_fail_next("im_thread_start");
     post(native, IM_MSG_CANVAS_SEEN, 0, 0);
-    SAME(paints_in(200, 1000), 1);
+    SAME(paints_in(200, 1), 1);
+    for (int i = 0; i < 3; i++) {
+        im_test_gpu_fail_next("im_thread_start");
+        SAME(paints_in(200, 1000), 0);
+        SAME(paints_in(700, 1), 1);
+    }
+    close_seen();
+    SAME(paints_in(700, 1000), 0);
+    im_test_gpu_fail_next("im_thread_start");
+    open_seen(&window, false);
+    im_test_gpu_fail_next("im_thread_start");
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
     turns = paints_in(1700, 1000);
     if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that came late", turns, 3);
     g_seen.answer = SHOWN;

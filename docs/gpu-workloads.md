@@ -98,6 +98,8 @@ Target sample: `samples/gpu/main.c` and the Windows half of `gpu` (`src/gpu/devi
 | IDXGIFactory2 | CreateSwapChainForHwnd | src/gpu/device.c | Create window swap chain |
 | IDXGIFactory2 | MakeWindowAssociation | src/gpu/device.c | Disable Alt+Enter hijack |
 | IDXGIFactory2 | Release | src/gpu/gpu_win.c | Release DXGI factory |
+| IDXGIFactory2 | RegisterOcclusionStatusWindow | src/gpu/device.c | Hear when a covered window is seen again |
+| IDXGIFactory2 | UnregisterOcclusionStatus | src/gpu/device.c | End that watch with the canvas |
 | IDXGISwapChain1 | GetBuffer | src/gpu/device.c | Acquire backbuffer texture |
 | IDXGISwapChain1 | Present | src/gpu/device.c | Present canvas frame |
 | IDXGISwapChain1 | ResizeBuffers | src/gpu/device.c | Resize swap chain |

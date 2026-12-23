@@ -8889,5 +8889,1368 @@
   "defects": [],
   "drawing": "7e6b14b25cda0f95",
   "reviewed": "2026-12-23"
+ },
+ "TextPercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aede4c36510bad4d",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea390cbfff08c1c6",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e5118ac100227231",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowCounterclockwiseInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc6b157b2befcbf3",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoomBar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4490a9a1f5035e42",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoomRemote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d789c093f06bf2c",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenMirror": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "895b6405d1367991",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenSpan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8cc412a90f5d883e",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenVibrate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b81127d9e7452732",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenGroup": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b2c4c2f35cf57657",
+  "reviewed": "2026-12-23"
+ },
+ "ViewDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11cd3e35f5152daa",
+  "reviewed": "2026-12-23"
+ },
+ "WindowColumnOneFourthLeftFocusTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe5a4f48cae51fe7",
+  "reviewed": "2026-12-23"
+ },
+ "ViewDesktopMobile": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42870e2259f9d071",
+  "reviewed": "2026-12-23"
+ },
+ "TaskListRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f5bd64a0e0066561",
+  "reviewed": "2026-12-23"
+ },
+ "SquareWidthHeight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e241bd2468f1f853",
+  "reviewed": "2026-12-23"
+ },
+ "TextDensity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd0c6bd893520c39",
+  "reviewed": "2026-12-23"
+ },
+ "VideoPlayPause": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a392161d9570f8d1",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingTownhouse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "616c45f62ab13ba2",
+  "reviewed": "2026-12-23"
+ },
+ "BoardGames": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18de22716f251035",
+  "reviewed": "2026-12-23"
+ },
+ "SwimmingPool": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e61b5dd8acf769c5",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSortDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44dcdc1306f11109",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSortUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "018ce6f0ec8d1811",
+  "reviewed": "2026-12-23"
+ },
+ "StreamInputOutput": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "88bc67369e1d84cd",
+  "reviewed": "2026-12-23"
+ },
+ "SlideSize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe43ade126d31cd9",
+  "reviewed": "2026-12-23"
+ },
+ "SlideTransition": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f63ea2a8fe1d84c7",
+  "reviewed": "2026-12-23"
+ },
+ "TextListRomanNumeralLowercase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13c0147b783484a9",
+  "reviewed": "2026-12-23"
+ },
+ "FlowDot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f992037427b24b8",
+  "reviewed": "2026-12-23"
+ },
+ "PanelSeparateWindow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ee3a05a40d03fb7",
+  "reviewed": "2026-12-23"
+ },
+ "LayoutColumnOneThirdRightHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e1e8782c18227c74",
+  "reviewed": "2026-12-23"
+ },
+ "SplitHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8bc3856b8383799",
+  "reviewed": "2026-12-23"
+ },
+ "GroupFrame": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "59b556a7efc58e80",
+  "reviewed": "2026-12-23"
+ },
+ "TabGroup": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5dbfa86782051131",
+  "reviewed": "2026-12-23"
+ },
+ "RectangleLandscapeHintCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "991d3bb6eede6e10",
+  "reviewed": "2026-12-23"
+ },
+ "DesktopKeyboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b0190fc91e513187",
+  "reviewed": "2026-12-23"
+ },
+ "PhoneShake": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9261bc11fe67aac1",
+  "reviewed": "2026-12-23"
+ },
+ "ReadingModeMobile": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, filled and accent at 16 and 20 px: the bottom home indicator has square ends in the vector. Give it round caps while preserving its two fully inked pixels at both sizes."
+  ],
+  "drawing": "c217a7c2cd2076de",
+  "reviewed": "2026-12-23"
+ },
+ "HapticWeak": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "079bc4858ee79613",
+  "reviewed": "2026-12-23"
+ },
+ "DarkTheme": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03494bbc8862c56a",
+  "reviewed": "2026-12-23"
+ },
+ "Highway": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cb8af1bee55494ac",
+  "reviewed": "2026-12-23"
+ },
+ "DoubleTapSwipeDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37e780a04de82549",
+  "reviewed": "2026-12-23"
+ },
+ "ShareScreenStart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2fa7ace4d6b488ad",
+  "reviewed": "2026-12-23"
+ },
+ "ShareCloseTray": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c88dda43677f8b55",
+  "reviewed": "2026-12-23"
+ },
+ "ShareScreenStop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "694fcf6a05359d4f",
+  "reviewed": "2026-12-23"
+ },
+ "DoubleTapSwipeUp": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 and 20 px: The single ring and centre dot read as one touch followed by an upward swipe. Add a second concentric tap ring to distinguish double-tap, preserving at least 1 px of clear space between rings and below the arrow."
+  ],
+  "drawing": "ce1e732c9c22bbdb",
+  "reviewed": "2026-12-23"
+ },
+ "PointScan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf5f67316a7bf568",
+  "reviewed": "2026-12-23"
+ },
+ "TextBulletListTree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "28cf16330438525c",
+  "reviewed": "2026-12-23"
+ },
+ "ContractUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0c963de1ce3bec86",
+  "reviewed": "2026-12-23"
+ },
+ "ExpandUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18e67ddb5de36a60",
+  "reviewed": "2026-12-23"
+ },
+ "ReOrder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ebb6adf80b8ca78",
+  "reviewed": "2026-12-23"
+ },
+ "ReOrderVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a706b60edaae58a7",
+  "reviewed": "2026-12-23"
+ },
+ "TextPositionBehind": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "15d6df7d665b11c5",
+  "reviewed": "2026-12-23"
+ },
+ "TextPositionThrough": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the two middle text lines merge with the picture’s vertical edges at all four crossings. Cut back the picture outline by 1 px on either side of each passing line, adjusting the frame and line spacing to retain legible vertical segments."
+  ],
+  "drawing": "27f6bf39a70dd435",
+  "reviewed": "2026-12-23"
+ },
+ "ShareUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8872eed9ab31017",
+  "reviewed": "2026-12-23"
+ },
+ "FlowArrow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4178c89857489aca",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowRouting": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9e102a8f83731b36",
+  "reviewed": "2026-12-23"
+ },
+ "Pair": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd0af9eff840cc9e",
+  "reviewed": "2026-12-23"
+ },
+ "Diagram": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a5223818f0ec01b",
+  "reviewed": "2026-12-23"
+ },
+ "LineFlowDiagonalUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f474726ffb21b8b5",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFlowDiagonalUpRight": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 px and 20 px: the arrowhead's outer tip pixel is slightly under-inked. Make the corner pixel fully solid while preserving the equal, axis-aligned arms and the 45-degree shaft."
+  ],
+  "drawing": "ddb2ec60716f0b85",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFlowUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "af7223b30d24ca23",
+  "reviewed": "2026-12-23"
+ },
+ "BranchFork": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f197c9cf52bb6b4",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f816e177da9346e",
+  "reviewed": "2026-12-23"
+ },
+ "BranchRequest": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "739f15a3521e8654",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowFitIn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02147cb73c652638",
+  "reviewed": "2026-12-23"
+ },
+ "BranchCompare": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 units in all three styles, the upper arrowhead extends above the 1-unit live boundary and the lower arrowhead extends below 15. Shorten both chevrons symmetrically to 2-unit arms on each axis, placing their endpoints on pixel centres while retaining the 90-degree tips and solid raster endpoints."
+  ],
+  "drawing": "a34c0037c493db63",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowUpRightDashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b895c706ff7d3dce",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowWrapUpToDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b6e11f564d19068",
+  "reviewed": "2026-12-23"
+ },
+ "SkipForwardTab": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82490fefdd622072",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowTrendingLines": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the arrowhead’s outer tip pixel is partially inked. Fill the corner pixel completely while preserving the equal arms and centred diagonal shaft."
+  ],
+  "drawing": "b59be000cbdb7fe3",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeLarge": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ea73a269b458b49",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeSmall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "38cf67382e438358",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowCircleDownUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b304a601cf04c4f",
+  "reviewed": "2026-12-23"
+ },
+ "TableSimpleInclude": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "15ab3906f41dd662",
+  "reviewed": "2026-12-23"
+ },
+ "TableSimpleExclude": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c907ea8053ff86dd",
+  "reviewed": "2026-12-23"
+ },
+ "ServerSurface": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "076607488291a606",
+  "reviewed": "2026-12-23"
+ },
+ "ServerSurfaceMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc77c053f77212c2",
+  "reviewed": "2026-12-23"
+ },
+ "TabDesktopMultipleBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "74b7575f17d7ace4",
+  "reviewed": "2026-12-23"
+ },
+ "NotebookSection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6c8d8dc104a95d69",
+  "reviewed": "2026-12-23"
+ },
+ "NotebookSubsection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7d8725a0b16cf7ec",
+  "reviewed": "2026-12-23"
+ },
+ "FontSpaceTrackingIn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf60307c374c981d",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentSplitHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "152a7fde60d305c3",
+  "reviewed": "2026-12-23"
+ },
+ "FilmstripSplit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f59821af284c11bd",
+  "reviewed": "2026-12-23"
+ },
+ "FontSpaceTrackingOut": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "649dd214e61a9a58",
+  "reviewed": "2026-12-23"
+ },
+ "MathFormatLinear": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "959724ef9d17fcd7",
+  "reviewed": "2026-12-23"
+ },
+ "MathFormatProfessional": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6800be9f000a0e9b",
+  "reviewed": "2026-12-23"
+ },
+ "Omega": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c9d388cc08cec2b6",
+  "reviewed": "2026-12-23"
+ },
+ "SineWaveDots": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a9def1e5924483bd",
+  "reviewed": "2026-12-23"
+ },
+ "BezierCurveSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9889d94183b69d65",
+  "reviewed": "2026-12-23"
+ },
+ "TeardropBottomRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b5531663bf936b65",
+  "reviewed": "2026-12-23"
+ },
+ "ListBarTreeOffset": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "efd96481b55102e4",
+  "reviewed": "2026-12-23"
+ },
+ "Space3D": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d0b9a963160aa55",
+  "reviewed": "2026-12-23"
+ },
+ "AlertBadge": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "340c9add90a9f28f",
+  "reviewed": "2026-12-23"
+ },
+ "CommentBadge": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "020c0ec173d3b1e6",
+  "reviewed": "2026-12-23"
+ },
+ "MailUnread": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px: The right end of the envelope flap finishes in a partially inked pixel. Snap the rounded endpoint to the pixel centre so its terminal pixel is solid.",
+   "Filled, 16 px and 20 px: The left end of the knocked-out flap is soft and partially filled. Align the endpoint to a pixel centre at each size so the terminal pixel is fully knocked out."
+  ],
+  "drawing": "04699c3f39548bb1",
+  "reviewed": "2026-12-23"
+ },
+ "ShieldBadge": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: the upper sloping shield stroke ends in a grey, frayed cap beside the badge. Adjust the endpoint at each size so its terminal pixel is fully inked while preserving the 1 px badge clearance."
+  ],
+  "drawing": "c43b855b130c6077",
+  "reviewed": "2026-12-23"
+ },
+ "NavigationUnread": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "31d52024b8bbf802",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherPartlyCloudyNight": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: The crescent extends farther right and downward than Regular and Accent, changing its silhouette and producing blunt, clipped tips beside the cloud. Match the Regular crescent’s outer contour and tip positions while preserving the 1 px clearance from the cloud."
+  ],
+  "drawing": "88dade25edcebd79",
+  "reviewed": "2026-12-23"
+ },
+ "TextDirectionRotate90Right": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e1344bc87bddc4c8",
+  "reviewed": "2026-12-23"
+ },
+ "TextDirectionRotate90Left": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "81a688d973cbdeee",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHaze": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "33eaf6538e94fdcb",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentPageNumber": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c9943c68ad2b961",
+  "reviewed": "2026-12-23"
+ },
+ "BroadActivityFeed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b6342ef137b6768",
+  "reviewed": "2026-12-23"
+ },
+ "Scratchpad": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21c5e56b01909a91",
+  "reviewed": "2026-12-23"
+ },
+ "KeyCommand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c84fca0196e2bce",
+  "reviewed": "2026-12-23"
+ },
+ "ColumnSingleCompare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "355f0bfe7196fbb3",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherRainShowersDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "828d095676e9b03b",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherRainShowersNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1c8bfdbc7edaa694",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHailDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996f8fd979840d5a",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHailNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dba89b3095e359a4",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherHumidity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8f44131b5cfd3e9b",
+  "reviewed": "2026-12-23"
+ },
+ "AnimalCat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e0d0636e8a3e1eb6",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherSnowShowerNight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d24fd63736b5ef82",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherSnowShowerDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "90600a3fc35b152b",
+  "reviewed": "2026-12-23"
+ },
+ "AnimalPawPrint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bf1b6299137547e1",
+  "reviewed": "2026-12-23"
+ },
+ "FoodPizza": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a57700f8b2b0487",
+  "reviewed": "2026-12-23"
+ },
+ "FoodApple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e9d868d7b7f84f24",
+  "reviewed": "2026-12-23"
+ },
+ "Cookies": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5a15e177eb55fd2",
+  "reviewed": "2026-12-23"
+ },
+ "BowlChopsticks": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996c61c37d767e1f",
+  "reviewed": "2026-12-23"
+ },
+ "SportAmericanFootball": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3c94ceece0977bef",
+  "reviewed": "2026-12-23"
+ },
+ "SportCricketBall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "db8cf088d262699f",
+  "reviewed": "2026-12-23"
+ },
+ "SportCricketBat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a741703e52956d37",
+  "reviewed": "2026-12-23"
+ },
+ "Gavel": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9044b9c167bfbdf6",
+  "reviewed": "2026-12-23"
+ },
+ "Rocket": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02b61f2792e6b4bb",
+  "reviewed": "2026-12-23"
+ },
+ "Showerhead": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "983badece3275341",
+  "reviewed": "2026-12-23"
+ },
+ "Syringe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "272d9a2efcb7724c",
+  "reviewed": "2026-12-23"
+ },
+ "Toilet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7689808c7449ddc0",
+  "reviewed": "2026-12-23"
+ },
+ "SprayCan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62e7b433dfc4c4af",
+  "reviewed": "2026-12-23"
+ },
+ "SpatulaSpoon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b0fa2353cdf4f83",
+  "reviewed": "2026-12-23"
+ },
+ "Wand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f708af98486c18e0",
+  "reviewed": "2026-12-23"
+ },
+ "Gas": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb3512548c7d8a8a",
+  "reviewed": "2026-12-23"
+ },
+ "Dust": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4a3902668c957436",
+  "reviewed": "2026-12-23"
+ },
+ "SquareDovetailJoint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4204248cf5f12662",
+  "reviewed": "2026-12-23"
+ },
+ "ShapeOrganic": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96df2f44a265c059",
+  "reviewed": "2026-12-23"
+ },
+ "TicketDiagonal": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: Both ends of the diagonal perforation crowd the curved ticket notches, leaving less than 1 px of clear space. Reduce the notch depth or reposition the perforation ends to restore a full 1 px gap while retaining solid end pixels."
+  ],
+  "drawing": "7bf4aba3b3b8f10e",
+  "reviewed": "2026-12-23"
+ },
+ "TagMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3bf032e692abb441",
+  "reviewed": "2026-12-23"
+ },
+ "VideoSecurity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1d2ee9b5c13f39a7",
+  "reviewed": "2026-12-23"
+ },
+ "CollectionsEmpty": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4dc404ed46f250fc",
+  "reviewed": "2026-12-23"
+ },
+ "LeafThree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30794f39e55cf40c",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "88e3b888c4223f6c",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingYurt": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles at 16 and 20 px: the domed roof, straight walls and flat base read as a hangar rather than a round tent. Give the roof a shallow conical profile with a short, flat crown and gently curve the base to convey the circular footprint. Preserve the doorway and match the revised silhouette across all three styles."
+  ],
+  "drawing": "b836f788184ee1f2",
+  "reviewed": "2026-12-23"
+ },
+ "Drafts": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a393a6230721d5ed",
+  "reviewed": "2026-12-23"
+ },
+ "BubbleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9fbb079dc03cecb1",
+  "reviewed": "2026-12-23"
+ },
+ "Blur": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "51d9cdec0def71ae",
+  "reviewed": "2026-12-23"
+ },
+ "VehicleBicycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "46f52fb5430f6b8a",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarMonth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f358203685ca0d2",
+  "reviewed": "2026-12-23"
+ },
+ "RealEstate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6eda4806cf26a73c",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherBlowingSnow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7de5b380f38df5b5",
+  "reviewed": "2026-12-23"
+ },
+ "WeatherDuststorm": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "497af4754e740d92",
+  "reviewed": "2026-12-23"
+ },
+ "CircleHighlight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf41fd5946b33212",
+  "reviewed": "2026-12-23"
+ },
+ "SoundSource": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a15ad42cfddf1bc",
+  "reviewed": "2026-12-23"
+ },
+ "LocationTargetSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5243b1d92022303f",
+  "reviewed": "2026-12-23"
+ },
+ "RectanglePortraitLocationTarget": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab502e97c99e80ec",
+  "reviewed": "2026-12-23"
+ },
+ "LightbulbFilament": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc1f9f92708689f8",
+  "reviewed": "2026-12-23"
+ },
+ "TextAsterisk": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the asterisk’s lower-left, upper-right, lower-right and bottom tips are partially inked. Adjust the stroke endpoints for full pixel coverage, especially the lower-left diagonal.",
+   "Regular and accent, 16 px and 20 px: all three horizontal text strokes have slightly under-inked right endpoints. Adjust the caps so every terminal pixel is fully solid."
+  ],
+  "drawing": "cb0b15fb3e02c308",
+  "reviewed": "2026-12-23"
+ },
+ "TextParagraphDirection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d1939418bbdf09f",
+  "reviewed": "2026-12-23"
+ },
+ "StarLineHorizontal3": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab1e6fc042aced77",
+  "reviewed": "2026-12-23"
+ },
+ "SaveImage": {
+  "verdict": "FIX",
+  "defects": [
+   "Accent, 16 and 20 px: The picture is blue, but the floppy disk represents the Save action. Colour the floppy disk in the accent colour and keep the picture neutral."
+  ],
+  "drawing": "ab61d5a2c4c7d582",
+  "reviewed": "2026-12-23"
+ },
+ "EditLineHorizontal3": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96a814e304899d37",
+  "reviewed": "2026-12-23"
+ },
+ "DrawerArrowDownload": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d2ae46b3932dd15",
+  "reviewed": "2026-12-23"
+ },
+ "ClockArrowDownload": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4811ce1441614022",
+  "reviewed": "2026-12-23"
+ },
+ "CubeQuick": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60acf9bd07d3b8f3",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c9df7f56b9c3a0f",
+  "reviewed": "2026-12-23"
+ },
+ "SlideTextCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f60a426333b596bd",
+  "reviewed": "2026-12-23"
+ },
+ "ImageArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e8af9772a90a6164",
+  "reviewed": "2026-12-23"
+ },
+ "AppRecent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec7c3acf943ee382",
+  "reviewed": "2026-12-23"
+ },
+ "ReceiptSparkles": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1878b64af889651",
+  "reviewed": "2026-12-23"
+ },
+ "ArchiveArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec948fb6eca0e394",
+  "reviewed": "2026-12-23"
+ },
+ "DeleteArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6c4c9582cf81d3cf",
+  "reviewed": "2026-12-23"
+ },
+ "PhoneScreenTime": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0a456a1c9a845501",
+  "reviewed": "2026-12-23"
+ },
+ "EditArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2121d10d2f7d3a41",
+  "reviewed": "2026-12-23"
+ },
+ "BatteryCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ea95d37787137f0",
+  "reviewed": "2026-12-23"
+ },
+ "ProhibitedNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a401754506111335",
+  "reviewed": "2026-12-23"
+ },
+ "BatteryWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a388a26497210a8e",
+  "reviewed": "2026-12-23"
+ },
+ "ColumnEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "045d73bd9743e858",
+  "reviewed": "2026-12-23"
+ },
+ "CircleHintHalfVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57b444a0e56ec1e9",
+  "reviewed": "2026-12-23"
+ },
+ "PlayCircleHintHalf": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22140ea4dcd59931",
+  "reviewed": "2026-12-23"
+ },
+ "CircleMultipleConcentricDashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3437e57066edc572",
+  "reviewed": "2026-12-23"
+ },
+ "StatusRing": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "85da67bca0c59219",
+  "reviewed": "2026-12-23"
+ },
+ "BranchRequestClosed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "93bacae70a065f02",
+  "reviewed": "2026-12-23"
+ },
+ "BranchRequestDraft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2858d8e32661d985",
+  "reviewed": "2026-12-23"
+ },
+ "Class": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "300c25a6b9d06207",
+  "reviewed": "2026-12-23"
+ },
+ "Stream": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "519401d9d0cf5a86",
+  "reviewed": "2026-12-23"
+ },
+ "Connector": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d1675fab5f3c509",
+  "reviewed": "2026-12-23"
+ },
+ "ImageShadow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99c730dec11acbae",
+  "reviewed": "2026-12-23"
+ },
+ "Prompt": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in Regular, Filled and Accent, the chevron apex is slightly under-inked. Make the meeting point a fully solid single pixel, with a fully cleared knockout in Filled, preserving the equal 45-degree arms."
+  ],
+  "drawing": "64619b228aab901f",
+  "reviewed": "2026-12-23"
+ },
+ "ImageReflection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "540490bc5b0609cf",
+  "reviewed": "2026-12-23"
+ },
+ "CheckmarkTextBullet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4b85834c930706a",
+  "reviewed": "2026-12-23"
+ },
+ "AppsBulletList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "591be0125d7181b9",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowWrap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0b350db35879ae4c",
+  "reviewed": "2026-12-23"
+ },
+ "Predictions": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "170c4cbbea73cfa7",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentEndnote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34e37355e5b25ac6",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueue": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "996c4ad7e5421a93",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd97d818480a822f",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeTable": {
+  "verdict": "FIX",
+  "defects": [
+   "In all three styles at 16 px and 20 px, the arrowhead’s upper-right tip pixel is partially inked. Make the two arms meet in one fully opaque tip pixel while preserving their equal lengths and square alignment."
+  ],
+  "drawing": "cb6580f45dc23a81",
+  "reviewed": "2026-12-23"
+ },
+ "ResizeVideo": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all three styles, the arrowhead’s upper-right tip is partially inked. Make the shared tip pixel fully solid while preserving the equal arms and centred diagonal shaft.",
+   "At 16 and 20 px in all three styles, the video container’s outer corners are too rounded. Reduce the outer radius to 1 unit and retain the same silhouette across styles."
+  ],
+  "drawing": "fe37efa0eae1a59d",
+  "reviewed": "2026-12-23"
+ },
+ "PersonRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f4ab8d80354239c",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cfdbb621fbcdb48e",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc2f8b8e99bebb65",
+  "reviewed": "2026-12-23"
+ },
+ "CloudBeaker": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The cloud has a large rectangular cutout that leaves excessive empty space beside the beaker neck. Contour the knockout around the rim, neck and sloping shoulder with a consistent 1 px clearance, preserving the cloud silhouette."
+  ],
+  "drawing": "1147d18de8cfc2d0",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentOnePageBeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11db95d7acf1d445",
+  "reviewed": "2026-12-23"
+ },
+ "MoneyCalculator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7b9392fff5e0c1b",
+  "reviewed": "2026-12-23"
+ },
+ "SlideEraser": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The oversized rectangular cutout turns the slide into a thick L and loses the regular silhouette. Fill the slide behind the eraser, cutting back along the eraser’s diagonal contour with a consistent 1 px clearance."
+  ],
+  "drawing": "8d449b2824b1f439",
+  "reviewed": "2026-12-23"
+ },
+ "SquareEraser": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3179394133b15b69",
+  "reviewed": "2026-12-23"
+ },
+ "CircleEraser": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "174a245b14bc5ed8",
+  "reviewed": "2026-12-23"
+ },
+ "TableSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d181cd3f4703ef4",
+  "reviewed": "2026-12-23"
+ },
+ "DatabaseSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e23422216950a7a8",
+  "reviewed": "2026-12-23"
+ },
+ "VideoSwitch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "544891332f0072ed",
+  "reviewed": "2026-12-23"
+ },
+ "SlideMicrophone": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "008b3e5712c5cfdf",
+  "reviewed": "2026-12-23"
+ },
+ "DatabaseWindow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d97626a4cf8e29d2",
+  "reviewed": "2026-12-23"
+ },
+ "TabletSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "518b10496644ea3e",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingCloud": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "950a89f0a4c5c661",
+  "reviewed": "2026-12-23"
+ },
+ "BookArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "98609f1f938eef02",
+  "reviewed": "2026-12-23"
+ },
+ "CalculatorArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6318b6673084f141",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f98ead78d76faaa9",
+  "reviewed": "2026-12-23"
+ },
+ "ImageArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "392538e03cf4d158",
+  "reviewed": "2026-12-23"
+ },
+ "BookCoins": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd656f3f14ab5731",
+  "reviewed": "2026-12-23"
+ },
+ "VideoRecording": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ec7821d8bf29761",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueueAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "72e8f73a400d1461",
+  "reviewed": "2026-12-23"
+ },
+ "TextColumnOneWideLightning": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the lightning bolt extends to x=16, beyond the x=15 live boundary, leaving no right margin. Move the bolt one pixel left and adjust the document cutback to preserve the 1 px clearance, matching the right margin at 20 px."
+  ],
+  "drawing": "22ae947b9c06e5db",
+  "reviewed": "2026-12-23"
+ },
+ "ContactCardGroup": {
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in all three styles, the portrait inside the card has a 2 px head over a 6 px torso, making it look disproportionately small and squat. Increase the head to 3 px and rebalance the torso to 5 px wide, keeping both centred on the same axis with a 1 px gap."
+  ],
+  "drawing": "0c5ec785a0b677fd",
+  "reviewed": "2026-12-23"
  }
 }

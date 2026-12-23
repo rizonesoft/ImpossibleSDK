@@ -13,9 +13,11 @@
 #define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? im_test_gpu_failure() : im_test_gpu_made(#name, (call)))
 #define IM_D3D_SEEN(name) im_test_gpu_seen(#name)
 #define IM_GPU_REACH(gpu, when, name) im_test_gpu_reach(gpu, when, #name)
+#define IM_GPU_WATCHED(factory, cookie, begins) im_test_gpu_watched(factory, cookie, begins)
 #define IM_GPU_STARTS(call) (im_test_gpu_fails("im_thread_start") ? ((void)im_test_gpu_failure(), IM_ERR_NO_RESOURCES) : (call))
 #else
 #define IM_GPU_REACH(gpu, when, name) ((void)0)
+#define IM_GPU_WATCHED(factory, cookie, begins) ((void)0)
 #define IM_GPU_STARTS(call) (call)
 #endif
 #include "im_d3d.h"
