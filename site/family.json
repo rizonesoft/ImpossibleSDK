@@ -34,6 +34,9 @@
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Sudoku", "to": "sdk.json"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/256/sudoku.png", "consumer": "Sudoku", "to": "identity/icon-256.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/64/sudoku.png", "consumer": "Sudoku", "to": "identity/icon-64.png"},
+    {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/banner-dark.png", "consumer": "Sudoku", "to": "identity/banner-dark.png"},
+    {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/banner-light.png", "consumer": "Sudoku", "to": "identity/banner-light.png"},
+    {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/social-preview.png", "consumer": "Sudoku", "to": "identity/social-preview.png"},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Screensavers", "to": "sdk.json"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/256/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-256.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/64/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-64.png"},
@@ -60,6 +63,10 @@
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "brand/icon/icon.svg", "consumer": "impossible-os", "to": "gh-pages/sdk.svg"},
     {"kind": "copy", "owner": "impossible-os", "from": "resources/logo.svg", "consumer": "ImpossibleSDK", "to": "site/os.svg"},
     {"kind": "live", "owner": "ImpossibleSDK", "consumer": "ImpossibleSDK", "to": "https://sdk.impossibleos.co/"},
-    {"kind": "docs", "owner": "ImpossibleSDK", "consumer": "ImpossibleSDK", "to": "docs/guide"}
+    {"kind": "docs", "owner": "ImpossibleSDK", "consumer": "ImpossibleSDK", "to": "docs/guide"},
+    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "README.md"},
+    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/icons.md"},
+    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/cursors.md"},
+    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/program-banners.md"}
   ]
 }
