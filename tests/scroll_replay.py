@@ -22,6 +22,15 @@ TOUCH = {"touch_slow": (300, 255, 0, -2), "touch_fast": (300, 255, 0, -8), "touc
 NEST_TOUCH = {"drag_at_end": -8, "drag_near_end": -8, "fling_to_end": -14, "disabled_drag": -8}
 
 
+def over_and_back(count):
+    """The places of touch_over_and_back: 14 steps of 8 down from 40, over the top, and the rest up again."""
+    y, places = 40, [40]
+    for n in range(count - 2):
+        y += 8 if n < 14 else -8
+        places.append(y)
+    return places + [y]
+
+
 def steps(run):
     """[(time, command, numbers)] of a run: its inputs, at the times at which the recorder sent them."""
     name, inputs = run["name"], run["inputs"]
@@ -29,6 +38,8 @@ def steps(run):
     act = name.split("_", 2)[2] if nested and name.split("_")[1] in CHAINS else name.removeprefix("nest_")
     if nested and "wheel" in act:
         return [(at, "wheel", (0, -120, 0, 150 * ONE, 100 * ONE)) for at in inputs]
+    if name == "touch_over_and_back":
+        return [(at, "touch", (0 if n == 0 else 2 if n == len(inputs) - 1 else 1, 300 * ONE, y * ONE)) for n, (at, y) in enumerate(zip(inputs, over_and_back(len(inputs)), strict=True))]
     if nested or name in TOUCH:
         x, y, dx, dy = (200, 180, 0, NEST_TOUCH[act]) if nested else TOUCH[name]
         last = len(inputs) - 1

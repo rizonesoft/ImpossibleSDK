@@ -1,4 +1,6 @@
 """The live pass: CI's live job is its proof, and tools/winvm/live.py runs it in the test machine on request."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -293,22 +295,45 @@ class LivePass(unittest.TestCase):
         self.assertIn(live.NATIVE_DPI, self.commands[-1])
         self.assertEqual(wanted.read_text(), "{}")
 
-    def test_the_recording_comes_back_even_from_a_run_that_failed(self):
-        """It records run after run, so what a failed one leaves says how far it came; it is packed without the tests."""
-        packed = []
-        for code, leaves in ((0, True), (1, True), (1, False)):
+    def test_a_recording_is_made_in_parts(self):
+        """The first part begins the file and each other one adds to it; what a failed one leaves goes beside it. It is packed without the tests."""
+        packed, wanted = [], self.root / "trace.json"
+        beside = self.root / "trace.json.failed"
+
+        def record(part, code, said):
             def ran(command, out):
                 self.commands.append(command)
                 out.mkdir(parents=True)
-                if leaves:
-                    (out / "scroll-trace.json").write_text(f'{{"code": {code}}}')
+                if said is not None:
+                    (out / "scroll-trace.json").write_text(json.dumps(said))
                 return code, {"outcome": "ran", "exit": code}
-            wanted = self.root / f"trace-{code}-{leaves}.json"
-            got = live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root, tests=True: packed.append(tests) or self.work, scroll_trace=wanted)
-            self.assertEqual(got, code)
-            self.assertIn(live.SCROLL_TRACE, self.commands[-1])
-            self.assertEqual(wanted.read_text() if wanted.is_file() else None, f'{{"code": {code}}}' if leaves else None)
-        self.assertEqual(packed, [False] * 3)
+            got = live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root, tests=True: packed.append(tests) or self.work, trace=("scroll", part, wanted))
+            self.assertIn(live.TRACE.format("scroll", part), self.commands[-1])
+            return got
+        self.assertEqual(record(1, 1, None), 1)
+        self.assertFalse(wanted.exists() or beside.exists())
+        self.assertEqual(record(1, 0, {"scale": 1, "runs": [1, 2], "states": []}), 0)
+        self.assertEqual(record(2, 1, {"scale": 1, "runs": [9], "states": []}), 1)
+        self.assertEqual(json.loads(beside.read_text())["runs"], [9])
+        self.assertEqual(json.loads(wanted.read_text())["runs"], [1, 2])
+        self.assertEqual(record(2, 0, {"scale": 1, "runs": [3], "states": ["on"]}), 0)
+        self.assertEqual(json.loads(wanted.read_text()), {"scale": 1, "runs": [1, 2, 3], "states": ["on"]})
+        with self.assertRaisesRegex(RuntimeError, "scale is 1, and 2 in part 2"):
+            record(2, 0, {"scale": 2, "runs": [4], "states": []})
+        self.assertEqual(json.loads(wanted.read_text())["runs"], [1, 2, 3])
+        self.assertEqual(set(packed), {False})
+
+    def test_the_parts_come_one_after_the_other(self):
+        done = []
+
+        def turns(given, trace=None):
+            done.append(trace)
+            return live.NOT_NOW if len(done) == 2 else 0
+        with mock.patch.object(live, "turns", turns), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
+            self.assertIn("--from-part 2", said.getvalue())
+            self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
+        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), ("scroll", 2), ("scroll", 2)])
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and

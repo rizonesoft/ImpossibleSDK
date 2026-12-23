@@ -11,7 +11,7 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import scroll_replay
 from test_control_scroll_view import built
 
-RUNS = {*scroll_replay.WHEEL, *scroll_replay.TOUCH, "zoom_2", "scroll_400", "scroll_1900", "velocity_1000", "velocity_edge", "snap_scroll_Default", "snap_scroll_Ignore", "snap_key_page",
+RUNS = {*scroll_replay.WHEEL, *scroll_replay.TOUCH, "zoom_2", "scroll_400", "scroll_1900", "velocity_1000", "velocity_edge", "touch_over_and_back", "snap_scroll_Default", "snap_scroll_Ignore", "snap_key_page",
         *(f"key_{ctrl}{key}" for ctrl in ("", "ctrl_") for key in scroll_replay.KEYS),
         *(f"nest_{mode}_{act}" for mode in scroll_replay.CHAINS for act in ("wheel_at_end", "wheel_near_end", "drag_at_end", "drag_near_end", "fling_to_end")),
         "nest_disabled_wheel", "nest_disabled_drag"}

@@ -42,7 +42,8 @@ TURN_SECONDS = 340      # the last resort, below the 360 inventory waits
 RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
-SCROLL_TRACE = r"python\python.exe repo\reference\scroll_trace.py ..\out"
+TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
+PARTS = {"scroll": 2}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
@@ -256,14 +257,15 @@ def run_machine(command, out):
     return code, read(out / "result.json")
 
 
-def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None, scroll_trace=None):
+def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None, trace=None):
+    """`trace` is what to record, the part of it, and the file that it goes to."""
     if not settings.get("name"):
         print("not now: .conclave/local.toml names no machine ([winvm])")
         return NOT_NOW
-    work = packer(root, tests=False) if scroll_trace else packer(root)
+    work = packer(root, tests=False) if trace else packer(root)
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
-        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else SCROLL_TRACE if scroll_trace else LIVE_JOB), out)
+        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else TRACE.format(*trace[:2]) if trace else LIVE_JOB), out)
         if (code == NOT_NOW and result.get("outcome") != "ran") or result.get("outcome") == "not-now" or (code == 4 and not result):
             print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}")
             return NOT_NOW
@@ -272,8 +274,11 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         if log.is_file():
             text = log.read_text(encoding="utf-8", errors="replace")
             print(text[-1500:] if passed else text[-6000:])
-        if scroll_trace and (out / "scroll-trace.json").is_file():  # of a failed run too: it holds what came before
-            shutil.copyfile(out / "scroll-trace.json", scroll_trace)
+        recorded = out / f"{trace[0]}-trace.json" if trace else None
+        if trace and passed:
+            add_part(recorded, trace[2], trace[1])
+        elif trace and recorded.is_file():  # how far it came
+            shutil.copyfile(recorded, trace[2].with_name(trace[2].name + ".failed"))
         if not passed:
             print(f"FAILED: exit {code}, {result or 'no result'}")
             return 1
@@ -283,6 +288,21 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         return 0
     finally:
         shutil.rmtree(out, ignore_errors=True)
+
+
+def add_part(recorded, to, part):
+    """The first part begins the file; each other one adds to its lists."""
+    whole = json.loads(recorded.read_text(encoding="utf-8"))
+    if part > 1:
+        more, whole = whole, json.loads(to.read_text(encoding="utf-8"))
+        for name, value in more.items():
+            if isinstance(value, list):
+                whole[name] += value
+            elif whole[name] != value:
+                raise RuntimeError(f"{to.name}: {name} is {whole[name]}, and {value} in part {part}")
+    beside = to.with_name(to.name + ".new")
+    beside.write_text(json.dumps(whole, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    os.replace(beside, to)
 
 
 def settings_of(root):
@@ -297,12 +317,24 @@ def main(argv=None):
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--native-dpi", type=Path, metavar="FILE")
     parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
+    parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
     given = parser.parse_args(argv)
+    if not given.scroll_trace:
+        return turns(given)
+    for part in range(given.from_part, PARTS["scroll"] + 1):
+        code = turns(given, ("scroll", part, given.scroll_trace))
+        if code:
+            print(f"part {part} is missing: go on with --from-part {part}")
+            return code
+    return 0
+
+
+def turns(given, trace=None):
     start = time.monotonic()
     while True:
         with alone(ROOT) as mine:
             if mine:
-                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi, scroll_trace=given.scroll_trace)
+                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi, trace=trace)
             else:
                 print("not now: another pass of this checkout is under way")
                 code = NOT_NOW

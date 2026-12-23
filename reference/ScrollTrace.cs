@@ -24,7 +24,7 @@ public static class ScrollTrace
 {
     private const double Width = 400, Height = 300, ContentWidth = 3000, ContentHeight = 6000;
 
-    public static async Task RunAsync(Window window, Grid canvas, string folder)
+    public static async Task RunAsync(Window window, Grid canvas, string folder, int part)
     {
         // A view takes no focus of its own; its keys come from what has the focus in it.
         var button = new Button { Content = "Inside", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(560, 1040, 0, 0) };
@@ -60,8 +60,10 @@ public static class ScrollTrace
             view.ScrollTo(x, y, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
             await Task.Delay(250);
         }
+        int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 the rest
         async Task Measure(string name, double x, double y, Func<List<double>, Task> act, int milliseconds)
         {
+            if (now != part) return;
             await Rest(x, y);
             var inputs = new List<double>();
             var seen = frames = new List<double[]>();
@@ -73,9 +75,9 @@ public static class ScrollTrace
             while (clock.Elapsed.TotalMilliseconds - began < milliseconds && clock.Elapsed.TotalMilliseconds - since < 400)
             {
                 await Task.Delay(50);
-                int now = seen.Count;
-                if (Enumerable.Range(Math.Max(1, known), Math.Max(0, now - Math.Max(1, known))).Any(i => !seen[i].Skip(1).SequenceEqual(seen[i - 1].Skip(1)))) since = clock.Elapsed.TotalMilliseconds;
-                known = now;
+                int count = seen.Count;
+                if (Enumerable.Range(Math.Max(1, known), Math.Max(0, count - Math.Max(1, known))).Any(i => !seen[i].Skip(1).SequenceEqual(seen[i - 1].Skip(1)))) since = clock.Elapsed.TotalMilliseconds;
+                known = count;
             }
             Look();
             frames = null;
@@ -83,9 +85,9 @@ public static class ScrollTrace
             var moved = new List<double[]>();
             foreach (var one in seen)
             {
-                var now = one.ToArray();
-                now[0] = Math.Round(one[0] - start, 2);
-                if (moved.Count == 0 || !moved[^1].Skip(1).SequenceEqual(now.Skip(1))) moved.Add(now);
+                var stood = one.ToArray();
+                stood[0] = Math.Round(one[0] - start, 2);
+                if (moved.Count == 0 || !moved[^1].Skip(1).SequenceEqual(stood.Skip(1))) moved.Add(stood);
             }
             runs.Add(new { name, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
         }
@@ -221,9 +223,11 @@ public static class ScrollTrace
         view.ScrollPresenter.VerticalSnapPoints.Remove(rows);
 
         Save();
+        if (part == 1) return;
+        now = 2;
         states = await StatesAsync(window, view);
         Save();
-        provider = Provider(view);
+        provider = await ProviderAsync(view);
         Save();
         canvas.Children.Remove(view);
 
@@ -247,29 +251,29 @@ public static class ScrollTrace
             inner.VerticalScrollChainMode = mode;
             await Nested($"nest_{mode}_wheel_at_end", 800, Wheel(1, -120, 0));
             await Nested($"nest_{mode}_wheel_near_end", 780, Wheel(1, -120, 0));
-            await Nested($"nest_{mode}_drag_at_end", 800, Drag(inner, 200, 180, 0, -8, 15));
-            await Nested($"nest_{mode}_drag_near_end", 760, Drag(inner, 200, 180, 0, -8, 15));
-            await Nested($"nest_{mode}_fling_to_end", 600, Drag(inner, 200, 180, 0, -14, 10));
+            await Nested($"nest_{mode}_drag_at_end", 800, Drag(outer, 200, 230, 0, -8, 15)); // the inner view moves with the outer one, a finger does not
+            await Nested($"nest_{mode}_drag_near_end", 760, Drag(outer, 200, 230, 0, -8, 15));
+            await Nested($"nest_{mode}_fling_to_end", 600, Drag(outer, 200, 230, 0, -14, 10));
         }
         inner.VerticalScrollChainMode = ScrollingChainMode.Auto;
         inner.VerticalScrollMode = ScrollingScrollMode.Disabled;
         await Nested("nest_disabled_wheel", 400, Wheel(1, -120, 0));
-        await Nested("nest_disabled_drag", 400, Drag(inner, 200, 180, 0, -8, 15));
+        await Nested("nest_disabled_drag", 400, Drag(outer, 200, 230, 0, -8, 15));
 
         Save();
     }
 
     /// <summary>What a screen reader is told, and what comes of what it asks for.</summary>
-    private static List<object> Provider(ScrollView view)
+    private static async Task<List<object>> ProviderAsync(ScrollView view)
     {
         var said = new List<object>();
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(view.ScrollPresenter); // ScrollView has no peer of its own
         var scroll = (IScrollProvider)peer.GetPattern(PatternInterface.Scroll);
-        void Ask(string what, Action act)
+        async Task Ask(string what, Action act)
         {
             string error = "";
             try { act(); } catch (Exception wrong) { error = wrong.GetType().Name; }
-            view.UpdateLayout();
+            await Task.Delay(700); // Windows moves the view, and that takes some frames
             said.Add(new
             {
                 what, error, name = peer.GetName(), type = peer.GetAutomationControlType().ToString(), across = scroll.HorizontallyScrollable, down = scroll.VerticallyScrollable,
@@ -278,18 +282,18 @@ public static class ScrollTrace
             });
         }
         view.ScrollTo(500, 1000, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
-        Ask("read", () => { });
-        Ask("percent 50 25", () => scroll.SetScrollPercent(50, 25));
-        Ask("percent none 75", () => scroll.SetScrollPercent(-1, 75));
-        Ask("percent 101 10", () => scroll.SetScrollPercent(101, 10));
-        Ask("percent -2 10", () => scroll.SetScrollPercent(-2, 10));
-        Ask("scroll small down", () => scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement));
-        Ask("scroll large both", () => scroll.Scroll(ScrollAmount.LargeIncrement, ScrollAmount.LargeDecrement));
+        await Ask("read", () => { });
+        await Ask("percent 50 25", () => scroll.SetScrollPercent(50, 25));
+        await Ask("percent none 75", () => scroll.SetScrollPercent(-1, 75));
+        await Ask("percent 101 10", () => scroll.SetScrollPercent(101, 10));
+        await Ask("percent -2 10", () => scroll.SetScrollPercent(-2, 10));
+        await Ask("scroll small down", () => scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement));
+        await Ask("scroll large both", () => scroll.Scroll(ScrollAmount.LargeIncrement, ScrollAmount.LargeDecrement));
         view.IsEnabled = false;
-        Ask("disabled percent 10 10", () => scroll.SetScrollPercent(10, 10));
+        await Ask("disabled percent 10 10", () => scroll.SetScrollPercent(10, 10));
         view.IsEnabled = true;
         view.HorizontalScrollMode = ScrollingScrollMode.Disabled;
-        Ask("across off percent 10 10", () => scroll.SetScrollPercent(10, 10));
+        await Ask("across off percent 10 10", () => scroll.SetScrollPercent(10, 10));
         view.HorizontalScrollMode = ScrollingScrollMode.Auto;
         return said;
     }
