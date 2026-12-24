@@ -237,6 +237,16 @@ static bool named(im_peer_tree *tree, im_peer_id id, const char *want) {
            !memcmp(name, want, len);
 }
 
+typedef struct removal_ctx { im_peer_id owner; bool active, fired; } removal_ctx;
+static void remove_on_name_change(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
+    removal_ctx *r = ctx;
+    if (r->active && ev->kind == IM_PEER_EVENT_PROPERTY_CHANGED && ev->property == IM_PEER_PROP_NAME) {
+        r->active = false;
+        r->fired = true;
+        (void)im_peer_remove(tree, r->owner);
+    }
+}
+
 static int automation(void) {
     im_allocator a = {allocate, resize, release, &heap};
     im_peer_tree tree;
@@ -294,9 +304,29 @@ static int automation(void) {
     CHECK(fb.bounds.left == saved_bounds.left && fb.bounds.top == saved_bounds.top &&
           fb.bounds.right == saved_bounds.right && fb.bounds.bottom == saved_bounds.bottom);
     CHECK(named(&fail_tree, fail_id, "7"));
+    CHECK(im_peer_get_info(&fail_tree, fail_id, &info) == IM_PEER_OK &&
+          info.bounds.left == saved_bounds.left && info.bounds.top == saved_bounds.top &&
+          info.bounds.right == saved_bounds.right && info.bounds.bottom == saved_bounds.bottom);
     im_info_badge_destroy(&fb);
     im_peer_tree_destroy(&fail_tree);
     CHECK(!tree_heap.live);
+    /* Reentrant peer removal during update must keep the badge detached. */
+    im_peer_tree rtree;
+    CHECK(im_peer_tree_init(&rtree, a) == IM_PEER_OK);
+    im_peer_id rowner, rid;
+    CHECK(im_peer_create(&rtree, IM_PEER_NONE, &owner, &rowner) == IM_PEER_OK);
+    im_info_badge rb;
+    im_info_badge_init(&rb);
+    o.value = 5;
+    CHECK(im_info_badge_update(&rb, &o, 0));
+    CHECK(im_info_badge_create_peer(&rb, &rtree, rowner, &rid) == IM_PEER_OK);
+    removal_ctx rctx = {.owner = rowner, .active = true, .fired = false};
+    uint64_t rlistener = 0;
+    CHECK(im_peer_add_listener(&rtree, remove_on_name_change, &rctx, &rlistener) == IM_PEER_OK);
+    o.value = 9;
+    CHECK(im_info_badge_update(&rb, &o, 0) && rctx.fired && !rb.tree && !rb.peer);
+    im_info_badge_destroy(&rb);
+    im_peer_tree_destroy(&rtree);
     CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && !b.tree && !b.peer); /* the owner went first */
     im_info_badge_destroy(&b);
     im_peer_tree_destroy(&tree);

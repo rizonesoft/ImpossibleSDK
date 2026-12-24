@@ -86,7 +86,7 @@ def check_dump(spec, data, record):
         raise AssertionError(f"{spec['id']}: role {role} for {name!r}")
     if inv != "controls:InfoBadge":
         raise AssertionError(f"{spec['id']}: inventory id {inv!r}")
-    if not (state_flags & 1u) or bool(state_flags & (1u << 10)) != bool(name):
+    if not (state_flags & 1) or bool(state_flags & (1 << 10)) != bool(name):
         raise AssertionError(f"{spec['id']}: state_flags {state_flags:#x} for {name!r}")
     want_owner = f"Mail, {props['Value']}" if "Value" in props and props["Value"] >= 0 else "Mail"
     if owner_name != want_owner:

@@ -156,11 +156,11 @@ static uint32_t peer_flags(const im_info_badge *b) {
     return IM_PEER_STATE_ENABLED | (b->text_len ? IM_PEER_STATE_CONTROL_ELEMENT : 0u);
 }
 
-static im_peer_result publish(im_info_badge *b) {
-    if (!b->tree) return IM_PEER_OK;
-    im_peer_result r = im_peer_set_bounds(b->tree, b->peer, b->bounds);
-    if (r == IM_PEER_OK && b->tree) r = im_peer_set_state_flags(b->tree, b->peer, peer_flags(b));
-    return r == IM_PEER_OK && b->tree ? im_peer_set_content(b->tree, b->peer, b->text_len ? b->text : "", b->text_len) : r;
+static im_peer_result publish(im_info_badge *live, const im_info_badge *src) {
+    if (!live->tree) return IM_PEER_OK;
+    im_peer_result r = im_peer_set_bounds(live->tree, live->peer, src->bounds);
+    if (r == IM_PEER_OK && live->tree) r = im_peer_set_state_flags(live->tree, live->peer, peer_flags(src));
+    return r == IM_PEER_OK && live->tree ? im_peer_set_content(live->tree, live->peer, src->text_len ? src->text : "", src->text_len) : r;
 }
 
 bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *options, uint32_t now_ms) {
@@ -175,10 +175,12 @@ bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *opt
     next.bounds.right = next.bounds.left + next.width;
     next.bounds.bottom = next.bounds.top + next.height;
     im_info_badge prev = *badge;
-    if (publish(&next) != IM_PEER_OK) {
-        (void)publish(&prev);
+    if (publish(badge, &next) != IM_PEER_OK) {
+        (void)publish(badge, &prev);
         return false;
     }
+    next.tree = badge->tree;
+    next.peer = badge->peer;
     *badge = next;
     return true;
 }
@@ -195,9 +197,9 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
     im_fixed y = top ? owner.top + margin[1] : owner.bottom - margin[3] - badge->height;
     im_rect old_bounds = badge->bounds;
     badge->bounds = (im_rect){x, y, x + badge->width, y + badge->height};
-    if (publish(badge) != IM_PEER_OK) {
+    if (publish(badge, badge) != IM_PEER_OK) {
         badge->bounds = old_bounds;
-        (void)publish(badge);
+        (void)publish(badge, badge);
         return false;
     }
     return true;

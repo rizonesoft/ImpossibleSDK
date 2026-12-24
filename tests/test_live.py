@@ -105,11 +105,15 @@ class BadgeComparison(unittest.TestCase):
         node = {"Type": "InfoBadge", "Rect": {"X": 30, "Y": 20, "Width": 24, "Height": 16}, "Children": []}
         record = {"layout": {"Type": "Grid", "Children": [node]}}
 
-        def dump(left=30, content=20, role=21, name=b"42"):
+        def dump(left=30, content=20, role=21, name=b"42", flags=(1 | (1 << 10)),
+                 owner_name=b"Mail, 42", inv=b"controls:InfoBadge"):
             box = [v * 65536 for v in (left, 20, left + 24, 36, 4, 0, content, 16)]
-            return struct.pack("<9i", *map(int, box), role) + name.ljust(32, b"\0")
+            return (struct.pack("<9i", *map(int, box), role) + name.ljust(32, b"\0") +
+                    struct.pack("<I", flags) + owner_name.ljust(32, b"\0") + inv.ljust(32, b"\0"))
         badge_window.check_dump(spec, dump(), record)
-        for bad in (dump(left=31), dump(content=25), dump(role=0), dump(name=b"43"), dump()[:-1]):
+        for bad in (dump(left=31), dump(content=25), dump(role=0), dump(name=b"43"),
+                    dump(flags=0), dump(flags=1), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
+                    dump()[:-1]):
             with self.assertRaises(AssertionError):
                 badge_window.check_dump(spec, bad, record)
         with self.assertRaises(AssertionError):
