@@ -22,6 +22,7 @@ without end while nothing happens is one: its times are measured, and it never r
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -521,12 +522,11 @@ def on_a_share(path):
     return path.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") == 4  # DRIVE_REMOTE
 
 
-def on_a_disk(program, made):
+def on_a_disk(program, folder):
     """The program as somebody starts it. To load a build in WSL from its share took 750 ms where the same file took 110 ms from a
-    disk (2026-12-24): that is the time of the share. A program of the SDK is one file. A folder made for it is added to made."""
+    disk (2026-12-24): that is the time of the share. A program of the SDK is one file, and folder takes its copy."""
     if not on_a_share(program):
         return str(program)
-    made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
     return copy(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
@@ -539,13 +539,19 @@ def copy(source, target):
     """By a process of its own: the end of time does not interrupt a call into a share that does not answer, and a process that is ended
     holds its file no more."""
     with subprocess.Popen([sys.executable, "-c", COPY, str(source), str(target)], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as child:
+        said = None
         try:
-            while child.poll() is None:
-                time.sleep(0.02)
+            while said is None:
+                try:
+                    said = child.communicate(timeout=0.02)[1]
+                except subprocess.TimeoutExpired:
+                    pass
         finally:
             child.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(5)
         if child.returncode:
-            raise NotMeasured(f"the program was not copied from its share: {child.stderr.read().strip()[-300:]}")
+            raise NotMeasured(f"the program was not copied from its share: {said.strip()[-300:]}")
     return target
 
 
@@ -568,7 +574,8 @@ def inside(command, only, limits, within):
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, made, beside = None, [], Path(command[0]).parent
+    program, beside = None, Path(command[0]).parent
+    made = tempfile.mkdtemp(prefix="impossible-limits-")  # all that stands in it goes with it
     starting = threading.Lock()  # a program that is half started when the time runs out would be ended by nobody
 
     def stop():
@@ -581,7 +588,7 @@ def inside(command, only, limits, within):
         command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
-            made.append(home := tempfile.mkdtemp(prefix="impossible-limits-"))  # each start is a first one
+            home = tempfile.mkdtemp(dir=made)  # each start is a first one
             with starting:
                 program = Program(command, home, beside)
             starts.append(program.open())
@@ -637,8 +644,7 @@ def inside(command, only, limits, within):
         late.cancel()
         if program:
             program.close()
-        for folder in made:
-            take_away(folder)
+        take_away(made)
     print("RESULT " + json.dumps(result))
     return 0
 

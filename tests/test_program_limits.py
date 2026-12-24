@@ -179,35 +179,25 @@ class Verdict(unittest.TestCase):
         links = {r"C:\linked\near": r"\\server\temp\near", r"C:\linked\far": r"\\?\UNC\server\temp\near"}
         with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
                 mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
-                mock.patch.object(limits.tempfile, "mkdtemp", return_value=r"C:\near") as asked, \
                 mock.patch.object(limits, "copy", side_effect=lambda source, to: to) as copied, \
                 mock.patch.multiple(limits.os.path, join=lambda *parts: "\\".join(parts), basename=lambda path: path.rsplit("\\", 1)[1]):
-            made = []
-            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", made), r"C:\built\x.exe")
-            self.assertEqual((made, asked.call_count, copied.call_count), ([], 0, 0))
+            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", r"Z:\near"), r"C:\built\x.exe")
+            self.assertEqual(copied.call_count, 0)
             for source in (r"\\wsl.localhost\Ubuntu\home\x.exe", r"Z:\built\x.exe"):
-                made = []
-                asked.return_value = r"C:\near"
-                self.assertEqual(limits.on_a_disk(source, made), r"C:\near\x.exe")
-                self.assertEqual(made, [r"C:\near"])
+                self.assertEqual(limits.on_a_disk(source, r"C:\near"), r"C:\near\x.exe")
                 for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near", r"C:\linked\far", r"\\?\Z:\near"):
-                    made, asked.return_value = [], near
                     with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
-                        limits.on_a_disk(source, made)
-                    self.assertEqual(made, [near])  # which is taken away all the same
+                        limits.on_a_disk(source, near)
             self.assertEqual(copied.call_count, 2)
             self.assertFalse(limits.on_a_share(r"\\?\C:\near"))
 
     def test_a_copy_of_a_program_that_can_only_be_read_can_be_taken_away(self):
-        with tempfile.TemporaryDirectory() as at:
+        with tempfile.TemporaryDirectory() as at, tempfile.TemporaryDirectory() as near:
             program = Path(at) / "x.exe"
             program.write_bytes(b"MZ")
             program.chmod(0o444)
-            self.addCleanup(lambda: program.exists() and program.chmod(0o644))
-            made = []
             with mock.patch.object(limits, "on_a_share", side_effect=lambda path: Path(path) == program):
-                copied = limits.on_a_disk(program, made)
-            self.addCleanup(limits.shutil.rmtree, made[0])
+                copied = limits.on_a_disk(program, near)
             self.assertEqual(Path(copied).read_bytes(), b"MZ")
             self.assertTrue(os.access(copied, os.W_OK) and Path(copied).stat().st_mode & 0o200)
             program.chmod(0o644)
@@ -245,21 +235,30 @@ class Verdict(unittest.TestCase):
         self.assertLess(time.monotonic() - begun, 4)
 
     def test_a_copy_that_does_not_end_is_given_up_in_time_and_leaves_no_folder(self):
-        def share(path):
-            return "limits-program" not in str(path)
         hangs = "import sys, time; held = open(sys.argv[2], 'wb'); held.write(b'MZ'); held.flush(); time.sleep(20)"
-        made, begun = [], time.monotonic()
-        with mock.patch.object(limits, "on_a_share", side_effect=share), mock.patch.object(limits, "COPY", hangs):
-            threading.Timer(1, _thread.interrupt_main).start()
+        folder = Path(tempfile.mkdtemp())
+        target, held = folder / "x", []
+
+        def runs_out():
+            for _ in range(1000):
+                if target.exists() and target.stat().st_size:
+                    held.append(True)
+                    break
+                time.sleep(0.01)
+            _thread.interrupt_main()
+        with mock.patch.object(limits, "COPY", hangs):
+            threading.Thread(target=runs_out, daemon=True).start()
             with self.assertRaises(KeyboardInterrupt):
-                limits.on_a_disk(ROOT / "README.md", made)
-        self.assertLess(time.monotonic() - begun, 10)
-        limits.take_away(made[0])
-        self.assertFalse(Path(made[0]).exists())
+                limits.copy(ROOT / "README.md", target)
+        self.assertEqual(held, [True])
+        limits.take_away(folder)
+        self.assertFalse(folder.exists())
 
     def test_a_copy_that_fails_says_why(self):
         with tempfile.TemporaryDirectory() as at, self.assertRaisesRegex(limits.NotMeasured, "FileNotFoundError"):
             limits.copy(Path(at) / "none", Path(at) / "x")
+        with mock.patch.object(limits, "COPY", "import sys; sys.exit('much ' * 40000 + 'to say')"), self.assertRaisesRegex(limits.NotMeasured, "to say"):
+            limits.copy("a", "b")  # more than a pipe holds
 
     def test_what_stays_behind_is_said_with_the_numbers_too(self):
         done = limits.subprocess.CompletedProcess("x", 0, 'RESULT {"a": 1}\n', "x stays: another program holds a file in it\n")
@@ -334,11 +333,12 @@ class RealWindow(unittest.TestCase):
         written = FIXTURE.with_name("input-time.txt")
         self.addCleanup(written.unlink)
         settings, started = written.read_text(encoding="utf-16-le").splitlines()
-        self.assertRegex(settings, r"\\impossible-limits-(?!program-)[^\\]+$")
+        self.assertRegex(settings, r"\\impossible-limits-[^\\]+\\[^\\]+$")
         # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
         built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
-        share = windows("import ctypes, sys; at = sys.argv[1]; print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", re.sub(r"^\\\\\?\\(?=.:)", "", built))
-        staged = r"\\impossible-limits-program-[^\\]+\\test-input-time\.exe$"
+        share = windows("import ctypes, os, re, sys; at = re.sub(r'^\\\\\\\\[?]\\\\(?=.:)', '', os.path.realpath(sys.argv[1])); "
+                        "print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built)
+        staged = r"\\impossible-limits-[^\\]+\\test-input-time\.exe$"
         (self.assertRegex if share == "True" else self.assertNotRegex)(started, staged)
         self.assertRegex(started, r"\\test-input-time\.exe$")
         self.assertNotEqual(started.rpartition("\\")[0], settings)  # the user folders stay empty
