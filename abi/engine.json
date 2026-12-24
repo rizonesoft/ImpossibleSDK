@@ -138,6 +138,12 @@
       "params": ["const im_engine_state *", "const char *", "const char *", "uint32_t", "im_fixed"]
     },
     {
+      "name": "im_engine_states_sample_word",
+      "category": "states",
+      "return_type": "const char *",
+      "params": ["const im_engine_state *", "const char *", "const char *", "uint32_t", "const char *"]
+    },
+    {
       "name": "im_engine_states_set_binding_fixed",
       "category": "states",
       "return_type": "bool",

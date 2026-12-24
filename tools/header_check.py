@@ -19,6 +19,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import bootstrap
 import check_parts
+import header_answers
 import workers
 
 # Core Windows SDK scalar, struct, handle, and COM interface names that must never appear in exported headers.
@@ -216,6 +217,16 @@ def _resolve_include_like_clang(cur, kind, inc, inc_dirs, root, *, is_next=False
     return None
 
 
+@functools.lru_cache(maxsize=1024)
+def _directives(path, rel, _held):
+    """The include lines of a file as (line, match): read once for these bytes, however many headers include it."""
+    try:
+        lines = check_parts._logical_lines_for_file(path, rel)
+    except check_parts.PartsError as err:
+        raise HeaderCheckError(str(err)) from err
+    return tuple((lineno, found) for lineno, found in ((lineno, _INCLUDE_KIND_RE.match(line)) for lineno, line in lines) if found)
+
+
 def _check_header_includes(header_path, root, inc_dirs):
     """Reject any non-freestanding external header included directly or transitively by an exported header."""
     root = Path(root).resolve()
@@ -227,14 +238,7 @@ def _check_header_includes(header_path, root, inc_dirs):
             continue
         seen.add(cur)
         rel = cur.relative_to(root).as_posix()
-        try:
-            lines = check_parts._logical_lines_for_file(cur, rel)
-        except check_parts.PartsError as err:
-            raise HeaderCheckError(str(err)) from err
-        for lineno, line in lines:
-            dm = _INCLUDE_KIND_RE.match(line)
-            if not dm:
-                continue
+        for lineno, dm in _directives(cur, rel, cur.read_bytes()):
             is_next = dm.group(1) == "include_next"
             rest = dm.group(2).strip()
             hm = re.match(r'^([<"])([^>"]+)[>"]', rest)
@@ -1583,6 +1587,28 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     return len(all_decl_names)
 
 
+# What an answer about a header depends on besides the header: the files that say how it is read, and the pinned compiler.
+_RULES = ("tools/header_check.py", "tools/check_parts.py", "tools/header_answers.py", "tools/bootstrap.py", "toolchain.json")
+
+
+def rules(*more):
+    """What every answer about a header depends on, for header_answers.name_of. `more` is the tool that asks, and how."""
+    return header_answers.digest(*((ROOT / name).read_bytes() for name in _RULES), str(_pinned_llvm()), *more)
+
+
+def read_with(header, inc_dirs, root):
+    """The header and every file that it includes, or None where that cannot be told: then the check itself says what is wrong."""
+    try:
+        read = _check_header_includes(header, root, inc_dirs)
+    except (HeaderCheckError, OSError, ValueError):
+        return None
+    return read if Path(header).resolve() in read else None
+
+
+def _is_names(answer):
+    return isinstance(answer, list) and all(isinstance(name, str) for name in answer)
+
+
 def check_exported_headers(root, manifest_path=None, *, list_decls=False):
     """Check every exported header discovered from include/ and parts.json."""
     root = Path(root).resolve()
@@ -1593,19 +1619,35 @@ def check_exported_headers(root, manifest_path=None, *, list_decls=False):
     if not items:
         raise HeaderCheckError(f"{root}: no exported headers discovered")
     summary = []
-    _mingw_windows_inventory()  # read once, before the threads that share it
     # Nearly all the time goes to waiting for clang, several starts for each header, so the headers are checked side by
     # side. The results are taken in the order of the list: the same header is reported first however fast each one is.
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers.count())
+    how = rules("check")
+
+    def name(item):
+        return header_answers.name_of(item[0], item[1], root, how, read_with(item[0], item[1], root))
+
+    def checked(item, at, names):
+        if names is None:
+            _, names = check_one_header(item[0], root, item[1], return_decls=True)
+            header_answers.keep(at, names)
+        return len(names), names
+
     try:
+        named = list(pool.map(name, items))
+        kept = [header_answers.kept(at, _is_names) for at in named]
+        if None in kept:
+            _mingw_windows_inventory()  # read once, before the threads that share it
         for (hp, _dirs, owner), (decls, names) in zip(
-            items, pool.map(lambda item: check_one_header(item[0], root, item[1], return_decls=True), items)
+            items, pool.map(checked, items, named, kept)
         ):
             rel = hp.relative_to(root).as_posix()
             summary.append((rel, owner, decls))
             if list_decls:
                 listed = ", ".join(names) if names else "(none)"
                 print(f"  {rel} ({owner}): {decls} declarations: {listed}")
+        if None in kept:
+            header_answers.forget_old()
     finally:
         pool.shutdown(cancel_futures=True)
     return summary

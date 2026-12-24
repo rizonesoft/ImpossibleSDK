@@ -106,5 +106,5 @@ extern "C" bool dialog_cpp_consumer() {
                        str(unicode_dir / "unicode.c"), str(unicode_dir / "unicode_data.c"),
                        str(ROOT / "samples/gallery/content_dialog.c"), str(ROOT / "tests/fixtures/content_dialog.c"), "-o", str(exe)]
             for cmd in (consumer, command, [str(exe), str(ROOT / "fonts/selawk.ttf"), str(ROOT / "fonts/selawksb.ttf")]):
-                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=120)
+                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

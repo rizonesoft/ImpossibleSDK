@@ -49,6 +49,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
+| 17 | §17 | A full Build in 25 minutes | -- | [ ] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -422,6 +423,37 @@ Contributions that have to do with each other overtake each other in `tools/cont
 
 > **Verified:** 2026-12-24 | §16 | 09255d2a0a56d4abf48737e05f347d801160aa32
 > **Review:** `docs/reviews/d08-t01-s16.json`
+
+## 17. A full Build in 25 minutes
+
+> **Started:** 2026-12-24T13:52Z
+
+A full `Build` takes 40 to 100 minutes on each of seven machines, and all repositories of the family share one limit on machines. On 2026-12-24 about 60 of them started in 19 hours, 11 told of a failure only after 67 to 151 minutes, and Calculator, Heliograph, Sounds, Minesweeper and Screensavers waited for a machine.
+
+**Requested-by:** cadence/oliver-grant 1798119206713281-18af3d, blocked since 2026-12-24
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The Build is what proves a contribution before it reaches main, so a faster one that proves less is worse than a slow one. Tests that run beside each other share the machine, the build folder, the desktop and the clock: one that measures time or needs the real window must never see another. A Build of `main` is never cancelled by a newer one, since the next commit is not proof of this one.
+
+**Build order:**
+
+1. Measure where the time goes for each step, module and test on both systems. Done when: the numbers of before are in the review file.
+2. Take out what is built again and gives the same files. Done when: every planted fault is still refused by the same words.
+3. Run modules beside each other where they share nothing, and deal the shards by measured seconds. Done when: each shard ends in 25 minutes.
+
+- [ ] End the older Build of a contribution or a pull request when a newer commit comes, and none of `main`, also none that waits: `.github/workflows/build.yml`, and `tools/contribute.py`, whose branches carry the commit in their name. Done when: a test reads the rule of the workflow, one of `finish` sees the older run of the same folder ended and its branch gone, and three pushes to `main` in a row each keep a group of their own. Cheaper substitute: cancelling by hand.
+- [ ] Check the headers of an SDK once for each content in `tools/header_check.py`: `tools/header_answers.py` keeps a pass under a digest of the header, all that it includes, its include folders, the rules and the compiler. Done when: a second build of a program on the same SDK starts no compiler for headers; a changed header, manifest, rule or compiler, a check that failed, half an answer and a folder that cannot be written each lead to a fresh check; and a build of a program verifies the toolchain once. Cheaper substitute: a flag that leaves the check out.
+- [ ] Build once for each module what its tests share, in the modules that measuring names (`tests/test_apps.py`, `tests/test_site.py`, `tests/test_new_app.py`, `tests/test_seed.py`, `tests/test_windows_host.py`). Done when: each planted fault builds again only what it touches, every fault is still refused, and the seconds of before and after stand beside each other. Cheaper substitute: leaving out a planted fault.
+- [ ] Shorten `test_time_from_input_to_picture` in `tests/test_program_limits.py` without a weaker rule. Done when: each planted wait is measured at its whole length, which the old test did not ask, the plain window is still measured with 40 answers for each input, and the log of a Windows Build shows that both classes ran. Cheaper substitute: a wider limit.
+- [ ] Run the classes of a shard beside each other in `tools/run_tests.py`, as many as `tools/workers.py` allows (two in the queue of a PC, one for each processor on a hosted runner), and alone, after them, those that measure time or need the desktop or the clipboard. Done when: a test starts classes that write when they ran, sees some overlap, never more than allowed, and none beside an `alone` one; every listed test runs once and one that never ran fails the shard; a failing class fails it and its output is whole; one that hangs is ended with what it started. Cheaper substitute: more shards.
+- [ ] Deal the modules to the shards by the seconds of a real Build, and start the quick ones first. Done when: the longest shard of each system is at most a quarter longer than the shortest, and the weights name the run that they come from. Cheaper substitute: a count of tests.
+- [ ] Prove it on GitHub. Done when: in one green full Build each of its jobs, the two `live` halves among them, takes 25 minutes or less from its start to its end, with its run number, each time and the numbers of before in the review file; the wait for a machine stands apart. Cheaper substitute: a time of this machine.
+- [ ] Commit: `tools: a full Build in 25 minutes`
+
+**Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_prove tests.test_contribute tests.test_site` and the modules that changed exit 0 on Linux and on Windows, and a full Build on GitHub is green in 25 minutes or less.
 
 ## Verification
 

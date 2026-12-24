@@ -11,7 +11,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from scripts import campaign_guard as cg
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import campaign_guard as cg  # noqa: E402
 
 
 def _git(root: Path, *args: str) -> None:

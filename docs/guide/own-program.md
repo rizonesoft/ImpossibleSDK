@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-23 -->
+<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
 # A program of your own
 
 Where does your program live? In its own folder and repository, pinned to one commit of the SDK.
@@ -70,7 +70,7 @@ You write the prose, and `python tools/program_pages.py readme ../Hello` writes 
 
 ## Who makes its website?
 
-`python tools/program_pages.py site ../Hello --out site` does, from the same facts. `--links` follows the links that leave it, and ends with 1 when one is gone or nobody answers. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A dead link, a picture that is no good or anything loaded from another host stops the build, and HTML in your text is shown as text.
+`python tools/program_pages.py site ../Hello --out site` does, from the same facts. `--links` follows the links that leave it, and ends with 1 when one is gone or nobody answers. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A comment on lines of its own is left out. A `<picture>` like those of the README, with `../screenshots/<name>-dark.png` and `../screenshots/<name>-light.png`, is shown in the theme of the reader; other HTML is shown as text. A dead link, a picture that is no good or anything loaded from another host stops the build.
 
 A new program has `.github/workflows/site.yml`, which builds, audits and publishes the site on every push to main. It waits until `page.address` in `app.json` is set. Choose GitHub Actions as the source and enter your domain under Pages in the settings of the repository.
 
@@ -102,7 +102,7 @@ It names each line that includes a Windows, COM or DirectX header and ends with 
 
 ## How fast and how small must it be?
 
-From a hover, a press or a key to the picture takes at most 50 ms, and from the start to the first picture 500 ms. A program that waits uses at most 10 ms of processor time in 10 seconds. Between 100 and 1,000 actions it keeps at most 256 KB of memory and 4 handles, and no drawing or window object: Windows itself moves that much in a quiet program. `app_build.py` measures all of it on the real window after the tests, on a private desktop that you do not see, and stops the build with the number and its limit. The time from an input to the picture is too long only when three rounds in a row say so, and the time to the first picture only when twelve starts do. Handles and objects count as growing when they go on for 2,700 actions, and memory after 7,200, so a busy moment or a cache that fills fails nobody. [app.json](../app-json.md) has every limit and how it is measured.
+From a hover, a press or a key to the picture takes at most 50 ms, and from the start to the first picture 500 ms. A program that waits uses at most 10 ms of processor time in 10 seconds. Between 100 and 1,000 actions it keeps at most 256 KB of memory and 4 handles, and no drawing or window object: Windows itself moves that much in a quiet program. `app_build.py` measures all of it on the real window after the tests, on a private desktop that you do not see, and stops the build with the number and its limit. The time from an input to the picture is too long only when three rounds in a row say so, and the time to the first picture only when twelve starts do. Memory, handles and objects count as growing when they go on for 2,700 actions, so a busy moment or a cache that fills fails nobody. [app.json](../app-json.md) has every limit and how it is measured.
 
 The limits are in `app.json` under `limits`, with the size of the file and its memory beside them. This prints them for a program that was just built:
 

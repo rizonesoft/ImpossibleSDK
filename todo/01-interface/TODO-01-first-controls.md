@@ -53,7 +53,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 17 | §17 | Reference program for any control | -- | [x] |
 | 18 | §18 | Drawing speed budgets | §9, §10, §12 | [x] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
-| 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
+| 20 | §20 | Native 150% DPI fractional layout | §17 | [x] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [x] |
 | 23 | §23 | Time from input to picture | §18, §22 | [x] |
@@ -66,7 +66,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 30 | §30 | One map of what repositories take from each other | §26 | [x] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
-| 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
+| 33 | §33 | Memory that a plain window keeps at first | §24 | [x] |
 | 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
 
 ## 1. Exact corner smoothing
@@ -599,7 +599,7 @@ Canvas, WrapPanel, RelativePanel, VariableSizedWrapGrid, Viewbox, UniformGrid an
 - [x] Read cases from `reference/cases/*.json`: control, properties, state, theme, scale, flow direction. Done when: the present 16 cases come from a file with equal pixels. Cheaper substitute: C# per control.
 - [x] Force a visual state by name and wait for its storyboard in `reference/App.xaml.cs`. Done when: a state that does not exist stops the run with its name. Cheaper substitute: timed delays.
 - [x] Draw at 100, 150, 200 and 300 percent in `reference/App.xaml.cs`. Done when: frames and `cases.json` record the scale. Cheaper substitute: scaling one picture.
-> **Deferred:** Live native-DPI 150% OS-scaling fractional-DIP layout-rounding capture (WinUI 3 `XamlRoot.RasterizationScale` is read-only and bound to the Windows monitor DPI = 1.0 on this unattended host; `reference/App.xaml.cs` already implements the `native-dpi` path when host DPI matches case scale and truthfully labels 100%-host vector captures as `viewbox-vector` with `effective_rasterization_scale=1.0`) -> XREF: D01 T01 §20
+> **Resolved:** The live 150% capture with fractional DIPs stands in `tests/fixtures/native_dpi.json`, taken by `reference/native_dpi.py` on a display of a person at 150% -> XREF: D01 T01 §20
 - [x] Dump element rectangles and the automation tree per case in `reference/Dump.cs`. Done when: `tests/test_ui.py` reads both for the button. Cheaper substitute: pixels only.
 - [x] Play a recorded pointer, key and touch script and write the events and focus that follow, in `reference/Script.cs`. Done when: the script of a button gives the same log twice. Cheaper substitute: a person.
 - [x] Mask text and icon pixels by rectangle in `tests/test_ui.py`. Done when: text differences do not fail and a moved rectangle does. Cheaper substitute: a loose limit for everything.
@@ -691,6 +691,9 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 - [x] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_native_dpi` exits 0 with each refusal of the capture, and `layout-dump.exe` equals the capture; an enlarged 100% rectangle fails the new test, and so does a layout that rounds to whole DIPs.
+
+> **Verified:** 2026-12-24 | §20 | 1b9faa245bd77faa8b4457df67b8c1abc6b8ced1
+> **Review:** `docs/reviews/d01-t01-s20.json`
 
 ## 21. Transition and bench P3 polish
 
@@ -1051,6 +1054,8 @@ What a machine can put right is put right by the repository that is behind, and 
 
 ## 33. Memory that a plain window keeps at first
 
+> **Started:** 2026-12-24T12:16Z
+
 Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 actions and then stops, more than 256 KB in each of three spans of 900. `tools/program_limits.py` therefore waits for eight spans before it calls memory a loss, and three are enough for everything else. Filed from `D01 T01 §24` (reconciliation 2, `docs/reviews/01-interface/D01-T01-s24.md`).
 
 **Phase:** 1
@@ -1064,12 +1069,15 @@ Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 a
 1. Find what asks for the memory, with a fixture that leaves out one part at a time: the painter, the presenter, the input queue, the accessibility tree. Done when: the part that keeps the memory is named with its number.
 2. Repair it there, or measure in `tools/program_limits.py` what the heap itself holds beside it. Done when: the plain window passes with three spans.
 
-- [ ] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
-- [ ] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
-- [ ] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
-- [ ] Commit: `tools: memory that is lost is found after three spans too`
+- [x] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
+- [x] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
+- [x] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
+- [x] Commit: `tools: memory that is lost is found after three spans too`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
+
+> **Verified:** 2026-12-24 | §33 | a3f0fe59c4d9aa430b2d1c5a06270fdbba7c98e0
+> **Review:** `docs/reviews/d01-t01-s33.json`
 
 ## 34. Websites and programs name their source
 

@@ -54,6 +54,8 @@ public static class Script
     private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    private const uint MOUSEEVENTF_WHEEL = 0x0800;
+    private const uint MOUSEEVENTF_HWHEEL = 0x1000;
     private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -193,6 +195,28 @@ public static class Script
             }
             touchInitialized = true;
         }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder name, int size);
+
+    /// <summary>The window that is in front, by its class, for what an error says.</summary>
+    public static string InFront()
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetForegroundWindow() is var front && front != IntPtr.Zero && GetClassNameW(front, name, name.Capacity) > 0 ? name.ToString() : "no window";
+    }
+
+    /// <summary>Put the window in front. Windows refuses that to a program that did not get the last input, as after a change of
+    /// the contrast theme, which the shell answers: so the program first presses Alt, which is that input.</summary>
+    public static bool TakeFront(Window window)
+    {
+        var hwnd = WindowNative.GetWindowHandle(window);
+        window.Activate();
+        if (GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd) return true;
+        SendKey((ushort)VirtualKey.Menu, false);
+        SendKey((ushort)VirtualKey.Menu, true);
+        SetForegroundWindow(hwnd);
+        return GetForegroundWindow() == hwnd;
     }
 
     private static void EnsureForeground(IntPtr hwnd, string step)
@@ -360,6 +384,89 @@ public static class Script
         {
             throw new InvalidOperationException($"SendInput(mouse) failed (err={Marshal.GetLastWin32Error()})");
         }
+    }
+
+    /// <summary>One turn of the wheel over the middle of the target, with Shift or Ctrl held when asked.</summary>
+    internal static void SendWheel(Window window, FrameworkElement target, int delta, bool sideways, VirtualKey held = VirtualKey.None)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "wheel");
+        SendMouse(TargetScreenPoint(window, target, null, null, true, "wheel"), MOUSEEVENTF_MOVE);
+        var turn = new INPUT { type = INPUT_MOUSE, u = new INPUTUNION { mi = new MOUSEINPUT { mouseData = unchecked((uint)delta), dwFlags = sideways ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL } } };
+        if (held != VirtualKey.None) SendKey((ushort)held, false);
+        try
+        {
+            if (SendInput(1, new[] { turn }, Marshal.SizeOf<INPUT>()) != 1)
+                throw new InvalidOperationException($"SendInput(wheel) failed (err={Marshal.GetLastWin32Error()})");
+        }
+        finally
+        {
+            if (held != VirtualKey.None) SendKey((ushort)held, true);
+        }
+    }
+
+    internal enum Finger { Down, Move, Up }
+
+    /// <summary>A finger, or the tip of a pen, at a place of the target.</summary>
+    internal static void Contact(Window window, FrameworkElement target, double x, double y, Finger what, bool pen)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "contact");
+        var place = TargetScreenPoint(window, target, x, y, what == Finger.Down, "contact");
+        uint flags = what switch
+        {
+            Finger.Down => POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
+            Finger.Move => POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
+            _ => POINTER_FLAG_UP,
+        };
+        if (pen) SendPen(place, flags); else SendTouch(place, flags);
+    }
+
+    internal static void MoveMouse(Window window, FrameworkElement target, double x, double y)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
+        SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTER_PEN_INFO
+    {
+        public POINTER_INFO pointerInfo;
+        public uint penFlags, penMask, pressure, rotation;
+        public int tiltX, tiltY;
+    }
+
+    /// <summary>POINTER_TYPE_INFO, whose union is as large as the information of a finger.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 152)]
+    private struct PEN_TYPE_INFO
+    {
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public POINTER_PEN_INFO pen;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr CreateSyntheticPointerDevice(uint pointerType, uint maxCount, uint mode);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool InjectSyntheticPointerInput(IntPtr device, [In] PEN_TYPE_INFO[] pointerInfo, uint count);
+
+    private const uint PT_PEN = 0x00000003, PEN_MASK_PRESSURE = 0x00000001;
+    private static IntPtr s_pen;
+
+    private static void SendPen(POINT at, uint flags)
+    {
+        if (s_pen == IntPtr.Zero) s_pen = CreateSyntheticPointerDevice(PT_PEN, 1, 1);
+        if (s_pen == IntPtr.Zero) throw new InvalidOperationException($"CreateSyntheticPointerDevice failed (err={Marshal.GetLastWin32Error()})");
+        var info = new PEN_TYPE_INFO
+        {
+            type = PT_PEN,
+            pen = new POINTER_PEN_INFO
+            {
+                pointerInfo = new POINTER_INFO { pointerType = PT_PEN, pointerFlags = flags, ptPixelLocation = at },
+                penMask = PEN_MASK_PRESSURE, pressure = (flags & POINTER_FLAG_INCONTACT) != 0 ? 512u : 0u,
+            },
+        };
+        if (!InjectSyntheticPointerInput(s_pen, new[] { info }, 1))
+            throw new InvalidOperationException($"InjectSyntheticPointerInput failed (err={Marshal.GetLastWin32Error()}, flags=0x{flags:X})");
     }
 
     private static void SendKey(ushort vk, bool keyUp)

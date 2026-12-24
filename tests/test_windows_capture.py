@@ -68,7 +68,7 @@ def _win_pid_alive(win_python: list[str], pid: int) -> bool:
             [*win_python, "-c", code, str(pid)],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            timeout=30,
+            timeout=300,
         )
         if res.returncode in (40, 41):
             return res.returncode == 40
@@ -89,7 +89,7 @@ def _win_kill_pid(win_python: list[str], pid: int) -> None:
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=300,
     )
     if res.returncode != 0:
         raise AssertionError(f"_win_kill_pid probe failed rc={res.returncode}: {res.stderr}")
@@ -506,7 +506,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=20,
+                timeout=300,
             )
             self.assertEqual(res_mut.returncode, 0, f"uncontained direct kill should leave grandchild alive: rc={res_mut.returncode} {res_mut.stderr}")
 

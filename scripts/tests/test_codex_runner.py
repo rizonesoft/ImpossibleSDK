@@ -5,6 +5,7 @@ import os
 import pathlib
 import signal
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -376,10 +377,9 @@ esac
         self.assertNotIn("attach -t", self.calls())
 
     def test_writer_outside_tmux_is_named(self):
-        import shutil
         writer = self.dir / "bin/claude"
-        writer.symlink_to(shutil.which("sleep"))
-        process = subprocess.Popen([writer, "30"], cwd=self.repo / "docs", start_new_session=True)
+        writer.symlink_to(sys.executable)  # not to sleep, which is one program of many names on newer systems and refuses this one
+        process = subprocess.Popen([writer, "-c", "import time; time.sleep(30)"], cwd=self.repo / "docs", start_new_session=True)
         try:
             code, output = self.start()
             self.assertNotEqual(code, 0)

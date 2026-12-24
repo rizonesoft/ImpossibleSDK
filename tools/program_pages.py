@@ -35,6 +35,7 @@ import private_desktop
 import windows_capture
 
 SDK = Path(__file__).resolve().parents[1]
+README_WIDTH = 830  # pixels that GitHub gives the text of a README on a wide screen
 PARTS = ("head", "status", "what", "screenshots", "get", "licence")
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 KINDS = ("family", "program")
@@ -152,7 +153,6 @@ def facts(program):
     banners = [name for name in ("banner-dark.png", "banner-light.png") if _file(root, f"identity/{name}")]
     if len(banners) == 1:
         faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
-    shots = []
     for shot in data["page"]["screenshots"]:
         widths = set()
         for theme in ("light", "dark"):
@@ -167,7 +167,6 @@ def facts(program):
                 faults.append(f"{name}: the picture {error}")
         if len(widths) > 1:
             faults.append(f"docs/screenshots/{shot['name']}-dark.png: is not as wide as the light one, and a README gives both one width")
-        shots.append({**shot, "width": max(widths, default=0) * 100 // SCALE})  # as large as the window is; a narrower page makes it smaller itself
     held = None
     try:
         if not _file(root, "LICENSE"):
@@ -177,8 +176,19 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
+    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
     return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
-            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
+            "held": data["version"] if "unreleased" in data["page"] else None}
+
+
+def _width(path):
+    """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
+    try:
+        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
+    except png_look.PngError:
+        return "100%"  # the check of the pictures says what is wrong with it
+    return str(wide) if wide < README_WIDTH else "100%"
 
 
 def _plain(text):
@@ -454,6 +464,12 @@ def about(fact, get=_get):
             old.append(f"{where}: has no release v{fact['version']}, and the pages offer it")
         elif status != 200:
             unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
+    elif fact["version"] != "0.0.0":  # made, and said to be kept back
+        status = get(f"https://api.github.com/repos/{where}/releases/tags/v{fact['version']}", token=os.environ.get("GH_TOKEN"))[0]
+        if status == 200:
+            old.append(f"{where}: has the release v{fact['version']}, and app.json says that it is unreleased")
+        elif status != 404:
+            unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
     want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
     return old + [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
             for name in want if said[name] != want[name]], unknown
@@ -495,13 +511,26 @@ def prose(root, fact):
     def read(name):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
     wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
-    for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
+    page = MarkdownIt("commonmark").enable("table").render(text)
+    if fact["held"] and app_json.page_names_version(page, fact["held"]):
+        wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
+    for href in dict.fromkeys(Marks(page).hrefs):
         path = href.partition("#")[0]
         if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):
             there = (root / urllib.parse.unquote(path)).resolve()
             if not there.is_relative_to(root.resolve()) or not there.exists():
                 wrong.append(f"leads nowhere: {href}")
     return wrong
+
+
+def held_back(root, fact):
+    """The guides that name a version which is not out, of a program that has no website yet, whose pages would be looked at."""
+    if not fact["held"]:
+        return []
+    import program_site
+    site = program_site.Site(root, fact, [])
+    site.read()
+    return [fault for fault in site.faults if fault.endswith(program_site.HELD)]
 
 
 def outward(files, address, repository, get=_get):
@@ -540,6 +569,8 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
             files = site(program, members=members)
         except PageError as error:
             old += error.faults
+    else:
+        old += held_back(Path(program), fact)
     if online and fact["repository"]:
         for more in (about(fact, get), *((published(files, fact["address"], get), outward(files, fact["address"], fact["repository"], get)) if files else ())):
             old, unknown = old + more[0], unknown + more[1]

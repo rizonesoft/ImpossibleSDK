@@ -1,9 +1,16 @@
 """The public headers, as the pinned compiler reads them and as their comments explain them."""
+import functools
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import header_answers
+import header_check
 
 
 class Undocumented(Exception):
@@ -25,8 +32,31 @@ class Header:
     entries: list = field(default_factory=list)
 
 
+def _is_lines(answer):
+    return isinstance(answer, list) and all(
+        isinstance(one, list) and len(one) == 3 and isinstance(one[0], int) and isinstance(one[1], str) and isinstance(one[2], bool) for one in answer)
+
+
 def declared(clang, root, path, includes):
-    """{line: [(name, whether it is a function)]} of what a header declares itself."""
+    """{line: [(name, whether it is a function)]} of what a header declares itself, from the compiler or from what it said before."""
+    header, folders = Path(root, path), [Path(root, include) for include in includes]
+    name = header_answers.name_of(header, folders, root, _rules(str(clang)), header_check.read_with(header, folders, root))
+    lines = header_answers.kept(name, _is_lines)
+    if lines is None:
+        lines = [[line, one, function] for line, some in _compiled(clang, root, path, includes).items() for one, function in some]
+        header_answers.keep(name, lines)
+    found = {}
+    for line, one, function in lines:
+        found.setdefault(line, []).append((one, function))
+    return found
+
+
+@functools.lru_cache(maxsize=4)
+def _rules(clang):
+    return header_check.rules("declared", clang, Path(__file__).read_bytes())
+
+
+def _compiled(clang, root, path, includes):
     command = [str(clang), "--target=x86_64-w64-windows-gnu", "-std=gnu23", "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json",
                *(f"-I{Path(root, include)}" for include in includes), str(Path(root, path))]
     tree = json.loads(subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True, timeout=120).stdout)

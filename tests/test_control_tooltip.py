@@ -59,10 +59,10 @@ class TestControlTooltip(unittest.TestCase):
             srcs = _ui_sources(root)
             rc = subprocess.run(
                 _compile_args(cc, root, srcs, drv, exe),
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-            run = private_desktop.run([str(exe)], timeout=30)
+            run = private_desktop.run([str(exe)], timeout=300)
             self.assertEqual(run.returncode, 0, "tooltip activation did not open tooltip")
 
     def test_tooltip_template_in_registry(self):
@@ -89,10 +89,10 @@ class TestControlTooltip(unittest.TestCase):
             srcs = _ui_sources(root)
             rc = subprocess.run(
                 _compile_args(cc, root, srcs, drv, exe),
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-            run = private_desktop.run([str(exe)], timeout=30)
+            run = private_desktop.run([str(exe)], timeout=300)
             self.assertEqual(run.returncode, 0, "im_template_tooltip() returned a template outside im_templates[]")
 
 

@@ -150,9 +150,8 @@ def build_more(glyphs, more):
 
 
 def strays(out, files):
-    """SVG files in the style folders of either part that no symbol has."""
-    return [p for st in (*STYLES, *(f"more/{st}" for st in STYLES)) for p in sorted((Path(out) / st).glob("*.svg"))
-            if re.fullmatch(r"[A-Za-z]\w*(\.20)?\.svg", p.name) and f"{st}/{p.name}" not in files]
+    """SVG files in the style folders of either part that no symbol has, whatever their name."""
+    return [p for st in (*STYLES, *(f"more/{st}" for st in STYLES)) for p in sorted((Path(out) / st).glob("*.svg")) if f"{st}/{p.name}" not in files]
 
 
 FIRST_PART = HERE / "first-part.sha256"

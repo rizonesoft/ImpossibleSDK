@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=4 sources=tools/visual_page.py,reference/run.py,.github/workflows/build.yml,scripts/build_scope.py,reference/live_job.py,tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tools/source_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-23 -->
+<!-- page: group="Guide" order=4 sources=tools/visual_page.py,reference/run.py,.github/workflows/build.yml,scripts/build_scope.py,reference/live_job.py,tools/prove.py,tools/build.py,tools/run_tests.py,tools/check_imports.py,tools/header_check.py,tools/header_answers.py,tools/source_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-24 -->
 # Testing on Windows
 
 How do you prove a program works? Build it in WSL or on Windows, and let Windows itself run the tests against the same files.
@@ -7,7 +7,7 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 
 | Check | When |
 | --- | --- |
-| Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every SDK build |
+| Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every build, once for each content of a header |
 | No file outside the Windows layer (`windows_layer` in `parts.json`, and `windows_layer_test` for what only test builds have) includes a header that the pinned toolchain has for Windows, nor does an option of its compiler take one in, and every name that is included leads to a file (`tools/source_check.py`) | Before every SDK build |
 | The program's effective tier (imports plus linked parts from `parts.json`) fits its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
 | Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
@@ -28,9 +28,11 @@ python tools/app_build.py ../Hello     # a program in its own repository
 python3 tools/winvm/live.py            # reproduce a red live job, in the test machine (WSL)
 ```
 
-Every push to main gets a Build run that programs can check before pinning the SDK. When the entire push changes only `todo/` or `docs/reviews/`, the `scope` job verifies the six build shards and live job of the newest code ancestor and links that run in its summary. Missing or unsuccessful proof fails the run. Site and pre-commit must also pass on the pushed commit. Every other push to main and every pull request runs the full suite.
+`python tools/run_tests.py test_text test_ui` runs the test modules that you name, and `tools/build.py` runs all of them the same way: the classes go side by side, each in a process of its own, and the run fails when one of its tests fails or never ran. A class makes what it needs itself, because no other has to have run before it, and a time limit in a test only ends what hangs: with four at a time a command takes several times as long as alone. Two marks in a class keep it from others. `alone = "it measures time"` lets nothing else run meanwhile, for a test that measures time or needs the real mouse, keyboard or clipboard. `apart = "the build folder"` keeps it from every class with the same words. `tests/times.json` holds how long each class took, by which the classes of a Build are dealt to its machines; `python tools/run_tests.py --times <run>` takes it from a full Build on GitHub.
 
-Live tests move the mouse and press keys, so they run in CI. The `live` job of `.github/workflows/build.yml` runs `reference/live_job.py`. It captures real WinUI, holds it against `tests/reference/`, and runs `tests/test_live.py`; a difference, a failure or a skip turns the build red. To reproduce a red job, `tools/winvm/live.py` runs the same pass in a Hyper-V machine that takes its turn and turns itself off; exit 75 means not now: the machine is busy or memory is short. `[winvm]` in `.conclave/local.toml` names the machine, and `tools/winvm/vm.ps1 -Build` makes it.
+Every push to main gets a Build run that programs can check before pinning the SDK. When the entire push changes only `todo/` or `docs/reviews/`, the `scope` job verifies the six build shards and both live jobs of the newest code ancestor and links that run in its summary. Missing or unsuccessful proof fails the run. Site and pre-commit must also pass on the pushed commit. Every other push to main and every pull request runs the full suite. A newer commit ends the Build of an older one of the same branch or pull request, and never one of main.
+
+Live tests move the mouse and press keys, so they run in CI. The `live` job of `.github/workflows/build.yml` runs `reference/live_job.py` on two machines, each with its own half of the tests. It captures real WinUI, holds it against `tests/reference/`, and runs `tests/test_live.py`; a difference, a failure or a skip turns the build red. To reproduce a red job, `tools/winvm/live.py` runs the same pass in a Hyper-V machine that takes its turn and turns itself off; exit 75 means not now: the machine is busy or memory is short. `[winvm]` in `.conclave/local.toml` names the machine, and `tools/winvm/vm.ps1 -Build` makes it.
 
 Captures that refresh `tests/reference/` use the desktop of the person who asks for them:
 

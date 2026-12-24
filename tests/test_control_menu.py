@@ -80,5 +80,5 @@ class MenuBehaviour(unittest.TestCase):
             command = [cc, "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
                        *sources, str(ROOT / "tests/fixtures/menu.c"), "-o", str(exe)]
             for cmd in (command, [str(exe), str(ROOT / "fonts/selawk.ttf")]):
-                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=120)
+                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

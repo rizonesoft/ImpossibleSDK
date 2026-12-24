@@ -10,3 +10,4 @@ No version has been released. What `main` has so far:
 - The identity.
 - The documentation at sdk.impossibleos.co, made from the code.
 - Sound out: a player that calls the program for samples (`impossible/sound.h`), a mixer and a rate changer (`parts/mix`).
+- `im_window_paint_now` paints what a program has asked for at once, so that an answer shows before slow work such as saving (D07 T01 §47).

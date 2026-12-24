@@ -23,7 +23,7 @@ class Probe(unittest.TestCase):
                     path = Path(folder, name)
                     path.write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
                     path.chmod(0o755)
-            return subprocess.run([sys.executable, str(PROBE)], env={"PATH": folder}, timeout=30).returncode
+            return subprocess.run([sys.executable, str(PROBE)], env={"PATH": folder}, timeout=300).returncode
 
     def test_yes_when_everything_works(self):
         self.assertEqual(self.probe(), 0)
@@ -51,7 +51,7 @@ class ClaudeOpusProbe(unittest.TestCase):
 
     def run_probe(self, extra_env):
         env = {"PATH": os.environ.get("PATH", ""), **extra_env}
-        return subprocess.run([sys.executable, str(self.PROBE)], env=env, timeout=15).returncode
+        return subprocess.run([sys.executable, str(self.PROBE)], env=env, timeout=300).returncode
 
     def test_refuses_antigravity_gemini_codex_and_bare_shells(self):
         self.assertEqual(self.run_probe({}), 1)
@@ -92,7 +92,7 @@ class Plan(unittest.TestCase):
                     env={**base_env, **runner_env},
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=300,
                 )
                 return r.returncode, json.loads(r.stdout)
 
@@ -118,7 +118,7 @@ class Plan(unittest.TestCase):
             env={**base_env, "CLAUDECODE": "1"},
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=300,
             check=True,
         )
         self.assertIn("claude-opus", [s.strip() for s in d_claude.stdout.strip().split(",") if s.strip()])

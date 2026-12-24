@@ -1016,6 +1016,64 @@ static void test_optical_grid_selection(im_allocator alloc) {
 
 void add_more_icons_elsewhere(void);    /* test_icons_more.c */
 
+/* What is drawn where the four readers put a known icon: 1 a menu item, 2 a title bar, 3 an element, 4 a template state. */
+enum { READER_W = 320, READER_H = 64 };
+static bool chosen(im_menu *menu, im_menu_action action, size_t index, IM_CONTEXT void *ctx) { (void)menu; (void)action; (void)index; (void)ctx; return true; }
+static bool draw_reader(int reader, im_allocator alloc, const im_font *font, im_icon_id id, uint32_t *buf) {
+    im_palette pal = { .theme = IM_DARK };
+    im_accent_fill_palette(&pal, 0xFF0078D4u);
+    fill_buf(buf, READER_W * READER_H, 0x00181818u);
+    im_surface s = { buf, READER_W, READER_H, READER_W, pal, IM_ONE, NULL, NULL, NULL, false };
+    im_layer_ctx layers = {0};
+    if (!im_layer_init(&layers, &s, alloc, 16u * 1024u * 1024u)) return false;
+    bool ok = false;
+    if (reader == 1) {
+        const im_menu_options o = { .palette = pal, .font = font, .alloc = alloc, .text_scale = 100, .max_width = FX(READER_W), .max_height = FX(READER_H) };
+        const im_menu_item item = { .kind = IM_MENU_COMMAND, .label = "Item", .icon = id };
+        im_menu_row row;
+        im_menu menu;
+        im_menu_init(&menu);
+        ok = im_menu_show(&menu, &o, &item, 1, &row, chosen, NULL) && im_menu_draw(&menu, &s, 0, 0, 0);
+        im_menu_close(&menu);
+    } else if (reader == 2) {
+        const im_title_bar_options o = { .width = FX(READER_W), .text_scale = 100, .alloc = alloc, .palette = pal, .icon = id };
+        im_title_bar bar;
+        im_title_bar_init(&bar);
+        ok = im_title_bar_update(&bar, &o, 0) && im_title_bar_draw(&bar, &s);
+        im_title_bar_destroy(&bar);
+    } else {
+        const im_template_value v = { IM_TVAL_ICON, (int32_t)id, 0, 0, 0, NULL, NULL };
+        const im_template_element elems[2] = { { IM_ELEM_GRID, "Root", -1, 0, 0 }, { reader == 3 ? IM_ELEM_FONT_ICON : IM_ELEM_PATH, "Icon", 0, 0, 2 } };
+        const im_template_prop props[2] = {
+            { reader == 3 ? "Glyph" : "Data", reader == 3 ? v : (im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
+            { reader == 3 ? "Foreground" : "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } }
+        };
+        const im_template tpl = { "IconReader", "Control", 0, 0, 0, 2, 0, 0 };
+        const im_template_tables tables = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, NULL, 0u, NULL, 0u };
+        im_tree tree;
+        im_node *root = im_tree_init(&tree, alloc) ? im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root") : NULL;
+        if (root) {
+            im_state_machine sm;
+            im_states_init_custom(&sm, &tpl, &tables, &pal);
+            im_states_set_binding(&sm, "Content", v);
+            im_states_apply_to_tree(&sm, root, 0);
+            im_layout_measure(&tree, root, (im_size){FX(READER_W), FX(READER_H)}, IM_ONE);
+            im_layout_arrange(&tree, root, (im_rect){0, 0, FX(READER_W), FX(READER_H)}, IM_ONE);
+            ok = im_states_draw_tree(&sm, root, &s, alloc, 0);
+        }
+        im_tree_destroy(&tree);
+    }
+    im_layer_destroy(&layers);
+    return ok;
+}
+
+/* Two icons give two pictures in a reader that draws them; one that leaves the drawing out gives the same twice. */
+static bool reader_draws(int reader, im_allocator alloc, const im_font *font, im_icon_id id) {
+    static uint32_t one[READER_W * READER_H], other[READER_W * READER_H];
+    return draw_reader(reader, alloc, font, id, one) && draw_reader(reader, alloc, font, IM_ICON_FLAG, other) &&
+           !bufs_equal(one, other, READER_W * READER_H);
+}
+
 /* What every reader of an icon makes of one identifier: a menu item, a title bar, an element and a template state. */
 static void check_readers(im_allocator alloc, im_icon_id id, bool known) {
     static im_font font;                                /* no text is measured: the item is a separator */
@@ -1070,6 +1128,13 @@ static void test_second_part(im_allocator alloc) {
     im_surface s = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
     const im_rect r = {0, 0, FX(20), FX(20)};
     check_readers(alloc, IM_ICON_SETTINGS, true);
+    static uint8_t file[4u * 1024u * 1024u];            /* a menu measures its label */
+    static im_font font;
+    DWORD bytes = 0;
+    HANDLE f = CreateFileW(L"C:\\Windows\\Fonts\\segoeui.ttf", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(f != INVALID_HANDLE_VALUE && ReadFile(f, file, sizeof(file), &bytes, NULL) && bytes < sizeof(file) && im_font_init(&font, file, bytes),
+          "the font of Windows opens");
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
     for (int added = 0; added < 2; added++) {
         const im_icon_id ids[3] = { first, last, past };
         for (int i = 0; i < 3; i++) {
@@ -1081,6 +1146,11 @@ static void test_second_part(im_allocator alloc) {
                   "draw a new icon");
             CHECK((count_changed(buf, 20 * 20, bg) > 0) == known, "a new icon draws only once the second part was added");
             check_readers(alloc, ids[i], known);
+            if (!known) continue;
+            CHECK(reader_draws(1, alloc, &font, ids[i]), "a menu item draws a new icon");
+            CHECK(reader_draws(2, alloc, &font, ids[i]), "a title bar draws a new icon");
+            CHECK(reader_draws(3, alloc, &font, ids[i]), "an element draws a new icon");
+            CHECK(reader_draws(4, alloc, &font, ids[i]), "a template state draws a new icon");
         }
         im_icon_add_more();
         add_more_icons_elsewhere();

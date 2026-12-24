@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 66 | Checklist items: 367
+Sections: 67 | Checklist items: 375
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -41,7 +41,7 @@ Sections: 66 | Checklist items: 367
 | [x]    | D01 T01 §30 | One map of what repositories take from each other | none                          | 5     |
 | [x]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
 | [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
-| [ ]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
+| [x]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §34 | Websites and programs name their source           | none                          | 6     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
@@ -53,6 +53,7 @@ Sections: 66 | Checklist items: 367
 | [x]    | D01 T02 §5  | Caret, hit testing and selection                  | windows-host, display-session | 6     |
 | [x]    | D08 T01 §2  | The `app.json` format                             | none                          | 7     |
 | [x]    | D08 T01 §16 | Contributions land in a line, one proof each      | none                          | 7     |
+| [ ]    | D08 T01 §17 | A full Build in 25 minutes                        | none                          | 8     |
 | [x]    | D09 T02 §1  | Test-only build path for test programs            | windows-host                  | 5     |
 | [x]    | D09 T02 §2  | Opaque `im_window` type                           | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records           | windows-host                  | 6     |
@@ -64,7 +65,7 @@ Sections: 66 | Checklist items: 367
 | [x]    | D09 T02 §11 | Exported-header check                             | windows-host                  | 6     |
 | [x]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
 | [x]    | D09 T02 §13 | One effective tier for build and packaging        | windows-host                  | 5     |
-| [ ]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
+| [x]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list               | windows-host                  | 6     |
 | [x]    | D09 T03 §2  | Method list set by the two workloads              | none                          | 5     |
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler           | windows-host                  | 5     |
@@ -75,8 +76,8 @@ Sections: 66 | Checklist items: 367
 | [x]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
 | [x]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
 | [x]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
-| [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
-| [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
+| [x]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
+| [x]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
 | [x]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
 ### Phase 2: First controls
@@ -119,7 +120,7 @@ Sections: 126 | Checklist items: 1208
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
 | [x]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
-| [ ]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
+| [x]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
@@ -234,7 +235,7 @@ Sections: 126 | Checklist items: 1208
 
 ### Phase 4: Formats and services
 
-Sections: 48 | Checklist items: 258
+Sections: 49 | Checklist items: 268
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -280,6 +281,7 @@ Sections: 48 | Checklist items: 258
 | [ ]    | D07 T01 §18 | Durable document saving                            | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                            | windows-host                  | 3     |
 | [ ]    | D07 T01 §46 | Interface sounds of the Windows host               | windows-host                  | 5     |
+| [x]    | D07 T01 §47 | Paint a window at once                             | windows-host                  | 10    |
 | [ ]    | D09 T06 §1  | The level that the system tells                    | windows-host                  | 5     |
 | [ ]    | D09 T06 §2  | The level that Windows does not tell               | windows-host                  | 6     |
 | [ ]    | D09 T06 §3  | Animation, material and shadow follow the level    | windows-host                  | 5     |
@@ -323,7 +325,7 @@ Sections: 13 | Checklist items: 69
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 26 | Checklist items: 136
+Sections: 27 | Checklist items: 140
 
 | Status | Reference   | Deliverable                                     | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------- | ----------------------------- | ----- |
@@ -341,6 +343,7 @@ Sections: 26 | Checklist items: 136
 | [ ]    | D09 T02 §15 | Boundary checks on the site                     | none                          | 4     |
 | [x]    | D09 T02 §16 | Header-check walk order regression              | none                          | 4     |
 | [x]    | D09 T02 §17 | Skip foreign-repo bosun jobs in heartbeat-still | none                          | 4     |
+| [ ]    | D09 T02 §18 | A refusal leads to the line to change           | windows-host                  | 4     |
 | [ ]    | D09 T04 §1  | arm64 compiler selection                        | none                          | 5     |
 | [ ]    | D09 T04 §2  | arm64 start, stack probe and compile flags      | windows-host                  | 5     |
 | [ ]    | D09 T04 §3  | The arm64 machine type in the import check      | none                          | 5     |
@@ -360,11 +363,11 @@ Sections: 4 | Checklist items: 14
 
 | Status | Reference   | Deliverable                       | Needs                         | Items |
 | ------ | ----------- | --------------------------------- | ----------------------------- | ----- |
-| [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session | 3     |
+| [x]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session | 3     |
 | [x]    | D01 T01 §21 | Transition and bench P3 polish    | none                          | 2     |
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 124/303 verified sections, 64 ready to run now.
+Progress: 131/306 verified sections, 70 ready to run now.
 
-Checklist: 773/2163 items completed (includes Commit items).
+Checklist: 809/2185 items completed (includes Commit items).

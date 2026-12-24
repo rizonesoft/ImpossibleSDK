@@ -166,7 +166,7 @@ class Pin(unittest.TestCase):
         for _ in range(2):
             rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertEqual(rc, 0, err_s + out_s)
             self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
@@ -186,7 +186,7 @@ class CxxProgramBuild(unittest.TestCase):
 
     # How long a child may take before it counts as hung. These are no measure of speed: on a machine with a load of 28 a build
     # of the C++ runtime took more than 300 seconds and a build of two files more than 60, and both were sound.
-    RUN, STEP, BUILD = 120, 600, 1800
+    RUN, STEP, BUILD = 300, 600, 1800
 
     @staticmethod
     def _run_kill_tree(cmd, timeout=600, env=None, cwd=None):
@@ -969,7 +969,7 @@ class AppJsonFormat(unittest.TestCase):
             # Clean folder with only GoodApp passes
             ok_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)
             self.assertIn("checked 1 files, 0 faults", ok_run.stdout)
@@ -985,7 +985,7 @@ class AppJsonFormat(unittest.TestCase):
 
             bad_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(bad_run.returncode, 1)
             multi_path = str(root / "MultiFault" / "app.json")
@@ -1002,7 +1002,7 @@ class AppJsonFormat(unittest.TestCase):
             surr_file.write_text('{"\\ud800": 0}', encoding="utf-8")
             surr_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), str(surr_file)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(surr_run.returncode, 1)
             self.assertIn("unknown top-level key", surr_run.stdout)
@@ -1036,7 +1036,7 @@ class AppJsonFormat(unittest.TestCase):
                 try:
                     locked_run = subprocess.run(
                         [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                        capture_output=True, text=True, timeout=60,
+                        capture_output=True, text=True, timeout=300,
                     )
                 finally:
                     locked.chmod(0o755)
@@ -1652,6 +1652,7 @@ class SourceCheck(unittest.TestCase):
 
 class ProgramLimits(unittest.TestCase):
     """D01 T01 s25: the build of a program stops when it is above a limit of its app.json."""
+    alone = "it measures the time of real programs"
 
     def hold(self, limits, *arguments, data=WINDOW):
         import program_limits
@@ -2008,7 +2009,7 @@ class EffectiveTier(unittest.TestCase):
             (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
             too_low = self._run_app_build(app_dir, out)
             self.assertNotEqual(too_low.returncode, 0)
-            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5")
+            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5.*write \"tier\": 6 for it in app\.json")
             with self.assertRaises(SystemExit) as ctx:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))

@@ -498,6 +498,21 @@ def branches(folder):
     return [line.split("refs/heads/", 1)[1] for line in git(folder, "ls-remote", "origin", f"refs/heads/contribute/{folder.name}/*").splitlines()]
 
 
+def replaced(folder, branch):
+    """End what GitHub still runs for the older commits of this folder, and take their branches away: nobody waits for that answer
+    now, and every run holds seven machines. An older head that is finished again is built anew."""
+    for old in branches(folder):
+        if old == branch:
+            continue
+        try:
+            for run in json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]:
+                if run["status"] != "completed":
+                    github(f"runs/{run['id']}/cancel", "--method", "POST")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass  # it only runs to its end
+        subprocess.run(["git", "push", "-q", "origin", "--delete", f"refs/heads/{old}"], cwd=SDK, capture_output=True, timeout=300)
+
+
 def landed(folder, head):
     """What an earlier finish of this very head put on main, if it stopped after that."""
     result = ref(folder, f"{LANDED}/{head}")
@@ -525,6 +540,7 @@ def through(folder, head, prove):
             tested = place["commit"]
             git(folder, "update-ref", f"{PROVED}/{head}", tested)
             git(SDK, "push", "-q", "origin", f"{tested}:refs/heads/contribute/{folder.name}/{tested[:12]}")
+            replaced(folder, f"contribute/{folder.name}/{tested[:12]}")
             if place["below"]:
                 print(f"contribute: {tested[:12]} stands on {place['on'][:12]}, which is in line before it", flush=True)
         again = False

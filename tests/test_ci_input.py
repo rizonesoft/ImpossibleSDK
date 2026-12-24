@@ -48,6 +48,8 @@ def is_hosted_github_windows_runner(env=None, *, os_name=None):
 
 
 class CiOnlyRealInputTests(unittest.TestCase):
+    alone = "it moves the mouse and types"
+
     def test_hosted_runner_guard_matrix(self):
         """Only os_name=='nt' with CI=true, GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted is accepted."""
         full_ok = {"CI": "true", "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}

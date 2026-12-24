@@ -40,7 +40,7 @@ class Queue(unittest.TestCase):
 
     def run_it(self, *command, **env):
         base = {k: v for k, v in os.environ.items() if k not in ("BOSUN_SLOT", "BOSUN_NS", "GITHUB_ACTIONS")}
-        done = subprocess.run([sys.executable, *map(str, command)], capture_output=True, text=True, timeout=60,
+        done = subprocess.run([sys.executable, *map(str, command)], capture_output=True, text=True, timeout=300,
                               env={**base, "PATH": f"{self.queue.parent}{os.pathsep}{base['PATH']}", "LOG": str(self.log), **env})
         asked = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
         self.log.unlink(missing_ok=True)

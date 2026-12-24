@@ -6,6 +6,7 @@ Usage:
     python3 tools/app_json.py --all <folder>
 """
 import argparse
+import html.parser
 import json
 import ntpath
 import os
@@ -13,6 +14,7 @@ import re
 import stat
 import sys
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -257,6 +259,7 @@ def _check_limits(raw, field):
 # What a public page of the program says about it. Text goes into Markdown and HTML, so what could be either is refused.
 PAGE_FORBIDDEN = "<>[]|`*_\\~"
 _PAGE_KEYS = ("line", "topics", "address", "repository", "highlights", "screenshots")
+_PAGE_MAY = ("unreleased",)
 _COMPUTED = frozenset({"version", "status", "commit", "release", "licence", "license", "count", "counts", "tests", "size", "stars"})
 _TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
 _SHOT_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -293,11 +296,57 @@ def _check_texts(raw, field, most, shortest, longest):
     return [fault for i, text in enumerate(raw) for fault in check_page_text(text, f"{field}[{i}]", shortest, longest)]
 
 
+def names_version(text, version):
+    """Whether a text names this version and no longer one that holds it, such as 11.2.0 or 1.2.0.1."""
+    return re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", text) is not None
+
+
+class _Seen(html.parser.HTMLParser):
+    """What HTML shows, where only words of one line stand together, and the values of its attributes. A comment is neither."""
+    INLINE = frozenset("a b code del em i kbd mark s small span strong sub sup u".split())
+
+    def __init__(self, page):
+        super().__init__(convert_charrefs=True)
+        self.shown, self.told = [], []
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.told += [urllib.parse.unquote(value) for _, value in attrs if value]
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        self.shown += [] if tag in self.INLINE else [" "]
+
+    def handle_data(self, data):
+        self.shown.append(data)
+
+
+def page_names_version(page, version):
+    """Whether HTML shows this version or leads to it, however its source wrote it: `1\\.2\\.0` and `1.<b>2</b>.0` too."""
+    seen = _Seen(page)
+    return any(names_version(text, version) for text in ("".join(seen.shown), *seen.told))
+
+
+def _names_unreleased(raw, field, version, label):
+    """The label and the texts of the page that name a version which is made and not out, where `unreleased` says so."""
+    if not isinstance(raw, dict) or raw.get("unreleased") is not True or not isinstance(version, str):
+        return []
+    lines = raw["highlights"] if isinstance(raw.get("highlights"), list) else []
+    shots = raw["screenshots"] if isinstance(raw.get("screenshots"), list) else []
+    texts = [("label", label), (f"{field}.line", raw.get("line")), *((f"{field}.highlights[{i}]", text) for i, text in enumerate(lines)),
+             *((f"{field}.screenshots[{i}].alt", shot.get("alt")) for i, shot in enumerate(shots) if isinstance(shot, dict))]
+    return [(where, f"names version {version}, and `unreleased` says that it is not out") for where, text in texts
+            if isinstance(text, str) and names_version(text, version)]
+
+
 def _check_page(raw, field):
     if not isinstance(raw, dict):
         return [(field, "must be an object")]
-    faults = [(f"{field}.{key}", "is computed, never written here" if key in _COMPUTED else "unknown key") for key in sorted(set(raw) - set(_PAGE_KEYS))]
+    faults = [(f"{field}.{key}", "is computed, never written here" if key in _COMPUTED else "unknown key") for key in sorted(set(raw) - set(_PAGE_KEYS) - set(_PAGE_MAY))]
     faults += [(f"{field}.{key}", "missing required field") for key in _PAGE_KEYS if key not in raw]
+    if "unreleased" in raw and raw["unreleased"] is not True:
+        faults.append((f"{field}.unreleased", "must be true, or not there: a released version says nothing"))
     if "line" in raw:
         faults += check_page_text(raw["line"], f"{field}.line", 20, 160)
     if "topics" in raw:
@@ -381,6 +430,7 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
 
     if "page" in data:
         faults.extend(_check_page(data["page"], "page"))
+        faults.extend(_names_unreleased(data["page"], "page", data.get("version"), data.get("label")))
 
     # Needs
     pkg_prefix = f"{pkg_name.lower()}-" if isinstance(pkg_name, str) and PACKAGE_NAME_RE.fullmatch(pkg_name) else None

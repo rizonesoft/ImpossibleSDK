@@ -116,6 +116,32 @@ def differences(fresh_dir, store):
     return found
 
 
+# Seconds on a hosted runner, from Build 51621013124. The tests drive one desktop, so they never run beside each other, and the
+# job stands on two machines. A test that is not named counts as short.
+TOOK = {"test_live_first_four_controls_and_listview_selection_match_sdk": 566, "test_live_menu_presenters": 425, "test_live_content_dialog": 350,
+        "test_live_title_bar": 231, "test_live_scroll_view": 104}
+SHORT, CAPTURE = 8, 80
+
+
+def dealt(suite, part):
+    """The tests of this part ("1/2") in their order. Every test is in one part, and the capture of the store is in the first."""
+    at, of = (int(number) for number in part.split("/"))
+    if not 1 <= at <= of:
+        raise ValueError(f"no part {part}")
+
+    def each(tests):
+        for test in tests:
+            yield from each(test) if isinstance(test, unittest.TestSuite) else (test,)
+    tests, loads, mine = list(each(suite)), [CAPTURE] + [0] * (of - 1), set()
+    took = {test.id(): TOOK.get(test.id().rpartition(".")[2], SHORT) for test in tests}
+    for name in sorted(took, key=lambda name: (-took[name], name)):
+        least = loads.index(min(loads))
+        loads[least] += took[name]
+        if least == at - 1:
+            mine.add(name)
+    return unittest.TestSuite(test for test in tests if test.id() in mine)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -138,13 +164,15 @@ def main():
 
 def live_pass(run, exe):
     os.environ["IMPOSSIBLE_REFERENCE_EXE"] = str(exe)  # the live tests use this program too
-    out = Path(tempfile.gettempdir()) / "impossible-live-frames"
-    shutil.rmtree(out, ignore_errors=True)
-    run.run_reference(exe, out)
-    found = differences(out, ROOT / "tests/reference")
-    for line in found:
-        print(f"capture: {line}")
-    print(f"capture: {len(found)} differences")
+    part, found = os.environ.get("IMPOSSIBLE_LIVE_PART", "1/1"), []
+    if part.startswith("1/"):
+        out = Path(tempfile.gettempdir()) / "impossible-live-frames"
+        shutil.rmtree(out, ignore_errors=True)
+        run.run_reference(exe, out)
+        found = differences(out, ROOT / "tests/reference")
+        for line in found:
+            print(f"capture: {line}")
+        print(f"capture: {len(found)} differences")
     import test_live
     s_live = unittest.defaultTestLoader.loadTestsFromModule(test_live)
     tests = unittest.TestSuite([s_live])
@@ -155,7 +183,7 @@ def live_pass(run, exe):
         s_ci = unittest.defaultTestLoader.loadTestsFromModule(test_ci_input)
         if s_ci is not s_live:
             tests.addTest(s_ci)
-    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(tests)
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(dealt(tests, part))
     ran = result.testsRun > 0 and not result.skipped
     return 0 if not found and ran and result.wasSuccessful() else 1
 

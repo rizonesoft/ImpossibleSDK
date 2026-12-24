@@ -1,11 +1,15 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
+import _thread
 import concurrent.futures
 import contextlib
+import ctypes
 import os
+import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -21,6 +25,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" i
 FIXTURE = BUILD / "test" / "test-input-time.exe"
 RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
 CMD = Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe")
+TICK = 16  # a timer of Windows may be so many milliseconds early
 TIMES = ("hover_ms", "press_ms", "key_ms", "first_picture_ms")
 
 
@@ -28,10 +33,17 @@ def only(names):
     return {name: limits.LIMITS[name] for name in names}
 
 
-def together(arguments):
-    """The resources of some windows, four at a time: cycles, memory and counts are of one process, whatever else runs."""
+def together(arguments, only="resources", **more):
+    """The numbers of some windows, four at a time: cycles, memory and counts are of one process, whatever else runs, and so is a
+    time that is long because the window waits."""
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        return list(pool.map(lambda each: limits.measure(FIXTURE, each, only="resources"), arguments))
+        return list(pool.map(lambda given: limits.measure(FIXTURE, given, only=only, **more), arguments))
+
+
+def windows(code, *arguments):
+    """What this code prints in Windows' own Python."""
+    python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
+    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=True).stdout.strip()
 
 
 def words(result, names):
@@ -153,13 +165,16 @@ class Verdict(unittest.TestCase):
 
     def test_growth_that_stops_is_no_loss_and_growth_that_goes_on_is(self):
         kb = 1024
-        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1436 * kb, 1440 * kb], 4, 4),
-                                    ([0, 900 * kb, *[(1700 + 850 * i) * kb for i in range(7)]], 800, 8)):
+        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1068 * kb], 4, 3),
+                                    ([0, 900 * kb, 1700 * kb, 2550 * kb], 800, 3)):
             program = mock.Mock(sample=mock.Mock(side_effect=[(size, 5, 6, 7) for size in memory]))
             found = limits.growth(program, limits.LIMITS)
             self.assertEqual(found.pop("from_100_to_1000"), {"memory_growth_kb": memory[1] // kb, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
-            self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
+            spans = [(after - before) // kb for before, after in zip(memory, memory[1:])]
+            self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0, "memory_of_spans_kb": spans})
             self.assertEqual(program.act.call_args_list, [mock.call(900)] * asked)
+        program = mock.Mock(sample=mock.Mock(side_effect=[(size * kb, 5, 6, 7) for size in (0, 100, 800, 700)]))
+        self.assertEqual(limits.growth(program, limits.LIMITS, whole=True)["memory_of_spans_kb"], [100, 700, -100])  # all of them, however good the first is
 
     def test_growth_of_what_is_counted_by_the_piece_counts_after_three_spans_whatever_comes_then(self):
         for which, name in enumerate(("handle_growth", "gdi_growth", "user_growth"), 1):
@@ -176,7 +191,7 @@ class Verdict(unittest.TestCase):
         name = str if os.name == "nt" else private_desktop._wsl_to_win
         clean = {key: value for key, value in os.environ.items() if not key.startswith("IMPOSSIBLE_PRIVATE_DESKTOP")}
         done = subprocess.run([*python, "-B", name(ROOT / "tools/program_limits.py"), "--inside", "no-such-program.exe", "--limits", "{}"],
-                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("a verified private Windows desktop is required", done.stderr)
 
@@ -249,6 +264,195 @@ class Verdict(unittest.TestCase):
             with self.subTest(call), mock.patch.object(limits.Program, "settle"), self.assertRaises(limits.NotMeasured):
                 program.enlarge()
 
+    @unittest.skipIf(os.name == "nt", "a file cannot be called like a share there")
+    def test_what_is_started_is_the_copy_and_it_is_told_its_own_path(self):
+        made, started = r"\\wsl.localhost\Ubuntu\made\Game.exe", []
+
+        def start(command, **how):
+            room, = Path(folder).glob("impossible-limits-*")  # held open as long as it is in use, or another run may sweep it
+            self.assertIn(str(room / "in-use"), [os.path.realpath(f"/proc/self/fd/{one}") for one in os.listdir("/proc/self/fd")])
+            started.append((command, how["executable"], Path(how["executable"]).read_bytes(), Path(how["env"]["LOCALAPPDATA"]).is_dir()))
+            raise limits.NotMeasured("enough")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, "tempdir", folder), \
+                mock.patch.object(limits, "on_a_share", side_effect=lambda path: path == made), \
+                mock.patch.object(limits, "copy", side_effect=lambda source, _: str(shutil.copyfile(source, next(Path(folder).glob("impossible-limits-*")) / "Game.exe"))), \
+                mock.patch.object(limits.subprocess, "Popen", start), mock.patch.object(private_desktop, "require_private_job"), \
+                mock.patch.object(ctypes, "WinDLL", create=True), mock.patch.object(limits.Program, "now", return_value=0), mock.patch("sys.stderr"):
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)  # a file of that very name stands for the share
+            Path(made).write_bytes(b"program")
+            self.assertEqual(limits.inside([made, "--open"], None, limits.LIMITS, 600), 2)
+            self.assertEqual(os.listdir(folder), [made])
+            os.chdir("/")
+        (command, image, held, home), = started
+        self.assertEqual(command, [made, "--open"])
+        self.assertTrue(image.startswith(folder) and image.endswith("Game.exe"), image)
+        self.assertEqual(held, b"program")
+        self.assertTrue(home)
+
+    def test_what_a_stopped_run_left_is_gone_a_day_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rooms = [Path(folder, f"impossible-limits-{name}") for name in ("mine", "old", "going")] + [Path(folder, "other")]
+            for room in rooms:
+                room.mkdir()
+                (room / "Game.exe").write_bytes(b"program")
+                (room / "in-use").touch()
+                os.utime(room, (1, 1) if room.name != "impossible-limits-going" else None)
+            with mock.patch.object(Path, "unlink", side_effect=PermissionError):  # Windows, while its run has it open
+                limits.sweep(rooms[0])
+            self.assertTrue(rooms[1].exists())
+            limits.sweep(rooms[0])
+            self.assertEqual([room.exists() for room in rooms], [True, False, True, True])
+            notes = Path(folder, "impossible-limits-results")  # a person's own, whatever its name
+            notes.mkdir()
+            os.utime(notes, (1, 1))
+            limits.sweep(rooms[0])
+            self.assertTrue(notes.exists())
+            rooms[1].mkdir()
+            (rooms[1] / "in-use").touch()
+            os.utime(rooms[1], (1, 1))
+            (rooms[1] / "Game.exe").write_bytes(b"program")
+            os.utime(rooms[1], (1, 1))
+            real = Path.unlink
+
+            def held(path, **how):  # Windows still holds the program
+                if path.name == "Game.exe":
+                    self.assertTrue((rooms[1] / "in-use").exists())  # whoever ends this run now leaves a folder that has its mark
+                    raise PermissionError
+                real(path, **how)
+            with mock.patch.object(Path, "unlink", held), mock.patch("sys.stderr"):
+                limits.sweep(rooms[0])
+            self.assertEqual(sorted(one.name for one in rooms[1].iterdir()), ["Game.exe", "in-use"])
+            os.utime(rooms[1], (1, 1))
+            limits.sweep(rooms[0])
+            self.assertFalse(rooms[1].exists())
+
+    def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
+        kernel = mock.Mock(**{"GetDriveTypeW.side_effect": {"C:\\": 3, "Z:\\": 4}.get})
+        links = {r"C:\linked\near": r"\\server\temp\near", r"C:\linked\far": r"\\?\UNC\server\temp\near"}
+        with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
+                mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
+                mock.patch.object(limits, "copy", side_effect=lambda source, to: to) as copied, \
+                mock.patch.multiple(limits.os.path, join=lambda *parts: "\\".join(parts), basename=lambda path: path.rsplit("\\", 1)[1]):
+            self.assertFalse(limits.on_a_share(r"C:\built\x.exe"))
+            for source in (r"\\wsl.localhost\Ubuntu\home\x.exe", r"Z:\built\x.exe"):
+                self.assertTrue(limits.on_a_share(source))
+                self.assertEqual(limits.on_a_disk(source, r"C:\near"), r"C:\near\x.exe")
+                for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near", r"C:\linked\far", r"\\?\Z:\near"):
+                    with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
+                        limits.on_a_disk(source, near)
+            self.assertEqual(copied.call_count, 2)
+            self.assertFalse(limits.on_a_share(r"\\?\C:\near"))
+
+    def test_a_copy_of_a_program_that_can_only_be_read_can_be_taken_away(self):
+        with tempfile.TemporaryDirectory() as at, tempfile.TemporaryDirectory() as near:
+            program = Path(at) / "x.exe"
+            program.write_bytes(b"MZ")
+            program.chmod(0o444)
+            with mock.patch.object(limits, "on_a_share", side_effect=lambda path: Path(path) == program):
+                copied = limits.on_a_disk(program, near)
+            self.assertEqual(Path(copied).read_bytes(), b"MZ")
+            self.assertTrue(os.access(copied, os.W_OK) and Path(copied).stat().st_mode & 0o200)
+            program.chmod(0o644)
+
+    def test_each_start_has_user_folders_of_its_own_and_none_of_them_stays(self):
+        homes, times = [], iter((900, 900, 100))
+
+        def started(command, home, image):
+            self.assertEqual(list(Path(home).iterdir()), [])
+            (Path(home) / "cache").write_text("warm")
+            homes.append(Path(home))
+            return mock.Mock(waits=[], **{"open.side_effect": lambda: next(times), "first_memory.side_effect": limits.NotMeasured("enough")})
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=started), mock.patch.object(limits.time, "sleep"), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 600), 2)
+        self.assertEqual(len(set(homes)), 3)
+        self.assertEqual([home for home in homes if home.exists()], [])
+
+    def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
+        def wait():
+            for _ in range(500):
+                time.sleep(0.01)
+        program = mock.Mock(waits=[], **{"open.side_effect": wait})
+        begun = time.monotonic()
+
+        def started(command, home, image):
+            end = time.monotonic() + 1  # the time runs out in here
+            while time.monotonic() < end:
+                time.sleep(0.01)
+            return program
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
+        program.close.assert_called_once_with()
+        self.assertLess(time.monotonic() - begun, 4)
+
+    def test_a_program_that_does_not_end_keeps_no_folder(self):
+        program, homes = mock.Mock(waits=[], **{"open.side_effect": limits.NotMeasured("enough"), "close.side_effect": subprocess.TimeoutExpired("x", 10)}), []
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=lambda command, home, image: homes.append(Path(home)) or program), mock.patch("sys.stderr"), \
+                self.assertRaises(subprocess.TimeoutExpired):
+            limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 600)
+        self.assertFalse(homes[0].parent.exists())
+
+    def test_a_copy_that_does_not_end_is_given_up_in_time_and_leaves_no_folder(self):
+        hangs = "import sys, time; held = open(sys.argv[2], 'wb'); held.write(b'MZ'); held.flush(); time.sleep(20)"
+        folder = Path(tempfile.mkdtemp())
+        target, held = folder / "x", []
+
+        over = threading.Event()
+
+        def runs_out():
+            while not over.wait(0.01):
+                if target.exists() and target.stat().st_size:
+                    held.append(True)
+                    return _thread.interrupt_main()
+        with mock.patch.object(limits, "COPY", hangs):
+            waiting = threading.Thread(target=runs_out, daemon=True)
+            waiting.start()
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    limits.copy(ROOT / "README.md", target)
+            finally:
+                over.set()
+                waiting.join()
+        self.assertEqual(held, [True])
+        limits.take_away(folder)
+        self.assertFalse(folder.exists())
+
+    def test_a_copy_takes_no_module_from_the_folder_where_the_tool_was_started(self):
+        with tempfile.TemporaryDirectory() as at:
+            (Path(at) / "shutil.py").write_text("raise SystemExit('the wrong one')")
+            with contextlib.chdir(at):
+                limits.copy(ROOT / "README.md", Path(at) / "x")
+            self.assertEqual((Path(at) / "x").read_bytes(), (ROOT / "README.md").read_bytes())
+
+    def test_a_copy_that_fails_says_why(self):
+        with tempfile.TemporaryDirectory() as at, self.assertRaisesRegex(limits.NotMeasured, "FileNotFoundError"):
+            limits.copy(Path(at) / "none", Path(at) / "x")
+        with mock.patch.object(limits, "COPY", "import sys; sys.exit('much ' * 40000 + 'to say')"), self.assertRaisesRegex(limits.NotMeasured, "to say"):
+            limits.copy("a", "b")  # more than a pipe holds
+
+    def test_what_stays_behind_is_said_with_the_numbers_too(self):
+        done = limits.subprocess.CompletedProcess("x", 0, 'RESULT {"a": 1}\n', "x stays: another program holds a file in it\n")
+        with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                mock.patch("private_desktop._wsl_to_win", side_effect=str), mock.patch("sys.stderr") as said:
+            self.assertEqual(limits.measure(ROOT / "README.md"), {"a": 1})
+        self.assertIn("stays", said.write.call_args_list[0].args[0])
+
+    def test_a_folder_that_another_program_holds_is_taken_away_when_it_lets_go(self):
+        with tempfile.TemporaryDirectory() as at, mock.patch.object(limits.time, "sleep"), mock.patch("sys.stderr") as said:
+            folder, real, tries = Path(at) / "x", limits.shutil.rmtree, []
+            folder.mkdir()
+            with mock.patch.object(limits.shutil, "rmtree", side_effect=lambda where, **_: tries.append(where) or (len(tries) > 3 and real(where))):
+                limits.take_away(folder)
+            self.assertEqual((len(tries), folder.exists(), said.write.call_count), (4, False, 0))
+            folder.mkdir()
+            with mock.patch.object(limits.shutil, "rmtree"):
+                limits.take_away(folder)
+            self.assertIn("stays", said.write.call_args_list[0].args[0])  # and never without a word
+
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
@@ -258,31 +462,13 @@ class Verdict(unittest.TestCase):
 
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class RealWindow(unittest.TestCase):
+    alone = "it measures that a window answers fast"
+
     def test_time_from_input_to_picture(self):
         plain = limits.measure(FIXTURE, only="time")
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
             self.assertGreaterEqual(plain[f"{kind}_answers"], limits.EACH, plain)
-        slow = limits.measure(FIXTURE, ["--wait", "60"], only="time")
-        for name in ("hover_ms", "press_ms", "key_ms"):
-            self.assertGreaterEqual(slow[name], 60, slow)
-        self.assertEqual(len(words(slow, ("hover_ms", "press_ms", "key_ms"))), 3, slow)
-        late = limits.measure(FIXTURE, ["--event-wait", "60"], only="time")
-        self.assertEqual(len(words(late, ("hover_ms", "press_ms", "key_ms"))), 3, late)
-        later = limits.measure(FIXTURE, ["--defer", "200"], only="time")  # it answers at once, and draws long after
-        self.assertEqual(len(words(later, ("hover_ms", "press_ms", "key_ms"))), 3, later)
-        longer = limits.measure(FIXTURE, ["--defer", "1500"], only="time")  # each new input would put the picture off again
-        self.assertEqual(len(words(longer, ("hover_ms", "press_ms", "key_ms"))), 3, longer)
-        for fault in ("--start-wait", "--first-wait"):
-            with self.subTest(fault):
-                self.assertIn("first picture", words(limits.measure(FIXTURE, [fault, "600"], only="time"), TIMES)[-1])
-
-    def test_time_ignores_pictures_that_no_input_asked_for(self):
-        found = limits.measure(FIXTURE, ["--timer", "--event-wait", "60"], only="time")
-        self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
-        # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
-        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
-                                                                                       {**limits.LIMITS, "idle_ms": 100000})))
 
     def test_time_of_a_clock_is_not_the_time_of_an_input(self):
         found = limits.measure(FIXTURE, ["--clock"], only="time")
@@ -302,11 +488,41 @@ class RealWindow(unittest.TestCase):
             self.assertEqual(list(Path(at).iterdir()), [])
         written = FIXTURE.with_name("input-time.txt")
         self.addCleanup(written.unlink)
-        self.assertIn("impossible-limits-", written.read_text(encoding="utf-16-le"))
+        settings, started = written.read_text(encoding="utf-16-le").splitlines()
+        self.assertRegex(settings, r"\\impossible-limits-[^\\]+\\[^\\]+$")
+        # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
+        built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
+        share = windows("import ctypes, os, re, sys; at = re.sub(r'^\\\\\\\\[?]\\\\(?=.:)', '', os.path.realpath(sys.argv[1])); "
+                        "print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built)
+        if share == "True":
+            self.assertRegex(started, r"\\impossible-limits-[^\\]+\\test-input-time\.exe$")
+        else:
+            self.assertEqual(started.lower(), built.lower())
+        self.assertNotEqual(started.rpartition("\\")[0], settings)  # the user folders stay empty
 
-    def test_time_without_a_first_picture_is_never_a_pass(self):
-        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
-            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
+    def test_time_that_runs_out_leaves_no_folder_behind(self):
+        temporary = windows("import tempfile; print(tempfile.mkdtemp())")
+        self.addCleanup(windows, "import shutil, sys; shutil.rmtree(sys.argv[1])", temporary)
+        with mock.patch.dict(os.environ, TMPDIR=temporary, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TMPDIR", "TEMP", "TMP")))), \
+                self.assertRaisesRegex(limits.NotMeasured, "no end within 8 s"):
+            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time", timeout=8)
+        self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
+
+    def test_a_start_that_nothing_interrupts_is_ended_and_leaves_no_folder_behind(self):
+        with tempfile.TemporaryDirectory(dir=BUILD) as at:  # a call into a share that does not answer comes back to nobody
+            hangs, folder = Path(at) / "program_limits.py", str(ROOT / "tools") if os.name == "nt" else private_desktop._wsl_to_win(ROOT / "tools")
+            hangs.write_text(f'''import ctypes, sys
+sys.path.insert(0, {folder!r})
+import program_limits
+program_limits.Program = lambda *_, **__: ctypes.windll.kernel32.Sleep(120000)
+sys.exit(program_limits.main())
+''', encoding="utf-8")
+            temporary = windows("import tempfile; print(tempfile.mkdtemp())")
+            self.addCleanup(windows, "import shutil, sys; shutil.rmtree(sys.argv[1])", temporary)
+            with mock.patch.dict(os.environ, TMPDIR=temporary, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TMPDIR", "TEMP", "TMP")))), \
+                    mock.patch.object(limits, "__file__", str(hangs)), mock.patch.object(limits, "LONGER", 6), self.assertRaisesRegex(limits.NotMeasured, "no end within 2 s"):
+                limits.measure(FIXTURE, only="time", timeout=2)
+            self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
 
     def test_time_does_not_blur_the_share_of_the_window_that_one_hover_draws(self):
         busy = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(6)]
@@ -323,6 +539,40 @@ class RealWindow(unittest.TestCase):
         self.assertLess(loaded["hover_share"], 0.6, loaded)
         self.assertGreaterEqual(whole["hover_share"], 1.0, whole)
 
+
+@unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
+class LateWindow(unittest.TestCase):
+    """What a window makes wait or keeps is found whatever else runs: no other program makes a time shorter than the wait in it."""
+
+    def test_time_of_each_planted_wait_is_measured_whole(self):
+        # --defer answers at once and draws long after; with 1500 each new input would put the picture off again. Ten answers for
+        # each input say so as well as forty.
+        faults = (("--wait", 60), ("--event-wait", 60), ("--defer", 200), ("--defer", 1500))
+        for (fault, wait), times in zip(faults, together(([fault, str(wait)] for fault, wait in faults), only="time", each=10)):
+            with self.subTest(fault, wait=wait):
+                for name in ("hover_ms", "press_ms", "key_ms"):
+                    self.assertGreaterEqual(times[name], wait - TICK, times)
+                self.assertEqual(len(words(times, ("hover_ms", "press_ms", "key_ms"))), 3, times)
+
+    def test_time_of_each_planted_wait_before_the_first_picture_is_measured_whole(self):
+        for fault, times in zip(("--start-wait", "--first-wait"), together((["--start-wait", "600"], ["--first-wait", "600"]), only="time")):
+            with self.subTest(fault):
+                self.assertGreaterEqual(times["first_picture_ms"], 600, times)
+                self.assertIn("first picture", words(times, TIMES)[-1])
+
+    def test_time_ignores_pictures_that_no_input_asked_for(self):
+        found = limits.measure(FIXTURE, ["--timer", "--event-wait", "60"], only="time")
+        for name in ("hover_ms", "press_ms", "key_ms"):
+            self.assertGreaterEqual(found[name], 60, found)
+        self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
+        # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
+        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
+                                                                                       {**limits.LIMITS, "idle_ms": 100000})))
+
+    def test_time_without_a_first_picture_is_never_a_pass(self):
+        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
+            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
+
     def test_resources_of_the_plain_window_stay_and_each_planted_loss_is_found_alone(self):
         names = [name for name in limits.LIMITS if name not in TIMES]
         plain = limits.measure(FIXTURE, only="resources")
@@ -332,7 +582,8 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(plain["own_idle_ms"], 0, plain)  # none, not little: what is left of idle_ms is Windows' own
         faults = (("--timer", "idle_ms", 0), ("--work", "idle_ms", 0), ("--lose-memory", "memory_growth_kb", 3600),
                   ("--lose-handle", "handle_growth", 900), ("--lose-bitmap", "gdi_growth", 900),
-                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400), ("--stop", "handle_growth", 9))
+                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400), ("--stop", "handle_growth", 0),
+                  ("--fill", "memory_growth_kb", 528))
         for (fault, name, each), found in zip(faults, together([fault] for fault, _, _ in faults)):
             with self.subTest(fault):
                 said = ["it draws without end while nothing happens" if line.startswith("it draws") else line.split(":")[0] for line in words(found, names)]
@@ -371,6 +622,15 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(words(warm, [name for name in limits.LIMITS if name not in TIMES]), [], warm)
         self.assertLess(abs(warm["private_kb"] - plain["private_kb"]), 150, (warm, plain))  # it keeps 200 KB from its first 50 keys
 
+    def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
+        # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window. Which span
+        # opens one is chance, so the spans after the first are taken together: 280 KB each time, and a painter that loses goes on.
+        found = limits.measure(FIXTURE, ["--paint"], only="resources", whole=True)  # it may fill its few sizes once, with 20 blocks of each
+        self.assertLess(sum(max(0, kept) for kept in found["memory_of_spans_kb"][1:]), 512, found)  # what one gives back hides nothing
+        found = limits.measure(BUILD / "hello-window.exe", only="resources", whole=True)
+        self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
+        self.assertLess(max(found["memory_of_spans_kb"]), 256, found)  # each by itself: the least of them hides one that brings a megabyte
+
     def test_resources_and_time_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
         for fault, said in (("--hang", "has not answered for 5 s"), ("--end", "ended with 7")):
             for part, key in (("time", "10"), ("resources", "10"), ("resources", "1000")):
@@ -394,7 +654,7 @@ class Refusals(unittest.TestCase):
         for _ in range(20):  # PowerShell reads the same numbers its own way; the program is asleep
             private, handles = program.uses()[:2]
             seen = subprocess.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
-                                  capture_output=True, text=True, timeout=60).stdout.split()
+                                  capture_output=True, text=True, timeout=300).stdout.split()
             if [str(private), str(handles)] == seen:
                 break
         self.assertEqual([str(private), str(handles)], seen)

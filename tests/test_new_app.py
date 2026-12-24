@@ -39,7 +39,7 @@ class OnCall(unittest.TestCase):
                     if started:
                         Path(folder, ".git/on-call").write_text("")
                         Path(folder, ".git/on-call-session").write_text(own + "\n")
-                    done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=30)
+                    done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=300)
                     self.assertEqual(done.stdout.strip(), answer, done.stderr)
 
     def test_the_brief_of_this_repository_has_the_same_section(self):
@@ -128,6 +128,8 @@ class Stopped(unittest.TestCase):
 
 
 class Refused(unittest.TestCase):
+    alone = "it measures the time of a real program"
+
     def test_nothing_is_created(self):
         invalid_tier = str(max(tiers_mod.tier_numbers()) + 1)
         with tempfile.TemporaryDirectory() as folder:
@@ -138,7 +140,7 @@ class Refused(unittest.TestCase):
                                   (given + ["--kits", folder], "go together"), (given + ["--goal", "A goal."], "go together"),
                                   (["--license", str(licence) + "x"], "is not a file"), (given + ["--tier", invalid_tier], "the tier is one of")):
                 done = subprocess.run([sys.executable, str(TOOL), str(Path(folder, "Demo")), "--label", "Demo", "--tier", "1", *extra],
-                                      capture_output=True, text=True, timeout=60)
+                                      capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(reason, done.stderr)
                 self.assertFalse(Path(folder, "Demo").exists(), extra)
@@ -155,7 +157,7 @@ class Refused(unittest.TestCase):
             env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
             done = subprocess.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "GpuDemo", "--tier", "6", "--license", str(licence)],
-                capture_output=True, text=True, timeout=60, env=env,
+                capture_output=True, text=True, timeout=300, env=env,
             )
             self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
             cmake_text = (dest / "CMakeLists.txt").read_text(encoding="utf-8")
@@ -170,7 +172,7 @@ class Refused(unittest.TestCase):
             dest = Path(folder, "BadLabel")
             done = subprocess.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "  bad  ", "--tier", "1", "--license", str(licence)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("label", done.stderr)
@@ -204,10 +206,10 @@ class Refused(unittest.TestCase):
             env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
             rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(TOOL), str(dest), "--label", "Hello Starter", "--window", "--tier", "1", "--license", str(licence)],
-                timeout=60, env=env,
+                timeout=300, env=env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
-            rc, out_s, err_s = run_kill_tree([sys.executable, str(ROOT / "tools/program_pages.py"), "readme", str(dest), "--check"], timeout=60, env=env)
+            rc, out_s, err_s = run_kill_tree([sys.executable, str(ROOT / "tools/program_pages.py"), "readme", str(dest), "--check"], timeout=300, env=env)
             self.assertEqual(rc, 0, err_s + out_s)  # its README is what its app.json says
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(

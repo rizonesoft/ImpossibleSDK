@@ -138,6 +138,7 @@ public partial class App : Application
         string? casesPath = null;
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
+        int scrollTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -147,6 +148,10 @@ public partial class App : Application
             else if (cli[i] == "--native-clipboard-probe")
             {
                 nativeClipProbe = true;
+            }
+            else if (cli[i] == "--scroll-trace" && i + 1 < cli.Length)
+            {
+                scrollTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -166,6 +171,10 @@ public partial class App : Application
             {
                 await RunNativeClipboardProbeAsync(canvas, folder);
             }
+            else if (scrollTrace > 0)
+            {
+                await ScrollTrace.RunAsync(window, canvas, folder, scrollTrace);
+            }
             else if (contrastFourProbe)
             {
                 await RunContrastFourControlsProbeAsync(window, canvas, folder, casesPath);
@@ -179,6 +188,7 @@ public partial class App : Application
         catch (Exception error)
         {
             File.WriteAllText(Path.Combine(folder, "error.txt"), error.ToString());
+            Console.Error.WriteLine(error);  // the folder of a test is gone before anybody reads the file in it
             Environment.Exit(1);
         }
     }
@@ -351,8 +361,9 @@ public partial class App : Application
             await Task.Delay(350);
             results["caption_accent"] = $"{accent.A:X2}{accent.R:X2}{accent.G:X2}{accent.B:X2}";
             results["spi_enabled"] = enabledOk;
-            // SPI reports success before the new palette reaches the window.
-            for (int n = 0; n < 40 && !new AccessibilitySettings().HighContrast; ++n) await Task.Delay(50);
+            // SPI reports success before the new palette reaches the window: seconds before, for the first contrast theme of a session.
+            for (int n = 0; n < 600 && !(new AccessibilitySettings().HighContrast && (initialContrast || GetSysColor(5) != initialWindow)); ++n)
+                await Task.Delay(50);
             await Task.Delay(650);
             results["window_sys_color"] = GetSysColor(5);
             results["text_sys_color"] = GetSysColor(8);
@@ -417,17 +428,24 @@ public partial class App : Application
         finally
         {
             origHc.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>();
-            restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
             canvas.Children.Clear();
             canvas.Children.Add(frame);
-            window.Activate();
             // SPI can return while the window is still using the outgoing theme.
             // Wait for the system change and foreground activation before sampling the title.
             bool Ready() => new AccessibilitySettings().HighContrast == initialContrast &&
                 GetSysColor(5) == initialWindow && GetSysColor(8) == initialText &&
                 GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window);
-            for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
-            if (!restored || !Ready()) throw new InvalidOperationException("Caption contrast or activation did not restore");
+            // Windows sets a contrast theme in the background, the first one of a session slowly, and it can arrive after it was taken back.
+            for (int asked = 0; asked < 8 && !(restored && Ready()); ++asked)
+            {
+                restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
+                Script.TakeFront(window);
+                for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
+            }
+            if (!restored || !Ready())
+                throw new InvalidOperationException($"Caption contrast or activation did not restore: contrast {new AccessibilitySettings().HighContrast}, " +
+                    $"window {GetSysColor(5):X6} for {initialWindow:X6}, text {GetSysColor(8):X6} for {initialText:X6}, " +
+                    $"in front {Script.InFront()} ({GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window)}), set {restored}");
             results["restored"] = restored;
             await SaveTitle("restored", ElementTheme.Light, light);
             results["initial_contrast"] = initialContrast;
@@ -900,6 +918,12 @@ public partial class App : Application
                 if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.child";
                 vb.Child = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
             }
+            else if (el is ScrollView scroller && spec.Children.Count == 1)
+            {
+                var childSpec = spec.Children[0];
+                if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.content";
+                scroller.Content = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
+            }
             else if (el is ContentControl cc && spec.Children.Count == 1)
             {
                 var childSpec = spec.Children[0];
@@ -988,6 +1012,33 @@ public partial class App : Application
                 }
                 el.Shadow = new ThemeShadow();
                 break;
+            case "View" when el is ScrollView scrolled:
+            {
+                // [offset x, offset y, zoom] once the view has its presenter: before that a request is lost.
+                var view = val.EnumerateArray().Select(n => n.GetDouble()).ToArray();
+                scrolled.Loaded += (_, _) =>
+                {
+                    scrolled.ZoomTo((float)view[2], System.Numerics.Vector2.Zero, new ScrollingZoomOptions(ScrollingAnimationMode.Disabled));
+                    scrolled.ScrollTo(view[0] * scaleFactor, view[1] * scaleFactor,
+                        new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+                };
+                break;
+            }
+            case "PresenterClip" when el is ScrollView open && !val.GetBoolean():
+            {
+                // CanContentRenderOutsideBounds, which this package lacks, takes away the clip that ScrollPresenter gives itself when it
+                // is arranged, and its state ContentNotClipped the round corners of PART_Root, which clip as well. So here both go, and
+                // the view stays the one that is measured.
+                open.CornerRadius = default;
+                open.Loaded += (_, _) =>
+                {
+                    var presenter = open.ScrollPresenter;
+                    if (presenter.Clip == null) throw new InvalidOperationException($"{caseId}.{prop}: this ScrollPresenter has no clip of its own");
+                    presenter.Clip = null;
+                    presenter.LayoutUpdated += (_, _) => { if (presenter.Clip != null) presenter.Clip = null; };
+                };
+                break;
+            }
             case "Title" when el is TitleBar title:
                 title.Title = val.GetString() ?? "";
                 break;
@@ -1495,6 +1546,16 @@ public partial class App : Application
             else if (emptyFrom && emptyTo) fallback = t;
         }
         return exact ?? toOnly ?? fromOnly ?? fallback;
+    }
+
+    /// <summary>Whether a control is in a state now. A pointer or focus event can take it out of one that was set by name.</summary>
+    private static bool IsInState(Control control, string stateName)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(control); i++)
+            if (VisualTreeHelper.GetChild(control, i) is FrameworkElement root)
+                foreach (var g in VisualStateManager.GetVisualStateGroups(root))
+                    if (g.States.Any(s => s.Name == stateName)) return g.CurrentState?.Name == stateName;
+        return false;
     }
 
     private static async Task<bool> ApplyVisualStateAsync(string caseId, Control control, string stateName, bool useTransitions, int timeoutMs = 3000)

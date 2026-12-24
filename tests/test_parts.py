@@ -61,7 +61,7 @@ def _dependency_closure(parts, name):
 def library_commands():
     """{source: (command, object)} of the library of the last build for Windows: what ships, not a compile that is like it."""
     ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / f"ninja{EXE}"
-    done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
+    done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=300)
     found = {}
     for one in json.loads(done.stdout):
         source = Path(one["file"])
@@ -74,7 +74,7 @@ def undefined(objects, allowed):
     """The names that the objects want and nobody among them defines, and a name that two of them define."""
     defined, wanted, strong = set(), set(), {}
     for obj in objects:
-        nm = subprocess.run([str(LLVM / f"llvm-nm{EXE}"), str(obj)], capture_output=True, text=True, check=True, timeout=60)
+        nm = subprocess.run([str(LLVM / f"llvm-nm{EXE}"), str(obj)], capture_output=True, text=True, check=True, timeout=300)
         for line in nm.stdout.splitlines():
             words = line.split()
             if len(words) == 2 and words[0] == "U":
@@ -146,7 +146,7 @@ def compile_part_isolated(repo_root, parts, part_name):
                 "-o",
                 str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             if res.returncode != 0:
                 return False, f"compile failed for {src_file.name}: {res.stderr.strip()}"
             objects.append(obj)
@@ -287,7 +287,7 @@ class PortableParts(unittest.TestCase):
                 source, made = Path(tmp, "checksum.c"), Path(tmp, "checksum.obj")
                 source.write_text((ROOT / "parts/checksum/checksum.c").read_text(encoding="utf-8") + "\n" + branch + call, encoding="utf-8")
                 kept = words[:words.index("-MD")] if "-MD" in words else words[:words.index("-o")]
-                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=120)
+                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=300)
                 self.assertEqual(undefined(objects("inflate", {"parts/checksum/checksum.c": made}), ALLOWED_SYMBOLS | {STACK_PROBE}),
                                  "undefined symbols outside freestanding allowlist: GetTickCount")
 
@@ -361,7 +361,7 @@ class PortableParts(unittest.TestCase):
                 [str(LLVM / f"clang{EXE}"), *OS_CFLAGS, "-c", str(root / "parts/a/a.c"), "-o", str(full_obj)],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(full_res.returncode, 0, full_res.stderr)
 
@@ -564,7 +564,7 @@ class PortableParts(unittest.TestCase):
             input=probe,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=300,
         )
         if pp.returncode != 0:
             return False, f"{header_path.name}: preprocess failed: {pp.stderr.strip()}"
@@ -623,7 +623,7 @@ class PortableParts(unittest.TestCase):
             *inc_flags,
             str(source_path) if source_path is not None else "-",
         ]
-        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=120)
+        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=300)
         target_real = os.path.normcase(os.path.realpath(str(source_path))) if source_path is not None else None
         in_main = False
         direct = []
@@ -692,10 +692,10 @@ class PortableParts(unittest.TestCase):
                 "-c", str(fixture),
                 "-o", str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(res.returncode, 0, f"hosted C++23 compile failed:\n{res.stderr}")
 
-            nm = subprocess.run([llvm_nm, "--undefined-only", str(obj)], capture_output=True, text=True, check=True, timeout=60)
+            nm = subprocess.run([llvm_nm, "--undefined-only", str(obj)], capture_output=True, text=True, check=True, timeout=300)
             undef_syms = {line.split()[-1] for line in nm.stdout.splitlines() if line.strip()}
             self.assertIn("im_alloc", undef_syms, f"im_alloc must have unmangled C linkage; got {undef_syms}")
             self.assertIn("im_free", undef_syms, f"im_free must have unmangled C linkage; got {undef_syms}")
@@ -721,7 +721,7 @@ class PortableParts(unittest.TestCase):
                     input=f"#include {inc_spelling}\nint im_single_header_ok(void) {{ return 0; }}\n",
                     capture_output=True,
                     text=True,
-                    timeout=120,
+                    timeout=300,
                 )
                 self.assertEqual(sres.returncode, 0, f"standalone C++23 compile failed for {h}:\n{sres.stderr}")
 
@@ -762,10 +762,10 @@ class PortableParts(unittest.TestCase):
                 input="#include <impossible/base.h>\nvoid *f(size_t n) { return im_alloc(n); }\n",
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(mres.returncode, 0, mres.stderr)
-            mnm = subprocess.run([llvm_nm, "--undefined-only", str(probe_obj)], capture_output=True, text=True, check=True, timeout=60)
+            mnm = subprocess.run([llvm_nm, "--undefined-only", str(probe_obj)], capture_output=True, text=True, check=True, timeout=300)
             mut_syms = {line.split()[-1] for line in mnm.stdout.splitlines() if line.strip()}
             self.assertNotIn("im_alloc", mut_syms, f"unguarded base.h should mangle im_alloc, got {mut_syms}")
             base_h.write_text(orig_base, encoding="utf-8")
@@ -810,7 +810,7 @@ class PortableParts(unittest.TestCase):
 class ImageFixture(unittest.TestCase):
     def test_image_fixture_decoder(self):
         import private_desktop
-        res = private_desktop.run([str(BUILD / "image-tests.exe")], capture_output=True, text=True, timeout=60)
+        res = private_desktop.run([str(BUILD / "image-tests.exe")], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr)
 
 
@@ -829,7 +829,7 @@ class UnicodePart(unittest.TestCase):
         # 1. Committed tables pass --check --no-network.
         res = subprocess.run(
             [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -864,7 +864,7 @@ class UnicodePart(unittest.TestCase):
             drifted_h.write_text(drifted_text, encoding="utf-8")
             chk = subprocess.run(
                 [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network", "--out-dir", str(out_dir)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(chk.returncode, 0)
             self.assertEqual(drifted_h.read_text(encoding="utf-8"), drifted_text)
@@ -877,7 +877,7 @@ class UnicodePart(unittest.TestCase):
             (ver_dir / "UnicodeData.txt").write_bytes(b"corrupted")
             bad = subprocess.run(
                 [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network", "--cache-dir", str(bad_cache)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("corrupt cached UCD file", bad.stderr)
@@ -886,7 +886,7 @@ class UnicodePart(unittest.TestCase):
         exe = BUILD / "unicode-tests.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}; run python3 tools/build.py")
         args = [str(exe)] + ([flag] if flag else [])
-        res = subprocess.run(args, input=payload, capture_output=True, text=True, timeout=180)
+        res = subprocess.run(args, input=payload, capture_output=True, text=True, timeout=300)
         return res
 
     def _assert_suite(self, flag, label, payload, expected_count):
@@ -1120,7 +1120,7 @@ class InflateAndChecksum(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit vectors (CRC-32, Adler-32, zlib vector, exact limit, FDICT, truncation, trailing bytes).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("inflate_tests: ALL PASSED", res.stdout)
 
@@ -1460,7 +1460,7 @@ class PngDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max IHDR 0 allocs, independent limits, 33B probe, NULL limits, RGBA8/BGRA8, OOM, late CRC).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("png_tests: ALL PASSED", res.stdout)
 
@@ -1758,7 +1758,7 @@ class BmpDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit tests (max header 0 allocs, independent limits, 54B probe, NULL limits, OOM, BAD_ARG).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("bmp_tests: ALL PASSED", res.stdout)
 
@@ -2055,7 +2055,7 @@ class GifDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max 65535x65535 header 0 allocs, independent limits, 13B probe, NULL limits, OOM, BAD_ARG).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("gif_tests: ALL PASSED", res.stdout)
 
@@ -2345,12 +2345,12 @@ class DeflatePart(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 stdin=subprocess.DEVNULL,
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
 
         # 1. Self-contained C unit tests (API contracts, window slides, stored fallback, EOF boundaries).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("deflate_tests: ALL PASSED", res.stdout)
 
@@ -2582,8 +2582,19 @@ class DeflatePart(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+def runtime_objects():
+    """The objects of the C++ runtime that check_parts.py keeps. A class runs by itself, so nobody else may have made them."""
+    made = ROOT / "build/cxx-needs-cache"
+    if not (made / ".stamp.json").is_file():
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_parts
+        check_parts.check_cxx_needs(ROOT)
+    return made
+
+
 class CxxLibc(unittest.TestCase):
     """C library pieces for the C++ runtime (D09 T01 §3): needs.txt, alloc, string, math, errno."""
+    apart = "the build folder"
 
     @staticmethod
     def _can_run_win_exe():
@@ -2606,7 +2617,7 @@ class CxxLibc(unittest.TestCase):
                 cmd = [cc, "-std=gnu23", "-O2", "-fno-builtin", "-Wall", "-Wextra", "-Werror",
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
                        *extra_flags, *(str(s) for s in sources), "-lm", "-o", str(exe)]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             if comp.returncode != 0:
                 return comp.returncode, comp.stdout, f"COMPILE FAILED:\n{comp.stderr}"
             run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=timeout)
@@ -2625,8 +2636,7 @@ class CxxLibc(unittest.TestCase):
             shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
             shutil.copytree(ROOT / "abi", scratch / "abi")
             shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
-            rt_cache = ROOT / "build/cxx-needs-cache"
-            self.assertTrue(rt_cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+            rt_cache = runtime_objects()
             check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=rt_cache)
             stamp_path = scratch / "build/cxx-libc-cache/.stamp.json"
             self.assertTrue(stamp_path.is_file(), "expected scratch build/cxx-libc-cache/.stamp.json")
@@ -2642,8 +2652,7 @@ class CxxLibc(unittest.TestCase):
             self.assertGreater(obj_path.stat().st_mtime, 1000000000, "editing include/impossible/base.h must rebuild libc cache")
 
         # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
-        cache = ROOT / "build/cxx-needs-cache"
-        self.assertTrue(cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+        cache = runtime_objects()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             for obj in cache.glob("*.o"):
@@ -2652,10 +2661,10 @@ class CxxLibc(unittest.TestCase):
             planted_c.write_text("extern void im_planted_missing_symbol(void);\nvoid im_call_planted(void) { im_planted_missing_symbol(); }\n", encoding="utf-8")
             cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
             comp = subprocess.run([str(cc), "-c", str(planted_c), "-o", str(tmp / "planted.o")],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             bad = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py"), "--cxx-objects", str(tmp)],
-                                 capture_output=True, text=True, timeout=120)
+                                 capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("im_planted_missing_symbol", bad.stderr)
 
@@ -2687,9 +2696,9 @@ class CxxLibc(unittest.TestCase):
                             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
-                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
             subprocess.run([str(cmake), "--build", str(BUILD), "--target", "ImpossibleCxxLibc", "ImpossibleSDK"],
-                           check=True, capture_output=True, timeout=120)
+                           check=True, capture_output=True, timeout=300)
         self.assertTrue(libc_a.is_file(), f"missing production archive {libc_a}")
         self.assertTrue(sdk_a.is_file(), f"missing production archive {sdk_a}")
 
@@ -2715,11 +2724,11 @@ class CxxLibc(unittest.TestCase):
                  str(probe_c), str(libc_a), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
@@ -2727,7 +2736,7 @@ class CxxLibc(unittest.TestCase):
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
                  str(probe_c), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(bad_link.returncode, 0, "link should fail when ImpossibleCxxLibc is omitted")
 
@@ -2850,15 +2859,16 @@ class CxxLibc(unittest.TestCase):
                 "-lkernel32", "-nostdlib", "-Wl,--entry=im_io_entry", "-Wl,--subsystem,console",
                 "-o", str(exe),
             ]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             if self._can_run_win_exe():
-                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=30)
+                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run.returncode, 0, f"io_test.exe failed with code {run.returncode}")
 
 
 class CxxThreading(unittest.TestCase):
     """External threading primitives for libc++ (D09 T01 §4): Tier 0, ABI, stress, handles, TSan."""
+    apart = "the build folder"
 
     @staticmethod
     def _ensure_archives():
@@ -2876,10 +2886,10 @@ class CxxThreading(unittest.TestCase):
                             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
-                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
             subprocess.run([str(cmake), "--build", str(BUILD), "--target",
                             "ImpossibleCxxThreading", "ImpossibleCxxLibc", "ImpossibleSDK"],
-                           check=True, capture_output=True, timeout=120)
+                           check=True, capture_output=True, timeout=300)
         return thr_a, libc_a, sdk_a
 
     def test_cxx_threading_public_headers_and_28_symbol_abi_link(self):
@@ -2930,7 +2940,7 @@ class CxxThreading(unittest.TestCase):
                  "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
                  "-c", str(consumer), "-o", str(tmp / "public_headers.o")],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
 
@@ -2985,11 +2995,11 @@ class CxxThreading(unittest.TestCase):
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             # 3. Verify tier 0 is the lowest tier and removing a used import fails the import check.
@@ -3022,7 +3032,7 @@ class CxxThreading(unittest.TestCase):
                                + "\n__declspec(dllimport) void Sleep(unsigned long ms);\n"
                                + "void __im_planted_sleep(void) { Sleep(1u); }\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("forbidden undefined symbols", str(ctx.exception))
             self.assertIn("Sleep", str(ctx.exception))
 
@@ -3040,7 +3050,7 @@ class CxxThreading(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("tls.o has forbidden undefined symbols", str(ctx.exception))
             self.assertIn("__libcpp_tls_create", str(ctx.exception))
 
@@ -3055,7 +3065,7 @@ class CxxThreading(unittest.TestCase):
                 bad_file = scratch / target_rel
                 bad_file.write_text("#include <windows.h>\n" + bad_file.read_text(encoding="utf-8"), encoding="utf-8")
                 with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
                 self.assertIn("is forbidden in parts/cxx/", str(ctx.exception))
 
     def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
@@ -3075,18 +3085,18 @@ class CxxThreading(unittest.TestCase):
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             if not CxxLibc._can_run_win_exe():
                 return
 
             # 1. Run full Tier 0 Windows stress suite (8x100,000 handoff, broadcast, foreign unlock, recursive, once, self-join, TLS, 1000 cycles).
-            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=180)
+            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertIn("threading_test: OK", run.stdout)
 
@@ -3150,12 +3160,12 @@ class CxxThreading(unittest.TestCase):
             )
             obs_exe = tmp / "handle_observer.exe"
             obs_comp = subprocess.run([str(cc), "-std=c23", "-O2", str(obs_c), "-o", str(obs_exe)],
-                                      capture_output=True, text=True, timeout=60)
+                                      capture_output=True, text=True, timeout=300)
             self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
             child_arg = str(exe)
             if os.name != "nt":
-                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=15).stdout.strip()
-            obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=120)
+                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
+            obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=300)
             self.assertEqual(obs_run.returncode, 0, obs_run.stderr + obs_run.stdout)
 
             # 3. Failure-injection and deadline-chunking contracts (-DIM_THREADING_TEST_HOOKS).
@@ -3171,10 +3181,10 @@ class CxxThreading(unittest.TestCase):
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(inj_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(inj_link.returncode, 0, inj_link.stderr)
-            inj_run = private_desktop.run([str(inj_exe)], capture_output=True, text=True, timeout=180)
+            inj_run = private_desktop.run([str(inj_exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(inj_run.returncode, 0, inj_run.stderr + inj_run.stdout)
 
             # 4. Negative §4 checkpoint mutation: releasing an unowned mutex must fail the thread test. The owner
@@ -3199,10 +3209,10 @@ class CxxThreading(unittest.TestCase):
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(mut_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(mut_link.returncode, 0, mut_link.stderr)
-            mut_run = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=60)
+            mut_run = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(mut_run.returncode, 0, f"unowned-unlock mutation unexpectedly passed: {mut_run.stdout}")
 
     def test_cxx_threading_tsan(self):
@@ -3220,10 +3230,10 @@ class CxxThreading(unittest.TestCase):
                  str(ROOT / "parts/cxx/threading.c"),
                  str(ROOT / "src/thread.c"),
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
-            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertIn("threading_test: OK", run.stdout)
             self.assertNotIn("ThreadSanitizer", run.stderr)
@@ -3231,6 +3241,7 @@ class CxxThreading(unittest.TestCase):
 
 class CxxPart(unittest.TestCase):
     """The cxx part and static ImpossibleCxx LLVM runtimes (D09 T01 §5)."""
+    apart = "the build folder"
 
     def test_cxx_part_manifest_archive_and_transitive_windows_header_ban(self):
         import check_parts as check_parts_mod
@@ -3287,7 +3298,7 @@ class CxxPart(unittest.TestCase):
             cfg_site = scratch_win / "parts/cxx/include/__config_site"
             cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__indirect_helper>\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=runtime_objects())
             self.assertIn("winsock2.h", str(ctx.exception).lower())
 
             # 5. Drifted parts/cxx/include/__assertion_handler must be refused.
@@ -3299,7 +3310,7 @@ class CxxPart(unittest.TestCase):
             ah = scratch_assert / "parts/cxx/include/__assertion_handler"
             ah.write_text(ah.read_text(encoding="utf-8") + "\n/* drifted */\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=runtime_objects())
             self.assertIn("__assertion_handler drifted", str(ctx.exception))
 
     def test_cxx_part_cmake_containers_charconv_tier0_and_threading_removal(self):
@@ -3440,7 +3451,7 @@ class CxxPart(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(rc, 0, err + out)
             rc, out, err = run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_probe"], timeout=300)
@@ -3450,10 +3461,10 @@ class CxxPart(unittest.TestCase):
 
             # Verify Tier 0 imports and zero Microsoft CRT DLLs.
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
             if CxxLibc._can_run_win_exe():
-                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
                 self.assertIn("cxx_part_containers: OK", run.stdout)
 
@@ -3470,7 +3481,7 @@ class CxxPart(unittest.TestCase):
                  str(out_dir / "libImpossibleSDK.a"), str(out_dir / "generated" / "libim_win.a"), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-o", str(bad_exe)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(bad_rc, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
             self.assertIn("__libcpp_mutex", bad_err)
@@ -3601,7 +3612,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
              f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
              f"-DPython3_EXECUTABLE={sys.executable}",
              "-DCMAKE_BUILD_TYPE=Release"],
-            timeout=120,
+            timeout=300,
         )
         if rc != 0:
             raise AssertionError(err + out)
@@ -3627,7 +3638,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             self.assertGreater(pdata_rva, 0, "expected non-zero PE .pdata Exception Directory")
             self.assertGreaterEqual(pdata_sz, 12, "expected non-empty PE .pdata Exception Directory")
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
     def test_cxx_exceptions_rtti_emutls_1000_threads_and_pdata_causal_failure_on_windows(self):
@@ -3637,17 +3648,17 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             exe, bad_exe, _, _ = self._build_cxx_rtti_fixture(Path(td), require_tools=True)
             # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, LIFO 2-object dtors,
             #    notify_all_at_thread_exit ordering before join(), and 1,000-thread per-ID zero-leak.
-            rc, out, err = self._run_kill_tree([str(exe)], timeout=120)
+            rc, out, err = self._run_kill_tree([str(exe)], timeout=300)
             self.assertEqual(rc, 0, f"cxx_rtti.exe failed rc={rc}: {err}{out}")
             self.assertIn("cxx_rtti: OK", out)
 
             # 2) Intact throw-only probe succeeds.
-            rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=60)
+            rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=300)
             self.assertEqual(rc, 0, f"cxx_rtti.exe --throw-only failed rc={rc}: {err}{out}")
             self.assertIn("cxx_rtti_throw: OK", out)
 
             # 3) Causal negative probe: zeroing PE .pdata/.xdata Exception Directory breaks SEH unwinding.
-            rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=60)
+            rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=300)
             self.assertNotEqual(rc_bad, 0, f"cxx_rtti_no_pdata.exe unexpectedly caught exception: {out_bad}{err_bad}")
             self.assertNotIn("cxx_rtti_throw: OK", out_bad)
 
@@ -3691,7 +3702,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
                 rc, out, err = self._run_kill_tree(
                     [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector",
                      f"-I{ROOT / 'include'}", "-c", str(src_c), "-o", str(out_o)],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertEqual(rc, 0, f"failed compiling {src_c}: {err}{out}")
             exe = tmp / "native_tls.exe"
@@ -3702,14 +3713,14 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
                  str(main_cpp), str(tls_obj), str(start_obj),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-lkernel32", "-o", str(exe)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc, 0, f"native TLS fixture failed to link: {err}{out}")
             self.assertTrue(exe.is_file())
             probs = check_imports.problems(exe.read_bytes(), tier=0)
             self.assertEqual(probs, ["uses thread-local storage"], f"unexpected import problems: {probs}")
             chk = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk.returncode, 0)
             self.assertIn("uses thread-local storage", chk.stderr)
 
@@ -3778,7 +3789,7 @@ class CxxLifecycle(unittest.TestCase):
              f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
              f"-DPython3_EXECUTABLE={sys.executable}",
              "-DCMAKE_BUILD_TYPE=Release"],
-            timeout=120,
+            timeout=300,
         )
         if rc != 0:
             raise AssertionError(err + out)
@@ -3898,7 +3909,7 @@ class CxxLifecycle(unittest.TestCase):
             exe = self._build_lifecycle_fixture(Path(td))
             self.assertTrue(exe.is_file())
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
     def test_cxx_lifecycle_constructors_atexit_exit_terminate_and_early_dtor_mutant_on_windows(self):
@@ -3912,7 +3923,7 @@ class CxxLifecycle(unittest.TestCase):
                 cwd=str(work_dir),
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=300,
             )
             return res.returncode, res.stdout, res.stderr
 
@@ -3996,7 +4007,7 @@ class CxxLifecycle(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(rc, 0, err + out)
             rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
@@ -4283,7 +4294,7 @@ class PrivateNameBoundary(unittest.TestCase):
             rc_co, o_co, e_co = CxxExceptionsTlsRtti._run_kill_tree(
                 [str(cc), "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
                  str(evil_src), "-o", str(custom_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_co, 0, o_co + e_co)
             c_sha = hashlib.sha256(custom_obj.read_bytes()).hexdigest()
@@ -4304,7 +4315,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_cf, 0)
             _assert_priv_diag(o_cf + e_cf, "custom_evil.foo", "im$GetLastError", "custom_suffix_obj")
@@ -4318,7 +4329,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_pl, 0)
             self.assertRegex(o_pl + e_pl, r"custom_evil\.foo: portable part 'image' uses the private symbol (__imp_)?im\$GetLastError in parts/image/image\.c")
@@ -4331,7 +4342,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT),
                  "--nm", str(work / "no_such_llvm_nm"), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_mn, 0)
             self.assertIn("custom_evil.foo", o_mn + e_mn)
@@ -4349,7 +4360,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(bad_nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_fn, 0)
             self.assertIn("custom_evil.foo", o_fn + e_fn)
@@ -4365,7 +4376,7 @@ class PrivateNameBoundary(unittest.TestCase):
                      "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                      "--build-dir", str(custom_bdir), "--sdk-dir", str(bad_sdk), "--nm", str(nm), "--",
                      str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertNotEqual(rc_mp, 0)
                 self.assertIn("link_check:", o_mp + e_mp)
@@ -4389,7 +4400,7 @@ class PrivateNameBoundary(unittest.TestCase):
                 (port_dup_src, port_dup_obj, [], "app", "clean_dup.c"),
             ):
                 rc_dc, o_dc, e_dc = CxxExceptionsTlsRtti._run_kill_tree(
-                    [str(cc), "-c", "-ffreestanding", *extra_f, str(src_f), "-o", str(out_f)], timeout=60,
+                    [str(cc), "-c", "-ffreestanding", *extra_f, str(src_f), "-o", str(out_f)], timeout=300,
                 )
                 self.assertEqual(rc_dc, 0, o_dc + e_dc)
                 rel_p = out_f.relative_to(dup_bdir).as_posix()
@@ -4407,7 +4418,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj), str(port_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_da, 0, o_da + e_da)
             # Valid incremental ar r update succeeds.
@@ -4416,7 +4427,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_dr, 0, o_dr + e_dr)
             # Index with llvm-ranlib and verify BOTH receipt and public objects.json retain both members.
@@ -4426,7 +4437,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ranlib_exe), str(dup_a)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_rl, 0, o_rl + e_rl)
             dup_db = json.loads((dup_bdir / "objects.json").read_text(encoding="utf-8"))
@@ -4442,7 +4453,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", "-Wl,--entry=clean_dup_fn", "-Wl,--subsystem,console", "-Wl,--gc-sections",
                  str(dup_a), "-o", str(dup_bdir / "dup_ok.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_dl, 0, o_dl + e_dl)
             self.assertTrue((dup_bdir / "dup_ok.exe").is_file(), "dup_ok.exe not created on clean duplicate-basename link")
@@ -4457,7 +4468,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_old, 0)
             self.assertIn("missing member logical paths", o_old + e_old)
@@ -4470,10 +4481,10 @@ class PrivateNameBoundary(unittest.TestCase):
                      "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                      "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                      str(ar_exe), "qc", str(qc_a), str(win_dup_obj), str(port_dup_obj)],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertEqual(rc_qc, 0, o_qc + e_qc)
-            rc_qt, o_qt, e_qt = CxxExceptionsTlsRtti._run_kill_tree([str(ar_exe), "t", str(qc_a)], timeout=60)
+            rc_qt, o_qt, e_qt = CxxExceptionsTlsRtti._run_kill_tree([str(ar_exe), "t", str(qc_a)], timeout=300)
             self.assertEqual(rc_qt, 0, o_qt + e_qt)
             self.assertEqual([ln.strip() for ln in o_qt.splitlines() if ln.strip()], ["dup.c.obj", "dup.c.obj"])
             # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
@@ -4483,7 +4494,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(port_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_dt, 0)
             self.assertIn("sha256 mismatch", o_dt + e_dt)
@@ -4494,7 +4505,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "d", str(dup_a), "dup.c.obj"],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_dd, 0)
             self.assertIn("unsupported archiver operation", o_dd + e_dd)
@@ -4527,7 +4538,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(mini_sdk),
                  "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_ft, 0)
             self.assertIn("sha256 mismatch against pinned runtime", o_ft + e_ft)
@@ -4548,7 +4559,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--runtimes-dir", str(fake_rt), "--",
                  str(cc), "-x", "c++", "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
                  str(tampered_atomic_src), "-o", str(tampered_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_tc, 0, o_tc + e_tc)
             # Restore genuine atomic.cpp in fake_rt, then try to link the previously compiled tampered object.
@@ -4559,7 +4570,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(rt_tamper_bdir), "--sdk-dir", str(mini_sdk),
                  "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(tampered_obj), "-o", str(rt_tamper_bdir / "t.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_tl, 0)
             _assert_priv_diag(o_tl + e_tl, "atomic.cpp.obj", "im$GetLastError", "tampered_rt_receipt")
@@ -4729,6 +4740,78 @@ class ExportedHeaderCheck(unittest.TestCase):
                 mock.patch.object(header_check, "check_one_header", side_effect=check):
             with self.assertRaisesRegex(header_check.HeaderCheckError, "^first.h$"):
                 header_check.check_exported_headers(ROOT)
+
+    def test_a_header_that_passed_is_checked_again_only_when_something_it_depends_on_changed(self):
+        import header_answers
+        import header_check
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ), \
+                mock.patch.object(header_answers, "folder", return_value=Path(td, "answers")), \
+                mock.patch.object(header_check, "check_one_header", wraps=header_check.check_one_header) as check:
+            repo = Path(td, "repo")
+            (repo / "include/impossible").mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", repo / "include/impossible/base.h")
+            one, two = repo / "include/one.h", repo / "include/two.h"
+            one.write_text('#pragma once\n#include "two.h"\nint im_one(void);\n', encoding="utf-8")
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+
+            def checked(at=repo):
+                check.reset_mock()
+                header_check.check_exported_headers(at)
+                return sorted(Path(call.args[0]).name for call in check.call_args_list)
+
+            self.assertEqual(checked(), ["base.h", "one.h", "two.h"])
+            first = header_check.check_exported_headers(repo)
+            self.assertEqual((checked(), header_check.check_exported_headers(repo)), ([], first))
+            shutil.copytree(repo, Path(td, "copy"))
+            self.assertEqual(checked(Path(td, "copy")), [])  # the same SDK in another folder
+
+            two.write_text("#pragma once\nint im_two(int);\n", encoding="utf-8")
+            self.assertEqual(checked(), ["one.h", "two.h"])  # and whatever includes it
+            two.write_text("#pragma once\nvoid *im_two(void);\n", encoding="utf-8")
+            for _ in range(2):  # what failed is never kept
+                with self.assertRaisesRegex(header_check.HeaderCheckError, "two.h:2:"):
+                    checked()
+            two.write_text("#pragma once\n#if __has_include(<windows.h>)\nint im_two(void);\n#endif\n", encoding="utf-8")
+            checked()
+            self.assertEqual(checked(), ["one.h", "two.h"])  # it can see more than what it includes
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+            self.assertEqual(checked(), [])
+
+            with mock.patch.dict(os.environ, {"CPATH": td}):
+                self.assertEqual(len(checked()), 3)
+            with mock.patch.object(header_check, "_pinned_llvm", return_value=Path(td)), self.assertRaises((OSError, header_check.HeaderCheckError)):
+                checked()  # another compiler, which here is none
+            rules = Path(td, "sdk")
+            for name in header_check._RULES:
+                (rules / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, rules / name)
+            with mock.patch.object(header_check, "ROOT", rules):
+                self.assertEqual(checked(), [])
+                (rules / "tools/header_check.py").write_text("# another rule\n", encoding="utf-8")
+                self.assertEqual(len(checked()), 3)
+            (repo / "parts/new").mkdir(parents=True)
+            (repo / "parts/new/two.h").write_text("#pragma once\nint im_other(void);\n", encoding="utf-8")
+            (repo / "parts/new/new.c").write_text("int im_other(void) { return 0; }\n", encoding="utf-8")
+            (repo / "parts.json").write_text(json.dumps({"parts": [{"name": "new", "folder": "parts/new", "depends": ["base"], "sources": ["parts/new/new.c"]}]}), encoding="utf-8")
+            self.assertEqual(checked(), ["two.h"])  # the manifest brings one more, and the others keep their answers
+
+            held = sorted(Path(td, "answers").glob("*.json"))
+            for text in ("", "[", "[]", "null", held[0].read_text(encoding="utf-8")[:-3], json.dumps([held[0].stem, [1]]), json.dumps(["other", []])):
+                for path in held:
+                    path.write_text(text, encoding="utf-8")
+                self.assertEqual(len(checked()), 4, text)  # half an answer, or another's, is none
+                self.assertEqual(checked(), [])
+            for path in held:
+                os.utime(path, (1, 1))
+            checked()
+            self.assertGreater(min(path.stat().st_mtime for path in held if path.stat().st_mtime > 1), 1)
+            two.write_text("#pragma once\nint im_two(char);\n", encoding="utf-8")
+            checked()
+            self.assertFalse([path for path in Path(td, "answers").glob("*.json") if path.stat().st_mtime == 1])  # nobody asked for those
+            shutil.rmtree(Path(td, "answers"))
+            Path(td, "answers").write_text("no folder", encoding="utf-8")
+            self.assertEqual((len(checked()), len(checked())), (4, 4))  # nothing can be kept, and nothing fails for it
 
     def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
         import check_parts

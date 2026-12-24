@@ -52,7 +52,7 @@ class Contribute(unittest.TestCase):
             (self.root / name / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": "0" * 40}))
 
     def git(self, folder, *arguments):
-        return subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+        return subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
 
     def started(self, name, text):
         with mock.patch("builtins.print") as said:
@@ -192,13 +192,13 @@ class Contribute(unittest.TestCase):
         folder = self.started("one", "mine")
         self.moved("one", "theirs")
         self.git(folder, "fetch", "-q", "origin")
-        subprocess.run(["git", "-C", str(folder), "rebase", "-q", "origin/main"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "rebase", "-q", "origin/main"], capture_output=True, timeout=300)
         self.git(folder, "checkout", "-q", "--ours", "one")
         self.git(folder, "add", "one")
         self.assertEqual(self.git(folder, "rev-parse", "HEAD"), self.main())  # clean, and on main's own commit
         self.assertEqual(self.git(folder, "status", "--porcelain"), "")
         self.refused(folder, PASS, "is not over")
-        subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=300)
         self.refused(folder, PASS, "main holds all of it already")  # nothing of its own is left: no pin to another's commit
 
     def test_a_merge_of_the_author_keeps_what_it_holds(self):
@@ -208,7 +208,7 @@ class Contribute(unittest.TestCase):
         self.moved("one", "theirs")
         self.refused(folder, PASS, "git merge origin/main")
         self.git(folder, "fetch", "-q", "origin")
-        subprocess.run(["git", "-C", str(folder), "merge", "-q", "origin/main"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "merge", "-q", "origin/main"], capture_output=True, timeout=300)
         (folder / "one").write_text("both")
         self.git(folder, "add", "one")
         self.git(folder, "commit", "-qm", "solved")
@@ -249,7 +249,7 @@ elif plan.read_text() != "Progress\\n" + made:
 
         def planned(where, name, text):
             (where / "todo" / name).write_text(text)
-            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=60)
+            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=300)
             self.git(where, "add", "-A")
             self.git(where, "commit", "-qm", f"todo: {name}")
         planned(folder, "T2.md", f"[x] stamp {built}")
@@ -272,7 +272,7 @@ elif plan.read_text() != "Progress\\n" + made:
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 self.git(self.root, "clone", "-q", "remote.git", temp)
                 self.git(temp, "checkout", "-q", commit)
-                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=60)
+                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=300)
 
     def test_a_finish_that_stopped_while_it_waited_goes_on_with_the_same_build(self):
         folder, seen = self.started("a", "a"), []
@@ -384,7 +384,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
             self.git(self.root, "clone", "-q", "remote.git", temp)
             self.git(temp, "checkout", "-q", commit)
             for command in (["tools/build.py"], ["tools/site/build.py", "--check"]):
-                subprocess.run([sys.executable, *command], cwd=temp, check=True, timeout=60)
+                subprocess.run([sys.executable, *command], cwd=temp, check=True, timeout=300)
             return Path(temp, "README.md").read_text()
 
     def test_two_that_both_change_the_size_land_one_after_the_other(self):
@@ -490,7 +490,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         paths = [self.root / name for name in ("base", "ours", "theirs")]
         for path, text in zip(paths, (page.format(1, "old", "old"), page.format(2, "old", "old"), page.format(3, "new", "newer"))):
             path.write_text(text)
-        done = subprocess.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=60)
+        done = subprocess.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=300)
         self.assertEqual((done.returncode, paths[1].read_text()), (0, page.format(2, "new", "newer")))
 
     def test_the_lock_is_free_while_github_proves(self):
@@ -732,7 +732,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         for told in (True, False):
             with self.subTest(told=told):
                 code = f"import sys; sys.path.insert(0, 'tools'); import contribute\ntry:\n    contribute.stage(sys.argv[1], 'sh', '-c', 'echo SEEN; echo SEEN >&2; exit 3', told={told})\nexcept contribute.subprocess.CalledProcessError as error:\n    print(error.returncode)"
-                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=60)
+                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=300)
                 self.assertEqual(((done.stdout + done.stderr).count("SEEN"), done.stdout.split()[-1:]), (2 if told else 0, ["3"]), done.stderr)
 
     def test_a_failure_together_is_no_answer_once_the_one_below_landed_on_another_base(self):
@@ -952,7 +952,25 @@ elif text != want or pathlib.Path("drifted.c").exists():
             contribute.finish(folder, self.root / "A", proves)
         self.assertNotIn("a.c", self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split())
 
-    ALL = ["live", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
+    def test_a_newer_commit_ends_what_github_runs_for_the_older_one(self):
+        folder, asked, seen = self.started("a.c", "1"), [], []
+
+        def github(path, *options):
+            asked.append((path, *options))
+            return json.dumps({"workflow_runs": [{"id": 5, "status": "in_progress"}, {"id": 6, "status": "completed"}, {"id": 7, "status": "queued"}]})
+
+        def proves(commit, branch):
+            seen.append(branch)
+            if len(seen) == 1:
+                self.moved("tests/test_a.py", "a.c")  # it has to do with this one, which so is built and proven again
+            else:
+                self.assertEqual(contribute.branches(folder), [branch])
+
+        with mock.patch.object(contribute, "github", github):
+            contribute.finish(folder, self.root / "A", proves)
+        self.assertEqual(asked, [(f"runs?branch={seen[0]}&per_page=100",), ("runs/5/cancel", "--method", "POST"), ("runs/7/cancel", "--method", "POST")])
+
+    ALL = ["live (1/2)", "live (2/2)", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
 
     def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):
         """One reply of GitHub: its two runs, and how those jobs of Build stand that are not green."""
@@ -981,23 +999,23 @@ elif text != want or pathlib.Path("drifted.c").exists():
 
     def test_github_is_waited_for_until_all_is_green(self):
         going = ("in_progress", None)
-        self.proven(None, self.look(build=None), self.look(going, jobs={"live": None}), None,
+        self.proven(None, self.look(build=None), self.look(going, jobs={"live (1/2)": None}), None,
                     self.look(hook=None),  # one that is not listed yet
                     self.look(hook=going), self.look())
         with mock.patch.object(contribute, "PROOF_LIMIT", -1), self.assertRaisesRegex(SystemExit, "finish again"):
-            self.proven(self.look(going, jobs={"live": None}))
+            self.proven(self.look(going, jobs={"live (1/2)": None}))
 
     def test_the_first_job_that_fails_ends_the_wait_and_is_told(self):
         going = ("in_progress", None)
-        with self.assertRaisesRegex(SystemExit, r"(?s)example.invalid/7.*live: failure.*FAIL: test_b \(test_x.X\)"):
-            self.proven(self.look(going, jobs={"live": None}), self.look(going, jobs={"live": "failure", self.ALL[1]: None}))
+        with self.assertRaisesRegex(SystemExit, r"(?s)example.invalid/7.*live \(1/2\): failure.*FAIL: test_b \(test_x.X\)"):
+            self.proven(self.look(going, jobs={"live (1/2)": None}), self.look(going, jobs={"live (1/2)": "failure", self.ALL[1]: None}))
         with self.assertRaisesRegex(SystemExit, "pre-commit commits failed"):
-            self.proven(self.look(going, ("completed", "failure"), jobs={"live": None}))
+            self.proven(self.look(going, ("completed", "failure"), jobs={"live (1/2)": None}))
         with self.assertRaisesRegex(SystemExit, "Build failed"):
             self.proven(self.look(("completed", "cancelled")))
 
     def test_a_green_build_that_left_something_out_proves_nothing(self):
-        for name in ("live", self.ALL[-1]):
+        for name in ("live (1/2)", self.ALL[-1]):
             with self.assertRaisesRegex(SystemExit, "did not run"):
                 self.proven(self.look(jobs={name: "skipped"}))
             with self.assertRaisesRegex(SystemExit, "did not run"):

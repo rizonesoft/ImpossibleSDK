@@ -55,7 +55,7 @@ def run_with_watchdog(cmd, timeout=WATCHDOG_SECONDS, cwd=None, env=None, input_t
         return proc.returncode, out, err
     except subprocess.TimeoutExpired:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30, check=False)
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=300, check=False)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
         out, err = proc.communicate()
@@ -366,6 +366,7 @@ int check_api(const char *app, char **dir, const char *p, im_file_lock **lk, siz
 @unittest.skipUnless(os.name == "nt", "native Windows storage and multi-process tests require Windows")
 class FileStorageWindows(unittest.TestCase):
     """Native Windows execution of single-process, multi-process, junction, and planted-fault tests."""
+    alone = "it measures that an error does not wait"
 
     def setUp(self):
         self.exe = _find_fixture("file-storage-test")
@@ -398,7 +399,7 @@ class FileStorageWindows(unittest.TestCase):
             finally:
                 for p in procs:
                     if p.poll() is None:
-                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=30, check=False)
+                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=300, check=False)
                         p.wait(timeout=10)
             self.assertEqual(Path(target).read_text(encoding="utf-8"), "50")
 
@@ -519,7 +520,7 @@ class FileStorageWindows(unittest.TestCase):
             finally:
                 for p in procs:
                     if p.poll() is None:
-                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=30, check=False)
+                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=300, check=False)
                         p.wait(timeout=10)
             self.assertEqual(len(set(outs)), 1, f"expected identical path from all 4 processes: {outs}")
             self.assertEqual(sentinel_file.read_text(encoding="utf-8"), "do-not-touch")
@@ -552,12 +553,12 @@ class FileStorageWindows(unittest.TestCase):
                     self.assertEqual(rc_busy, 10, f"stage {stage} acquire-once expected rc=10 (BUSY), got {rc_busy}:\n{out_busy}\n{err_busy}")
                     self.assertIn("BUSY", out_busy, f"stage {stage} expected BUSY while child paused, got: {out_busy}")
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)],
-                                   capture_output=True, timeout=30, check=False)
+                                   capture_output=True, timeout=300, check=False)
                     child.wait(timeout=10)
                 finally:
                     if child.poll() is None:
                         subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)],
-                                       capture_output=True, timeout=30, check=False)
+                                       capture_output=True, timeout=300, check=False)
                         child.wait(timeout=10)
                 self.assertEqual(target.read_text(encoding="utf-8"), expected_bytes)
                 stages = list(Path(td).glob("state.dat.imtx-*.part"))

@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a branch or pull request ends the Build of the older one, which nobody waits for. Each commit of main has a
+# group of its own: in a shared one GitHub drops the Build that waits when a third commit comes, and that one is never proven.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
+  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   scope:
@@ -143,29 +145,22 @@ jobs:
                   dll.unlink(missing_ok=True)
                   raise SystemExit(f"generic.xaml sha256 mismatch: {got_gx_sha256} != {want_gx_sha256}")
           EOF
-      - name: Read decoder archive pins on the parts shard
+      - name: Read decoder archive pins
         id: archives
         shell: python
-        env:
-          SHARD: ${{ matrix.shard }}
         run: |
-          import json, os, sys
+          import json, os
           from pathlib import Path
-          sys.path.insert(0, "tools")
-          import build
-          if "test_parts" in build._shard_modules("tests", os.environ["SHARD"]):
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                  for suite in ("bmpsuite", "pngsuite"):
-                      pin = json.loads(Path(f"tests/data/{suite}_ref.json").read_text(encoding="utf-8"))
-                      print(f"{suite}={pin['archive_sha256']}", file=out)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              for suite in ("bmpsuite", "pngsuite"):
+                  pin = json.loads(Path(f"tests/data/{suite}_ref.json").read_text(encoding="utf-8"))
+                  print(f"{suite}={pin['archive_sha256']}", file=out)
       - name: Cache pinned bmpsuite archive
-        if: steps.archives.outputs.bmpsuite
         uses: actions/cache@v6
         with:
           path: ~/.cache/impossible-sdk-archives/${{ steps.archives.outputs.bmpsuite }}
           key: bmpsuite-${{ steps.archives.outputs.bmpsuite }}
       - name: Cache pinned PngSuite archive
-        if: steps.archives.outputs.pngsuite
         uses: actions/cache@v6
         with:
           path: ~/.cache/impossible-sdk-archives/${{ steps.archives.outputs.pngsuite }}
@@ -181,6 +176,10 @@ jobs:
   live:
     needs: scope
     if: needs.scope.outputs.full != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -288,5 +287,6 @@ jobs:
       - name: Capture real WinUI, hold it against the store, and run the live tests
         env:
           IMPOSSIBLE_DISPLAY: desktop
+          IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}
           IMPOSSIBLE_BUILD: build/windows
         run: python reference/live_job.py

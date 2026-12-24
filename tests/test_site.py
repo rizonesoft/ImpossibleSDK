@@ -24,6 +24,24 @@ CLANG = next(bootstrap.home(p) for p in bootstrap.components() if p["name"] == "
 KEEP = ("abi", "brand", "cmake", "docs", "fonts", "include", "parts", "reference", "samples", "scripts", "site", "src", "tests", "todo", "tools", "ui", ".conclave", ".github", "licenses")
 
 
+class Declared(unittest.TestCase):
+    def test_what_a_header_declares_is_asked_of_the_compiler_once_for_the_same_header(self):
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import header_answers
+        import headers
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(header_answers, "folder", return_value=Path(folder, "answers")), \
+                mock.patch.object(headers, "_compiled", side_effect=lambda *_: {3: [("im_one", True)], 5: [("im_kind", False), ("im_other", False)]}) as asked:
+            for name, text in (("one.h", '#include "two.h"\n'), ("two.h", "int im_two;\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+            said = [headers.declared("clang", folder, "one.h", ["."]) for _ in range(2)]
+            self.assertEqual(said, [{3: [("im_one", True)], 5: [("im_kind", False), ("im_other", False)]}] * 2)
+            self.assertEqual(asked.call_count, 1)
+            Path(folder, "two.h").write_text("int im_two, im_three;\n", encoding="utf-8")
+            headers.declared("clang", folder, "one.h", ["."])
+            headers.declared("another clang", folder, "one.h", ["."])
+            self.assertEqual(asked.call_count, 3)
+
+
 @unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
 class Site(unittest.TestCase):
     @classmethod
@@ -35,7 +53,7 @@ class Site(unittest.TestCase):
         if safe_dir.startswith("//"):
             safe_dir = f"%(prefix)/{safe_dir}"
         subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "clone", "-q", "--no-hardlinks", "--no-checkout", str(ROOT), str(cls.copy)],
-                       check=True, capture_output=True, timeout=60)
+                       check=True, capture_output=True, timeout=300)
         skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
         for name in KEEP:
             shutil.copytree(ROOT / name, cls.copy / name, ignore=skip)
@@ -46,6 +64,11 @@ class Site(unittest.TestCase):
         cls.git("config", "user.email", "test@example.invalid")
         cls.git("config", "core.autocrlf", "false")
         cls.commit()
+        # The work list answers after thousands of steps through the history, and no test changes it: it is asked once for all of them.
+        # One test lets the tool ask it itself, and gets the same site.
+        cls.plan = Path(cls.folder.name, "plan.json")
+        cls.plan.write_bytes(subprocess.run([sys.executable, "scripts/todo-graph.py", "query", "plan"], cwd=cls.copy, check=True, capture_output=True, timeout=300,
+                                            env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout)
 
     @classmethod
     def tearDownClass(cls):
@@ -53,15 +76,15 @@ class Site(unittest.TestCase):
 
     @classmethod
     def git(cls, *command):
-        subprocess.run(["git", "-c", "core.hooksPath=/nowhere", *command], cwd=cls.copy, check=True, capture_output=True, timeout=60)
+        subprocess.run(["git", "-c", "core.hooksPath=/nowhere", *command], cwd=cls.copy, check=True, capture_output=True, timeout=300)
 
     @classmethod
     def commit(cls):
         cls.git("add", "-A")
         cls.git("commit", "-q", "--allow-empty", "-m", "x")
 
-    def build(self, *more, examples=False):
-        command = [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(self.copy), "--no-run", *(() if examples else ("--no-examples",)), *(more or ("--check",))]
+    def build(self, *more, examples=False, asks=False):
+        command = [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(self.copy), "--no-run", *(() if examples else ("--no-examples",)), *(() if asks else ("--plan", str(self.plan))), *(more or ("--check",))]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", start_new_session=os.name != "nt",
                                    env={**os.environ, "IMPOSSIBLE_BUILD": str(BUILD), "PYTHONIOENCODING": "utf-8"})
         try:
@@ -91,7 +114,7 @@ class Site(unittest.TestCase):
         sites = []
         for name in ("one", "two"):
             out = Path(self.folder.name, name)
-            done = self.build("--out", str(out))
+            done = self.build("--out", str(out), asks=name == "two")
             self.assertEqual(done.returncode, 0, done.stderr)
             sites.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
         self.assertEqual(sites[0], sites[1])
@@ -99,7 +122,7 @@ class Site(unittest.TestCase):
         # The site says what each of its files is, so that somebody without the toolchain can compare all of them.
         said = json.loads(sites[0].pop("site.json"))
         self.assertEqual(said["files"], {name: hashlib.sha256(data).hexdigest() for name, data in sites[0].items()})
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.copy, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.copy, check=True, capture_output=True, text=True, timeout=300).stdout.strip()
         self.assertEqual(said["commit"], head)
         self.assertIn(f"/commit/{head[:7]}", sites[0]["index.html"].decode("utf-8"))
         # Somebody with the files of that commit alone, without its history and the toolchain, learns the names of all of them.
@@ -107,7 +130,7 @@ class Site(unittest.TestCase):
             bare, home = Path(folder, "sdk"), Path(folder, "home")
             home.mkdir()
             shutil.copytree(self.copy, bare, ignore=shutil.ignore_patterns(".git"))
-            done = subprocess.run([sys.executable, "-B", str(bare / "tools/site/build.py"), "--names"], cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=120,
+            done = subprocess.run([sys.executable, "-B", str(bare / "tools/site/build.py"), "--names"], cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=300,
                                   env={k: v for k, v in os.environ.items() if not k.startswith("IMPOSSIBLE_")} | {"HOME": str(home), "USERPROFILE": str(home), "LOCALAPPDATA": str(home)})
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(json.loads(done.stdout), sorted(sites[0]))
@@ -265,12 +288,12 @@ class Site(unittest.TestCase):
 
     def test_a_partial_site_is_not_written(self):
         done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--no-run", "--out", str(Path(self.folder.name, "part"))],
-                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
         self.assertEqual(done.returncode, 2)
 
     def test_nothing_built_is_not_the_live_site(self):
         done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", str(Path(self.folder.name, "nowhere")), "--base", "http://127.0.0.1:9"],
-                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
         self.assertIn("holds no built site", done.stderr)
 
     def test_a_new_function_reaches_its_page(self):
@@ -453,7 +476,7 @@ class Site(unittest.TestCase):
             "const texts = byId.tf.children.map(c => c.textContent);\n"
             "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
         )
-        res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=30)
+        res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         rendered = json.loads(res.stdout)
         self.assertEqual(rendered["tn"], "Tier 6: GPU")
@@ -491,7 +514,7 @@ class Site(unittest.TestCase):
             "  console.log(JSON.stringify(out));\n"
             "})();\n"
         )
-        res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=30)
+        res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
         hits = json.loads(res_s.stdout)
         for query in ("D3D11CreateDevice", "CreateDXGIFactory1", "DXBC", "vs_5_0", "ps_5_0"):

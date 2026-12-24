@@ -342,7 +342,7 @@ def verify_app_manifest(program, out, sdk=SDK):
             )
             detail = "; ".join(offenders)
             errors.append(
-                f"{name}: {entry}: measured tier {measured} is above declared tier {declared} ({detail})"
+                f"{name}: {entry}: measured tier {measured} is above declared tier {declared} ({detail}): write \"tier\": {measured} for it in app.json, or take out what needs it"
             )
         elif measured < declared:
             errors.append(

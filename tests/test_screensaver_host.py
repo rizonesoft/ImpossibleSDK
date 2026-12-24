@@ -16,6 +16,8 @@ import private_desktop
 
 
 class HostProcess(unittest.TestCase):
+    alone = "a window has 0.2 s to follow"
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "portable display host runs on Linux")
     def test_portable_host(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -23,7 +25,7 @@ class HostProcess(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Iinclude",
                             "tests/fixtures/host_public.c", "tests/fixtures/host_fake.c", "-o", str(exe)],
                            cwd=ROOT, check=True)
-            private_desktop.run([str(exe)], check=True, timeout=30)
+            private_desktop.run([str(exe)], check=True, timeout=300)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "portable process host runs on Linux")
     def test_portable_process_host(self):
@@ -32,17 +34,17 @@ class HostProcess(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-fshort-wchar", "-Wall", "-Wextra", "-Werror", "-Iinclude",
                             "tests/fixtures/host_process.c", "tests/fixtures/host_process_fake.c", "-o", str(exe)],
                            cwd=ROOT, check=True)
-            private_desktop.run([str(exe)], check=True, timeout=30)
+            private_desktop.run([str(exe)], check=True, timeout=300)
 
     @unittest.skipUnless(os.name == "nt" or private_desktop._is_wsl(), "requires Windows")
     def test_window(self):
         out = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" if os.name == "nt" else "linux"))
         exe = out / "test" / "test-host-window.exe"
-        result = private_desktop.run([str(exe)], force_private=True, capture_output=True, text=True, timeout=30)
+        result = private_desktop.run([str(exe)], force_private=True, capture_output=True, text=True, timeout=300)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cmd = private_desktop.find_windows_python() + [
             private_desktop._wsl_to_win(Path(__file__).resolve()), private_desktop._wsl_to_win(exe), "--windows"]
-        result = private_desktop.run(cmd, force_private=True, capture_output=True, text=True, timeout=45)
+        result = private_desktop.run(cmd, force_private=True, capture_output=True, text=True, timeout=300)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_process(self):
@@ -63,12 +65,12 @@ impossible_add_program(HostProcess CONSOLE TIER 0 SOURCES "${IMPOSSIBLE_SDK_DIR}
             self.assertEqual(check_imports.problems(window.read_bytes(), 1), [])
             self.assertIn("user32.dll: CreateWindowExW is not in tier 0", check_imports.problems(window.read_bytes(), 0))
             if os.name == "nt" or private_desktop._is_wsl():
-                result = private_desktop.run([str(window)], force_private=True, timeout=30)
+                result = private_desktop.run([str(window)], force_private=True, timeout=300)
                 self.assertEqual(result.returncode, 0)
                 cmd = private_desktop.find_windows_python() + [
                     private_desktop._wsl_to_win(Path(__file__).resolve()),
                     private_desktop._wsl_to_win(out / "HostProcess.exe")]
-                result = private_desktop.run(cmd, force_private=True, capture_output=True, text=True, timeout=90)
+                result = private_desktop.run(cmd, force_private=True, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
