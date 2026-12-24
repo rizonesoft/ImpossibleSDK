@@ -144,12 +144,9 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
-    try:  # what runs inside ends itself in time and takes its folders away, unless Windows does not come back from a share that is gone
+    try:  # what runs inside ends itself in time and takes its folders away, which it cannot once it is ended from here
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + 30, force_private=True, normal_priority=True)
-    except subprocess.TimeoutExpired as late:
-        for line in (late.output or "").splitlines():
-            if line.startswith("MADE "):
-                take_away(line[5:] if windows else subprocess.run(["wslpath", "-u", line[5:]], capture_output=True, text=True, check=True).stdout.strip())
+    except subprocess.TimeoutExpired:
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
@@ -527,17 +524,32 @@ def on_a_disk(program, made):
     disk (2026-12-24): that is the time of the share. A program of the SDK is one file. A folder made for it is added to made."""
     if not on_a_share(program):
         return str(program)
-    folder = folder_in(made, "impossible-limits-program-")
+    made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
-    return shutil.copyfile(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
+    return in_time(shutil.copyfile, program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
 
 
-def folder_in(made, prefix):
-    """A new folder. Its name is said before it is used, for the one who has to take it away if this process is ended."""
-    made.append(folder := tempfile.mkdtemp(prefix=prefix))
-    print(f"MADE {folder}", flush=True)
-    return folder
+def in_time(work, *arguments):
+    """The answer of work, beside this thread: the time that runs out does not interrupt a call into a share that does not answer."""
+    import queue
+    import threading
+    answers = queue.SimpleQueue()
+
+    def run():
+        try:
+            answers.put((work(*arguments), None))
+        except Exception as why:
+            answers.put((None, why))
+    threading.Thread(target=run, daemon=True).start()
+    while True:
+        try:
+            answer, why = answers.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if why:
+            raise why
+        return answer
 
 
 def take_away(folder, tries=50):
@@ -572,7 +584,7 @@ def inside(command, only, limits, within):
         command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
-            home = folder_in(made, "impossible-limits-")  # each start is a first one
+            made.append(home := tempfile.mkdtemp(prefix="impossible-limits-"))  # each start is a first one
             with starting:
                 program = Program(command, home, beside)
             starts.append(program.open())
