@@ -11141,5 +11141,3497 @@
   "defects": [],
   "drawing": "d06c91e9fa773503",
   "reviewed": "2026-12-23"
+ },
+ "TextPlain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75603f6d6ac5574e",
+  "reviewed": "2026-12-23"
+ },
+ "TextRich": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ec2effcfc543721",
+  "reviewed": "2026-12-23"
+ },
+ "TextContinuous": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b4128faa47f5daa3",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowParagraph": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2dd9ab446bb3a230",
+  "reviewed": "2026-12-23"
+ },
+ "KeyMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79577afe4cb8acdf",
+  "reviewed": "2026-12-23"
+ },
+ "CardUIPortraitFlip": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f789c7a79c4987a2",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueueMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdebf166bb78efa5",
+  "reviewed": "2026-12-23"
+ },
+ "Symbols": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "36cc18dc9627b4b6",
+  "reviewed": "2026-12-23"
+ },
+ "WindowAd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4e21c7c2dc7e13f9",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCross": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eca5633e42e5e414",
+  "reviewed": "2026-12-24"
+ },
+ "FormMultipleCollection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21278216f4aa1771",
+  "reviewed": "2026-12-24"
+ },
+ "ShareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5795db80cb0d526a",
+  "reviewed": "2026-12-23"
+ },
+ "ShiftsOpen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9069f8ea95d0bb22",
+  "reviewed": "2026-12-24"
+ },
+ "CastMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "614480c1b65672e0",
+  "reviewed": "2026-12-24"
+ },
+ "CatchUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "715b0b1ac4ab7076",
+  "reviewed": "2026-12-24"
+ },
+ "StyleGuide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f7368a047d56a1c",
+  "reviewed": "2026-12-24"
+ },
+ "Production": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9bc29e1dab435658",
+  "reviewed": "2026-12-24"
+ },
+ "EyeCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8db8037adffd1d4b",
+  "reviewed": "2026-12-24"
+ },
+ "PlantGrass": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a89a50649ae7cc21",
+  "reviewed": "2026-12-24"
+ },
+ "ClothesHanger": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f5257a03ab9d12c5",
+  "reviewed": "2026-12-24"
+ },
+ "Fireplace": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2e82aeba8216983",
+  "reviewed": "2026-12-24"
+ },
+ "Dishwasher": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c4ffa9abf80b26fe",
+  "reviewed": "2026-12-24"
+ },
+ "Balcony": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13885b6cb30bb40e",
+  "reviewed": "2026-12-24"
+ },
+ "SerialPort": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4eb704aeabb48817",
+  "reviewed": "2026-12-24"
+ },
+ "DataSunburst": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e2be966aa7b282ef",
+  "reviewed": "2026-12-24"
+ },
+ "Scales": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d62f1a6128c8e51a",
+  "reviewed": "2026-12-24"
+ },
+ "Classification": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbd4eba8f16c5550",
+  "reviewed": "2026-12-24"
+ },
+ "Stethoscope": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eeee96ed925da2b8",
+  "reviewed": "2026-12-24"
+ },
+ "Patch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71a007b886e65752",
+  "reviewed": "2026-12-24"
+ },
+ "Whiteboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9141d8788951915c",
+  "reviewed": "2026-12-24"
+ },
+ "Beach": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44bfb6fd531c7627",
+  "reviewed": "2026-12-24"
+ },
+ "Paw": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6df69bba59088b1f",
+  "reviewed": "2026-12-24"
+ },
+ "SelectObjectSkew": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24846cb18c98651d",
+  "reviewed": "2026-12-24"
+ },
+ "LineStyleSketch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42983363e5c76f15",
+  "reviewed": "2026-12-24"
+ },
+ "TablePicnic": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2c08d6f3c7f448e0",
+  "reviewed": "2026-12-24"
+ },
+ "LocationRipple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fac5c7ba11e77c50",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTractor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ac28676e050472aa",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingMosque": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a316f906c4321668",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalTurtle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "863895cb3d363ab5",
+  "reviewed": "2026-12-24"
+ },
+ "SportHockey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "312270267a72d922",
+  "reviewed": "2026-12-24"
+ },
+ "FoodCarrot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "979fb8f06fbb1a73",
+  "reviewed": "2026-12-24"
+ },
+ "Gesture": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d0e200e6dd35be9",
+  "reviewed": "2026-12-24"
+ },
+ "Signature": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06dcc088f12a74c0",
+  "reviewed": "2026-12-24"
+ },
+ "Dentist": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "382cdd536c4f74a7",
+  "reviewed": "2026-12-24"
+ },
+ "Feed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8f860d24d5a60ff",
+  "reviewed": "2026-12-24"
+ },
+ "SearchVisual": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e67e98c53c5845ba",
+  "reviewed": "2026-12-24"
+ },
+ "PlantCattail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c854090a99dbcd1",
+  "reviewed": "2026-12-24"
+ },
+ "Insert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2070db38fbcdc5ef",
+  "reviewed": "2026-12-24"
+ },
+ "Pivot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a5980c2fd1efd803",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleAudience": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21b1028d87d1162f",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBroken": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a6d5b8d030ea674",
+  "reviewed": "2026-12-24"
+ },
+ "CodeTextOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "667610902a198243",
+  "reviewed": "2026-12-24"
+ },
+ "ScanCamera": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34148ae54164f841",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleCab": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "277383c1f25c857e",
+  "reviewed": "2026-12-24"
+ },
+ "WheelchairAccess": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c66dd64b389b1a1",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalDog": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21668717bb9fa0aa",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalRabbit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "468865b987ce45d7",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentFlowchart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f6fa50321617ad72",
+  "reviewed": "2026-12-24"
+ },
+ "TimeAndWeather": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b76031f87120527b",
+  "reviewed": "2026-12-24"
+ },
+ "Engine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "27227749b682477c",
+  "reviewed": "2026-12-24"
+ },
+ "Microscope": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b3e3b116ce56a31f",
+  "reviewed": "2026-12-24"
+ },
+ "TableCalculator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "330900867f30ae6c",
+  "reviewed": "2026-12-24"
+ },
+ "Teaching": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17119b7e04f0f743",
+  "reviewed": "2026-12-24"
+ },
+ "LockMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "017310954b3fdaec",
+  "reviewed": "2026-12-24"
+ },
+ "StreetHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "275b0341d9ebcf58",
+  "reviewed": "2026-12-24"
+ },
+ "PersonBoard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82eb80040ba03d17",
+  "reviewed": "2026-12-24"
+ },
+ "ColorBackground": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b297ebc3cfd65f21",
+  "reviewed": "2026-12-24"
+ },
+ "KeyboardShiftUppercase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1272c2c6688a168f",
+  "reviewed": "2026-12-24"
+ },
+ "Teddy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c59b234ce152ebc8",
+  "reviewed": "2026-12-24"
+ },
+ "MountainLocationTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7eb0db6525f53723",
+  "reviewed": "2026-12-24"
+ },
+ "Quiz": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e809e836a7d57748",
+  "reviewed": "2026-12-24"
+ },
+ "HeadphonesMonoaural": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2efc077dc4a3a0b",
+  "reviewed": "2026-12-24"
+ },
+ "BookTheta": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1505ef8b7a5f1329",
+  "reviewed": "2026-12-24"
+ },
+ "CallMissed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0fed49dd3afd7632",
+  "reviewed": "2026-12-24"
+ },
+ "CloudWords": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "965c739604012905",
+  "reviewed": "2026-12-24"
+ },
+ "AlertOn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "101084fa105206d8",
+  "reviewed": "2026-12-24"
+ },
+ "CameraDome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b1cb5590aa57bb3",
+  "reviewed": "2026-12-24"
+ },
+ "EraserMedium": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a91b0b8e206dc630",
+  "reviewed": "2026-12-24"
+ },
+ "EmojiMeme": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "047cd32cf2dfbada",
+  "reviewed": "2026-12-24"
+ },
+ "Reward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f2ed28e3ac26268",
+  "reviewed": "2026-12-24"
+ },
+ "Savings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d9e088564d7c57af",
+  "reviewed": "2026-12-24"
+ },
+ "FormNew": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fef8d71d8784a1ce",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneLoud": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8ace392263c7863",
+  "reviewed": "2026-12-24"
+ },
+ "MobileOptimized": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f01328bec988423",
+  "reviewed": "2026-12-24"
+ },
+ "OpenDialog": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5eff00c503af1ed6",
+  "reviewed": "2026-12-24"
+ },
+ "TextDirection90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "612c63439c0be8a9",
+  "reviewed": "2026-12-24"
+ },
+ "TagCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8ad88787c9e9a7e2",
+  "reviewed": "2026-12-24"
+ },
+ "CallSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f598047175b16a75",
+  "reviewed": "2026-12-24"
+ },
+ "HexagonThree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f213fbc296348641",
+  "reviewed": "2026-12-24"
+ },
+ "LocationLive": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d72aa4ef769b3ba4",
+  "reviewed": "2026-12-24"
+ },
+ "CheckmarkCircleSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c9ae77bfe3f457c8",
+  "reviewed": "2026-12-24"
+ },
+ "MailInboxAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb97a44bfa6bc7ec",
+  "reviewed": "2026-12-24"
+ },
+ "PersonRunning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ec48dec1387c200",
+  "reviewed": "2026-12-24"
+ },
+ "NavigationLocationTarget": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "103792d54c05f303",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "365bf7a92f2f341c",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenVerticalScroll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65694d6ba733a9d4",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65cb337eadb8690e",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "47aea93a48db4e0e",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83a1fc7ec58d9369",
+  "reviewed": "2026-12-24"
+ },
+ "CallRectangleLandscape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7453cee19cae791",
+  "reviewed": "2026-12-24"
+ },
+ "Sport": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37e693e12b4e7513",
+  "reviewed": "2026-12-24"
+ },
+ "LinkMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2246ea98000db78",
+  "reviewed": "2026-12-24"
+ },
+ "LearningApp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "146efa9ed4bb07ea",
+  "reviewed": "2026-12-24"
+ },
+ "ComposePage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b89a3f8196fa331a",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBorderPrint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b1084b6ce5fa7cb",
+  "reviewed": "2026-12-24"
+ },
+ "ClockBill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "af0963c1e4383f35",
+  "reviewed": "2026-12-24"
+ },
+ "SlideTextCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe0b6ae61ff1b819",
+  "reviewed": "2026-12-24"
+ },
+ "CallPark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddad8a7835885bee",
+  "reviewed": "2026-12-24"
+ },
+ "PersonTentative": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34d99c69c317e063",
+  "reviewed": "2026-12-24"
+ },
+ "CropInterim": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "469975c2cf924734",
+  "reviewed": "2026-12-24"
+ },
+ "MathFormula": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "693950f1b7335173",
+  "reviewed": "2026-12-24"
+ },
+ "ProductionCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26fa5be1fa784a9b",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentMultiplePercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e58f1b8abb44b6a",
+  "reviewed": "2026-12-24"
+ },
+ "NotePin": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4d4524f8c8bd1b9",
+  "reviewed": "2026-12-24"
+ },
+ "TextAddT": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "85d0536241c34e5e",
+  "reviewed": "2026-12-24"
+ },
+ "Icons": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bc307a95719368a9",
+  "reviewed": "2026-12-24"
+ },
+ "ChatHistory": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1968a86b1cf3b9d",
+  "reviewed": "2026-12-24"
+ },
+ "ImageAltText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96a50d89c1de1f90",
+  "reviewed": "2026-12-24"
+ },
+ "CursorHover": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a8404278a7d6027c",
+  "reviewed": "2026-12-24"
+ },
+ "ReadingListAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f5fd7fb6b15d8ba",
+  "reviewed": "2026-12-24"
+ },
+ "SlideTopicAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7ff44da753aaf7b",
+  "reviewed": "2026-12-24"
+ },
+ "VoicemailArrowSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f6241c6ebcb3ee8",
+  "reviewed": "2026-12-24"
+ },
+ "PersonArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c47bd3ad23706580",
+  "reviewed": "2026-12-24"
+ },
+ "PersonAvailable": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae80783591278104",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentDataLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9fe56174bd4f493d",
+  "reviewed": "2026-12-24"
+ },
+ "CalendarAgendaClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4168baffaf050304",
+  "reviewed": "2026-12-24"
+ },
+ "CalendarSchedule": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ef0b1c59b844aeb",
+  "reviewed": "2026-12-24"
+ },
+ "CalendarWeekNumbers": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f85ee9e285fb494",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMultipleCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab3e5673e7f9f3a8",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMultipleMinus": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e693b92fa1e12d5b",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMultipleHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1579d0d7f643fc11",
+  "reviewed": "2026-12-24"
+ },
+ "MailReadMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bed9adf048b6ff73",
+  "reviewed": "2026-12-24"
+ },
+ "MailAlert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "caf362dc9812f992",
+  "reviewed": "2026-12-24"
+ },
+ "MailAllUnread": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "15f19e8370557a86",
+  "reviewed": "2026-12-24"
+ },
+ "HatGraduationAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bcd42f650d73bc61",
+  "reviewed": "2026-12-24"
+ },
+ "ShapesBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8bafc4f8eb96af17",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentTextExtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2be3482d842d39e9",
+  "reviewed": "2026-12-24"
+ },
+ "TextReplace": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5c0759d3e85f70e",
+  "reviewed": "2026-12-24"
+ },
+ "WindowNewRotate180": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d092a79cd3efe73b",
+  "reviewed": "2026-12-24"
+ },
+ "LocalLanguageGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5116ff74ced25727",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentFooterDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6fbcba8417fd908b",
+  "reviewed": "2026-12-24"
+ },
+ "PanelLeftKey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e8a04dfef55884d4",
+  "reviewed": "2026-12-24"
+ },
+ "CheckmarkCircleWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "603364eb2be63342",
+  "reviewed": "2026-12-24"
+ },
+ "ShareScreenPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5482808f1f36db23",
+  "reviewed": "2026-12-24"
+ },
+ "LayerDiagonalPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1e677f8860513200",
+  "reviewed": "2026-12-24"
+ },
+ "GuestAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4383903680cb4dd1",
+  "reviewed": "2026-12-24"
+ },
+ "DataBarVerticalStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "013ee75d2cf32313",
+  "reviewed": "2026-12-24"
+ },
+ "CropArrowRotate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4fce817bf3ae5541",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerBoxKeyboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2f91ebf95e1f0bd2",
+  "reviewed": "2026-12-24"
+ },
+ "CheckmarkCircleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a3ce859a5adc29fc",
+  "reviewed": "2026-12-24"
+ },
+ "PlayCircleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b035a60b1ae84d5",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowCircleUpSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b410a4cc5e2b9e05",
+  "reviewed": "2026-12-24"
+ },
+ "EmojiSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb88cf27f4b19714",
+  "reviewed": "2026-12-24"
+ },
+ "LayerDiagonalSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eef71d1be38db109",
+  "reviewed": "2026-12-24"
+ },
+ "TargetSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "223e7ef8a1b19ffd",
+  "reviewed": "2026-12-24"
+ },
+ "FlashSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec932a2725a96aec",
+  "reviewed": "2026-12-24"
+ },
+ "VideoMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6797eabc3e5b3113",
+  "reviewed": "2026-12-24"
+ },
+ "VideoShortMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "38095ab989f7aa70",
+  "reviewed": "2026-12-24"
+ },
+ "StackStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "476df8dfc217cea0",
+  "reviewed": "2026-12-24"
+ },
+ "PhoneKey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6822e83f3301078e",
+  "reviewed": "2026-12-24"
+ },
+ "PersonMail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "faecd28f9247d448",
+  "reviewed": "2026-12-24"
+ },
+ "ClipboardTaskAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "388eaf14512a2757",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d4d752ad1f2e477e",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleCarProfile": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "41d23fb188336d0e",
+  "reviewed": "2026-12-24"
+ },
+ "Pipeline": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f49dfc9ec55bca7",
+  "reviewed": "2026-12-24"
+ },
+ "ShareScreenPersonOverlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddfcf43438b2ffe7",
+  "reviewed": "2026-12-24"
+ },
+ "ShareScreenPersonOverlayInside": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2a9dd21c23d25eb6",
+  "reviewed": "2026-12-24"
+ },
+ "TabDesktopMultipleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4d37747cd555abc4",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b7e3fb98a4b24e1",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8ca1b62024a4f02b",
+  "reviewed": "2026-12-24"
+ },
+ "SquareHintSparkles": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "503a0ea8a16ea154",
+  "reviewed": "2026-12-24"
+ },
+ "GameChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6744fa84c6c5f565",
+  "reviewed": "2026-12-24"
+ },
+ "SettingsChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0beed94cf77507f1",
+  "reviewed": "2026-12-24"
+ },
+ "CommunicationPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c3276fc703cd48b",
+  "reviewed": "2026-12-24"
+ },
+ "CommunicationShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d81eb35c345f255a",
+  "reviewed": "2026-12-24"
+ },
+ "ChatHintHalf": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "20ea57ea043fa79c",
+  "reviewed": "2026-12-24"
+ },
+ "FolderHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b5b81fd4565ab07c",
+  "reviewed": "2026-12-24"
+ },
+ "ContentSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69e3c4d2c01462e7",
+  "reviewed": "2026-12-24"
+ },
+ "MailRewind": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06b10925e9729004",
+  "reviewed": "2026-12-24"
+ },
+ "BoxQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04ec3647055b80f3",
+  "reviewed": "2026-12-24"
+ },
+ "FilmstripMusicNote2": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5f73dbbbc5397b44",
+  "reviewed": "2026-12-24"
+ },
+ "PersonBoardAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e89b3f81a5e6ccce",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonPulse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "985a38d6b02a1ecc",
+  "reviewed": "2026-12-24"
+ },
+ "PremiumPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "932425747f0c2fa6",
+  "reviewed": "2026-12-24"
+ },
+ "TextEffectsSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbf18895f6d073cd",
+  "reviewed": "2026-12-24"
+ },
+ "Autocorrect": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "27c7dce8d03b2aa5",
+  "reviewed": "2026-12-24"
+ },
+ "CompassNorthwest": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9cbf7ed04e226be1",
+  "reviewed": "2026-12-24"
+ },
+ "FastAcceleration": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "374188301b1ffda8",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowClockwiseDashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9baa41e2b8888715",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowCounterclockwiseDashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "534d1c290242b553",
+  "reviewed": "2026-12-24"
+ },
+ "AppsAddIn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b2b219adfd0ecec",
+  "reviewed": "2026-12-24"
+ },
+ "BluetoothConnected": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "12b902d40a7771e5",
+  "reviewed": "2026-12-24"
+ },
+ "GaugeRotate0": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f85308eeaf675c28",
+  "reviewed": "2026-12-24"
+ },
+ "GaugeRotate315": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4f38bb2f6f3c0f1f",
+  "reviewed": "2026-12-24"
+ },
+ "Mold": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18906795ff39272c",
+  "reviewed": "2026-12-24"
+ },
+ "Help2": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "48ca338c130b839f",
+  "reviewed": "2026-12-24"
+ },
+ "UninstallApp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2f3a3413bf48e68e",
+  "reviewed": "2026-12-24"
+ },
+ "ClearFormatting": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aee40f8e2321f62a",
+  "reviewed": "2026-12-24"
+ },
+ "CalendarCheckmarkSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb2167459541912e",
+  "reviewed": "2026-12-24"
+ },
+ "MailAllRead": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2702552a545ee844",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceEQChevronDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7d1903977235db72",
+  "reviewed": "2026-12-24"
+ },
+ "Patient": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5356743660bccc3d",
+  "reviewed": "2026-12-24"
+ },
+ "MountainTrail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ecc1ed12a2ed6a11",
+  "reviewed": "2026-12-24"
+ },
+ "ChartPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aa2e453c7b43211d",
+  "reviewed": "2026-12-24"
+ },
+ "VoicemailArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b072f956608092b",
+  "reviewed": "2026-12-24"
+ },
+ "SubtractCircleArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "796e131119a15acb",
+  "reviewed": "2026-12-24"
+ },
+ "PersonGuest": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e47d053bcc5fbf2",
+  "reviewed": "2026-12-24"
+ },
+ "Person5": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "382349bc59c635fd",
+  "reviewed": "2026-12-24"
+ },
+ "Person6": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69d5233255d8014f",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dee3751d375d6e39",
+  "reviewed": "2026-12-24"
+ },
+ "TextFontInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e2d18988207547a6",
+  "reviewed": "2026-12-24"
+ },
+ "LayoutInfographicTwoSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ef8b8bedcd214c7",
+  "reviewed": "2026-12-24"
+ },
+ "InkStrokeArrowUpDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "182e77e00be6a90a",
+  "reviewed": "2026-12-24"
+ },
+ "CodeOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8da68219c1750bcd",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8da0bbb3d391b70d",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonSparkleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "245076d676dca9ee",
+  "reviewed": "2026-12-24"
+ },
+ "ScanTypeOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54e7d858dfe63f49",
+  "reviewed": "2026-12-24"
+ },
+ "AppsAddInOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "39b81f00be67b94c",
+  "reviewed": "2026-12-24"
+ },
+ "MailOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "078755f529959bfc",
+  "reviewed": "2026-12-24"
+ },
+ "ClosedCaptionOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cc2277e3dc5c0f12",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c6e5b76645479244",
+  "reviewed": "2026-12-24"
+ },
+ "BoxSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c5751f05f9a77d5b",
+  "reviewed": "2026-12-24"
+ },
+ "PersonSwap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f05325b446c93606",
+  "reviewed": "2026-12-24"
+ },
+ "LightbulbCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdb14f55ff9ac889",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleSubwayClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddbeff75198ed2e9",
+  "reviewed": "2026-12-24"
+ },
+ "ShareScreenPersonP": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "592c96f2661f9d08",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9b5e6808425bbdc7",
+  "reviewed": "2026-12-24"
+ },
+ "PersonStarburst": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "573dcd09ae998e6b",
+  "reviewed": "2026-12-24"
+ },
+ "RowThreeFocusTopPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c0639d537edad43c",
+  "reviewed": "2026-12-24"
+ },
+ "HeartPulseCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff926a2be35086bc",
+  "reviewed": "2026-12-24"
+ },
+ "HeartPulseError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68dba602c31f321a",
+  "reviewed": "2026-12-24"
+ },
+ "CallExclamation": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a96ac692ce9bb121",
+  "reviewed": "2026-12-24"
+ },
+ "RowThreeFocusBottomPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "985a0aab94d68263",
+  "reviewed": "2026-12-24"
+ },
+ "PersonLightbulb": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02ad4cd2259f6d1e",
+  "reviewed": "2026-12-24"
+ },
+ "PersonSoundSpatial": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb7ecbb3846437ce",
+  "reviewed": "2026-12-24"
+ },
+ "MailOpenPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f99c1285f347ff8",
+  "reviewed": "2026-12-24"
+ },
+ "GlanceHorizontalSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "233e6cea20c93d02",
+  "reviewed": "2026-12-24"
+ },
+ "SelectObjectSkewDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d4ea9e5cd875f86c",
+  "reviewed": "2026-12-24"
+ },
+ "DesktopFlow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22ab4918b7cb6631",
+  "reviewed": "2026-12-24"
+ },
+ "Component2DoubleTapSwipeDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "260bc11d83698f9e",
+  "reviewed": "2026-12-24"
+ },
+ "Component2DoubleTapSwipeUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ebea1d01b8df9514",
+  "reviewed": "2026-12-24"
+ },
+ "FilterSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df2c6fd8b55296f2",
+  "reviewed": "2026-12-24"
+ },
+ "BoxToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8483263a9d95d25a",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentTableCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "901a7b739d42a9bc",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingSwap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7049e4c11d6b1e11",
+  "reviewed": "2026-12-24"
+ },
+ "GiftCardMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2dfd580499ecfcee",
+  "reviewed": "2026-12-24"
+ },
+ "SquareTextArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83380c86d72160b8",
+  "reviewed": "2026-12-24"
+ },
+ "LayoutRowTwoSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddab062f8f7f7164",
+  "reviewed": "2026-12-24"
+ },
+ "LayoutRowTwoFocusTopSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03cf68368f766171",
+  "reviewed": "2026-12-24"
+ },
+ "TextBoxSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7e4e9e3175a884b0",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowUpSquareSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17b48f8f66456326",
+  "reviewed": "2026-12-24"
+ },
+ "LauncherSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ca7f5272721cb896",
+  "reviewed": "2026-12-24"
+ },
+ "PhoneLinkSetup": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c4f1dd7e5136d52d",
+  "reviewed": "2026-12-24"
+ },
+ "ReceiptCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f682632c5f64e7a6",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentDataLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b2ae960748a2874d",
+  "reviewed": "2026-12-24"
+ },
+ "ClipboardTextEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1819bf56ad5bd809",
+  "reviewed": "2026-12-24"
+ },
+ "BotSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26c345defbdab50b",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenClosedAlert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49df14b53ce70671",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f29bb594b22b6cd4",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f002d16364eb273a",
+  "reviewed": "2026-12-24"
+ },
+ "CheckboxCheckedSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff9057ebab5ea68d",
+  "reviewed": "2026-12-24"
+ },
+ "BookContactsPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5620839b9ce293e2",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a5747eaea9f5747",
+  "reviewed": "2026-12-24"
+ },
+ "WindowMultipleSwap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fa5b513cddb850f4",
+  "reviewed": "2026-12-24"
+ },
+ "TaskListSquareDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ef1aa2fd6fdffa7f",
+  "reviewed": "2026-12-24"
+ },
+ "CallConnecting": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ce41b6ad0a04702",
+  "reviewed": "2026-12-24"
+ },
+ "CallOutbound": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b6314ecf708497e4",
+  "reviewed": "2026-12-24"
+ },
+ "DrawShape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42e21f55f865c83d",
+  "reviewed": "2026-12-24"
+ },
+ "FlashAuto": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4d3b34b81f04842f",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenMicrophone": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54f13211ace88550",
+  "reviewed": "2026-12-24"
+ },
+ "LockClosedRibbon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8ec617ebaaa2646",
+  "reviewed": "2026-12-24"
+ },
+ "ConferenceRoomSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7e4341f16c9c4373",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentArrowDownOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0228d8eaf53f6c1c",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBulletListOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3f436ffebc90919e",
+  "reviewed": "2026-12-24"
+ },
+ "CircleImageOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "66640b427c7e88ec",
+  "reviewed": "2026-12-24"
+ },
+ "HDOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "94d04f8b916073fe",
+  "reviewed": "2026-12-24"
+ },
+ "NotepadPersonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "225e0dcef34de6be",
+  "reviewed": "2026-12-24"
+ },
+ "KeyboardMouseOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "25c8607bde240d87",
+  "reviewed": "2026-12-24"
+ },
+ "SoundWaveCircleSparkleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b7f93d1f82edb32",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingBankLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2fda5e95044818ff",
+  "reviewed": "2026-12-24"
+ },
+ "DataUsageSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b1806871652e38c",
+  "reviewed": "2026-12-24"
+ },
+ "DataBarVerticalEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b450ac4c4481ff56",
+  "reviewed": "2026-12-24"
+ },
+ "EditSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d31e5e3ce0f613c",
+  "reviewed": "2026-12-24"
+ },
+ "PhoneEraser": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d177db4f27ddec42",
+  "reviewed": "2026-12-24"
+ },
+ "WifiLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1319c78a7c3c4c6",
+  "reviewed": "2026-12-24"
+ },
+ "WifiSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37ef3aff51b8434b",
+  "reviewed": "2026-12-24"
+ },
+ "TextBoxAlignTopArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "15a0aa872ee6c8f4",
+  "reviewed": "2026-12-24"
+ },
+ "MathFormulaSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f4353728595b729",
+  "reviewed": "2026-12-24"
+ },
+ "PasswordReset": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "105cb9ef1cfac0b3",
+  "reviewed": "2026-12-24"
+ },
+ "TagReset": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c159fa95de82f70",
+  "reviewed": "2026-12-24"
+ },
+ "AttachText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d57fa9be423d38b0",
+  "reviewed": "2026-12-24"
+ },
+ "BranchForkLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e0f1e26e2902e931",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMultiplePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7503561e464bbf67",
+  "reviewed": "2026-12-24"
+ },
+ "HardDriveCall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22965bd25b7aac2f",
+  "reviewed": "2026-12-24"
+ },
+ "IoTAlert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f4e0444dd6a6447",
+  "reviewed": "2026-12-24"
+ },
+ "CameraSparkles": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "346e2255eaa63125",
+  "reviewed": "2026-12-24"
+ },
+ "CrownSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4d62bf2b9951009",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6e4f2c7575edbd7f",
+  "reviewed": "2026-12-24"
+ },
+ "CallChevronDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "872559d9b7baae4a",
+  "reviewed": "2026-12-24"
+ },
+ "DrawImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5be7615d3ebc3ea",
+  "reviewed": "2026-12-24"
+ },
+ "QuizNew": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "251d94e54b2f8c8b",
+  "reviewed": "2026-12-24"
+ },
+ "HighlightLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34713b9af995ed43",
+  "reviewed": "2026-12-24"
+ },
+ "VirtualNetworkToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4bd03bb71f701ce0",
+  "reviewed": "2026-12-24"
+ },
+ "RemixAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df97d0a1d14acd24",
+  "reviewed": "2026-12-24"
+ },
+ "AccessibilityMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3603d4f67f32ef0b",
+  "reviewed": "2026-12-24"
+ },
+ "AccessibilityQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1acb81aa36dccf8",
+  "reviewed": "2026-12-24"
+ },
+ "FlashSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a303801a57788fe7",
+  "reviewed": "2026-12-24"
+ },
+ "CircleMultipleHintCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd3fb95064ba7391",
+  "reviewed": "2026-12-24"
+ },
+ "CircleMultipleSubtractCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "55b4ebb6e917e55d",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3e833d6d7ed318ef",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCenterLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb8326b4270893ac",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e9c0e29c0dc4efa",
+  "reviewed": "2026-12-24"
+ },
+ "CreditCardToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ce6a69a97bbaf48c",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingBankToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b513afb075279dd",
+  "reviewed": "2026-12-24"
+ },
+ "ShiftsDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "addc717ac43cd80c",
+  "reviewed": "2026-12-24"
+ },
+ "TextProofingToolsAbc": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b8c818db38fc10f",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCrossBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4581c36c4e1c2813",
+  "reviewed": "2026-12-24"
+ },
+ "ColorLineAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5614a810993506f7",
+  "reviewed": "2026-12-24"
+ },
+ "ColorBackgroundAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f048796cb730863b",
+  "reviewed": "2026-12-24"
+ },
+ "LiveOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "880a1f84232edea3",
+  "reviewed": "2026-12-24"
+ },
+ "WindowAdOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "057a0cb12669ab0f",
+  "reviewed": "2026-12-24"
+ },
+ "TranslateOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a9997d3c87cf0629",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleCommunication": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "219f6773e63bcb10",
+  "reviewed": "2026-12-24"
+ },
+ "VideoClipOptimize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "94898d9167d19712",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleCarProfileClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a88a9542a6a58e2b",
+  "reviewed": "2026-12-24"
+ },
+ "ImageStyleGuide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b29426c6e003e32",
+  "reviewed": "2026-12-24"
+ },
+ "GavelProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e6756aaf22b5eba",
+  "reviewed": "2026-12-24"
+ },
+ "BugProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2198719f07c73681",
+  "reviewed": "2026-12-24"
+ },
+ "CalligraphyPenCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3f19325240004b9e",
+  "reviewed": "2026-12-24"
+ },
+ "TextWrapOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c5b62ba5e935e43",
+  "reviewed": "2026-12-24"
+ },
+ "CertificateOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "07952af78b87f4f1",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowWrapOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2bf262faf62ed535",
+  "reviewed": "2026-12-24"
+ },
+ "FlashFlow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62366ca3ac1b787f",
+  "reviewed": "2026-12-24"
+ },
+ "MeetNow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "19a17899bbc9c3bf",
+  "reviewed": "2026-12-24"
+ },
+ "TextFontSizeOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c74bd1d745d102d",
+  "reviewed": "2026-12-24"
+ },
+ "OptionsSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a003c664e9b46ed",
+  "reviewed": "2026-12-24"
+ },
+ "DatabaseStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "597e9b58d327f38e",
+  "reviewed": "2026-12-24"
+ },
+ "TableArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e9d51dd310faf64",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCenterArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0cfabd3de64cc38a",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "623f99cd7d69d6e8",
+  "reviewed": "2026-12-24"
+ },
+ "NotebookArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4a9893238881c31",
+  "reviewed": "2026-12-24"
+ },
+ "TagLockAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc55ad3af7432cd6",
+  "reviewed": "2026-12-24"
+ },
+ "ChatBubblesQuestion": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8c5da195aeaa760",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "889d694eb12cf96d",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae2e709864d36f6e",
+  "reviewed": "2026-12-24"
+ },
+ "XboxController": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f75f83f6ff0546cf",
+  "reviewed": "2026-12-24"
+ },
+ "PhoneDesktopAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff91149b25350e49",
+  "reviewed": "2026-12-24"
+ },
+ "CoinStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3cc83172201d3234",
+  "reviewed": "2026-12-24"
+ },
+ "BinFull": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b8e0fa841922078",
+  "reviewed": "2026-12-24"
+ },
+ "SquareHintHexagon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "519636cff2c918cd",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentCatchUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d21903899564c1fe",
+  "reviewed": "2026-12-24"
+ },
+ "Counter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68fb09cd5f1ebf2e",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckProfile": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ca440682442ff29",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowSyncHorizontalDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d10fef13f62b5606",
+  "reviewed": "2026-12-24"
+ },
+ "WindowWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5220441625351f73",
+  "reviewed": "2026-12-24"
+ },
+ "PersonWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "984d04204ecd6de1",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowTrendingWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea742a4f1c043668",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerBluetooth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "51cec84c212a030f",
+  "reviewed": "2026-12-24"
+ },
+ "BluetoothSearching": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "84c4a124840cfe09",
+  "reviewed": "2026-12-24"
+ },
+ "PenOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4e42878c8eee111e",
+  "reviewed": "2026-12-24"
+ },
+ "ProhibitedSmoking": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c3d394dabe82e849",
+  "reviewed": "2026-12-24"
+ },
+ "Fluid": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06e15123e07c887f",
+  "reviewed": "2026-12-24"
+ },
+ "TextColorAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f324284e56df69b5",
+  "reviewed": "2026-12-24"
+ },
+ "CameraOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d42c4a746f5fa500",
+  "reviewed": "2026-12-24"
+ },
+ "FlashlightOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04e71471ca0f5b5d",
+  "reviewed": "2026-12-24"
+ },
+ "FStop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e992e7d2f3367e7",
+  "reviewed": "2026-12-24"
+ },
+ "Midi": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d6c959e4bd2ba72",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleCommunityAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1e56fb6485f7536",
+  "reviewed": "2026-12-24"
+ },
+ "Earth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a01c1344b1bd98c",
+  "reviewed": "2026-12-24"
+ },
+ "EraserTool": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c6dd65f64ee98f31",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleRV": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "67e36f5d1f559cf9",
+  "reviewed": "2026-12-24"
+ },
+ "GasPropane": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c80f570643193daa",
+  "reviewed": "2026-12-24"
+ },
+ "TextEffects": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc1085c9af8d538a",
+  "reviewed": "2026-12-24"
+ },
+ "Lottery": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "beb3c7e28a006d62",
+  "reviewed": "2026-12-24"
+ },
+ "FoodGrains": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df4aca50c0f25061",
+  "reviewed": "2026-12-24"
+ },
+ "SendBeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f0a7c23c7d32338f",
+  "reviewed": "2026-12-24"
+ },
+ "ThreatActor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ca119123d9d5061",
+  "reviewed": "2026-12-24"
+ },
+ "MountainLocationBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6394bd2943b51ba0",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "027f51afb5fefcdc",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1d7d3216922aee25",
+  "reviewed": "2026-12-24"
+ },
+ "InPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ec86756ff87e644",
+  "reviewed": "2026-12-24"
+ },
+ "WindowInPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "462893c7024381f0",
+  "reviewed": "2026-12-24"
+ },
+ "TabInPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24be7cd5ce3f121b",
+  "reviewed": "2026-12-24"
+ },
+ "ShieldDismissShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "20515d6331ae2e80",
+  "reviewed": "2026-12-24"
+ },
+ "DrawText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9beeb778cc8e3811",
+  "reviewed": "2026-12-24"
+ },
+ "ChatEmpty": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54059d5759b1ee90",
+  "reviewed": "2026-12-24"
+ },
+ "SportSoccer": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d9017a08d1be3a7",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a2153c4c31c0fef",
+  "reviewed": "2026-12-24"
+ },
+ "BookCompass": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69a4fef2c498ac1f",
+  "reviewed": "2026-12-24"
+ },
+ "ScanThumbUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bee63f67478b3e6a",
+  "reviewed": "2026-12-24"
+ },
+ "RadioButtonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e594ec552c520d49",
+  "reviewed": "2026-12-24"
+ },
+ "CubeArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e55ee903410def26",
+  "reviewed": "2026-12-24"
+ },
+ "SelectObjectSkewEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bea4b0bdd14720c9",
+  "reviewed": "2026-12-24"
+ },
+ "XboxControllerError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c492e1bce20c4b5d",
+  "reviewed": "2026-12-24"
+ },
+ "WindowAdPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "56e97ec638ccc427",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceMeetingRoomAllInOne": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2955f64d5c9e15e6",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e40740c88410a274",
+  "reviewed": "2026-12-24"
+ },
+ "ShiftsTeam": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "baa58156e9069f32",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceMeetingRoomMicrophoneAbove": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc5ba30632ed1a55",
+  "reviewed": "2026-12-24"
+ },
+ "MailArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "342fcd790bcfd2ab",
+  "reviewed": "2026-12-24"
+ },
+ "MailBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75305a82b4ef56e4",
+  "reviewed": "2026-12-24"
+ },
+ "KeyReset": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d1948421fbeb3d6f",
+  "reviewed": "2026-12-24"
+ },
+ "Document100": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a8d02c9b67e4533b",
+  "reviewed": "2026-12-24"
+ },
+ "Doctor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff91804880dcf189",
+  "reviewed": "2026-12-24"
+ },
+ "CloudFlow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b42168fb7c09b06",
+  "reviewed": "2026-12-24"
+ },
+ "TabShieldDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c6abc3ce129e4a2",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceMeetingRoomMicrophoneBelow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c9110e4b1218cb9",
+  "reviewed": "2026-12-24"
+ },
+ "ColorFillAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ee154b5f366672f1",
+  "reviewed": "2026-12-24"
+ },
+ "InkingToolAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "321e005b6e43daa7",
+  "reviewed": "2026-12-24"
+ },
+ "DesignIdeas": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6991c5799e2b5cc8",
+  "reviewed": "2026-12-24"
+ },
+ "LaserTool": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18e01e8dff82609f",
+  "reviewed": "2026-12-24"
+ },
+ "VideoBackgroundEffectHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e7a58572a0ec5d9b",
+  "reviewed": "2026-12-24"
+ },
+ "Planet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a5ef69ab44b33f93",
+  "reviewed": "2026-12-24"
+ },
+ "PersonHeadHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "12c69986053fb0c2",
+  "reviewed": "2026-12-24"
+ },
+ "TextProofingToolsZi": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc4bcb6d03c7ba98",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenUpdate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ca9fe73020dfe51f",
+  "reviewed": "2026-12-24"
+ },
+ "MoneyHand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9381490f81b76516",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowDownloadOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c22f3656aa046cdc",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowForwardDownLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e2888d6336e4d03",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowForwardDownPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8ff073b29525f5e4",
+  "reviewed": "2026-12-24"
+ },
+ "ShiftsAvailability": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cb4a2830f625a41a",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowSyncCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "48ac253c487c1a35",
+  "reviewed": "2026-12-24"
+ },
+ "TabDesktopArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b618e6db5e402b29",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4faffdeaa8b4a127",
+  "reviewed": "2026-12-24"
+ },
+ "ChannelShare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "afdbe1a71dcad78b",
+  "reviewed": "2026-12-24"
+ },
+ "TableOffsetLessThanOrEqualTo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49c9427314aea217",
+  "reviewed": "2026-12-24"
+ },
+ "ClipboardMathFormula": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3be2fc9288c9da89",
+  "reviewed": "2026-12-24"
+ },
+ "ClipboardMarkdown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "05c0afb5177a9a3a",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentJAVA": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "52cfdbd38bc9c977",
+  "reviewed": "2026-12-24"
+ },
+ "LightbulbPulse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2a1ab3c87e1d7750",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleTeamToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24ec7c17a495e064",
+  "reviewed": "2026-12-24"
+ },
+ "CalligraphyPenQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5c8218f03958217d",
+  "reviewed": "2026-12-24"
+ },
+ "BroomSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "56ac33880b91e7ba",
+  "reviewed": "2026-12-24"
+ },
+ "BookmarkOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ad908f15bccb52a9",
+  "reviewed": "2026-12-24"
+ },
+ "Video360Off": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "41422bee175a4fab",
+  "reviewed": "2026-12-24"
+ },
+ "MidiOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e326444e41ad80f4",
+  "reviewed": "2026-12-24"
+ },
+ "DiamondLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8de65e012d0dc944",
+  "reviewed": "2026-12-24"
+ },
+ "CurrencyDollarEuro": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f0befbac180561aa",
+  "reviewed": "2026-12-24"
+ },
+ "GlanceHorizontalSparkles": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a254b2bd26efac08",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTrailerArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a21830ebd29081c8",
+  "reviewed": "2026-12-24"
+ },
+ "AlignStraighten": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d1d7c142989d5c9c",
+  "reviewed": "2026-12-24"
+ },
+ "AutopilotFace": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3514fca1e01a2a93",
+  "reviewed": "2026-12-24"
+ },
+ "Diversity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0fc817b05e514619",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowCircleDownSplit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d944b6e2da2ef6e",
+  "reviewed": "2026-12-24"
+ },
+ "CalendarMention": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4bc6acccf64aa36f",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentMention": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a2c9d622b984b33",
+  "reviewed": "2026-12-24"
+ },
+ "CommentMention": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c581ef248a45dbec",
+  "reviewed": "2026-12-24"
+ },
+ "CommentMultipleLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b2513c44f64e2f5",
+  "reviewed": "2026-12-24"
+ },
+ "CommentMultipleMention": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9caf6e6a80d1a769",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentSASS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "84cf8ed054f80162",
+  "reviewed": "2026-12-24"
+ },
+ "PhotoFilter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0541e9e01ac66564",
+  "reviewed": "2026-12-24"
+ },
+ "Sanitize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5453e1e96d075684",
+  "reviewed": "2026-12-24"
+ },
+ "AirplaneTakeOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b745f3750fdd98cd",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleGameController": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ff1bc08595e5745",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleTeam": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "afb01b17b3a2b9f9",
+  "reviewed": "2026-12-24"
+ },
+ "DatabasePlugConnected": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ca8acd112218644",
+  "reviewed": "2026-12-24"
+ },
+ "VideoClipWand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "70c6f2f1e1c0bc9d",
+  "reviewed": "2026-12-24"
+ },
+ "ErrorCircleSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1641d8d15330fbba",
+  "reviewed": "2026-12-24"
+ },
+ "Shortpick": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "444d3ac03adb3a99",
+  "reviewed": "2026-12-24"
+ },
+ "FolderHolder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ea11924102e9dc0",
+  "reviewed": "2026-12-24"
+ },
+ "PlugPuzzle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "995d65cf549862bb",
+  "reviewed": "2026-12-24"
+ },
+ "TextProofingToolsGaNaDa": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9ce14d006a453f0",
+  "reviewed": "2026-12-24"
+ },
+ "TextEditStyleCharacterGa": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "128e3a6c66b9a94f",
+  "reviewed": "2026-12-24"
+ },
+ "HandLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a802aa48a53a297",
+  "reviewed": "2026-12-24"
+ },
+ "HandRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b1b35cf2a379ebc",
+  "reviewed": "2026-12-24"
+ },
+ "HandLeftChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d67e592ab2821eda",
+  "reviewed": "2026-12-24"
+ },
+ "HandOpenHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "421481fa85f7a396",
+  "reviewed": "2026-12-24"
+ },
+ "TVUSB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71153aad17c1f335",
+  "reviewed": "2026-12-24"
+ },
+ "VideoUSB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eaf3c007dfc358f8",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerUsb": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9b41e04fbd63c351",
+  "reviewed": "2026-12-24"
+ },
+ "ProtocolHandler": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ce118b14c818e227",
+  "reviewed": "2026-12-24"
+ },
+ "WindowFingerprint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dd2c14e9d517fdbc",
+  "reviewed": "2026-12-24"
+ },
+ "Autopilot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d09808ccaf580e97",
+  "reviewed": "2026-12-24"
+ },
+ "BinRecycleFull": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae0a716a300b68c5",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPrideProgress": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8bc88bba21b04a67",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPrideIntersexInclusiveProgress": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e36c4cc62be759c",
+  "reviewed": "2026-12-24"
+ },
+ "HeadphonesConvertible": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2582a6c4cffee813",
+  "reviewed": "2026-12-24"
+ },
+ "GlobeVideo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "be41fd284d8a3735",
+  "reviewed": "2026-12-24"
+ },
+ "AttachArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "73424508a7a23f14",
+  "reviewed": "2026-12-24"
+ },
+ "ChatArrowBackDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9944bb947334e59b",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenLightbulb": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0658db0afa685ebe",
+  "reviewed": "2026-12-24"
+ },
+ "DeveloperBoardLightningToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a709c153edaafcf3",
+  "reviewed": "2026-12-24"
+ },
+ "EarthLeaf": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71a14955b5ec811d",
+  "reviewed": "2026-12-24"
+ },
+ "StarEmphasis": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49dbeb8d5362727b",
+  "reviewed": "2026-12-24"
+ },
+ "MailFishHook": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "76c13cd79814712b",
+  "reviewed": "2026-12-24"
+ },
+ "PipelineArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c58c7352e788cda",
+  "reviewed": "2026-12-24"
+ },
+ "ImageGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44b458a96fd0bca8",
+  "reviewed": "2026-12-24"
+ },
+ "FilmstripGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c4e7915985548fa7",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "348156064b69b729",
+  "reviewed": "2026-12-24"
+ },
+ "PinGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a3a7365b1b5cd4c",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBulletListCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0bac8c05628cb8b3",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentTableTruck": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "766be2b6a98d583b",
+  "reviewed": "2026-12-24"
+ },
+ "HatGraduationSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5ae4bd32f764f49",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b48acfdc95f4b20f",
+  "reviewed": "2026-12-24"
+ },
+ "TabletPhoneDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6813db70d06649c5",
+  "reviewed": "2026-12-24"
+ },
+ "CurrencyDollarRupee": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eec2129f857d18c3",
+  "reviewed": "2026-12-24"
+ },
+ "SerialPortOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "acbee50fce51776c",
+  "reviewed": "2026-12-24"
+ },
+ "WeatherMoonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fcddfaaeac8dbab5",
+  "reviewed": "2026-12-24"
+ },
+ "CropInterimOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4837bf393cddd170",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentSplitHintOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da38128faf207b61",
+  "reviewed": "2026-12-24"
+ },
+ "DesktopArrowDownOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a119103b64c027d",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowRotateCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d7150909a5ae5a5b",
+  "reviewed": "2026-12-24"
+ },
+ "WarningLockOpen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2233a9375cdd71eb",
+  "reviewed": "2026-12-24"
+ },
+ "BranchForkHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6badda68c1add0ed",
+  "reviewed": "2026-12-24"
+ },
+ "DesktopSpeakerOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "31b3eb5872f63a76",
+  "reviewed": "2026-12-24"
+ },
+ "SeatMultipleStadium": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d7ef667d62ee3fd6",
+  "reviewed": "2026-12-24"
+ },
+ "Guardian": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bcbb318ce8168315",
+  "reviewed": "2026-12-24"
+ },
+ "GlobeSurface": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e227afc4028df12",
+  "reviewed": "2026-12-24"
+ },
+ "BluetoothDisabled": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ad338abcf998103",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleAction": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "121939b217348fa4",
+  "reviewed": "2026-12-24"
+ },
+ "ConvertRange": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ba632e0a3638dc22",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowRoutingRectangleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "93891a68eec5e3f7",
+  "reviewed": "2026-12-24"
+ },
+ "TextEditStyleCharacterA": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d8c90f890e96bb9b",
+  "reviewed": "2026-12-24"
+ },
+ "HeadsetVROff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da5f19fa8c5f6ca9",
+  "reviewed": "2026-12-24"
+ },
+ "VideoClipOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e93c79e2481dc68",
+  "reviewed": "2026-12-24"
+ },
+ "PlantRagweed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aa763ccb0d954b42",
+  "reviewed": "2026-12-24"
+ },
+ "EmojiHand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3272dcac76be233e",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBucket": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d949488d6c074237",
+  "reviewed": "2026-12-24"
+ },
+ "ColorFill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ae12d31997e629d",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBucketBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1063c48b12981eea",
+  "reviewed": "2026-12-24"
+ },
+ "HeartPulseWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37f595c8c36e1cad",
+  "reviewed": "2026-12-24"
+ },
+ "UnfavoriteStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "48795597f6a40970",
+  "reviewed": "2026-12-24"
+ },
+ "StarArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60ffb84976284f0a",
+  "reviewed": "2026-12-24"
+ },
+ "SettingsCogMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9542b91eb73e6ba",
+  "reviewed": "2026-12-24"
+ },
+ "BowlSalad": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f6425ccad7f338c4",
+  "reviewed": "2026-12-24"
+ },
+ "New": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b836770774a4406",
+  "reviewed": "2026-12-24"
+ },
+ "PuzzleCubePiece": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68852565d1259837",
+  "reviewed": "2026-12-24"
+ },
+ "CallChevronDownCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4984b4a56a5cdad",
+  "reviewed": "2026-12-24"
+ },
+ "MailReadBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7a72d85fb0fafc72",
+  "reviewed": "2026-12-24"
+ },
+ "ShieldPersonAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ac22f4dbd5942e48",
+  "reviewed": "2026-12-24"
+ },
+ "TextNumberList90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8beff802f96dcb9d",
+  "reviewed": "2026-12-24"
+ },
+ "TextNumberList270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aeeaa164b6e1abff",
+  "reviewed": "2026-12-24"
+ },
+ "TrophyLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "037d84b4fb190c66",
+  "reviewed": "2026-12-24"
+ },
+ "HandMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "842a722f825bd485",
+  "reviewed": "2026-12-24"
+ },
+ "CubeRotate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13c6d2547680e612",
+  "reviewed": "2026-12-24"
+ },
+ "MicSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a4b847cb7014ed8",
+  "reviewed": "2026-12-24"
+ },
+ "PenSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e5c8b9f51b76a18",
+  "reviewed": "2026-12-24"
+ },
+ "Recycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbe883a502e11a82",
+  "reviewed": "2026-12-24"
+ },
+ "Run": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d87b7d61e273234",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleMotorcycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4cdb2669fed64012",
+  "reviewed": "2026-12-24"
+ },
+ "Guitar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1e48c5d5362ba930",
+  "reviewed": "2026-12-24"
+ },
+ "Xray": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65092e4450ad75a3",
+  "reviewed": "2026-12-24"
+ },
+ "Clover": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "418c99b5d0e5a747",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowClockwiseDashesSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bc1fa915945c68c8",
+  "reviewed": "2026-12-24"
+ },
+ "TextGrammarWand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99a292357ded5510",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1677a22ff33a1121",
+  "reviewed": "2026-12-24"
+ },
+ "VideoBluetooth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e0b7f259be6958f",
+  "reviewed": "2026-12-24"
+ },
+ "PersonCircleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4a1523967a3646b",
+  "reviewed": "2026-12-24"
+ },
+ "Brain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7be23a43a23ed21f",
+  "reviewed": "2026-12-24"
+ },
+ "BrainSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dd7829fe5f2d0f47",
+  "reviewed": "2026-12-24"
+ },
+ "ReceiptBag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6c08a0a47b7ba583",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPridePhiladelphia": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d759f884d8a43445",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleQueue": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c7054e35ebf1ca1",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalRabbitOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a45117b00e4e2fe",
+  "reviewed": "2026-12-24"
+ },
+ "StackOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9375f4b729874eec",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonStarOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e57df9de5981050",
+  "reviewed": "2026-12-24"
+ },
+ "TrophyOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab5daf750079ffdc",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fcf05e95ad8a78fb",
+  "reviewed": "2026-12-24"
+ },
+ "HandRightOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1448ec23eca31a63",
+  "reviewed": "2026-12-24"
+ },
+ "GlassesOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "07b7ae595f07d180",
+  "reviewed": "2026-12-24"
+ },
+ "FoodChickenLeg": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "73c79db08f7ad8a6",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleInterwoven": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c4d021c73d6cc13",
+  "reviewed": "2026-12-24"
+ },
+ "BrainCircuit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f83c01c6e10c76a2",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1c7506c45b430a95",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBrushSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54a73f11c8eddbab",
+  "reviewed": "2026-12-24"
+ },
+ "HandWave": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a22962a5b85eb1b1",
+  "reviewed": "2026-12-24"
+ },
+ "BugArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f59438374146d5e",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowShuffleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "511e9e930de1b001",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "287bd6bb6d91bceb",
+  "reviewed": "2026-12-24"
+ },
+ "CursorHoverOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "edc0bf1634aa87e8",
+  "reviewed": "2026-12-24"
+ },
+ "WrenchScrewdriver": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "874b1b44b48c1f21",
+  "reviewed": "2026-12-24"
+ },
+ "RectangleLandscapeSyncOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26f70dc88872fde8",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleCircleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fb69df6bb8a67c69",
+  "reviewed": "2026-12-24"
+ },
+ "PersonAlertOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a074bffe46feaccd",
+  "reviewed": "2026-12-24"
+ },
+ "HDROff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e33db32519769d0",
+  "reviewed": "2026-12-24"
+ },
+ "ScanThumbUpOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ffcd8834532b5c0e",
+  "reviewed": "2026-12-24"
+ },
+ "FlashOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "acb10d0ac4923cf7",
+  "reviewed": "2026-12-24"
+ },
+ "CubeSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdc8601c9d2861a0",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckBag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "50c85f271a8cddcf",
+  "reviewed": "2026-12-24"
+ },
+ "HandMultipleStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "12098cb38e8364ed",
+  "reviewed": "2026-12-24"
+ },
+ "Handshake": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0c6996789bf08117",
+  "reviewed": "2026-12-24"
+ },
+ "AirplaneLanding": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1de2c1b456ff77f5",
+  "reviewed": "2026-12-24"
  }
 }

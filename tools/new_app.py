@@ -229,7 +229,6 @@ def main():
     manifest_faults = app_json_mod.validate_data(manifest, tiers=tiers)
     try:
         program_pages.licence(args.license)
-        program_pages.family()  # the README names it, so it is read before the first file is written
     except (program_pages.PageError, program_pages.NotLooked) as error:
         parser.error(str(error))
     if manifest_faults:
@@ -239,6 +238,10 @@ def main():
     if safe_dir.startswith("//"):
         safe_dir = f"%(prefix)/{safe_dir}"
     commit = subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        program_pages.family_at(commit)  # the README names the family of the commit it is pinned to, so that list is read before the first file is written
+    except (program_pages.PageError, program_pages.NotLooked) as error:
+        parser.error(str(error))
 
     root.parent.mkdir(parents=True, exist_ok=True)
     try:
