@@ -536,7 +536,7 @@ COPY = "import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])"
 def copy(source, target):
     """By a process of its own: the end of time does not interrupt a call into a share that does not answer, and a process that is ended
     holds its file no more."""
-    with subprocess.Popen([sys.executable, "-c", COPY, str(source), str(target)], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as child:
+    with subprocess.Popen([sys.executable, "-I", "-c", COPY, str(source), str(target)], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as child:
         said = None
         try:
             while said is None:

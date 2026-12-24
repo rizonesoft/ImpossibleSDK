@@ -1,6 +1,7 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import _thread
 import concurrent.futures
+import contextlib
 import os
 import statistics
 import subprocess
@@ -246,20 +247,32 @@ class Verdict(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         target, held = folder / "x", []
 
+        over = threading.Event()
+
         def runs_out():
-            for _ in range(1000):
+            while not over.wait(0.01):
                 if target.exists() and target.stat().st_size:
                     held.append(True)
-                    break
-                time.sleep(0.01)
-            _thread.interrupt_main()
+                    return _thread.interrupt_main()
         with mock.patch.object(limits, "COPY", hangs):
-            threading.Thread(target=runs_out, daemon=True).start()
-            with self.assertRaises(KeyboardInterrupt):
-                limits.copy(ROOT / "README.md", target)
+            waiting = threading.Thread(target=runs_out, daemon=True)
+            waiting.start()
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    limits.copy(ROOT / "README.md", target)
+            finally:
+                over.set()
+                waiting.join()
         self.assertEqual(held, [True])
         limits.take_away(folder)
         self.assertFalse(folder.exists())
+
+    def test_a_copy_takes_no_module_from_the_folder_where_the_tool_was_started(self):
+        with tempfile.TemporaryDirectory() as at:
+            (Path(at) / "shutil.py").write_text("raise SystemExit('the wrong one')")
+            with contextlib.chdir(at):
+                limits.copy(ROOT / "README.md", Path(at) / "x")
+            self.assertEqual((Path(at) / "x").read_bytes(), (ROOT / "README.md").read_bytes())
 
     def test_a_copy_that_fails_says_why(self):
         with tempfile.TemporaryDirectory() as at, self.assertRaisesRegex(limits.NotMeasured, "FileNotFoundError"):
