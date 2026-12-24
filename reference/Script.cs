@@ -273,12 +273,45 @@ public static class Script
     internal sealed class MenuPointer : IDisposable
     {
         private readonly POINT saved;
+        private readonly Window window;
+        private readonly Grid canvas;
 
         internal MenuPointer(Window window, Grid canvas)
         {
             if (!GetCursorPos(out saved)) throw new InvalidOperationException("Cannot save menu pointer");
             EnsureForeground(WindowNative.GetWindowHandle(window), "menu_park");
-            SendMouse(TargetScreenPoint(window, canvas, 8, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+            this.window = window;
+            this.canvas = canvas;
+        }
+
+        /// <summary>
+        /// Park the pointer and wait until WinUI has read it: a menu takes its padding from the last input device, and a pointer
+        /// that already stands there sends nothing, so that a menu opened after a key or another menu had the padding of touch.
+        /// </summary>
+        internal async Task ParkAsync(string step)
+        {
+            bool seen = false;
+            var moved = new PointerEventHandler((_, e) => seen |= e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse);
+            var ground = canvas.Background;
+            canvas.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);     // a panel without a brush takes no pointer
+            canvas.AddHandler(UIElement.PointerMovedEvent, moved, true);
+            try
+            {
+                for (int tries = 0; tries < 20; ++tries)
+                {
+                    SendMouse(TargetScreenPoint(window, canvas, tries % 2 == 0 ? 12 : 10, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+                    await Task.Delay(20);
+                    SendMouse(TargetScreenPoint(window, canvas, 8, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+                    await Task.Delay(80);
+                    if (seen) return;
+                }
+                throw new InvalidOperationException($"{step}: no mouse message reaches the program, where {InFront()} is in front");
+            }
+            finally
+            {
+                canvas.RemoveHandler(UIElement.PointerMovedEvent, moved);
+                canvas.Background = ground;
+            }
         }
 
         public void Dispose() => SetCursorPos(saved.X, saved.Y);

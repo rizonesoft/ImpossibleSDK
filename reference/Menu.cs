@@ -178,7 +178,7 @@ public partial class App
         // A menu of a window that is not in front closes before it says that it opened.
         await Script.KeepFrontAsync(window, spec.Id);
         using var pointer = new Script.MenuPointer(window, canvas);
-        await Task.Delay(80);
+        await pointer.ParkAsync(spec.Id);
         anchor.Focus(FocusState.Keyboard);
         var events = spec.Script is { Count: > 0 } ? new MenuEvents(anchor, menu) : null;
         bool touch = spec.State == "DefaultPadding";

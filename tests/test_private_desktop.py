@@ -4,6 +4,7 @@ import ast
 import concurrent.futures
 import ctypes
 import ctypes.wintypes
+import io
 import os
 import platform
 import signal
@@ -180,6 +181,55 @@ class PrivateDesktopPrecedenceTests(unittest.TestCase):
             message = private_desktop._sidecar_failure(1, err)
             self.assertTrue(message.endswith(want), message[-80:])
             self.assertLess(len(message), 2200)
+
+    def test_an_owner_waits_for_a_wrapper_that_is_late_and_no_longer_than_its_process(self):
+        import socket
+        late, waits = [], []
+
+        class Late(socket.socket):
+            def accept(self):
+                waits.append(self)
+                if waits.count(self) <= 40:
+                    raise TimeoutError
+                return super().accept()
+
+        with mock.patch.object(socket, "socket", Late):
+            ports, token, held = private_desktop._start_owner_liveness_server()
+        for port in ports.split(","):
+            late.append(socket.create_connection(("127.0.0.1", int(port)), timeout=30))
+            self.assertEqual(late[-1].recv(64), (token + "\n").encode("ascii"))
+        private_desktop._close_owner_sockets(held)
+        for wrapper in late:
+            self.assertEqual(wrapper.recv(1), b"")  # and it ends with the owner
+            wrapper.close()
+
+    def test_a_wrapper_finds_the_one_port_of_its_owner_that_windows_can_reach(self):
+        import socket
+        real, tries = socket.create_connection, []
+        ports, token, held = private_desktop._start_owner_liveness_server()
+        self.addCleanup(private_desktop._close_owner_sockets, held)
+        kept, taken, silent, good = map(int, ports.split(","))
+
+        def of_windows(address, timeout):
+            tries.append(address[1])
+            if address[1] == good and tries.count(good) > 1:  # forwarded only after a moment
+                return real(address, timeout=timeout)
+            if address[1] in (kept, good):
+                raise ConnectionRefusedError
+            ours, theirs = socket.socketpair()
+            if address[1] == taken:
+                theirs.sendall(b"220 another program, ready to serve you with its own words\r\n")
+            theirs.close()
+            return ours
+
+        with mock.patch.object(socket, "create_connection", of_windows):
+            connection = private_desktop._connect_to_owner(ports, token)
+        self.assertIsNotNone(connection)
+        connection.close()
+        self.assertEqual(tries, [kept, taken, silent, good] * 2)
+        with mock.patch.object(socket, "create_connection", of_windows), mock.patch.object(sys, "stderr", io.StringIO()) as said:
+            self.assertIsNone(private_desktop._connect_to_owner(f"{kept},{taken}", token, seconds=0.2))
+        self.assertIn("another program", said.getvalue())
 
     def test_raw_child_refuses_unverified_driver(self):
         with mock.patch.dict(os.environ, {"IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE": "0"}), \

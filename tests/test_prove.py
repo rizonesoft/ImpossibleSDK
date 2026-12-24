@@ -94,7 +94,7 @@ class KillTree(unittest.TestCase):
                         mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
                         mock.patch.object(private_desktop, "_wsl_to_win", side_effect=str), \
                         mock.patch.object(private_desktop, "find_windows_python", return_value=["py.exe"]), \
-                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=(1, "token", [])), \
+                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=("1", "token", [])), \
                         mock.patch.object(subprocess, "Popen", return_value=child):
                     private_desktop.popen(["/mnt/c/program.exe"])
                 os.close(w_fd)
