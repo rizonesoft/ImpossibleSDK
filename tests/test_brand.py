@@ -158,24 +158,49 @@ class Redraw(unittest.TestCase):
         self.assertIsInstance(ended, OSError)
         self.assertEqual(changed, set())
 
-    def test_the_folder_from_before_is_kept_when_it_cannot_be_put_back(self):
-        calls, real = [], brand.exchange
+    def test_what_is_nowhere_else_is_never_deleted(self):
+        """An edit is saved while it draws, or after the folders changed places, and then a step fails or a person stops it."""
+        real = brand.exchange
+        for what in ("not put back", "stopped", "edited after"):
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as folder:
+                home, calls = Path(folder, "Brand/identity/sdk"), []
 
-        def once(one, other):
-            calls.append(one)
-            if len(calls) > 1:
-                raise OSError("Input/output error")
-            real(one, other)
+                def edit():
+                    (home / "icon/icon.svg").write_text("edited", encoding="utf-8")
 
-        def compare(out):
-            out.write_bytes(b"compared")
-            (home / "icon/icon.svg").write_text("edited", encoding="utf-8")
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(brand, "exchange", once):
-            home = Path(folder, "Brand/identity/sdk")
-            with self.assertRaises(AssertionError):  # redraw() finds what is left in build/
-                self.redraw(folder, self.drawn, compare=compare)
-            kept = list(Path(folder, "Brand/build").glob("*/sdk/icon/icon.svg"))
-            self.assertEqual([path.read_text(encoding="utf-8") for path in kept], ["edited"])
+                def exchange(one, other):
+                    calls.append(one)
+                    if what == "not put back" and len(calls) == 2:
+                        raise OSError("Input/output error")
+                    real(one, other)
+                    if what == "stopped":
+                        raise KeyboardInterrupt
+
+                def replace(*_):
+                    edit()
+                    raise OSError("Input/output error")
+
+                def compare(out):
+                    out.write_bytes(b"compared")
+                    if what != "edited after":
+                        edit()
+                with mock.patch.object(brand, "exchange", exchange), mock.patch.object(brand.os, "replace", replace if what == "edited after" else os.replace), \
+                        self.assertRaises(KeyboardInterrupt if what == "stopped" else AssertionError):  # redraw() finds what is left in build/
+                    self.redraw(folder, self.drawn, compare=compare)
+                self.assertEqual(len(calls), 1 if what == "stopped" else 2)
+                kept = list(Path(folder, "Brand/build").glob("*/sdk/icon/icon.svg"))
+                self.assertEqual([path.read_text(encoding="utf-8") for path in kept], ["edited"])
+
+    def test_the_drawings_that_are_drawn_are_the_ones_that_were_checked(self):
+        real = shutil.copytree
+
+        def copytree(source, *rest, **more):
+            if Path(source).parts[-3:] == ("Brand", "identity", "sdk"):  # a drawing changes just before it is taken
+                Path(source, "icon/icon.svg").write_text("<script>1</script>", encoding="utf-8")
+            return real(source, *rest, **more)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(brand.shutil, "copytree", copytree):
+            ended, _ = self.redraw(folder, self.fail)
+        self.assertEqual(ended.code, 2)
 
     def test_a_draft_beside_the_buttons_is_not_touched(self):
         def run(command, **_):

@@ -171,8 +171,6 @@ def identity(checkout):
         raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
     if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
         raise ValueError(f"{checkout} has a link in identity/sdk or for build")
-    for path in sorted((home / "icon").glob("*.svg")):
-        still(path)
     return home
 
 
@@ -206,30 +204,33 @@ def main():
     build = home.parents[1] / "build"  # on the disk of the art, and outside of it: neither Git nor the pack looks there
     build.mkdir(exist_ok=True)
     aside = Path(tempfile.mkdtemp(dir=build, prefix="sdk-identity-"))
+    BRAND, spare = aside / "sdk", None  # spare: what the folder here holds when nothing in it is the only copy
     try:
         with tempfile.TemporaryDirectory(dir=images, prefix="buttons-") as folder:
-            BRAND, buttons = aside / "sdk", Path(folder, "buttons.png")
+            buttons = Path(folder, "buttons.png")
             shutil.copytree(home, BRAND)
+            for path in sorted((BRAND / "icon").glob("*.svg")):
+                still(path)
             before = files(BRAND)
             draw(resources)
             comparison(buttons)
+            spare = files(BRAND)
             exchange(BRAND, home)
             try:
                 if files(BRAND) != before:  # the old folder is here now, with whatever was saved in it meanwhile
                     raise SystemExit(f"brand: {home} was changed while this drew, and stays as it is")
                 os.replace(buttons, images / "buttons.png")
+                spare = before
             except BaseException:
-                kept, aside = aside, None  # until it is back, the old folder is nowhere else
                 exchange(BRAND, home)
-                aside = kept
                 raise
-    except OSError:
-        if not aside:
-            print(f"brand: the folder from before is {BRAND}, and could not be put back at {home}", file=sys.stderr)
-        raise
+    except ValueError as error:
+        parser.error(str(error))
     finally:
-        if aside:
+        if spare in (None, files(BRAND)):
             shutil.rmtree(aside)
+        else:
+            print(f"brand: {BRAND} holds what was in {home}, or was saved there, while this ran. Nothing deletes it.", file=sys.stderr)
 
 
 def draw(resources):
