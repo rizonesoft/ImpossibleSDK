@@ -1684,7 +1684,7 @@ static void draw_clear(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
     if (line >> 24) im_stroke_argb(surface, at, round, scaled(im_value(palette, IM_VALUE_TextControlBorderThemeThickness)[0], scale), line);
     const im_fixed size = im_value(palette, IM_VALUE_TextBoxIconFontSize)[0], x = inner.left + (inner.right - inner.left - size) / 2,
                    y = inner.top + (inner.bottom - inner.top - size) / 2;
-    (void)im_icon_draw(surface, tb->alloc, IM_ICON_CANCEL, IM_ICON_REGULAR, (im_rect){x, y, x + size, y + size}, ink, ink, false);
+    (void)im_icon_draw(surface, tb->alloc, IM_ICON_DISMISS, IM_ICON_REGULAR, (im_rect){x, y, x + size, y + size}, ink, ink, false);
 }
 
 static void disc(im_surface *surface, im_fixed x, im_fixed y, im_fixed size, uint32_t argb) {
