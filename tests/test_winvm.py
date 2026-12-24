@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -324,22 +325,29 @@ class LivePass(unittest.TestCase):
         self.assertEqual(set(packed), {False})
 
     def test_the_parts_come_one_after_the_other(self):
-        done = []
+        done, folder = [], Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        x, y = str(folder / "x.json"), str(folder / "y.json")
 
         def turns(given, trace=None):
             done.append(trace)
             return live.NOT_NOW if len(done) == 2 else 0
         with mock.patch.object(live, "turns", turns), contextlib.redirect_stdout(io.StringIO()) as said:
-            self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
+            self.assertEqual(live.main(["--scroll-trace", x]), live.NOT_NOW)
             self.assertIn("--from-part 2", said.getvalue())
-            self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
+            Path(x).write_text("{}")
+            self.assertEqual(live.main(["--scroll-trace", x, "--from-part", "2"]), 0)
         first = [("scroll", 1), *(("scroll", part) for part in (2, *range(2, live.PARTS["scroll"] + 1)))]
         self.assertEqual([trace[:2] for trace in done], first)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as said:
+            live.main(["--text-trace", y, "--from-part", "9"])  # known before the machine records for nothing
+        self.assertIn("y.json is not there", said.getvalue())
+        Path(y).write_text("{}")
         with mock.patch.object(live, "turns", turns):
-            self.assertEqual(live.main(["--text-trace", "y.json", "--from-part", "9"]), 0)
+            self.assertEqual(live.main(["--text-trace", y, "--from-part", "9"]), 0)
         self.assertEqual([(kind, part, file.name) for kind, part, file in done[len(first):]], [("text", 9, "y.json"), ("text", 10, "y.json")])
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            live.main(["--text-trace", "y.json", "--scroll-trace", "x.json"])
+            live.main(["--text-trace", y, "--scroll-trace", x])
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and

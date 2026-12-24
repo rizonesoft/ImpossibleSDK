@@ -327,6 +327,8 @@ def main(argv=None):
     if not wanted:
         return turns(given)
     kind, file = wanted[0]
+    if given.from_part > 1 and not file.is_file():
+        parser.error(f"{file} is not there, and part {given.from_part} is added to the parts before it")
     for part in range(given.from_part, PARTS[kind] + 1):
         code = turns(given, (kind, part, file))
         if code:
