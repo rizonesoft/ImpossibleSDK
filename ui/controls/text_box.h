@@ -54,19 +54,16 @@ typedef struct im_text_box_parts {
     im_rect header, box, content, clear, description;
 } im_text_box_parts;
 
-struct im_text_box;
-
-/* The text or the selection is another one. The box may be destroyed in it. */
-typedef void (*im_text_box_fn)(struct im_text_box *tb, IM_CONTEXT void *ctx);
-
-/* Asks for the menu at a place in DIPs of the window. The owner of the pop-ups shows `items` and gives the choice to
-   im_text_box_do(tb, commands[index]). */
-typedef void (*im_text_box_menu_fn)(struct im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items,
-                                    const im_text_box_command *commands, size_t count, IM_CONTEXT void *ctx);
-
 /* A TextBox. Set the plain fields between two events; `edit` holds the text, its selection and its limits: read them there, and change
    the text and the selection only with the functions below. It has to stay at its address while it has a peer. */
-typedef struct im_text_box {
+typedef struct im_text_box im_text_box;
+/* The text or the selection is another one. The box may be destroyed in it. */
+typedef void (*im_text_box_fn)(im_text_box *tb, IM_CONTEXT void *ctx);
+/* Asks for the menu at a place in DIPs of the window. The owner of the pop-ups shows `items` and gives the choice to
+   im_text_box_do(tb, commands[index]). */
+typedef void (*im_text_box_menu_fn)(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items,
+                                    const im_text_box_command *commands, size_t count, IM_CONTEXT void *ctx);
+struct im_text_box {
     im_allocator alloc;
     const im_host *host;
     im_engine_state sm;
@@ -136,7 +133,7 @@ typedef struct im_text_box {
     im_text_scope told_scope;
     im_rect told_caret;
     bool quiet;                /* a client of automation is told by the tree itself */
-} im_text_box;
+};
 
 /* Return the compiled WinUI template key in im_templates[] ("DefaultTextBoxStyle"). */
 const char *im_template_text_box(void);
