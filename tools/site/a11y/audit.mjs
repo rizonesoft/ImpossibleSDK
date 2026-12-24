@@ -179,6 +179,22 @@ try {
       await context.close();
     }
 
+  // A list to search in that does not come, or is none, is told, and a reload with a good one finds again.
+  if (docs) {
+    const reader = await browser.newPage(), said = async () => { await reader.fill('#q', entry.t); await reader.waitForSelector('#results li', {timeout: 5000}); return reader.innerText('#results'); };
+    reader.on('pageerror', error => faults.push(`with a broken list to search in: ${error.message}`));
+    for (const broken of [route => route.abort(), route => route.fulfill({body: '<html>'}), route => route.fulfill({json: {}}), route => route.fulfill({json: [{u: 'a.html'}]})]) {
+      await reader.route('**/search.json', broken);
+      await reader.goto(`${base}/${sample}`);
+      const text = await said().catch(() => 'nothing');
+      if (!text.includes('could not be loaded')) faults.push(`a broken list to search in: ${text.slice(0, 60)} is shown`);
+      await reader.unroute('**/search.json');
+    }
+    await reader.reload();
+    if (!(await said().catch(() => 'nothing')).includes(entry.t)) faults.push('a list that is there again is not searched');
+    await reader.close();
+  }
+
   // A browser that keeps nothing and copies nothing: the theme still switches, and the code is selected for the reader to copy.
   const context = await browser.newContext({viewport: {width: 1440, height: 900}});
   await context.addInitScript(() => {
