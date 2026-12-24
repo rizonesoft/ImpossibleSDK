@@ -13,7 +13,8 @@ extern "C" {
 typedef enum im_bidi_base_dir {
     IM_BIDI_BASE_LTR = 0,   /* explicit left-to-right base level (0) */
     IM_BIDI_BASE_RTL = 1,   /* explicit right-to-left base level (1) */
-    IM_BIDI_BASE_AUTO = -1  /* infer base level from first strong character (UAX #9 P2/P3) */
+    IM_BIDI_BASE_AUTO = -1,     /* infer base level from first strong character (UAX #9 P2/P3) */
+    IM_BIDI_BASE_AUTO_RTL = -2  /* the same, and right to left where no character has a direction */
 } im_bidi_base_dir;
 
 /* Resolved UAX #9 paragraph state over decoded UTF-8 codepoints. */
@@ -37,7 +38,7 @@ typedef struct im_bidi_line_run {
     bool is_rtl;         /* true when (level & 1) != 0 */
 } im_bidi_line_run;
 
-/* Return true if dir is one of IM_BIDI_BASE_LTR, IM_BIDI_BASE_RTL, or IM_BIDI_BASE_AUTO. */
+/* Return true if dir is one of the values of im_bidi_base_dir. */
 bool im_bidi_is_valid_base_dir(im_bidi_base_dir dir);
 
 /* Return true if codepoint cp is a UAX #9 directional formatting control that renders invisible and zero-width. */

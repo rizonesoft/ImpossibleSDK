@@ -53,7 +53,8 @@
         ],
         "Header": "Name",
         "Text": "Ada Lovelace",
-        "Description": "As on the card"
+        "Description": "As on the card",
+        "IsEnabled": false
       },
       "state": "Disabled"
     },
@@ -217,7 +218,8 @@
           0,
           0
         ],
-        "PlaceholderText": "Type here"
+        "PlaceholderText": "Type here",
+        "IsEnabled": false
       },
       "state": "Disabled"
     },
@@ -349,6 +351,60 @@
         ],
         "Header": "Name",
         "Text": "Ada Lovelace"
+      },
+      "state": "ButtonVisible"
+    },
+    {
+      "id": "text_box-rtl-own",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "‏Ada Lovelace"
+      },
+      "state": "ButtonVisible"
+    },
+    {
+      "id": "text_box-ltr-other",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "‏Ada Lovelace"
       },
       "state": "ButtonVisible"
     }

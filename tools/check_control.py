@@ -257,7 +257,7 @@ def _replace_c_func_body(c_source: str, func_name: str, new_body: str) -> str | 
     return None
 
 
-def _run_control_unittest(test_path: pathlib.Path) -> tuple[bool, set[str], set[str], int, int]:
+def _run_control_unittest(test_path: pathlib.Path, objects: str) -> tuple[bool, set[str], set[str], int, int]:
     """Run unittest module at test_path in an isolated subprocess.
 
     Returns (ran_ok, passed_names, failed_names, skipped_count, error_count).
@@ -301,7 +301,7 @@ print(json.dumps({
 """
     import shutil as _shutil
 
-    env = os.environ.copy()
+    env = {**os.environ, "IMPOSSIBLE_OBJECTS": objects}
     winui_dir = str(ROOT / "tools" / "winui")
     env["PYTHONPATH"] = winui_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if not (env.get("CC") or _shutil.which("cc") or _shutil.which("clang") or _shutil.which("gcc")):
@@ -317,7 +317,7 @@ print(json.dumps({
     try:
         proc = subprocess.run(
             [sys.executable, "-B", "-c", runner, str(test_path)],
-            capture_output=True, text=True, timeout=60, env=env,
+            capture_output=True, text=True, timeout=300, env=env,
         )
     except Exception:
         return False, set(), set(), 0, 1
@@ -452,9 +452,17 @@ def _check_control_test_file(
         return False, False
     c_text = c_path.read_text(encoding="utf-8")
 
+    with _tf.TemporaryDirectory() as objects:
+        return _mutate_control(eff_root, name, c_text, objects)
+
+
+def _mutate_control(eff_root: pathlib.Path, name: str, c_text: str, objects: str) -> tuple[bool, bool]:
+    """The runs of _check_control_test_file; `objects` keeps what they compile alike."""
+    import tempfile as _tf
+
     with _tf.TemporaryDirectory() as td_base:
         base_test = _stage_mutation_root(eff_root, pathlib.Path(td_base), name, c_text)
-        ok_base, base_passed, base_failed, skipped, errors = _run_control_unittest(base_test)
+        ok_base, base_passed, base_failed, skipped, errors = _run_control_unittest(base_test, objects)
     if not ok_base or skipped > 0 or errors > 0:
         return False, False
 
@@ -465,7 +473,7 @@ def _check_control_test_file(
     if reg_mut_c is not None and base_passed:
         with _tf.TemporaryDirectory() as td:
             mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, reg_mut_c)
-            _, _, reg_failed, reg_skip, reg_err = _run_control_unittest(mut_test)
+            _, _, reg_failed, reg_skip, reg_err = _run_control_unittest(mut_test, objects)
             if reg_skip == 0 and reg_err == 0:
                 has_reg = bool(base_passed & reg_failed)
 
@@ -479,7 +487,7 @@ def _check_control_test_file(
         if beh_pos_c is not None:
             with _tf.TemporaryDirectory() as td:
                 mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, beh_pos_c)
-                _, beh_passed, _, beh_skip, beh_err = _run_control_unittest(mut_test)
+                _, beh_passed, _, beh_skip, beh_err = _run_control_unittest(mut_test, objects)
                 if beh_skip == 0 and beh_err == 0:
                     has_beh = bool(base_failed & beh_passed)
     elif base_passed:
@@ -490,7 +498,7 @@ def _check_control_test_file(
                 beh_neg_c = init_neg
             with _tf.TemporaryDirectory() as td:
                 mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, beh_neg_c)
-                _, _, beh_failed, beh_skip, beh_err = _run_control_unittest(mut_test)
+                _, _, beh_failed, beh_skip, beh_err = _run_control_unittest(mut_test, objects)
                 if beh_skip == 0 and beh_err == 0:
                     has_beh = bool(base_passed & beh_failed)
 

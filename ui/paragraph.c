@@ -867,7 +867,7 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     return best_cut;
 }
 
-/* Apply alignment (Left/Center/Right/Justify) to a single line and its glyphs. */
+/* Apply alignment (Left/Center/Right/Justify/Start) to a single line and its glyphs. */
 static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                        const char *text, size_t text_len,
                        const im_para_style *style, int64_t align_w) {
@@ -987,7 +987,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
     int64_t lx = 0;
     if (style->align == IM_PARA_ALIGN_CENTER) {
         lx = (align_w - ln->width) / 2;
-    } else if (style->align == IM_PARA_ALIGN_RIGHT) {
+    } else if (style->align == IM_PARA_ALIGN_RIGHT || (style->align == IM_PARA_ALIGN_START && (ln->base_level & 1u))) {
         lx = align_w - ln->width;
     }
     ln->x = lx;
@@ -1833,7 +1833,7 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
             uint32_t b_lstart = lvec->count;
             uint32_t b_gstart = gvec->count;
             uint32_t frun = (run_count > 0) ? find_run_for_byte(runs, run_count, slice_start) : 0;
-            uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL) ? 1u : 0u;
+            uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL || style->base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;
             if (!emit_line(lvec, gvec, NULL, 0, 0, slice_start, slice_start,
                            runs, frun, style, def_tab, start_y, empty_base, true, false, frun, slice_start)) {
                 return false;
@@ -2220,7 +2220,7 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
         uint32_t b_lstart = lvec->count;
         uint32_t b_gstart = gvec->count;
         uint32_t last_run = (run_count > 0) ? (run_count - 1u) : 0;
-        uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL) ? 1u : 0u;
+        uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL || style->base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;
         ok = emit_line(lvec, gvec, NULL, 0, 0, text_len, text_len,
                        runs, last_run, style, def_tab, cur_y, empty_base, true, false, last_run, text_len);
         if (ok) {
@@ -2298,7 +2298,7 @@ static bool build_full_internal(im_allocator alloc, const char *text, uint32_t t
     for (uint32_t i = 0; i < lvec->count; ++i) {
         if (lvec->data[i].width > max_line_w) max_line_w = lvec->data[i].width;
     }
-    int64_t align_w = (style->max_width > 0) ? eff_w : max_line_w;
+    int64_t align_w = (style->max_width > 0) ? eff_w : max_line_w > style->min_width ? max_line_w : style->min_width;
 
     for (uint32_t bi = 0; bi < bvec->count; ++bi) {
         im_para_block *blk = &bvec->data[bi];

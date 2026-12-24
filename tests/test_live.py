@@ -4655,7 +4655,7 @@ class LiveReference(unittest.TestCase):
         from text_window import state_matrix
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/text_box.json"))
                  if s["theme"] != "Contrast"}
-        self.assertEqual(len(specs), 13*8)
+        self.assertEqual(len(specs), 15*8)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="text-box-") as tmp:
             out = Path(tmp) / "out"
             ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
@@ -5041,7 +5041,7 @@ class LiveReference(unittest.TestCase):
             from text_window import state_matrix as text_matrix
             texts = {s["id"]: s for s in text_matrix(ref_run.load_case_specs(ROOT / "reference/cases/text_box.json"))
                      if s["theme"] == "Contrast"}
-            self.assertEqual(len(texts), 13*4)
+            self.assertEqual(len(texts), 15*4)
             contrast.update(texts)
             from number_window import CASES as NUMBER_CASES, state_matrix as number_matrix
             numbers = {s["id"]: s for s in number_matrix(ref_run.load_case_specs(ROOT / "reference/cases/number_box.json"))

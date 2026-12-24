@@ -4199,7 +4199,7 @@ class Drawing(unittest.TestCase):
         from text_window import DUMP, state_matrix
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
-        self.drawn_frames("text_box", 13 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+        self.drawn_frames("text_box", 15 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
 
     def test_every_number_box_frame_is_drawn(self):
         from number_window import CASES, DUMP, state_matrix

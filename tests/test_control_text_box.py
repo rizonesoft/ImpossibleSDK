@@ -254,6 +254,14 @@ class TestControlTextBox(unittest.TestCase):
             self.assertFalse(box("focus", 0).clear)
             self.assertFalse(box("focus", 1)("place", 70, 0, 100).clear)
 
+    def test_a_press_that_brings_the_button_is_not_on_it(self):
+        with self.box(WORDS) as box:
+            for pen in ("", "!"):
+                box("focus", 0).at(pen + "down", 404, 16).at(pen + "up", 404, 16)
+                self.assertEqual((box.text, box.seen()["state"]), (WORDS, "Focused"))
+            box("time", 1000).at("down", 404, 16).at("up", 404, 16)
+            self.assertEqual(box.text, "")
+
     def test_what_a_disabled_and_a_read_only_one_take(self):
         with self.box(WORDS) as box:
             box("on", 0)
@@ -657,7 +665,7 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
     def test_from_right_to_left(self):
-        with self.box("abc") as box:
+        with self.box("\u05d0\u05d1\u05d2") as box:
             box("rtl", 1)("place", 420, 0, 100)
             self.assertGreater(box.x, LEFT + 300)
             first = box.x
@@ -665,6 +673,25 @@ class TestControlTextBox(unittest.TestCase):
             self.assertGreater(first + 60, box.x)
             box.click(16)  # the button that clears stands at the left now
             self.assertEqual(box.text, "")
+
+    def test_a_paragraph_stands_where_it_begins(self):
+        """TextReadingOrder is DetectFromContent: the text says on which side it stands, the box where it says nothing."""
+        latin, hebrew = "abc", "\u05e9\u05dc\u05d5\u05dd"
+        for rtl, many, text, far in ((1, 0, latin, False), (1, 0, hebrew, True), (1, 0, "12", True), (1, 0, "", True), (0, 0, latin, False),
+                                     (0, 0, hebrew, True), (0, 0, "12", False), (0, 0, "", False), (1, 1, latin, False), (0, 1, hebrew, True)):
+            with self.subTest(rtl=rtl, wraps=many, text=text), self.box("") as box:
+                box("rtl", rtl)("lines", 1, many)("place", 420, 0, 100)
+                for how in (lambda: box("set", text=text), lambda: box("set", text="")("commit", text=text)):  # laid out, and edited
+                    how()
+                    x = box("select", 0, 0).x
+                    self.assertTrue(LEFT + 380 < x < LEFT + 420 if far else x < LEFT + 60, x)
+        with self.box("") as box:  # both in one text, and what is on the right moves with the edge
+            box("lines", 1, 0)("set", text=latin + "\n" + hebrew)
+            self.assertLess(box("select", 0, 0).x, LEFT + 60)
+            wide = box("select", 4, 4).x
+            self.assertAlmostEqual(box("place", 300, 0, 100)("select", 4, 4).x, wide - 120, delta=1)
+            box("set", text=latin)("select", 3, 3)
+            self.assertLess(box.x, LEFT + 60)
 
     def test_it_ends_in_its_own_answer(self):
         """A program may destroy the box when its text changes, whatever changed it."""

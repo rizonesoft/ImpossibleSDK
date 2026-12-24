@@ -27,7 +27,6 @@ ASIDE = {
     ("ends", 65): "from the same place its first PageDown went one character further",
     ("ends", 68): "as above",
     ("pages", 32): "from the end of a line to a shorter one it lands behind the line end, on the next line",
-    **{("rtl_latin", n): "it sets text of another direction at the far side, so that these are clicks into its margin" for n in range(16, 28)},
     ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have",
 } | {("tap_twice", n): "the menu that it shows over the selection of the step before takes one of the two taps" for n in range(2, 12, 2)}
 
@@ -122,7 +121,9 @@ class Replay:
         box, words = self.box, what.split(" ")
         if words[0] in ("click", "double", "right"):
             x = self.x(float(words[1]))
-            if self.case["rules"]["rtl"]:
+            if self.case["name"] == "rtl_latin":
+                x = self.case["size"][0] - float(words[1])
+            elif self.case["rules"]["rtl"]:
                 x = self.from_the_right(float(words[1]))
             if words[0] == "right":
                 self.asked = bool(box.at("move", x, 16).at("right", x, 16).menu)
