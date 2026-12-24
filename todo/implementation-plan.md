@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 67 | Checklist items: 376
+Sections: 67 | Checklist items: 375
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -53,7 +53,7 @@ Sections: 67 | Checklist items: 376
 | [x]    | D01 T02 §5  | Caret, hit testing and selection                  | windows-host, display-session | 6     |
 | [x]    | D08 T01 §2  | The `app.json` format                             | none                          | 7     |
 | [x]    | D08 T01 §16 | Contributions land in a line, one proof each      | none                          | 7     |
-| [ ]    | D08 T01 §17 | A full Build in 25 minutes                        | none                          | 9     |
+| [ ]    | D08 T01 §17 | A full Build in 25 minutes                        | none                          | 8     |
 | [x]    | D09 T02 §1  | Test-only build path for test programs            | windows-host                  | 5     |
 | [x]    | D09 T02 §2  | Opaque `im_window` type                           | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records           | windows-host                  | 6     |
@@ -368,4 +368,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 124/304 verified sections, 65 ready to run now.
 
-Checklist: 773/2172 items completed (includes Commit items).
+Checklist: 773/2171 items completed (includes Commit items).
