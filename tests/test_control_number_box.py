@@ -11,7 +11,7 @@ from decimal import Decimal
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import private_desktop
-from native_fixture import KEYS, built, hexed
+from native_fixture import CTRL, KEYS, built, hexed
 
 HIDDEN, COMPACT, INLINE = 0, 1, 2
 FAR = {"-1.7976931348623157E+308", "1.7976931348623157E+308"}  # what a real one has for no limit
@@ -71,11 +71,11 @@ class NumberBox:
 
     def key(self, name, mods=0):
         """Down and up again; the events of both."""
-        first = self("key", KEYS[name], mods)
+        first = self("key", KEYS.get(name) or ord(name), mods)
         if not first["used"] and name == "Tab":
             self("focus", 0)
             return self.is_
-        self("keyup", KEYS[name], mods)
+        self("keyup", KEYS.get(name) or ord(name), mods)
         self.is_["events"] = first["events"] + self.is_["events"]
         return self.is_
 
@@ -214,20 +214,40 @@ class Control(Built):
                 box.mouse("@down", x, y)
                 self.assertEqual(box.mouse("@up", x, y)["value"], value)
 
+    def test_a_finger_in_the_compact_popup_of_the_compact_density(self):
+        with NumberBox(self.exe) as box:
+            box("value", "5e0"), box("density", 1), box("buttons", COMPACT), box("place", 220, 0, 100), box("focus", 1)
+            left, top, right, bottom = box.is_["popup"]
+            self.assertTrue(right - left >= 40 and bottom - top >= 80)
+            middle = (box.is_["up_at"][3] + box.is_["down_at"][1]) / 2
+            for x, y, value in ((left + 1, top + 1, 6), (right - 1, middle - 1, 7), (left + 1, middle + 1, 6), (right - 1, bottom - 1, 5)):
+                box.mouse("@down", x, y)
+                self.assertEqual(box.mouse("@up", x, y)["value"], value)
+
     def test_a_pen(self):
         with NumberBox(self.exe) as box:
             box("value", "5e0"), box("buttons", INLINE), box.mouse("^down", 204, 56)
             self.assertEqual((box.mouse("^up", 204, 56)["value"], box.is_["focused"]), (6, 0))
             box.mouse("^down", 181, 56)  # it presses what it points at, and beside the button nothing
             self.assertEqual(box.mouse("^up", 181, 56)["value"], 6)
+            self.assertEqual(box.mouse("^move", 204, 56)["states"], ["Focused", "PointerOver", "Normal"])
+            self.assertEqual(box.mouse("^move", 60, 56)["states"], ["Focused", "Normal", "Normal"])
+            box.mouse("^move", 240, 56)
+            self.assertEqual(box("^leave")["states"], ["Focused", "Normal", "Normal"])
+            box.mouse("^down", 240, 56), box("^cancel", 240 * 64, 56 * 64)
+            self.assertEqual((box("time", 1200)["events"], box.is_["states"][2]), ([], "Normal"))
+            box("^right", 204 * 64, 56 * 64, 1)  # its button does not press one of the box
+            self.assertEqual(box.is_["value"], 5)
 
     def test_limits(self):
         with NumberBox(self.exe) as box:
             box.number("value", 50)
             is_ = box.number("limits", 0, 10)
             self.assertEqual((is_["value"], is_["text"], len(is_["events"]), is_["up"], is_["down"]), (10, "10", 1, 0, 1))
-            box.number("limits", 8, 3)  # the maximum gives way
-            self.assertEqual(box.is_["value"], 8)
+            box.number("limits", 8, 3)  # both are others: the maximum gives way
+            self.assertEqual((box.is_["value"], box.is_["limits"]), (8, ["8e0", "8e0"]))
+            self.assertEqual(box.number("limits", 8, 3)["limits"], ["3e0", "3e0"])  # the minimum is as before, so it follows
+            self.assertEqual(box.number("limits", 9, 3)["limits"], ["9e0", "9e0"])
             box.number("limits", None, 5)
             self.assertEqual((box.is_["value"], box.is_["down"]), (5, 1))
             box("focus", 1), box("rules", 1, 0, 0)
@@ -247,13 +267,93 @@ class Control(Built):
             self.assertEqual((box("key", KEYS["Up"])["used"], box("keyup", KEYS["Enter"])["value"]), (0, 5))
 
     def test_the_user_writes_numbers_in_another_way_now(self):
+        german = "form", *map(hexed, (",", ".", "-", ",".join("0123456789"))), 3, 3
+        english = "form", *map(hexed, (".", ",", "-", ",".join("0123456789"))), 3, 3
         with NumberBox(self.exe) as box:
-            box.number("value", "1.5")
-            box("form", *map(hexed, (",", ".", "-", ",".join("0123456789"))), 3, 3)
-            self.assertEqual(box("appearance")["text"], "1,5")
-            box("focus", 1), box.typed("2,"), box("appearance")
-            self.assertEqual(box.is_["text"], "2,")  # not while it is typed
-            self.assertEqual(box("focus", 0)["value"], 2)
+            box.number("value", "1.5"), box.number("limits", "0.5", 10), box("labels", hexed("Width"), "-", "-"), box("peer")
+            box(*german)
+            self.assertEqual((box("format")["text"], box.is_["used"], box.is_["paint"], box.is_["events"]), ("1,5", 0, 1, []))
+            self.assertEqual(box("peer")["peers"][1][1], "Width Minimum 0,5 Maximum 10")
+            box("focus", 1), box(*english)
+            self.assertEqual(box("format")["text"], "1.5")  # what nobody typed follows even while it has the focus
+            box.typed("2,"), box(*german), box("format")
+            self.assertEqual(box.is_["text"], "2,")  # what is being typed does not
+            self.assertEqual((box("focus", 0)["value"], box.is_["text"]), (2, "2"))
+            box("rules", 0, 0, 1), box("focus", 1), box.typed("abc"), box("focus", 0), box(*english)
+            self.assertEqual((box("format")["text"], box.is_["value"]), ("abc", 2))
+
+    def test_a_number_with_more_digits_than_are_shown_stays_the_same(self):
+        """A real one reads its own text back, which makes 12345678900 of 12345678901 without any edit."""
+        for value, text, up in (("12345678901", "12345678900", "12345678902"), ("0.123456789123", "0.1234567891", "1.123456789123")):
+            for leave in (lambda b: b.key("Enter"), lambda b: b("focus", 0), lambda b: b("validate"), lambda b: b.key("Escape")):
+                with NumberBox(self.exe) as box, self.subTest(value=value):
+                    self.assertEqual(box.number("value", value)["text"], text)
+                    box("focus", 1)
+                    is_ = leave(box)
+                    self.assertEqual((is_["value"], is_["text"], is_["events"]), (Decimal(value), text, []))
+                    box("focus", 1)
+                    is_ = box.key("Up")
+                    self.assertEqual((is_["value"], [e[:2] for e in is_["events"]]), (Decimal(up), [(Decimal(value), Decimal(up))]))
+                    box("focus", 1), box("select", 0, 1), box("char", ord("9"))  # an edit counts as it stands
+                    self.assertEqual(box.key("Enter")["value"], Decimal("9" + box.is_["text"][1:]))
+
+    def test_the_clipboard_and_undo(self):
+        with NumberBox(self.exe) as box:
+            box("value", "1234e0"), box("focus", 1), box.key("C", CTRL), box.key("End"), box.key("V", CTRL)
+            self.assertEqual((box.is_["text"], box.is_["value"], box.is_["events"]), ("12341234", 1234, []))  # not before Enter
+            self.assertEqual((box.key("Z", CTRL)["text"], box.key("Y", CTRL)["text"]), ("1234", "12341234"))
+            box.key("Z", CTRL)
+            self.assertEqual((box.key("Enter")["value"], box.is_["events"]), (1234, []))
+            box("clip", hexed("5+5")), box.key("A", CTRL), box.key("V", CTRL)
+            self.assertEqual((box.key("Enter")["value"], box.is_["text"]), (1234, "1234"))  # no sum without its rule
+            box("rules", 0, 1, 0), box.key("A", CTRL), box.key("V", CTRL)
+            self.assertEqual((box.key("Enter")["value"], box.is_["text"], len(box.is_["events"])), (10, "10", 1))
+            box("clip", hexed("9\r\n8")), box.key("A", CTRL), box.key("V", CTRL)
+            self.assertEqual(box("focus", 0)["value"], 9)  # its text has one line
+            box("focus", 1), box.key("A", CTRL), box.key("X", CTRL)
+            self.assertEqual((box.is_["text"], box("focus", 0)["value"]), ("", None))
+
+    def test_what_an_input_method_commits(self):
+        with NumberBox(self.exe) as box:
+            box("value", "5e0"), box("focus", 1), box("compose", hexed("\uff17"))
+            self.assertEqual((box.is_["text"], box.is_["value"]), ("5", 5))
+            box("compose", "-")  # and gives it up
+            self.assertEqual((box.is_["text"], box.key("Enter")["value"], box.is_["events"]), ("5", 5, []))
+            box.key("A", CTRL), box("compose", hexed("7"))
+            self.assertEqual(box("commit", hexed("78"))["text"], "78")
+            self.assertEqual((box.key("Enter")["value"], len(box.is_["events"])), (78, 1))
+            box.key("A", CTRL), box("compose", hexed("6"))
+            self.assertEqual(box("focus", 0)["value"], 6)  # what was shown is kept with the focus gone
+
+    def test_the_focus_comes_by_keys_and_there_is_one_stop(self):
+        with NumberBox(self.exe) as box:
+            for buttons in (HIDDEN, COMPACT, INLINE):
+                box("buttons", buttons)
+                for way in (0, 1, 2):
+                    self.assertEqual(box("reach", way)["done"], 1, (buttons, way))  # Tab, Shift+Tab and the access key of its label
+
+    def test_animations_that_the_user_turned_off(self):
+        """The buttons fade to their colors in WinUI, and here. Without animations each is there at once; the text has none at any time."""
+        with NumberBox(self.exe, self.picture) as box:
+            box("value", "5e0")
+            for still in (0, 1):
+                faded = set()
+                for buttons in (COMPACT, INLINE):
+                    box("still", still), box("buttons", buttons)
+                    for word, *values in (("focus", 1), ("move", 240 * 64, 56 * 64), ("leave",), ("move", 240 * 64, 35 * 64), ("leave",), ("focus", 0), ("on", 0), ("on", 1)):
+                        box(word, *values), box("paint")
+                        first = self.picture.read_bytes()
+                        for wait in (40, 100):
+                            box("time", wait), box("paint")
+                            if first != self.picture.read_bytes():
+                                faded.add((buttons, word))
+                    box("focus", 0)
+                self.assertEqual(faded, set() if still else {(COMPACT, "move"), (COMPACT, "leave"), (INLINE, "move"), (INLINE, "leave")})
+            box("still", 1), box("move", 240 * 64, 56 * 64), box("still", 0), box("leave"), box("time", 20), box("still", 1)
+            box("paint")  # turned off in the middle of one
+            first = self.picture.read_bytes()
+            box("time", 100), box("paint")
+            self.assertEqual(first, self.picture.read_bytes())
 
     def test_disabled(self):
         with NumberBox(self.exe) as box:

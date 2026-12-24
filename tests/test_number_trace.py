@@ -20,6 +20,8 @@ class NumberTrace(Built):
         """The box against the real one after the same step. Times come from two clocks and are compared on their own."""
         ours = {k: box.is_[k] for k in ("text", "at", "length")} | {k: bool(box.is_[k]) for k in ("up", "down", "open")}
         self.assertEqual(ours, {k: step[k] for k in ours})
+        if step["more"] and "focused" in step["more"]:
+            self.assertEqual(bool(box.is_["focused"]), step["more"]["focused"])
         # A binary 0.30000000000000004 becomes 0.3 before the next step, and a real one tells of it: a decimal number has nothing to tell.
         told = [e for e in step["events"] if None in (e["from"], e["to"]) or abs(Decimal(e["from"]) - Decimal(e["to"])) > Decimal("1e-12")]
         for real, own in [(step["value"], box.is_["value"]), *((a, b) for one, two in zip(told, box.is_["events"]) for a, b in ((one["from"], two[0]), (one["to"], two[1])))]:
@@ -40,12 +42,9 @@ class NumberTrace(Built):
             return box.is_
         if what == "value":
             return box("value", written(None if more == "none" else more))
-        if what in ("max", "min"):  # in WinUI the other limit gives way
-            rules[what] = more
-            other = "min" if what == "max" else "max"
-            if Decimal(rules["min"]) > Decimal(rules["max"]):
-                rules[other] = more
-            return box("limits", written(rules["min"]), written(rules["max"]))
+        if what in ("max", "min"):  # as a program does it: the other limit as it is now
+            own = dict(zip(("min", "max"), box.is_["limits"])) | {what: written(more)}
+            return box("limits", own["min"], own["max"])
         if what == "Text":
             box.typed(more.removeprefix("= "))
             return box("validate")

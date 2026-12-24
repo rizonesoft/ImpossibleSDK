@@ -66,9 +66,11 @@ struct im_number_box {
 
     im_fixed scale;            /* of the display it was laid out for */
     uint32_t now_ms;           /* of the last event or step */
+    bool reduced_motion;
     bool focused;              /* it has done what comes with the focus of its text */
     bool changing;             /* on_value runs */
     bool quiet;                /* a client of automation is told by the tree itself */
+    im_number_format format;   /* the user's, when the text was written */
     bool unwritten;            /* there was no memory to write the number: the text follows with the next event */
     bool *destroyed;
     im_peer_tree *peer_tree;
@@ -96,7 +98,8 @@ void im_number_box_set_name(im_number_box *nb, const char *name);
 /* The program sets the number, or none. It is held within the limits. */
 void im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms);
 
-/* Set both limits, each a number or none. The number moves inside. A maximum below the minimum becomes the minimum. */
+/* Set both limits, each a number or none. The number moves inside. Where they cross, the one that is another than before stays and takes the
+   other one along, as in WinUI, where a program sets one at a time; when both are, the minimum stays. */
 void im_number_box_set_limits(im_number_box *nb, im_number minimum, im_number maximum, uint32_t now_ms);
 
 /* What an arrow key and a button step by, and what Page Up and Page Down do. */
@@ -119,6 +122,9 @@ bool im_number_box_set_density(im_number_box *nb, int density);
 
 /* Mirror it for a language that is written from right to left. */
 void im_number_box_set_rtl(im_number_box *nb, bool rtl);
+
+/* The user has turned animations off: a button takes its color at once and does not fade to it. */
+void im_number_box_set_reduced_motion(im_number_box *nb, bool reduced, uint32_t now_ms);
 
 /* It got or lost the keyboard focus. Without it what was typed is taken. */
 void im_number_box_set_focus(im_number_box *nb, bool focused, uint32_t now_ms);

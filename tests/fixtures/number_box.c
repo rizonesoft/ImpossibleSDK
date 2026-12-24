@@ -44,6 +44,22 @@ static im_host_result on_format(void *ctx, im_number_format *out) {
     return IM_HOST_OK;
 }
 
+static char clip[256];
+static size_t clip_len;
+static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
+    (void)ctx;
+    *out_len = clip_len;
+    if (buf && cap > clip_len) memcpy(buf, clip, clip_len + 1u);
+    return IM_HOST_OK;
+}
+static im_host_result clip_set(void *ctx, const char *utf8, size_t len) {
+    (void)ctx;
+    if (len >= sizeof clip) return IM_HOST_FAILED;
+    memcpy(clip, utf8, len);
+    clip[clip_len = len] = 0;
+    return IM_HOST_OK;
+}
+
 static uint32_t now = 1000;
 static char events[1 << 16];
 static size_t events_len;
@@ -126,7 +142,7 @@ int main(int argc, char **argv) {
     im_accent_fill_palette(&palette, 0xff0078d4u);
     im_host host;
     memset(&host, 0, sizeof host);
-    host.version = IM_HOST_VERSION, host.size = sizeof host, host.number_format = on_format;
+    host.version = IM_HOST_VERSION, host.size = sizeof host, host.number_format = on_format, host.clipboard_get_utf8 = clip_get, host.clipboard_set_utf8 = clip_set;
     im_number_format_default(&format);
     FILE *in = argc > 1 ? fopen(argv[1], "rb") : NULL;
     const size_t size = in ? fread(file, 1, sizeof file, in) : 0;
@@ -149,7 +165,7 @@ int main(int argc, char **argv) {
         const bool finger = word[0] == '@', pen = word[0] == '^';
         const char *what = word + (finger || pen);
         if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 7;
-        if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 8;
+        if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 8, ev.pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, ev.pen_flags = (uint32_t)NUM(3);
         if (!strcmp(what, "move")) ev.kind = IM_INPUT_POINTER_MOVE;
         else if (!strcmp(what, "down")) ev.kind = IM_INPUT_POINTER_DOWN;
         else if (!strcmp(what, "up")) ev.kind = IM_INPUT_POINTER_UP;
@@ -159,6 +175,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(what, "wheel")) ev.kind = IM_INPUT_POINTER_WHEEL, ev.wheel_dy = (int32_t)NUM(3);
         else if (!strcmp(what, "lost")) ev.kind = IM_INPUT_FOCUS_LOST;
         else if (!strcmp(what, "appearance")) ev.kind = IM_INPUT_APPEARANCE_CHANGED;
+        else if (!strcmp(what, "format")) ev.kind = IM_INPUT_NUMBER_FORMAT_CHANGED;
         else if (!strcmp(what, "key")) ev.kind = IM_INPUT_KEY_DOWN, ev.key = (int32_t)NUM(1), ev.mods = (uint32_t)NUM(2);
         else if (!strcmp(what, "keyup")) ev.kind = IM_INPUT_KEY_UP, ev.key = (int32_t)NUM(1), ev.mods = (uint32_t)NUM(2);
         else if (!strcmp(what, "char")) ev.kind = IM_INPUT_TEXT, ev.codepoint = (uint32_t)NUM(1);
@@ -213,6 +230,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "buttons")) im_number_box_set_buttons(&nb, (im_number_buttons)NUM(1), now);
         else if (!strcmp(word, "on")) im_number_box_set_enabled(&nb, NUM(1), now);
         else if (!strcmp(word, "density")) done = im_number_box_set_density(&nb, (int)NUM(1));
+        else if (!strcmp(word, "still")) im_number_box_set_reduced_motion(&nb, NUM(1), now);
         else if (!strcmp(word, "rtl")) im_number_box_set_rtl(&nb, NUM(1));
         else if (!strcmp(word, "focus")) im_number_box_set_focus(&nb, NUM(1), now);
         else if (!strcmp(word, "activate")) done = im_number_box_activate(&nb);
@@ -221,6 +239,29 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "compose")) {
             const char *s = unhex(w[1]);
             done = im_text_box_compose(&nb.text, s, strlen(s), (uint32_t)strlen(s), 0u, 0u, now);
+        } else if (!strcmp(word, "commit")) done = im_text_box_commit(&nb.text, unhex(w[1]), strlen(unhex(w[1])), now);
+        else if (!strcmp(word, "clip")) clip_len = (size_t)snprintf(clip, sizeof clip, "%s", unhex(w[1]));
+        else if (!strcmp(word, "reach")) {
+            /* From another control to the box: by Tab, Shift+Tab, or Alt with the key of its label. Whether the focus is there, and once. */
+            im_tree nodes;
+            im_focus_manager focus;
+            im_node *all, *button, *own;
+            const im_allocator plain = {take, again, drop, NULL};
+            if (!im_tree_init(&nodes, plain) || !(all = im_tree_create_node(&nodes, IM_ELEM_STACK_PANEL, "all")) ||
+                !(button = im_tree_create_node(&nodes, IM_ELEM_BUTTON, "button")) || !(own = im_tree_create_node(&nodes, IM_ELEM_BORDER, "box"))) return 1;
+            nodes.root = all;
+            if (!im_tree_append_child(&nodes, all, button) || !im_tree_append_child(&nodes, all, own) || !im_focus_init(&focus, &nodes)) return 1;
+            im_engine_node_configure_focusable(button, true, true);
+            im_number_box_attach_node(&nb, own, &palette);
+            im_node_set_access_key(own, "N");
+            (void)im_focus_set(&focus, button, IM_FOCUS_KEYBOARD);
+            const im_node *reached = NUM(1) == 2 ? im_focus_activate_access_key_cp(&focus, 'n') : im_focus_move_tab(&focus, NUM(1) == 0);
+            done = reached == own && im_focus_current(&focus) == own;
+            /* One stop for the box and its two buttons: the next Tab is at the other control again. */
+            done = done && im_focus_move_tab(&focus, true) == button;
+            im_number_box_attach_node(&nb, NULL, &palette);
+            im_focus_destroy(&focus);
+            im_tree_destroy(&nodes);
         } else if (!strcmp(word, "select")) im_text_box_select(&nb.text, (uint32_t)NUM(1), (uint32_t)NUM(2));
         else if (!strcmp(word, "labels")) {
             strcpy(header, unhex(w[1])), strcpy(placeholder, unhex(w[2])), strcpy(description, unhex(w[3]));
@@ -269,9 +310,11 @@ int main(int argc, char **argv) {
                 (void)im_peer_get_info(&tree, all[i], &info);
                 (void)im_peer_compute_name(&tree, all[i], called, sizeof called, &len);
                 const int role = info.role == IM_ROLE_SPINNER ? 1 : info.role == IM_ROLE_EDIT ? 2 : info.role == IM_ROLE_BUTTON ? 3 : 0;
-                printf("%s[\"%s\", \"%s\", \"%s\", %d, %d, %.2f, %.2f]", i ? ", " : "", ROLES[role], called, info.class_name ? info.class_name : "",
-                       (info.state_flags & IM_PEER_STATE_ENABLED) != 0, (info.state_flags & IM_PEER_STATE_KEYBOARD_FOCUSABLE) != 0,
-                       info.bounds.left / 65536.0, info.bounds.right / 65536.0);
+                const uint32_t is = info.state_flags;
+                printf("%s[\"%s\", \"%s\", \"%s\", %d, %d, %.2f, %.2f, %d, %d, %u, \"%s\"]", i ? ", " : "", ROLES[role], called, info.class_name ? info.class_name : "",
+                       (is & IM_PEER_STATE_ENABLED) != 0, (is & IM_PEER_STATE_KEYBOARD_FOCUSABLE) != 0,
+                       info.bounds.left / 65536.0, info.bounds.right / 65536.0, (is & IM_PEER_STATE_CONTENT_ELEMENT) != 0, (is & IM_PEER_STATE_CONTROL_ELEMENT) != 0,
+                       (unsigned)info.pattern_mask, info.inventory_id ? info.inventory_id : "");
             }
             im_peer_range_info range;
             memset(&range, 0, sizeof range);
@@ -305,14 +348,16 @@ int main(int argc, char **argv) {
             if (!im_number_box_init(&nb, alloc, &host, &palette)) return 1;
             continue;
         }
-        char v[64];
+        char v[64], least[64], most[64];
         uint32_t from = 0, chosen = 0, ms = 0;
         say_number(v, sizeof v, nb.value);
+        say_number(least, sizeof least, nb.minimum), say_number(most, sizeof most, nb.maximum);
         im_text_box_selection_utf16(&nb.text, &from, &chosen);
         const bool waits = im_number_box_next_delay_ms(&nb, now, &ms);
         printf("{\"used\": %d, \"paint\": %d, \"done\": %d, \"value\": %s, \"at\": %u, \"length\": %u, \"up\": %d, \"down\": %d, \"open\": %d, \"focused\": %d, "
                "\"now\": %u, \"waits\": %ld, \"clear\": %d, \"scope\": %d, ", used, paint, done, v, from, chosen, nb.up.is_enabled, nb.down.is_enabled, nb.open,
                nb.text.focused, now, waits ? (long)ms : -1L, nb.text.clear_visible, (int)nb.text.scope);
+        printf("\"limits\": [%s, %s], ", least, most);
         say_text("text", nb.text.edit.text, nb.text.edit.len);
         say_rect("box", nb.text.parts.box), say_rect("content", nb.text.parts.content), say_rect("clear_at", nb.text.parts.clear);
         say_rect("up_at", nb.parts.up), say_rect("down_at", nb.parts.down), say_rect("sign_at", nb.parts.indicator), say_rect("popup", nb.parts.popup);

@@ -94,14 +94,24 @@ static void im_state_buttons(im_number_box *nb, uint32_t now_ms) {
 /* UpdateTextToValue. False when the box is gone. */
 static bool write_text(im_number_box *nb, uint32_t now_ms) {
     char now[IM_NUMBER_TEXT_BYTES];
-    im_number_format format;
-    (void)im_host_number_format(nb->text.host, &format);
-    const size_t len = nb->value.none ? 0u : im_number_write(nb->value, &nb->look, &format, now, sizeof now);
+    (void)im_host_number_format(nb->text.host, &nb->format);
+    const size_t len = nb->value.none ? 0u : im_number_write(nb->value, &nb->look, &nb->format, now, sizeof now);
     guard g;
     enter(nb, &g);
     const bool wrote = im_text_box_set_text(&nb->text, now, len, now_ms);
     if (!g.gone) nb->unwritten = !wrote;
     return leave(nb, &g);
+}
+
+/* Whether the text is what write_text made of the number, and no edit of the user. */
+static bool as_written(const im_number_box *nb) {
+    char own[IM_NUMBER_TEXT_BYTES];
+    const size_t len = nb->value.none ? 0u : im_number_write(nb->value, &nb->look, &nb->format, own, sizeof own);
+    if (nb->unwritten) return true; /* the text is of an earlier number, and nobody typed it */
+    if (len != nb->text.edit.len) return false;
+    for (size_t i = 0; i < len; i++)
+        if (own[i] != nb->text.edit.text[i]) return false;
+    return true;
 }
 
 /* CoerceValue. */
@@ -141,14 +151,13 @@ static bool is_empty(const char *s, size_t len) {
 
 /* ValidateInput. False when the box is gone. */
 static bool validate(im_number_box *nb, uint32_t now_ms) {
-    if (nb->unwritten) return write_text(nb, now_ms); /* the text is of an earlier number, and nobody typed it */
+    /* 12345678901 is written as 12345678900. A real NumberBox reads that back, and the number is another one without any edit; here it stays. */
+    if (as_written(nb)) return write_text(nb, now_ms);
     const char *s = nb->text.edit.text;
     const size_t len = nb->text.edit.len;
     im_number typed = im_number_none();
     if (!is_empty(s, len)) {
-        im_number_format format;
-        (void)im_host_number_format(nb->text.host, &format);
-        if (!(nb->calculates ? im_number_calculate(s, len, &format, &typed) : im_number_read(s, len, &format, &typed)))
+        if (!(nb->calculates ? im_number_calculate(s, len, &nb->format, &typed) : im_number_read(s, len, &nb->format, &typed)))
             return nb->keeps_invalid || write_text(nb, now_ms);
     }
     /* The same number is written anew and nothing else: one that is beyond the limits by now stays, as in a real NumberBox. */
@@ -352,6 +361,8 @@ static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms,
     return true;
 }
 
+static void name_text(im_number_box *nb);
+
 static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
     if (nb->unwritten) {
         *repaint = true;
@@ -382,11 +393,14 @@ static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manag
     case IM_INPUT_FOCUS_LOST:
         for (int i = 0; i < 2; i++) (void)im_button_handle_event(i ? &nb->down : &nb->up, ev, (im_rect){0}, nb->scale, NULL, now_ms, NULL);
         break;
-    case IM_INPUT_APPEARANCE_CHANGED: /* the user may write numbers in another way now */
-        if (!nb->text.focused && !nb->keeps_invalid && !write_text(nb, now_ms)) return false;
+    case IM_INPUT_NUMBER_FORMAT_CHANGED: { /* a text that the user typed stays, and is read in the new form */
+        const bool own = as_written(nb);
+        (void)im_host_number_format(nb->text.host, &nb->format);
+        name_text(nb);
         *repaint = true;
-        (void)im_text_box_on_event(&nb->text, ev, nb->text.bounds, nb->scale, focus, now_ms, NULL);
-        return false;
+        if (own) (void)write_text(nb, now_ms);
+        return false; /* it is for all controls of the window */
+    }
     default: break;
     }
     return im_text_box_on_event(&nb->text, ev, nb->text.bounds, nb->scale, focus, now_ms, repaint);
@@ -633,6 +647,7 @@ static void set_button_template(im_number_box *nb, const im_palette *palette) {
     for (int i = 0; i < 2; i++) {
         im_engine_states_init(&both[i]->sm, id, palette);
         if (nb->text.node) im_engine_states_set_resource_context(&both[i]->sm, nb->text.node, palette);
+        im_engine_states_set_reduced_motion(&both[i]->sm, nb->reduced_motion, 0u);
         (void)im_engine_states_go_to(&both[i]->sm, both[i]->is_enabled ? "Normal" : "Disabled", 0u);
     }
 }
@@ -643,6 +658,7 @@ bool im_number_box_init(im_number_box *ctl, im_allocator alloc, const im_host *h
         .large_change = im_number_make(10, 0), .minimum_label = "Minimum", .maximum_label = "Maximum", .scale = IM_ONE, .peer_id = IM_PEER_NONE};
     if (!im_text_box_init(&ctl->text, alloc, host, palette)) return false;
     ctl->text.scope = IM_TEXT_SCOPE_NUMBER;
+    (void)im_host_number_format(host, &ctl->format);
     im_engine_states_init(&ctl->text.sm, IM_ENGINE_TEMPLATE_NUMBER_BOX_TEXT, palette);
     im_engine_states_init(&ctl->sm, IM_ENGINE_TEMPLATE_NUMBER_BOX, palette);
     im_shadow_cache_init(&ctl->shadow, alloc, 0u);
@@ -699,7 +715,11 @@ void im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms
 
 void im_number_box_set_limits(im_number_box *nb, im_number minimum, im_number maximum, uint32_t now_ms) {
     if (!nb) return;
-    if (!minimum.none && !maximum.none && im_number_compare(maximum, minimum) < 0) maximum = minimum;
+    if (!minimum.none && !maximum.none && im_number_compare(maximum, minimum) < 0) {
+        const bool lower = im_number_compare(minimum, nb->minimum) == 0 && im_number_compare(maximum, nb->maximum) != 0;
+        if (lower) minimum = maximum;
+        else maximum = minimum;
+    }
     nb->minimum = minimum;
     nb->maximum = maximum;
     name_text(nb);
@@ -772,6 +792,13 @@ void im_number_box_set_rtl(im_number_box *nb, bool rtl) {
     if (!nb) return;
     im_text_box_set_rtl(&nb->text, rtl);
     place(nb);
+}
+
+void im_number_box_set_reduced_motion(im_number_box *nb, bool reduced, uint32_t now_ms) {
+    if (!nb) return;
+    nb->reduced_motion = reduced;
+    im_engine_states_set_reduced_motion(&nb->up.sm, reduced, now_ms);
+    im_engine_states_set_reduced_motion(&nb->down.sm, reduced, now_ms);
 }
 
 void im_number_box_set_focus(im_number_box *nb, bool focused, uint32_t now_ms) {
