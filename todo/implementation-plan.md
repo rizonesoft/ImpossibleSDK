@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 64 | Checklist items: 354
+Sections: 65 | Checklist items: 360
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -31,9 +31,9 @@ Sections: 64 | Checklist items: 354
 | [x]    | D01 T01 §18 | Drawing speed budgets                             | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                       | none                          | 2     |
 | [x]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
-| [ ]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
+| [x]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
+| [x]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
+| [x]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
 | [ ]    | D01 T01 §26 | Facts, family list and README of a program        | none                          | 6     |
 | [ ]    | D01 T01 §27 | Real screenshots of a program                     | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §28 | Website of a program                              | none                          | 5     |
@@ -42,6 +42,7 @@ Sections: 64 | Checklist items: 354
 | [ ]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
 | [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
 | [ ]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §34 | Websites and programs name their source           | none                          | 6     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
 | [x]    | D01 T02 §6  | Icon set                                          | windows-host, display-session | 7     |
@@ -57,10 +58,10 @@ Sections: 64 | Checklist items: 354
 | [x]    | D09 T02 §6  | Private-name import library                       | windows-host                  | 6     |
 | [x]    | D09 T02 §7  | Link only objects built here                      | windows-host                  | 5     |
 | [x]    | D09 T02 §8  | Private names only in the Windows layer           | windows-host                  | 4     |
-| [ ]    | D09 T02 §9  | Source check for Windows headers                  | none                          | 6     |
+| [x]    | D09 T02 §9  | Source check for Windows headers                  | none                          | 6     |
 | [x]    | D09 T02 §10 | Markers on untyped pointers in headers            | none                          | 5     |
 | [x]    | D09 T02 §11 | Exported-header check                             | windows-host                  | 6     |
-| [ ]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
+| [x]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
 | [x]    | D09 T02 §13 | One effective tier for build and packaging        | windows-host                  | 5     |
 | [ ]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list               | windows-host                  | 6     |
@@ -68,14 +69,14 @@ Sections: 64 | Checklist items: 354
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler           | windows-host                  | 5     |
 | [x]    | D09 T03 §4  | Generated header of the listed methods            | windows-host                  | 4     |
 | [x]    | D09 T03 §5  | The `gpu` part and its run-time loading           | windows-host                  | 5     |
-| [ ]    | D09 T03 §6  | GPU devices, resources and draw calls             | windows-host, display-session | 14    |
-| [ ]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 10    |
-| [ ]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
-| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
-| [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
+| [x]    | D09 T03 §6  | GPU devices, resources and draw calls             | windows-host, display-session | 14    |
+| [x]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 10    |
+| [x]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
+| [x]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
+| [x]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
-| [ ]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
+| [x]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
 ### Phase 2: First controls
 
@@ -105,7 +106,7 @@ Sections: 126 | Checklist items: 1208
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
 | [x]    | D01 T02 §7  | Variable fonts                                        | windows-host                  | 5     |
 | [x]    | D01 T02 §8  | Font fallback                                         | windows-host                  | 5     |
-| [ ]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 15    |
+| [x]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 15    |
 | [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 11    |
 | [ ]    | D01 T02 §9  | Right-to-left and mixed direction text                | windows-host, display-session | 6     |
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
@@ -363,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 106/301 verified sections, 66 ready to run now.
+Progress: 118/302 verified sections, 64 ready to run now.
 
-Checklist: 760/2150 items completed (includes Commit items).
+Checklist: 764/2156 items completed (includes Commit items).

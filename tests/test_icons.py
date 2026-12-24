@@ -326,6 +326,29 @@ class LandTests(unittest.TestCase):
             with self.assertRaises(land.LandError):
                 land.counted(text, r"[\d,]+ symbols", "3 symbols")
 
+    def test_a_landing_that_stops_names_every_output_that_is_written_and_those_that_are_not(self):
+        steps = list(land.WRITERS)
+        for at in range(len(steps)):
+            ran = []
+
+            def step(*command):
+                name = " ".join(command)
+                if name == steps[at]:
+                    raise land.LandError("the disk is full")
+                ran.append(name)
+            written = []
+            with self.subTest(steps[at]), mock.patch.object(land, "run", step), mock.patch.object(land, "data_kb", lambda: 1), \
+                    mock.patch.object(land, "new_names", lambda *_: ["New"]), \
+                    mock.patch.object(land, "write_counts", lambda *_: step("write_counts")), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(land.LandError) as why:
+                    land.main(written)
+                self.assertEqual(written, steps[:at])
+                said = land.stopped(why.exception, written)
+                self.assertIn("the disk is full", said)
+                self.assertIn("run the landing again" if at else "nothing was written", said)
+                for i, name in enumerate(steps) if at else ():
+                    self.assertIn(name, said.split("not written, or in part: ")[i >= at])
+
     def test_a_landing_that_stops_leaves_whole_documents_and_the_next_one_finishes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -746,6 +769,26 @@ class SecondPartTests(unittest.TestCase):
         numbers = {"DecimalArrowLeft", "DecimalArrowRight"}  # a number reads from left to right in every language, and its arrow with it
         self.assertEqual({n for n in ways if not flags[n]}, numbers)
         self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
+
+
+class AccentGateTests(unittest.TestCase):
+    def test_an_accent_style_without_a_part_in_the_accent_colour_is_refused(self):
+        # Comma and BeakerEmpty had one that was the Regular drawing again, and only the renderer test on GitHub saw it.
+        plain = Part("M1.5 8.5H14.5", name="line")
+        for part, wanted in ((plain, 2), (Part("M1.5 8.5H14.5", name="line", acc=True), 0)):
+            for styles in (("regular", "accent"), ("regular",)):
+                said = checks.gate("X", {"X": {"fn": lambda n: [part], "styles": styles, "small": True, "offcentre": True}})
+                self.assertEqual(sum("no part in the accent colour" in d for d in said), wanted if "accent" in styles else 0)
+
+
+class MarkKindTests(unittest.TestCase):
+    def test_a_second_mark_of_one_name_is_refused(self):
+        # The symbols that carry the first one would change without a word: SlideTextCall did, by a second handset.
+        said = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'icons/source'); import more, more_marks\n"
+                               "for kind, tail in (('handset', 'Unheard'), ('unheard', 'Phone')):\n"
+                               "    try:\n        more_marks.mark_kind(kind, tail, '{}')(lambda n: [])\n"
+                               "    except ValueError as fault:\n        print(fault)"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(said.stdout.count("is there already"), 2, said.stdout + said.stderr[-500:])
 
 
 class TidyCutTests(unittest.TestCase):

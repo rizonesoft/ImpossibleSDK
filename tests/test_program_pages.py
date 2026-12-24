@@ -103,7 +103,13 @@ class Readme(Program):
                 made = subprocess.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
                                       capture_output=True, text=True, timeout=120, env={**who, **os.environ})
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
-                self.assertEqual(program_pages.readme(self.root.parent / name), [])
+                self.checked(ROOT, self.root.parent / name)
+
+    def checked(self, sdk, program, **more):
+        """The command that a person and a build give, with the SDK that it chooses by the pin."""
+        done = subprocess.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=120, **more)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("as it should be", done.stdout)
 
     def test_readme_says_what_is_released_and_has_a_build(self):
         self.manifest["version"] = "1.2.0"
@@ -155,7 +161,52 @@ class Readme(Program):
             with mock.patch.object(program_pages.os, "replace", side_effect=error), self.assertRaises(OSError):
                 program_pages.readme(self.root, write=True, members=MEMBERS)
             self.assertEqual((self.text(), sorted(p.name for p in self.root.iterdir())), (before, names))
+        opened = os.fdopen
+
+        class Full:  # the disk fills while the bytes are written, and not when the file is put in its place
+            def __init__(self, handle, mode):
+                self.file = opened(handle, mode)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.file.close()
+
+            def write(self, data):
+                self.file.write(data[:9])
+                raise OSError(28, "No space left on device")
+        with mock.patch.object(program_pages.os, "fdopen", Full), self.assertRaises(OSError):
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertEqual((self.text(), sorted(p.name for p in self.root.iterdir())), (before, names))
         self.assertTrue(program_pages.readme(self.root, write=True, members=MEMBERS))
+
+    def test_readme_that_somebody_saves_meanwhile_keeps_what_they_wrote(self):
+        text, real = self.text().replace("They stay", "They were saved just now, and stay"), program_pages._alone
+
+        def slow(*given):
+            (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
+            return real(*given)
+        with mock.patch.object(program_pages, "_alone", slow), self.assertRaisesRegex(program_pages.PageError, "somebody changed it"):
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertEqual(self.text(), text)
+
+    def test_readme_shows_the_name_as_it_is_written(self):
+        from pages import MarkdownIt
+        (self.root / "identity/banner-dark.png").unlink()
+        (self.root / "identity/banner-light.png").unlink()
+        for label in ("Editor #", "~~Demo~~", "C# *Pad*", "A_b_c"):
+            with self.subTest(label):
+                self.manifest["label"] = label
+                self.save()
+                program_pages.readme(self.root, write=True, members=MEMBERS)
+                self.assertIn(f"<h1>{label}</h1>", MarkdownIt("commonmark").enable("strikethrough").render(self.text()))
+
+    def test_a_list_of_the_family_that_never_ends_is_a_fault(self):
+        path = self.root / "deep.json"
+        path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        with self.assertRaisesRegex(program_pages.PageError, "deep.json: .*too deep"):
+            program_pages.family(path)
 
     def test_readme_marks_that_do_not_fit_are_refused(self):
         whole = self.text()
@@ -168,6 +219,86 @@ class Readme(Program):
                 self.assertNotEqual(text, whole)
                 (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
                 self.refused("README.md: ")
+
+    def test_readme_parts_that_a_person_moved_are_refused_and_named(self):
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        whole = self.text()
+        part = {name: whole[whole.index(f"<!-- page:{name} -->"):whole.index(f"<!-- /page:{name} -->") + len(f"<!-- /page:{name} -->")] for name in program_pages.PARTS}
+        close = "<!-- /page:get -->"
+        for says, text in {
+            "the parts stand as status, head, ": whole.replace(part["head"], "@").replace(part["status"], part["head"]).replace("@", part["status"]),
+            "the part get holds '## My own words', which is a person's": whole.replace(close, "").replace("They stay, `<b>` and all.\n", "They stay, `<b>` and all.\n" + close + "\n"),
+            "<!-- page:what --> must stand alone on its line": whole.replace("<!-- page:what -->", "Write <!-- page:what --> above it."),
+            "<!-- page:head --> and then": whole + "\n```\n<!-- page:head -->\n<!-- /page:head -->\n```\n",  # an example of the marks
+        }.items():
+            with self.subTest(says):
+                self.assertNotEqual(text, whole)
+                (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
+                self.refused("README.md: .*" + re.escape(says))
+
+    def test_readme_is_written_by_the_sdk_that_the_program_is_pinned_to(self):
+        import app_build
+        pin = lambda commit: (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": commit}), encoding="utf-8")  # noqa: E731
+        self.assertIsNone(program_pages.pinned_tool(self.root))  # no pin
+        old = self.root.parent / "old"
+        (old / "tools").mkdir(parents=True)
+        pin("0" * 40)
+        with mock.patch.object(app_build, "sdk_at", return_value=old) as asked:
+            with self.assertRaisesRegex(program_pages.PageError, "the SDK at 00000000 does not write a README yet"):
+                program_pages.pinned_tool(self.root)
+            (old / "tools/program_pages.py").write_text("import sys\nprint('the old one', *sys.argv[1:])\nraise SystemExit(3)\n", encoding="utf-8")
+            before = self.text()
+            with mock.patch.object(sys, "argv", ["program_pages.py", "readme", str(self.root)]), self.assertRaises(SystemExit) as ended:
+                program_pages.main()
+            self.assertEqual((ended.exception.code, self.text()), (3, before))
+            asked.assert_called_with("0" * 40)
+
+    def own_sdk(self):
+        """An SDK with a history of one commit, and its git."""
+        sdk = self.root.parent / "SDK"
+        for folder in ("tools", "site", "abi"):
+            shutil.copytree(ROOT / folder, sdk / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+        shutil.copyfile(ROOT / ".gitattributes", sdk / ".gitattributes")
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        git = lambda *more: subprocess.run(["git", "-C", str(sdk), *more], check=True, capture_output=True, text=True, env={**who, **os.environ}).stdout.strip()  # noqa: E731
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "the SDK")
+        return sdk, git
+
+    def test_readme_of_a_new_program_is_right_at_once_when_the_list_of_the_family_has_a_change_that_is_not_committed(self):
+        sdk, _ = self.own_sdk()
+        listed = sdk / "site/family.json"
+        listed.write_text(listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"'), encoding="utf-8")
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        env = {**who, **os.environ, "IMPOSSIBLE_TOOLS": str(self.root.parent / "cache")}
+        (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
+        for name, more in (("Console", ()), ("Window", ("--window",))):
+            with self.subTest(name):
+                program = self.root.parent / name
+                made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
+                                      capture_output=True, text=True, timeout=120, env=env)
+                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+                self.assertNotIn("Renamed Here", (program / "README.md").read_text(encoding="utf-8"))
+                self.checked(sdk, program, env=env)
+
+    def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
+        import app_build
+        sdk, git = self.own_sdk()
+        (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": git("rev-parse", "HEAD")}), encoding="utf-8")
+        real, listed = app_build.sdk_at, sdk / "site/family.json"
+        with mock.patch.object(program_pages, "SDK", sdk), mock.patch.object(app_build, "sdk_at", lambda commit: real(commit, sdk, self.root.parent / "cache")):
+            self.assertIsNone(program_pages.pinned_tool(self.root))
+            listed.write_text(listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"'), encoding="utf-8")
+            for change in ("not committed", "committed"):
+                with self.subTest(change):
+                    tool = program_pages.pinned_tool(self.root)
+                    for command in ("readme", "check"):
+                        done = subprocess.run([sys.executable, "-B", str(tool), command, str(self.root), *(["--no-pictures"] if command == "check" else [])], capture_output=True, text=True)
+                        self.assertNotIn("README.md: the part", done.stderr)
+                    self.assertIn("[Impossible OS](", self.text())
+                    self.assertNotIn("Renamed Here", self.text())
+                git("commit", "-qam", "a later one") if change == "not committed" else None
 
     def test_readme_needs_the_files_it_names(self):
         for name, says in (("identity/banner-light.png", "not the other"), ("docs/screenshots/first-run-dark.png", "first-run-dark.png: missing"), ("LICENSE", "LICENSE: missing")):
@@ -307,6 +438,14 @@ class Screenshots(Program):
         self.assertTrue(run.call_args.kwargs["force_private"])
         self.assertLessEqual(run.call_args.kwargs["max_output_bytes"], 1 << 20)
 
+    def test_screenshot_is_written_to_a_drive_of_windows(self):
+        """A program that writes its picture under a file lock cannot do that on the network path of a Linux folder (Calculator, 2026-12-24)."""
+        with mock.patch.object(program_pages.private_desktop, "run", return_value=mock.Mock(returncode=2)) as run, self.assertRaises(program_pages.PageError):
+            program_pages._take(self.capture, "first-run", "dark")
+        command = run.call_args.args[0]
+        for path in (command[command.index("--out") + 1], run.call_args.kwargs["env"]["LOCALAPPDATA"]):
+            self.assertRegex(path, r"^[A-Za-z]:\\")
+
     def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
         draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
         good = {(n, t, s): draw(i * 40, j * 90, 7, s * 2 + 200) for i, n in enumerate(("one", "two")) for j, t in enumerate(program_pages.THEMES) for s in (200,)}
@@ -428,18 +567,18 @@ class Website(Program):
 
     def test_site_has_every_page_and_says_what_app_json_says(self):
         files = self.site()
-        for name in ("index.html", "404.html", "docs/index.html", "docs/start.html", "docs/keys.html", "docs/search.json", "sitemap.xml", "robots.txt", "social.png", "favicon.ico", "CNAME", "img/first-run-dark.png"):
+        for name in ("index.html", "404.html", "docs/index.html", "docs/install.html", "docs/first-window.html", "docs/search.json", "sitemap.xml", "robots.txt", "social.png", "favicon.ico", "CNAME", "img/first-run-dark.png"):
             self.assertIn(name, files)
         home = files["index.html"]
         for said in ("<h1>Sample</h1>", PAGE["line"], "Starts in less than half a second", "No release yet", 'alt="The window of the sample with an empty page"', "https://impossibleos.co/", "git clone https://github.com/rizonesoft/Sample.git Sample"):
             self.assertIn(said, home)
         self.assertNotIn("releases/tag", home)
         self.assertNotIn("Not Public", home)
-        self.assertIn('href="keys.html#save"', files["docs/start.html"])
-        self.assertIn('href="https://github.com/rizonesoft/Sample/blob/main/LICENSE"', files["docs/start.html"])
+        self.assertIn('href="first-window.html#save"', files["docs/install.html"])
+        self.assertIn('href="https://github.com/rizonesoft/Sample/blob/main/LICENSE"', files["docs/install.html"])
         self.assertEqual(files["CNAME"], "sample.impossibleos.co\n")
         self.assertNotIn("404", files["sitemap.xml"])
-        for name in ("index.html", "docs/index.html", "docs/start.html", "docs/keys.html"):  # each page says its own address
+        for name in ("index.html", "docs/index.html", "docs/install.html", "docs/first-window.html"):  # each page says its own address
             self.assertIn(f'<link rel="canonical" href="https://sample.impossibleos.co/{name.removesuffix("index.html")}">', files[name])
         self.assertFalse([n for n, text in files.items() if isinstance(text, str) and re.search(r"\{\{\w+\}\}", text)])
 
@@ -455,11 +594,11 @@ class Website(Program):
         self.assertNotIn("Read the docs", files["index.html"])
 
     def test_site_search_knows_the_words_in_code_and_a_list_leads_to_the_right_page(self):
-        self.guide("start", "# Start here\n\nWhat to do [first](#open-it).\n\n## Open it\n\nPress `Ctrl+F9` twice.\n")
+        self.guide("install", "# Start here\n\nWhat to do [first](#open-it).\n\n## Open it\n\nPress `Ctrl+F9` twice.\n")
         files = self.site()
-        entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "start.html#open-it")
+        entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "install.html#open-it")
         self.assertEqual(entry["k"], "Ctrl+F9")
-        self.assertIn('href="start.html#open-it"', files["docs/index.html"])
+        self.assertIn('href="install.html#open-it"', files["docs/index.html"])
 
     def test_site_refuses_a_guide_that_names_a_version_that_is_not_out(self):
         self.guide("start", "# Start\n\nDownload version 1.2.0 first.\n")
@@ -474,15 +613,15 @@ class Website(Program):
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
                            ("See `docs/gone.md`.", "names docs/gone.md, which is not there"), ("Sample 9.9.9 is out.", "says Sample 9.9.9, and app.json says 0.0.0")):
-            self.guide("keys", f"# Keys\n\nEvery key.\n\n## Save\n\n{text}\n")
+            self.guide("first-window", f"# Keys\n\nEvery key.\n\n## Save\n\n{text}\n")
             with self.subTest(text):
                 if not says:
                     self.site()
                     continue
-                with self.assertRaisesRegex(program_pages.PageError, "docs/guide/keys.md: " + re.escape(says)):
+                with self.assertRaisesRegex(program_pages.PageError, "docs/guide/first-window.md: " + re.escape(says)):
                     self.site()
 
-    def test_two_programs_have_their_own_words_and_colours(self):
+    def test_site_of_two_programs_has_the_words_and_colours_of_each(self):
         one = self.site()
         self.manifest.update(name="Other", label="Another One", version="2.0.0")
         self.manifest["page"].update(line="It does something else entirely.", address="https://other.impossibleos.co/", repository="https://github.com/rizonesoft/Other")
@@ -509,12 +648,12 @@ class Website(Program):
     def test_site_shows_markup_of_a_program_as_text(self):
         self.manifest["page"]["highlights"] = ["It says {{label}} and that is all"]
         self.save()
-        self.guide("start", "# A <script>x()</script> title\n\nA <img src=x onerror=y> lead.\n\n<script>z()</script>\n\n<iframe src='https://bad.example/'></iframe>\n")
+        self.guide("install", "# A <script>x()</script> title\n\nA <img src=x onerror=y> lead.\n\n<script>z()</script>\n\n<iframe src='https://bad.example/'></iframe>\n")
         files = self.site()
-        for name in ("docs/start.html", "docs/index.html", "docs/keys.html"):
+        for name in ("docs/install.html", "docs/index.html", "docs/first-window.html"):
             for bad in ("<script>x", "<script>z", "<img src=x", "<iframe"):
                 self.assertNotIn(bad, files[name])
-        self.assertIn("&lt;script&gt;z()", files["docs/start.html"])
+        self.assertIn("&lt;script&gt;z()", files["docs/install.html"])
         self.assertIn("It says {{label}} and that is all", files["index.html"])
 
     def test_site_shows_the_pictures_of_a_guide_and_not_its_comments(self):
@@ -546,7 +685,7 @@ class Website(Program):
         self.assertIn("<figure", page)
         self.assertNotRegex(page, "picture[0-9a-f]{24}")
         for body, shown, hidden in (
-                ("<!-- note --> Words [x](keys.md).\n\nMore.\n\n<!-- end -->", ("Words", "More."), ()),
+                ("<!-- note --> Words [x](install.md).\n\nMore.\n\n<!-- end -->", ("Words", "More."), ()),
                 ("<!--\n```\nsecret\n```\n-->\n\nAfter.", ("After.",), ("secret",)),
                 ("  ~~~\n  <!-- kept -->\n  ~~~", ("&lt;!-- kept --&gt;",), ()),
                 ("```\n<!-- kept -->", ("&lt;!-- kept --&gt;",), ()),
@@ -578,7 +717,7 @@ class Website(Program):
         shutil.move(self.root / "docs/guide", other)
         self.addCleanup(shutil.rmtree, other, True)
         (self.root / "docs/guide").symlink_to(other, target_is_directory=True)
-        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: is not in the folder of the program"):
+        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/.*: .*a file of the program itself"):
             self.site()
 
     def test_the_first_picture_fits_a_window(self):
@@ -594,17 +733,77 @@ class Website(Program):
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"
-        for body, says in (("[x](gone.md)", "leads nowhere: gone.md"), ("[x](keys.md#gone)", "no such part: keys.html#gone"), ("[x](../../../../etc/passwd)", "leads nowhere"),
+        for body, says in (("[x](gone.md)", "leads nowhere: gone.md"), ("[x](first-window.md#gone)", "no such part: first-window.html#gone"), ("[x](../../../../etc/passwd)", "leads nowhere"),
                            ("[x](http://plain.example/)", "no link a page may have"), ("![x](https://bad.example/x.png)", "loads from another host: https://bad.example/x.png"),
                            ("![x](gone.png)", "leads nowhere: gone.png")):
             with self.subTest(body):
-                self.guide("start", good + body + "\n")
+                self.guide("install", good + body + "\n")
                 with self.assertRaisesRegex(program_pages.PageError, re.escape(says)):
                     self.site()
-        self.guide("start", good)
+        self.guide("install", good)
         (self.root / "docs/screenshots/first-run-dark.png").write_bytes(b"a picture")
         with self.assertRaisesRegex(program_pages.PageError, "first-run-dark.png: the picture is not a PNG"):
             self.site()
+
+    @unittest.skipIf(os.name == "nt", "Windows makes a link only for an administrator")
+    def test_site_takes_no_file_from_outside_the_program(self):
+        outside = self.root.parent / "outside"
+        outside.mkdir()
+        for name, says in (("identity", "identity/icon-256.png: missing, or outside the program"), ("docs/guide", "docs/guide/first-window.md: .*a file of the program itself")):
+            with self.subTest(name):
+                folder, moved = self.root / name, outside / Path(name).name
+                folder.rename(moved)
+                folder.symlink_to(moved, target_is_directory=True)
+                try:
+                    with self.assertRaisesRegex(program_pages.PageError, says):
+                        self.site()
+                finally:
+                    folder.unlink()
+                    moved.rename(folder)
+        (outside / "private.png").write_bytes(b"not for anybody")
+        (self.root / "identity/social-preview.png").symlink_to(outside / "private.png")
+        self.assertNotIn(b"not for anybody", self.site().values())
+
+    def test_site_gives_a_name_with_quotes_whole_to_who_links_it(self):
+        self.manifest["label"] = 'Sample "Pro"'
+        self.save()
+        self.assertIn('property="og:title" content="Sample &quot;Pro&quot;"', self.site()["index.html"])
+
+    def test_site_shows_an_example_that_names_another_host_and_refuses_a_page_that_loads_one(self):
+        self.guide("install", "# Start here\n\nWhat to do first.\n\nWrite `url(https://example.org/font)`:\n\n```\n@import \"https://example.org/x.css\"\n```\n")
+        self.assertIn("url(https://example.org/font)", self.site()["docs/install.html"])
+        for text in ('<p style="background:url(https://bad.example/x)">x</p>', "<style>p{background:url(https://bad.example/x)}</style>", '<script src="https://bad.example/x.js"></script>'):
+            with self.subTest(text):
+                said = []
+                page = mock.Mock(files={"index.html": text}, address="https://sample.impossibleos.co/", fault=said.append)
+                program_site.Site.check(page)
+                self.assertRegex("".join(said), "loads from another host: https://bad.example/x")
+
+    def test_site_of_a_guide_whose_name_ends_in_index_has_its_own_address(self):
+        self.guide("reindex", "# Index it again\n\nWhen the list is old.\n")
+        files = self.site()
+        self.assertIn('<link rel="canonical" href="https://sample.impossibleos.co/docs/reindex.html">', files["docs/reindex.html"])
+        self.assertIn("<loc>https://sample.impossibleos.co/docs/reindex.html</loc>", files["sitemap.xml"])
+        self.assertIn("<loc>https://sample.impossibleos.co/docs/</loc>", files["sitemap.xml"])
+
+    def test_site_stands_at_the_root_of_its_host(self):
+        self.manifest["page"]["address"] = "https://example.org/tools/"
+        self.save()
+        with self.assertRaisesRegex(program_pages.PageError, "stands at the root of its host, and not at https://example.org/tools/"):
+            self.site()
+
+    def test_site_search_knows_what_stands_before_the_first_heading(self):
+        self.guide("short", "# Look inside\n\nFor who builds it.\n\nPress `F12` to inspect.\n")
+        entry = next(e for e in json.loads(self.site()["docs/search.json"]) if e["u"] == "short.html")
+        self.assertEqual((entry["k"], "Press F12 to inspect." in entry["x"]), ("F12", True))
+
+    def test_site_that_gets_its_first_guide_replaces_the_one_without(self):
+        out, held = self.root.parent / "grown", self.root.parent / "held"
+        (self.root / "docs/guide").rename(held)
+        program_site.write(self.site(), out)
+        held.rename(self.root / "docs/guide")
+        program_site.write(self.site(), out)
+        self.assertTrue((out / "docs/index.html").is_file())
 
     def test_site_takes_its_colour_from_the_icon_and_stays_readable(self):
         red = self.site()["style.css"]
@@ -644,6 +843,16 @@ class Website(Program):
         self.assertTrue((out / "index.html").exists())
         self.assertEqual(run().returncode, 2)
 
+    def test_what_the_publishing_job_is_given_is_enough_to_compare_the_site(self):
+        text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
+        listed = re.search(r"name: site\n\s+path: \|\n((?:\s+\S+\n)+?)\n", text)[1].split()
+        self.assertIn("_site", listed)
+        for name in listed[1:]:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name.removeprefix("SDK/"), self.root / name)
+        done = subprocess.run([sys.executable, "-B", str(self.root / "SDK/tools/site/live.py"), "--help"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
     def test_site_workflow_publishes_only_from_a_program_and_only_to_pages(self):
         text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
         build, deploy = text.split("\n  deploy:\n")
@@ -667,10 +876,13 @@ class Drift(Program):
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"], "topics": ["windows", "sample"]}
         self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        self.elsewhere = {}
 
     def get(self, url, token=None):
         if url.startswith("https://api.github.com/"):
             return 200, json.dumps(self.about).encode()
+        if not url.startswith(PAGE["address"]):
+            return self.elsewhere.get(url, 200), b""
         name = url.removeprefix(PAGE["address"]).partition("?")[0]
         name = "404.html" if name.startswith("nothing-is-here") else name + "index.html" if name in ("", "docs/") else name
         return (404 if name == "404.html" else 200), self.live[name]
@@ -686,8 +898,8 @@ class Drift(Program):
         (self.root / "README.md").write_text(text.replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         self.assertRegex("\n".join(self.look()[0]), "README.md: the part what is old")
         (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
-        (self.root / "docs/guide/start.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
-        self.assertRegex("\n".join(self.look()[0]), "docs/guide/start.md: leads nowhere: gone.md")
+        (self.root / "docs/guide/install.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
+        self.assertRegex("\n".join(self.look()[0]), "docs/guide/install.md: leads nowhere: gone.md")
         sample_program.make(self.root)
         readme = self.text()
         for more, says in (("[x](docs/gone.md)", "README.md: leads nowhere: docs/gone.md"), ("[x](../../secret)", "README.md: leads nowhere: ../../secret"), ("Sample 3.0.0 is out.", "README.md: says Sample 3.0.0, and app.json says 0.0.0")):
@@ -702,8 +914,44 @@ class Drift(Program):
         self.assertEqual(len(said), 2)
         self.assertIn('the description of rizonesoft/Sample on GitHub is "Something else", and app.json says', said[0])
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"].rstrip("/"), "topics": ["sample", "windows"]}
-        self.live["docs/keys.html"] += b" "
-        self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/keys.html: is not what the program says (200)"], []))
+        self.live["docs/first-window.html"] += b" "
+        self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/first-window.html: is not what the program says (200)"], []))
+
+    def test_the_site_command_follows_the_links_when_asked(self):
+        given = mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--check", "--links"])
+        for status, says in ((200, None), (403, None), (404, "which is not there any more"), (410, "which is not there any more"), (0, "^1$"), (503, "^1$")):
+            with self.subTest(status), given, mock.patch.object(program_pages.outward, "__defaults__", (lambda url: (status, b""),)):
+                if says:
+                    with self.assertRaisesRegex(SystemExit, says):
+                        program_pages.main()
+                else:
+                    program_pages.main()
+
+    def test_a_link_to_the_issues_or_the_download_that_is_gone_is_named(self):
+        manifest = json.loads((self.root / "app.json").read_text(encoding="utf-8"))
+        (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3"}), encoding="utf-8")
+        asked, files = [], program_pages.site(self.root, members=MEMBERS)
+        gone, unknown = program_pages.outward(files, PAGE["address"], PAGE["repository"], lambda url: asked.append(url) or (404 if url.startswith(PAGE["repository"]) else 200, b""))
+        at = PAGE["repository"]
+        self.assertEqual((gone, unknown), ([f"the website links to {url}, which is not there any more" for url in sorted((at, f"{at}/issues", f"{at}/releases/tag/v1.2.3", *(f"{at}/blob/main/{file}" for file in ("LICENSE", "docs/guide/first-window.md", "docs/guide/install.md"))))], []))
+        self.assertFalse([url for url in asked if "/edit/" in url])  # that page asks for a sign-in: the file is asked for
+
+    def test_every_link_of_the_sample_in_the_workflow_leads_to_a_file_of_the_sdk(self):
+        at = "https://github.com/rizonesoft/ImpossibleSDK"
+        self.assertIn(f"sample_program.py program {at}\n", (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8"))
+        sample_program.make(self.root, at)
+        asked = []
+        program_pages.outward(program_pages.site(self.root, members=MEMBERS), PAGE["address"], at, lambda url: asked.append(url) or (200, b""))
+        named = [url.removeprefix(f"{at}/blob/main/") for url in asked if url.startswith(f"{at}/blob/main/")]
+        self.assertEqual(len(named), 3)
+        self.assertEqual([name for name in named if not (ROOT / name).is_file()], [])
+
+    def test_a_link_to_another_site_that_is_gone_is_named(self):
+        os_site = "https://impossibleos.co/"
+        for status, old, unknown in ((404, [f"the website links to {os_site}, which is not there any more"], []), (495, [f"the website links to {os_site}, which has no good certificate"], []), (0, [], [f"the link of the website to {os_site}: no answer"]), (403, [], [])):
+            with self.subTest(status):
+                self.elsewhere = {os_site: status}
+                self.assertEqual(self.look(), (old, unknown))
 
     def test_a_download_without_its_release_is_named(self):
         manifest = json.loads((self.root / "app.json").read_text(encoding="utf-8"))
@@ -726,6 +974,7 @@ class Drift(Program):
             with self.subTest(answer):
                 old, unknown = self.look(get=lambda url, token=None: answer)
                 self.assertEqual(old, [])
+                unknown = [text for text in unknown if not text.startswith("the link of the website to ")]
                 self.assertEqual(len(unknown), len(self.live))  # each file but CNAME, and the About box
 
     def git(self, where, *arguments):
@@ -834,9 +1083,10 @@ class Drift(Program):
                     self.assertEqual((code, len(issues)), (1, 1))
                     self.assertIn("::warning::not known: the list of the family cannot be read", said)
 
-    def test_repair_runs_with_an_sdk_from_before_the_proof(self):
+    def test_repair_runs_with_an_sdk_from_before_the_proof_and_with_one_that_ends_well_without_the_list(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
         asked = re.search(r"-SimpleMatch '([^']+)' (pinned/\S+?)\)", text)
+        self.assertEqual(asked[1], "program_pages.NotLooked")  # the tool of 8a4589b7 has the proof, and not this
         self.assertIn(asked[1], (ROOT / asked[2].removeprefix("pinned/")).read_text(encoding="utf-8"))  # today's tool has it, so it is used
         self.assertNotIn("run: python pinned/", text)
 
