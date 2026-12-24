@@ -1730,8 +1730,10 @@ void im_text_box_draw(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
     const bool on = usable(tb);
     draw_label(tb, surface, tb->header, tb->parts.header, true, im_engine_states_sample_color(&tb->sm, "HeaderContentPresenter", "Foreground", now_ms,
                im_brush_over(palette, IM_BRUSH_TextControlHeaderForeground, 0, IM_ONE, scale)));
+    /* The style leaves the description as it is. In high contrast Windows gives each text of a control that is off the colour for that. */
+    const bool gray = !on && palette->theme == IM_THEME_HIGH_CONTRAST;
     draw_label(tb, surface, tb->description, tb->parts.description, true,
-               im_brush_over(palette, IM_BRUSH_SystemControlDescriptionTextForegroundBrush, 0, IM_ONE, scale));
+               im_brush_over(palette, gray ? IM_BRUSH_TextControlHeaderForegroundDisabled : IM_BRUSH_SystemControlDescriptionTextForegroundBrush, 0, IM_ONE, scale));
 
     const im_rect box = px_rect(tb->parts.box, scale);
     const im_fixed *corner = im_value(palette, IM_VALUE_ControlCornerRadius);

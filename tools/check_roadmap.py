@@ -169,11 +169,11 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 2): (
         "test",
-        "tests/test_live.py compares the accent line, placeholder, header, description and clear button with real WinUI in 156 frames.",
+        "tests/test_live.py compares the accent line, placeholder, header, description and clear button with real WinUI in 180 frames.",
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 3): (
         "test",
-        "tests/test_control_text_box.py checks the clipboard, undo, redo and the menu, which offers a command only when it has something to do.",
+        "tests/test_control_text_box.py checks the clipboard, undo, redo and the menu, which offers a command only when it has something to do. The box carries these commands out itself; D05 T01 §42 offers them as `im_command` of `ui/command.h`.",
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 4): (
         "test",

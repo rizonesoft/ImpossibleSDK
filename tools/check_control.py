@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -430,6 +432,7 @@ def _check_control_test_file(
     name: str,
     test_path: pathlib.Path | None = None,
     root: pathlib.Path | None = None,
+    objects: str | None = None,
 ) -> tuple[bool, bool]:
     """Prove control test effectiveness by executing tests/test_control_<name>.py against real mutations
     of ui/controls/<name>.c (no static AST token scanning or assert* counting).
@@ -452,8 +455,8 @@ def _check_control_test_file(
         return False, False
     c_text = c_path.read_text(encoding="utf-8")
 
-    with _tf.TemporaryDirectory() as objects:
-        return _mutate_control(eff_root, name, c_text, objects)
+    with contextlib.nullcontext(objects) if objects else _tf.TemporaryDirectory() as kept:
+        return _mutate_control(eff_root, name, c_text, kept)
 
 
 def _mutate_control(eff_root: pathlib.Path, name: str, c_text: str, objects: str) -> tuple[bool, bool]:
@@ -567,7 +570,7 @@ def load_control_cases(root: pathlib.Path, name: str) -> tuple[list[dict] | None
     return matching, mode, None
 
 
-def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
+def check_control(root: pathlib.Path, name: str, objects: str | None = None) -> list[tuple[str, str]]:
     """Return list of (point_name, reason) failures for a control."""
     failures: list[tuple[str, str]] = []
     h_path = root / "ui" / "controls" / f"{name}.h"
@@ -588,7 +591,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
 
     t_text = test_path.read_text(encoding="utf-8", errors="replace") if test_path.is_file() else ""
     has_ctrl_test_registry, has_ctrl_test_behaviour = _check_control_test_file(
-        t_text, name, test_path=test_path, root=root
+        t_text, name, test_path=test_path, root=root, objects=objects
     )
 
     upper = name.upper()
@@ -805,8 +808,10 @@ def audit_all_controls(root: pathlib.Path, strict: bool = False) -> list[str]:
     missing_shipped = sorted(set(PHASE1_DEFERRED_OBLIGATIONS.keys()) - set(discovered))
     for ms in missing_shipped:
         errors.append(f"{ms} [template]: shipped Phase-1 control missing from ui/controls/")
-    for name in discovered:
-        fails = check_control(root, name)
+    # Nearly all the time goes into the kit's portable code, which is compiled alike for each of them: once is enough.
+    with tempfile.TemporaryDirectory() as objects:
+        found = [check_control(root, name, objects) for name in discovered]
+    for name, fails in zip(discovered, found):
         defer_map = {} if strict else PHASE1_DEFERRED_OBLIGATIONS.get(name, {})
         for pt, reason in fails:
             if pt in defer_map:

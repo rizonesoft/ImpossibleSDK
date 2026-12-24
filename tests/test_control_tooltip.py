@@ -1,45 +1,18 @@
-import json
 import os
 import pathlib
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
-if str(_ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(_ROOT / "tools"))
+sys.path[:0] = [str(_ROOT / "tools"), str(_ROOT / "tests")]
 import private_desktop
-
-
-def _ui_sources(root: pathlib.Path) -> list[str]:
-    manifest = json.loads((root / "ui" / "sources.json").read_text(encoding="utf-8"))
-    srcs = [str(root / "ui" / s) for s in manifest["portable"]]
-    for u in ("unicode.c", "unicode_data.c"):
-        up = root / "parts" / "unicode" / u
-        if up.is_file():
-            srcs.append(str(up))
-    return srcs
-
-
-def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
-    return [
-        cc,
-        "-I", str(root),
-        "-I", str(root / "ui"),
-        "-I", str(root / "parts" / "unicode"),
-        *srcs,
-        str(drv),
-        "-o", str(exe),
-    ]
+from native_fixture import linked
 
 
 class TestControlTooltip(unittest.TestCase):
     def test_tooltip_activation_implemented(self):
         root = _ROOT
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(cc, "C compiler required to execute tooltip control test")
         driver = (
             '#include "ui/controls/tooltip.h"\n'
             '#include <string.h>\n'
@@ -56,19 +29,12 @@ class TestControlTooltip(unittest.TestCase):
             drv = pathlib.Path(td) / "driver.c"
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             drv.write_text(driver, encoding="utf-8")
-            srcs = _ui_sources(root)
-            rc = subprocess.run(
-                _compile_args(cc, root, srcs, drv, exe),
-                capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            linked([drv], exe)
             run = private_desktop.run([str(exe)], timeout=30)
             self.assertEqual(run.returncode, 0, "tooltip activation did not open tooltip")
 
     def test_tooltip_template_in_registry(self):
         root = _ROOT
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(cc, "C compiler required to verify compiled template registry")
         driver = (
             '#include <string.h>\n'
             '#include "ui/controls/tooltip.h"\n'
@@ -86,12 +52,7 @@ class TestControlTooltip(unittest.TestCase):
             drv = pathlib.Path(td) / "tpl_driver.c"
             exe = pathlib.Path(td) / ("tpl_driver.exe" if os.name == "nt" else "tpl_driver")
             drv.write_text(driver, encoding="utf-8")
-            srcs = _ui_sources(root)
-            rc = subprocess.run(
-                _compile_args(cc, root, srcs, drv, exe),
-                capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            linked([drv], exe)
             run = private_desktop.run([str(exe)], timeout=30)
             self.assertEqual(run.returncode, 0, "im_template_tooltip() returned a template outside im_templates[]")
 

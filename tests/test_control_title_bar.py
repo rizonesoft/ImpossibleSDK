@@ -1,51 +1,23 @@
-import json
 import os
 import pathlib
-import shutil
 import sys
 import tempfile
 import unittest
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
-if str(_ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(_ROOT / "tools"))
+sys.path[:0] = [str(_ROOT / "tools"), str(_ROOT / "tests")]
 import private_desktop
-
-
-def _ui_sources(root: pathlib.Path) -> list[str]:
-    manifest = json.loads((root / "ui" / "sources.json").read_text(encoding="utf-8"))
-    srcs = [str(root / "ui" / s) for s in manifest["portable"]]
-    for u in ("unicode.c", "unicode_data.c"):
-        up = root / "parts" / "unicode" / u
-        if up.is_file():
-            srcs.append(str(up))
-    return srcs
-
-
-def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
-    return [
-        cc,
-        "-I", str(root),
-        "-I", str(root / "ui"),
-        "-I", str(root / "parts" / "unicode"),
-        *srcs,
-        str(drv),
-        "-o", str(exe),
-    ]
+from native_fixture import linked
 
 
 class TestControlTitleBar(unittest.TestCase):
     def run_control(self, driver):
         root = pathlib.Path(__file__).resolve().parents[1]
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(cc)
         with tempfile.TemporaryDirectory() as td:
             src = pathlib.Path(td) / "driver.c"
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             src.write_text(driver, encoding="utf-8")
-            rc = private_desktop.run(_compile_args(cc, root, _ui_sources(root), src, exe),
-                                capture_output=True, text=True, timeout=90)
-            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            linked([src], exe)
             result = private_desktop.run([str(exe), str(root / "fonts" / "selawk.ttf")], timeout=30, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

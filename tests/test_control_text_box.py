@@ -269,6 +269,23 @@ class TestControlTextBox(unittest.TestCase):
             box("time", 1000).at("down", 404, 16).at("up", 404, 16)
             self.assertEqual(box.text, "")
 
+    def test_in_high_contrast_each_text_of_a_disabled_box_has_the_colour_for_that(self):
+        for theme in (0, 1, 2):
+            with self.box() as box:
+                box("labels", 1, 0, 1)("scale", 300)("place", 420, 90, 300)  # large enough for pixels that are all text
+                strongest = []
+                for on in (1, 0):
+                    rows = box("on", on).picture(self.file, theme)
+                    ground = rows[-1][-1]
+                    far = lambda n: sum(abs((n >> at & 255) - (ground >> at & 255)) for at in (0, 8, 16))
+                    strongest.append([max((n for row in part for n in row), key=far) for part in (rows[3 * TOP:3 * (TOP + 18)], rows[3 * (TOP + 74):3 * (TOP + 90)])])
+                (header, description), (off_header, off_description) = strongest
+                self.assertNotEqual(header, off_header, theme)
+                if theme == 2:  # as real WinUI has it, where the description of the other two stays as it was
+                    self.assertEqual((header, off_header), (description, off_description))
+                else:
+                    self.assertEqual(description, off_description, theme)
+
     def test_what_a_disabled_and_a_read_only_one_take(self):
         with self.box(WORDS) as box:
             box("on", 0)

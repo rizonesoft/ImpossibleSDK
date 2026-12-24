@@ -69,17 +69,14 @@ class DialogTemplates(unittest.TestCase):
 
 class DialogBehaviour(unittest.TestCase):
     def test_dialog(self):
-        import json
         import shutil
         import tempfile
-        sys.path.insert(0, str(ROOT / "tools"))
+        sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
         import private_desktop
+        from native_fixture import linked
 
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(cc)
         cxx = os.environ.get("CXX") or shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
         self.assertIsNotNone(cxx)
-        sources = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]
         unicode_dir = ROOT / "parts/unicode"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("dialog.exe" if os.name == "nt" else "dialog")
@@ -101,10 +98,8 @@ extern "C" bool dialog_cpp_consumer() {
 """, encoding="utf-8")
             consumer = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "ui"),
                         "-I", str(unicode_dir), "-c", str(cpp), "-o", str(obj)]
-            command = [cc, "-std=c23", str(obj), "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
-                       *(str(ROOT / "ui" / path) for path in sources),
-                       str(unicode_dir / "unicode.c"), str(unicode_dir / "unicode_data.c"),
-                       str(ROOT / "samples/gallery/content_dialog.c"), str(ROOT / "tests/fixtures/content_dialog.c"), "-o", str(exe)]
-            for cmd in (consumer, command, [str(exe), str(ROOT / "fonts/selawk.ttf"), str(ROOT / "fonts/selawksb.ttf")]):
+            for cmd in (consumer, [str(exe), str(ROOT / "fonts/selawk.ttf"), str(ROOT / "fonts/selawksb.ttf")]):
+                if cmd is not consumer:
+                    linked([obj, ROOT / "samples/gallery/content_dialog.c", ROOT / "tests/fixtures/content_dialog.c"], exe)
                 result = private_desktop.run(cmd, capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

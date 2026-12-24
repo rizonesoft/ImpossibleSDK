@@ -117,7 +117,9 @@ def check_text_frame(spec, places, width, real, own):
                 skipped[y][max(left, 0):min(right, width)] = b"\1" * (min(right, width) - max(left, 0))
 
     texts = {}
-    for part, inset, below in (("HeaderContentPresenter", 0, 0), ("ContentElement", 2, 2), ("DeleteButton", 8, 8), ("DescriptionPresenter", 0, 1),
+    focus = spec.get("state") == "Focused" or spec["properties"].get("InnerState", "").startswith("Focused")
+    edge = 3 if focus and spec["theme"] == "Contrast" else 2  # there the line of the focus is thick on every side
+    for part, inset, below in (("HeaderContentPresenter", 0, 0), ("ContentElement", edge, edge), ("DeleteButton", 8, 8), ("DescriptionPresenter", 0, 1),
                                ("UpSpinButton", 8, 4), ("DownSpinButton", 8, 4), ("PopupIndicator", 0, 0)):
         if part in places:  # the line of the border reaches into the first unit of the description
             texts[part] = [[round(n * scale) for n in (left + inset, top + below, right - inset, bottom - inset)]
@@ -128,7 +130,7 @@ def check_text_frame(spec, places, width, real, own):
         if part not in places:
             continue
         lines, there = (border(frame, width, places[part][i], scale) for i, frame in enumerate((own, real)))
-        focused = part == "BorderElement" and (spec.get("state") == "Focused" or spec["properties"].get("InnerState", "").startswith("Focused"))
+        focused = part == "BorderElement" and focus
         for side in lines:
             # WinUI's frame of 150 percent is enlarged, with lines of 1.5 pixels. On a screen, as here, they have whole ones: 2.
             thick = (2 if side == "bottom" and focused else 1) * scale

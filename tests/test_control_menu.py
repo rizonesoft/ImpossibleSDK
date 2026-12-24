@@ -1,7 +1,5 @@
 """WinUI menu flyout contract."""
-import json
 import os
-import shutil
 import tempfile
 from pathlib import Path
 import sys
@@ -10,8 +8,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/winui"))
 import templates
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import private_desktop
+from native_fixture import built
 
 
 class MenuTemplates(unittest.TestCase):
@@ -69,16 +68,6 @@ class MenuTemplates(unittest.TestCase):
 
 class MenuBehaviour(unittest.TestCase):
     def test_menu(self):
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(cc)
-        manifest = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))
-        sources = [str(ROOT / "ui" / name) for name in manifest["portable"]]
-        unicode_dir = ROOT / "parts/unicode"
-        sources.extend(str(unicode_dir / name) for name in ("unicode.c", "unicode_data.c"))
         with tempfile.TemporaryDirectory() as td:
-            exe = Path(td) / ("menu.exe" if os.name == "nt" else "menu")
-            command = [cc, "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
-                       *sources, str(ROOT / "tests/fixtures/menu.c"), "-o", str(exe)]
-            for cmd in (command, [str(exe), str(ROOT / "fonts/selawk.ttf")]):
-                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=120)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = private_desktop.run([str(built("menu", td)), str(ROOT / "fonts/selawk.ttf")], capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
