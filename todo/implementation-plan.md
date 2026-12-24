@@ -119,7 +119,7 @@ Sections: 127 | Checklist items: 1218
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
 | [x]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
-| [ ]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
+| [x]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
@@ -365,6 +365,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 118/303 verified sections, 64 ready to run now.
+Progress: 119/303 verified sections, 70 ready to run now.
 
-Checklist: 777/2166 items completed (includes Commit items).
+Checklist: 778/2166 items completed (includes Commit items).
