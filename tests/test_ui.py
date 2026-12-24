@@ -4194,6 +4194,38 @@ class Drawing(unittest.TestCase):
         import run as ref_run
         self.drawn_frames("text_box", 15 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
 
+    def test_a_text_box_frame_with_a_fault_is_told(self):
+        """The comparison with WinUI's frame, on frames that are made here: blocks for letters, and each fault in one of them."""
+        from text_window import check_text_frame
+        for scale in (1, 1.5, 3):
+            width, height = round(120 * scale), round(60 * scale)
+            places = {"BorderElement": [[10, 20, 110, 52]] * 2, "ContentElement": [[14, 24, 100, 48]] * 2}
+
+            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40):
+                rows = [[(240, 240, 240, 255)] * width for _ in range(height)]
+
+                def fill(left, top, right, bottom, color):
+                    for y in range(round(top * scale), round(bottom * scale)):
+                        rows[y][round(left * scale):round(right * scale)] = [(color, color, color, 255)] * (round(right * scale) - round(left * scale))
+                fill(10, 20, 110, 52, 252)
+                for i in range(int(scale + .5)):  # as thick as our own lines are
+                    rows[round(52 * scale) - 1 - i][round(10 * scale):round(110 * scale)] = [(line, line, line, 255)] * round(100 * scale)
+                for left, right in letters:
+                    fill(left, 30 + down, right, 42 + down, text)
+                return bytes(c for row in rows for pixel in row for c in pixel)
+
+            def check(own):
+                real = bytearray(frame())
+                if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
+                    y = round(52 * scale) - 2
+                    real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
+                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "properties": {}}, places, width, bytes(real), own)
+            check(frame())
+            for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
+                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():
+                with self.subTest(scale=scale, fault=name), self.assertRaises(AssertionError):
+                    check(own)
+
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
