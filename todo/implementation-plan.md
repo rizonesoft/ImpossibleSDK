@@ -52,7 +52,7 @@ Sections: 66 | Checklist items: 367
 | [x]    | D01 T02 §4  | Paragraph layout                                  | windows-host                  | 7     |
 | [x]    | D01 T02 §5  | Caret, hit testing and selection                  | windows-host, display-session | 6     |
 | [x]    | D08 T01 §2  | The `app.json` format                             | none                          | 7     |
-| [ ]    | D08 T01 §16 | Contributions land in a line, one proof each      | none                          | 7     |
+| [x]    | D08 T01 §16 | Contributions land in a line, one proof each      | none                          | 7     |
 | [x]    | D09 T02 §1  | Test-only build path for test programs            | windows-host                  | 5     |
 | [x]    | D09 T02 §2  | Opaque `im_window` type                           | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records           | windows-host                  | 6     |
@@ -365,6 +365,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 123/303 verified sections, 65 ready to run now.
+Progress: 124/303 verified sections, 64 ready to run now.
 
 Checklist: 773/2163 items completed (includes Commit items).

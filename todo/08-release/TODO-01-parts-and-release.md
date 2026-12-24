@@ -48,7 +48,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 13 | §13 | First public release | §12 | [ ] |
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
-| 16 | §16 | Contributions land in a line, one proof each | -- | [ ] |
+| 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -419,6 +419,9 @@ Contributions that have to do with each other overtake each other in `tools/cont
 - [x] Commit: `tools: contributions land in a line, one proof each`
 
 **Test checkpoint:** `python3 -m unittest tests.test_contribute` exits 0 on Linux, and each new test fails without the line.
+
+> **Verified:** 2026-12-24 | §16 | 09255d2a0a56d4abf48737e05f347d801160aa32
+> **Review:** `docs/reviews/d08-t01-s16.json`
 
 ## Verification
 
