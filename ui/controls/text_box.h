@@ -110,7 +110,8 @@ typedef struct im_text_box {
     im_fixed click_x, click_y; /* in DIPs */
     im_fixed drag_x, drag_y;
     uint32_t drag_ms;          /* when a drag beyond the edge scrolled last */
-    uint32_t range_start, range_end; /* the word or paragraph that a drag began with */
+    uint32_t range_start, range_end; /* the word, line or paragraph that a drag began with */
+    uint8_t range_unit;              /* what a drag goes on by */
     bool touching, held;       /* a finger is down and has not gone on; it stayed until a word was selected */
     int gripper;               /* 0 none, 1 the start and 2 the end is dragged by a finger */
     im_fixed gripper_way;      /* from the middle of its line down to its disc */

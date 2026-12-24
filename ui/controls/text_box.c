@@ -750,11 +750,32 @@ static bool hit(const im_text_box *tb, im_fixed x, im_fixed y, im_caret_pos *pos
     return true;
 }
 
-/* The word around a character with the spaces after it, or its whole paragraph with the line end. */
-static void range_at(const im_text_box *tb, uint32_t character, bool paragraph, uint32_t *start, uint32_t *end) {
+enum { BY_CHARACTER, BY_WORD, BY_LINE, BY_PARAGRAPH, BY_ALL };
+
+/* What a click takes: in the text a word with the second and a paragraph with the third, and before the text a line with the first. */
+static uint8_t unit_of(const im_text_box *tb, im_fixed x) {
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    if (tb->flow_rtl ? x >= seen.right : x < seen.left) return tb->click_count == 1u ? BY_LINE : tb->click_count == 2u ? BY_PARAGRAPH : BY_ALL;
+    return tb->click_count == 1u ? BY_CHARACTER : tb->click_count == 2u ? BY_WORD : BY_PARAGRAPH;
+}
+
+/* The word around a character with the spaces after it, or its whole line or paragraph with the line end. */
+static void range_at(const im_text_box *tb, uint32_t character, uint8_t unit, uint32_t *start, uint32_t *end) {
     const im_edit *e = &tb->edit;
     uint32_t s = character;
-    if (paragraph) {
+    if (unit == BY_ALL) {
+        *start = 0u;
+        *end = e->len;
+        return;
+    }
+    if (unit == BY_LINE) {
+        uint32_t line = 0u;
+        while (line + 1u < tb->para.line_count && tb->para.lines[line + 1u].byte_start <= character) line++;
+        *start = tb->para.lines[line].byte_start;
+        *end = line + 1u < tb->para.line_count ? tb->para.lines[line + 1u].byte_start : e->len;
+        return;
+    }
+    if (unit == BY_PARAGRAPH) {
         while (s && e->text[s - 1u] != '\n') s--;
         uint32_t t = character;
         while (t < e->len && e->text[t] != '\n') t++;
@@ -778,8 +799,8 @@ static bool drag_to(im_text_box *tb, im_fixed x, im_fixed y, uint32_t now_ms) {
     im_caret_pos pos;
     uint32_t character, start, end;
     if (!hit(tb, x, y, &pos, &character)) return false;
-    if (tb->click_count < 2u) return select_to(tb, tb->edit.anchor, pos.byte_offset, pos.affinity, false, now_ms);
-    range_at(tb, character, tb->click_count == 3u, &start, &end);
+    if (tb->range_unit == BY_CHARACTER) return select_to(tb, tb->edit.anchor, pos.byte_offset, pos.affinity, false, now_ms);
+    range_at(tb, character, tb->range_unit, &start, &end);
     if (start < tb->range_start) return select_to(tb, tb->range_end, start, IM_CARET_LEADING, false, now_ms);
     return select_to(tb, tb->range_start, end > tb->range_end ? end : tb->range_end, IM_CARET_TRAILING, false, now_ms);
 }
@@ -837,8 +858,9 @@ static bool press(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixe
     count_click(tb, x, y, CLICK_WAY, time_of(ev, now_ms));
     tb->has_preferred_x = false;
     if (!hit(tb, x, y, &pos, &character)) return false;
-    if (tb->click_count > 1u) {
-        range_at(tb, character, tb->click_count == 3u, &tb->range_start, &tb->range_end);
+    tb->range_unit = unit_of(tb, x);
+    if (tb->range_unit != BY_CHARACTER) {
+        range_at(tb, character, tb->range_unit, &tb->range_start, &tb->range_end);
         return select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
     }
     return select_to(tb, ev->mods & IM_INPUT_MOD_SHIFT ? tb->edit.anchor : pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
@@ -975,7 +997,7 @@ static void tap(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed 
         (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
         return;
     }
-    range_at(tb, character, tb->click_count == 3u, &tb->range_start, &tb->range_end);
+    range_at(tb, character, tb->click_count == 3u ? BY_PARAGRAPH : BY_WORD, &tb->range_start, &tb->range_end);
     (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
 }
 
