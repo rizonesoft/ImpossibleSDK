@@ -1,4 +1,5 @@
 """Impossible UI draws what it should, and stays something the OS can take."""
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -4310,6 +4311,79 @@ class Drawing(unittest.TestCase):
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
                                             ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
+
+    def test_every_button_frame_is_drawn_and_a_wrong_one_is_noticed(self):
+        """All that the live comparison asks for, before a real button has to be there, and what that comparison refuses."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        import button_window as bw
+        inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
+        rows = [r for r in bw.state_matrix(inputs) if r["scale"] == 2]
+        self.assertEqual(len(rows), 26 * 3)
+        for node in (n for spec in inputs.values() for n in bw._nodes(spec) if n["control"] == "PathIcon"):
+            self.assertEqual((node["properties"]["Width"], node["properties"]["Data"]), bw.symbol(1))
+        colors = ["FF0078D4", "FF4CC2FF", "FF60CDFF", "FF99EBFF", "FF005FB8", "FF003E92", "FF001A68"]
+        contrast = ["FF000000", "FFFFFFFF", "FF000000", "FFFFFF00", "FF1AEBFF", "FF000000", "FF3FF23F"]
+        shown = {}
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            def draw(row):
+                path = Path(folder) / (row["id"] + ".txt")
+                kv = self._spec_to_control_file_kv(row, 400, 128, contrast if row["theme"] == "Contrast" else colors,
+                                                   ["font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf")])
+                path.write_text("\n".join([*kv, *bw.lines(row, "8080FF"), ""]), encoding="utf-8")
+                return private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)],
+                                           capture_output=True, timeout=300)
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                every = list(pool.map(draw, rows))
+            for row, done in zip(rows, every):
+                self.assertEqual(done.returncode, 0, row["id"])
+                shown[row["id"]] = done.stdout[-400 * 128 * 4:]
+                self.assertEqual(done.stdout[:-400 * 128 * 4].count(b"\0"), 7, row["id"])
+            plain = {**next(r for r in rows if r["id"] == "repeat_button-Normal-Dark-200"), "properties": {"Width": 140, "Height": 32}}
+            empty = draw(plain).stdout[-400 * 128 * 4:]
+        by_id = {row["id"]: row for row in rows}
+        # Where the text of a repeat button stands, as WinUI's record of the layout would say it.
+        text = {"Type": "TextBlock", "Name": "", "Rect": {"X": 74, "Y": 22, "Width": 52, "Height": 20}, "Children": []}
+        record = {"layout": {"Type": "Grid", "Name": "", "Rect": {}, "Children": [text]}}
+        for theme in ("Dark", "Light", "Contrast"):
+            name = f"repeat_button-Normal-{theme}-200"
+            real = shown[name]
+            bw.check_pixels(by_id[name], real, real, record)
+            wrong = [f"repeat_button-{state}-{theme}-200" for state in ("PointerOver", "Pressed", "Disabled", "Focus")]
+            wrong.append(f"toggle_button-Checked-{theme}-200")
+            for other in wrong:
+                with self.subTest(theme=theme, other=other), self.assertRaises(AssertionError):
+                    bw.check_pixels(by_id[name], real, shown[other], record)
+        real = shown["repeat_button-Normal-Dark-200"]
+        for name, other in (("moved 3 pixels", real[-12:] + real[:-12]), ("no text", empty)):
+            with self.subTest(name), self.assertRaises(AssertionError):
+                bw.check_pixels(by_id["repeat_button-Normal-Dark-200"], real, other, record)
+
+    def test_button_input_is_told_as_the_script_goes(self):
+        """The four scripts of the live comparison on the kit's buttons, with what the pinned source says of each step."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from button_window import check_script, script_lines
+        specs = {k: v for k, v in ref_run.load_case_specs(ROOT / "reference/cases/buttons.json").items() if k.startswith("buttons-script-")}
+        self.assertEqual(len(specs), 4)
+        # Mouse, Space, Enter, finger and pen click; the barrel button, another key, Escape and leaving do not. A repeat button clicks as it goes down.
+        clicks = {"RepeatButton": [0, 2, 3, 4, 5, 8, 11, 14, 17, 20]}
+        toggles = ["Checked", "Indeterminate", "Unchecked"] * 2
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "script.txt"
+            for name, spec in specs.items():
+                kind, want = spec["control"], []
+                for n, step in enumerate(clicks.get(kind, [0, 2, 3, 4, 5, 23])):
+                    want += [{"Step": f"{step}:x", "Event": e} for e in ([toggles[n]] if kind == "ToggleButton" else []) + ["Click"]]
+                path.write_text("\n".join([*self._spec_to_control_file_kv(spec, 200, 64, ["FF000000"] * 7, []), *script_lines(spec), ""]), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)],
+                                           capture_output=True, timeout=300)
+                self.assertEqual(done.returncode, 0, name)
+                record = {"is_checked": False, "script_log": {"Events": want, "FinalState": {"focused": "x"}}}
+                check_script(spec, done.stdout, record)
+                record["script_log"]["Events"] = want[:-1]
+                with self.assertRaises(AssertionError):
+                    check_script(spec, done.stdout, record)
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))

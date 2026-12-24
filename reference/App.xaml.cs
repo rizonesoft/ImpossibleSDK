@@ -372,6 +372,7 @@ public partial class App : Application
             results["highlight"] = GetSysColor(13);
             results["highlight_text"] = GetSysColor(14);
             results["gray_text"] = GetSysColor(17);
+            results["link"] = GetSysColor(26);
 
             var items = new (string id, FrameworkElement el, int w, int h)[]
             {
@@ -1068,6 +1069,9 @@ public partial class App : Application
                 searchSlot.Children.Add(new Image { Source = searchIcon, Width = 16, Height = 16, IsHitTestVisible = false,
                     HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,0,8,0) });
                 contentBar.Content = searchSlot;
+                break;
+            case "AutomationProperties.Name":
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(el, val.GetString() ?? "");
                 break;
             case "Content":
                 if (el is ContentControl cc) cc.Content = val.GetString() ?? "";
@@ -2458,6 +2462,11 @@ public partial class App : Application
             if (element is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton tbEl)
             {
                 entry["is_checked"] = tbEl.IsChecked;
+            }
+            if (element.GetType() is var kind && (kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.RepeatButton) ||
+                kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton) || kind == typeof(HyperlinkButton)))
+            {
+                entry["peer_class"] = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element).GetClassName();
             }
             if (element is Microsoft.UI.Xaml.Controls.Primitives.RangeBase rbEl)
             {

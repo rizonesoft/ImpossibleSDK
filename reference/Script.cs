@@ -536,7 +536,7 @@ public static class Script
     private const uint PT_PEN = 0x00000003, PEN_MASK_PRESSURE = 0x00000001;
     private static IntPtr s_pen;
 
-    private static void SendPen(POINT at, uint flags)
+    private static void SendPen(POINT at, uint flags, uint penFlags = 0)
     {
         if (s_pen == IntPtr.Zero) s_pen = CreateSyntheticPointerDevice(PT_PEN, 1, 1);
         if (s_pen == IntPtr.Zero) throw new InvalidOperationException($"CreateSyntheticPointerDevice failed (err={Marshal.GetLastWin32Error()})");
@@ -546,7 +546,7 @@ public static class Script
             pen = new POINTER_PEN_INFO
             {
                 pointerInfo = new POINTER_INFO { pointerType = PT_PEN, pointerFlags = flags, ptPixelLocation = at },
-                penMask = PEN_MASK_PRESSURE, pressure = (flags & POINTER_FLAG_INCONTACT) != 0 ? 512u : 0u,
+                penFlags = penFlags, penMask = PEN_MASK_PRESSURE, pressure = (flags & POINTER_FLAG_INCONTACT) != 0 ? 512u : 0u,
             },
         };
         if (!InjectSyntheticPointerInput(s_pen, new[] { info }, 1))
@@ -964,6 +964,7 @@ public static class Script
         RoutedEventHandler toggledHandler = (_, e) => Record("Toggled", "", e.OriginalSource);
         RoutedEventHandler checkedHandler = (_, e) => Record("Checked", "", e.OriginalSource);
         RoutedEventHandler uncheckedHandler = (_, e) => Record("Unchecked", "", e.OriginalSource);
+        RoutedEventHandler indeterminateHandler = (_, e) => Record("Indeterminate", "", e.OriginalSource);
         SelectionChangedEventHandler selectionChangedHandler = (_, _) => Record("SelectionChanged", "", target);
 
         // Observe the complete application event stream independently of the routed input log.
@@ -992,7 +993,7 @@ public static class Script
         target.AddHandler(UIElement.TappedEvent, tapped, true);
         if (target is ButtonBase bb) bb.Click += clickHandler;
         if (target is ToggleSwitch ts) ts.Toggled += toggledHandler;
-        if (target is ToggleButton tb) { tb.Checked += checkedHandler; tb.Unchecked += uncheckedHandler; }
+        if (target is ToggleButton tb) { tb.Checked += checkedHandler; tb.Unchecked += uncheckedHandler; tb.Indeterminate += indeterminateHandler; }
         if (target is ListView lvTarget) lvTarget.SelectionChanged += selectionChangedHandler;
 
         // Save the user's cursor position so scripted pointer runs snap it back on exit.
@@ -1434,6 +1435,20 @@ public static class Script
                         break;
                     }
 
+                    case "pen_tap":
+                    case "pen_barrel_tap":
+                    {
+                        // The barrel button of a pen is its right button: such a tap is no click.
+                        var pt = TargetScreenPoint(window, target, step.X, step.Y, requireInside: true, step: currentStep);
+                        uint barrel = step.Action == "pen_barrel_tap" ? 1u /* PEN_FLAG_BARREL */ : 0u;
+                        EnsureForeground(hwnd, currentStep);
+                        SendPen(pt, POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT, barrel);
+                        await Task.Delay(80);
+                        SendPen(pt, POINTER_FLAG_UP, barrel);
+                        await Task.Delay(120);
+                        break;
+                    }
+
                     case "touch_down":
                     {
                         var pt = TargetScreenPoint(window, target, step.X, step.Y, requireInside: true, step: currentStep);
@@ -1575,7 +1590,7 @@ public static class Script
             target.RemoveHandler(UIElement.TappedEvent, tapped);
             if (target is ButtonBase bb2) bb2.Click -= clickHandler;
             if (target is ToggleSwitch ts2) ts2.Toggled -= toggledHandler;
-            if (target is ToggleButton tb2) { tb2.Checked -= checkedHandler; tb2.Unchecked -= uncheckedHandler; }
+            if (target is ToggleButton tb2) { tb2.Checked -= checkedHandler; tb2.Unchecked -= uncheckedHandler; tb2.Indeterminate -= indeterminateHandler; }
             if (target is ListView lvTarget2) lvTarget2.SelectionChanged -= selectionChangedHandler;
             if (runError != null)
             {

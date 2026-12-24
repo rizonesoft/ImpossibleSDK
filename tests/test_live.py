@@ -4635,6 +4635,64 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_scroll(tmp, out, specs[row["id"]], row, ["FF000000"]*7)
 
+    def compare_button(self, tmp, out, spec, record, colors, link="000000"):
+        import run as ref_run
+        import test_ui
+        from button_window import check_button_dump, check_pixels, lines
+
+        width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
+        self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
+                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+        font = ref_run.to_win_path(ROOT / "fonts/selawk.ttf")
+        source = Path(tmp) / "button.txt"
+        source.write_text("\n".join([*test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, [f"font={font}"]), *lines(spec, link), ""]),
+                          encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        offset = -4 * width * height
+        check_button_dump(spec, run.stdout[:offset], record)
+        check_pixels(spec, (out / record["file"]).read_bytes(), run.stdout[offset:], record)
+
+    def test_live_buttons(self):
+        import run as ref_run
+        from button_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), 26*8)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="buttons-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertCountEqual([row["id"] for row in manifest["cases"]], specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in manifest["cases"]:
+                with self.subTest(case=row["id"]):
+                    self.compare_button(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_button_input(self):
+        """The same mouse, keys, finger and pen on the four kinds of button, WinUI's and the kit's."""
+        import run as ref_run
+        import test_ui
+        from button_window import check_script, script_lines
+        inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
+        specs = {k: v for k, v in inputs.items() if k.startswith("buttons-script-")}
+        self.assertEqual(len(specs), 4)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="buttons-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            rows = json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]
+            self.assertCountEqual([row["id"] for row in rows], specs.keys())
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    spec = specs[row["id"]]
+                    source = Path(tmp) / "script.txt"
+                    source.write_text("\n".join([*test_ui.Drawing._spec_to_control_file_kv(spec, 200, 64, ["FF000000"] * 7, []),
+                                                 *script_lines(spec), ""]), encoding="utf-8")
+                    run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                                          capture_output=True, timeout=60)
+                    check_script(spec, run.stdout, row)
+
     def compare_menu(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -4991,6 +5049,11 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(scrolls), 15*4)
             contrast.update(scrolls)
+            from button_window import state_matrix as button_matrix
+            buttons = {s["id"]: s for s in button_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
+                       if s["theme"] == "Contrast"}
+            self.assertEqual(len(buttons), 26*4)
+            contrast.update(buttons)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5067,6 +5130,10 @@ class LiveReference(unittest.TestCase):
                 if cid in menus:
                     with self.subTest(case=cid):
                         self.compare_menu(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in buttons:
+                    with self.subTest(case=cid):
+                        self.compare_button(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
                     continue
                 if cid in scrolls:
                     with self.subTest(case=cid):

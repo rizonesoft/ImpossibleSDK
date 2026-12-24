@@ -800,8 +800,10 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
     bool has_text = btn->font && label && len > 0u, has_icon = icon != IM_ICON_NONE;
     if (!has_text && !has_icon) return;
     bool rtl = im_engine_node_is_rtl(btn->node);
-    uint32_t fg = im_engine_states_sample_color(&btn->sm, "ContentPresenter", "Foreground", now_ms,
+    /* The part of a hyperlink button binds no foreground: it inherits the one of the style. */
+    uint32_t fg = im_engine_states_sample_color(&btn->sm, NULL, "Foreground", now_ms,
                                          im_brush_over(&surface->palette, IM_BRUSH_ButtonForeground, 0, IM_ONE, surface->scale));
+    fg = im_engine_states_sample_color(&btn->sm, "ContentPresenter", "Foreground", now_ms, fg);
     im_fixed side = has_icon ? btn_whole(btn_scaled(16 * IM_ONE, surface->scale)) : 0;
     im_fixed gap = has_icon && has_text ? btn_whole(btn_scaled(8 * IM_ONE, surface->scale)) : 0;
     im_fixed room = bounds.right - bounds.left - side - gap;
@@ -822,11 +824,12 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
     im_fixed text_width = has_text ? layout.width : 0;
     im_fixed left = bounds.left + (has_icon ? btn_whole((bounds.right - bounds.left - side - gap - text_width) / 2) : 0);
     if (has_icon) {
+        /* im_icon_draw takes units, and this place is whole pixels. */
         im_rect box;
-        box.left = rtl ? left + text_width + gap : left;
-        box.right = box.left + side;
-        box.top = bounds.top + btn_whole((bounds.bottom - bounds.top - side) / 2);
-        box.bottom = box.top + side;
+        box.left = dev_to_logical(rtl ? left + text_width + gap : left, surface->scale);
+        box.top = dev_to_logical(bounds.top + btn_whole((bounds.bottom - bounds.top - side) / 2), surface->scale);
+        box.right = box.left + dev_to_logical(side, surface->scale);
+        box.bottom = box.top + dev_to_logical(side, surface->scale);
         (void)im_icon_draw(surface, alloc, icon, IM_ICON_REGULAR, box, fg, fg, rtl);
         if (!rtl) left += side + gap;
     }
