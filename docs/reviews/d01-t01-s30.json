@@ -1,0 +1,118 @@
+{
+  "ref": "D01 T01 \u00a730",
+  "title": "One map of what repositories take from each other",
+  "implementation_sha": "58f859a745e743b7c21359857d0c784ab8d19ff5",
+  "date": "2026-12-24",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-interface/D01-T01-s30.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "python3 -m unittest tests.test_family_sync -k rows -> Ran 22 tests in 76.361s, OK",
+    "Build, https://github.com/rizonesoft/ImpossibleSDK/actions/runs/51490575986 -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-interface/D01-T01-s30.md",
+    "verdict": "capped",
+    "candidate": "ad993af6721a776c5f238855e3414814de8ee761",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-interface/D01-T01-s30.md",
+    "candidate": "6eefe8683790a538e3348f4978dc6cc497ee8cb1",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "6eefe8683790a538e3348f4978dc6cc497ee8cb1",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 7,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-23T09:02:10Z",
+      "candidate": "a3c164d181afa9862331466e606453588796d678",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T09:40:57Z",
+      "candidate": "a6dcfee800c16b8cfefed8a13fbbc94df7c34a13",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T10:14:14Z",
+      "candidate": "c20828f4fb02c368daf953dfe21f82266c1d87f8",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T20:25:56Z",
+      "candidate": "ad993af6721a776c5f238855e3414814de8ee761",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
