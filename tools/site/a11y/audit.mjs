@@ -204,12 +204,13 @@ try {
   await context.close();
 
   // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
-  for (const width of [390, 1440]) {
-    const plain = await browser.newContext({javaScriptEnabled: false, viewport: {width, height: 900}}), still = await plain.newPage();
+  for (const width of [390, 1440]) for (const without of ['without scripts', 'its script not loaded']) {
+    const refused = without === 'without scripts', plain = await browser.newContext({javaScriptEnabled: !refused, viewport: {width, height: 900}}), still = await plain.newPage();
+    if (!refused) await still.route('**/app.js', route => route.abort());
     for (const path of pages) {
       await still.goto(`${base}/${path}`);
-      if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, without scripts: the menu cannot be reached`);
-      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, without scripts: ${dead} is shown and does nothing`);
+      if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, ${without}: the menu cannot be reached`);
+      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
     }
     await plain.close();
   }

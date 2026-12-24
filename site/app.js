@@ -45,7 +45,11 @@ async function find() {
   const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return close();
   const mine = ++asked;
-  try { entries ??= await (await fetch(base + 'docs/search.json')).json(); } catch { entries = undefined; }
+  try {
+    const all = entries ?? await (await fetch(base + 'docs/search.json')).json();
+    if (!all.every(e => ['u', 't', 'h', 'x'].every(k => typeof e[k] === 'string'))) throw new TypeError('not a list to search in');
+    entries = all;
+  } catch { entries = undefined; }
   if (mine !== asked) return; /* a newer search, or the list was closed */
   const score = e => words.reduce((sum, w) => {
     const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase(), k = (e.k || '').toLowerCase();
