@@ -92,7 +92,7 @@ class Edit:
             self.say("type", text="\n")
         elif what in ("Ctrl+Z", "Ctrl+Y"):
             self.say("undo" if what == "Ctrl+Z" else "redo")
-        elif keys[-1] in ("Left", "Right", "Up", "Down", "Home", "End", "A", "Tab"):
+        elif what == "SelectAll" or keys[-1] in ("Left", "Right", "Up", "Down", "Home", "End", "A", "Tab"):
             self.say("move", self.bytes_at(after["at"]), self.bytes_at(after["at"] + after["length"]))
         else:
             raise AssertionError(what)
@@ -111,11 +111,12 @@ class EditTest(unittest.TestCase):
         """Text, selection and what Ctrl+Z and Ctrl+Y could do, after each of its steps."""
         steps = 0
         for case in self.cases:
-            if case["name"].startswith(("words_", "clusters_")):
-                continue
+            if not case["name"].startswith(("undo_", "most_", "case_", "ends_", "edits_")):
+                continue  # what belongs to the control plays in tests/test_text_trace.py
             with self.subTest(case=case["name"]), Edit(self.exe) as edit:
-                for word, value in case.get("set", {}).items():
-                    edit.say(word, value)
+                edit.say("most", case["rules"]["most"])
+                edit.say("case", {0: 0, 1: 2, 2: 1}[case["rules"]["casing"]])
+                edit.say("many", case["rules"]["many"])
                 start = case["steps"][0]
                 edit.say("set", text=start["text"])
                 edit.say("select", edit.bytes_at(start["at"]), edit.bytes_at(start["at"] + start["length"]))

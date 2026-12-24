@@ -29,6 +29,16 @@ ASIDE = {
     ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have",
 } | {("tap_twice", n): "the menu that it shows over the selection of the step before takes one of the two taps" for n in range(2, 12, 2)}
 
+NAMES = """
+undo_words undo_erased undo_moved undo_waited undo_replaced undo_pasted undo_cut undo_deleted undo_then_type undo_lines
+undo_after_text_is_set undo_cleared most_5 most_5_pairs most_5_lines most_5_set most_4 most_4_pairs most_4_lines most_4_set case_Upper
+case_Lower ends_one ends_many refused read_only words_right words_left steps_right erase_words delete_words collapse lines other_keys
+click_words click_places click_lines click_beside drag drag_selected menu_nothing_on_the_clipboard menu_text_on_the_clipboard menu_chosen
+click_right told edits_1 edits_2 edits_3 words_0 words_back_0 words_1 words_back_1 words_2 words_back_2 words_3 words_back_3 words_4
+words_back_4 words_5 words_back_5 words_6 words_back_6 clusters_Right clusters_Left clusters_Delete clusters_Back ends pages overtype
+overtype_lines reveal rtl_latin rtl_hebrew tap tap_twice tap_held tap_lines
+"""
+
 
 class Replay:
     """One recorded case. `real` is the state after the step that was played last, for the places of the characters."""
@@ -252,6 +262,7 @@ class TextTraceTest(unittest.TestCase):
             return wrong
 
     def test_it_does_what_the_real_one_did(self):
+        self.assertEqual(NAMES.split(), list(self.cases))  # none is left out of the recording
         steps = 0
         for name, case in self.cases.items():
             if BY_WINDOWS.match(name) or name == "told":
