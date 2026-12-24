@@ -153,7 +153,7 @@ class Redraw(unittest.TestCase):
                 self.assertEqual(changed, set())
 
     def test_impossible_brand_is_known_by_each_address_of_github(self):
-        for origin in ("git@github.com:rizonesoft/ImpossibleBrand.git", "ssh://git@github.com/rizonesoft/ImpossibleBrand", "https://someone@github.com/rizonesoft/ImpossibleBrand.git"):
+        for origin in ("git@github.com:rizonesoft/ImpossibleBrand.git", "ssh://git@github.com/rizonesoft/ImpossibleBrand", "https://github.com/rizonesoft/ImpossibleBrand"):
             with self.subTest(origin=origin), tempfile.TemporaryDirectory() as folder:
                 self.assertIsNone(self.redraw(folder, self.drawn, origin=origin)[0])
 
@@ -241,7 +241,8 @@ class Redraw(unittest.TestCase):
 
     def test_a_folder_that_is_not_impossible_brand_is_refused(self):
         for options in ({"name": "os"}, {"name": "nowhere"}, {"name": "Brand/identity"}, {"origin": None}, {"origin": "https://github.com/rizonesoft/ImpossibleSDK.git"}, {"origin": "https://github.com/another-owner/ImpossibleBrand.git"},
-                        {"origin": "https://git.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://github.com.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "/tmp/rizonesoft/ImpossibleBrand"},
+                        {"origin": "https://git.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://github.com.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "/tmp/rizonesoft/ImpossibleBrand"}, {"origin": "git@github.com/rizonesoft/ImpossibleBrand.git"},
+                        {"origin": "github.com/rizonesoft/ImpossibleBrand"}, {"origin": "https://github.com/rizonesoft/ImpossibleBrand.git/../../another-owner/ImpossibleBrand"}, {"origin": "https:/github.com/rizonesoft/ImpossibleBrand"},
                         {"linked": "identity/sdk"}, {"linked": "identity/sdk/png"}, {"linked": "identity/sdk/icon"}, {"linked": "build"}):
             with self.subTest(**options), tempfile.TemporaryDirectory() as folder:
                 ended, changed = self.redraw(folder, self.fail, **options)
