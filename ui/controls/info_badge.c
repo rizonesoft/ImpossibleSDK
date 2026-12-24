@@ -84,6 +84,7 @@ static bool measure(im_info_badge *b) {
     bool value = state[0] == 'V', dot = state[0] == 'D';
     bool letter = !value && !dot && icon_of(o) == IM_ICON_NONE;
     b->text_len = value ? write_number(o, b->text) : letter ? write_letter(o->letter, b->text) : 0;
+    b->text[b->text_len] = 0;
     im_fixed w = 0, h = 0;
     if (value || letter) {
         if (!o->font || !b->text_len || !o->alloc.alloc || !o->alloc.realloc || !o->alloc.free) return false;
@@ -159,7 +160,7 @@ static im_peer_result publish(im_info_badge *b) {
     if (!b->tree) return IM_PEER_OK;
     im_peer_result r = im_peer_set_bounds(b->tree, b->peer, b->bounds);
     if (r == IM_PEER_OK && b->tree) r = im_peer_set_state_flags(b->tree, b->peer, peer_flags(b));
-    return r == IM_PEER_OK && b->tree ? im_peer_set_content(b->tree, b->peer, b->text, b->text_len) : r;
+    return r == IM_PEER_OK && b->tree ? im_peer_set_content(b->tree, b->peer, b->text_len ? b->text : "", b->text_len) : r;
 }
 
 bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *options, uint32_t now_ms) {
@@ -173,8 +174,13 @@ bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *opt
     im_engine_states_go_to(&next.states, im_state_info_badge(options), now_ms);
     next.bounds.right = next.bounds.left + next.width;
     next.bounds.bottom = next.bounds.top + next.height;
+    im_info_badge prev = *badge;
+    if (publish(&next) != IM_PEER_OK) {
+        (void)publish(&prev);
+        return false;
+    }
     *badge = next;
-    return publish(badge) == IM_PEER_OK;
+    return true;
 }
 
 bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_corner corner, const im_fixed margin[4]) {
@@ -187,8 +193,14 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
     im_fixed gap = margin[start ? 0 : 2];
     im_fixed x = left ? owner.left + gap : owner.right - gap - badge->width;
     im_fixed y = top ? owner.top + margin[1] : owner.bottom - margin[3] - badge->height;
+    im_rect old_bounds = badge->bounds;
     badge->bounds = (im_rect){x, y, x + badge->width, y + badge->height};
-    return publish(badge) == IM_PEER_OK;
+    if (publish(badge) != IM_PEER_OK) {
+        badge->bounds = old_bounds;
+        (void)publish(badge);
+        return false;
+    }
+    return true;
 }
 
 static im_fixed pixels(im_fixed dip, im_fixed scale) {

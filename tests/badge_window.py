@@ -3,7 +3,7 @@ import struct
 
 STYLES = ("Default", "Attention", "Informational", "Success", "Caution", "Critical")
 CORNERS = (("Top", "Right"), ("Top", "Left"), ("Bottom", "Right"), ("Bottom", "Left"))
-DUMP = 4 * 8 + 4 + 32
+DUMP = 4 * 8 + 4 + 32 + 4 + 32 + 32
 IDS = 34
 
 
@@ -61,7 +61,10 @@ def check_dump(spec, data, record):
     values = struct.unpack_from("<8i", data)
     bounds, content = values[:4], values[4:]
     role, = struct.unpack_from("<i", data, 32)
-    name = data[36:].split(b"\0", 1)[0].decode()
+    name = data[36:68].split(b"\0", 1)[0].decode()
+    state_flags, = struct.unpack_from("<I", data, 68)
+    owner_name = data[72:104].split(b"\0", 1)[0].decode()
+    inv = data[104:136].split(b"\0", 1)[0].decode()
     badges = [n for n in walk(record["layout"]) if n["Type"] == "InfoBadge"]
     if len(badges) != 1:
         raise AssertionError(f"{spec['id']}: {len(badges)} badges in WinUI's layout")
@@ -81,6 +84,13 @@ def check_dump(spec, data, record):
         raise AssertionError(f"{spec['id']}: the peer is named {name!r}")
     if (role == 21) != bool(name):
         raise AssertionError(f"{spec['id']}: role {role} for {name!r}")
+    if inv != "controls:InfoBadge":
+        raise AssertionError(f"{spec['id']}: inventory id {inv!r}")
+    if not (state_flags & 1u) or bool(state_flags & (1u << 10)) != bool(name):
+        raise AssertionError(f"{spec['id']}: state_flags {state_flags:#x} for {name!r}")
+    want_owner = f"Mail, {props['Value']}" if "Value" in props and props["Value"] >= 0 else "Mail"
+    if owner_name != want_owner:
+        raise AssertionError(f"{spec['id']}: owner name {owner_name!r}, want {want_owner!r}")
 
 
 def spread(pixels, box, width):

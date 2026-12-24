@@ -262,6 +262,7 @@ static int automation(void) {
     CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.bounds.right == b.bounds.right);
     o.value = IM_INFO_BADGE_NO_VALUE;
     CHECK(im_info_badge_update(&b, &o, 0));
+    CHECK(named(&tree, id, ""));
     CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK && named(&tree, mail, "Mail"));
     /* A dot is not an element of its own, and is one again when it gets a number. */
     CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && !(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT));
@@ -269,6 +270,33 @@ static int automation(void) {
     CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "14"));
     CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.role == IM_ROLE_TEXT);
     CHECK(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT);
+    /* Failed peer publication during update must leave the badge and peer unchanged. */
+    o.value = 7;
+    CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "7"));
+    im_rect saved_bounds = b.bounds;
+    budget tree_heap = {0};
+    im_peer_tree fail_tree;
+    CHECK(im_peer_tree_init(&fail_tree, (im_allocator){allocate, resize, release, &tree_heap}) == IM_PEER_OK);
+    im_peer_id fail_owner, fail_id;
+    CHECK(im_peer_create(&fail_tree, IM_PEER_NONE, &owner, &fail_owner) == IM_PEER_OK);
+    im_info_badge fb;
+    im_info_badge_init(&fb);
+    o.value = 7;
+    CHECK(im_info_badge_update(&fb, &o, 0));
+    CHECK(im_info_badge_attach(&fb, (im_rect){0, 0, D(80), D(40)}, IM_INFO_BADGE_TOP_END, NULL));
+    saved_bounds = fb.bounds;
+    CHECK(im_info_badge_create_peer(&fb, &fail_tree, fail_owner, &fail_id) == IM_PEER_OK && named(&fail_tree, fail_id, "7"));
+    o.value = 99999;
+    tree_heap.fail = tree_heap.calls + 1;
+    CHECK(!im_info_badge_update(&fb, &o, 0));
+    tree_heap.fail = 0;
+    CHECK(fb.options.value == 7 && fb.text_len == 1 && !strcmp(fb.text, "7"));
+    CHECK(fb.bounds.left == saved_bounds.left && fb.bounds.top == saved_bounds.top &&
+          fb.bounds.right == saved_bounds.right && fb.bounds.bottom == saved_bounds.bottom);
+    CHECK(named(&fail_tree, fail_id, "7"));
+    im_info_badge_destroy(&fb);
+    im_peer_tree_destroy(&fail_tree);
+    CHECK(!tree_heap.live);
     CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && !b.tree && !b.peer); /* the owner went first */
     im_info_badge_destroy(&b);
     im_peer_tree_destroy(&tree);

@@ -1054,17 +1054,29 @@ static bool render_badge(HANDLE out, im_surface *s, im_info_badge_options o, con
     im_peer_id owner, id;
     im_peer_desc desc = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail", .state_flags = IM_PEER_STATE_ENABLED};
     if (im_peer_tree_init(&tree, o.alloc) != IM_PEER_OK) return false;
-    char name[32] = "";
-    size_t len = 0;
+    char name[32] = "", owner_name[32] = "", inv[32] = "";
+    size_t len = 0, owner_len = 0;
     bool ok = im_peer_create(&tree, IM_PEER_NONE, &desc, &owner) == IM_PEER_OK &&
         im_info_badge_create_peer(&badge, &tree, owner, &id) == IM_PEER_OK &&
-        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK;
+        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK &&
+        im_info_badge_name_owner(&badge, &tree, owner, "Mail", 4) == IM_PEER_OK &&
+        im_peer_compute_name(&tree, owner, owner_name, sizeof(owner_name), &owner_len) == IM_PEER_OK;
     im_peer_info info;
     ok = ok && im_peer_get_info(&tree, id, &info) == IM_PEER_OK;
+    uint32_t state_flags = ok ? info.state_flags : 0u;
+    if (ok && info.inventory_id) {
+        size_t i = 0;
+        while (i + 1 < sizeof(inv) && info.inventory_id[i]) {
+            inv[i] = info.inventory_id[i];
+            ++i;
+        }
+        inv[i] = 0;
+    }
     int32_t role = ok && info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT ? info.role : IM_ROLE_NONE;
     im_rect rects[2] = {badge.bounds, badge.content};
     ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) && write_all(out, name, sizeof(name)) &&
-        im_info_badge_draw(&badge, s);
+        write_all(out, &state_flags, sizeof(state_flags)) && write_all(out, owner_name, sizeof(owner_name)) &&
+        write_all(out, inv, sizeof(inv)) && im_info_badge_draw(&badge, s);
     im_info_badge_destroy(&badge);
     im_peer_tree_destroy(&tree);
     return ok;

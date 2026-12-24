@@ -98,7 +98,8 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
 /* Paint the badge at its bounds. */
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
 
-/* A press on the badge does what its owner does; with a finger the target is at least 40 units. Keys are never taken. */
+/* A press on the badge does what its owner does; with a finger the target is at least 40 units.
+   A key is taken only to cancel a press under way (Escape). */
 bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_fixed scale);
 
 /* Do the action of the owner. False when it has none. */
