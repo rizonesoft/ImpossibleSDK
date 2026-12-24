@@ -41,6 +41,7 @@
 #include "controls/button.h"
 #include "content_dialog_internal.h"
 #include "controls/content_dialog.h"
+#include "controls/info_badge.h"
 #include "controls/listview.h"
 #include "controls/menu.h"
 #include "controls/scroll_view.h"
