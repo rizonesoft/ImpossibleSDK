@@ -1051,6 +1051,8 @@ What a machine can put right is put right by the repository that is behind, and 
 
 ## 33. Memory that a plain window keeps at first
 
+> **Started:** 2026-12-24T12:16Z
+
 Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 actions and then stops, more than 256 KB in each of three spans of 900. `tools/program_limits.py` therefore waits for eight spans before it calls memory a loss, and three are enough for everything else. Filed from `D01 T01 §24` (reconciliation 2, `docs/reviews/01-interface/D01-T01-s24.md`).
 
 **Phase:** 1

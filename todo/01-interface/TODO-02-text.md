@@ -528,6 +528,8 @@ Full Segoe Fluent Icons coverage (1,574 code points) drawn in `icons/` as the ca
 
 ## 16. Impossible Symbols Phase C (Fluent breadth)
 
+> **Started:** 2026-12-22T12:03Z
+
 Extend `icons/` to about 3,900 glyphs covering Fluent UI System Icons breadth and common program roles, with `icons/index.json` naming role, size, and mirror rule for each. Moved out of `§6` so Phase 1 and Phase 2 are not blocked on ~2,000 individual glyph reviews.
 
 **Corrected 2026-12-15 (operator decision + Impossible Fonts coordination):** Claude Opus draws every remaining symbol in `§16`; Gemini (Neon) and Codex runners must skip this section and take the next ready row, enforced by the `claude-opus` Need (`todo/plan.json` probe `tools/claude_opus_host.py`). Keep Codex/Astra individual glyph review, record `"artist"` per glyph (noting Claude Opus drew the first 203), draw the symbols Windows programs use most first, land in batches of 50 to 100 with a Heliograph notice to `impossible/fonts` after each batch, redraw any symbol Impossible Fonts returns as a finding, and keep `icons/manifest.json`, `icons/legacy-aliases.json`, and the 20 px SVG files in their present format (notifying `impossible/fonts` before any change). Embedded `ui/icon_data.{h,c}` is regenerated without building a separate installed `Impossible Symbols` TTF font (carried by `Iodine` in Impossible Fonts).

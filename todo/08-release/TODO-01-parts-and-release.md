@@ -426,6 +426,8 @@ Contributions that have to do with each other overtake each other in `tools/cont
 
 ## 17. A full Build in 25 minutes
 
+> **Started:** 2026-12-24T13:52Z
+
 A full `Build` takes 40 to 100 minutes on each of seven machines, and all repositories of the family share one limit on machines. On 2026-12-24 about 60 of them started in 19 hours, 11 told of a failure only after 67 to 151 minutes, and Calculator, Heliograph, Sounds, Minesweeper and Screensavers waited for a machine.
 
 **Requested-by:** cadence/oliver-grant 1798119206713281-18af3d, blocked since 2026-12-24

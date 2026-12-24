@@ -366,7 +366,9 @@ With the window of the sample open, Windows takes the device away, once while a 
 
 ## 11. Effective tier and the GPU planted cases
 
-> **Started:** 2026-12-23
+> **Started:** 2026-12-24T16:15Z
+
+**Corrected 2026-12-24:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23; its review chain is kept as `docs/reviews/09-platform/D09-T03-s11-chain1.md`. That chain's plan review saw a commit one minute after the one that planted the cases, and a plan is looked at before its build. The cases stand as they were built; the plan, a round and a completion look at them again as they are.
 
 With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a correctly declared GPU program must pass through packaging.
 
