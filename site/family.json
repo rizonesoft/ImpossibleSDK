@@ -12,7 +12,7 @@
     {"name": "Calculator", "short": "Calculator", "header": false, "kind": "program", "line": "A calculator", "site": null, "repository": "https://github.com/rizonesoft/Calculator"},
     {"name": "Minesweeper", "short": "Minesweeper", "header": false, "kind": "program", "line": "A mine-finding puzzle whose boards never need a guess", "site": null, "repository": "https://github.com/rizonesoft/Minesweeper"},
     {"name": "Sudoku", "short": "Sudoku", "header": false, "kind": "program", "line": "Sudoku with a generator, a solver and hints that explain themselves", "site": null, "repository": "https://github.com/rizonesoft/Sudoku"},
-    {"name": "Screensavers", "short": "Screensavers", "header": false, "kind": "program", "line": "Six original screensavers for Windows, drawn live", "site": null, "repository": "https://github.com/rizonesoft/Screensavers"},
+    {"name": "Screensavers", "short": "Screensavers", "header": false, "kind": "program", "line": "Six original screensavers for Windows, drawn live", "site": "https://screensavers.impossibleos.co/", "repository": "https://github.com/rizonesoft/Screensavers"},
     {"name": "Heliograph", "short": "Heliograph", "header": false, "kind": "program", "line": "Messages and jobs between agent sessions on one machine", "site": null, "repository": "https://github.com/rizonesoft/Heliograph"}
   ],
   "owned": [
@@ -53,6 +53,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/screensavers/social-preview.png", "consumer": "Screensavers", "to": "identity/social-preview.png"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color/256/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-256.png"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color/64/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-64.png"},
+    {"kind": "live", "owner": "Screensavers", "consumer": "Screensavers", "to": "https://screensavers.impossibleos.co/", "record": true},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "icons/regular", "consumer": "Iodine", "to": "symbols/regular"},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "icons/filled", "consumer": "Iodine", "to": "symbols/filled"},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "icons/accent", "consumer": "Iodine", "to": "symbols/accent"},
@@ -72,6 +73,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/iodine/icon/icon-small.svg", "consumer": "Iodine", "to": "identity/icon-small.svg"},
     {"kind": "made", "owner": "Iodine", "from": "tools/readme.py", "consumer": "Iodine", "to": "README.md"},
     {"kind": "docs", "owner": "Iodine", "consumer": "Iodine", "to": "docs/use.md"},
+    {"kind": "live", "owner": "Iodine", "consumer": "Iodine", "to": "https://iodine.impossibleos.co/", "record": true, "turns": 500},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "CMakeLists.txt", "consumer": "impossible-os", "to": "todo/imports.json", "key": ["sources", "impossible-sdk", "commit"], "review": true},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color", "consumer": "impossible-os", "to": "resources/icons/color", "part": true, "review": true},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "brand/icon/icon.svg", "consumer": "impossible-os", "to": "gh-pages/sdk.svg"},

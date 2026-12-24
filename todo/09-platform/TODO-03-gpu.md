@@ -41,14 +41,14 @@ title: "TODO-03 -- The GPU Tier"
 | 3 | §3 | Shader bytecode format and its compiler | §1 | [x] |
 | 4 | §4 | Generated header of the listed methods | §2, D09 T02 §6 | [x] |
 | 5 | §5 | The `gpu` part and its run-time loading | §4, D09 T02 §8 | [x] |
-| 6 | §6 | GPU devices, resources and draw calls | §3, §5 | [ ] |
-| 7 | §7 | Lost status on every call that can see it | §6 | [ ] |
-| 8 | §8 | Test hook for removing the device | §6, §7 | [ ] |
-| 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [ ] |
-| 10 | §10 | Device loss at present and on resize | §8, §9 | [ ] |
+| 6 | §6 | GPU devices, resources and draw calls | §3, §5 | [x] |
+| 7 | §7 | Lost status on every call that can see it | §6 | [x] |
+| 8 | §8 | Test hook for removing the device | §6, §7 | [x] |
+| 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [x] |
+| 10 | §10 | Device loss at present and on resize | §8, §9 | [x] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
 | 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
-| 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [ ] |
+| 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [x] |
 
 ## 1. The GPU tier entry in the tier list
 
@@ -223,6 +223,9 @@ What the workloads use, behind a small C interface in `include/impossible/gpu.h`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_gpu` exits 0 on the graphics card and on the software device, and the pixel-compare test fails when `src/gpu/draw.c` swaps two channels.
 
+> **Verified:** 2026-12-23 | §6 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d09-t03-s6.json`
+
 ## 7. Lost status on every call that can see it
 
 Windows takes the device away when the driver is updated, hangs or the card goes. Every `gpu` call that Windows tells about it returns `IM_GPU_LOST` on the calling thread; from then on the `im_gpu` and everything made with it answer the same without touching the dead device, until the program has closed what it made and calls `im_gpu_recreate`.
@@ -257,6 +260,9 @@ Windows takes the device away when the driver is updated, hangs or the card goes
 
 **Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and `gpu-draw-test.exe` fails when `src/gpu/draw.c` returns success after a lost device.
 
+> **Verified:** 2026-12-23 | §7 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d09-t03-s7.json`
+
 ## 8. Test hook for removing the device
 
 > **Started:** 2026-12-23T07:31Z
@@ -285,6 +291,9 @@ The test build of the `gpu` part takes the device of one `im_gpu` away on demand
 - [x] Commit: `gpu: a test hook to remove the device`
 
 **Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and a shipping target that references the hook fails to link.
+
+> **Verified:** 2026-12-23 | §8 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d09-t03-s8.json`
 
 ## 9. GPU proof sample and start-up failures
 
@@ -318,6 +327,9 @@ One executable draws a layered canvas in its window with the graphics card and, 
 
 **Test checkpoint:** `python3 tools/build.py --no-test`, `python3 -m unittest tests.test_gpu` and `python3 -m unittest tests.test_seed -k gpu` exit 0. `tests.test_gpu` fails when `samples/gpu/main.c` has no processor path or shows no frame.
 
+> **Verified:** 2026-12-23 | §9 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d09-t03-s9.json`
+
 ## 10. Device loss at present and on resize
 
 > **Started:** 2026-12-23T07:58Z
@@ -348,6 +360,9 @@ With the window of the sample open, Windows takes the device away, once while a 
 - [x] Commit: `gpu: survive device loss at presentation and resize`
 
 **Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, the software device without a skip on Windows. The latter fails when `samples/gpu/main.c` ignores `IM_GPU_LOST` and when it stays in the old window.
+
+> **Verified:** 2026-12-23 | §10 | d92877707c6cb1296ad824f9b35d85fc71ef23df
+> **Review:** `docs/reviews/d09-t03-s10.json`
 
 ## 11. Effective tier and the GPU planted cases
 
@@ -423,9 +438,12 @@ Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a pr
 - [x] Hold the way back from minimized and from the lock screen. Done when: a minimized window that is restored presents again without any message of ours, and an unlocked session makes the window due. Cheaper substitute: trusting the message alone.
 - [x] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the paint comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
 - [x] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: `tools/program_limits.py` measures `own_idle_ms` under 10 for the sample on the private desktop, drawing with Direct3D and hidden, and measures more with the clock put back. Cheaper substitute: a longer wait.
-- [ ] Commit: `sdk: a hidden canvas is told when it is seen`
+- [x] Commit: `sdk: a hidden canvas is told when it is seen`
 
 **Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0, and the measure of the sample goes over its limit when its clock is put back. The way from hidden to seen is run on GitHub, whose machine has no person at it: a second desktop is shown there and taken away again, and the canvas presents by itself.
+
+> **Verified:** 2026-12-23 | §13 | 2326b58a504032dc2af67a03d89f1ba7a320fa85
+> **Review:** `docs/reviews/d09-t03-s13.json`
 
 ## Verification
 

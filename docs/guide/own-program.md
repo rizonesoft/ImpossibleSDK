@@ -66,17 +66,17 @@ What the program says about itself: its `name`, `label`, `version`, `tier`, the 
 
 ## Who writes its README?
 
-You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
+You write the prose, and `python tools/program_pages.py readme ../Hello` writes the rest from `page` in `app.json`: banner, badges, links of the family, status, highlights, screenshots, download or build, and licence. Each part stands between two marks such as `<!-- page:head -->` and `<!-- /page:head -->`. A new program has them already. A mark stands alone on its line, the parts keep their order, and what is between two marks is written over, so your words go outside them. The part is written by the SDK that `sdk.json` names, as the build checks it. Run it again after a change of `app.json`, or with `--check` to hear which part is old. The facts are listed in [app.json](../app-json.md).
 
 ## Who makes its website?
 
-`python tools/program_pages.py site ../Hello --out site` does, from the same facts. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A dead link, a picture that is no good or anything loaded from another host stops the build, and HTML in your text is shown as text.
+`python tools/program_pages.py site ../Hello --out site` does, from the same facts. `--links` follows the links that leave it, and ends with 1 when one is gone or nobody answers. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A dead link, a picture that is no good or anything loaded from another host stops the build, and HTML in your text is shown as text.
 
 A new program has `.github/workflows/site.yml`, which builds, audits and publishes the site on every push to main. It waits until `page.address` in `app.json` is set. Choose GitHub Actions as the source and enter your domain under Pages in the settings of the repository.
 
 ## What if the pages and the program part ways?
 
-`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too; where nobody answers it says so and ends with 1, because nobody looked.
+`python tools/program_pages.py check ../Hello` names each part of the README, screenshot and dead link that is not what the program says, and `tools/app_build.py` ends with that check. A screenshot is old when the program no longer draws it byte for byte. The program that takes them has to heed the state, the theme and the scale it is asked for, and a picture that carries words or a date beside its pixels is refused. `--live` compares the About box on GitHub and the published website too, and follows the links that leave it; where nobody answers it says so and ends with 1, because nobody looked.
 
 Your own words are read too, in the README and in each guide: a link or a file that is not there, a command or an option that the tool does not have, another version of your program than the one in `app.json`, and a setting written as `name = value` that a JSON or TOML source of the guide says otherwise.
 

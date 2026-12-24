@@ -3,7 +3,10 @@
     python3 icons/source/land.py
 
 A batch is one commit of at most 100 new symbols, counted against the last commit, so that whoever takes the set over can
-look at what is new. More than that is refused before a file is written: hold drawings back and land them next."""
+look at what is new. More than that is refused before a file is written: hold drawings back and land them next.
+
+A landing that stops says which steps have written. Nothing of it is committed, and the next landing makes every output
+again, so it is repaired by running it once more."""
 import re
 import subprocess
 import sys
@@ -16,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from publish import PublishError, publish  # noqa: E402
 
 MOST = 100
+WRITERS = ("icons/source/export.py", "icons/source/sheets.py", "tools/winui/icons.py", "write_counts", "tools/site/build.py --sync")
 
 
 class LandError(RuntimeError):
@@ -73,28 +77,44 @@ def write_counts(root, symbols, files, kb):
     publish({root / path: text for path, text in texts.items()})
 
 
-def main():
+def stopped(why, written):
+    """What a landing that ends early says: the reason, what is new in the tree, what is not, and what to do."""
+    if not written:
+        return f"land: {why}\nnothing was written"
+    left = [step for step in WRITERS if step not in written]
+    return (f"land: {why}\nwritten: {', '.join(written)}" + (f"\nnot written, or in part: {', '.join(left)}" if left else "")
+            + "\nnot committed: repair the reason and run the landing again, which makes all of them anew")
+
+
+def main(written=None):
     import json
+    written = [] if written is None else written
+
+    def write(*command):
+        run(*command)
+        written.append(" ".join(command))
     from glyphs2 import GLYPHS
     from more import MORE
     index = subprocess.run(["git", "show", "HEAD:icons/index.json"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     new = new_names((s["name"] for s in json.loads(index)), [*GLYPHS, *MORE])
     print(f"{len(new)} new symbols", flush=True)
-    run("icons/source/export.py")
-    run("icons/source/sheets.py")
-    run("tools/winui/icons.py")
+    write("icons/source/export.py")
+    write("icons/source/sheets.py")
+    write("tools/winui/icons.py")
     files = sum(1 for _ in (ROOT / "icons" / "more").rglob("*.svg"))
     write_counts(ROOT, len(MORE), files, data_kb())
+    written.append("write_counts")
     run("tools/check_icons.py")
     run("tools/winui/icons.py", "--check")
-    run("tools/site/build.py", "--sync")
+    write("tools/site/build.py", "--sync")
     run("tools/site/build.py", "--check", "--no-run", "--no-examples")
     run("-m", "unittest", "tests.test_icons")
     print("landed: look at the sheets, then commit it as one")
 
 
 if __name__ == "__main__":
+    done = []
     try:
-        main()
-    except (LandError, PublishError) as e:
-        raise SystemExit(f"land: {e}") from None
+        main(done)
+    except (LandError, PublishError, OSError, subprocess.SubprocessError) as e:
+        raise SystemExit(stopped(e, done)) from None
