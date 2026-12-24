@@ -143,6 +143,8 @@ def check_dump(spec, data, record):
         raise AssertionError(f"{spec['id']}: WinUI root Name is {auto.get('Name')!r}")
     if auto.get("IsEnabled") is not enabled:
         raise AssertionError(f"{spec['id']}: WinUI root IsEnabled is {auto.get('IsEnabled')!r}")
+    if "range_value" not in record or abs(float(record["range_value"]) - range_vals[0] / 65536) > 1e-4:
+        raise AssertionError(f"{spec['id']}: WinUI range_value={record.get('range_value')!r}, SDK={range_vals[0] / 65536}")
     if "RangeValue" not in (auto.get("Patterns") or ()):
         raise AssertionError(f"{spec['id']}: WinUI root missing RangeValue pattern: {auto.get('Patterns')!r}")
 
@@ -172,6 +174,8 @@ def check_dump(spec, data, record):
     for child in raw_children:
         if child.get("IsEnabled") is not enabled:
             raise AssertionError(f"{spec['id']}: WinUI child {child.get('Name')!r} IsEnabled={child.get('IsEnabled')!r}")
+        if ("Invoke" in (child.get("Patterns") or ())) != (child["ControlType"] != "Thumb"):
+            raise AssertionError(f"{spec['id']}: WinUI child {child.get('Name')!r} Patterns={child.get('Patterns')!r}")
 
 
 def check_frame(spec, windows, sdk, width, height):

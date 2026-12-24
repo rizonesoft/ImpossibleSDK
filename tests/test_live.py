@@ -92,11 +92,12 @@ class ScrollBarComparison(unittest.TestCase):
     def test_a_moved_part_and_another_tree_are_refused(self):
         spec = {**self.specs["scroll_bar-lying-0"], "scale": 1.0}
         part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
-        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}", "IsEnabled": True}
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}",
+                  "IsEnabled": True, "Patterns": [] if part == "Thumb" else ["Invoke"]}
                  for part in part_labels]
 
         def record(left=28, y=10, parts=parts, mode="native-1x", empty=False, root_type="ScrollBar", root_name="Horizontal",
-                   enabled=True, rtl=False, patterns=("RangeValue",), drop_root=None):
+                   enabled=True, rtl=False, patterns=("RangeValue",), drop_root=None, range_value=0.0, drop_range=False):
             sd_x, si_x = (164, 0) if rtl else (0, 164)
             children = [] if empty else [
                 {"Name": "HorizontalSmallDecrease", "Rect": {"X": sd_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
@@ -107,8 +108,11 @@ class ScrollBarComparison(unittest.TestCase):
                     "Children": parts}
             if drop_root:
                 auto.pop(drop_root, None)
-            return {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": children},
-                    "automation": auto}
+            out = {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": children},
+                   "automation": auto}
+            if not drop_range:
+                out["range_value"] = range_value
+            return out
 
         def dump(left=28.0, zero_thumb=False, name=b"Horizontal", role=15, flags=(1 | (1 << 10)),
                  inv=b"classic-controls:ScrollBar", val=0, most=300, small=10, large=100, ro=0, child_role=None,
@@ -132,6 +136,8 @@ class ScrollBarComparison(unittest.TestCase):
         scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58, rtl=True))
         scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record(mode="viewbox-vector"))
         disabled_parts = [{**p, "IsEnabled": False} for p in parts]
+        cleared_pat_parts = [{**p, "Patterns": []} for p in parts]
+        thumb_invoke_parts = [{**p, "Patterns": ["Invoke"]} if p["ControlType"] == "Thumb" else p for p in parts]
         for bad in (
             (dump(29), record()),
             (dump(zero_thumb=True), record()),
@@ -145,7 +151,11 @@ class ScrollBarComparison(unittest.TestCase):
             (dump(), record(drop_root="Name")),
             (dump(), record(drop_root="IsEnabled")),
             (dump(), record(drop_root="Patterns")),
+            (dump(), record(range_value=1.0)),
+            (dump(), record(drop_range=True)),
             (dump(), record(parts=disabled_parts)),
+            (dump(), record(parts=cleared_pat_parts)),
+            (dump(), record(parts=thumb_invoke_parts)),
             (dump(name=b"Vertical"), record()),
             (dump(role=999), record()),
             (dump(role=0), record()),
@@ -173,10 +183,12 @@ class ScrollBarComparison(unittest.TestCase):
     def test_disabled_scroll_bar_dump_uses_effective_child_flags(self):
         spec = {**self.specs["scroll_bar-disabled"], "scale": 1.0}
         part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
-        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Vertical {part}", "IsEnabled": False}
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Vertical {part}",
+                  "IsEnabled": False, "Patterns": [] if part == "Thumb" else ["Invoke"]}
                  for part in part_labels]
         record = {
             "scale_mode": "native-1x",
+            "range_value": 100.0,
             "layout": {"Name": "", "Rect": {"Width": 32, "Height": 160}, "Children": [
                 {"Name": "VerticalSmallDecrease", "Rect": {"X": 10, "Y": 0, "Width": 12, "Height": 12}, "Children": []},
                 {"Name": "VerticalThumb", "Rect": {"X": 13, "Y": 44, "Width": 6, "Height": 34}, "Children": []},
