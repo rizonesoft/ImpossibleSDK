@@ -36,7 +36,8 @@ static void *take(void *ctx, size_t n) {
     return malloc(n);
 }
 static void give(void *ctx, void *p, size_t n) { (void)ctx; (void)n; free(p); }
-static const im_allocator heap = {.alloc = take, .free = give};
+static void *grow(void *ctx, void *p, size_t old, size_t n) { (void)ctx; (void)old; return realloc(p, n); }
+static const im_allocator heap = {.alloc = take, .realloc = grow, .free = give};
 
 static void clicked(im_button *b, void *ctx) { (void)b; (void)ctx; say("click"); }
 static void checked(im_button *b, im_button_check now, void *ctx) {
@@ -583,7 +584,112 @@ static void test_callbacks(void) {
     im_button_destroy(b);
 }
 
-int main(void) {
+/* The pixels that the content of a button draws: what differs from the same button without any. */
+typedef struct ink { int left, top, right, bottom; } ink;
+enum { WIDE = 400, HIGH = 128 };
+static uint32_t shown[WIDE * HIGH], bare[WIDE * HIGH];
+static im_font font;
+static bool has_font;
+
+static im_fixed at(im_fixed units, im_fixed scale) { return (im_fixed)((int64_t)units * scale / IM_ONE); }
+
+static void paint(const im_button *b, uint32_t *pixels, im_fixed scale, im_rect *box, uint32_t now) {
+    im_surface s = {.pixels = pixels, .width = WIDE, .height = HIGH, .stride = WIDE, .palette = palette, .scale = scale};
+    *box = (im_rect){at(U(30), scale), at(U(16), scale), at(U(170), scale), at(U(48), scale)};
+    for (int i = 0; i < WIDE * HIGH; i++) pixels[i] = 0x00F3F3F3u;
+    im_button_draw(b, &s, *box, heap, now);
+}
+static ink content_ink(im_button *b, im_fixed scale) {
+    im_button none = *b;
+    im_rect box;
+    ink k = {WIDE, HIGH, -1, -1};
+    none.label = NULL; none.label_len = 0u; none.icon = IM_ICON_NONE;
+    paint(&none, bare, scale, &box, 5000u);
+    paint(b, shown, scale, &box, 5000u);
+    for (int i = 0; i < WIDE * HIGH; i++) {
+        if (shown[i] == bare[i]) continue;
+        const int x = i % WIDE, y = i / WIDE;
+        if (x < k.left) k.left = x;
+        if (x > k.right) k.right = x;
+        if (y < k.top) k.top = y;
+        if (y > k.bottom) k.bottom = y;
+    }
+    return k;
+}
+static bool near(int a, int b, int by) { return a - b <= by && b - a <= by; }
+
+static void test_drawing(void) {
+    static const im_fixed scales[] = {IM_ONE, IM_ONE * 5 / 4, IM_ONE * 3 / 2, IM_ONE * 2};
+    im_tree tree;
+    CHECK(has_font && im_tree_init(&tree, heap));
+    im_node *node = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
+    if (!has_font || !node) return;
+    tree.root = node;
+    for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
+        const im_fixed scale = scales[i];
+        const int middle_x = at(U(100), scale) / IM_ONE, middle_y = at(U(32), scale) / IM_ONE, half = at(U(8), scale) / IM_ONE;
+        im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+        im_button_attach_node(b, node, NULL);
+        CHECK(im_button_set_name(b, "Back") && im_button_set_icon(b, IM_ICON_CARET_SOLID_LEFT));
+        /* A symbol alone stands within its 16 units in the middle, at every scale. */
+        const ink alone = content_ink(b, scale);
+        CHECK(alone.right > alone.left && alone.left >= middle_x - half - 1 && alone.right <= middle_x + half + 1);
+        CHECK(near((alone.top + alone.bottom) / 2, middle_y, 1));
+        /* From right to left it is its own mirror image. */
+        im_node_set_flow_direction(node, IM_FLOW_RTL);
+        const ink other = content_ink(b, scale);
+        CHECK(near(other.left - middle_x, middle_x - alone.right, 2) && near(other.right - middle_x, middle_x - alone.left, 2));
+        CHECK(scale == IM_ONE || alone.left + alone.right != other.left + other.right);
+        im_node_set_flow_direction(node, IM_FLOW_LTR);
+        /* With a label the two stand in the middle together, the symbol first; from right to left it is last. */
+        CHECK(im_button_set_label(b, &font, "Back", 4u));
+        const ink both = content_ink(b, scale);
+        im_button words = *b;
+        words.icon = IM_ICON_NONE;
+        const ink text = content_ink(&words, scale);
+        const int moved = at(U(12), scale) / IM_ONE; /* half of the symbol and the gap */
+        CHECK(near(both.right, text.right + moved, 2) && both.left < text.left - at(U(6), scale) / IM_ONE && both.left > text.left - moved - 2);
+        im_node_set_flow_direction(node, IM_FLOW_RTL);
+        const ink turned = content_ink(b, scale);
+        CHECK(near(turned.left, text.left - moved, 2) && turned.right > text.right + at(U(4), scale) / IM_ONE);
+        im_node_set_flow_direction(node, IM_FLOW_LTR);
+        im_button_destroy(b);
+    }
+    /* A link at rest has the colour of links, and a line under it only where the program asks for one. */
+    im_button *b = fresh(IM_BUTTON_KIND_HYPERLINK);
+    CHECK(im_button_set_label(b, &font, "nurse", 5u));
+    const ink without = content_ink(b, U(2));
+    b->underline = true;
+    const ink with = content_ink(b, U(2));
+    int line = 0; /* the link of a dark theme is the only thing here with less red than blue */
+    for (int x = 0; x < WIDE; x++) {
+        const uint32_t p = shown[with.bottom * WIDE + x];
+        line += ((p >> 16) & 0xFFu) + 0x20u < (p & 0xFFu);
+    }
+    CHECK(with.bottom > without.bottom && near(line, without.right - without.left, 6));
+    im_button_destroy(b);
+    /* The fill goes over in time, and at once where motion is off. */
+    for (int still = 0; still < 2; still++) {
+        im_rect box;
+        b = fresh(IM_BUTTON_KIND_TOGGLE);
+        im_button_set_reduced_motion(b, still != 0, 0u);
+        im_button_set_check(b, IM_BUTTON_ON, 1000u);
+        paint(b, shown, IM_ONE, &box, 1001u);
+        paint(b, bare, IM_ONE, &box, 5000u);
+        const int middle = 32 * WIDE + 100;
+        CHECK((shown[middle] == bare[middle]) == (still != 0));
+        im_button_destroy(b);
+    }
+    im_tree_destroy(&tree);
+}
+
+int main(int argc, char **argv) {
+    static uint8_t bytes[4 << 20];
+    FILE *file = argc > 1 ? fopen(argv[1], "rb") : NULL;
+    if (file) {
+        has_font = im_font_init(&font, bytes, fread(bytes, 1, sizeof bytes, file));
+        fclose(file);
+    }
     im_appearance look;
     im_appearance_defaults(&look);
     palette = look.palette;
@@ -597,6 +703,7 @@ int main(void) {
     test_scope();
     test_peers();
     test_callbacks();
+    test_drawing();
     if (!bad) puts("button kinds: ok");
     return bad != 0;
 }

@@ -45,7 +45,7 @@ class TestControlButton(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
     def test_kinds(self):
-        self.works("button_kinds")
+        self.works("button_kinds", str(ROOT / "fonts/selawk.ttf"))
 
     def test_keyboard_pointer_touch_and_pen_of_the_first_four_controls(self):
         self.works("input_points", str(ROOT / "fonts/selawk.ttf"))
