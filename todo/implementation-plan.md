@@ -235,7 +235,7 @@ Sections: 126 | Checklist items: 1208
 
 ### Phase 4: Formats and services
 
-Sections: 48 | Checklist items: 258
+Sections: 49 | Checklist items: 268
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -281,6 +281,7 @@ Sections: 48 | Checklist items: 258
 | [ ]    | D07 T01 §18 | Durable document saving                            | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                            | windows-host                  | 3     |
 | [ ]    | D07 T01 §46 | Interface sounds of the Windows host               | windows-host                  | 5     |
+| [x]    | D07 T01 §47 | Paint a window at once                             | windows-host                  | 10    |
 | [ ]    | D09 T06 §1  | The level that the system tells                    | windows-host                  | 5     |
 | [ ]    | D09 T06 §2  | The level that Windows does not tell               | windows-host                  | 6     |
 | [ ]    | D09 T06 §3  | Animation, material and shadow follow the level    | windows-host                  | 5     |
@@ -366,6 +367,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 125/304 verified sections, 66 ready to run now.
+Progress: 126/305 verified sections, 66 ready to run now.
 
-Checklist: 774/2171 items completed (includes Commit items).
+Checklist: 784/2181 items completed (includes Commit items).

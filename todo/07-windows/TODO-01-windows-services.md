@@ -80,6 +80,7 @@ title: "TODO-01 -- Windows Services"
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
+| 47 | §47 | Paint a window at once | §1, §36 | [x] |
 
 ## 1. Several windows and pop-up windows
 
@@ -619,7 +620,7 @@ Filed from `D07 T01 §17` completion review (`docs/reviews/07-windows/D07-T01-s1
 1. Build `samples/services/` exercising each Windows service through public SDK headers at its documented tier. Done when: `tools/check_imports.py` passes and the sample compiles cleanly.
 2. Run `samples/services/` on Windows and on the Linux POSIX fakes in `python3 tools/build.py`. Done when: both host runs exit 0.
 
-- [ ] Build a runnable services sample program in `samples/services/` exercising each Windows service (`§1` through `§18`, the local date query in `§41` and the host services in `§42`) through the public SDK headers with no Windows import outside `src/`. Done when: `samples/services/` compiles and links at the documented tier and passes `tools/check_imports.py`. Cheaper substitute: header-only compile check.
+- [ ] Build a runnable services sample program in `samples/services/` exercising each Windows service (`§1` through `§18`, the local date query in `§41`, the host services in `§42` and the paint at once in `§47`, `im_window_paint_now`) through the public SDK headers with no Windows import outside `src/`. Done when: `samples/services/` compiles and links at the documented tier and passes `tools/check_imports.py`. Cheaper substitute: header-only compile check.
 - [ ] Run `samples/services/` on Windows and run the same service tests against the POSIX fakes on Linux. Done when: both Windows and fake-host runs pass in `python3 tools/build.py`. Cheaper substitute: fake-only run.
 - [ ] Commit: `samples: runnable Windows services sample`
 
@@ -1381,6 +1382,54 @@ Controls ask their host for a sound at an invoke, a focus move, a show, a hide a
 - [ ] Commit: `windows: interface sounds`
 
 **Test checkpoint:** `python3 -m unittest tests.test_sound tests.test_boundary` passes and the new tests fail when their production change is reverted.
+
+## 47. Paint a window at once
+
+> **Started:** 2026-12-23T03:40:15Z
+> **Duration:** 2 h 17 min
+
+A program that has slow work of its own to do after an input, such as saving, has no way to show the answer to that input first. Windows sends a paint only when the event has returned and no input waits, so the work holds up the picture, or a timer has to do the work and an input can overtake it. Minesweeper measured it on 2026-12-23: a flag takes 7 ms to paint and up to 56 ms to save, and the save comes first (Minesweeper D01 T01 §36 waits for this).
+
+`bool im_window_paint_now(im_window *window)` in `include/impossible/window.h` carries out the paint that the program has asked for with `im_window_invalidate` or `im_window_invalidate_rects`, before it returns, through the same path as a paint that Windows sends. It returns true when that picture has reached the window. It returns false and calls nothing for a window that is not open or is closing, that is hidden or minimized, from within a paint of the same window, and when the program has asked for nothing since the last paint; what was asked for then stays asked for and Windows sends it as always. It also returns false when the paint failed or its callback closed the window, or when the picture was outdated by a resize, a scale or an activation during the paint, which is painted again as today. It handles no other message, so no input is overtaken and no event callback runs because of it. It belongs to the thread of the window, as every function there does. It uses `UpdateWindow`, which joins tier 1.
+
+**Corrected 2026-12-23 after the round:** the first form sent `WM_PAINT` itself, which Microsoft's documentation tells programs not to do, to spare tier 1 an entry. `UpdateWindow` is the documented way, and Impossible OS has to implement it: send the window's own procedure the paint of a region that waits, before it returns. A missed appearance is now read again before each tick too, because a program that paints at once from its ticks takes every paint that would do it.
+
+**Corrected 2026-12-23 after the plan review:**
+
+- **True** means that this very call brought a picture to the window: the count of its frames (`frames` in `src/window_state.h`) grew. `im_window.painted` tells only of some picture before.
+- **No event:** a paint reads a missed appearance of Windows again and tells the program with `IM_THEME_CHANGED`. Within this call it does not. The retry stays pending, and the next event, tick or paint by Windows does it as today.
+- **Asked for** means by the program: a flag of its own in `src/window_state.h`, set by `im_window_invalidate` and `im_window_invalidate_rects`, cleared when a paint takes it. A redraw that Windows or the SDK wants (a resize, a new scale, a retry) does not count, and what the callback asks for during the paint counts for the next.
+- **Closing:** within `on_close` the window is still open, so it can be painted there, whether the close is then allowed or not. From the moment `im_window_close` or a failed drawing has marked it, the call returns false.
+- **Another window** can be painted from within the paint of this one. Only the window that is painting refuses.
+- **Failure** of a drawing goes the way it goes today: `IM_WINDOW_ERR_DRAW_FAILED`, `failed`, and the window ends when the outermost callback has returned. A refusal sets neither.
+- **Hidden** is read from `WS_VISIBLE` of the window's style and minimized from `WS_MINIMIZE`, both by `GetWindowLongPtrW`, which tier 1 has. `IsWindowVisible` belongs to tier 5.
+- **No fake:** this is a function of the window, which no control reaches through `ui/host.h`, as `im_window_invalidate` has none. §19 shows it in its sample.
+
+**Phase:** 4
+**Needs:** windows-host
+**Surface:** no
+**Threat model:** Windows 11 on x64 and Impossible OS through the same tier 1 functions, C11, C23 and C++23 programs; calls from the thread of the window alone, from event, tick, close and paint callbacks, also while a paint fails, the window closes or its size changes. No file, link or network is touched and nothing comes from outside the program.
+
+**Build order:**
+
+1. Write the test against the missing function. Done when: it does not compile, because the header has no such function.
+2. Add the function. Done when: the test passes and each planted fault below fails it.
+
+- [x] Declare and write `im_window_paint_now` in `include/impossible/window.h` and `src/window.c`. Done when: a test that asks for a rectangle within an event callback gets true and finds the paint callback run once before the call returned, with that rectangle as `dirty`, and the new pixels in the window by `GetPixel`, while an input that was posted before is still unhandled; the same from a tick, a close request that is then vetoed, and the paint of another window. Cheaper substitute: a call of the paint callback without the window's own path.
+- [x] Count what the program asked for in `src/window_state.h`. Done when: one rectangle, several by both functions and more than `IM_WINDOW_MAX_DIRTY_RECTS` are each painted by one call and a second call returns false without a callback; a resize alone does not count; a rectangle asked for during the paint is there for the next call. Cheaper substitute: `pending_count`, which an automatic redraw sets too.
+- [x] Refuse where it cannot paint, in `src/window.c`. Done when: null, a window not yet opened, one closed, one marked to close, one hidden, one minimized, a call within its own paint and one with nothing asked for each return false without a callback, `failed` or an error, also right after a call that returned true, and what was asked for while hidden or minimized is painted when it is shown. Cheaper substitute: the open window alone.
+- [x] Tell the program nothing during the call, in `paint` of `src/window.c`. Done when: with a missed appearance that comes back changed, no event callback runs within the call, and the program gets `IM_THEME_CHANGED` once with the next event. Cheaper substitute: the posted input of the first item.
+- [x] Stay whole when the callback changes the window, in `src/window.c`. Done when: a paint callback that closes its window, also one that then wants to open it again (refused until the callback has returned, as today), one that resizes it, one that changes its scale and one that changes its activation each make the call return false without the outdated pixels on the window, and the settled picture follows in the new size, scale and state. Cheaper substitute: a callback that only draws.
+- [x] Keep the failure of a drawing as it is, in `src/window.c`. Done when: a missing buffer before the callback and a failed drawing after an earlier good frame each return false with `IM_WINDOW_ERR_DRAW_FAILED`, and the window ends after the outer callback returned, not within the call. Cheaper substitute: the return value alone.
+- [x] Hold language and tier in `tests/test_boundary.py`. Done when: a program in C11, in C23 and in C++23 calls the function, links and passes the import check of tier 1. Cheaper substitute: the declaration compiled.
+- [x] Say in `docs/guide/first-window.md` when to use it and when not. Done when: its example asks for a rectangle, paints at once, does slow work after and says what false means, and the check of the guides builds that example. Cheaper substitute: the comment in the header.
+- [x] Name §47 in the sample of §19. Done when: its item lists this function. Cheaper substitute: none.
+- [x] Commit: `windows: a window can be painted at once`
+
+**Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call. **Corrected 2026-12-23:** it was run on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests in 978 s, OK. A run before it had one error, for want of the console sample, which that build had left out. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
+
+> **Verified:** 2026-12-23 | §47 | 0f40c5d02df5da2a79d16b1406c4ccd18e4fad56
+> **Review:** `docs/reviews/d07-t01-s47.json`
 
 ## Verification
 

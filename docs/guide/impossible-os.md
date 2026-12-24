@@ -30,4 +30,6 @@ On purpose, as a change to `abi/tiers.json` in the SDK (read and validated by `t
 
 Tier 1 uses `AdjustWindowRectExForDpi` to calculate the restored frame for window placement and minimum tracking sizes. With an extended caption the client reaches the top edge when restored. Neither the extra inset of a maximized window nor the dimensions of a minimized window enter the restored minimum.
 
+`im_window_paint_now` uses Tier 1's `UpdateWindow`, which sends a window the paint that it has been asked for before it returns, and nothing when no part waits.
+
 Fullscreen and preview windows use Tier 1 for display settings, focus, native parent validation and cursor targeting. The Tier 0 clock, command tail and named instance services reuse the existing base imports.

@@ -951,6 +951,7 @@ class TiersReader(unittest.TestCase):
             ("user32.dll", "GetWindow"),
             ("user32.dll", "MonitorFromRect"),
             ("user32.dll", "SendMessageW"),
+            ("user32.dll", "UpdateWindow"),
             ("gdi32.dll", "CreateBitmap"),
             ("gdi32.dll", "DeleteObject"),
         ]
