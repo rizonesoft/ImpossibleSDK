@@ -279,6 +279,8 @@ What a screen reader or a test can read and do, in portable C. It draws nothing;
 
 ## 6. Repeat, toggle and hyperlink buttons
 
+> **Started:** 2026-12-24T20:25Z
+
 The single-part buttons beyond the standard one, with icon and text content.
 
 **Phase:** 3
@@ -290,28 +292,41 @@ The single-part buttons beyond the standard one, with icon and text content.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
 
+**Threat model:** Windows x64, Linux or WSL, C23 and C++23 programs, Python 3. A button belongs to one window and one thread. Labels, addresses, commands and input come from the program and count as untrusted: invalid UTF-8, an empty or over-long address, a pointer that vanishes. A callback may destroy the button, its command or its scope, or set its state again. The control writes no file. The generators keep their guards against links, special files and a second writer, and every child process of a test ends with its test.
+
+**Corrected 2026-12-24:** The plan named a new file `ui/controls/buttons.c`. `ui/controls/button.c` already holds the button with its three styles and the repeat timer, and the roadmap asks for one type, so the kinds are added there and the control stays `button` for `tools/check_control.py`. `reference/scripts/buttons.json` and `tests/state_matrix.json` do not exist: cases, scripts and matrix are in `reference/cases/buttons.json`, marked `pending_store_capture`, and the `live` job compares them with real WinUI on every push, as it does for §15.
+
+**Corrected 2026-12-24:** The pinned source differs from the shipped button in two places. `DependencyProperty.cpp:714` gives a RepeatButton a delay of 500 ms, and the button has 250. `ButtonBaseKeyProcess.h:24` holds Enter as pressed and clicks when it is let go, as Space does, unless the click mode is Press, and the button clicks as Enter goes down. Both are repaired here. The delay and interval are WinUI's own numbers, not the system's keyboard rate.
+
+**Corrected 2026-12-24:** WinUI's HyperlinkButton has the states Normal, PointerOver, Pressed and Disabled and no visited one, so none is drawn, and the program can read that the address was opened. WinUI's default and cancel buttons belong to ContentDialog alone (`ContentDialog_Partial.cpp:1751`): a scope gives the same rule to a page.
+
 **Build order:**
 
-1. Compile the template and lay it out in `ui/controls/buttons.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/buttons.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/buttons.c`. Done when: the state matrix row passes.
+1. Compile the templates and draw every state in `ui/controls/button.c`. Done when: pixels and rectangles equal real WinUI's in the `live` job.
+2. Add the behaviour of each kind and its peer in `ui/controls/button.c`. Done when: the recorded scripts and the automation dump are equal.
+3. Show them in `samples/gallery/buttons.c`. Done when: its test passes.
 
-- [ ] Compile into `ui/template_data.c` the templates `RepeatButton` of `controls/dev/CommonStyles/RepeatButton_themeresources.xaml` (states Normal, PointerOver, Pressed, Disabled); `ToggleButton` of `controls/dev/CommonStyles/ToggleButton_themeresources.xaml` (states Normal, PointerOver, Pressed, Disabled, Checked, CheckedPointerOver, CheckedPressed, CheckedDisabled, Indeterminate, IndeterminatePointerOver, IndeterminatePressed, IndeterminateDisabled); `HyperlinkButton` of `controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml` (states Normal, PointerOver, Pressed, Disabled). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
-- [ ] Draw every state from the theme data in `ui/controls/buttons.c`, with its cases in `reference/cases/buttons.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Repeat after the system's delay and interval, and stop outside in `ui/controls/buttons.c`. Done when: a 1 second hold fires as often as real WinUI. Cheaper substitute: one click.
-- [ ] Toggle on, off and indeterminate in `ui/controls/buttons.c`. Done when: each order of clicks gives real WinUI's states. Cheaper substitute: two states.
-- [ ] Open a hyperlink through the host, and show its visited state in `ui/controls/buttons.c`. Done when: the recording host receives the address once. Cheaper substitute: a click event.
-- [ ] Draw standard, accent, subtle and icon-only styles of one type in `ui/controls/buttons.c`. Done when: one state matrix covers all. Cheaper substitute: a type per style.
-- [ ] Make one default and one cancel button per scope in `ui/controls/buttons.c`. Done when: Enter and Escape reach them as in real WinUI. Cheaper substitute: focus only.
-- [ ] Run a command and follow its enabled and checked state in `ui/controls/buttons.c`. Done when: changing the command restyles the button. Cheaper substitute: once.
-- [ ] Handle Space on release, Enter on press and Escape to cancel in `ui/controls/buttons.c`, and retrofit the `keyboard`, `pointer`, `touch`, and `pen` contract points on the four Phase-1 controls (`button`, `listview`, `textbox`, `toggle`), removing those exemptions from `PHASE1_DEFERRED_OBLIGATIONS` in `tools/check_control.py`. Done when: the script `reference/scripts/buttons.json` gives the events and focus real WinUI gives and `check_control.py` passes those four points with zero deferrals. Cheaper substitute: pointer only.
-- [ ] Give the automation peer in `ui/controls/buttons.c`: Button with Invoke or Toggle, Hyperlink with Invoke, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
-- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/buttons.c`. Done when: `tools/check_control.py buttons` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/buttons.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §2 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [ ] Compile into `ui/template_data.c`, by rows in `TARGET_STYLES` of `tools/winui/templates.py`, `DefaultRepeatButtonStyle` (Normal, PointerOver, Pressed, Disabled), `DefaultToggleButtonStyle` (those four, and the same four of Checked and of Indeterminate) and `DefaultHyperlinkButtonStyle` (Normal, PointerOver, Pressed, Disabled). Done when: a test in `tests/test_ui.py` names all 20 states and the part `ContentPresenter`, and a planted unknown property is refused. Cheaper substitute: drawing by hand.
+- [ ] Give `im_button` a kind in `ui/controls/button.h` (standard, repeat, toggle, hyperlink) that picks the template, and keep `im_button_init` and `im_button_set_repeat` working for programs that use them. Done when: C23 and C++23 callers of the old and new calls build and run in `tests/test_control_button.py`. Cheaper substitute: a type per kind.
+- [ ] Draw every state of the three kinds from the template in `ui/controls/button.c`, with 20 cases in `reference/cases/buttons.json`. Done when: `test_live_buttons` compares 240 frames (100, 150, 200 and 300 percent, light, dark and contrast) with real WinUI within the limits of `tests/test_ui.py`, text included, and a planted wrong brush fails it. Cheaper substitute: one theme.
+- [ ] Draw text, a symbol, and a symbol beside text in `ui/controls/button.c`: 16 units and a gap of 8 as WinUI's guidance lays them, and an icon alone centred with its name on the peer. Done when: cases with a symbol and without text are equal to real WinUI. Cheaper substitute: text only.
+- [ ] Underline a hyperlink's text under a contrast theme only, as `HyperLinkButton_Partial.cpp` does, in `ui/controls/button.c`. Done when: the contrast frames are equal. Cheaper substitute: never.
+- [ ] Repeat after 500 ms and then every 33 ms, stop while the pointer is outside, start with the delay again when it returns, and end on release, lost focus and disabling, in `ui/controls/button.c`. Done when: a script with a virtual clock gives the clicks of `RepeatButton_Partial.cpp`, among them more than two in 1 second, none outside and none after disabling. Cheaper substitute: one click.
+- [ ] Toggle off, on and, for three states, on to indeterminate to off, before the click is told, in `ui/controls/button.c`. Done when: a script of clicks and set states gives the events that real WinUI records (`checked`, `unchecked`, `indeterminate`, `click`, in order). Cheaper substitute: two states.
+- [ ] Open a hyperlink's address after its click through a function of the program, in `ui/controls/button.c`. Done when: the recording function gets the address once for each click by pointer, key and automation, none without an address, and an address that is not UTF-8, has a control character or is longer than 2,048 bytes is refused as it is set. Cheaper substitute: a click event.
+- [ ] Give a scope one default and one cancel button in `ui/controls/button.h`: Enter reaches the default unless a focused button or the content takes it, Escape the cancel one, and a disabled button gets neither. Done when: the scripts of a scope match the rule of `ContentDialog_Partial.cpp:1751`, and the default button is drawn with the accent style while no other button of the scope has the focus. Cheaper substitute: focus only.
+- [ ] Bind an `im_command` of `ui/command.h` to a button in `ui/controls/button.c`: its label, symbol, enabled and checked state, and its execution on a click. Done when: each change of the command restyles the button, a click runs it once with its parameter after the click event, a destroyed command leaves a disabled button, and a program's own label stays. Cheaper substitute: once.
+- [ ] Hold Space and Enter as pressed and click on release, or at once in click mode Press, and let another key, Escape, a lost focus or a lost pointer cancel the press, in `ui/controls/button.c`. Done when: the scripts in `reference/cases/buttons.json` for Space, Enter, pointer, touch and pen give the events, states and focus that real WinUI gives, and the test of `tests/fixtures/test_controls.c` that says Enter clicks on key down is changed with this source as its reason. Cheaper substitute: pointer only.
+- [ ] Retrofit the `keyboard`, `pointer`, `touch` and `pen` points on `button`, `listview`, `textbox` and `toggle`, and take those 16 entries out of `PHASE1_DEFERRED_OBLIGATIONS` in `tools/check_control.py`. Done when: `python3 tools/check_control.py --all` passes the four points of all four controls with no deferral, and each point fails when its handling is taken out. Cheaper substitute: moving the exemptions.
+- [ ] Give each kind its peer in `ui/controls/button.c`: Button with Invoke, Button with Toggle and its three states, Hyperlink with Invoke, with WinUI's class names `RepeatButton`, `ToggleButton` and `Hyperlink`. Done when: the dump equals real WinUI's, a change of state is told once, and a disabled one refuses. Cheaper substitute: a name.
+- [ ] Mirror a symbol and its text right to left, keep a target of 40 units for touch around a smaller button, and end the brush transition at once under reduced motion, in `ui/controls/button.c`. Done when: a case for each is equal to real WinUI or, for the target and the motion that WinUI leaves to the system, a test in `tests/test_control_button.py` holds it. Cheaper substitute: left to right only.
+- [ ] Survive a callback that destroys the button, its command or its scope, and an allocation that fails, in `ui/controls/button.c`. Done when: tests under the address sanitizer do each of them, and a second try after a failed one works. Cheaper substitute: one successful life.
+- [ ] Add the page `samples/gallery/buttons.c`. Done when: a test opens the page and finds each kind and state by its peer. Cheaper substitute: a screenshot.
+- [ ] Answer each item of §2 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; split and drop-down buttons are owned by §32, and §2 joins the required sections in `tools/check_roadmap.py`. Done when: `python3 tools/check_roadmap.py` passes, each answer names a test, a need or a reason, and an emptied answer fails it. Cheaper substitute: a summary.
+- [ ] Describe the kinds in `docs/guide/button.md`, each piece of code taken from a program that the build compiles. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: comments in the header.
 - [ ] Commit: `controls: repeat, toggle and hyperlink buttons`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is taken back, and the pushed Build passes on Linux and Windows with every live comparison of `reference/cases/buttons.json`.
 
 ## 7. Check box
 
