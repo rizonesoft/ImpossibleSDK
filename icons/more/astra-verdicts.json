@@ -14237,5 +14237,401 @@
   "defects": [],
   "drawing": "aa763ccb0d954b42",
   "reviewed": "2026-12-24"
+ },
+ "EmojiHand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3272dcac76be233e",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBucket": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d949488d6c074237",
+  "reviewed": "2026-12-24"
+ },
+ "ColorFill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ae12d31997e629d",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBucketBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1063c48b12981eea",
+  "reviewed": "2026-12-24"
+ },
+ "HeartPulseWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37f595c8c36e1cad",
+  "reviewed": "2026-12-24"
+ },
+ "UnfavoriteStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "48795597f6a40970",
+  "reviewed": "2026-12-24"
+ },
+ "StarArrowBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60ffb84976284f0a",
+  "reviewed": "2026-12-24"
+ },
+ "SettingsCogMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9542b91eb73e6ba",
+  "reviewed": "2026-12-24"
+ },
+ "BowlSalad": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f6425ccad7f338c4",
+  "reviewed": "2026-12-24"
+ },
+ "New": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b836770774a4406",
+  "reviewed": "2026-12-24"
+ },
+ "PuzzleCubePiece": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68852565d1259837",
+  "reviewed": "2026-12-24"
+ },
+ "CallChevronDownCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4984b4a56a5cdad",
+  "reviewed": "2026-12-24"
+ },
+ "MailReadBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7a72d85fb0fafc72",
+  "reviewed": "2026-12-24"
+ },
+ "ShieldPersonAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ac22f4dbd5942e48",
+  "reviewed": "2026-12-24"
+ },
+ "TextNumberList90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8beff802f96dcb9d",
+  "reviewed": "2026-12-24"
+ },
+ "TextNumberList270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aeeaa164b6e1abff",
+  "reviewed": "2026-12-24"
+ },
+ "TrophyLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "037d84b4fb190c66",
+  "reviewed": "2026-12-24"
+ },
+ "HandMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "842a722f825bd485",
+  "reviewed": "2026-12-24"
+ },
+ "CubeRotate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13c6d2547680e612",
+  "reviewed": "2026-12-24"
+ },
+ "MicSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a4b847cb7014ed8",
+  "reviewed": "2026-12-24"
+ },
+ "PenSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e5c8b9f51b76a18",
+  "reviewed": "2026-12-24"
+ },
+ "Recycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbe883a502e11a82",
+  "reviewed": "2026-12-24"
+ },
+ "Run": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d87b7d61e273234",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleMotorcycle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4cdb2669fed64012",
+  "reviewed": "2026-12-24"
+ },
+ "Guitar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1e48c5d5362ba930",
+  "reviewed": "2026-12-24"
+ },
+ "Xray": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65092e4450ad75a3",
+  "reviewed": "2026-12-24"
+ },
+ "Clover": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "418c99b5d0e5a747",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowClockwiseDashesSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bc1fa915945c68c8",
+  "reviewed": "2026-12-24"
+ },
+ "TextGrammarWand": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99a292357ded5510",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1677a22ff33a1121",
+  "reviewed": "2026-12-24"
+ },
+ "VideoBluetooth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e0b7f259be6958f",
+  "reviewed": "2026-12-24"
+ },
+ "PersonCircleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4a1523967a3646b",
+  "reviewed": "2026-12-24"
+ },
+ "Brain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7be23a43a23ed21f",
+  "reviewed": "2026-12-24"
+ },
+ "BrainSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dd7829fe5f2d0f47",
+  "reviewed": "2026-12-24"
+ },
+ "ReceiptBag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6c08a0a47b7ba583",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPridePhiladelphia": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d759f884d8a43445",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleQueue": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c7054e35ebf1ca1",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalRabbitOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a45117b00e4e2fe",
+  "reviewed": "2026-12-24"
+ },
+ "StackOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9375f4b729874eec",
+  "reviewed": "2026-12-24"
+ },
+ "VideoPersonStarOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e57df9de5981050",
+  "reviewed": "2026-12-24"
+ },
+ "TrophyOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab5daf750079ffdc",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fcf05e95ad8a78fb",
+  "reviewed": "2026-12-24"
+ },
+ "HandRightOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1448ec23eca31a63",
+  "reviewed": "2026-12-24"
+ },
+ "GlassesOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "07b7ae595f07d180",
+  "reviewed": "2026-12-24"
+ },
+ "FoodChickenLeg": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "73c79db08f7ad8a6",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleInterwoven": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c4d021c73d6cc13",
+  "reviewed": "2026-12-24"
+ },
+ "BrainCircuit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f83c01c6e10c76a2",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1c7506c45b430a95",
+  "reviewed": "2026-12-24"
+ },
+ "PaintBrushSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54a73f11c8eddbab",
+  "reviewed": "2026-12-24"
+ },
+ "HandWave": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a22962a5b85eb1b1",
+  "reviewed": "2026-12-24"
+ },
+ "BugArrowCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f59438374146d5e",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowShuffleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "511e9e930de1b001",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "287bd6bb6d91bceb",
+  "reviewed": "2026-12-24"
+ },
+ "CursorHoverOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "edc0bf1634aa87e8",
+  "reviewed": "2026-12-24"
+ },
+ "WrenchScrewdriver": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "874b1b44b48c1f21",
+  "reviewed": "2026-12-24"
+ },
+ "RectangleLandscapeSyncOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26f70dc88872fde8",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleCircleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fb69df6bb8a67c69",
+  "reviewed": "2026-12-24"
+ },
+ "PersonAlertOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a074bffe46feaccd",
+  "reviewed": "2026-12-24"
+ },
+ "HDROff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e33db32519769d0",
+  "reviewed": "2026-12-24"
+ },
+ "ScanThumbUpOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ffcd8834532b5c0e",
+  "reviewed": "2026-12-24"
+ },
+ "FlashOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "acb10d0ac4923cf7",
+  "reviewed": "2026-12-24"
+ },
+ "CubeSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdc8601c9d2861a0",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckBag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "50c85f271a8cddcf",
+  "reviewed": "2026-12-24"
+ },
+ "HandMultipleStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "12098cb38e8364ed",
+  "reviewed": "2026-12-24"
+ },
+ "Handshake": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0c6996789bf08117",
+  "reviewed": "2026-12-24"
+ },
+ "AirplaneLanding": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1de2c1b456ff77f5",
+  "reviewed": "2026-12-24"
  }
 }
