@@ -3,6 +3,7 @@
 
     python3 ../SDK/tools/contribute.py start            prints a folder
     python3 ../SDK/tools/contribute.py finish <folder>  from the program's folder
+    python3 tools/contribute.py waiting                 who is in line; ends with 1 when your unpushed commits have to do with one
 
 `start` gives a folder of your own with the SDK's newest main: make, commit and
 have Codex review the change there, and never in the SDK's own folder, where its
@@ -13,7 +14,9 @@ on GitHub to be told of those. It pushes that very
 commit to a branch of its own, `contribute/...`, where GitHub's Build runs the
 whole suite, split over its machines. Any number wait for theirs side by side. The
 first job that fails ends the wait and is told here. No test runs on this machine,
-which other runs share. When all is green it goes to main. If other code reached
+which other runs share. A contribution that has to do with one in line before it stands on
+top of that one, so each needs one proof: it goes to main after the other, and is proven
+again without it only when the other failed or is gone. When all is green it goes to main. If other code reached
 main meanwhile that has to do with it (a file that both changed, or one that names
 a file the other changed), GitHub proves the two together first. Other code only
 means that both are built together here and README.md's parts are made again. Only
@@ -26,6 +29,7 @@ Run finish without `bosun run`: it waits an hour or more for GitHub, and in the 
 place all that time. The one build it does here takes a place by itself.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -47,6 +51,8 @@ STARTED, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "prov
 PROGRAM = "contribute-program"  # beside them: the folder that start was run from
 RUNS = {"Build", "pre-commit commits"}  # GitHub runs both for every commit
 PROOF_LIMIT = 6 * 60 * 60  # seconds: a Build takes about an hour and a half, after its wait for machines
+PLACE = "contribute-place"  # beside them too: what a finish is proving, on what it stands and since when. The line is all of these
+GONE = 10 * 60  # seconds: a finish that was stopped may be started again so long before those on top of it go on without it
 STEP_LIMIT = 6 * 60 * 60  # seconds: it ends a step that hangs. A build takes 20 minutes here on a busy day, and nobody waits for it
 
 
@@ -68,6 +74,101 @@ def common(folder):
 def inside(folder, name):
     """A path that git keeps for this one folder."""
     return Path(folder, git(folder, "rev-parse", "--git-path", name))
+
+
+@contextlib.contextmanager
+def alone():
+    """One at a time for this SDK, whoever asks, and only for what takes a moment."""
+    import fcntl  # only where this runs, so that --help answers on Windows too
+    with open(common(SDK) / "contribute.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def running(folder):
+    """Held while a finish of this folder runs. The system lets go of it however the finish ends."""
+    import fcntl
+    with open(inside(folder, PLACE + ".lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"contribute: another finish of {folder} is running") from None
+        yield
+
+
+def runs_now(place):
+    import fcntl
+    try:
+        with open(f"{place}.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def line():
+    """Every place that a finish has taken, the oldest first: {file, head, commit, on, below, since}. A folder that is removed takes its place with it."""
+    found = []
+    for file in common(SDK).glob(f"worktrees/*/{PLACE}"):
+        try:
+            found.append({**json.loads(file.read_text(encoding="utf-8")), "file": str(file)})
+        except (OSError, ValueError):
+            pass  # it is being removed
+    return sorted(found, key=lambda place: place["since"])
+
+
+def place_of(folder, commit):
+    """The place that this folder took for this commit, or None."""
+    try:
+        kept = json.loads(inside(folder, PLACE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return kept if kept["commit"] == commit else None
+
+
+def last_before(folder, head):
+    """The last one in line that this head has to do with, or None."""
+    git(SDK, "fetch", "-q", "origin", "main")
+    main, own = git(SDK, "rev-parse", "origin/main"), str(inside(folder, PLACE).resolve())
+    mine = changed(git(SDK, "merge-base", head, main), head)
+    for other in reversed(line()):
+        if str(Path(other["file"]).resolve()) != own and runs_now(other["file"]) and not on_main(other["head"]) \
+                and touching(head, mine, other["commit"], changed(other["on"], other["commit"])):
+            return other
+    return None
+
+
+def on_main(commit):
+    return git(SDK, "merge-base", commit, "origin/main") == commit
+
+
+class Failed(SystemExit):
+    """GitHub ran it and it did not pass."""
+
+
+class Gone(Exception):
+    """The contribution below this one failed, stands on something else now, or was stopped."""
+
+
+def below(place, seen={}):
+    """Whether the contribution on which this one stands is on main. Gone says that it does not come."""
+    under = place and place["below"]
+    if not under:
+        return True
+    same = next((other for other in line() if other["file"] == under["file"] and other["commit"] == under["commit"]), None)
+    git(SDK, "fetch", "-q", "origin", "main")  # after the look at the line: it leaves the line once it is on main
+    if on_main(under["head"]):
+        return True
+    if not same or same.get("failed"):
+        raise Gone
+    if runs_now(under["file"]):
+        seen.pop(under["commit"], None)
+    elif time.monotonic() - seen.setdefault(under["commit"], time.monotonic()) >= GONE:
+        raise Gone
+    return False
 
 
 def start():
@@ -96,11 +197,13 @@ def told(job):
     return [line for line in lines if line.startswith(("FAIL: ", "ERROR: ", "##[error]"))][:20]
 
 
-def proven(commit, branch, every=60):
-    """Wait until GitHub has proven this commit: every run of it green, the whole Build among them. The first job that fails ends it."""
+def proven(commit, branch, every=60, place=None):
+    """Wait until GitHub has proven this commit: every run of it green, the whole Build among them. The first job that fails ends it, and
+    so does the loss of the contribution on which this one stands."""
     import build_scope
     deadline, shown = time.monotonic() + PROOF_LIMIT, False
     while True:
+        below(place)
         try:
             runs = json.loads(github(f"runs?event=push&branch={branch}&head_sha={commit}&per_page=100"))["workflow_runs"]
             jobs = {run["id"]: json.loads(github(f"runs/{run['id']}/jobs?per_page=100"))["jobs"] for run in runs}
@@ -110,7 +213,7 @@ def proven(commit, branch, every=60):
             failed = [job for job in jobs[run["id"]] if job["status"] == "completed" and job["conclusion"] not in ("success", "skipped")]
             if failed or run["status"] == "completed" and run["conclusion"] != "success":
                 said = [f"  {job['name']}: {job['conclusion']}" + "".join(f"\n    {line}" for line in told(job)) for job in failed]
-                raise SystemExit("\n".join([f"contribute: {run['name']} failed, and nothing was pushed to main: {run['html_url']}", *said,
+                raise Failed("\n".join([f"contribute: {run['name']} failed, and nothing was pushed to main: {run['html_url']}", *said,
                                             "A fix is a new commit in the folder. If GitHub itself was at fault: gh run rerun "
                                             f"{run['id']} --failed, once the run is over. Then run finish again."]))
         named = {run["name"]: run for run in runs}
@@ -156,35 +259,51 @@ def refreshed(folder, main, merged):
     stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD")
 
 
-def parted(ours, theirs):
-    """The files that each of the two commits changed since they parted."""
-    base = git(SDK, "merge-base", ours, theirs)
-    return [[name for name in git(SDK, "diff", "--name-only", "--no-renames", "-z", base, side).split("\0") if name] for side in (ours, theirs)]
+def changed(base, side):
+    return [name for name in git(SDK, "diff", "--name-only", "--no-renames", "-z", base, side).split("\0") if name]
 
 
-def only_records(ours, theirs):
+def parted(ours, theirs, on=None):
+    """The files that each of the two commits changed since they parted, or since the commit on which ours was placed."""
+    base = on or git(SDK, "merge-base", ours, theirs)
+    return [changed(base, side) for side in (ours, theirs)]
+
+
+def only_records(ours, theirs, on=None):
     """Whether theirs has nothing but new records that ours does not depend on. One that changes the plan or the site itself does:
     README.md's table of what works is made from both."""
-    mine, new = parted(ours, theirs)
+    mine, new = parted(ours, theirs, on)
     return not any(name.startswith(("todo/", "site/")) for name in mine) and all(name.startswith(("todo/", "docs/reviews/")) for name in new)
 
 
-def related(ours, theirs):
-    """Whether the two changes have to do with each other: a file that both changed, or a changed file that names one the other changed.
+def related(ours, theirs, on=None):
+    """Whether what the two commits changed since they parted has to do with each other."""
+    mine, new = parted(ours, theirs, on)
+    return touching(ours, mine, theirs, new)
+
+
+def touching(ours, mine, theirs, new):
+    """Whether two changes have to do with each other: a file that both changed, or a changed file that names one the other changed, by
+    its path, or by its bare name where no other file has that name.
     README.md does not count: every change of the library makes its generated parts again, and the site's check reads all of it with
     the two together. Neither do records."""
-    sides = [{name for name in names if name != "README.md" and not name.startswith(("todo/", "docs/reviews/", "docs/phase-runs/"))} for names in parted(ours, theirs)]
+    sides = [{name for name in names if name != "README.md" and not name.startswith(("todo/", "docs/reviews/", "docs/phase-runs/"))} for names in (mine, new)]
     if sides[0] & sides[1]:
         return True
+    if not all(sides):
+        return False
+    bare = {}
+    for commit in (ours, theirs):
+        for name in git(SDK, "ls-tree", "-rz", "--name-only", commit).split("\0"):
+            bare.setdefault(Path(name).name, set()).add(name)
     for side, own, others in ((ours, *sides), (theirs, *reversed(sides))):
-        if own and others:
-            names = "".join(f"{name}\n" for name in sorted({Path(name).name for name in others}))
-            found = subprocess.run(["git", "--literal-pathspecs", "-C", str(SDK), "grep", "-q", "-F", "-f", "-", side, "--", *sorted(own)],
-                                   input=names, capture_output=True, text=True, timeout=600, env=clean())
-            if found.returncode not in (0, 1):  # stopped by a signal too: that is no answer
-                raise SystemExit(f"contribute: git grep: {found.stderr.strip() or found.returncode}")
-            if found.returncode == 0:
-                return True
+        names = "".join(f"{name if len(bare.get(Path(name).name, ())) > 1 else Path(name).name}\n" for name in sorted(others))
+        found = subprocess.run(["git", "--literal-pathspecs", "-C", str(SDK), "grep", "-q", "-F", "-f", "-", side, "--", *sorted(own)],
+                               input=names, capture_output=True, text=True, timeout=600, env=clean())
+        if found.returncode not in (0, 1):  # stopped by a signal too: that is no answer
+            raise SystemExit(f"contribute: git grep: {found.stderr.strip() or found.returncode}")
+        if found.returncode == 0:
+            return True
     return False
 
 
@@ -233,18 +352,16 @@ def placed(head, main, proven=None):
             git(SDK, "worktree", "remove", "--force", str(tested))
 
 
-def land(folder, head, commit):
+def land(folder, head, commit, on=None):
     """Put a proven commit on main, together with what reached main meanwhile, and return what main then holds; or None if GitHub
     has to prove the two together first."""
-    import fcntl  # only where this runs, so that --help answers on Windows too
-    result = commit
+    result, under = commit, on
     for builds in range(6):
-        with open(common(SDK) / "contribute.lock", "w") as lock:  # one for this SDK, whoever asks, and only for what takes a moment
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with alone():
             git(SDK, "fetch", "-q", "origin", "main")
             main = git(SDK, "rev-parse", "origin/main")
             on_it = git(SDK, "merge-base", result, main) == main
-            if on_it or only_records(result, main):
+            if on_it or only_records(result, main, under):
                 if not on_it:
                     result = placed(head, main, proven=result)
                 if result == main:
@@ -258,11 +375,73 @@ def land(folder, head, commit):
                     if git(SDK, "rev-parse", "origin/main") == main:
                         raise  # it was not a newer main that refused it
                     continue
-        if related(commit, main):
+        if related(commit, main, on):
             return None
         if builds < 5:
-            result = placed(head, main)
+            result, under = placed(head, main), main
     raise SystemExit("contribute: main moves faster than this machine builds: run finish again")
+
+
+def take(folder, head, commit, on, below=None):
+    return write(folder, {"head": head, "commit": commit, "on": on, "below": below, "since": time.time_ns()})
+
+
+def write(folder, place):
+    file = inside(folder, PLACE)
+    Path(f"{file}.new").write_text(json.dumps(place), encoding="utf-8")
+    os.replace(f"{file}.new", file)
+    return place
+
+
+def in_line(folder, head):
+    """Build this head on the last one in line that it has to do with, or on main, and take the next place."""
+    apart = None  # one that it did not fit on
+    for _ in range(6):
+        other = last_before(folder, head)
+        if other and apart == other["commit"]:
+            wait_for({"below": other})
+            continue
+        on = other["commit"] if other else git(SDK, "rev-parse", "origin/main")
+        try:
+            tested = placed(head, on)
+        except (SystemExit, subprocess.CalledProcessError) as error:
+            if not other:
+                raise
+            print(f"contribute: it does not fit on {on[:12]}, which is in line before it: {error}\ncontribute: waiting until that one is on main or gone", flush=True)
+            apart = on
+            continue
+        if tested == on:
+            raise SystemExit("contribute: main holds all of it already" if not other else f"contribute: {on[:12]}, which is in line before it, holds all of it already")
+        with alone():
+            now = last_before(folder, head)
+            if (now and now["commit"]) == (other and other["commit"]):
+                return take(folder, head, tested, on, other and {name: other[name] for name in ("file", "head", "commit")})
+    raise SystemExit("contribute: others take the place before this one faster than this machine builds: run finish again")
+
+
+def wait_for(place, every=60):
+    """Wait until the contribution below is on main (True) or does not come (False)."""
+    try:
+        while not below(place):
+            time.sleep(every)
+        return True
+    except Gone:
+        return False
+
+
+def waiting():
+    """Print the line. 1 when the commits here that main lacks have to do with one in it: their push would send that one back."""
+    git(SDK, "fetch", "-q", "origin", "main")
+    head = git(SDK, "rev-parse", "HEAD")
+    mine, back = changed(git(SDK, "merge-base", head, "origin/main"), head), 0
+    for place in line():
+        if on_main(place["head"]):
+            continue
+        near, runs = touching(head, mine, place["commit"], changed(place["on"], place["commit"])), runs_now(place["file"])
+        back |= near and runs
+        print(f"{Path(place['file']).parent.name} {place['commit'][:12]} for {(time.time_ns() - place['since']) / 6e10:.0f} minutes"
+              f"{' on top of ' + place['below']['commit'][:12] if place['below'] else ''}{'' if runs else ', stopped'}{', has to do with your commits' if near else ''}")
+    return int(back)
 
 
 def ref(folder, name):
@@ -279,6 +458,45 @@ def landed(folder, head):
     if result and git(SDK, "merge-base", result, "origin/main") == result:
         return result
     return None
+
+
+def through(folder, head, prove):
+    """Have GitHub prove this head in its place in the line, put it on main, and return what main then holds."""
+    tested = ref(folder, f"{PROVED}/{head}")
+    again = tested and f"contribute/{folder.name}/{tested[:12]}" in branches(folder)  # an earlier finish waited for this one
+    if again:  # one of before there was a line stands on the main that it was built with
+        place = place_of(folder, tested) or take(folder, head, tested, git(SDK, "merge-base", tested, "origin/main"))
+        place.pop("failed", None)
+        write(folder, place)
+    while True:
+        if not again:
+            inside(folder, PLACE).unlink(missing_ok=True)  # nobody stands on what is built again
+            place = in_line(folder, head)
+            tested = place["commit"]
+            git(folder, "update-ref", f"{PROVED}/{head}", tested)
+            git(SDK, "push", "-q", "origin", f"{tested}:refs/heads/contribute/{folder.name}/{tested[:12]}")
+            if place["below"]:
+                print(f"contribute: {tested[:12]} stands on {place['on'][:12]}, which is in line before it", flush=True)
+        again = False
+        try:
+            prove(tested, f"contribute/{folder.name}/{tested[:12]}", **({"place": place} if prove is proven else {}))
+        except Gone:
+            pass
+        except SystemExit as error:
+            if place["below"] and not on_main(place["below"]["head"]):
+                print(f"{error}\ncontribute: that may be the fault of the one before it: waiting for that one", flush=True)
+            if wait_for(place):
+                if isinstance(error, Failed):
+                    write(folder, {**place, "failed": True})  # those on top of it need not wait; a run started again on GitHub still counts
+                raise
+        else:
+            if wait_for(place):
+                commit = land(folder, head, tested, place["on"])
+                if commit:
+                    return commit
+                print("contribute: code that has to do with this reached main meanwhile: GitHub proves both together", flush=True)
+                continue
+        print("contribute: the one before it does not come: GitHub proves this one without it", flush=True)
 
 
 def finish(folder, program, prove=proven):
@@ -301,24 +519,9 @@ def finish(folder, program, prove=proven):
     head = git(folder, "rev-parse", "HEAD")
     if head == ref(folder, STARTED):
         raise SystemExit("contribute: there is nothing to add")
-    commit = landed(folder, head)
-    if not commit:
-        tested = ref(folder, f"{PROVED}/{head}")
-        branch = tested and f"contribute/{folder.name}/{tested[:12]}"
-        again = branch in branches(folder)  # an earlier finish waited for this one
-        while not commit:
-            if not again:
-                main = git(SDK, "rev-parse", "origin/main")
-                tested = placed(head, main)
-                if tested == main:
-                    raise SystemExit("contribute: main holds all of it already")
-                branch = f"contribute/{folder.name}/{tested[:12]}"
-                git(folder, "update-ref", f"{PROVED}/{head}", tested)
-                git(SDK, "push", "-q", "origin", f"{tested}:refs/heads/{branch}")
-            prove(tested, branch)
-            commit, again = land(folder, head, tested), False
-            if not commit:
-                print("contribute: code that has to do with this reached main meanwhile: GitHub proves both together", flush=True)
+    with running(folder):
+        commit = landed(folder, head) or through(folder, head, prove)
+        inside(folder, PLACE).unlink(missing_ok=True)
     git(SDK, "fetch", "-q", "origin", "main")
     wanted = json.loads(pin.read_text(encoding="utf-8"))
     wanted["commit"] = commit
@@ -337,13 +540,15 @@ def finish(folder, program, prove=proven):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("start", "finish"))
+    parser.add_argument("step", choices=("start", "finish", "waiting"))
     parser.add_argument("folder", nargs="?", type=Path)
     args = parser.parse_args()
     if (args.step == "finish") != (args.folder is not None):
-        parser.error("finish takes the folder, start takes none")
+        parser.error("finish takes the folder, and nothing else does")
     if args.step == "start":
         start()
+    elif args.step == "waiting":
+        raise SystemExit(waiting())
     else:
         finish(args.folder.resolve(), Path.cwd())
 

@@ -541,6 +541,167 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.assertEqual([("mine" in s, "theirs" in s) for s in seen], [(True, False), (True, True)])
         self.assertEqual(self.git(self.root / "remote.git", "branch", "--format=%(refname:short)"), "main")  # no branch is left
 
+    def two(self, first, second, texts=(("a.c", "1"), ("user.py", "reads a.c")), other=None):
+        """Finish two contributions that have to do with each other, the second once the first is being proven: how each ended, and what GitHub saw."""
+        folders, seen, taken, ended = [self.started(*text) for text in texts], {"A": [], "B": []}, threading.Event(), {}
+
+        def run(name, folder, proves):
+            def prove(commit, branch):
+                seen[name].append(self.git(self.root / "remote.git", "ls-tree", "-r", "--name-only", branch).split())
+                taken.set()
+                proves(len(seen[name]))
+            try:
+                contribute.finish(folder, self.root / name, prove)
+            except BaseException as error:
+                ended[name] = error
+            taken.set()
+        with mock.patch.object(contribute.wait_for, "__defaults__", (0.05,)), mock.patch("builtins.print"):
+            one = threading.Thread(target=run, args=("A", folders[0], lambda n: first(n, seen)))
+            one.start()
+            taken.wait(60)
+            if other:
+                other(folders)
+            two = threading.Thread(target=run, args=("B", folders[1], lambda n: second(n, seen)))
+            two.start()
+            for thread in (one, two):
+                thread.join(100)
+                self.assertFalse(thread.is_alive())
+        return ended, seen
+
+    def holds(self):
+        return self.git(self.root / "remote.git", "ls-tree", "-r", "--name-only", "main").split()
+
+    @staticmethod
+    def until(what):
+        end = time.monotonic() + 60
+        while not what():
+            if time.monotonic() > end:
+                raise AssertionError("it did not come")
+            time.sleep(0.02)
+
+    def test_two_that_have_to_do_with_each_other_land_in_order_from_one_proof_each(self):
+        ended, seen = self.two(lambda n, seen: self.until(lambda: seen["B"]), lambda n, seen: self.assertNotIn("a.c", self.holds()))
+        self.assertEqual(ended, {})
+        self.assertEqual(seen, {"A": [["a.c", "one"]], "B": [["a.c", "one", "user.py"]]})
+        self.assertEqual(self.holds(), ["a.c", "one", "user.py"])
+        self.assertEqual(json.loads((self.root / "B/sdk.json").read_text())["commit"], self.main())
+        self.assertNotEqual(json.loads((self.root / "A/sdk.json").read_text())["commit"], self.main())
+
+    def test_a_failure_below_brings_a_proof_without_it_and_nothing_of_it_to_main(self):
+        for second_fails in (False, True):  # what fails together is not told as the fault of the second
+            with self.subTest(second_fails=second_fails):
+                def first(n, seen):
+                    self.until(lambda: seen["B"])
+                    time.sleep(0.3)
+                    self.assertEqual(self.holds(), ["one"])
+                    raise contribute.Failed("contribute: Build failed")
+
+                def second(n, seen):
+                    if second_fails and n == 1:
+                        raise contribute.Failed("contribute: Build failed too")
+                ended, seen = self.two(first, second)
+                self.assertEqual({name: str(error) for name, error in ended.items()}, {"A": "contribute: Build failed"})
+                self.assertEqual(seen["B"], [["a.c", "one", "user.py"], ["one", "user.py"]])
+                self.assertEqual(self.holds(), ["one", "user.py"])
+                self.moved("clear")
+                for name in ("user.py", "clear"):
+                    self.git(self.root / "other-run", "rm", "-q", name)
+                self.git(self.root / "other-run", "commit", "-qm", "clear")
+                self.git(self.root / "other-run", "push", "-q", "origin", "HEAD:main")
+
+    def test_a_failure_on_top_of_one_that_landed_is_told(self):
+        def second(n, seen):
+            raise contribute.Failed("contribute: Build failed")
+        ended, seen = self.two(lambda n, seen: self.until(lambda: seen["B"]), second)
+        self.assertEqual({name: str(error) for name, error in ended.items()}, {"B": "contribute: Build failed"})
+        self.assertEqual((len(seen["B"]), self.holds()), (1, ["a.c", "one"]))
+
+    def test_one_that_was_stopped_is_waited_for_and_then_left_out(self):
+        for gone, together in ((60, True), (0.2, False)):
+            with self.subTest(gone=gone), mock.patch.object(contribute, "GONE", gone):
+                name = f"n{gone}.c"
+                first = self.started(name, "1")
+                stopped = []
+
+                def leaves(commit, branch):
+                    stopped.append(commit)
+                    raise KeyboardInterrupt  # its process ends; its place stays
+                # the second takes its place while the first still runs
+                hold, seen = threading.Event(), []
+
+                def waits(commit, branch):
+                    hold.wait(60)
+                    leaves(commit, branch)
+
+                def run():
+                    try:
+                        contribute.finish(first, self.root / "A", waits)
+                    except KeyboardInterrupt:
+                        pass
+
+                def proves(commit, branch):
+                    seen.append(name in self.git(self.root / "remote.git", "ls-tree", "-r", "--name-only", branch).split())
+                    if len(seen) == 1:
+                        hold.set()
+                        thread.join(60)
+                        if together:
+                            again = threading.Timer(0.5, contribute.finish, (first, self.root / "A", lambda commit, branch: stopped.append(commit)))
+                            again.start()
+                            self.addCleanup(again.join)
+                thread = threading.Thread(target=run)
+                with mock.patch.object(contribute.wait_for, "__defaults__", (0.05,)), mock.patch("builtins.print"):
+                    thread.start()
+                    self.until(lambda: any(place["head"] == self.git(first, "rev-parse", "HEAD") for place in contribute.line()))
+                    contribute.finish(self.started(f"t{gone}.py", f"reads {name}"), self.root / "B", proves)
+                self.assertEqual(seen, [True] if together else [True, False])
+                self.assertEqual(name in self.holds(), together)
+                if together:
+                    self.assertEqual(stopped[0], stopped[1])  # it went on with the same proof
+
+    def test_one_that_does_not_fit_on_the_one_before_it_waits_for_it(self):
+        ended, seen = self.two(lambda n, seen: time.sleep(1), lambda n, seen: None, texts=(("one", "first"), ("one", "second")))
+        self.assertEqual(list(ended), ["B"])
+        self.assertRegex(str(ended["B"]), "does not fit on the newest main")
+        self.assertEqual((len(seen["A"]), seen["B"], self.git(self.root / "remote.git", "show", "main:one")), (1, [], "first"))
+
+    def test_one_finish_of_a_folder_runs_at_a_time(self):
+        folder = self.started("a", "a")
+
+        def proves(commit, branch):
+            with self.assertRaisesRegex(SystemExit, "another finish"):
+                contribute.finish(folder, self.root / "A", PASS)
+        contribute.finish(folder, self.root / "A", proves)
+
+    def test_a_name_that_many_files_have_relates_nothing_and_one_of_its_own_does(self):
+        for path in ("docs/index.json", "icons/index.json", "docs/README.md", "README.md"):
+            self.moved(path)
+        for ours, theirs, answer in ((("user.py", "index.json README.md"), "icons/index.json", False), (("user.py", "icons/index.json"), "icons/index.json", True),
+                                     (("user.py", "README.md"), "docs/README.md", False), (("user.py", "list.h"), "src/list.h", True)):
+            with self.subTest(ours=ours, theirs=theirs):
+                contribute.git(self.root / "sdk", "fetch", "-q", "origin", "main")
+                folder = self.started(*ours)
+                self.moved(theirs, str(time.monotonic_ns()))
+                contribute.git(self.root / "sdk", "fetch", "-q", "origin", "main")
+                self.assertEqual(contribute.related(self.git(folder, "rev-parse", "HEAD"), self.main()), answer)
+
+    def test_the_line_says_when_a_push_would_send_one_back(self):
+        sdk, said = self.root / "sdk", []
+        self.git(sdk, "pull", "-q", "origin", "main")
+
+        def proves(commit, branch):
+            for name, text in (("other.c", "1"), ("tests/test_a.py", "a.c")):
+                (sdk / name).parent.mkdir(exist_ok=True)
+                (sdk / name).write_text(text)
+                self.git(sdk, "add", "-A")
+                self.git(sdk, "commit", "-qm", name)
+                with mock.patch("builtins.print") as printed:
+                    said.append((contribute.waiting(), printed.call_args[0][0]))
+        contribute.finish(self.started("a.c", "1"), self.root / "A", proves)
+        self.assertEqual([code for code, _ in said], [0, 1])
+        self.assertIn("has to do with your commits", said[1][1])
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual((contribute.waiting(), printed.call_count), (0, 0))
+
     def test_a_search_that_was_killed_is_no_answer(self):
         folder, real = self.started("a.c", "1"), subprocess.run
 

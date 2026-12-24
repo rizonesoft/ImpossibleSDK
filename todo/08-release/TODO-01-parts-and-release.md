@@ -415,7 +415,7 @@ Contributions that have to do with each other overtake each other in `tools/cont
 - [ ] Wait for the one below, and take the contribution off it when it failed, was placed again or stopped for ten minutes. Done when: tests show that nothing of a failed one reaches main, that the second lands after a proof without it, and that a failure together is told only once the one below has landed. Cheaper substitute: an endless wait.
 - [ ] Compare whole paths in `related()`, and bare names only where the repository has one file of that name. Done when: a test with a shared `README.md` or `index.json` relates nothing, and one with a unique name still does. Cheaper substitute: a list of names to leave out.
 - [ ] Print the line with `python3 tools/contribute.py waiting`, and end with 1 when the commits here that main lacks have to do with one in it, so that a run holds its push back. Done when: a test sees both answers. Cheaper substitute: a message to a person.
-- [ ] Say it in `docs/guide/adding.md` and `docs/unattended-prompt.md`. Done when: both say how the line works and when a run holds its push back. Cheaper substitute: the help text alone.
+- [ ] Say it in `docs/guide/adding.md` and the help of the tool. Done when: both say how the line works, and the guide how to see that a push would send one back. The rule of when the SDK's own run pushes stays the operator's (`docs/unattended-prompt.md`), and a line for it is proposed in the run file. Cheaper substitute: the help text alone.
 - [ ] Commit: `tools: contributions land in a line, one proof each`
 
 **Test checkpoint:** `python3 -m unittest tests.test_contribute` exits 0 on Linux, and each new test fails without the line.
