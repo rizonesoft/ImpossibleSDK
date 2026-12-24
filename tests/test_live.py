@@ -4615,19 +4615,19 @@ class LiveReference(unittest.TestCase):
 
     def test_live_scroll_view(self):
         import run as ref_run
-        from scroll_window import NOT_IN_PACKAGE, state_matrix
+        from scroll_window import NOT_IN_PACKAGE, real, state_matrix
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json"))
                  if s["theme"] != "Contrast"}
-        self.assertEqual(len(specs), 13*8)
+        self.assertEqual(len(specs), 15*8)
         cases = ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")
-        for state, why in NOT_IN_PACKAGE.items():  # once a package has one, it belongs to the frames below
+        for state, why in NOT_IN_PACKAGE.items():  # once a package has one, real() asks for the state itself
             with self.subTest(state=state), tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="scroll-") as tmp:
                 with self.assertRaises(subprocess.CalledProcessError) as refused:
                     ref_run.run_reference(self._ref_exe, Path(tmp) / "out", snapshotted_specs={k: v for k, v in cases.items() if v.get("state") == state}, work_dir=tmp)
                 self.assertIn(why, refused.exception.stderr)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="scroll-") as tmp:
             out = Path(tmp) / "out"
-            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs={k: real(v) for k, v in specs.items()}, work_dir=tmp)
             rows = json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]
             self.assertCountEqual([row["id"] for row in rows], specs.keys())
             for row in rows:
@@ -4967,13 +4967,13 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(dialogs), 19*4)
             contrast.update(dialogs)
-            from scroll_window import state_matrix as scroll_matrix
+            from scroll_window import real as real_scroll, state_matrix as scroll_matrix
             scrolls = {s["id"]: s for s in scroll_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json"))
                        if s["theme"] == "Contrast"}
-            self.assertEqual(len(scrolls), 13*4)
+            self.assertEqual(len(scrolls), 15*4)
             contrast.update(scrolls)
             case_file = Path(tmp) / "caption-contrast.json"
-            case_file.write_text(json.dumps({"cases": [{**s, "theme": "Default"} for s in contrast.values()]}),
+            case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
             hc_res = ref_run.run_cmd(str(exe), str(hc_dir), "--contrast-four-controls", "--cases",
                                      ref_run.to_win_path(case_file), capture_output=True, text=True, timeout=600)

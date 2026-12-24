@@ -6,6 +6,7 @@ import pathlib
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -22,6 +23,10 @@ def fixed(value):
 
 def clamp(value, low, high):
     return max(low, min(high, value))
+
+
+sys.path.insert(0, str(ROOT / "tools"))
+import private_desktop
 
 
 class View:
@@ -65,7 +70,7 @@ class Scroller(unittest.TestCase):
             raise AssertionError(done.stderr[-3000:])
 
     def setUp(self):
-        self.pipe = subprocess.Popen([self.exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.pipe = private_desktop.popen([self.exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.pipe.stdout.close)
         self.addCleanup(self.pipe.wait, 10)
         self.addCleanup(self.pipe.stdin.close)

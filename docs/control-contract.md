@@ -4,7 +4,7 @@ Every control in `ui/controls/` implements its WinUI 3 counterpart from the pinn
 
 ## Reference Package Rule
 
-Every control shipped in the pinned WinUI reference package is verified against real WinUI renders and UI Automation dumps through `reference/run.py` and the `live` job of `.github/workflows/build.yml`. A control that the reference package lacks is checked against its compiled template in `ui/template_data.c` (compiled from `tools/winui/pin.json`), its pinned inventory record in `inventory.json`, and its deterministic script tests in `tests/test_ui.py`.
+Every control shipped in the pinned WinUI reference package is verified against real WinUI renders and UI Automation dumps through `reference/run.py` and the `live` job of `.github/workflows/build.yml`. A control that the reference package lacks is checked against its compiled template in `ui/template_data.c` (compiled from `tools/winui/pin.json`), its pinned inventory record in `inventory.json`, and its deterministic script tests in `tests/test_ui.py`. This fallback is for a whole control only. A state or property that the package lacks on a control that it has is still compared with a real render: the case asks the package for the same picture in another way (`real()` in `tests/scroll_window.py` is the pattern), and the live test holds that the package still refuses the state itself, so the detour ends when a package has it.
 
 ## Contract Points and Checks
 

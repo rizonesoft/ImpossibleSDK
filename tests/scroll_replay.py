@@ -1,5 +1,7 @@
 """What each run of reference/scroll_trace.json did to a real ScrollView, played to ui/controls/scroll_view.c."""
+import itertools
 import math
+import statistics
 import subprocess
 
 ONE = 65536
@@ -7,8 +9,8 @@ SHIFT, CTRL = 1, 2  # IM_INPUT_MOD_SHIFT and IM_INPUT_MOD_CTRL
 ANIMATE, PAST_POINTS = 1, 2  # IM_SCROLLER_ANIMATE and IM_SCROLLER_PAST_POINTS
 KEYS = {"Down": 0x28, "Up": 0x26, "Left": 0x25, "Right": 0x27, "PageDown": 0x22, "PageUp": 0x21, "Home": 0x24, "End": 0x23}
 CHAINS = {"Auto": 0, "Always": 1, "Never": 2}
-LATEST = 120  # ms that Windows may take from an input to the first frame of its answer
-FRAME, SLIP = 17, 8  # ms: a frame of the screen that was recorded, and half of one
+LATEST = 120  # ms that the timers of the real bars may be later than ours
+SLIP = 8  # ms: half a frame of the screen that was recorded
 
 # name: deltas of each notch, whether the wheel lies on its side, the keys held
 WHEEL = {"wheel_down": ([-120], 0, 0), "wheel_up": ([120], 0, 0), "wheel_half": ([-60], 0, 0), "wheel_small": ([-15], 0, 0),
@@ -186,12 +188,12 @@ def bars(exe, trace):
 
 
 def fades_apart(fade, ours):
-    """How far our square is from a recorded fade where it is furthest, at the lateness that fits best. The recorder reads an
-    opacity up to a frame after the moment it stood at."""
+    """How far our square is from a recorded fade where it is furthest. WinUI shows the first step of an animation a frame after it began
+    it, and the recorder reads an opacity up to half a frame from the moment it stood at. No other time is tried."""
     def at(time):
         before = min(ours) + (int(time) - min(ours)) // 4 * 4
         return ours[before] + (ours[before + 4] - ours[before]) * (time - before) / 4
-    return min(max(min(abs(at(time - late - slip) - square) for slip in range(17)) for time, square in fade) for late in range(LATEST))
+    return max(min(abs(at(time - 2 * SLIP - slip) - square) for slip in range(-SLIP, SLIP + 1)) for time, square in fade)
 
 
 def apart(ours, frame):
@@ -210,19 +212,89 @@ def allowed(run):
     return most + (6 if run["name"] == "nest_Never_drag_at_end" else 0)
 
 
-def compare(exe, trace, run):
-    """(worst difference in units, lateness, its frame) at the lateness that fits best. The recorder reads a position up to half
-    a frame from the moment it stood at, so for each frame the nearest place counts that ours passed within SLIP ms of it."""
+def way(one, other):
+    """How far two frames of a recording are apart."""
+    return apart((*other[1:], 0)[:4], one)
+
+
+def period(trace):
+    """How long a frame of the recorded screen took, in ms."""
+    return statistics.median(b[0] - a[0] for run in trace["runs"] for a, b in zip(run["frames"][1:], run["frames"][2:]))
+
+
+def pace(run):
+    """How many ms the finger of a run takes for a unit."""
+    (first, _, start), *_, (last, _, end), _ = steps(run)
+    return (last - first) / max(abs(end[1] - start[1]) / ONE, abs(end[2] - start[2]) / ONE)
+
+
+def behind_finger(run):
+    """How much later than the finger a recorded view stood where the finger was: the time that suits the most of its frames. None where
+    a view did not follow its finger one to one."""
+    if run["name"] == "touch_over_and_back":
+        return None
+    inputs, first = steps(run), run["frames"][0]
+    went = [max(abs(numbers[1] - inputs[0][2][1]), abs(numbers[2] - inputs[0][2][2])) / ONE for _, _, numbers in inputs]
+    spans = []
+    for frame in run["frames"][1:]:
+        if frame[0] <= inputs[-1][0]:
+            n = min(range(len(inputs) - 1), key=lambda i: abs(went[i] - way(frame, first)))
+            spans.append((frame[0] - inputs[n + 1][0], frame[0] - inputs[n][0]))
+    ends = sorted({end for span in spans for end in span})
+    counted = [(sum(low <= time <= high for low, high in spans), time) for time in ((a + b) / 2 for a, b in zip(ends, ends[1:]))]
+    most = max((count for count, _ in counted), default=0)
+    return statistics.mean(time for count, time in counted if count == most) if spans and most >= .8 * len(spans) else None
+
+
+def waits(trace):
+    """{run: [(from when, how many ms the real view was behind its inputs)]}, from the recording alone: nothing of ours is asked.
+    A key, a wheel and a call: the first frame that moved shows one frame of the way, so the movement began a frame before it. When that
+    was is told by the first 15 frames together, for the recorder reads each a little early or late.
+    A finger: a view follows it from where it is told from a tap, some units after it set down. So it is behind by the time of those units,
+    which a slow finger takes longer for, and by what Windows takes. Both numbers are the same for all runs of a kind of view."""
+    frame, found, fingers = period(trace), {}, {}
+    for run in trace["runs"]:
+        if len(run["frames"]) < 3:
+            found[run["name"]] = [(-math.inf, 0)]
+        elif any(word in ("touch", "pen") for _, word, _ in steps(run)):
+            fingers[run["name"]] = pace(run), behind_finger(run)
+        else:
+            since = [(-math.inf, run["inputs"][0])]
+            if run["name"] == "snap_wheel_after_rest":  # a call, and long after it a wheel
+                since.append((run["inputs"][1], run["inputs"][1]))
+            found[run["name"]] = []
+            for (first, cause), last in zip(since, [at for at, _ in since[1:]] + [math.inf]):
+                times = [one[0] for one in run["frames"][1:] if first <= one[0] < last][:15]
+                due = statistics.median(at - round((at - times[0]) / frame) * frame for at in times)
+                found[run["name"]].append((first, due - max(1, round((times[1] - times[0]) / frame)) * frame - cause))
+    known = {name: one for name, one in fingers.items() if one[1] is not None and not name.endswith("at_end")}
+    alone, nested = ([one for name, one in known.items() if name.startswith("nest_") == inside] for inside in (False, True))
+    units = statistics.median((b[1] - a[1]) / (b[0] - a[0]) for a, b in itertools.combinations(alone, 2) if abs(b[0] - a[0]) > .3)
+    takes = [statistics.median(late - units * slow for slow, late in kind) for kind in (alone, nested)]
+    for name in fingers:
+        found[name] = [(-math.inf, takes[name.startswith("nest_")])]
+    return found
+
+
+def compare(exe, trace, run, waited):
+    """(worst difference in units, how late the real view was, its frame), with the one lateness that waits() took from the recording.
+    The recorder reads a position up to half a frame from the moment it stood at, so for each frame the nearest place counts that ours
+    passed within SLIP ms of it."""
     frames = run["frames"]
     if len(frames) == 1:  # it moved nothing, and ours has to stand still as long as the recorder looked
         frames = [[float(at), *frames[0][1:]] for at in range(0, 401, 100)]
         run = {**run, "frames": frames}
         return max((apart(place, frame), 0, (frame, place)) for frame, place in zip(frames, replay(exe, trace, run, [0])[0]))
-    # WinUI begins what a program asks for later than it answers a wheel, so in a run of both each has a lateness of its own.
-    stood, since = replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2)), [-math.inf, math.inf]
-    if run["name"] == "snap_wheel_after_rest":
-        since.insert(1, run["inputs"][1])
-    return max((fits_best(run, stood, lateness(exe, trace, run, *part), *part) for part in zip(since, since[1:])), key=lambda found: found[0])
+    found = []
+    for (first, late), last in zip(waited, [at for at, _ in waited[1:]] + [math.inf]):
+        stood = list(replay(exe, trace, run, [late + slip for slip in range(-SLIP, SLIP + 1, SLIP // 2)]).values())
+        for n, frame in enumerate(frames):
+            if first <= frame[0] < last:
+                passed = [one[n] for one in stood]
+                passed = [tuple(a + (b - a) * k / 8 for a, b in zip(one, other)) for one, other in zip(passed, passed[1:]) for k in range(9)]
+                away, ours = min((apart(place, frame), place) for place in passed)
+                found.append((away, late, (frame, ours)))
+    return max(found, key=lambda one: one[0])
 
 
 def begins(exe, trace, run, first=-math.inf):
@@ -231,35 +303,3 @@ def begins(exe, trace, run, first=-math.inf):
     look = {**run, "frames": [[float(at), *stood] for at in range(-2, int(run["frames"][-1][0]) + 2, 2)]}
     places = [(frame[0], place) for frame, place in zip(look["frames"], replay(exe, trace, look, [0])[0]) if frame[0] >= first - 2]
     return next((at for at, place in places if max(abs(a - b) for a, b in zip(place, places[0][1])) > .001), None)
-
-
-def lateness(exe, trace, run, first, last):
-    """The times, in ms, that the real view can have been later than ours. The recording itself holds them: the frame that first shows a
-    movement comes at most a frame after the movement began, and two after it where a finger has to be told from a tap first. A
-    recorded time is half a frame beside the moment that the frame shows."""
-    shown = next(frame[0] for frame in run["frames"][1:] if first <= frame[0] < last)
-    contact = any(word in ("touch", "pen") for _, word, _ in steps(run))
-    began = begins(exe, trace, run, first)
-    if began is None:  # no time fits one that stands still, and the comparison says how far it is away
-        return [0]
-    latest = shown - began
-    step = SLIP // 2
-    return range(max(0, math.ceil((latest - FRAME * (2 if contact else 1) - SLIP) / step) * step), min(LATEST, math.floor(latest) + 1), step)
-
-
-def fits_best(run, stood, lates, first, last):
-    """compare() for the frames from `first` to before `last`, at one of the times in `lates`."""
-    best = None
-    for late in lates:
-        worst, where = 0.0, None
-        for n, frame in enumerate(run["frames"]):
-            if not first <= frame[0] < last:
-                continue
-            passed = [stood[late + slip][n] for slip in range(-SLIP, SLIP + 1, SLIP // 2)]
-            passed = [tuple(a + (b - a) * k / 8 for a, b in zip(one, other)) for one, other in zip(passed, passed[1:]) for k in range(9)]
-            away, ours = min((apart(place, frame), place) for place in passed)
-            if away > worst:
-                worst, where = away, (frame, ours)
-        if best is None or worst < best[0]:
-            best = (worst, late, where)
-    return best

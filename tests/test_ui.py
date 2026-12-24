@@ -4153,7 +4153,7 @@ class Drawing(unittest.TestCase):
         import run as ref_run
         from scroll_window import DUMP, state_matrix
         rows = [r for r in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
-        self.assertEqual(len(rows), 13 * 2)
+        self.assertEqual(len(rows), 15 * 2)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
             path = Path(folder) / "case.txt"
             for row in rows:

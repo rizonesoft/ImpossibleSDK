@@ -4,8 +4,7 @@ import struct
 STATES = ("NoIndicator", "TouchIndicator", "MouseIndicator", "ScrollBarsSeparatorCollapsed", "ScrollBarsSeparatorCollapsedDisabled",
           "ScrollBarsSeparatorExpanded", "ScrollBarsSeparatorDisplayedWithoutAnimation", "ScrollBarsSeparatorExpandedWithoutAnimation",
           "ScrollBarsSeparatorCollapsedWithoutAnimation", "ContentClipped", "ContentNotClipped")
-# The pinned source has these and the released package does not, so they are held to the compiled template instead
-# (docs/control-contract.md, "Reference Package Rule"): test_the_gallery_page of tests/fixtures/scroll_view.c.
+# The pinned source has these and the released package does not. Its own picture of each comes another way: see real().
 NOT_IN_PACKAGE = {"ContentClipped": "visual state 'ContentClipped' not found on ScrollView",
                   "ContentNotClipped": "unknown property 'CanContentRenderOutsideBounds' on ScrollView"}
 VIEWS = ("end", "offset", "rtl", "zoom")
@@ -19,10 +18,24 @@ def state_matrix(specs):
         raise AssertionError("Expected one scroll view case per template state")
     if sorted(s["id"] for s in views) != ["scroll_view-" + v for v in VIEWS]:
         raise AssertionError("Missing or duplicate scroll view offset")
-    for spec in [s for s in states if s["state"] not in NOT_IN_PACKAGE] + views:
+    for spec in states + views:
         for theme in ("Light", "Dark", "Contrast"):
             for pct in (100, 150, 200, 300):
                 yield {**spec, "id": f'{spec["id"]}-{theme}-{pct}', "theme": theme, "scale": pct / 100}
+
+
+def real(spec):
+    """What the released WinUI is asked for, to show what this case shows. Its ScrollView always clips, so without a state it shows
+    ContentClipped. ContentNotClipped shows the content as if no view were around it, and so the content alone is asked for, at its place."""
+    if spec.get("state") not in NOT_IN_PACKAGE:
+        return spec
+    alone = {key: value for key, value in spec.items() if key != "state"}
+    if spec["state"] == "ContentNotClipped":
+        size, view, content = spec["frame"], spec["properties"], spec["children"][0]
+        left, top = (size["width"] - view["Width"]) / 2, (size["height"] - view["Height"]) / 2
+        alone = {key: value for key, value in alone.items() if key != "children"}
+        alone |= {"control": content["control"], "properties": {**content["properties"], "HorizontalAlignment": "Left", "VerticalAlignment": "Top", "Margin": [left, top, 0, 0]}}
+    return alone
 
 
 def walk(node):
@@ -47,16 +60,18 @@ def check_scroll_dump(spec, data, record):
     numbers = struct.unpack("<14i", data)
     place, origin, zoom = [n / 65536 for n in numbers[:4]], [n / 65536 for n in numbers[4:6]], numbers[6] / 65536
     layout = places(spec, record)
-    outer = layout["PART_ScrollPresenter"]
-    want = [outer["X"], outer["Y"], outer["X"] + outer["Width"], outer["Y"] + outer["Height"]]
-    if any(abs(a - b) > 0.01 for a, b in zip(place, want)):
-        raise AssertionError(f"{cid}: the viewport is {place}, WinUI's {want}")
     board = layout["Board"]
     if any(abs(a - b) > 0.51 for a, b in zip(origin, (board["X"], board["Y"]))):
         raise AssertionError(f"{cid}: the content stands at {origin}, WinUI's at {board}")
     size = spec["children"][0]["properties"]
     if abs(board["Width"] - size["Width"] * zoom) > 0.51:
         raise AssertionError(f"{cid}: zoom {zoom}, WinUI's content is {board['Width']} wide")
+    if spec.get("state") == "ContentNotClipped":
+        return  # WinUI's picture has no view in it
+    outer = layout["PART_ScrollPresenter"]
+    want = [outer["X"], outer["Y"], outer["X"] + outer["Width"], outer["Y"] + outer["Height"]]
+    if any(abs(a - b) > 0.01 for a, b in zip(place, want)):
+        raise AssertionError(f"{cid}: the viewport is {place}, WinUI's {want}")
     peers = [n for n in walk(record["automation"]) if "Scroll" in n["Patterns"]]
     if len(peers) != 1:
         raise AssertionError(f"{cid}: WinUI has {len(peers)} peers that scroll")

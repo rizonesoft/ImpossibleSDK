@@ -60,12 +60,17 @@ public static class ScrollTrace
             view.ZoomTo(1, new System.Numerics.Vector2(0, 0), new ScrollingZoomOptions(ScrollingAnimationMode.Disabled));
             await Task.Delay(150);
             view.ScrollTo(x, y, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+            second?.ScrollTo(0, 300, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
             await Task.Delay(250);
         }
         int now = 1; // the machine is on for some minutes, so one start records one part: 1 is the view, 2 snap points, bars, screen readers and a view in a view, 3 a wheel at the edges, 4 the rest of the keys
         async Task Measure(string name, double x, double y, Func<List<double>, Task> act, int milliseconds)
         {
-            if (now != part) return;
+            // A computer that is held up tells a frame late: a long wait, and then two at once. Such a run is done again.
+            for (int again = 0; now == part && await Held(name, x, y, act, milliseconds, again == 3); again++) { }
+        }
+        async Task<bool> Held(string name, double x, double y, Func<List<double>, Task> act, int milliseconds, bool last)
+        {
             await Rest(x, y);
             var inputs = new List<double>();
             var seen = frames = new List<double[]>();
@@ -91,7 +96,10 @@ public static class ScrollTrace
                 stood[0] = Math.Round(one[0] - start, 2);
                 if (moved.Count == 0 || !moved[^1].Skip(1).SequenceEqual(stood.Skip(1))) moved.Add(stood);
             }
-            runs.Add(new { name, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
+            bool held = Enumerable.Range(3, Math.Max(0, moved.Count - 3)).Any(i => moved[i - 1][0] - moved[i - 2][0] > 24 && moved[i][0] - moved[i - 1][0] < 8);
+            if (held && !last) return true;
+            runs.Add(new { name, held, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
+            return false;
         }
         double At() => clock.Elapsed.TotalMilliseconds;
         Func<List<double>, Task> Wheel(int count, int delta, int apart, bool sideways = false, VirtualKey held = VirtualKey.None) => async inputs =>
@@ -284,7 +292,6 @@ public static class ScrollTrace
         second = outer;
         async Task Nested(string name, double y, Func<List<double>, Task> act)
         {
-            outer.ScrollTo(0, 300, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
             await Measure(name, 0, y, act, 3000);
         }
         foreach (var mode in new[] { ScrollingChainMode.Auto, ScrollingChainMode.Always, ScrollingChainMode.Never })
