@@ -91,7 +91,7 @@ A canvas closes before its window, also when the user closes it: `on_close` is t
 
 ## What does a frame cost while nobody sees it?
 
-`im_gpu_canvas_present` answers `IM_GPU_HIDDEN` when the window is minimized or its desktop is not shown. Draw nothing more then and ask for nothing: the SDK calls `paint` again when the window may be seen, and until then your program does no work. Where Windows does not say when that is, the SDK calls `paint` twice a second instead. With `wait` it returns at the speed of the display, so a loop leaves the processor idle in between.
+`im_gpu_canvas_present` answers `IM_GPU_HIDDEN` when the window is minimized or its desktop is not shown. Draw nothing more then and ask for nothing: the SDK calls `paint` again when the window may be seen, and until then your program does no work. That watch ends with the canvas. Where Windows does not say when that is, the SDK calls `paint` twice a second instead. With `wait` it returns at the speed of the display, so a loop leaves the processor idle in between.
 
 ## How do you add a shader?
 

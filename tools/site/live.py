@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from web import UNTRUSTED, get, there  # noqa: E402
+from web import UNTRUSTED, address_of, get, there  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))
@@ -33,7 +33,7 @@ def differ(folder, base, mark):
 
     def look(name):
         missing = name == "404.html"
-        status, body = get(f"{base}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
+        status, body = get(f"{base}/{f'nothing-is-here-{mark}' if missing else address_of(name)}?at={mark}")
         right, same = status == (404 if missing else 200), body == (folder / name).read_bytes()
         return None if right and same else f"{name}: {status or 'no answer'}{', other content' if right else ''}"
     with ThreadPoolExecutor(8) as pool:

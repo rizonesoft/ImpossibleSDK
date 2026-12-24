@@ -48,7 +48,7 @@ class Case(unittest.TestCase):
     def git(self, folder, *arguments, **more):
         return subprocess.run(["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "core.autocrlf=false", *arguments], check=True, capture_output=True, text=True, **more).stdout.strip()
 
-    def commit(self, name, files, days=0, tag=None):
+    def commit(self, name, files, days=0, tag=None, says="a change"):
         """On the main that others see. A None takes the file away."""
         far, work = self.root / f"{name}.git", self.root / "beside" / name
         if not far.is_dir():
@@ -59,7 +59,7 @@ class Case(unittest.TestCase):
             (work / path).unlink() if text is None else (work / path).write_bytes(text.encode())
         self.git(work, "add", "-A")
         when = f"{int(NOW.timestamp() - days * DAY)} +0000"
-        self.git(work, "commit", "-qm", "a change", env={**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when})
+        self.git(work, "commit", "-qm", says, env={**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when})
         if tag:
             self.git(work, "tag", tag)
         self.git(work, "push", "-q", "--tags", str(far), "main")
@@ -336,7 +336,7 @@ class Rows(Case):
 
     def test_rows_of_a_website_need_its_builder_whole_or_not_at_all(self):
         for more, right in (({}, False), ({"names": ["a.py", "--names"]}, True), ({"names": ["a.py"], "turns": 500}, True), ({"names": ["a.py"], "turns": 5}, False), ({"names": ["a.py"], "turns": True}, False), ({"names": ["../a.py"]}, False),
-                            ({"names": []}, False), ({"names": "a.py"}, False), ({"names": [5]}, False), ({"from": "a.py", "args": ["{out}"], "names": ["a.py"]}, False), ({"from": "a.py", "args": ["{out}"]}, True), ({"from": "a.py"}, False), ({"args": ["{out}"]}, False), ({"from": "a.py", "args": ["out"]}, False)):
+                            ({"names": []}, False), ({"record": True}, True), ({"record": True, "turns": 500}, True), ({"record": False}, False), ({"record": "yes"}, False), ({"record": True, "names": ["a.py"]}, False), ({"names": "a.py"}, False), ({"names": [5]}, False), ({"from": "a.py", "args": ["{out}"], "names": ["a.py"]}, False), ({"from": "a.py", "args": ["{out}"]}, True), ({"from": "a.py"}, False), ({"args": ["{out}"]}, False), ({"from": "a.py", "args": ["out"]}, False)):
             data = {**DATA, "rows": [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "https://taker.example/", **more}]}
             self.assertEqual(family_sync.check_rows(data) == [], right, more)
         for args in (None, "{out}", 5, [], [None], {}):  # refused by name, and never a crash
@@ -762,6 +762,53 @@ class Docs(Case):
         for answer, word in ((0, "unreachable"), (404, "missing")):
             answers[""] = (answer, b"")
             self.assertEqual(look()[0], word)
+
+    def test_docs_website_whose_repository_builds_it_again_is_read_from_its_own_list(self):
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "record": True}]
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        head = self.commit("Taker", {"new.txt": "1"}, days=3)
+        pages = {}
+
+        def publish(commit, files=None):
+            pages.clear()
+            pages["index.html"] = f'<a href="https://github.com/rizonesoft/Taker/commit/{commit}">x</a><a href="docs/a.html">a</a>'.encode()
+            pages.update({"docs/a.html": b"a guide", "404.html": b"nothing is here"})
+            files = pages if files is None else files
+            pages["site.json"] = json.dumps({"commit": commit, "files": {name: hashlib.sha256(pages[name]).hexdigest() for name in list(files) if name != "site.json"}}).encode()
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0]
+            return (404, pages["404.html"]) if name.startswith("nothing-is-here") else (200, pages[name or "index.html"]) if (name or "index.html") in pages else (404, b"")
+        look = lambda: self.one(get=get, there=lambda url: 200)  # noqa: E731
+        publish(head)
+        self.assertEqual(look(), ("in step", ""))
+        pages["docs/a.html"] += b" that somebody changed"
+        self.assertEqual(look()[0], "changed")
+        publish(head, ["index.html", "404.html"])  # a page that the list leaves out and that another one links to
+        self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/a.html"))
+        publish(head, [])
+        self.assertEqual(look()[0], "changed")
+        publish(head, ["404.html", "docs/a.html"])  # all that is named fits, and the page that everybody opens is not named
+        self.assertEqual(look(), ("changed", "its site.json leaves out index.html, the page that everybody opens"))
+        publish(head)
+        self.commit("Taker", {"new.txt": "2"}, days=2)
+        self.assertEqual(look()[0], "behind")
+
+    def test_docs_website_is_not_behind_a_commit_that_starts_no_workflow(self):
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "record": True}]
+        head = self.commit("Taker", {"new.txt": "1"}, days=5)
+        page = f'<a href="https://github.com/rizonesoft/Taker/commit/{head}">x</a>'.encode()
+        files = {"index.html": page, "404.html": b"nothing"}
+        files["site.json"] = json.dumps({"commit": head, "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}).encode()
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0] or "index.html"
+            return (200, files[name]) if name in files else (404, files["404.html"])
+        look = lambda: self.one(get=get, there=lambda url: 200)  # noqa: E731
+        self.commit("Taker", {"new.txt": "2"}, days=3, says="runner: a shortcut [skip ci]")
+        self.assertEqual(look(), ("in step", ""))
+        self.commit("Taker", {"new.txt": "3"}, days=2)
+        self.assertEqual(look()[0], "behind")
 
     def test_docs_day_of_review_is_written_in_one_way(self):
         for day in ("20261220", "2026-W51-7", "2026-12-32"):  # Python reads the first two, and git would never find them
