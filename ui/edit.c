@@ -236,6 +236,19 @@ static im_edit_result bring(im_edit *e, const char *utf8, size_t len, bool join)
 }
 
 im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len) { return bring(e, utf8, len, true); }
+
+im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len) {
+    const uint32_t at = e->active;
+    if (e->anchor != at || at >= e->len || e->text[at] == '\n' || !len || utf8[0] == '\n') return im_edit_type(e, utf8, len);
+    const uint32_t end = (uint32_t)im_breaks_next_grapheme(e->text, e->len, at);
+    const bool begins = !(e->open && e->step_count);
+    e->active = end;
+    const im_edit_result done = bring(e, utf8, len, true);
+    if (done != IM_EDIT_CHANGED) e->anchor = e->active = at;
+    else if (begins) e->steps[e->step_count - 1u].anchor = e->steps[e->step_count - 1u].active = end; /* where Undo leaves the caret there */
+    return done;
+}
+
 im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len) { return bring(e, utf8, len, false); }
 
 static arriving as_it_is(const im_edit *e, const char *utf8, size_t len) {

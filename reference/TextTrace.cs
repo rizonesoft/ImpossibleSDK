@@ -460,7 +460,7 @@ public static class TextTrace
             await Press(VirtualKey.Home, false, true);
         });
         foreach (string text in new[] { "alpha beta gamma", "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd abc" })
-            await Case($"rtl_{(text[0] == 'a' ? "latin" : "hebrew")}", b => { b.FlowDirection = FlowDirection.RightToLeft; b.Text = text; }, async () =>
+            await Case($"rtl_{(text[0] == 'a' ? "latin" : "hebrew")}", b => { b.FlowDirection = FlowDirection.RightToLeft; b.TextReadingOrder = TextReadingOrder.UseFlowDirection; b.Text = text; }, async () =>
             {
                 At(3, 0);
                 foreach (var key in new[] { VirtualKey.Left, VirtualKey.Left, VirtualKey.Right, VirtualKey.Home, VirtualKey.End }) await Press(key);
@@ -471,11 +471,15 @@ public static class TextTrace
 
         group = 10;
         // 10. A finger.
+        async Task Stay(double x, double y, int milliseconds) // Windows takes a finger away of which it hears nothing
+        {
+            for (; milliseconds > 0; milliseconds -= 40) { await Task.Delay(40); Script.Contact(window, box, x, y, Script.Finger.Move, false); }
+        }
         async Task Tap(double x, double y, int times, int held = 60)
         {
             for (int n = 0; n < times; n++)
             {
-                Script.Contact(window, box, x, y, Script.Finger.Down, false); await Task.Delay(held);
+                Script.Contact(window, box, x, y, Script.Finger.Down, false); if (held > 60) await Stay(x, y, held); else await Task.Delay(held);
                 Script.Contact(window, box, x, y, Script.Finger.Up, false); await Task.Delay(70);
             }
         }
@@ -487,7 +491,7 @@ public static class TextTrace
             foreach (double y in new[] { 16.0, 36, 56, 76 }) { await Tap(60, y, 1); await Task.Delay(700); Note($"tap at {y}"); }
             Script.Contact(window, box, 60, 80, Script.Finger.Down, false);
             for (int n = 1; n <= 10; n++) { await Task.Delay(16); Script.Contact(window, box, 60, 80 - 5 * n, Script.Finger.Move, false); }
-            await Task.Delay(200); Script.Contact(window, box, 60, 30, Script.Finger.Up, false); await Task.Delay(900); Note("pan 50");
+            await Stay(60, 30, 200); Script.Contact(window, box, 60, 30, Script.Finger.Up, false); await Task.Delay(900); Note("pan 50");
         });
         Save();
     }

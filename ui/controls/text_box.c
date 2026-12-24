@@ -585,7 +585,7 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
         const uint32_t start = im_edit_start(e), word = (uint32_t)im_breaks_prev_word(e->text, e->len, start);
         if (kind == IM_CARET_MOVE_WORD_LEFT && (!start || im_breaks_next_word(e->text, e->len, word) == start)) kind = IM_CARET_MOVE_LEFT;
         if (kind != IM_CARET_MOVE_LEFT && kind != IM_CARET_MOVE_RIGHT) {
-            nav.active = nav.anchor = (im_caret_pos){on ? im_edit_end(e) : im_edit_start(e), IM_CARET_LEADING};
+            nav.active = nav.anchor = (im_caret_pos){on ? im_edit_end(e) : im_edit_start(e), on && e->active > e->anchor ? tb->affinity : IM_CARET_LEADING};
             nav.has_preferred_x = false;
             done = kind == IM_CARET_MOVE_UP;
         }
@@ -594,16 +594,22 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
         const uint32_t from = nav.active.byte_offset;
         const im_rect seen = im_scroll_view_viewport(&tb->view);
         im_caret_rect at, first;
-        /* Lines keep the column that the first arrow set out from; a page goes from where the caret stands. */
-        if (kind == IM_CARET_MOVE_PAGE_UP || kind == IM_CARET_MOVE_PAGE_DOWN) nav.has_preferred_x = false;
+        /* Lines keep the column that the first arrow set out from; a page and a selection go from where the caret stands. */
+        if (kind == IM_CARET_MOVE_PAGE_UP || kind == IM_CARET_MOVE_PAGE_DOWN || extend) nav.has_preferred_x = false;
         if (!im_caret_rect_for_pos(&tb->para, nav.active, IM_ONE, &at) || at.height <= 0) return false;
-        const int64_t lines = to_px(tb, seen.bottom - seen.top) / at.height; /* a page is the lines that fit whole */
+        const int64_t lines = (to_px(tb, seen.bottom - seen.top) + at.height / 2) / at.height; /* a page is the lines that fit, or more than half of them */
         if (!im_caret_move(&tb->para, &nav, kind, extend, (lines > 0 ? lines : 1) * at.height)) return false;
         /* From the last line down is its end, and a selection that is drawn up from the first one takes all before it. */
-        if (nav.active.byte_offset == from && (kind == IM_CARET_MOVE_DOWN || kind == IM_CARET_MOVE_PAGE_DOWN)) nav.active = (im_caret_pos){e->len, IM_CARET_LEADING};
-        if (kind == IM_CARET_MOVE_UP && !extend && im_caret_rect_for_pos(&tb->para, (im_caret_pos){0u, IM_CARET_LEADING}, IM_ONE, &first) && first.y == at.y)
+        if (nav.active.byte_offset == from && kind == IM_CARET_MOVE_DOWN) nav.active = (im_caret_pos){e->len, IM_CARET_LEADING};
+        if ((kind == IM_CARET_MOVE_PAGE_UP || (kind == IM_CARET_MOVE_UP && !extend)) && im_caret_rect_for_pos(&tb->para, (im_caret_pos){0u, IM_CARET_LEADING}, IM_ONE, &first) && first.y == at.y)
             nav.active = (im_caret_pos){from, tb->affinity};
-        if (nav.active.byte_offset == from && extend && (kind == IM_CARET_MOVE_UP || kind == IM_CARET_MOVE_PAGE_UP)) nav.active = (im_caret_pos){0u, IM_CARET_LEADING};
+        /* A page is nothing on the last line, as it is on the first. */
+        if (kind == IM_CARET_MOVE_PAGE_DOWN && im_caret_rect_for_pos(&tb->para, (im_caret_pos){e->len, IM_CARET_LEADING}, IM_ONE, &first) && first.y == at.y)
+            nav.active = (im_caret_pos){from, tb->affinity};
+        /* A selection up to the end of a line takes that end too, but where the line only wraps. */
+        if (kind == IM_CARET_MOVE_LINE_END && extend && nav.active.byte_offset < e->len && e->text[nav.active.byte_offset] == '\n')
+            nav.active = (im_caret_pos){nav.active.byte_offset + 1u, IM_CARET_LEADING};
+        if (nav.active.byte_offset == from && extend && kind == IM_CARET_MOVE_UP) nav.active = (im_caret_pos){0u, IM_CARET_LEADING};
     } else if (!done) {
         const uint32_t at = selected && !extend && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT)
             ? kind == IM_CARET_MOVE_LEFT ? im_edit_start(e) : im_edit_end(e) : plain_move(e, nav.active.byte_offset, kind);
@@ -615,32 +621,10 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
     return select_to(tb, extend ? e->anchor : nav.active.byte_offset, nav.active.byte_offset, nav.active.affinity, true, now_ms);
 }
 
-/* Ctrl with a page key: the first or the last line of which something is seen. */
-static bool move_to_edge(im_text_box *tb, bool last, bool extend, uint32_t now_ms) {
-    if (!current(tb)) return false;
-    const im_rect seen = im_scroll_view_viewport(&tb->view);
-    int64_t x, y;
-    text_origin(tb, &x, &y);
-    const int64_t top = to_px(tb, seen.top) - y, bottom = to_px(tb, seen.bottom) - y;
-    const im_para_line *best = NULL;
-    for (uint32_t i = 0; i < tb->para.line_count; i++) {
-        const im_para_line *l = &tb->para.lines[i];
-        if (l->y + l->height <= top || l->y >= bottom) continue;
-        best = l;
-        if (!last) break;
-    }
-    if (!best) return false;
-    tb->has_preferred_x = false;
-    return select_to(tb, extend ? tb->edit.anchor : best->byte_start, best->byte_start, IM_CARET_LEADING, true, now_ms);
-}
-
 static bool type(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
     const before was = stand(tb);
     im_edit *e = &tb->edit;
-    const bool over = tb->overtype && e->anchor == e->active && e->active < e->len && e->text[e->active] != '\n' && utf8[0] != '\n';
-    if (over) im_edit_move(e, e->active, (uint32_t)im_breaks_next_grapheme(e->text, e->len, e->active));
-    const im_edit_result result = im_edit_type(e, utf8, len);
-    if (over && result != IM_EDIT_CHANGED) im_edit_move(e, was.anchor, was.active);
+    const im_edit_result result = tb->overtype ? im_edit_type_over(e, utf8, len) : im_edit_type(e, utf8, len);
     if (result != IM_EDIT_CHANGED) say_full(tb);
     return edited(tb, was, result, now_ms);
 }
@@ -668,12 +652,8 @@ static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, b
     case IM_VK_DOWN: kind = ctrl ? IM_CARET_MOVE_PARA_DOWN : IM_CARET_MOVE_DOWN; break;
     case IM_VK_HOME: kind = ctrl ? IM_CARET_MOVE_DOC_HOME : IM_CARET_MOVE_LINE_HOME; break;
     case IM_VK_END: kind = ctrl ? IM_CARET_MOVE_DOC_END : IM_CARET_MOVE_LINE_END; break;
-    case IM_VK_PRIOR:
+    case IM_VK_PRIOR: /* with Ctrl as without it */
     case IM_VK_NEXT:
-        if (ctrl) {
-            *repaint = move_to_edge(tb, ev->key == IM_VK_NEXT, shift, now_ms);
-            return true;
-        }
         kind = ev->key == IM_VK_PRIOR ? IM_CARET_MOVE_PAGE_UP : IM_CARET_MOVE_PAGE_DOWN;
         break;
     case IM_VK_BACK:
@@ -999,21 +979,56 @@ static int grip_under(const im_text_box *tb, im_fixed x, im_fixed y) {
     return best;
 }
 
-/* A finger that came and went at one place. */
+/* The word around a character for a finger: without the spaces after it. */
+static void tapped_word(const im_edit *e, uint32_t character, uint32_t *start, uint32_t *end) {
+    const uint32_t s = (uint32_t)im_breaks_prev_word(e->text, e->len, (uint32_t)im_breaks_next_grapheme(e->text, e->len, character));
+    uint32_t at = character < e->len && e->text[character] == '\n' ? s : (uint32_t)im_breaks_next_word(e->text, e->len, s);
+    while (at > s && (e->text[at - 1u] == ' ' || e->text[at - 1u] == '\t')) at--;
+    *start = s;
+    *end = at;
+}
+
+/* A finger that came and went at one place. It is less exact than a mouse: the caret goes to the nearer end of the word, and a tap on the
+   word where an earlier one left it selects that word. */
 static void tap(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms) {
+    const im_edit *e = &tb->edit;
     im_caret_pos pos;
-    uint32_t character;
+    im_caret_rect a, b;
+    int64_t left, top;
+    uint32_t character, start, end;
     if (!keep_composition(tb, now_ms) || !take_focus(tb, focus, now_ms)) return;
     count_click(tb, x, y, TOUCH_WAY * 3, time_of(ev, now_ms));
     if (!hit(tb, x, y, &pos, &character)) return;
+    const bool again = tb->grippers && e->anchor == e->active;
     tb->grippers = true;
     tb->has_preferred_x = false;
-    if (tb->click_count < 2u) {
-        (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
-        return;
+    if (tb->click_count == 3u) {
+        range_at(tb, pos.byte_offset, character, BY_PARAGRAPH, &start, &end);
+    } else {
+        tapped_word(e, character, &start, &end);
+        if (tb->click_count < 2u) {
+            uint32_t at = end, was, was_end;
+            if (start == end) {
+                at = pos.byte_offset;
+            } else if (caret_at(tb, (im_caret_pos){start, IM_CARET_LEADING}, &a) && caret_at(tb, (im_caret_pos){end, IM_CARET_TRAILING}, &b)) {
+                text_origin(tb, &left, &top);
+                const int64_t here = to_px(tb, x) - left, to_start = here > a.x ? here - a.x : a.x - here, to_end = here > b.x ? here - b.x : b.x - here;
+                if (to_start <= to_end) at = start;
+            }
+            /* The word where the caret stands: the one that ends there, when the tap is on it, or the one that begins there. */
+            tapped_word(e, e->active ? (uint32_t)im_breaks_prev_grapheme(e->text, e->len, e->active) : 0u, &was, &was_end);
+            if (was_end != e->active || at < was || at > was_end) tapped_word(e, e->active, &was, &was_end);
+            if (!again || at < was || at > was_end) {
+                (void)select_to(tb, at, at, at == end && start != end ? IM_CARET_TRAILING : IM_CARET_LEADING, true, now_ms);
+                return;
+            }
+            start = was;
+            end = was_end;
+        }
     }
-    range_at(tb, pos.byte_offset, character, tb->click_count == 3u ? BY_PARAGRAPH : BY_WORD, &tb->range_start, &tb->range_end);
-    (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
+    tb->range_start = start;
+    tb->range_end = end;
+    (void)select_to(tb, start, end, IM_CARET_TRAILING, true, now_ms);
 }
 
 /* The finger that holds an end of the selection. */

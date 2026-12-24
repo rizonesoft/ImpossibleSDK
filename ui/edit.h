@@ -88,6 +88,9 @@ im_edit_result im_edit_put(im_edit *e, const char *utf8, size_t len);
 /* The user types one character, or what an input method made. Typing goes on in the last step until something else happens. */
 im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len);
 
+/* The user types one character over the one after the caret, but not over the end of a line. */
+im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len);
+
 /* The user pastes or drops utf8 at the selection. A step of its own. */
 im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len);
 

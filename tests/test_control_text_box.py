@@ -190,6 +190,37 @@ class TestControlTextBox(unittest.TestCase):
             box.at("right", x, 16)
             self.assertEqual((box.anchor, box.active), (12, 12))
 
+    def test_a_tap_goes_to_an_edge_and_another_one_takes_the_word(self):
+        with self.box(WORDS) as box:
+            near, far = box.x_of(5), box.x_of(7) - 1
+            box.click(far, finger="@")
+            self.assertEqual((box.anchor, box.active), (7, 7))
+            box("time", 700)
+            box.click(near, finger="@")  # the same word, long after
+            self.assertEqual(box.chosen, "two")
+            box("time", 700)
+            box.click(box.x_of(9), finger="@")
+            self.assertEqual((box.anchor, box.active), (8, 8))
+
+    def test_pages_and_the_end_of_a_line(self):
+        rows = "\n".join(f"row {n}" for n in range(10, 30))
+        with self.box(rows, 200, 100, lines=0) as box:
+            box("select", 4, 4)
+            stops = [box.key("PageDown").active for _ in range(5)]
+            self.assertEqual(stops, [7 * n + 4 for n in (5, 10, 15, 19, 19)])  # 4.7 lines are 5, and the last page stays where it is
+            self.assertEqual([box.key("PageUp", CTRL).active for _ in range(5)], [7 * n + 4 for n in (14, 9, 4, 0, 0)])
+            box.key("End", SHIFT)
+            self.assertEqual((box.anchor, box.active), (4, 7))  # with the end of the line
+
+    def test_typing_over_is_one_step(self):
+        with self.box("abcdef") as box:
+            box("select", 1, 1).key("Insert").type("xyz")
+            self.assertEqual(box.text, "axyzef")
+            box.key("Z", CTRL)
+            self.assertEqual((box.text, box.active, box.undo), ("abcdef", 2, 0))
+            box.key("Y", CTRL)
+            self.assertEqual((box.text, box.active), ("axyzef", 4))
+
     def test_a_drag_by_words(self):
         with self.box(WORDS) as box:
             x, further, back = box.x_of(5), box.x_of(9), box.x_of(1)
@@ -499,7 +530,7 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual(box.anchor, box.active)
             box("time", 700)
             box.click(x, times=2, finger="@")
-            self.assertEqual(box.chosen, "two ")
+            self.assertEqual(box.chosen, "two")
             end = box.x_of(8)
             box("time", 700)
             box.at("@down", end, 40)  # the disc under the end of the selection
