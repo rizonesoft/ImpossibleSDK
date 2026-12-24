@@ -2582,6 +2582,16 @@ class DeflatePart(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+def runtime_objects():
+    """The objects of the C++ runtime that check_parts.py keeps. A class runs by itself, so nobody else may have made them."""
+    made = ROOT / "build/cxx-needs-cache"
+    if not (made / ".stamp.json").is_file():
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_parts
+        check_parts.check_cxx_needs(ROOT)
+    return made
+
+
 class CxxLibc(unittest.TestCase):
     """C library pieces for the C++ runtime (D09 T01 §3): needs.txt, alloc, string, math, errno."""
     apart = "the build folder"
@@ -2626,8 +2636,7 @@ class CxxLibc(unittest.TestCase):
             shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
             shutil.copytree(ROOT / "abi", scratch / "abi")
             shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
-            rt_cache = ROOT / "build/cxx-needs-cache"
-            self.assertTrue(rt_cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+            rt_cache = runtime_objects()
             check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=rt_cache)
             stamp_path = scratch / "build/cxx-libc-cache/.stamp.json"
             self.assertTrue(stamp_path.is_file(), "expected scratch build/cxx-libc-cache/.stamp.json")
@@ -2643,8 +2652,7 @@ class CxxLibc(unittest.TestCase):
             self.assertGreater(obj_path.stat().st_mtime, 1000000000, "editing include/impossible/base.h must rebuild libc cache")
 
         # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
-        cache = ROOT / "build/cxx-needs-cache"
-        self.assertTrue(cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+        cache = runtime_objects()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             for obj in cache.glob("*.o"):
@@ -3025,7 +3033,7 @@ class CxxThreading(unittest.TestCase):
                                + "\n__declspec(dllimport) void Sleep(unsigned long ms);\n"
                                + "void __im_planted_sleep(void) { Sleep(1u); }\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("forbidden undefined symbols", str(ctx.exception))
             self.assertIn("Sleep", str(ctx.exception))
 
@@ -3043,7 +3051,7 @@ class CxxThreading(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("tls.o has forbidden undefined symbols", str(ctx.exception))
             self.assertIn("__libcpp_tls_create", str(ctx.exception))
 
@@ -3058,7 +3066,7 @@ class CxxThreading(unittest.TestCase):
                 bad_file = scratch / target_rel
                 bad_file.write_text("#include <windows.h>\n" + bad_file.read_text(encoding="utf-8"), encoding="utf-8")
                 with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
                 self.assertIn("is forbidden in parts/cxx/", str(ctx.exception))
 
     def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
@@ -3291,7 +3299,7 @@ class CxxPart(unittest.TestCase):
             cfg_site = scratch_win / "parts/cxx/include/__config_site"
             cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__indirect_helper>\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=runtime_objects())
             self.assertIn("winsock2.h", str(ctx.exception).lower())
 
             # 5. Drifted parts/cxx/include/__assertion_handler must be refused.
@@ -3303,7 +3311,7 @@ class CxxPart(unittest.TestCase):
             ah = scratch_assert / "parts/cxx/include/__assertion_handler"
             ah.write_text(ah.read_text(encoding="utf-8") + "\n/* drifted */\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=runtime_objects())
             self.assertIn("__assertion_handler drifted", str(ctx.exception))
 
     def test_cxx_part_cmake_containers_charconv_tier0_and_threading_removal(self):

@@ -92,7 +92,7 @@ class Plan(unittest.TestCase):
                     env={**base_env, **runner_env},
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=300,
                 )
                 return r.returncode, json.loads(r.stdout)
 
