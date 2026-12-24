@@ -876,14 +876,25 @@ static bool draw_row(const im_menu *m, size_t i, im_surface *s, im_fixed x, im_f
         if (!im_icon_draw(s,o->alloc,o->rtl ? IM_ICON_CHEVRON_LEFT_SMALL : IM_ICON_CHEVRON_RIGHT_SMALL,
                           IM_ICON_REGULAR,translate(row->chevron,x,y),ink,ink,false)) return false;
     }
-    if (m->keyboard && m->focus == i) (void)im_engine_input_draw_button_focus(s,bounds);
+    return true;
+}
+
+static bool presenter_fallback(const im_menu *m, const im_palette *p, uint32_t *out) {
+    if (!m || !p || p->theme == IM_CONTRAST || m->options.live_acrylic) return false;
+    uint32_t col = p->theme == IM_LIGHT ? m->options.fallback_light : m->options.fallback_dark;
+    if (!col) return false;
+    *out = col;
     return true;
 }
 
 static bool draw_edge(const im_menu *m, im_surface *s, im_rect v, bool down) {
     if (down) v.top = v.bottom-DIP(16);
     else v.bottom = v.top+DIP(16);
-    im_fill(s,device_rect(v,s->scale),(im_radii){0},IM_BRUSH_MenuFlyoutPresenterBackground);
+    uint32_t fallback = 0;
+    if (presenter_fallback(m, &s->palette, &fallback))
+        im_fill_argb(s, device_rect(v, s->scale), (im_radii){0}, fallback);
+    else
+        im_fill(s, device_rect(v, s->scale), (im_radii){0}, IM_BRUSH_MenuFlyoutPresenterBackground);
     v.left += (v.right-v.left-DIP(12))/2;
     v.right = v.left+DIP(12);
     v.top += DIP(2);
@@ -906,7 +917,11 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
     im_rect v = translate(m->layout.viewport,x,y);
     im_rect outer = device_rect(frame,s.scale);
     im_radii radius = corners(&s,true);
-    im_fill(&s,outer,radius,IM_BRUSH_MenuFlyoutPresenterBackground);
+    uint32_t fallback = 0;
+    if (presenter_fallback(m, &s.palette, &fallback))
+        im_fill_argb(&s, outer, radius, fallback);
+    else
+        im_fill(&s, outer, radius, IM_BRUSH_MenuFlyoutPresenterBackground);
     im_stroke(&s,outer,radius,s.scale,IM_BRUSH_MenuFlyoutPresenterBorderBrush);
     bool ok = im_layer_push_clip_rect(s.layers,device_rect(v,s.scale));
     if (ok) {
@@ -922,6 +937,29 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
             if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
         }
         im_layer_pop_clip(s.layers);
+    }
+    if (ok && m->keyboard && m->focus < m->count && m->items[m->focus].kind != IM_MENU_SEPARATOR &&
+        (int64_t)y - m->offset + m->rows[m->focus].bounds.bottom <= INT32_MAX) {
+        im_rect row_b = translate(m->rows[m->focus].bounds, x, y - m->offset);
+        im_rect vis = translate(visible_viewport(m), x, y);
+        if (row_b.bottom > vis.top && row_b.top < vis.bottom) {
+            const im_fixed *margin = im_value(&s.palette, IM_VALUE_MenuFlyoutItemMargin);
+            const im_fixed *border = im_value(&s.palette, IM_VALUE_MenuFlyoutPresenterBorderThemeThickness);
+            im_rect focus_rect = {row_b.left + margin[0], row_b.top + margin[1],
+                                  row_b.right - margin[2], row_b.bottom - margin[3]};
+            im_rect fclip = {x + border[0], y + border[1],
+                             x + m->layout.width - border[2], y + m->layout.height - border[3]};
+            if (limit(m) && v.bottom - v.top > DIP(32)) {
+                if (m->offset > 0) fclip.top = v.top + DIP(16);
+                if (m->offset < limit(m)) fclip.bottom = v.bottom - DIP(16);
+            }
+            if (focus_rect.right > focus_rect.left && focus_rect.bottom > focus_rect.top &&
+                fclip.right > fclip.left && fclip.bottom > fclip.top &&
+                im_layer_push_clip_rect(s.layers, device_rect(fclip, s.scale))) {
+                (void)im_engine_input_draw_button_focus(&s, focus_rect);
+                im_layer_pop_clip(s.layers);
+            }
+        }
     }
     if (own) im_layer_destroy(&local);
     return ok;
