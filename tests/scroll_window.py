@@ -4,6 +4,9 @@ import struct
 STATES = ("NoIndicator", "TouchIndicator", "MouseIndicator", "ScrollBarsSeparatorCollapsed", "ScrollBarsSeparatorCollapsedDisabled",
           "ScrollBarsSeparatorExpanded", "ScrollBarsSeparatorDisplayedWithoutAnimation", "ScrollBarsSeparatorExpandedWithoutAnimation",
           "ScrollBarsSeparatorCollapsedWithoutAnimation", "ContentClipped", "ContentNotClipped")
+# The pinned source has these and the released package does not, so they are held to the compiled template instead
+# (docs/control-contract.md, "Reference Package Rule"): test_the_gallery_page of tests/fixtures/scroll_view.c.
+NOT_IN_PACKAGE = ("ContentClipped", "ContentNotClipped")
 VIEWS = ("end", "offset", "rtl", "zoom")
 DUMP = 14 * 4
 
@@ -15,7 +18,7 @@ def state_matrix(specs):
         raise AssertionError("Expected one scroll view case per template state")
     if sorted(s["id"] for s in views) != ["scroll_view-" + v for v in VIEWS]:
         raise AssertionError("Missing or duplicate scroll view offset")
-    for spec in states + views:
+    for spec in [s for s in states if s["state"] not in NOT_IN_PACKAGE] + views:
         for theme in ("Light", "Dark", "Contrast"):
             for pct in (100, 150, 200, 300):
                 yield {**spec, "id": f'{spec["id"]}-{theme}-{pct}', "theme": theme, "scale": pct / 100}
