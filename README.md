@@ -228,7 +228,7 @@ Each has its own repository, and all of them are at their start. The list is [`s
 | `reference/` | The WinUI program the drawing is compared with |
 | `site/`, `docs/guide/` | [sdk.impossibleos.co](https://sdk.impossibleos.co/): its frame and written pages; the rest is generated |
 | `tests/` | What must stay true |
-| `brand/` | The identity and its sources |
+| `brand/` | The identity, a copy of `identity/sdk/` in [Impossible Brand](https://github.com/rizonesoft/ImpossibleBrand) |
 | `todo/`, `docs/` | The work list, the [design](docs/specs/2026-11-23-interface-and-apps-design.md), and how it is worked on |
 
 ## FAQ
