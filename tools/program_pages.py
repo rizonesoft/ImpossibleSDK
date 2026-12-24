@@ -543,7 +543,7 @@ def main():
         else:
             one.add_argument("--check", action="store_true", help="write nothing, and fail when something is not as it should be")
         if name == "site":
-            one.add_argument("--links", action="store_true", help="follow the links that leave the site, and fail on one that is gone")
+            one.add_argument("--links", action="store_true", help="follow the links that leave the site, and fail on one that is gone or does not answer")
             one.add_argument("--out", type=Path, help="folder for the site; one that holds something else is refused")
         if name in ("screenshots", "check"):
             one.add_argument("--built", type=Path, help="build folder (default <program>/build/<host>)")
@@ -578,6 +578,8 @@ def main():
                     print(f"not known: {text}")
                 if gone:
                     raise PageError(gone)
+                if unknown:  # nobody answered, so nobody looked
+                    raise SystemExit(1)
             print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
             return
         if args.command == "readme":

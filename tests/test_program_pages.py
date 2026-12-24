@@ -810,7 +810,7 @@ class Drift(Program):
 
     def test_the_site_command_follows_the_links_when_asked(self):
         given = mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--check", "--links"])
-        for status, says in ((200, None), (404, "which is not there any more")):
+        for status, says in ((200, None), (403, None), (404, "which is not there any more"), (410, "which is not there any more"), (0, "^1$"), (503, "^1$")):
             with self.subTest(status), given, mock.patch.object(program_pages.outward, "__defaults__", (lambda url: (status, b""),)):
                 if says:
                     with self.assertRaisesRegex(SystemExit, says):
