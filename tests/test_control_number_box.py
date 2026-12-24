@@ -293,14 +293,19 @@ class Control(Built):
             box("new"), box("value", "5e0"), box("peer"), box("end_at", 1)
             self.assertEqual(len(box("peer", "set", "9e0")["events"]), 1)
 
-    def test_too_little_memory_changes_nothing_or_all(self):
+    def test_too_little_memory_leaves_a_number_and_its_text(self):
         with NumberBox(self.exe) as box:
+            first, second = 8, 11  # with twenty places behind the point
             for room in range(1, 40):
                 box("new"), box("value", "5e0"), box("buttons", INLINE), box("focus", 1)
-                box("fail", room)
-                box("key", KEYS["Up"]), box("labels", hexed("Width"), "-", "-"), box("paint")
+                box("fail", room)  # and no room yet for a text this long
+                box("look", 1, 20, 0, "0e0"), box("steps", "3e0", "1e0")
+                told = box("key", KEYS["Up"])["events"] + box("key", KEYS["Up"])["events"]
+                box("labels", hexed("Width"), "-", "-"), box("paint")
+                self.assertEqual([e[:2] for e in told], [(5, first), (first, second)])  # a number needs no memory, its text does
                 box("fail", 0)
-                self.assertIn(box.key("Escape")["text"], ("5", "6"))
+                self.assertEqual((box.key("Enter")["text"], box.is_["value"], box.is_["events"]), (f"{second}.{0:020}", second, []))
+                self.assertEqual((box.key("PageUp")["text"], box.is_["value"]), (f"{second + 1}.{0:020}", second + 1))
 
     def test_template(self):
         with NumberBox(self.exe) as box:

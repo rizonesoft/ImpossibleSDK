@@ -69,6 +69,7 @@ struct im_number_box {
     bool focused;              /* it has done what comes with the focus of its text */
     bool changing;             /* on_value runs */
     bool quiet;                /* a client of automation is told by the tree itself */
+    bool unwritten;            /* there was no memory to write the number: the text follows with the next event */
     bool *destroyed;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;

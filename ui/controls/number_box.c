@@ -99,7 +99,8 @@ static bool write_text(im_number_box *nb, uint32_t now_ms) {
     const size_t len = nb->value.none ? 0u : im_number_write(nb->value, &nb->look, &format, now, sizeof now);
     guard g;
     enter(nb, &g);
-    (void)im_text_box_set_text(&nb->text, now, len, now_ms);
+    const bool wrote = im_text_box_set_text(&nb->text, now, len, now_ms);
+    if (!g.gone) nb->unwritten = !wrote;
     return leave(nb, &g);
 }
 
@@ -140,6 +141,7 @@ static bool is_empty(const char *s, size_t len) {
 
 /* ValidateInput. False when the box is gone. */
 static bool validate(im_number_box *nb, uint32_t now_ms) {
+    if (nb->unwritten) return write_text(nb, now_ms); /* the text is of an earlier number, and nobody typed it */
     const char *s = nb->text.edit.text;
     const size_t len = nb->text.edit.len;
     im_number typed = im_number_none();
@@ -351,6 +353,10 @@ static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms,
 }
 
 static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
+    if (nb->unwritten) {
+        *repaint = true;
+        if (!write_text(nb, now_ms)) return false;
+    }
     switch (ev->kind) {
     case IM_INPUT_KEY_DOWN:
     case IM_INPUT_KEY_UP:

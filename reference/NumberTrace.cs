@@ -183,6 +183,17 @@ public static class NumberTrace
                 box.IsEnabled = false; Note("off"); box.IsEnabled = true; box.IsWrapEnabled = true; Note("wraps"); Is(null);
             });
         }
+        // What a click into its text selects: the first one brings the focus, the second does not.
+        await Case("clicks", b => { b.Value = 1234; b.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact; }, async () =>
+        {
+            await Press(VirtualKey.Tab); await Task.Delay(120); Note("gone");
+            foreach (double x in new[] { 100.0, 100, 13 })
+            {
+                Script.MoveMouse(window, box, x, 16); await Task.Delay(60);
+                Script.MouseButton(window, box, x, 16, true); await Task.Delay(80); Note($"press {x}");
+                Script.MouseButton(window, box, x, 16, false); await Task.Delay(700); Note($"click {x}");
+            }
+        });
         // 4. What a screen reader is told.
         await Case("told", b => { b.Value = 5; b.Minimum = 0; b.Maximum = 10; b.SmallChange = 2; b.LargeChange = 4; b.Header = "Width"; b.PlaceholderText = "Empty"; b.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline; }, async () =>
         {

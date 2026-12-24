@@ -10,7 +10,8 @@
 extern "C" {
 #endif
 
-struct im_number_format; /* the user's settings, of host.h */
+/* The user's settings, of host.h. */
+struct im_number_format;
 
 /* The most digits that a number keeps: more than a double does. */
 #define IM_NUMBER_DIGITS 18
