@@ -6,6 +6,7 @@ Usage:
     python3 tools/app_json.py --all <folder>
 """
 import argparse
+import html
 import json
 import ntpath
 import os
@@ -297,6 +298,14 @@ def _check_texts(raw, field, most, shortest, longest):
 def names_version(text, version):
     """Whether a text names this version and no longer one that holds it, such as 11.2.0 or 1.2.0.1."""
     return re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", text) is not None
+
+
+COMMENT = re.compile(r"<!--(?:(?!-->).)*-->", re.S)  # of HTML
+
+
+def page_names_version(page, version):
+    """Whether HTML shows this version or leads to it, however its source wrote it: `1\\.2\\.0` and `1.<b>2</b>.0` too."""
+    return any(names_version(html.unescape(text), version) for text in (page, re.sub(r"<[^>]*>", "", page)))
 
 
 def _names_unreleased(raw, field, version, label):

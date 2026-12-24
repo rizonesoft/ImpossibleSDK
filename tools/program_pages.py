@@ -490,15 +490,26 @@ def prose(root, fact):
     def read(name):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
     wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
-    if fact["held"] and app_json.names_version(text, fact["held"]):
+    page = MarkdownIt("commonmark").enable("table").render(text)
+    if fact["held"] and app_json.page_names_version(app_json.COMMENT.sub("", page), fact["held"]):
         wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
-    for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
+    for href in dict.fromkeys(Marks(page).hrefs):
         path = href.partition("#")[0]
         if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):
             there = (root / urllib.parse.unquote(path)).resolve()
             if not there.is_relative_to(root.resolve()) or not there.exists():
                 wrong.append(f"leads nowhere: {href}")
     return wrong
+
+
+def held_back(root, fact):
+    """The guides that name a version which is not out, of a program that has no website yet, whose pages would be looked at."""
+    from pages import MarkdownIt
+    if not fact["held"]:
+        return []
+    pages = {path.name: MarkdownIt("commonmark").enable("table").render(path.read_text(encoding="utf-8")) for path in sorted((root / "docs/guide").glob("*.md"))}
+    return [f"docs/guide/{name}: names version {fact['held']}, and app.json says that it is not out" for name, page in pages.items()
+            if app_json.page_names_version(re.sub(rf"(?m)^{app_json.COMMENT.pattern}", "", page, flags=re.S), fact["held"])]
 
 
 def outward(files, address, repository, get=_get):
@@ -537,6 +548,8 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
             files = site(program, members=members)
         except PageError as error:
             old += error.faults
+    else:
+        old += held_back(Path(program), fact)
     if online and fact["repository"]:
         for more in (about(fact, get), *((published(files, fact["address"], get), outward(files, fact["address"], fact["repository"], get)) if files else ())):
             old, unknown = old + more[0], unknown + more[1]

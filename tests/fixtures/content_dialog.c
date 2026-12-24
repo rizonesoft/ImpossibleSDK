@@ -238,6 +238,20 @@ static int geometry(void) {
     pen.kind=IM_INPUT_POINTER_MOVE;
     pen.dev_y+=D(40);
     CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    // What a child takes of its way is not made up for, and a barrel button that a child sees ends the drag too.
+    pen=press;
+    pen.device=IM_DEVICE_PEN;
+    pen.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.captured);
+    pen.kind=IM_INPUT_POINTER_MOVE;
+    pen.dev_y+=D(30);
+    CHECK(im_content_dialog_input(&d,&pen,true) && d.offset==after);
+    pen.dev_y+=D(10);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after-D(10));
+    pen.dev_y-=D(10);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    pen.pen_flags=IM_PEN_FLAG_BARREL;
+    CHECK(im_content_dialog_input(&d,&pen,true) && !d.captured && d.offset==after);
     // Its eraser and its barrel button drag nothing, and end a drag that has begun.
     for (uint32_t flag=IM_PEN_FLAG_BARREL;flag;flag=flag==IM_PEN_FLAG_BARREL ? IM_PEN_FLAG_ERASER : 0) {
         im_input_event turned=press;

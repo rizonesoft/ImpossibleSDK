@@ -128,7 +128,8 @@ class Readme(Program):
         self.assertNotIn("1.2.0", self.text())
         page = self.text()
         named = "names version 1.2.0, and app.json says that it is not out"
-        for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", [])):
+        for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", []),
+                             (r"Sample 1\.2\.0 is out.", [named]), ("Sample 1.**2**.0 is out.", [named]), ("[Get it](https://example.com/v1.2.0)", [named]), ("Words <!-- 1.2.0 --> here.", [])):
             (self.root / "README.md").write_text(f"{page}\n{words}\n", encoding="utf-8")
             with self.subTest(words):
                 self.assertEqual(program_pages.prose(self.root, program_pages.facts(self.root)), wrong)
@@ -624,8 +625,21 @@ class Website(Program):
         self.site()
         self.manifest["page"]["unreleased"] = True
         self.save()
-        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: names version 1.2.0, and app.json says that it is not out"):
-            self.site()
+        for words in ("Download version 1.2.0 first.", r"Download 1\.2\.0 first.", "Download 1.*2*.0 first.", "Get [it](https://example.com/v1.2.0).",
+                      "First.\n\n```\nget 1.2.0\n```", "First.\n\nWords <!-- 1.2.0 --> here."):
+            self.guide("start", f"# Start\n\n{words}\n")
+            named = "docs/guide/start.md: names version 1.2.0, and app.json says that it is not out"
+            with self.subTest(words):
+                with self.assertRaisesRegex(program_pages.PageError, named):
+                    self.site()
+                self.assertEqual(program_pages.held_back(self.root, program_pages.facts(self.root)), [named])
+        self.guide("start", "# Start\n\nFirst.\n\n<!-- 1.2.0 -->\n")
+        self.site()
+        self.manifest["page"]["address"] = None  # no website yet, and the guide is looked at all the same
+        self.save()
+        for words, found in (("Download 1.2.0.", True), ("Download it.\n\n<!-- 1.2.0 -->", False)):
+            self.guide("start", f"# Start\n\n{words}\n")
+            self.assertEqual(any("start.md: names version" in fault for fault in program_pages.check(self.root, pictures=False, members=MEMBERS)[0]), found)
 
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
@@ -717,6 +731,14 @@ class Website(Program):
                     self.assertIn(words, page)
                 for words in hidden:
                     self.assertNotIn(words, page)
+        self.guide("start", start + picture() + "What it shows.\n\n" + picture("first-run") + picture("first-run") + "\n")
+        page = self.site()["docs/start.html"]
+        self.assertEqual(page.count("<figure"), 3)
+        self.assertIn("<p>What it shows.</p>", page)
+        self.guide("start", start + "<div>\n```\n\n" + picture("first-run") + "```\n")
+        page = self.site()["docs/start.html"]
+        self.assertEqual((page.count("<figure"), page.count("&lt;picture&gt;")), (0, 1))
+        self.assertNotRegex(page, "picture[0-9a-f]{24}")
         self.guide("start", "# Start\n\n" + picture("first-run") + "\n\nWords.\n")
         with self.assertRaisesRegex(program_pages.PageError, "must begin with a title and one paragraph"):
             self.site()

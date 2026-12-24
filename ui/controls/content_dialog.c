@@ -318,8 +318,12 @@ bool im_content_dialog_input(im_content_dialog *d, const im_input_event *event, 
         return true;
     }
     if (d->busy || content_handled) {
-        /* A child that takes the release ends the press all the same, and nothing is chosen by it. */
-        if (event->kind==IM_INPUT_POINTER_UP && d->captured && event->pointer_id==d->pointer) d->captured=false;
+        /* A child that takes the release ends the press all the same, and nothing is chosen by it. Neither does the dialog
+           make up for the way that a pointer went meanwhile. */
+        if (d->captured && event->kind<=IM_INPUT_POINTER_WHEEL && event->pointer_id==d->pointer) {
+            if (event->kind==IM_INPUT_POINTER_UP || (event->device==IM_DEVICE_PEN && !on_pen(event))) d->captured=false;
+            else if (event->kind==IM_INPUT_POINTER_MOVE && d->layout.scale) d->drag_y=(int64_t)event->dev_y*IM_ONE/d->layout.scale;
+        }
         return true;
     }
     if (event->kind<=IM_INPUT_POINTER_WHEEL || event->kind==IM_INPUT_POINTER_LEAVE)

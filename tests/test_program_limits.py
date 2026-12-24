@@ -1,5 +1,6 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
+import ctypes
 import os
 import statistics
 import subprocess
@@ -238,12 +239,33 @@ class Verdict(unittest.TestCase):
             for room in rooms:
                 room.mkdir()
                 (room / "Game.exe").write_bytes(b"program")
+                (room / "in-use").touch()
                 os.utime(room, (1, 1) if room.name != "impossible-limits-going" else None)
             with mock.patch.object(Path, "unlink", side_effect=PermissionError):  # Windows, while its run has it open
                 limits.sweep(rooms[0])
             self.assertTrue(rooms[1].exists())
             limits.sweep(rooms[0])
             self.assertEqual([room.exists() for room in rooms], [True, False, True, True])
+            notes = Path(folder, "impossible-limits-results")  # a person's own, whatever its name
+            notes.mkdir()
+            os.utime(notes, (1, 1))
+            limits.sweep(rooms[0])
+            self.assertTrue(notes.exists())
+            rooms[1].mkdir()
+            (rooms[1] / "in-use").touch()
+            os.utime(rooms[1], (1, 1))
+            with mock.patch.object(limits.shutil, "rmtree"):  # Windows still holds a file of it
+                limits.sweep(rooms[0])
+            self.assertTrue((rooms[1] / "in-use").exists())
+
+    def test_a_program_that_windows_does_not_end_leaves_no_copy(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, "tempdir", folder), mock.patch("private_desktop.require_private_job"), \
+                mock.patch.object(ctypes, "WinDLL", create=True), mock.patch.object(limits, "Program") as program:
+            program.return_value.end.side_effect = limits.NotMeasured("it hangs")
+            program.return_value.close.side_effect = PermissionError("Windows says no")
+            with self.assertRaises(PermissionError):
+                limits.inside([str(FIXTURE if FIXTURE.exists() else __file__)], "start", limits.LIMITS)
+            self.assertEqual(os.listdir(folder), [])
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):

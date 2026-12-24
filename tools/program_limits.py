@@ -184,10 +184,12 @@ def sweep(room):
         try:
             if left == room or time.time() - left.stat().st_mtime < 24 * 3600:
                 continue
-            (left / "in-use").unlink(missing_ok=True)  # Windows refuses that while its run has it open
+            (left / "in-use").unlink()  # Windows refuses that while its run has it open, and a folder without one is another's
+            shutil.rmtree(left, ignore_errors=True)
+            if left.exists():
+                (left / "in-use").touch()  # what could not go yet is still ours tomorrow
         except OSError:
             continue
-        shutil.rmtree(left, ignore_errors=True)
 
 
 class Program:
@@ -645,10 +647,12 @@ def inside(command, only, limits):
         print(f"{Path(command[0]).name}: {why}", file=sys.stderr)
         return 2
     finally:
-        if program:
-            program.close()
-        held.close()
-        shutil.rmtree(room, ignore_errors=True)
+        try:
+            if program:
+                program.close()
+        finally:
+            held.close()
+            shutil.rmtree(room, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0
 
