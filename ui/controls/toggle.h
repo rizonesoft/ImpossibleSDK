@@ -24,6 +24,11 @@ extern "C" {
 #define IM_TOGGLE_MIDPOINT_DIP       10
 #define IM_TOGGLE_DRAG_THRESHOLD_DIP 4
 
+#ifndef IM_TOUCH_MIN_DIP
+/* The least that a finger can touch, in units, around a control that is smaller. */
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
 /* Stateful ToggleSwitch driven by compiled IM_TEMPLATE_TOGGLE_SWITCH. */
 typedef struct im_toggle {
     bool is_on;

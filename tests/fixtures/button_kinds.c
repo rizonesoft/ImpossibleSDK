@@ -1,0 +1,602 @@
+/* The four kinds of button on the kit's engine: input, clicks, commands, scopes, peers and what a callback may do. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ui/command.h"
+#include "ui/controls/button.h"
+#include "ui/resources.h"
+#include "ui/tree.h"
+
+#define U(n) ((im_fixed)((n) * IM_ONE))
+#define BOX ((im_rect){U(10), U(10), U(110), U(42)})
+
+static int bad;
+static void check(int ok, const char *what, int line) {
+    if (ok) return;
+    printf("line %d: %s\n", line, what);
+    bad++;
+}
+#define CHECK(x) check(!!(x), #x, __LINE__)
+#define LOG(want) do { if (strcmp(said, want)) { printf("line %d: \"%s\" instead of \"%s\"\n", __LINE__, said, want); bad++; } said[0] = 0; } while (0)
+
+static im_palette palette;
+static im_button one, two;
+static char said[4000];
+static int room = -1; /* how many allocations are left; -1 for no end */
+
+static void say(const char *word) {
+    if (said[0]) strcat(said, " ");
+    strcat(said, word);
+}
+
+static void *take(void *ctx, size_t n) {
+    (void)ctx;
+    if (!room) return NULL;
+    if (room > 0) room--;
+    return malloc(n);
+}
+static void give(void *ctx, void *p, size_t n) { (void)ctx; (void)n; free(p); }
+static const im_allocator heap = {.alloc = take, .free = give};
+
+static void clicked(im_button *b, void *ctx) { (void)b; (void)ctx; say("click"); }
+static void checked(im_button *b, im_button_check now, void *ctx) {
+    static const char *const names[] = {"off", "on", "half"};
+    (void)ctx;
+    CHECK(b->check == now);
+    say(names[now]);
+}
+
+static im_button *fresh(im_button_kind kind) {
+    im_button_init_kind(&one, kind, IM_BUTTON, &palette);
+    one.on_click = clicked;
+    one.on_checked = checked;
+    said[0] = 0;
+    return &one;
+}
+
+static bool point(im_button *b, im_input_event_kind kind, im_pointer_device device, int x, int y, uint32_t now) {
+    im_input_event e = {.kind = kind, .device = device, .pointer_id = 7u, .dev_x = U(x), .dev_y = U(y), .timestamp_ms = now};
+    return im_button_handle_event(b, &e, BOX, IM_ONE, NULL, now, NULL);
+}
+static bool mouse(im_button *b, im_input_event_kind kind, int x, uint32_t now) { return point(b, kind, IM_DEVICE_MOUSE, x, 20, now); }
+static bool key(im_button *b, im_input_event_kind kind, uint32_t vk, uint32_t now) {
+    im_input_event e = {.kind = kind, .key = vk, .timestamp_ms = now};
+    return im_button_handle_event(b, &e, BOX, IM_ONE, NULL, now, NULL);
+}
+#define DOWN IM_INPUT_POINTER_DOWN
+#define UP   IM_INPUT_POINTER_UP
+#define MOVE IM_INPUT_POINTER_MOVE
+
+static void press(im_button *b) { (void)mouse(b, DOWN, 50, 0u); (void)mouse(b, UP, 50, 1u); }
+
+/* Every time from one moment to another, a millisecond at a time: when a repeat button clicked. */
+static void run(im_button *b, uint32_t from, uint32_t to, const char *want, int line) {
+    char got[400] = "";
+    for (uint32_t t = from; t <= to; t++) {
+        uint32_t delay = 0u;
+        if (b->repeat_armed && im_button_next_delay_ms(b, t, &delay) && delay == 0u) CHECK((int32_t)(t - b->repeat_next_ms) >= 0);
+        if (im_button_step_repeat(b, t, NULL)) sprintf(got + strlen(got), "%s%u", got[0] ? " " : "", t);
+    }
+    if (strcmp(got, want)) { printf("line %d: clicks at \"%s\" instead of \"%s\"\n", line, got, want); bad++; }
+    said[0] = 0;
+}
+#define RUN(b, from, to, want) run(b, from, to, want, __LINE__)
+
+static void test_keys(void) {
+    const uint32_t vks[] = {IM_VK_SPACE, IM_VK_RETURN};
+    for (int i = 0; i < 2; i++) {
+        im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+        CHECK(key(b, IM_INPUT_KEY_DOWN, vks[i], 1u) && im_button_visual_state(b) == IM_PRESSED);
+        CHECK(key(b, IM_INPUT_KEY_DOWN, vks[i], 2u)); /* the keyboard repeats the key */
+        LOG("");
+        CHECK(key(b, IM_INPUT_KEY_UP, vks[i], 3u) && im_button_visual_state(b) == IM_REST);
+        LOG("click");
+        /* Another key ends the press, and is not taken. */
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 4u);
+        CHECK(!key(b, IM_INPUT_KEY_DOWN, i ? 'A' : IM_VK_ESCAPE, 5u) && im_button_visual_state(b) == IM_REST);
+        (void)key(b, IM_INPUT_KEY_UP, vks[i], 6u);
+        LOG("");
+        /* So does a lost focus, and disabling. */
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 7u);
+        (void)im_button_handle_event(b, &(im_input_event){.kind = IM_INPUT_FOCUS_LOST}, BOX, IM_ONE, NULL, 8u, NULL);
+        CHECK(!key(b, IM_INPUT_KEY_UP, vks[i], 9u));
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 10u);
+        im_button_set_enabled(b, false, 11u);
+        im_button_set_enabled(b, true, 12u);
+        CHECK(!key(b, IM_INPUT_KEY_UP, vks[i], 13u));
+        LOG("");
+        /* Click mode Press clicks at once and not at the release; Hover takes no key. */
+        im_button_set_click_mode(b, IM_CLICK_PRESS);
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 14u);
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 14u);
+        LOG("click");
+        (void)key(b, IM_INPUT_KEY_UP, vks[i], 15u);
+        LOG("");
+        im_button_set_click_mode(b, IM_CLICK_HOVER);
+        CHECK(!key(b, IM_INPUT_KEY_DOWN, vks[i], 16u) && !key(b, IM_INPUT_KEY_UP, vks[i], 17u));
+        LOG("");
+        /* A pointer that is down already keeps the press for itself. */
+        im_button_set_click_mode(b, IM_CLICK_RELEASE);
+        (void)mouse(b, DOWN, 50, 18u);
+        (void)key(b, IM_INPUT_KEY_DOWN, vks[i], 19u);
+        (void)key(b, IM_INPUT_KEY_UP, vks[i], 20u);
+        LOG("");
+        (void)mouse(b, UP, 50, 21u);
+        LOG("click");
+        im_button_destroy(b);
+    }
+}
+
+static void test_pointer_touch_and_pen(void) {
+    im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+    (void)mouse(b, MOVE, 50, 1u);
+    CHECK(im_button_visual_state(b) == IM_HOVER);
+    CHECK(mouse(b, DOWN, 50, 2u) && im_button_visual_state(b) == IM_PRESSED);
+    (void)mouse(b, MOVE, 300, 3u);
+    CHECK(im_button_visual_state(b) == IM_REST);
+    (void)mouse(b, MOVE, 50, 4u);
+    CHECK(im_button_visual_state(b) == IM_PRESSED);
+    (void)mouse(b, UP, 50, 5u);
+    LOG("click");
+    CHECK(im_button_visual_state(b) == IM_HOVER);
+    CHECK(!mouse(b, IM_INPUT_POINTER_LEAVE, 50, 6u) && im_button_visual_state(b) == IM_REST);
+    (void)mouse(b, DOWN, 50, 7u);
+    (void)mouse(b, UP, 300, 8u);
+    LOG("");
+    /* A lost capture ends the press, and what comes after it is not the button's. */
+    (void)mouse(b, DOWN, 50, 9u);
+    CHECK(mouse(b, IM_INPUT_POINTER_CANCEL, 50, 10u) && !mouse(b, UP, 50, 11u));
+    LOG("");
+    /* A finger reaches 40 units around the 32 of the button, a mouse does not, and a finger leaves no hover. */
+    CHECK(!point(b, DOWN, IM_DEVICE_MOUSE, 50, 7, 12u));
+    CHECK(!point(b, DOWN, IM_DEVICE_TOUCH, 50, 5, 12u));
+    CHECK(point(b, DOWN, IM_DEVICE_TOUCH, 50, 7, 13u) && point(b, UP, IM_DEVICE_TOUCH, 50, 45, 14u));
+    LOG("click");
+    CHECK(im_button_visual_state(b) == IM_REST);
+    (void)point(b, DOWN, IM_DEVICE_TOUCH, 50, 20, 14u);
+    CHECK(point(b, IM_INPUT_POINTER_CANCEL, IM_DEVICE_TOUCH, 50, 20, 14u) && im_button_visual_state(b) == IM_REST);
+    /* The tip of a pen presses; its barrel button and its eraser do not. */
+    const uint32_t flags[] = {0u, IM_PEN_FLAG_BARREL, IM_PEN_FLAG_ERASER, IM_PEN_FLAG_INVERTED};
+    for (int i = 0; i < 4; i++) {
+        im_input_event e = {.kind = DOWN, .device = IM_DEVICE_PEN, .pointer_id = 9u, .dev_x = U(50), .dev_y = U(20),
+                            .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, .pen_flags = flags[i]};
+        CHECK(im_button_handle_event(b, &e, BOX, IM_ONE, NULL, 15u, NULL) == !i);
+        e.kind = UP;
+        (void)im_button_handle_event(b, &e, BOX, IM_ONE, NULL, 16u, NULL);
+        if (i) LOG(""); else LOG("click");
+    }
+    /* Hover clicks as the pointer comes, once. */
+    (void)mouse(b, IM_INPUT_POINTER_LEAVE, 50, 17u);
+    im_button_set_click_mode(b, IM_CLICK_HOVER);
+    (void)mouse(b, MOVE, 50, 18u);
+    (void)mouse(b, MOVE, 51, 19u);
+    LOG("click");
+    CHECK(im_button_visual_state(b) == IM_PRESSED);
+    (void)mouse(b, MOVE, 300, 20u);
+    CHECK(im_button_visual_state(b) == IM_REST);
+    im_button_destroy(b);
+}
+
+static void test_repeat(void) {
+    im_button *b = fresh(IM_BUTTON_KIND_REPEAT);
+    CHECK(b->click_mode == IM_CLICK_PRESS);
+    (void)mouse(b, DOWN, 50, 1000u);
+    LOG("click");
+    RUN(b, 1000u, 1600u, "1500 1533 1566 1599");
+    /* Outside the button nothing clicks and it stays pressed; the delay begins again when the pointer returns. */
+    (void)mouse(b, MOVE, 300, 1601u);
+    CHECK(im_button_visual_state(b) == IM_PRESSED);
+    RUN(b, 1601u, 2000u, "");
+    (void)mouse(b, MOVE, 50, 2000u);
+    RUN(b, 2000u, 2540u, "2500 2533");
+    /* A pointer that is back before the next tick loses nothing. */
+    (void)mouse(b, MOVE, 300, 2541u);
+    (void)mouse(b, MOVE, 50, 2550u);
+    RUN(b, 2551u, 2600u, "2566 2599");
+    (void)mouse(b, UP, 50, 2601u);
+    LOG("");
+    RUN(b, 2601u, 4000u, "");
+    /* Space repeats, Enter clicks once, and a lost focus ends it. */
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 5000u);
+    LOG("click");
+    RUN(b, 5000u, 5550u, "5500 5533");
+    im_button_on_focus_lost(b, 5551u);
+    RUN(b, 5551u, 7000u, "");
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 7000u);
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 7100u);
+    CHECK(!b->repeat_armed);
+    said[0] = 0;
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 8000u);
+    LOG("click");
+    RUN(b, 8000u, 9000u, "");
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 9000u);
+    LOG("");
+    /* The program's own times, and disabling. */
+    im_button_set_repeat(b, true, 100u, 20u);
+    (void)mouse(b, DOWN, 50, 10000u);
+    RUN(b, 10000u, 10145u, "10100 10120 10140");
+    im_button_set_enabled(b, false, 10146u);
+    RUN(b, 10146u, 11000u, "");
+    im_button_set_enabled(b, true, 11001u);
+    RUN(b, 11001u, 12000u, "");
+    /* Hover repeats while the pointer is over it. */
+    im_button_set_click_mode(b, IM_CLICK_HOVER);
+    (void)mouse(b, MOVE, 50, 13000u);
+    LOG("click");
+    RUN(b, 13000u, 13125u, "13100 13120");
+    (void)mouse(b, MOVE, 300, 13126u);
+    RUN(b, 13126u, 14000u, "");
+    /* Release clicks at each tick and at the release. */
+    im_button_set_click_mode(b, IM_CLICK_RELEASE);
+    (void)mouse(b, DOWN, 50, 15000u);
+    LOG("");
+    RUN(b, 15000u, 15125u, "15100 15120");
+    (void)mouse(b, UP, 50, 15126u);
+    LOG("click");
+    /* The clock of 32 bits begins again. */
+    im_button_set_click_mode(b, IM_CLICK_PRESS);
+    (void)mouse(b, DOWN, 50, 0xFFFFFFF0u);
+    CHECK(!im_button_step_repeat(b, 83u, NULL) && im_button_step_repeat(b, 84u, NULL));
+    im_button_set_repeat(b, false, 0u, 0u);
+    CHECK(b->click_mode == IM_CLICK_RELEASE && b->kind == IM_BUTTON_KIND_STANDARD && !im_button_step_repeat(b, 500u, NULL));
+    im_button_destroy(b);
+}
+
+static void test_toggle(void) {
+    im_button *b = fresh(IM_BUTTON_KIND_TOGGLE);
+    press(b);
+    LOG("on click");
+    press(b);
+    LOG("off click");
+    im_button_set_three_state(b, true);
+    press(b);
+    press(b);
+    press(b);
+    LOG("on click half click off click");
+    im_button_set_check(b, IM_BUTTON_INDETERMINATE, 0u);
+    im_button_set_check(b, IM_BUTTON_INDETERMINATE, 0u);
+    im_button_set_check(b, (im_button_check)9, 0u);
+    LOG("half");
+    im_button_set_three_state(b, false);
+    press(b);
+    LOG("off click");
+    im_button_destroy(b);
+    b = fresh(IM_BUTTON_KIND_STANDARD);
+    im_button_set_check(b, IM_BUTTON_ON, 0u);
+    CHECK(b->check == IM_BUTTON_OFF);
+    LOG("");
+    im_button_destroy(b);
+}
+
+static bool takes;
+static char opened[64];
+static bool open_it(im_button *b, const char *utf8, size_t len, void *ctx) {
+    (void)b; (void)ctx;
+    say("open");
+    snprintf(opened, sizeof opened, "%.*s", (int)len, utf8);
+    return takes;
+}
+static void clear_address(im_button *b, void *ctx) { (void)ctx; say("click"); (void)im_button_set_address(b, NULL, 0u); }
+
+static void test_hyperlink(void) {
+    static char long_one[IM_BUTTON_MAX_ADDRESS + 1u];
+    im_button *b = fresh(IM_BUTTON_KIND_HYPERLINK);
+    press(b);
+    LOG("click");
+    CHECK(im_button_set_address(b, "https://example.org/", 20u) && b->open_result == IM_BUTTON_OPEN_NONE);
+    press(b);
+    LOG("click");
+    CHECK(b->open_result == IM_BUTTON_OPEN_NO_FUNCTION);
+    b->on_open = open_it;
+    press(b);
+    LOG("click open");
+    CHECK(b->open_result == IM_BUTTON_OPEN_REFUSED && !strcmp(opened, "https://example.org/"));
+    takes = true;
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 1u);
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 2u);
+    LOG("click open");
+    CHECK(b->open_result == IM_BUTTON_OPENED);
+    /* What can not be an address is refused, and the one before it stays. */
+    CHECK(!im_button_set_address(b, "a\nb", 3u) && !im_button_set_address(b, "\xC0\xAF", 2u) && !im_button_set_address(b, "a\xC2\x85", 3u));
+    memset(long_one, 'a', sizeof long_one);
+    CHECK(!im_button_set_address(b, long_one, IM_BUTTON_MAX_ADDRESS + 1u) && b->address_len == 20u);
+    CHECK(im_button_set_address(b, long_one, IM_BUTTON_MAX_ADDRESS));
+    b->on_click = clear_address;
+    press(b);
+    LOG("click");
+    im_button_destroy(b);
+}
+
+static void test_label(void) {
+    im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_set_label(b, NULL, "Fine", 4u) && !im_button_set_label(b, NULL, "\xFF", 1u) && !strcmp(b->label, "Fine"));
+    CHECK(im_button_set_label(b, NULL, "\xEF\xBF\xBD", 3u)); /* the replacement character itself is text */
+    CHECK(!im_button_set_name(b, "\xE2\x82") && im_button_set_name(b, "Find"));
+    CHECK(!im_button_set_icon(b, (im_icon_id)-7) && im_button_set_icon(b, IM_ICON_NONE));
+    im_button_destroy(b);
+}
+
+static bool may = true;
+static bool can_run(const im_command *c, void *param, void *ctx) { (void)c; (void)ctx; return may && param != (void *)&bad; }
+static void ran(im_command *c, void *param, void *ctx) { (void)c; (void)param; (void)ctx; say("run"); }
+static void stop_command(im_button *b, void *ctx) { (void)b; say("click"); may = false; im_command_notify_can_execute_changed((im_command *)ctx); }
+
+static void test_command(void) {
+    im_command c, d;
+    im_peer_tree peers;
+    im_peer_id root = IM_PEER_NONE, id = IM_PEER_NONE;
+    im_peer_info info;
+    char text[64];
+    size_t len = 0u;
+    CHECK(im_peer_tree_init(&peers, heap) == IM_PEER_OK);
+    im_peer_desc desc = {.role = IM_ROLE_PANE, .state_flags = IM_PEER_STATE_ENABLED, .explicit_name = "Root"};
+    CHECK(im_peer_create(&peers, IM_PEER_NONE, &desc, &root) == IM_PEER_OK);
+    im_command_init(&c, heap);
+    im_command_init(&d, heap);
+    CHECK(im_command_set_label(&c, "Save") && im_command_set_description(&c, "Nothing to save"));
+    im_command_set_handlers(&c, ran, NULL, can_run, NULL);
+
+    im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_create_peer(b, &peers, root, &id) == IM_PEER_OK);
+    room = 0;
+    CHECK(!im_button_set_command(b, &c, NULL, 0u) && !b->command);
+    room = -1;
+    CHECK(im_button_set_command(b, &c, NULL, 0u));
+    CHECK(im_peer_compute_name(&peers, id, text, sizeof text, &len) == IM_PEER_OK && !strcmp(text, "Save"));
+    press(b);
+    LOG("click run");
+    CHECK(im_command_set_label(&c, "Store"));
+    CHECK(im_peer_compute_name(&peers, id, text, sizeof text, &len) == IM_PEER_OK && !strcmp(text, "Store"));
+    CHECK(im_button_set_label(b, NULL, "Mine", 4u));
+    CHECK(im_peer_compute_name(&peers, id, text, sizeof text, &len) == IM_PEER_OK && !strcmp(text, "Mine"));
+    /* A command that can no longer run ends the press under way, and says why on the peer. */
+    (void)mouse(b, DOWN, 50, 0u);
+    may = false;
+    im_command_notify_can_execute_changed(&c);
+    CHECK(im_button_visual_state(b) == IM_DISABLED && !im_button_is_enabled(b));
+    may = true;
+    im_command_notify_can_execute_changed(&c);
+    CHECK(!mouse(b, UP, 50, 1u) && im_button_is_enabled(b));
+    LOG("");
+    im_command_set_enabled(&c, false);
+    CHECK(im_peer_invoke(&peers, id) == IM_PEER_ERR_DISABLED && !im_button_click(b, 0u));
+    CHECK(im_peer_get_info(&peers, id, &info) == IM_PEER_OK && !strcmp(info.help_text, "Nothing to save") &&
+          !(info.state_flags & IM_PEER_STATE_ENABLED));
+    im_command_set_enabled(&c, true);
+    CHECK(im_peer_invoke(&peers, id) == IM_PEER_OK);
+    LOG("click run");
+    /* The click may take the command's permission away: then it does not run. */
+    b->on_click = stop_command;
+    b->on_click_ctx = &c;
+    press(b);
+    LOG("click");
+    may = true;
+    im_command_notify_can_execute_changed(&c);
+    b->on_click = clicked;
+    /* The parameter decides too, and a replaced command gets nothing more. */
+    CHECK(im_button_set_command(b, &c, &bad, 0u) && !im_button_is_enabled(b));
+    CHECK(im_button_set_command(b, &d, NULL, 0u) && im_button_is_enabled(b));
+    im_command_set_enabled(&c, false);
+    CHECK(im_button_is_enabled(b));
+    press(b);
+    LOG("click");
+    /* A destroyed one leaves a button that can do nothing until it gets another or none. */
+    im_command_destroy(&d);
+    CHECK(!b->command && !im_button_is_enabled(b));
+    CHECK(im_button_set_command(b, NULL, NULL, 0u) && im_button_is_enabled(b));
+    im_button_destroy(b);
+
+    /* A toggle button and its command keep one state. */
+    im_command_init(&d, heap);
+    im_command_set_checkable(&d, true);
+    im_command_set_checked(&d, true);
+    im_command_set_handlers(&d, ran, NULL, NULL, NULL);
+    b = fresh(IM_BUTTON_KIND_TOGGLE);
+    CHECK(im_button_set_command(b, &d, NULL, 0u) && b->check == IM_BUTTON_ON);
+    LOG("on");
+    press(b);
+    CHECK(!d.checked);
+    LOG("off click run");
+    im_command_set_checked(&d, true);
+    CHECK(b->check == IM_BUTTON_ON);
+    LOG("on");
+    im_button_destroy(b);
+    CHECK(d.observer_count == 0u || !d.observers[0].active);
+    im_command_destroy(&d);
+    im_command_destroy(&c);
+    im_peer_tree_destroy(&peers);
+}
+
+static im_button_scope scope;
+static bool scope_key(uint32_t vk, bool handled) {
+    im_input_event e = {.kind = IM_INPUT_KEY_DOWN, .key = vk};
+    return im_button_scope_key(&scope, &e, handled, 0u);
+}
+static void named(im_button *b, void *ctx) { (void)b; say((const char *)ctx); }
+static bool accent(const im_button *b) {
+    im_engine_state sm;
+    im_engine_states_init(&sm, IM_ENGINE_TEMPLATE_BUTTON_ACCENT, &palette);
+    (void)im_engine_states_go_to(&sm, "Normal", 0u);
+    return im_engine_states_sample_color(&b->sm, "ContentPresenter", "Background", 9000u, 1u) ==
+           im_engine_states_sample_color(&sm, "ContentPresenter", "Background", 9000u, 2u);
+}
+static void end_scope(im_button *b, void *ctx) { (void)b; (void)ctx; say("end"); im_button_scope_destroy(&scope); memset(&scope, 0xDD, sizeof scope); }
+
+static void test_scope(void) {
+    im_button_init(&one, IM_BUTTON, &palette);
+    im_button_init(&two, IM_BUTTON, &palette);
+    one.on_click = two.on_click = named;
+    one.on_click_ctx = "yes";
+    two.on_click_ctx = "no";
+    CHECK(!scope_key(IM_VK_RETURN, false) && !scope_key(IM_VK_ESCAPE, false));
+    im_button_scope_set_default(&scope, &one);
+    im_button_scope_set_cancel(&scope, &two);
+    CHECK(accent(&one) && !accent(&two));
+    CHECK(scope_key(IM_VK_RETURN, false) && scope_key(IM_VK_ESCAPE, false) && !scope_key('A', false));
+    LOG("yes no");
+    CHECK(!scope_key(IM_VK_RETURN, true) && !scope_key(IM_VK_ESCAPE, true));
+    CHECK(!im_button_scope_key(&scope, &(im_input_event){.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN, .key_repeat = true}, false, 0u));
+    LOG("");
+    /* Another button with the focus takes the look, and the default one with the focus keeps it and clicks once. */
+    im_button_scope_set_focused(&scope, &two);
+    CHECK(!accent(&one));
+    im_button_scope_set_focused(&scope, &one);
+    CHECK(accent(&one));
+    bool taken = key(&one, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 0u);
+    CHECK(!scope_key(IM_VK_RETURN, taken));
+    (void)key(&one, IM_INPUT_KEY_UP, IM_VK_RETURN, 1u);
+    LOG("yes");
+    im_button_set_enabled(&one, false, 0u);
+    CHECK(!scope_key(IM_VK_RETURN, false));
+    LOG("");
+    im_button_set_enabled(&one, true, 0u);
+    /* The role moves and goes, and the button gets its own style back. */
+    im_button_scope_set_focused(&scope, NULL);
+    im_button_scope_set_default(&scope, &two);
+    CHECK(!accent(&one) && accent(&two) && !one.scope);
+    im_button_scope_set_default(&scope, NULL);
+    CHECK(!accent(&two) && !scope_key(IM_VK_RETURN, false) && two.scope == &scope);
+    im_button_scope_set_default(&scope, &one);
+    im_button_destroy(&two);
+    CHECK(!scope.cancel_button && !scope_key(IM_VK_ESCAPE, false));
+    one.on_click = end_scope;
+    CHECK(scope_key(IM_VK_RETURN, false) && !one.scope && !accent(&one));
+    LOG("end");
+    im_button_destroy(&one);
+}
+
+static int told, invoked;
+static void heard(im_peer_tree *t, const im_peer_event *e, void *ctx) {
+    (void)t; (void)ctx;
+    told += e->kind == IM_PEER_EVENT_PROPERTY_CHANGED && e->property == IM_PEER_PROP_TOGGLE_STATE;
+    invoked += e->kind == IM_PEER_EVENT_INVOKE;
+}
+
+static void test_peers(void) {
+    static const struct { const char *inventory, *name; im_peer_role role; } kinds[] = {
+        {"controls:Button", "Button", IM_ROLE_BUTTON}, {"controls:RepeatButton", "RepeatButton", IM_ROLE_BUTTON},
+        {"controls:ToggleButton", "ToggleButton", IM_ROLE_BUTTON}, {"controls:HyperlinkButton", "Hyperlink", IM_ROLE_HYPERLINK}};
+    im_peer_tree peers;
+    im_peer_id root = IM_PEER_NONE, id;
+    im_peer_info info;
+    char text[64];
+    size_t len;
+    CHECK(im_peer_tree_init(&peers, heap) == IM_PEER_OK);
+    im_peer_desc desc = {.role = IM_ROLE_PANE, .state_flags = IM_PEER_STATE_ENABLED, .explicit_name = "Root"};
+    CHECK(im_peer_create(&peers, IM_PEER_NONE, &desc, &root) == IM_PEER_OK);
+    uint64_t listener = 0u;
+    CHECK(im_peer_add_listener(&peers, heard, NULL, &listener) == IM_PEER_OK);
+    for (int i = 0; i < 4; i++) {
+        im_button *b = fresh((im_button_kind)i);
+        im_peer_toggle_state state;
+        told = invoked = 0;
+        CHECK(im_button_set_name(b, "Find"));
+        CHECK(im_button_create_peer(b, &peers, root, &id) == IM_PEER_OK && im_peer_get_info(&peers, id, &info) == IM_PEER_OK);
+        CHECK(info.role == kinds[i].role && !strcmp(info.inventory_id, kinds[i].inventory) && !strcmp(info.class_name, kinds[i].name));
+        CHECK(info.pattern_mask == (i == IM_BUTTON_KIND_TOGGLE ? IM_PAT_TOGGLE : IM_PAT_INVOKE));
+        CHECK(im_peer_compute_name(&peers, id, text, sizeof text, &len) == IM_PEER_OK && !strcmp(text, "Find"));
+        if (i != IM_BUTTON_KIND_TOGGLE) {
+            CHECK(im_peer_invoke(&peers, id) == IM_PEER_OK && im_peer_toggle(&peers, id) != IM_PEER_OK && invoked == 1);
+            LOG("click");
+            press(b);
+            CHECK(invoked == 2);
+        } else {
+            im_button_set_three_state(b, true);
+            CHECK(im_peer_toggle(&peers, id) == IM_PEER_OK && told == 1);
+            CHECK(im_peer_get_toggle_state(&peers, id, &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_ON);
+            CHECK(im_peer_toggle(&peers, id) == IM_PEER_OK && im_peer_get_toggle_state(&peers, id, &state) == IM_PEER_OK &&
+                  state == IM_TOGGLE_STATE_INDETERMINATE);
+            LOG("on click half click");
+            press(b);
+            im_button_set_check(b, IM_BUTTON_OFF, 0u);
+            CHECK(told == 3 && im_peer_get_toggle_state(&peers, id, &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_OFF);
+        }
+        said[0] = 0;
+        im_button_set_enabled(b, false, 0u);
+        CHECK((i == IM_BUTTON_KIND_TOGGLE ? im_peer_toggle(&peers, id) : im_peer_invoke(&peers, id)) == IM_PEER_ERR_DISABLED);
+        LOG("");
+        im_button_destroy(b);
+        CHECK(im_peer_get_info(&peers, id, &info) != IM_PEER_OK);
+    }
+    im_peer_tree_destroy(&peers);
+}
+
+static im_command *gone;
+static void end_it(im_button *b, void *ctx) { say(ctx ? "end" : "gone"); im_button_destroy(b); free(b); }
+static void end_command(im_button *b, void *ctx) { (void)b; (void)ctx; say("click"); im_command_destroy(gone); }
+static void end_from_check(im_button *b, im_button_check c, void *ctx) { (void)c; end_it(b, ctx); }
+static bool end_from_open(im_button *b, const char *u, size_t n, void *ctx) { (void)u; (void)n; end_it(b, ctx); return true; }
+static void end_from_run(im_command *c, void *param, void *ctx) { (void)c; (void)param; end_it((im_button *)ctx, NULL); }
+static void end_from_change(im_command *c, uint32_t what, void *ctx) { (void)c; if (what & IM_CMD_CHANGED_CHECKED) end_it((im_button *)ctx, NULL); }
+static void back_again(im_button *b, im_button_check c, void *ctx) { checked(b, c, ctx); if (c == IM_BUTTON_ON) im_button_set_check(b, IM_BUTTON_INDETERMINATE, 0u); }
+static void no_more(im_button *b, void *ctx) { (void)ctx; say("click"); im_button_set_enabled(b, false, 0u); }
+
+/* Each on memory of its own, so that a sanitizer sees a touch of what is gone. */
+static void test_callbacks(void) {
+    for (int way = 0; way < 9; way++) {
+        im_button *b = malloc(sizeof *b);
+        im_button_init_kind(b, way == 1 || way == 8 ? IM_BUTTON_KIND_TOGGLE : way == 2 ? IM_BUTTON_KIND_HYPERLINK : way == 5 ? IM_BUTTON_KIND_REPEAT :
+                            IM_BUTTON_KIND_STANDARD, IM_BUTTON, &palette);
+        im_command c;
+        im_command_init(&c, heap);
+        im_command_set_handlers(&c, end_from_run, b, NULL, NULL);
+        said[0] = 0;
+        if (way == 0) b->on_click = end_it;
+        if (way == 1) b->on_checked = end_from_check;
+        if (way == 2) { b->on_open = end_from_open; (void)im_button_set_address(b, "a:b", 3u); }
+        if (way == 3) CHECK(im_button_set_command(b, &c, NULL, 0u));
+        if (way == 4) { b->on_click = end_it; im_button_set_click_mode(b, IM_CLICK_HOVER); (void)mouse(b, MOVE, 50, 0u); }
+        else if (way == 5) { (void)mouse(b, DOWN, 50, 0u); b->on_click = end_it; CHECK(im_button_step_repeat(b, 500u, NULL)); }
+        else if (way == 6) { b->on_click = end_it; CHECK(im_button_click(b, 0u)); }
+        else if (way == 7) { b->on_click = end_it; (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 0u); (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 1u); }
+        else if (way == 8) { /* someone else who listens to the command ends the button as its state changes */
+            im_command_set_checkable(&c, true);
+            CHECK(im_button_set_command(b, &c, NULL, 0u) && im_command_add_observer(&c, end_from_change, b));
+            b->on_checked = checked;
+            press(b);
+        } else press(b);
+        LOG("gone");
+        im_command_destroy(&c);
+    }
+    im_command c;
+    im_command_init(&c, heap);
+    im_command_set_handlers(&c, ran, NULL, NULL, NULL);
+    gone = &c;
+    im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_set_command(b, &c, NULL, 0u));
+    b->on_click = end_command;
+    press(b);
+    LOG("click"); /* the command that the click ended does not run */
+    im_button_destroy(b);
+    b = fresh(IM_BUTTON_KIND_TOGGLE);
+    im_button_set_three_state(b, true);
+    b->on_checked = back_again;
+    press(b);
+    CHECK(b->check == IM_BUTTON_INDETERMINATE);
+    LOG("on half click");
+    im_button_destroy(b);
+    b = fresh(IM_BUTTON_KIND_REPEAT);
+    b->on_click = no_more;
+    (void)mouse(b, DOWN, 50, 0u);
+    LOG("click");
+    RUN(b, 0u, 2000u, "");
+    im_button_destroy(b);
+}
+
+int main(void) {
+    im_appearance look;
+    im_appearance_defaults(&look);
+    palette = look.palette;
+    test_keys();
+    test_pointer_touch_and_pen();
+    test_repeat();
+    test_toggle();
+    test_hyperlink();
+    test_label();
+    test_command();
+    test_scope();
+    test_peers();
+    test_callbacks();
+    if (!bad) puts("button kinds: ok");
+    return bad != 0;
+}

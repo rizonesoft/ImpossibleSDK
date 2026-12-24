@@ -1081,6 +1081,8 @@ static int run_gallery_walk(bool native_clipboard) {
     dispatch_win(&st, (im_event){ .kind = IM_POINTER_UP,   .x = 40, .y = 40, .timestamp_ms = 84u });
     if (im_focus_current(&st.focus) != st.n_button || st.button_clicks != 2) fail++;
     dispatch_win(&st, (im_event){ .kind = IM_KEY_DOWN, .key = IM_VK_RETURN, .timestamp_ms = 85u });
+    if (st.button_clicks != 2) fail++;
+    dispatch_win(&st, (im_event){ .kind = IM_KEY_UP, .key = IM_VK_RETURN, .timestamp_ms = 85u });
     if (st.button_clicks != 3) fail++;
 
     /* B. Click ToggleSwitch -> Space toggles back. */

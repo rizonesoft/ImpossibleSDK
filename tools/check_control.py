@@ -39,10 +39,6 @@ CONTRACT_POINTS = (
 PHASE1_DEFERRED_OBLIGATIONS: dict[str, dict[str, str]] = {
     ctrl: {
         "states": "D05 T01 §55",
-        "keyboard": "D05 T01 §6",
-        "pointer": "D05 T01 §6",
-        "touch": "D05 T01 §6",
-        "pen": "D05 T01 §6",
         "mirroring": "D05 T01 §55",
         "density": "D05 T01 §55",
         "themes": "D05 T01 §55",
