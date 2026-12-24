@@ -35,6 +35,10 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_RADIO == (int)IM_TEMPLATE_MENU_RADIO
 _Static_assert((int)IM_ENGINE_TEMPLATE_CONTENT_DIALOG == (int)IM_TEMPLATE_CONTENT_DIALOG, "template id mismatch: CONTENT_DIALOG");
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEW == (int)IM_TEMPLATE_SCROLL_VIEW, "template id mismatch: SCROLL_VIEW");
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEWER == (int)IM_TEMPLATE_SCROLL_VIEWER, "template id mismatch: SCROLL_VIEWER");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_TEXT == (int)IM_TEMPLATE_NUMBER_BOX_TEXT, "template id mismatch: NUMBER_BOX_TEXT");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_SPIN, "template id mismatch: NUMBER_BOX_SPIN");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_POPUP_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN, "template id mismatch: NUMBER_BOX_POPUP_SPIN");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX == (int)IM_TEMPLATE_NUMBER_BOX, "template id mismatch: NUMBER_BOX");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;

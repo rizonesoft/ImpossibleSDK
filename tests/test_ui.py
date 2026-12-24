@@ -4114,6 +4114,13 @@ class Drawing(unittest.TestCase):
             kv = [k for k in kv if not k.startswith("ctrl_h=")] + [f"ctrl_h={props['Margin'][1]}"]  # as high as it wants, below that
             kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
                        f"many_lines={int(props.get('AcceptsReturn', False))}", f"wrap={int(props.get('TextWrapping') == 'Wrap')}"])
+        if ctrl_kind == "NumberBox":
+            value = props.get("Value")
+            kv = [k for k in kv if not k.startswith(("ctrl_h=", "text="))] + [f"ctrl_h={props['Margin'][1]}", f"text={'' if value is None else value}"]
+            kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
+                       f"spin={('Hidden', 'Compact', 'Inline').index(props.get('SpinButtonPlacementMode', 'Hidden'))}",
+                       f"show_clear={int('InnerState' in props)}", f"show_popup={int('PopupInPlace' in props)}",
+                       f"box_disabled={int(not props.get('IsEnabled', True))}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):
@@ -4193,6 +4200,12 @@ class Drawing(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
         self.drawn_frames("text_box", 13 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+
+    def test_every_number_box_frame_is_drawn(self):
+        from number_window import CASES, DUMP, state_matrix
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        self.drawn_frames("number_box", CASES * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))

@@ -68,8 +68,8 @@ public static class NumberTrace
                 up = Button("UpSpinButton").IsEnabled, down = Button("DownSpinButton").IsEnabled, open = Popup().IsOpen, events = events.ToArray(), more });
             events.Clear();
         }
-        async Task Press(VirtualKey key, bool ctrl = false, bool shift = false) { Script.SendKeyChord(hwnd, (ushort)key, ctrl, "number", shift, false, false); await Task.Delay(60); Note($"{(ctrl ? "Ctrl+" : "")}{(shift ? "Shift+" : "")}{key}"); }
-        async Task Enter(string text) { inner.Text = text; inner.Select(text.Length, 0); await Press(VirtualKey.Enter); }
+        async Task Press(VirtualKey key, bool ctrl = false, bool shift = false, object? typed = null) { Script.SendKeyChord(hwnd, (ushort)key, ctrl, "number", shift, false, false); await Task.Delay(60); Note($"{(ctrl ? "Ctrl+" : "")}{(shift ? "Shift+" : "")}{key}", typed); }
+        async Task Enter(string text) { inner.Text = text; inner.Select(text.Length, 0); await Press(VirtualKey.Enter, typed: new { typed = text }); }
         void Is(double? value) { box.Value = value ?? double.NaN; Note($"value {(value is { } v ? Num(v) : "none")}"); }
         async Task Case(string name, Action<NumberBox> set, Func<Task> act)
         {

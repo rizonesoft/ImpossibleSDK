@@ -4667,6 +4667,39 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_text(tmp, out, specs[row["id"]], row, palette)
 
+    def compare_number(self, tmp, out, spec, record, colors):
+        import run as ref_run
+        import test_ui
+        from number_window import DUMP, check_number_dump, check_number_frame
+
+        width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
+        self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
+                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+        kv = test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, ["font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf")])
+        source = Path(tmp) / "number.txt"
+        source.write_text("\n".join([*kv, "text_dump=1", ""]), encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        places = check_number_dump(spec, run.stdout[:DUMP], record)
+        check_number_frame(spec, places, width, (out / record["file"]).read_bytes(), run.stdout[DUMP:])
+
+    def test_live_number_box(self):
+        import run as ref_run
+        from number_window import CASES, state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/number_box.json"))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), CASES*8)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="number-box-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            data = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertCountEqual([row["id"] for row in data["cases"]], specs.keys())
+            palette = [data["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                        "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in data["cases"]:
+                with self.subTest(case=row["id"]):
+                    self.compare_number(tmp, out, specs[row["id"]], row, palette)
+
     def compare_menu(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -5010,6 +5043,11 @@ class LiveReference(unittest.TestCase):
                      if s["theme"] == "Contrast"}
             self.assertEqual(len(texts), 13*4)
             contrast.update(texts)
+            from number_window import CASES as NUMBER_CASES, state_matrix as number_matrix
+            numbers = {s["id"]: s for s in number_matrix(ref_run.load_case_specs(ROOT / "reference/cases/number_box.json"))
+                       if s["theme"] == "Contrast"}
+            self.assertEqual(len(numbers), NUMBER_CASES*4)
+            contrast.update(numbers)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5089,6 +5127,10 @@ class LiveReference(unittest.TestCase):
                 if cid in scrolls:
                     with self.subTest(case=cid):
                         self.compare_scroll(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in numbers:
+                    with self.subTest(case=cid):
+                        self.compare_number(tmp, hc_dir, spec, item, colors)
                     continue
                 if cid in texts:
                     with self.subTest(case=cid):

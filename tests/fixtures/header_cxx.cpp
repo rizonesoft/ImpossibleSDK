@@ -45,6 +45,7 @@
 #include "controls/menu.h"
 #include "controls/scroll_view.h"
 #include "controls/text_box.h"
+#include "controls/number_box.h"
 #include "edit.h"
 #include "controls/textbox.h"
 #include "controls/title_bar.h"

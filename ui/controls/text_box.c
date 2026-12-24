@@ -207,12 +207,14 @@ static void place_parts(im_text_box *tb, const im_palette *palette) {
     }
     if (p.box.bottom < p.box.top) p.box.bottom = p.box.top;
     p.content = p.box;
+    if (tb->flow_rtl) p.content.left += tb->tail;
+    else p.content.right -= tb->tail;
     if (tb->clear_visible) {
         /* TextBox_Partial.cpp, OnDeleteButtonSizeChanged: as wide as it is high. What is seen of it is smaller, see draw_clear. */
-        const im_fixed side = p.box.bottom - p.box.top;
-        p.clear = p.box;
-        if (tb->flow_rtl) p.content.left = p.clear.right = p.box.left + side;
-        else p.content.right = p.clear.left = p.box.right - side;
+        const im_fixed high = p.box.bottom - p.box.top, side = high > tb->clear_least ? high : tb->clear_least;
+        p.clear = p.content;
+        if (tb->flow_rtl) p.content.left = p.clear.right = p.clear.left + side;
+        else p.content.right = p.clear.left = p.clear.right - side;
     }
     const im_fixed *edge = im_value(palette, IM_VALUE_TextControlBorderThemeThickness);
     p.content = (im_rect){p.content.left + edge[0], p.content.top + edge[1], p.content.right - edge[2], p.content.bottom - edge[3]};
@@ -1399,6 +1401,13 @@ void im_text_box_set_rtl(im_text_box *tb, bool rtl) {
     if (!tb) return;
     tb->flow_rtl = rtl;
     im_scroll_view_set_rtl(&tb->view, rtl);
+    place_all(tb, 0u);
+}
+
+void im_text_box_set_tail(im_text_box *tb, im_fixed tail, im_fixed clear_least) {
+    if (!tb) return;
+    tb->tail = tail > 0 ? tail : 0;
+    tb->clear_least = clear_least > 0 ? clear_least : 0;
     place_all(tb, 0u);
 }
 

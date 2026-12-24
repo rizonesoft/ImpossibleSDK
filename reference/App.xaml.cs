@@ -968,6 +968,18 @@ public partial class App : Application
         return el;
     }
 
+    /* An element of a control's template by its name. */
+    private static FrameworkElement? NamedPart(DependencyObject root, string name)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement part && part.Name == name) return part;
+            if (NamedPart(child, name) is { } found) return found;
+        }
+        return null;
+    }
+
     private static void ApplyProperty(string caseId, FrameworkElement el, string prop, JsonElement val, double scaleFactor)
     {
         switch (prop)
@@ -1021,6 +1033,52 @@ public partial class App : Application
                 }
                 el.Shadow = new ThemeShadow();
                 break;
+            case "Value" when el is NumberBox numbered:
+                numbered.Value = val.GetDouble();
+                break;
+            case "Header" when el is NumberBox headed:
+                headed.Header = val.GetString() ?? "";
+                break;
+            case "PlaceholderText" when el is NumberBox hinted:
+                hinted.PlaceholderText = val.GetString() ?? "";
+                break;
+            case "Description" when el is NumberBox described:
+                described.Description = val.GetString() ?? "";
+                break;
+            case "SpinButtonPlacementMode" when el is NumberBox stepped:
+                stepped.SpinButtonPlacementMode = ParseEnum<NumberBoxSpinButtonPlacementMode>(caseId, prop, val.GetString() ?? "");
+                break;
+            case "InnerState" when el is NumberBox inner:
+            {
+                // A state of the text inside of it, which a pointer or the focus brings.
+                string state = val.GetString() ?? "";
+                inner.Loaded += (_, _) =>
+                {
+                    if (!VisualStateManager.GoToState((Control)NamedPart(inner, "InputBox")!, state, false))
+                        throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                };
+                break;
+            }
+            case "PopupInPlace" when el is NumberBox open && val.GetBoolean():
+            {
+                // A pop-up is no part of the frame that is rendered, and its shadow in none. So its content moves into the frame, to the
+                // place where the open pop-up shows it.
+                open.Loaded += (_, _) =>
+                {
+                    var popup = (Microsoft.UI.Xaml.Controls.Primitives.Popup)NamedPart(open, "UpDownPopup")!;
+                    var frame = (Panel)open.Parent;
+                    var content = (FrameworkElement)popup.Child;
+                    var at = popup.TransformToVisual(frame).TransformPoint(new Windows.Foundation.Point(popup.HorizontalOffset, popup.VerticalOffset));
+                    popup.Child = null;
+                    content.HorizontalAlignment = HorizontalAlignment.Left;
+                    content.VerticalAlignment = VerticalAlignment.Top;
+                    content.Margin = new Thickness(at.X, at.Y, 0, 0);
+                    content.Translation = default;
+                    content.Shadow = null;
+                    frame.Children.Add(content);
+                };
+                break;
+            }
             case "View" when el is ScrollView scrolled:
             {
                 // [offset x, offset y, zoom] once the view has its presenter: before that a request is lost.

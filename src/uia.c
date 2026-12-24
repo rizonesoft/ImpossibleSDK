@@ -390,6 +390,40 @@ bool im_uia_double_to_fixed(double v, im_fixed *out_fx) {
     return true;
 }
 
+/* 10 to the power of `power`, exact up to the 22nd, which a double holds. */
+static double ten_to(int power) {
+    double v = 1.0;
+    while (power-- > 0) v *= 10.0;
+    return v;
+}
+
+/* As many digits as every double keeps, so that 0.1 is one tenth again. */
+bool im_uia_double_to_number(double v, im_number *out) {
+    if (!out || (v != v) || ((v - v) != 0.0)) return false;
+    const double size = v < 0.0 ? -v : v;
+    if (size >= ten_to(IM_NUMBER_POWER)) return false;
+    int power = 0;
+    double scaled = size;
+    while (size > 0.0 && scaled < 1e14 && power > -2 * IM_NUMBER_POWER) {
+        power--;
+        scaled = -power <= 22 ? size * ten_to(-power) : size * 1e22 * ten_to(-power - 22);
+    }
+    while (scaled >= 1e15) {
+        power++;
+        scaled = power <= 22 ? size / ten_to(power) : size / 1e22 / ten_to(power - 22);
+    }
+    const int64_t digits = (int64_t)(scaled + 0.5);
+    *out = im_number_make(v < 0.0 ? -digits : digits, power);
+    return !out->none;
+}
+
+double im_uia_number_to_double(im_number v, double none) {
+    if (v.none) return none;
+    const double d = (double)v.digits;
+    if (v.power >= 0) return v.power <= 22 ? d * ten_to(v.power) : d * 1e22 * ten_to(v.power - 22);
+    return v.power >= -22 ? d / ten_to(-v.power) : d / 1e22 / ten_to(-v.power - 22);
+}
+
 void im_uia_dip_rect_to_screen(const im_uia_bridge *bridge, im_rect dip, struct UiaRect *out_rc) {
     if (!out_rc) return;
     out_rc->left = 0.0; out_rc->top = 0.0; out_rc->width = 0.0; out_rc->height = 0.0;

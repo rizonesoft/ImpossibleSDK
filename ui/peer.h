@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "draw.h"
 #include "engine.h"
+#include "number.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -285,13 +286,13 @@ typedef enum im_peer_notification_processing {
     IM_NOTIFY_CURRENT_THEN_MOST_RECENT = 4
 } im_peer_notification_processing;
 
-/* Snapshot of RangeValuePattern properties in 16.16 fixed-point (no floating point). */
+/* Snapshot of RangeValuePattern properties. No value is an empty control, and no minimum or maximum is no limit. */
 typedef struct im_peer_range_info {
-    im_fixed value;
-    im_fixed minimum;
-    im_fixed maximum;
-    im_fixed small_change;
-    im_fixed large_change;
+    im_number value;
+    im_number minimum;
+    im_number maximum;
+    im_number small_change;
+    im_number large_change;
     bool is_read_only;
 } im_peer_range_info;
 
@@ -361,6 +362,8 @@ typedef struct im_peer_event {
     im_peer_property property;
     int64_t old_int;
     int64_t new_int;
+    im_number old_number; /* of IM_PEER_PROP_RANGE_VALUE */
+    im_number new_number;
     const char *old_text;
     size_t old_text_len;
     const char *new_text;
@@ -417,7 +420,7 @@ typedef struct im_peer_pattern_ops {
     im_peer_result (*range_get)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                 im_peer_range_info *out_info);
     im_peer_result (*range_set_value)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
-                                      im_fixed value);
+                                      im_number value);
     /* ExpandCollapse */
     im_peer_result (*expand)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx);
     im_peer_result (*collapse)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx);
@@ -772,7 +775,7 @@ im_peer_result im_peer_value_is_readonly(im_peer_tree *tree, im_peer_id id, bool
 im_peer_result im_peer_range_get(im_peer_tree *tree, im_peer_id id, im_peer_range_info *out_info);
 
 /* RangeValuePattern.SetValue: validate range [min, max], disabled and readonly state, and raise event on change. */
-im_peer_result im_peer_range_set_value(im_peer_tree *tree, im_peer_id id, im_fixed value);
+im_peer_result im_peer_range_set_value(im_peer_tree *tree, im_peer_id id, im_number value);
 
 /* ExpandCollapsePattern.Expand: expand peer and raise PROPERTY_CHANGED(EXPAND_STATE) on change. */
 im_peer_result im_peer_expand(im_peer_tree *tree, im_peer_id id);
