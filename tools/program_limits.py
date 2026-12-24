@@ -514,6 +514,8 @@ def on_a_share(path):
     """Whether Windows reads it over the network: \\\\server\\share, which WSL's disk is too, or a letter that stands for one."""
     import ctypes
     path = os.path.realpath(path)  # a folder on a disk can be a link to a share
+    if path.startswith("\\\\?\\") and path[5:6] == ":":
+        path = path[4:]  # a long path of a disk
     return path.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") == 4  # DRIVE_REMOTE
 
 
@@ -537,7 +539,12 @@ def inside(command, only, limits, within):
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, made, beside = None, [], Path(command[0]).parent
-    late = threading.Timer(within, _thread.interrupt_main)
+    starting = threading.Lock()  # a program that is half started when the time runs out would be ended by nobody
+
+    def stop():
+        with starting:
+            _thread.interrupt_main()
+    late = threading.Timer(within, stop)
     late.daemon = True
     try:
         late.start()
@@ -545,7 +552,8 @@ def inside(command, only, limits, within):
         starts, waits = [], []
         while True:
             made.append(home := tempfile.mkdtemp(prefix="impossible-limits-"))  # each start is a first one
-            program = Program(command, home, beside)
+            with starting:
+                program = Program(command, home, beside)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:

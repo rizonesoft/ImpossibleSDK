@@ -173,7 +173,7 @@ class Verdict(unittest.TestCase):
 
     def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
         kernel = mock.Mock(**{"GetDriveTypeW.side_effect": {"C:\\": 3, "Z:\\": 4}.get})
-        links = {r"C:\linked\near": r"\\server\temp\near"}
+        links = {r"C:\linked\near": r"\\server\temp\near", r"C:\linked\far": r"\\?\UNC\server\temp\near"}
         with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
                 mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
                 mock.patch.object(limits.tempfile, "mkdtemp", return_value=r"C:\near") as asked, \
@@ -187,12 +187,13 @@ class Verdict(unittest.TestCase):
                 asked.return_value = r"C:\near"
                 self.assertEqual(limits.on_a_disk(source, made), r"C:\near\x.exe")
                 self.assertEqual(made, [r"C:\near"])
-                for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near"):
+                for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near", r"C:\linked\far", r"\\?\Z:\near"):
                     made, asked.return_value = [], near
                     with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
                         limits.on_a_disk(source, made)
                     self.assertEqual(made, [near])  # which is taken away all the same
             self.assertEqual(copied.call_count, 2)
+            self.assertFalse(limits.on_a_share(r"\\?\C:\near"))
 
     def test_a_copy_of_a_program_that_can_only_be_read_can_be_taken_away(self):
         with tempfile.TemporaryDirectory() as at:
@@ -221,6 +222,19 @@ class Verdict(unittest.TestCase):
             self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 600), 2)
         self.assertEqual(len(set(homes)), 3)
         self.assertEqual([home for home in homes if home.exists()], [])
+
+    def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
+        program = mock.Mock(waits=[], **{"open.side_effect": lambda: time.sleep(30)})
+
+        def started(command, home, beside):
+            end = time.monotonic() + 1  # the time runs out in here
+            while time.monotonic() < end:
+                time.sleep(0.01)
+            return program
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
+        program.close.assert_called_once_with()
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
@@ -278,8 +292,8 @@ class RealWindow(unittest.TestCase):
         settings, started = written.read_text(encoding="utf-16-le").splitlines()
         self.assertRegex(settings, r"\\impossible-limits-(?!program-)[^\\]+$")
         # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
-        built, tools = (str(path) if os.name == "nt" else private_desktop._wsl_to_win(path) for path in (FIXTURE, ROOT / "tools"))
-        share = windows("import sys; sys.path.insert(0, sys.argv[1]); import program_limits; print(program_limits.on_a_share(sys.argv[2]))", tools, built)
+        built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
+        share = windows("import ctypes, sys; at = sys.argv[1]; print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built)
         staged = r"\\impossible-limits-program-[^\\]+\\test-input-time\.exe$"
         (self.assertRegex if share == "True" else self.assertNotRegex)(started, staged)
         self.assertRegex(started, r"\\test-input-time\.exe$")
