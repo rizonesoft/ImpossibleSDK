@@ -166,6 +166,30 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual((box.anchor, box.active), (2, 9))
             box.at("up", end, 16)
 
+    def test_a_word_is_the_one_at_the_caret_place(self):
+        """Over the right half of its last character a double click takes the word after it, as in a real TextBox; the last one stays itself."""
+        for text, at, word in (("one,two", 2, ","), ("one,two", 6, "two"), ("one,two", 3, "two")):
+            with self.subTest(at=at), self.box(text) as box:
+                left, right = box.x_of(at), box.x_of(at + 1)
+                box.click(left + (right - left) * .8, times=2)
+                self.assertEqual(box.chosen, word)
+
+    def test_a_row_is_scrolled_to_its_bottom_and_no_further(self):
+        with self.box("\n".join("abcdefgh"), 200, 90, lines=0) as box:
+            for _ in range(4):
+                box.key("Down")
+            self.assertAlmostEqual(box.down, 5 * 18.62 - 77, delta=.5)
+
+    def test_a_menu_beside_the_selection_leaves_it(self):
+        with self.box(WORDS) as box:
+            box("select", 4, 7)
+            x = box.x_of(12)
+            self.assertTrue(box.at("right", x, 16).menu)
+            self.assertEqual(box.chosen, "two")
+            box("select", 2, 2)
+            box.at("right", x, 16)
+            self.assertEqual((box.anchor, box.active), (12, 12))
+
     def test_a_drag_by_words(self):
         with self.box(WORDS) as box:
             x, further, back = box.x_of(5), box.x_of(9), box.x_of(1)
@@ -196,7 +220,8 @@ class TestControlTextBox(unittest.TestCase):
             box.click(420 - 16)
             self.assertEqual((box.text, box.clear), ("", False))
             box.key("Z", CTRL)
-            self.assertEqual(box.text, WORDS)
+            self.assertEqual((box.text, box.undo), ("", 0))  # as there, what it cleared does not come back
+            box("set", text=WORDS)
             box.at("move", 404, 16).at("down", 404, 16).at("move", 100, 16)
             box.at("up", 100, 16)
             self.assertEqual(box.text, WORDS)
@@ -490,12 +515,13 @@ class TestControlTextBox(unittest.TestCase):
 
     def test_a_finger_scrolls(self):
         with self.box(LINES, 200, 100, lines=0) as box:
+            told = box.selections
             box.at("@down", 60, 80)
             for step in range(1, 11):
                 box("time", 16).at("@move", 60, 80 - 5 * step)
             self.assertGreater(box.down, 30)
             box("time", 300).at("@up", 60, 30)
-            self.assertEqual((box.anchor, box.active, box.selections), (0, 0, 0))
+            self.assertEqual((box.anchor, box.active, box.selections), (0, 0, told))
             box("time", 1500)
             self.assertAlmostEqual(box.down, 42, delta=9)
 

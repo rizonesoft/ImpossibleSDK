@@ -329,7 +329,7 @@ static void reveal(im_text_box *tb, uint32_t now_ms) {
     im_caret_rect r;
     if (!caret_at(tb, caret_pos(tb), &r)) return;
     const int64_t from[2] = {to_dip(tb, tb->flow_rtl ? tb->right_edge - r.x - r.width : r.x), to_dip(tb, r.y)};
-    const int64_t size[2] = {to_dip(tb, r.width + tb->para_scale - 1), to_dip(tb, r.height + tb->para_scale - 1)};
+    const int64_t size[2] = {to_dip(tb, r.width) + 1, to_dip(tb, r.height) + 1}; /* rounded up */
     int64_t to[2];
     for (int i = 0; i < 2; i++) {
         const im_scroller_axis *a = &tb->view.scroller.axis[i];
@@ -373,8 +373,12 @@ static bool call(im_text_box *tb, im_text_box_fn fn) {
     return true;
 }
 
-typedef struct before { uint32_t anchor, active; im_caret_affinity affinity; } before;
-static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity}; }
+typedef struct before {
+    uint32_t anchor, active;
+    im_caret_affinity affinity;
+    bool undone; /* by Undo or Redo, which put the selection back as well */
+} before;
+static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false}; }
 
 /* The keyboard on the screen and the window of an input method follow the box that can be written in. */
 static void tell_host(im_text_box *tb) {
@@ -395,7 +399,8 @@ static void tell_host(im_text_box *tb) {
 
 /* After every change of the text or the selection. True when something changed; *alive is false when the box is gone. */
 static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t now_ms, bool *alive) {
-    const bool selection = was.anchor != tb->edit.anchor || was.active != tb->edit.active;
+    /* A position in another text is another position, but for Undo and Redo: they tell only of one that moved, as a real TextBox does. */
+    const bool selection = (text && !was.undone) || was.anchor != tb->edit.anchor || was.active != tb->edit.active;
     *alive = true;
     if (text) {
         tb->para_stale = true;
@@ -513,12 +518,14 @@ static bool paste_in(im_text_box *tb, uint32_t now_ms) {
 bool im_text_box_do(im_text_box *tb, im_text_box_command command, uint32_t now_ms) {
     if (!im_text_box_can(tb, command)) return false;
     const before was = stand(tb);
+    before undone = was;
+    undone.undone = true;
     switch (command) {
     case IM_TEXT_BOX_CUT: return copy_out(tb) && edited(tb, was, im_edit_delete(&tb->edit, false), now_ms);
     case IM_TEXT_BOX_COPY: return copy_out(tb);
     case IM_TEXT_BOX_PASTE: return paste_in(tb, now_ms);
-    case IM_TEXT_BOX_UNDO: return edited(tb, was, im_edit_undo(&tb->edit), now_ms);
-    case IM_TEXT_BOX_REDO: return edited(tb, was, im_edit_redo(&tb->edit), now_ms);
+    case IM_TEXT_BOX_UNDO: return edited(tb, undone, im_edit_undo(&tb->edit), now_ms);
+    case IM_TEXT_BOX_REDO: return edited(tb, undone, im_edit_redo(&tb->edit), now_ms);
     default: return select_to(tb, 0u, tb->edit.len, IM_CARET_LEADING, false, now_ms);
     }
 }
@@ -760,7 +767,7 @@ static uint8_t unit_of(const im_text_box *tb, im_fixed x) {
 }
 
 /* The word around a character with the spaces after it, or its whole line or paragraph with the line end. */
-static void range_at(const im_text_box *tb, uint32_t character, uint8_t unit, uint32_t *start, uint32_t *end) {
+static void range_at(const im_text_box *tb, uint32_t place, uint32_t character, uint8_t unit, uint32_t *start, uint32_t *end) {
     const im_edit *e = &tb->edit;
     uint32_t s = character;
     if (unit == BY_ALL) {
@@ -788,6 +795,11 @@ static void range_at(const im_text_box *tb, uint32_t character, uint8_t unit, ui
         *end = s + 1u;
         return;
     }
+    /* The word at the caret's place: over the right half of a character that is the next one, but for the last of a line. */
+    uint32_t line = 0u;
+    while (line + 1u < tb->para.line_count && tb->para.lines[line + 1u].byte_start <= s) line++;
+    const uint32_t line_end = line + 1u < tb->para.line_count ? tb->para.lines[line + 1u].byte_start : e->len;
+    if (place > s && place < line_end && e->text[place] != '\n') s = place;
     const uint32_t after = (uint32_t)im_breaks_next_grapheme(e->text, e->len, s);
     s = (uint32_t)im_breaks_prev_word(e->text, e->len, after);
     *start = s;
@@ -800,7 +812,13 @@ static bool drag_to(im_text_box *tb, im_fixed x, im_fixed y, uint32_t now_ms) {
     uint32_t character, start, end;
     if (!hit(tb, x, y, &pos, &character)) return false;
     if (tb->range_unit == BY_CHARACTER) return select_to(tb, tb->edit.anchor, pos.byte_offset, pos.affinity, false, now_ms);
-    range_at(tb, character, tb->range_unit, &start, &end);
+    if (tb->range_unit == BY_WORD) { /* up to the end of the word that begins or stands at the pointer, or to the start of the one before it */
+        const uint32_t at = pos.byte_offset;
+        start = at < tb->range_start ? (uint32_t)im_breaks_prev_word(tb->edit.text, tb->edit.len, at) : tb->range_start;
+        end = at > tb->range_end ? (uint32_t)im_breaks_next_word(tb->edit.text, tb->edit.len, at) : tb->range_end;
+    } else {
+        range_at(tb, pos.byte_offset, character, tb->range_unit, &start, &end);
+    }
     if (start < tb->range_start) return select_to(tb, tb->range_end, start, IM_CARET_LEADING, false, now_ms);
     return select_to(tb, tb->range_start, end > tb->range_end ? end : tb->range_end, IM_CARET_TRAILING, false, now_ms);
 }
@@ -860,17 +878,14 @@ static bool press(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixe
     if (!hit(tb, x, y, &pos, &character)) return false;
     tb->range_unit = unit_of(tb, x);
     if (tb->range_unit != BY_CHARACTER) {
-        range_at(tb, character, tb->range_unit, &tb->range_start, &tb->range_end);
-        return select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
+        range_at(tb, pos.byte_offset, character, tb->range_unit, &tb->range_start, &tb->range_end);
+        return select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
     }
     return select_to(tb, ev->mods & IM_INPUT_MOD_SHIFT ? tb->edit.anchor : pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
 }
 
-static bool clear_all(im_text_box *tb, uint32_t now_ms) {
-    const before was = stand(tb);
-    im_edit_move(&tb->edit, 0u, tb->edit.len);
-    return edited(tb, was, im_edit_delete(&tb->edit, false), now_ms);
-}
+/* What the button cleared does not come back: in a real TextBox too it is no step to undo. */
+static bool clear_all(im_text_box *tb, uint32_t now_ms) { return im_text_box_set_text(tb, "", 0u, now_ms); }
 
 static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
     const bool inside = contains(tb->bounds, x, y), mine = ev->pointer_id == tb->pointer_id;
@@ -918,8 +933,8 @@ static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im
         if (!inside) return false;
         *repaint = true;
         if (!take_focus(tb, focus, now_ms)) return true;
-        /* Beside the selection the caret goes there first. */
-        if (hit(tb, x, y, &pos, &character) && (pos.byte_offset < im_edit_start(&tb->edit) || pos.byte_offset > im_edit_end(&tb->edit))) {
+        /* A selection stays wherever it is asked for, as in a real TextBox; without one the caret goes there first. */
+        if (tb->edit.anchor == tb->edit.active && hit(tb, x, y, &pos, &character) && (pos.byte_offset < im_edit_start(&tb->edit) || pos.byte_offset > im_edit_end(&tb->edit))) {
             bool gone = false, *outer = tb->destroyed;
             tb->destroyed = &gone;
             (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, false, now_ms);
@@ -997,7 +1012,7 @@ static void tap(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed 
         (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
         return;
     }
-    range_at(tb, character, tb->click_count == 3u ? BY_PARAGRAPH : BY_WORD, &tb->range_start, &tb->range_end);
+    range_at(tb, pos.byte_offset, character, tb->click_count == 3u ? BY_PARAGRAPH : BY_WORD, &tb->range_start, &tb->range_end);
     (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
 }
 
@@ -1476,7 +1491,7 @@ bool im_text_box_step(im_text_box *tb, uint32_t now_ms) {
         tb->held = true;
         if (tb->focused && hit(tb, tb->drag_x, tb->drag_y, &pos, &character)) {
             tb->grippers = true;
-            range_at(tb, character, false, &tb->range_start, &tb->range_end);
+            range_at(tb, pos.byte_offset, character, BY_WORD, &tb->range_start, &tb->range_end);
             (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
             dirty = true;
         }

@@ -10,7 +10,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 from native_fixture import built
-from test_control_text_box import ALT, CTRL, KEYS, SHIFT, Box
+from test_control_text_box import ALT, CTRL, KEYS, LEFT, SHIFT, Box
 from test_edit import PASTED, ours, units
 
 # Windows looks Thai words up in a dictionary, parts Hangul by the syllable or its letters and a flag into its letters, and keeps a euro
@@ -19,6 +19,8 @@ BY_WINDOWS = re.compile(r"words_(back_)?\d|clusters_")
 MENU = ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All")
 ON_THE_CLIPBOARD = {"other_keys": "CLIP", "menu_text_on_the_clipboard": "CLIP"}  # when the case began
 
+INSET = 11  # of the text in the box: the recorder noted the places of the characters from there
+
 
 class Replay:
     """One recorded case. `real` is the state after the step that was played last, for the places of the characters."""
@@ -26,8 +28,9 @@ class Replay:
     def __init__(self, box, case):
         self.box, self.case, self.begun = box, case, None
         self.places = case.get("places") or []
+        self.same = False
         rules = case["rules"]
-        box("most", rules["most"])("case", rules["casing"])("rtl", rules["rtl"])
+        box("most", rules["most"])("case", {0: 0, 1: 2, 2: 1}[rules["casing"]])("rtl", rules["rtl"])
         if rules["many"] or rules["wrap"]:
             box("lines", rules["many"], rules["wrap"])
         start = case["steps"][0]
@@ -40,7 +43,15 @@ class Replay:
         if case["name"] in ON_THE_CLIPBOARD or case["name"].startswith("edits_"):
             box("clip", text=ON_THE_CLIPBOARD.get(case["name"], PASTED))
         width, height = case["size"]
-        box("place", width, height, 100)
+        self.grows = height == 32  # one that was given no height
+        box("place", width, 0 if self.grows else height, 100)
+        self.units = memoryview(start["text"].encode("utf-16-le")).cast("H")
+        self.content = {}
+        if self.places:
+            for at in range(len(ours(start["text"])) + 1):  # where our characters stand in the text, whatever the view shows of it
+                at = len(ours(start["text"])[:at].encode())
+                box("select", at, at)
+                self.content[at] = box.x - LEFT + box.across
         self.select(start["at"], start["length"])
 
     def bytes_at(self, unit):
@@ -64,12 +75,17 @@ class Replay:
 
     def x(self, there, y=16):
         """Our place of a place in the real text: as far into the same character. Two fonts do not give CJK and signs the same width."""
-        here = [(left, width, at) for at, (left, top, width, height) in enumerate(self.places) if top <= y < top + height and width > 0]
-        for left, width, at in here:
-            if left <= there < left + width:
-                a, b = (self.box.x_of(self.bytes_at(at + n)) for n in (0, 1))
-                return a + (b - a) * (there - left) / width if b > a else there
-        return there
+        there += (self.real["off"] or [0])[0] - INSET
+        row = [(left, at) for at, (left, top, _, height) in enumerate(self.places)
+               if top <= y - 6 < top + height and not 0xDC00 <= self.units[at] < 0xE000]
+        for (left, at), (right, after) in zip(row, row[1:]):
+            if left <= there < right:
+                a, b = (self.content[self.bytes_at(n)] for n in (at, after))
+                here = left + INSET, right + INSET
+                if max(abs(a - here[0]), abs(b - here[1])) > .6:  # a character of another font, which is wider or narrower there
+                    return a + (b - a) * (there - left) / (right - left) - self.box.across
+                return there + INSET - .1 - self.box.across  # its middle is there a trace further on
+        return there + INSET - self.box.across
 
     def pointer(self, what):
         """The mouse and the finger as the recorder moved them. False when the step is none of these."""
@@ -77,7 +93,7 @@ class Replay:
         if words[0] in ("click", "double", "right"):
             x = self.x(float(words[1]))
             if words[0] == "right":
-                box.at("move", x, 16).at("right", x, 16)
+                self.asked = bool(box.at("move", x, 16).at("right", x, 16).menu)
             else:
                 box.click(x, times=2 if words[0] == "double" else 1)
         elif words[0] == "tap":
@@ -97,7 +113,7 @@ class Replay:
             self.begun = float(words[2])
             box.click(self.x(self.begun), times=int(words[0]) - 1)
             box.at("move", self.x(self.begun), 16).at("down", self.x(self.begun), 16)
-        elif words[0] == "held" or words[1:2] == ["drag"]:
+        elif words[0] == "held" or words[1:2] == ["drag"] and words[0] != "beside":
             if words[0] == "held" and self.begun is None:
                 self.begun = 62
                 box.at("move", 62, 16).at("down", 62, 16)("time", 700)
@@ -131,6 +147,8 @@ class Replay:
             self.type(rest)
         elif word == "select":
             self.select(*map(int, rest.split()))
+        elif what == "SelectAll":
+            box("select", 0, len(box.text.encode()))
         elif word == "menu":
             if rest.startswith("read-only"):
                 box("read_only", 1)
@@ -149,6 +167,7 @@ class Replay:
             box("clip", text=rest).key("V", CTRL)
         elif what.startswith("Text = "):
             if ours(what[7:]) == box.text and what[7:] != self.real["text"]:
+                self.same = True
                 box("forget")("select")  # the same text to us and another one to a real TextBox, whose own line end is a carriage return
             else:
                 box("set", text=what[7:] if "\n" in what else ours(what[7:]))
@@ -162,6 +181,8 @@ class Replay:
             box("key", KEYS.get(key) or ord(key.removeprefix("Number")), mods)
             if not box.done and key == "Space" and not mods & ALT:  # Windows makes a character of Ctrl+Space too
                 box("char", 32)
+        if self.grows:
+            box("place", self.case["size"][0], 0, 100)
         box("time", 48)
 
 
@@ -177,24 +198,35 @@ class TextTraceTest(unittest.TestCase):
         """Every step that ended otherwise than it did there."""
         with Box(self.exe) as box:
             replay, wrong = Replay(box, case), []
-            replay.real = case["steps"][0]
+            replay.real, late, heard, before = case["steps"][0], False, set(), case["steps"][0]
             for number, step in enumerate(case["steps"][1:], 1):
                 texts, selections = box.texts, box.selections
                 replay.step(step["what"])
                 want = (ours(step["text"]), step["at"], step["length"], step["undo"], step["redo"])
                 if step["what"].startswith("menu "):
-                    there = [entry.split(" [")[0] for entry in step["more"]["primary"] + step["more"]["secondary"]]
-                    if replay.menu != there:
-                        wrong.append(f"{number} {step['what']!r}: {replay.menu} instead of {there}")
+                    entries = [entry.split(" [")[0] for entry in step["more"]["primary"] + step["more"]["secondary"]]
+                    if replay.menu != entries:
+                        wrong.append(f"{number} {step['what']!r}: {replay.menu} instead of {entries}")
                 if step["what"].startswith("choose ") and replay.told != step["more"]:
                     wrong.append(f"{number} {step['what']!r}: {replay.told} instead of {step['more']}")
-                if step["what"].startswith("right ") and bool(box.menu) != step["more"]["open"]:
-                    wrong.append(f"{number} {step['what']!r}: menu {box.menu}, there {step['more']}")
-                heard = (box.texts > texts, box.selections > selections)
-                if heard != tuple(one in step["events"] for one in ("text", "selection")):
-                    wrong.append(f"{number} {step['what']!r}: told {heard} of text and selection, there {step['events']}")
-                if step["off"] and max(abs(a - b) for a, b in zip((box.across, box.down), step["off"])) > 1:
-                    wrong.append(f"{number} {step['what']!r}: scrolled to {(box.across, box.down)} instead of {step['off']}")
+                if step["what"].startswith("right ") and replay.asked != step["more"]["open"]:
+                    wrong.append(f"{number} {step['what']!r}: menu {replay.asked}, there {step['more']}")
+                heard |= {name for name, more in (("text", box.texts > texts), ("selection", box.selections > selections)) if more}
+                there = (there if late else set()) | set(step["events"])
+                if replay.same and late:
+                    there.discard("text")
+                    replay.same = False
+                # What the program itself does, a real TextBox tells after the program is done: with the next step of the recording.
+                late = "changing" in step["events"] and "text" not in step["events"] or step["what"].startswith(("select ", "Text = ", "SelectedText = ", "SelectAll", "ClearUndo", "choose "))
+                if not late:
+                    same = all(step[key] == before[key] for key in ("text", "at", "length"))  # it tells now and then of what stayed as it was
+                    if heard != there & {"text", "selection"} and (heard or not same):
+                        wrong.append(f"{number} {step['what']!r}: told of {sorted(heard)}, there {sorted(there)}")
+                    heard, before = set(), step
+                if step["off"] and abs(box.across - step["off"][0]) > 8:  # the widths of the characters of two fonts add up
+                    wrong.append(f"{number} {step['what']!r}: scrolled across to {box.across} instead of {step['off'][0]}")
+                if step["off"] and abs(box.down - step["off"][1]) > 1:
+                    wrong.append(f"{number} {step['what']!r}: scrolled down to {box.down} instead of {step['off'][1]}")
                 if replay.state() != want:
                     wrong.append(f"{number} {step['what']!r}: {replay.state()} instead of {want}")
                     if replay.state()[0] == want[0]:
