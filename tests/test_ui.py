@@ -4214,7 +4214,7 @@ class Drawing(unittest.TestCase):
         from number_window import PEER, check_peers
 
         def real(kind, name, pattern, on=True):
-            return {"ControlType": kind, "Name": name, "IsEnabled": on, "Patterns": [pattern]}
+            return {"ControlType": kind, "Name": name, "AutomationId": "", "IsEnabled": on, "Patterns": [pattern]}
         theirs = [real("Spinner", "Width", "RangeValue"), real("Edit", "Width", "Value"), real("Button", "Delete", "Invoke"),
                   real("Button", "Increase", "Invoke"), real("Button", "Decrease", "Invoke")]
         ours = [[17, 1 << 3, 1, b"Width", b"controls:NumberBox"], [5, 1 << 2 | 1 << 19, 1, b"Width", b"controls:TextBox"],
@@ -4226,7 +4226,11 @@ class Drawing(unittest.TestCase):
         check(spec, ours)
         nothing = [0, 0, 0, b"", b""]
         check({**spec, "properties": {"Header": "Width"}}, [*ours[:2], nothing, nothing], theirs[:2])
-        check({**spec, "state": "DownSpinButtonDisabled"}, [*ours[:3], [1, 1, 0, *ours[3][3:]]])
+        off, at_its_least = [*ours[:3], [1, 1, 0, *ours[3][3:]]], [*theirs[:4], real("Button", "Decrease", "Invoke", False)]
+        check(spec, off, at_its_least)
+        for wrong in ((off, theirs), (ours, at_its_least)):  # a button that can be pressed there and not here, and the other way round
+            with self.assertRaises(AssertionError):
+                check(spec, *wrong)
         for i in range(4):
             for j, wrong in enumerate((3, 1 << 9, 0, b"Other", b"controls:Other")):
                 with self.subTest(peer=i, field=j), self.assertRaises(AssertionError):
@@ -4238,25 +4242,37 @@ class Drawing(unittest.TestCase):
             check(spec, [*ours[:3], nothing])
 
     def test_only_a_shadow_is_left_out_of_a_number_box_frame(self):
-        """WinUI's picture of the pop-up has no shadow. What stands under ours is compared all the same, and every other pixel as it is."""
+        """WinUI's picture of the pop-up has no shadow. What stands under ours is compared all the same, and so is the translucent line at the
+        edge of the pop-up, which has the shadow beside it under it."""
         from number_window import without_shadow
-        width, height, spec = 40, 30, {"scale": 1}
-        places = {"PopupContentRoot": ([10, 10, 20, 20], None), "shadow": ([5, 5, 25, 25], None)}
+        width, height, spec = 64, 56, {"scale": 1}
+        places = {"PopupContentRoot": ([10, 10, 46, 46], None), "shadow": ([5, 5, 51, 51], None)}
+        line, wrong_line = (180, 200, 220), (120, 133, 147)
 
-        def frame(dark, *other):
-            rows = [[(200, 220, 240, 255) if x < 22 else (0, 0, 0, 255) for x in range(width)] for _ in range(height)]
-            for y in range(5, 25):
-                for x in range(5, 25):
-                    if not (10 <= x < 20 and 10 <= y < 20):
-                        rows[y][x] = (*(round(c * (1 - dark)) for c in rows[y][x][:3]), 255)
+        def frame(dark, *other, edge=line):
+            rows = [[(200, 220, 240, 255) if x < 48 else (0, 0, 0, 255) for x in range(width)] for _ in range(height)]
+            for y in range(5, 51):
+                for x in range(5, 51):
+                    deep = min(x - 10, 45 - x, y - 10, 45 - y)
+                    if deep > 0:
+                        rows[y][x] = (250, 250, 250, 255)
+                    else:
+                        rows[y][x] = (*(round(c * (1 - dark)) for c in (edge if deep == 0 else rows[y][x][:3])), 255)
             for x, y, color in other:
                 rows[y][x] = (*color, 255)
             return bytes(c for row in rows for pixel in row for c in pixel)
+
+        def differ(own, places=places):
+            mixed = without_shadow(spec, places, width, real, own)
+            return [(i // 4 % width, i // 4 // width) for i in range(0, len(real), 4) if max(abs(a - b) for a, b in zip(real[i:i + 3], mixed[i:i + 3])) > 1]
         real = frame(0)
-        self.assertEqual(without_shadow(spec, places, width, real, frame(0.2)), real)
-        for x, y, color in ((7, 7, (160, 176, 100)), (7, 7, (240, 240, 240)), (7, 7, (20, 22, 24)), (23, 7, (30, 30, 30)), (15, 15, (160, 176, 192)), (2, 2, (160, 176, 192)), (30, 28, (9, 9, 9))):
-            mixed = without_shadow(spec, places, width, real, frame(0.2, (x, y, color)))
-            self.assertEqual([i // 4 for i in range(0, len(real), 4) if real[i:i + 4] != mixed[i:i + 4]], [y * width + x], (x, y, color))
+        self.assertEqual(differ(frame(0.1)), [])
+        self.assertEqual([at for at in differ(frame(0.3)) if 18 < at[0] < 38 or 18 < at[1] < 38], [])
+        for x, y, color in ((7, 7, (160, 176, 100)), (7, 7, (240, 240, 240)), (7, 7, (20, 22, 24)), (49, 7, (30, 30, 30)), (30, 30, (200, 200, 200)),
+                            (2, 2, (160, 176, 192)), (60, 54, (9, 9, 9)), (30, 10, wrong_line), (10, 30, (250, 250, 250)), (45, 30, (162, 180, 100))):
+            self.assertEqual(differ(frame(0.1, (x, y, color))), [(x, y)], color)
+        for edge in (wrong_line, (250, 250, 250), (200, 220, 240)):  # too dark, as if there were none on either side
+            self.assertGreaterEqual(len(differ(frame(0.1, edge=edge))), 4 * 20, edge)
         self.assertEqual(without_shadow(spec, {}, width, real, frame(0.2)), frame(0.2))
 
     def test_a_text_box_frame_with_a_fault_is_told(self):
@@ -4284,7 +4300,7 @@ class Drawing(unittest.TestCase):
                 if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
                     y = round(52 * scale) - 2
                     real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
-                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "properties": {}}, places, width, bytes(real), own)
+                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "flow_direction": "LeftToRight", "properties": {}}, places, width, bytes(real), own)
             check(frame())
             for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
                               "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():

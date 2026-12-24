@@ -128,12 +128,12 @@ class Control(Built):
             is_ = box("buttons", COMPACT)
             self.assertEqual((is_["sign_at"], is_["popup"]), ([48, 50, 60, 62], [0, 0, 0, 0]))
             is_ = box("focus", 1)
-            self.assertEqual(is_["popup"], [60 + 21 - 50, 13, 60 + 21, 103])
+            self.assertEqual(is_["popup"], [40 + 21 - 50, 13, 40 + 21, 103])
             is_ = box("rtl", 0)
-            self.assertEqual((is_["sign_at"], is_["popup"]), ([240, 50, 252, 62], [240 - 21, 13, 240 - 21 + 50, 103]))
-            self.assertEqual((is_["up_at"], is_["down_at"]), ([226, 20, 262, 56], [226, 60, 262, 96]))
+            self.assertEqual((is_["sign_at"], is_["popup"]), ([240, 50, 252, 62], [260 - 21, 13, 260 - 21 + 50, 103]))
+            self.assertEqual((is_["up_at"], is_["down_at"]), ([246, 20, 282, 56], [246, 60, 282, 96]))
             out = is_["popup_ink"]
-            self.assertTrue(out[0] < 219 and out[1] < 13 and out[2] > 269 and out[3] > 103)
+            self.assertTrue(out[0] < 239 and out[1] < 13 and out[2] > 289 and out[3] > 103)
             is_ = box("room", 0, 30, 250, 100)
             self.assertEqual(is_["popup"], [200, 30, 250, 120])  # too high for it: the upper button stays in reach
             self.assertEqual(box("buttons", HIDDEN)["content"][2], 259)
@@ -184,10 +184,10 @@ class Control(Built):
                 self.assertEqual((is_["value"], is_["states"], is_["focused"]), (value, ["Normal"] * 3, 0))
             self.assertEqual(len(box.hold(True, 1200, "@")["events"]), 16)
             box("buttons", COMPACT), box("focus", 1), box.number("value", 5)
-            for x, y, value in ((220, 14, 6), (268, 57, 7), (220, 59, 6), (268, 102, 5)):
+            for x, y, value in ((240, 14, 6), (288, 57, 7), (240, 59, 6), (288, 102, 5)):
                 box.mouse("@down", x, y)
                 self.assertEqual(box.mouse("@up", x, y)["value"], value)
-            box.mouse("@down", 240, 30), box("@cancel", 240 * 64, 30 * 64)
+            box.mouse("@down", 260, 30), box("@cancel", 260 * 64, 30 * 64)
             self.assertEqual(box("time", 1200)["events"], [])
 
     def test_the_popup_is_there_with_the_focus_and_takes_all_presses(self):
@@ -195,12 +195,12 @@ class Control(Built):
             box("value", "5e0"), box("buttons", COMPACT)
             self.assertFalse(box.is_["open"])
             self.assertTrue(box("focus", 1)["open"])
-            box.mouse("down", 222, 16)  # its edge, beyond both buttons
+            box.mouse("down", 242, 16)  # its edge, beyond both buttons
             self.assertEqual((box.is_["used"], box.is_["value"]), (1, 5))
-            box.mouse("up", 222, 16)
-            self.assertEqual(box("wheel", 240 * 64, 90 * 64, 120)["value"], 6)
+            box.mouse("up", 242, 16)
+            self.assertEqual(box("wheel", 260 * 64, 90 * 64, 120)["value"], 6)
             self.assertEqual(box("wheel", 300 * 64, 200 * 64, 120)["value"], 6)
-            box.mouse("move", 240, 30), box.mouse("down", 240, 30)
+            box.mouse("move", 260, 30), box.mouse("down", 260, 30)
             is_ = box("focus", 0)  # a held button does not go on without it
             self.assertEqual((is_["open"], is_["popup_ink"], box("time", 1200)["events"]), (False, [0, 0, 0, 0], []))
 
@@ -368,7 +368,7 @@ class Control(Built):
                 faded = set()
                 for buttons in (COMPACT, INLINE):
                     box("still", still), box("buttons", buttons)
-                    for word, *values in (("focus", 1), ("move", 240 * 64, 56 * 64), ("leave",), ("move", 240 * 64, 35 * 64), ("leave",), ("focus", 0), ("on", 0), ("on", 1)):
+                    for word, *values in (("focus", 1), ("move", 250 * 64, 56 * 64), ("leave",), ("move", 250 * 64, 35 * 64), ("leave",), ("focus", 0), ("on", 0), ("on", 1)):
                         box(word, *values), box("paint")
                         first = self.picture.read_bytes()
                         for wait in (40, 100):

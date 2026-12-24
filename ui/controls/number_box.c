@@ -206,7 +206,7 @@ static void place(im_number_box *nb) {
             const im_fixed edge = im_value(&palette, IM_VALUE_NumberBoxPopupBorderThickness)[0], in = edge + POPUP_PADDING;
             const im_fixed wide = POPUP_BUTTON + 2 * in, high = 2 * POPUP_BUTTON + POPUP_BETWEEN + 2 * in;
             const im_fixed beside = im_value(&palette, IM_VALUE_NumberBoxPopupHorizonalOffset)[0];
-            im_fixed x = rtl ? left + INDICATOR - beside - wide : left + beside;
+            im_fixed x = rtl ? box.left - beside - wide : box.right + beside; /* the Popup stands in the empty column after the text box */
             im_fixed y = box.top + im_value(&palette, IM_VALUE_NumberBoxPopupVerticalOffset)[0];
             if (nb->room.right > nb->room.left && nb->room.bottom > nb->room.top) {
                 if (x > nb->room.right - wide) x = nb->room.right - wide;
@@ -500,7 +500,7 @@ void im_number_box_draw(im_number_box *nb, im_surface *surface, uint32_t now_ms)
         draw_button(nb, surface, &nb->up, nb->parts.up, edge, glyph, now_ms);
         draw_button(nb, surface, &nb->down, nb->parts.down, edge, glyph, now_ms);
     } else if (nb->buttons == IM_NUMBER_BUTTONS_COMPACT) {
-        draw_glyph(nb, surface, IM_ICON_SCROLL_UP_DOWN, nb->parts.indicator, INDICATOR,
+        draw_glyph(nb, surface, IM_ICON_EXPLORE_CONTENT, nb->parts.indicator, INDICATOR,
                    im_brush_over(&surface->palette, IM_BRUSH_NumberBoxPopupIndicatorForeground, 0, IM_ONE, surface->scale));
     }
 }

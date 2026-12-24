@@ -17,6 +17,7 @@ BUTTON = 1
 # By WinUI's control type: IM_ROLE_*, IM_PAT_* and the id in inventory.json.
 PEERS = {"Spinner": (17, 1 << 3, "controls:NumberBox"), "Edit": (EDIT, VALUE_AND_TEXT, "controls:TextBox"), "Button": (BUTTON, 1 << 0, "controls:Button")}
 DARKEST = 0.4  # no pixel of a shadow is darker by more
+CORNER = 0.15, 6  # nor one of the round, translucent edge of the pop-up in its corners: by this part, or by so many of 255
 
 
 def state_matrix(specs):
@@ -32,14 +33,14 @@ def check_peers(spec, said, theirs):
     """The box, its text and, beside the text, its two buttons as a screen reader hears of them. Those of the pop-up are in no tree of WinUI."""
     cid, on, beside = spec["id"], spec["properties"].get("IsEnabled", True), spec["properties"].get("SpinButtonPlacementMode") == "Inline"
     told = [(kind, *PEERS[kind], on) for kind in ("Spinner", "Edit")] + [("Button", *PEERS["Button"], on)] * (2 * beside)
-    # WinUI's own button to empty the text is in its tree while it is shown.
-    theirs = [n for n in theirs if (n["ControlType"], n["Name"]) != ("Button", "Delete")]
-    if [n["ControlType"] for n in theirs] != [t[0] for t in told] or any(n["IsEnabled"] != on for n in theirs) or "RangeValue" not in theirs[0]["Patterns"] or \
+    # WinUI's own button to empty the text is in its tree while it is shown, and so is a cover without a name that takes the presses between
+    # the two buttons and does nothing.
+    theirs = [n for n in theirs if (n["ControlType"], n["Name"]) != ("Button", "Delete") and n["AutomationId"] != "InputEater"]
+    if [n["ControlType"] for n in theirs] != [t[0] for t in told] or any(n["IsEnabled"] != on for n in theirs[:2]) or "RangeValue" not in theirs[0]["Patterns"] or \
             any("Invoke" not in n["Patterns"] for n in theirs[2:]) or [n["Name"] for n in theirs[2:]] != ["Increase", "Decrease"][:len(theirs) - 2] or \
             theirs[0]["Name"] != spec["properties"].get("Header", ""):
         raise AssertionError(f"{cid}: WinUI's peers are {theirs}")
-    off = {"UpSpinButtonDisabled": 2, "DownSpinButtonDisabled": 3}.get(spec["state"])  # only its look in WinUI's frame, a button that is off in ours
-    want = [(role, actions, on and i != off, there["Name"], inventory) for i, ((_, role, actions, inventory, on), there) in enumerate(zip(told, theirs))]
+    want = [(role, actions, there["IsEnabled"], there["Name"], inventory) for (_, role, actions, inventory, _), there in zip(told, theirs)]
     ours = [(role, actions, bool(enabled), *(text.split(b"\0")[0].decode() for text in (name, inventory)))
             for role, actions, enabled, name, inventory in PEER.iter_unpack(said)]
     if ours != want + [(0, 0, False, "", "")] * (4 - len(want)):
@@ -53,6 +54,10 @@ def check_number_dump(spec, data, record):
         raise AssertionError(f"{cid}: {len(data)} bytes of dump")
     numbers = struct.unpack("<42i", data[:42 * 4])
     layout = standing(spec, record)
+    # The text box inside has parts of the same names, which it does not use. The box's own is the outermost one, and that comes first.
+    for node in reversed(list(walk(record["layout"]))):
+        if node["Name"] in ("HeaderContentPresenter", "DescriptionPresenter") and node["Rect"]["Width"] and node["Rect"]["Height"]:
+            layout[node["Name"]] = standing(spec, {"layout": {**node, "Children": []}})[node["Name"]]
     if "PopupInPlace" in spec["properties"]:
         layout = {**layout, "UpSpinButton": layout["PopupUpSpinButton"], "DownSpinButton": layout["PopupDownSpinButton"]}
     places = {}
@@ -83,23 +88,44 @@ def check_number_dump(spec, data, record):
 
 def without_shadow(spec, places, width, real, own):
     """RenderTargetBitmap leaves the shadow of the pop-up out. Around the pop-up, as far as ours has one, a pixel that is WinUI's under a black
-    shadow counts as WinUI's; any other one stays as it is and is compared."""
+    shadow counts as WinUI's; any other one stays as it is and is compared. The outermost line of the pop-up is translucent and lies over the
+    shadow: each of its pixels is made as much lighter as the shadow beside it is dark. In the round corners, the first 8 units, a pixel of the
+    edge may be a little darker."""
     if "shadow" not in places:
         return own
     scale, height, mixed = spec["scale"], len(real) // 4 // width, bytearray(own)
-    outer, inner = [[round(n * scale) for n in places[part][0]] for part in ("shadow", "PopupContentRoot")]
+    outer, inner = [[int(n * scale + .5) for n in places[part][0]] for part in ("shadow", "PopupContentRoot")]
+    round_part = 8 * scale
+
+    def darker(at, most, aside=0):
+        """By how much ours is darker there, when it is WinUI's under black, and else None. WinUI's is read so many pixels aside."""
+        there, here = real[at + aside * 4:at + aside * 4 + 3], own[at:at + 3]
+        light = max(there)
+        dark = 1 - here[there.index(light)] / light if light else 0
+        near = 0 <= dark <= most[0] or 0 <= light - here[there.index(light)] <= most[1]
+        return dark if near and all(abs(a * (1 - dark) - b) <= 4 for a, b in zip(there, here)) else None
     for y in range(max(outer[1], 0), min(outer[3], height)):
         for x in range(max(outer[0], 0), min(outer[2], width)):
-            if inner[0] <= x < inner[2] and inner[1] <= y < inner[3]:
-                continue
-            at = (y * width + x) * 4
-            there, here = real[at:at + 3], own[at:at + 3]
-            most = max(there)
-            dark = 1 - here[there.index(most)] / most if most else 0
-            if 0 <= dark <= DARKEST and all(abs(a * (1 - dark) - b) <= 4 for a, b in zip(there, here)):
-                mixed[at:at + 4] = real[at:at + 4]
+            deep, at = (min(x - inner[0], inner[2] - 1 - x), min(y - inner[1], inner[3] - 1 - y)), (y * width + x) * 4
+            if min(deep) < 0:
+                out = (-1 if x < inner[0] else 1) if deep[0] < 0 else (-width if y < inner[1] else width)
+                # WinUI's line of 1.5 pixels reaches into the pixel beside the pop-up: what lies there is seen two pixels further out.
+                aside = 2 * out if scale == 1.5 and min(deep) == -1 and max(deep) >= round_part else 0
+                if darker(at, (DARKEST, 0), aside) is not None:
+                    mixed[at:at + 4] = real[at + aside * 4:at + aside * 4 + 4]
+            elif max(deep) < round_part and sum((round_part - n) ** 2 for n in deep) >= (round_part - 2) ** 2:
+                if darker(at, CORNER) is not None:
+                    mixed[at:at + 4] = real[at:at + 4]
+            elif min(deep) == 0:
+                out = (-1 if x == inner[0] else 1) if deep[0] == 0 else (-width if y == inner[1] else width)
+                dark = darker(at + 4 * out, (DARKEST, 0), 2 * out if scale == 1.5 else 0)
+                if dark:
+                    mixed[at:at + 3] = bytes(min(round(n / (1 - dark)), 255) for n in own[at:at + 3])
     return bytes(mixed)
 
 
 def check_number_frame(spec, places, width, real, own):
-    check_text_frame(spec, {part: at for part, at in places.items() if part != "shadow"}, width, real, without_shadow(spec, places, width, real, own))
+    own = without_shadow(spec, places, width, real, own)
+    # An open pop-up lies over the sign that says there is one.
+    left_out = ("shadow", "PopupIndicator") if "PopupContentRoot" in places else ()
+    check_text_frame(spec, {part: at for part, at in places.items() if part not in left_out}, width, real, own)

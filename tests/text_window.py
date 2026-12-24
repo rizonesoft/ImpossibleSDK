@@ -11,7 +11,7 @@ DUMP = 24 * 4 + 2 * 32
 EDIT, VALUE_AND_TEXT = 5, 1 << 2 | 1 << 19  # IM_ROLE_EDIT, IM_PAT_VALUE | IM_PAT_TEXT
 
 
-BORDER, CELL, SPARE, SYMBOL = {1.5: .25, 3: .05}, .1, .08, .35  # how far a line of the border and a cell of a text may be from WinUI's
+BORDER, CELL, SPARE, SYMBOL = {1: .05, 1.5: .25, 2: .05, 3: .05}, .1, .08, .35  # how far a line of the border and a cell of a text may be from WinUI's
 
 
 def state_matrix(specs):
@@ -103,8 +103,8 @@ def cells(ink, size, side, aside):
 def check_text_frame(spec, places, width, real, own):
     """Outside of the texts the frame is WinUI's. Inside, where only the antialiasing of the glyphs may differ, there is as much ink
     and it begins and ends at the same places, and so it is in each cell of 4 by 4 units, moved by a pixel at most, or by 2 where
-    WinUI's frame is enlarged and its texts begin at whole units. At 150 and 300 percent, where the border stands a little aside, each of its
-    lines is as strong as there."""
+    WinUI's frame is enlarged and its texts begin at whole units; one that ends at the right begins up to a whole unit before ours there. Each
+    line of the border is as strong as there; at 150 and 300 percent it stands a little aside."""
     cid, scale = spec["id"], spec["scale"]
     if len(real) != len(own) or not real:
         raise AssertionError(f"{cid}: {len(own)} bytes, WinUI has {len(real)}")
@@ -117,28 +117,31 @@ def check_text_frame(spec, places, width, real, own):
                 skipped[y][max(left, 0):min(right, width)] = b"\1" * (min(right, width) - max(left, 0))
 
     texts = {}
-    for part, inset, below in (("HeaderContentPresenter", 0, 0), ("ContentElement", 2, 2), ("DeleteButton", 8, 8), ("DescriptionPresenter", 0, 1)):
+    for part, inset, below in (("HeaderContentPresenter", 0, 0), ("ContentElement", 2, 2), ("DeleteButton", 8, 8), ("DescriptionPresenter", 0, 1),
+                               ("UpSpinButton", 8, 4), ("DownSpinButton", 8, 4), ("PopupIndicator", 0, 0)):
         if part in places:  # the line of the border reaches into the first unit of the description
             texts[part] = [[round(n * scale) for n in (left + inset, top + below, right - inset, bottom - inset)]
                            for left, top, right, bottom in places[part]]
             for box in texts[part]:
                 skip(*box)
-    if scale in (1.5, 3):
-        lines, there = (border(frame, width, places["BorderElement"][i], scale) for i, frame in enumerate((own, real)))
-        focused = spec.get("state") == "Focused" or spec["properties"].get("InnerState", "").startswith("Focused")
+    for part in ("BorderElement", "PopupContentRoot"):  # the box, and the pop-up of a number box
+        if part not in places:
+            continue
+        lines, there = (border(frame, width, places[part][i], scale) for i, frame in enumerate((own, real)))
+        focused = part == "BorderElement" and (spec.get("state") == "Focused" or spec["properties"].get("InnerState", "").startswith("Focused"))
         for side in lines:
             # WinUI's frame of 150 percent is enlarged, with lines of 1.5 pixels. On a screen, as here, they have whole ones: 2.
             thick = (2 if side == "bottom" and focused else 1) * scale
             (seen, step), want = lines[side], there[side][0] * int(thick + .5) / thick
             if abs(seen - want) > step + 3 + abs(want) * BORDER[scale]:
-                raise AssertionError(f"{cid}: the {side} line of the border has {seen:.0f}, WinUI's {want:.0f}")
-        # The edges of the box, from the one place to the other: see same_place.
-        (a, b, c, d), (e, f, g, h) = [[round(n * scale) for n in place] for place in places["BorderElement"]]
-        line = round(2 * scale) + 1
-        for x0, x1 in ((min(a, e) - 1, max(a, e) + line), (min(c, g) - line, max(c, g) + 1)):
-            skip(x0, min(b, f) - 1, x1, max(d, h) + 1)
-        for y0, y1 in ((min(b, f) - 1, max(b, f) + line), (min(d, h) - line, max(d, h) + 1)):
-            skip(min(a, e) - 1, y0, max(c, g) + 1, y1)
+                raise AssertionError(f"{cid}: the {side} line of {part} has {seen:.0f}, WinUI's {want:.0f}")
+        if scale in (1.5, 3):  # the edges, from the one place to the other: see same_place
+            (a, b, c, d), (e, f, g, h) = [[round(n * scale) for n in place] for place in places[part]]
+            line = round(2 * scale) + 1
+            for x0, x1 in ((min(a, e) - 1, max(a, e) + line), (min(c, g) - line, max(c, g) + 1)):
+                skip(x0, min(b, f) - 1, x1, max(d, h) + 1)
+            for y0, y1 in ((min(b, f) - 1, max(b, f) + line), (min(d, h) - line, max(d, h) + 1)):
+                skip(min(a, e) - 1, y0, max(c, g) + 1, y1)
     wrong = 0
     for y in range(height):
         row, own_row = real[y * width * 4:(y + 1) * width * 4], own[y * width * 4:(y + 1) * width * 4]
@@ -177,8 +180,8 @@ def check_text_frame(spec, places, width, real, own):
         (ground, much, at), (own_ground, own_much, own_at) = ink(real, box, False), ink(own, own_box, True)
         if max(abs(a - b) for a, b in zip(ground, own_ground)) > 4:
             raise AssertionError(f"{cid}: {part} lies on {tuple(own_ground)}, WinUI's on {tuple(ground)}")
-        # The cross that empties the box is a letter of Microsoft's symbol font there, and our own drawing of the same size here.
-        symbol = part == "DeleteButton"
+        # The sign on a button is a letter of Microsoft's symbol font there, and our own drawing of the same size here.
+        symbol = part in ("DeleteButton", "UpSpinButton", "DownSpinButton", "PopupIndicator")
         if abs(much - own_much) > much * (SYMBOL if symbol else 0.05):
             raise AssertionError(f"{cid}: {part} has {own_much:.0f} of ink, WinUI {much}")
         if any(abs(a - b) > 1 + scale for a, b in zip(at, own_at)):
@@ -187,7 +190,8 @@ def check_text_frame(spec, places, width, real, own):
             continue
         side, full = round(4 * scale), 0
         size = [min(box[i + 2] - box[i], own_box[i + 2] - own_box[i]) for i in (0, 1)]
-        grids = [list(cells(one, size, side, math.ceil(scale / 2 + .5))) for one in inks]
+        aside = math.ceil(scale if scale in (1.5, 3) and spec["flow_direction"] == "RightToLeft" else scale / 2 + .5)
+        grids = [list(cells(one, size, side, aside)) for one in inks]
         full = max(max(n for _, n, _, _ in grid) for grid in grids)
         for (where, _, least, most), (_, seen, _, _) in zip(*grids):
             if not least * (1 - CELL) - full * SPARE <= seen <= most * (1 + CELL) + full * SPARE:

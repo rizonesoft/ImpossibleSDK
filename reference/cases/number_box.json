@@ -326,7 +326,7 @@
       "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
-        "width": 300,
+        "width": 290,
         "height": 160
       },
       "id": "number_box-popup",
@@ -354,7 +354,7 @@
       "scale": 1.0,
       "flow_direction": "LeftToRight",
       "frame": {
-        "width": 300,
+        "width": 290,
         "height": 160
       },
       "id": "number_box-popup-last",
@@ -382,7 +382,7 @@
       "scale": 1.5,
       "flow_direction": "RightToLeft",
       "frame": {
-        "width": 300,
+        "width": 290,
         "height": 160
       },
       "id": "number_box-popup-rtl",
@@ -559,7 +559,7 @@
       "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
-        "width": 300,
+        "width": 290,
         "height": 160
       },
       "id": "number_box-popup-hovered",
@@ -588,7 +588,7 @@
       "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
-        "width": 300,
+        "width": 290,
         "height": 160
       },
       "id": "number_box-popup-pressed",

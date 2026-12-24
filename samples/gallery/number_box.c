@@ -50,10 +50,10 @@ bool gallery_page_number_box(im_surface *s, im_allocator alloc, const gallery_nu
     else if (show->pointer != GALLERY_NUMBER_NO_POINTER) ok = point(&nb, nb.parts.up, show->pointer == GALLERY_NUMBER_PRESSES_UP, s->scale);
     (void)im_number_box_set_value(&nb, show->value, 0u); /* a press has made it one more */
     im_text_box_select(&nb.text, 0u, 0u);
-    /* What the focus shows, on a text that looks as it does without it. */
-    if (show->clear || show->popup) (void)im_engine_states_go_to(&nb.text.sm, "Normal", 0u);
     if (!show->clear && !show->focused) nb.text.focused = nb.text.clear_visible = false;
     im_text_box_layout(&nb.text, nb.text.bounds, s->scale, 0u);
+    /* What the focus shows, on a text that looks as it does without it. */
+    if (show->clear || show->popup) (void)im_engine_states_go_to(&nb.text.sm, "Normal", 0u);
     nb.text.focused = false;
     ok = show_state(&nb, show->state) && ok;
     im_number_box_draw(&nb, s, 1000u);

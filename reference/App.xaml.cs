@@ -135,6 +135,12 @@ public partial class App : Application
             return;
         }
         string folder = cli.Length > 1 ? cli[1] : throw new InvalidOperationException("Usage: Reference.exe <out_dir> [--cases <path>]");
+        // What a handler of an event throws, as when a case asks for a state that is not there, reaches no catch below.
+        UnhandledException += (_, thrown) =>
+        {
+            File.WriteAllText(Path.Combine(folder, "error.txt"), $"{thrown.Message}\n{thrown.Exception}");
+            Environment.Exit(1);
+        };
         string? casesPath = null;
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
@@ -1054,8 +1060,10 @@ public partial class App : Application
                 string states = val.GetString() ?? "";
                 inner.Loaded += (_, _) =>
                 {
+                    var box = (Control)NamedPart(inner, "InputBox")!;
+                    box.ApplyTemplate();
                     foreach (string state in states.Split(' '))
-                        if (!VisualStateManager.GoToState((Control)NamedPart(inner, "InputBox")!, state, false))
+                        if (!VisualStateManager.GoToState(box, state, false))
                             throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
                 };
                 break;
@@ -1070,6 +1078,7 @@ public partial class App : Application
                     var button = (Control)(NamedPart(frame, "PopupUpSpinButton") ?? NamedPart(frame, "UpSpinButton")!);
                     void Go()
                     {
+                        button.ApplyTemplate();  // loaded, it may not have been measured yet, and has no states before
                         if (!VisualStateManager.GoToState(button, state, false))
                             throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
                     }
