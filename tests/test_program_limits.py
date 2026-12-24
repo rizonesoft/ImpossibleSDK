@@ -133,7 +133,7 @@ class Verdict(unittest.TestCase):
         rounds = iter([[80, 90, 100], [10, 20, 90], [1, 1, 1]])
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10, 20, 90])
         rounds = iter([[80, 90, 100], [60, 70, 90], [75, 80, 90]])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [60, 70, 90])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50, each=3), [60, 70, 90])
         self.assertEqual(limits.best_round(lambda: [], 50), [])
         rounds = iter([[205] * 5, [10] * 40])  # a busy moment at the start, however bad, is no verdict
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 40)
@@ -154,6 +154,22 @@ class Verdict(unittest.TestCase):
                 self.assertEqual(round_of(([205] * 15 + [10] * 25) * 3, kind), (1, 10))
                 self.assertEqual(round_of([60] * 63 + [10] * 57, kind), (3, 10))  # a busy moment of 63 answers, which leaves the third round whole
                 self.assertEqual(round_of([60] * 120, kind), (3, 60))
+
+    def test_too_few_answers_never_make_a_program_too_slow(self):
+        def judged(answers):
+            program = limits.Program.__new__(limits.Program)
+            program.turn, said = 0, iter(answers)
+            with mock.patch.multiple(limits.Program, spot=mock.Mock(return_value=0), settle=mock.Mock(), send=mock.Mock(), release=mock.Mock(),
+                                     late=lambda _: None, answer=lambda *_: (lambda ms: ms and (ms, 0.1))(next(said))):
+                return limits.best_round(lambda: program.times("hover")[0], 50)
+        silent = [None] * 119
+        for name, answers, whole in (("one slow answer a round", ([60] + silent) * 3, 0), ("a slow round, then silence", [60] * 40 + [None] * 240, 1),
+                                     ("two slow rounds, and 39 answers", [60] * 80 + [60] * 39 + [None] * 81, 2)):
+            with self.subTest(name), self.assertRaisesRegex(limits.NotMeasured, rf"60.0 ms.* {whole} of 3 rounds have 40 answers"):
+                judged(answers)
+        self.assertEqual(judged([10] + silent), [10])  # what it answers it answers in time
+        self.assertEqual(judged([60] * 40 + [None] * 120 + [10] + silent), [10])
+        self.assertEqual(judged([None] * 120), [])
 
     def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
         limits.too_busy([])

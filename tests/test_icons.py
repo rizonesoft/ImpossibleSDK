@@ -34,6 +34,7 @@ import glyphs2
 import icons as compiler
 import publish
 import icon_run
+import land
 import segoe
 import sheets
 from core import Part
@@ -303,6 +304,74 @@ sys.exit(icons.main())
         self.assertLessEqual(set(back.ops), {0, 1, 2, 3, 5}, "arcs are compiled to cubics")
         self.assertEqual(len(set(back.coords)), len(back.coords))
         self.assertEqual(len({tuple(back.decode(i)) for i in range(len(back.paths))}), len(back.paths), "equal paths are shared")
+
+
+class LandTests(unittest.TestCase):
+    """One landing is one batch of at most 100 new symbols (D01 T02 s15, s16)."""
+
+    def test_a_batch_above_a_hundred_is_refused_before_anything_is_written(self):
+        landed, new = ["Save", "Open"], [f"New{i:03}" for i in range(101)]
+        self.assertEqual(land.new_names(landed, [*landed, *new[:100]]), new[:100])
+        with self.assertRaisesRegex(land.LandError, "101 new symbols, and a batch holds at most 100: hold 1 back, such as New100"):
+            land.new_names(landed, [*landed, *new])
+        with self.assertRaisesRegex(land.LandError, "no new symbol"):
+            land.new_names(landed, landed)
+        with mock.patch.dict(MORE, {n: {} for n in new}), mock.patch.object(land, "run", side_effect=AssertionError("it wrote")), \
+                self.assertRaisesRegex(land.LandError, "a batch holds at most 100"):
+            land.main()
+
+    def test_a_count_that_is_not_in_the_document_is_refused(self):
+        self.assertEqual(land.counted("of 1,438 symbols now", r"[\d,]+ symbols", "1,491 symbols"), "of 1,491 symbols now")
+        for text in ("none", "1 symbols and 2 symbols"):
+            with self.assertRaises(land.LandError):
+                land.counted(text, r"[\d,]+ symbols", "3 symbols")
+
+    def test_a_landing_that_stops_names_every_output_that_is_written_and_those_that_are_not(self):
+        steps = list(land.WRITERS)
+        for at in range(len(steps)):
+            ran = []
+
+            def step(*command):
+                name = " ".join(command)
+                if name == steps[at]:
+                    raise land.LandError("the disk is full")
+                ran.append(name)
+            written = []
+            with self.subTest(steps[at]), mock.patch.object(land, "run", step), mock.patch.object(land, "data_kb", lambda: 1), \
+                    mock.patch.object(land, "new_names", lambda *_: ["New"]), \
+                    mock.patch.object(land, "write_counts", lambda *_: step("write_counts")), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(land.LandError) as why:
+                    land.main(written)
+                self.assertEqual(written, steps[:at])
+                said = land.stopped(why.exception, written)
+                self.assertIn("the disk is full", said)
+                self.assertIn("run the landing again" if at else "nothing was written", said)
+                for i, name in enumerate(steps) if at else ():
+                    self.assertIn(name, said.split("not written, or in part: ")[i >= at])
+
+    def test_a_landing_that_stops_leaves_whole_documents_and_the_next_one_finishes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            readme, guide = root / "icons/README.md", root / "docs/guide/drawing.md"
+            before = {readme: "It has 1,438 symbols, 6,000 SVGs, in the same shape.\n", guide: "A second part of the set, 1,438 symbols, grows a program by about 772 KB.\n"}
+            for path, text in before.items():
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+            real, calls = os.replace, []
+
+            def stops(a, b):
+                calls.append(b)
+                if len(calls) == 2:
+                    raise OSError(28, "the disk is full")
+                real(a, b)
+            with mock.patch("os.replace", stops), self.assertRaisesRegex(publish.PublishError, 'already replaced'):
+                land.write_counts(root, 1491, 6200, 800)
+            after = {readme: before[readme].replace("1,438", "1,491").replace("6,000", "6,200"), guide: before[guide].replace("1,438", "1,491").replace("772", "800")}
+            for path in before:
+                self.assertIn(path.read_text(encoding="utf-8"), (before[path], after[path]), "half a document")
+            land.write_counts(root, 1491, 6200, 800)
+            self.assertEqual({path: path.read_text(encoding="utf-8") for path in after}, after)
+            self.assertEqual(sorted(p.name for p in root.rglob("*") if p.is_file()), ["README.md", "drawing.md"], "a temporary file is left")
 
 
 class PublishTests(unittest.TestCase):
@@ -700,6 +769,26 @@ class SecondPartTests(unittest.TestCase):
         numbers = {"DecimalArrowLeft", "DecimalArrowRight"}  # a number reads from left to right in every language, and its arrow with it
         self.assertEqual({n for n in ways if not flags[n]}, numbers)
         self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
+
+
+class AccentGateTests(unittest.TestCase):
+    def test_an_accent_style_without_a_part_in_the_accent_colour_is_refused(self):
+        # Comma and BeakerEmpty had one that was the Regular drawing again, and only the renderer test on GitHub saw it.
+        plain = Part("M1.5 8.5H14.5", name="line")
+        for part, wanted in ((plain, 2), (Part("M1.5 8.5H14.5", name="line", acc=True), 0)):
+            for styles in (("regular", "accent"), ("regular",)):
+                said = checks.gate("X", {"X": {"fn": lambda n: [part], "styles": styles, "small": True, "offcentre": True}})
+                self.assertEqual(sum("no part in the accent colour" in d for d in said), wanted if "accent" in styles else 0)
+
+
+class MarkKindTests(unittest.TestCase):
+    def test_a_second_mark_of_one_name_is_refused(self):
+        # The symbols that carry the first one would change without a word: SlideTextCall did, by a second handset.
+        said = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'icons/source'); import more, more_marks\n"
+                               "for kind, tail in (('handset', 'Unheard'), ('unheard', 'Phone')):\n"
+                               "    try:\n        more_marks.mark_kind(kind, tail, '{}')(lambda n: [])\n"
+                               "    except ValueError as fault:\n        print(fault)"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(said.stdout.count("is there already"), 2, said.stdout + said.stderr[-500:])
 
 
 class TidyCutTests(unittest.TestCase):

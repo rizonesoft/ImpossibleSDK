@@ -7,16 +7,16 @@ The program runs on a private desktop, so nothing shows on the screen and no inp
 as large as it is at 150 percent. It gets 40 hovers, 40 presses and 40 keys, and each is timed until the window has drawn:
 Windows' own message goes in, and src/window.c says when the next picture after it reached the window. A press is let go outside the
 window, so no button is ever carried out. Then come 10 seconds without input, and 1,000 hovers, presses and keys. A
-round ends early only when more than half of its 40 answers are above the limit: no later answer changes the median
-then. A program whose times are too
+round takes 40 answers, whatever the first of them say, and gives up after 120 inputs. A program whose times are too
 long is not measured further: the rest would take many minutes.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
-median above the limit, the first picture only when twelve starts are, and growth only when it goes on: of handles,
+median above the limit and 40 answers each, the first picture only when twelve starts are, and growth only when it goes on: of handles,
 drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
-"not measured" (exit code 2), and has to be measured again. A program that draws
+"not measured" (exit code 2), and has to be measured again. The same holds for one that answers too few inputs for
+three whole rounds and is above the limit in those that it answers. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 A program whose app.json says `no_window` is only started: it has to end with 0 and show no window.
@@ -114,17 +114,22 @@ def suggest(result):
     return {**LIMITS, **{name: -(-result[name] * 11 // 10) for name in app_json.OWN_LIMITS}}
 
 
-def best_round(measure, limit, rounds=ROUNDS):
-    """Times of the first round whose median is within the limit, or of the best one."""
-    best = None
+def best_round(measure, limit, rounds=ROUNDS, each=EACH):
+    """Times of the first round whose median is within the limit, or of the best one. Only whole rounds can say that a program
+    is too slow: with fewer answers it is not measured."""
+    best, whole = None, 0
     for _ in range(rounds):
         times = measure()
-        if not times:
-            return best or times  # it does not answer this input, and another round would not either
-        if best is None or statistics.median(times) < statistics.median(best):
+        if not times and best is None:
+            return times  # it does not answer this input, and another round would not either
+        whole += len(times) == each
+        if times and (best is None or statistics.median(times) < statistics.median(best)):
             best = times
         if statistics.median(best) <= limit:
-            break
+            return best
+    if whole < rounds:
+        raise NotMeasured(f"above the limit in the inputs that it answers ({up(statistics.median(best))} ms), but it answers too few of them to judge: "
+                          f"{whole} of {rounds} rounds have {each} answers")
     return best
 
 

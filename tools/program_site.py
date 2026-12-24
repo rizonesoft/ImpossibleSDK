@@ -12,6 +12,7 @@ SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
 import png_look
 from pages import check_links, clean, code_block, found_by, not_so, render
+from web import address_of
 
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 
@@ -126,7 +127,7 @@ class Site:
         buttons = "".join(f'<a class="btn{"" if i else " acc"}" href="{html.escape(href)}">{clean(text)}</a>' for i, (href, text) in enumerate(actions))
         good = "".join(f"<li>{clean(text)}</li>" for text in fact["highlights"])
         self.files["index.html"] = self.fill(
-            "home.html", label=clean(fact["label"]), line=html.escape(fact["line"]), address=self.address, header=self.header(""), footer=self.footer(),
+            "home.html", label=html.escape(fact["label"]), line=html.escape(fact["line"]), address=self.address, header=self.header(""), footer=self.footer(),
             shape="hg" if shots else "one", first=shots[0] if shots else "", actions=buttons,
             status=clean(f"Version {fact['version']} for 64-bit Windows." if fact["released"] else "No release yet. It is being built, and parts of it are missing."),
             highlights=f'<section class="band"><div class="wrap"><h2>What does it do?</h2><ul class="good">{good}</ul></div></section>\n' if good else "",
@@ -157,11 +158,16 @@ class Site:
         return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
                      if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
 
+    def own(self, name):
+        """Whether the program has this file, and has it inside its own folder, whatever link stands on the way."""
+        path = (self.root / name).resolve()
+        return path.is_file() and path.is_relative_to(self.root.resolve())
+
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
             where = f"docs/guide/{path.name}"
-            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink():
-                self.fault(f"{where}: must be called by small letters, digits and single dashes, and not index")
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink() or not self.own(where):
+                self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
                 continue
             text = re.sub(r"\A(<!--.*?-->\s*)+", "", path.read_text(encoding="utf-8"), flags=re.S).strip()
             title, _, rest = text.partition("\n")
@@ -179,7 +185,9 @@ class Site:
         side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)
         heads = re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', doc["body"], re.S)
         toc = "<p>On this page</p><ul>" + "".join(f'<li><a href="#{i}">{re.sub(r"</?a[^>]*>", "", t)}</a></li>' for i, t in heads) + "</ul>" if heads else ""
-        edit = f'<a href="{self.fact["repository"]}/edit/main/docs/guide/{doc["name"]}.md">Edit this page</a>' if doc["name"] != "index" else ""
+        file = f"docs/guide/{doc['name']}.md"
+        edit = (f'<span>Written in <a href="{self.fact["repository"]}/blob/main/{file}"><code>{file}</code></a></span><a href="{self.fact["repository"]}/edit/main/{file}">Edit this page</a>'
+                if doc["name"] != "index" else "")
         body = (f'<div class="layout"><nav class="side" aria-label="Documentation" tabindex="0"><ul>{side}</ul></nav>\n'
                 f'<main class="doc" id="main" tabindex="-1"><h1>{clean(doc["title"])}</h1><p class="lead">{doc["lead"]}</p>\n{doc["body"]}\n<div class="truth">{edit}</div></main>\n'
                 f'<aside class="toc" aria-label="On this page" tabindex="0">{toc}</aside></div>')
@@ -187,7 +195,7 @@ class Site:
         self.page(f"docs/{doc['name']}.html", "../", doc["title"], plain, body, "docs")
 
     def page(self, name, base, title, description, body, current=""):
-        path = name.removesuffix("index.html")
+        path = address_of(name)
         found = name != "404.html"
         self.files[name] = self.fill("page.html", base=base, title=clean(title), description=html.escape(description[:200]), label=clean(self.fact["label"]), body=body,
                                      robots="" if found else '<meta name="robots" content="noindex">', canonical=f'<link rel="canonical" href="{self.address}{path}">\n' if found else "",
@@ -197,14 +205,18 @@ class Site:
         entries = []
         for doc in self.docs:
             text = lambda piece: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", piece))).strip()  # noqa: E731
-            entries.append({"t": doc["title"], "h": "", "u": f"{doc['name']}.html", "x": text(doc["lead"])[:160]})
+            start = re.split(r"<h[23] ", doc["body"], maxsplit=1)[0]  # what stands before the first heading
+            codes = dict.fromkeys(html.unescape(c).strip() for c in re.findall(r"<code>([^<]+)</code>", doc["lead"] + start) if c.strip())
+            entries.append({"t": doc["title"], "h": "", "u": f"{doc['name']}.html", "x": text(f"{doc['lead']} {start}")[:240], **({"k": " ".join(codes)} if codes else {})})
             entries += found_by(doc["name"], doc["title"], doc["body"])
         return entries
 
     def build(self, get, build):
         fact, identity = self.fact, self.root / "identity"
         self.faults += [f"app.json: page.{name}: a website needs it" for name in ("address", "repository") if not fact[name]]
-        self.faults += [f"identity/{name}: missing" for name in ("icon-256.png", "icon.ico") if not (identity / name).is_file()]
+        self.faults += [f"identity/{name}: missing, or outside the program" for name in ("icon-256.png", "icon.ico") if not self.own(f"identity/{name}")]
+        if fact["address"] and fact["address"].rstrip("/").count("/") > 2:  # the domain is the site's own, and the page that is not found names its files from the root
+            self.fault(f"app.json: page.address: a website of its own stands at the root of its host, and not at {fact['address']}")
         if self.faults:
             raise SiteError(self.faults)
         self.address = fact["address"].rstrip("/") + "/"
@@ -227,10 +239,10 @@ class Site:
         self.files["app.js"] = (SDK / "site/app.js").read_text(encoding="utf-8")
         self.files["icon.png"], self.files["favicon.ico"] = (identity / "icon-256.png").read_bytes(), (identity / "icon.ico").read_bytes()
         social = identity / "social-preview.png"
-        self.files["social.png"] = (social if social.is_file() else identity / "icon-256.png").read_bytes()
+        self.files["social.png"] = (social if self.own("identity/social-preview.png") else identity / "icon-256.png").read_bytes()
         self.files["CNAME"] = self.address.split("/")[2] + "\n"
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.address}sitemap.xml\n"
-        urls = "".join(f"<url><loc>{self.address}{n.removesuffix('index.html')}</loc></url>" for n in sorted(self.files) if n.endswith(".html") and n != "404.html")
+        urls = "".join(f"<url><loc>{self.address}{address_of(n)}</loc></url>" for n in sorted(self.files) if n.endswith(".html") and n != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
         self.check()
         if self.faults:
@@ -242,6 +254,8 @@ class Site:
         for name, text in self.files.items():
             if isinstance(text, bytes) or not name.endswith((".html", ".css", ".js")):
                 continue
+            if name.endswith(".html"):  # words that a reader sees load nothing
+                text = re.sub(r"(<(?!style\b|script\b)[^>]*>)[^<]+", r"\1", text)
             for part in re.findall(r"""(?:<(?:script|img|iframe|video|source)\b[^>]*\bsrc="|<link\b[^>]*rel="(?:stylesheet|preconnect|icon)"[^>]*href="|url\(["']?|@import\s+["']?)((?:https?:)?//[^"')\s]+)""", text):
                 self.fault(f"{name}: loads from another host: {part}")
 
@@ -249,7 +263,7 @@ class Site:
 def write(files, out):
     """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
     out = Path(out)
-    mine = re.search(r"<loc>[^<]+", str(files.get("sitemap.xml")))
+    mine = re.search(r"<loc>https://[^/<]+/", str(files.get("sitemap.xml")))
     old = out / "sitemap.xml"
     if out.exists() and any(out.iterdir()) and not (mine and old.is_file() and mine[0] in old.read_text(encoding="utf-8", errors="replace")):
         raise SiteError([f"{out}: holds something else than a site"])

@@ -28434,6 +28434,26 @@
   ]
  },
  {
+  "name": "DocumentContract",
+  "role": "file",
+  "meaning": "a contract",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_CONTRACT",
+  "fluent": [
+   "Document Contract"
+  ]
+ },
+ {
   "name": "DocumentCopy",
   "role": "file",
   "meaning": "copy a document",
@@ -28514,6 +28534,26 @@
   ]
  },
  {
+  "name": "DocumentCube",
+  "role": "file",
+  "meaning": "a thing in a document",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_CUBE",
+  "fluent": [
+   "Document Cube"
+  ]
+ },
+ {
   "name": "DocumentData",
   "role": "file",
   "meaning": "a document with data",
@@ -28551,6 +28591,26 @@
   "c": "IM_ICON_DOCUMENT_DATABASE",
   "fluent": [
    "Document Database"
+  ]
+ },
+ {
+  "name": "DocumentEndnote",
+  "role": "file",
+  "meaning": "a note at the end of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_ENDNOTE",
+  "fluent": [
+   "Document Endnote"
   ]
  },
  {
@@ -28814,6 +28874,45 @@
   ]
  },
  {
+  "name": "DocumentPill",
+  "role": "file",
+  "meaning": "a prescription",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_PILL",
+  "fluent": [
+   "Document Pill"
+  ]
+ },
+ {
+  "name": "DocumentPrint",
+  "role": "file",
+  "meaning": "print a document",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_PRINT",
+  "fluent": [
+   "Document Print"
+  ]
+ },
+ {
   "name": "DocumentPY",
   "role": "file",
   "meaning": "a document in Python",
@@ -28834,6 +28933,26 @@
   ]
  },
  {
+  "name": "DocumentQueue",
+  "role": "file",
+  "meaning": "pages that wait their turn",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_QUEUE",
+  "fluent": [
+   "Document Queue"
+  ]
+ },
+ {
   "name": "DocumentRB",
   "role": "file",
   "meaning": "a document in Ruby",
@@ -28851,6 +28970,66 @@
   "c": "IM_ICON_DOCUMENT_RB",
   "fluent": [
    "Document RB"
+  ]
+ },
+ {
+  "name": "DocumentRibbon",
+  "role": "file",
+  "meaning": "a document with an award",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_RIBBON",
+  "fluent": [
+   "Document Ribbon"
+  ]
+ },
+ {
+  "name": "DocumentSave",
+  "role": "file",
+  "meaning": "save a document",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_SAVE",
+  "fluent": [
+   "Document Save"
+  ]
+ },
+ {
+  "name": "DocumentSignature",
+  "role": "file",
+  "meaning": "sign a document",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_SIGNATURE",
+  "fluent": [
+   "Document Signature"
   ]
  },
  {
@@ -28931,6 +29110,26 @@
   "c": "IM_ICON_DOCUMENT_TARGET",
   "fluent": [
    "Document Target"
+  ]
+ },
+ {
+  "name": "DocumentTheme",
+  "role": "file",
+  "meaning": "the colours of a document",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_THEME",
+  "fluent": [
+   "Document Theme"
   ]
  },
  {
@@ -29474,6 +29673,26 @@
   ]
  },
  {
+  "name": "MailAttach",
+  "role": "communication",
+  "meaning": "a mail with something attached",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MAIL_ATTACH",
+  "fluent": [
+   "Mail Attach"
+  ]
+ },
+ {
   "name": "MailCopy",
   "role": "communication",
   "meaning": "copy a mail",
@@ -29550,6 +29769,46 @@
   "c": "IM_ICON_MAIL_PAUSE",
   "fluent": [
    "Mail Pause"
+  ]
+ },
+ {
+  "name": "MailTemplate",
+  "role": "communication",
+  "meaning": "a mail to fill in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MAIL_TEMPLATE",
+  "fluent": [
+   "Mail Template"
+  ]
+ },
+ {
+  "name": "MailUnread",
+  "role": "communication",
+  "meaning": "mail not read yet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MAIL_UNREAD",
+  "fluent": [
+   "Mail Unread"
   ]
  },
  {
@@ -29874,6 +30133,25 @@
   ]
  },
  {
+  "name": "CalendarAssistant",
+  "role": "time",
+  "meaning": "help with the calendar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_ASSISTANT",
+  "fluent": [
+   "Calendar Assistant"
+  ]
+ },
+ {
   "name": "CalendarCancel",
   "role": "time",
   "meaning": "an appointment that is called off",
@@ -29951,6 +30229,26 @@
   "c": "IM_ICON_CALENDAR_MAIL",
   "fluent": [
    "Calendar Mail"
+  ]
+ },
+ {
+  "name": "CalendarMonth",
+  "role": "time",
+  "meaning": "a month",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_MONTH",
+  "fluent": [
+   "Calendar Month"
   ]
  },
  {
@@ -30071,6 +30369,46 @@
   "c": "IM_ICON_CALENDAR_SPARKLE",
   "fluent": [
    "Calendar Sparkle"
+  ]
+ },
+ {
+  "name": "CalendarTemplate",
+  "role": "time",
+  "meaning": "a calendar to fill in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_TEMPLATE",
+  "fluent": [
+   "Calendar Template"
+  ]
+ },
+ {
+  "name": "CalendarToDo",
+  "role": "time",
+  "meaning": "a day with something to do",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_TO_DO",
+  "fluent": [
+   "Calendar ToDo"
   ]
  },
  {
@@ -30394,6 +30732,26 @@
   ]
  },
  {
+  "name": "PersonCall",
+  "role": "people",
+  "meaning": "call a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PERSON_CALL",
+  "fluent": [
+   "Person Call"
+  ]
+ },
+ {
   "name": "PersonChat",
   "role": "people",
   "meaning": "a chat about a person",
@@ -30554,6 +30912,46 @@
   ]
  },
  {
+  "name": "PersonPill",
+  "role": "people",
+  "meaning": "medicine for a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PERSON_PILL",
+  "fluent": [
+   "Person Pill"
+  ]
+ },
+ {
+  "name": "PersonRibbon",
+  "role": "people",
+  "meaning": "a person with an award",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PERSON_RIBBON",
+  "fluent": [
+   "Person Ribbon"
+  ]
+ },
+ {
   "name": "PersonSquare",
   "role": "people",
   "meaning": "a person in a square",
@@ -30570,6 +30968,45 @@
   "c": "IM_ICON_PERSON_SQUARE",
   "fluent": [
    "Person Square"
+  ]
+ },
+ {
+  "name": "PersonStanding",
+  "role": "people",
+  "meaning": "a person who stands",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PERSON_STANDING",
+  "fluent": [
+   "Person Standing"
+  ]
+ },
+ {
+  "name": "PersonSupport",
+  "role": "people",
+  "meaning": "a person who helps",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PERSON_SUPPORT",
+  "fluent": [
+   "Person Support"
   ]
  },
  {
@@ -30833,6 +31270,26 @@
   ]
  },
  {
+  "name": "PeopleCall",
+  "role": "people",
+  "meaning": "call more than one person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PEOPLE_CALL",
+  "fluent": [
+   "People Call"
+  ]
+ },
+ {
   "name": "PeopleChat",
   "role": "people",
   "meaning": "a chat about a group",
@@ -31033,6 +31490,25 @@
   ]
  },
  {
+  "name": "ImageOff",
+  "role": "media",
+  "meaning": "pictures: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_OFF",
+  "fluent": [
+   "Image Off"
+  ]
+ },
+ {
   "name": "ImageProhibited",
   "role": "media",
   "meaning": "a picture may not be used",
@@ -31050,6 +31526,25 @@
   "c": "IM_ICON_IMAGE_PROHIBITED",
   "fluent": [
    "Image Prohibited"
+  ]
+ },
+ {
+  "name": "ImageBorder",
+  "role": "media",
+  "meaning": "a picture with a frame",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_BORDER",
+  "fluent": [
+   "Image Border"
   ]
  },
  {
@@ -31093,6 +31588,46 @@
   ]
  },
  {
+  "name": "ImageReflection",
+  "role": "media",
+  "meaning": "a picture and what the water shows of it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_REFLECTION",
+  "fluent": [
+   "Image Reflection"
+  ]
+ },
+ {
+  "name": "ImageShadow",
+  "role": "media",
+  "meaning": "a picture and its shadow",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_SHADOW",
+  "fluent": [
+   "Image Shadow"
+  ]
+ },
+ {
   "name": "ImageSparkle",
   "role": "media",
   "meaning": "a picture, made by an assistant",
@@ -31110,6 +31645,25 @@
   "c": "IM_ICON_IMAGE_SPARKLE",
   "fluent": [
    "Image Sparkle"
+  ]
+ },
+ {
+  "name": "ImageSplit",
+  "role": "media",
+  "meaning": "a picture in two parts",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_SPLIT",
+  "fluent": [
+   "Image Split"
   ]
  },
  {
@@ -31489,6 +32043,26 @@
   ]
  },
  {
+  "name": "TableSwitch",
+  "role": "layout",
+  "meaning": "turn a table on or off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TABLE_SWITCH",
+  "fluent": [
+   "Table Switch"
+  ]
+ },
+ {
   "name": "TextAdd",
   "role": "text",
   "meaning": "add text",
@@ -31505,6 +32079,25 @@
   "c": "IM_ICON_TEXT_ADD",
   "fluent": [
    "Text Add"
+  ]
+ },
+ {
+  "name": "TextAsterisk",
+  "role": "text",
+  "meaning": "text with a star that points to a note",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_ASTERISK",
+  "fluent": [
+   "Text Asterisk"
   ]
  },
  {
@@ -31543,6 +32136,25 @@
   "c": "IM_ICON_TEXT_COLLAPSE",
   "fluent": [
    "Text Collapse"
+  ]
+ },
+ {
+  "name": "TextDensity",
+  "role": "text",
+  "meaning": "how close the lines stand",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DENSITY",
+  "fluent": [
+   "Text Density"
   ]
  },
  {
@@ -31637,6 +32249,25 @@
   "c": "IM_ICON_TEXT_PARAGRAPH",
   "fluent": [
    "Text Paragraph"
+  ]
+ },
+ {
+  "name": "TextPercent",
+  "role": "text",
+  "meaning": "a share of text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_PERCENT",
+  "fluent": [
+   "Text Percent"
   ]
  },
  {
@@ -31752,6 +32383,25 @@
   "c": "IM_ICON_WINDOW_SETTINGS",
   "fluent": [
    "Window Settings"
+  ]
+ },
+ {
+  "name": "WindowBrush",
+  "role": "navigation",
+  "meaning": "the style of a window",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WINDOW_BRUSH",
+  "fluent": [
+   "Window Brush"
   ]
  },
  {
@@ -31892,6 +32542,26 @@
   "c": "IM_ICON_TAB_DESKTOP",
   "fluent": [
    "Tab Desktop"
+  ]
+ },
+ {
+  "name": "TabGroup",
+  "role": "navigation",
+  "meaning": "tabs that belong together",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TAB_GROUP",
+  "fluent": [
+   "Tab Group"
   ]
  },
  {
@@ -32055,6 +32725,46 @@
   ]
  },
  {
+  "name": "DatabaseSwitch",
+  "role": "data",
+  "meaning": "turn a database on or off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DATABASE_SWITCH",
+  "fluent": [
+   "Database Switch"
+  ]
+ },
+ {
+  "name": "DatabaseWindow",
+  "role": "data",
+  "meaning": "a database in a window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DATABASE_WINDOW",
+  "fluent": [
+   "Database Window"
+  ]
+ },
+ {
   "name": "ServerLink",
   "role": "devices",
   "meaning": "a link to a server",
@@ -32112,6 +32822,26 @@
   "c": "IM_ICON_SERVER_PLAY",
   "fluent": [
    "Server Play"
+  ]
+ },
+ {
+  "name": "ServerSurface",
+  "role": "devices",
+  "meaning": "a server",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SERVER_SURFACE",
+  "fluent": [
+   "Server Surface"
   ]
  },
  {
@@ -32252,6 +32982,86 @@
   "c": "IM_ICON_CLOUD_ERROR",
   "fluent": [
    "Cloud Error"
+  ]
+ },
+ {
+  "name": "CloudArchive",
+  "role": "things",
+  "meaning": "put away in the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLOUD_ARCHIVE",
+  "fluent": [
+   "Cloud Archive"
+  ]
+ },
+ {
+  "name": "CloudBeaker",
+  "role": "things",
+  "meaning": "an experiment with the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLOUD_BEAKER",
+  "fluent": [
+   "Cloud Beaker"
+  ]
+ },
+ {
+  "name": "CloudBidirectional",
+  "role": "things",
+  "meaning": "to the cloud and back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLOUD_BIDIRECTIONAL",
+  "fluent": [
+   "Cloud Bidirectional"
+  ]
+ },
+ {
+  "name": "CloudCube",
+  "role": "things",
+  "meaning": "a thing in the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLOUD_CUBE",
+  "fluent": [
+   "Cloud Cube"
   ]
  },
  {
@@ -32555,6 +33365,26 @@
   ]
  },
  {
+  "name": "ShieldBadge",
+  "role": "security",
+  "meaning": "a shield with something new",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHIELD_BADGE",
+  "fluent": [
+   "Shield Badge"
+  ]
+ },
+ {
   "name": "ShieldGlobe",
   "role": "security",
   "meaning": "protection on the web",
@@ -32592,6 +33422,24 @@
   "c": "IM_ICON_SHIELD_KEYHOLE",
   "fluent": [
    "Shield Keyhole"
+  ]
+ },
+ {
+  "name": "KeyCommand",
+  "role": "security",
+  "meaning": "the command key",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_KEY_COMMAND",
+  "fluent": [
+   "Key Command"
   ]
  },
  {
@@ -32875,6 +33723,25 @@
   ]
  },
  {
+  "name": "ClipboardBrush",
+  "role": "file",
+  "meaning": "the style of what was copied",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLIPBOARD_BRUSH",
+  "fluent": [
+   "Clipboard Brush"
+  ]
+ },
+ {
   "name": "ClipboardCode",
   "role": "file",
   "meaning": "code on the clipboard",
@@ -32932,6 +33799,25 @@
   "c": "IM_ICON_CLIPBOARD_IMAGE",
   "fluent": [
    "Clipboard Image"
+  ]
+ },
+ {
+  "name": "ClipboardLetter",
+  "role": "file",
+  "meaning": "a letter that was copied",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLIPBOARD_LETTER",
+  "fluent": [
+   "Clipboard Letter"
   ]
  },
  {
@@ -33215,6 +34101,46 @@
   ]
  },
  {
+  "name": "NotebookSection",
+  "role": "file",
+  "meaning": "a part of a notebook",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_NOTEBOOK_SECTION",
+  "fluent": [
+   "Notebook Section"
+  ]
+ },
+ {
+  "name": "NotebookSubsection",
+  "role": "file",
+  "meaning": "a part within a part",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_NOTEBOOK_SUBSECTION",
+  "fluent": [
+   "Notebook Subsection"
+  ]
+ },
+ {
   "name": "BookDismiss",
   "role": "file",
   "meaning": "take a book away",
@@ -33292,6 +34218,26 @@
   "c": "IM_ICON_BOOK_STAR",
   "fluent": [
    "Book Star"
+  ]
+ },
+ {
+  "name": "BookCoins",
+  "role": "file",
+  "meaning": "a book about money",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BOOK_COINS",
+  "fluent": [
+   "Book Coins"
   ]
  },
  {
@@ -33412,6 +34358,26 @@
   "c": "IM_ICON_BOOK_PULSE",
   "fluent": [
    "Book Pulse"
+  ]
+ },
+ {
+  "name": "BookTemplate",
+  "role": "file",
+  "meaning": "a book to fill in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BOOK_TEMPLATE",
+  "fluent": [
+   "Book Template"
   ]
  },
  {
@@ -33615,6 +34581,26 @@
   ]
  },
  {
+  "name": "TagMultiple",
+  "role": "things",
+  "meaning": "tags",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TAG_MULTIPLE",
+  "fluent": [
+   "Tag Multiple"
+  ]
+ },
+ {
   "name": "TagOff",
   "role": "things",
   "meaning": "tags: off",
@@ -33632,6 +34618,26 @@
   "c": "IM_ICON_TAG_OFF",
   "fluent": [
    "Tag Off"
+  ]
+ },
+ {
+  "name": "TagPercent",
+  "role": "things",
+  "meaning": "a price cut",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TAG_PERCENT",
+  "fluent": [
+   "Tag Percent"
   ]
  },
  {
@@ -34091,6 +35097,26 @@
   ]
  },
  {
+  "name": "CommentBadge",
+  "role": "communication",
+  "meaning": "a comment not read yet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COMMENT_BADGE",
+  "fluent": [
+   "Comment Badge"
+  ]
+ },
+ {
   "name": "CommentLightning",
   "role": "communication",
   "meaning": "a comment, made at once",
@@ -34431,6 +35457,45 @@
   ]
  },
  {
+  "name": "PhonePagination",
+  "role": "communication",
+  "meaning": "pages on a phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PHONE_PAGINATION",
+  "fluent": [
+   "Phone Pagination"
+  ]
+ },
+ {
+  "name": "PhoneShake",
+  "role": "communication",
+  "meaning": "shake the phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PHONE_SHAKE",
+  "fluent": [
+   "Phone Shake"
+  ]
+ },
+ {
   "name": "PhoneSpeaker",
   "role": "communication",
   "meaning": "the speaker of the phone",
@@ -34651,6 +35716,25 @@
   ]
  },
  {
+  "name": "GlobeLocation",
+  "role": "places",
+  "meaning": "a place in the world",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_GLOBE_LOCATION",
+  "fluent": [
+   "Globe Location"
+  ]
+ },
+ {
   "name": "LocationAdd",
   "role": "navigation",
   "meaning": "add a place",
@@ -34708,6 +35792,25 @@
   "c": "IM_ICON_LOCATION_SETTINGS",
   "fluent": [
    "Location Settings"
+  ]
+ },
+ {
+  "name": "LocationArrow",
+  "role": "navigation",
+  "meaning": "the way that you look",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_LOCATION_ARROW",
+  "fluent": [
+   "Location Arrow"
   ]
  },
  {
@@ -34847,6 +35950,25 @@
   "c": "IM_ICON_HOME_EMPTY",
   "fluent": [
    "Home Empty"
+  ]
+ },
+ {
+  "name": "HomeGarage",
+  "role": "navigation",
+  "meaning": "a garage",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_HOME_GARAGE",
+  "fluent": [
+   "Home Garage"
   ]
  },
  {
@@ -35149,6 +36271,25 @@
   ]
  },
  {
+  "name": "FlagPride",
+  "role": "status",
+  "meaning": "the flag with stripes",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FLAG_PRIDE",
+  "fluent": [
+   "Flag Pride"
+  ]
+ },
+ {
   "name": "AlertSettings",
   "role": "status",
   "meaning": "the settings of an alert",
@@ -35166,6 +36307,26 @@
   "c": "IM_ICON_ALERT_SETTINGS",
   "fluent": [
    "Alert Settings"
+  ]
+ },
+ {
+  "name": "AlertBadge",
+  "role": "status",
+  "meaning": "something new to know",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ALERT_BADGE",
+  "fluent": [
+   "Alert Badge"
   ]
  },
  {
@@ -35283,6 +36444,26 @@
   ]
  },
  {
+  "name": "CheckmarkStarburst",
+  "role": "status",
+  "meaning": "proved to be right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CHECKMARK_STARBURST",
+  "fluent": [
+   "Checkmark Starburst"
+  ]
+ },
+ {
   "name": "CircleEdit",
   "role": "edit",
   "meaning": "change a circle",
@@ -35318,6 +36499,45 @@
   "c": "IM_ICON_CIRCLE_OFF",
   "fluent": [
    "Circle Off"
+  ]
+ },
+ {
+  "name": "CircleEraser",
+  "role": "edit",
+  "meaning": "rub out a circle",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CIRCLE_ERASER",
+  "fluent": [
+   "Circle Eraser"
+  ]
+ },
+ {
+  "name": "CircleHighlight",
+  "role": "edit",
+  "meaning": "a ring with light on it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CIRCLE_HIGHLIGHT",
+  "fluent": [
+   "Circle Highlight"
   ]
  },
  {
@@ -35455,6 +36675,46 @@
   ]
  },
  {
+  "name": "ArrowFit",
+  "role": "navigation",
+  "meaning": "as wide as there is room",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FIT",
+  "fluent": [
+   "Arrow Fit",
+   "Auto Fit"
+  ]
+ },
+ {
+  "name": "ArrowRouting",
+  "role": "navigation",
+  "meaning": "the way round",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_ROUTING",
+  "fluent": [
+   "Arrow Routing"
+  ]
+ },
+ {
   "name": "ArrowSplit",
   "role": "navigation",
   "meaning": "one way becomes two",
@@ -35509,6 +36769,62 @@
   "c": "IM_ICON_ARROW_SQUARE",
   "fluent": [
    "Arrow Square"
+  ]
+ },
+ {
+  "name": "ArrowWrap",
+  "role": "navigation",
+  "meaning": "on to the next line",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_WRAP",
+  "fluent": [
+   "Arrow Wrap"
+  ]
+ },
+ {
+  "name": "LayoutDynamic",
+  "role": "layout",
+  "meaning": "a layout that fits itself",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_LAYOUT_DYNAMIC",
+  "fluent": [
+   "Layout Dynamic"
+  ]
+ },
+ {
+  "name": "LayoutInfographic",
+  "role": "layout",
+  "meaning": "a layout with a picture and words",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_LAYOUT_INFOGRAPHIC",
+  "fluent": [
+   "Layout Infographic"
   ]
  },
  {
@@ -35799,6 +37115,25 @@
   ]
  },
  {
+  "name": "CodeText",
+  "role": "text",
+  "meaning": "code with a word about it",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CODE_TEXT",
+  "fluent": [
+   "Code Text"
+  ]
+ },
+ {
   "name": "CodeTS",
   "role": "text",
   "meaning": "code in TypeScript",
@@ -35834,6 +37169,66 @@
   "c": "IM_ICON_CODE_VB",
   "fluent": [
    "Code VB"
+  ]
+ },
+ {
+  "name": "BranchCompare",
+  "role": "data",
+  "meaning": "compare two branches",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BRANCH_COMPARE",
+  "fluent": [
+   "Branch Compare"
+  ]
+ },
+ {
+  "name": "BranchFork",
+  "role": "data",
+  "meaning": "one line becomes two",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BRANCH_FORK",
+  "fluent": [
+   "Branch Fork"
+  ]
+ },
+ {
+  "name": "BranchRequest",
+  "role": "data",
+  "meaning": "ask to bring a branch in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BRANCH_REQUEST",
+  "fluent": [
+   "Branch Request"
   ]
  },
  {
@@ -35917,6 +37312,26 @@
   ]
  },
  {
+  "name": "DesktopKeyboard",
+  "role": "devices",
+  "meaning": "a screen and its keyboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DESKTOP_KEYBOARD",
+  "fluent": [
+   "Desktop Keyboard"
+  ]
+ },
+ {
   "name": "DesktopPulse",
   "role": "devices",
   "meaning": "the health of the computer",
@@ -35974,6 +37389,26 @@
   "c": "IM_ICON_DESKTOP_TAG",
   "fluent": [
    "Desktop Tag"
+  ]
+ },
+ {
+  "name": "DesktopToolbox",
+  "role": "devices",
+  "meaning": "tools for a computer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DESKTOP_TOOLBOX",
+  "fluent": [
+   "Desktop Toolbox"
   ]
  },
  {
@@ -36097,6 +37532,26 @@
   ]
  },
  {
+  "name": "TabletSpeaker",
+  "role": "devices",
+  "meaning": "the sound of a tablet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TABLET_SPEAKER",
+  "fluent": [
+   "Tablet Speaker"
+  ]
+ },
+ {
   "name": "Keyboard123",
   "role": "devices",
   "meaning": "a keyboard with numbers",
@@ -36174,6 +37629,46 @@
   "c": "IM_ICON_CUBE_MULTIPLE",
   "fluent": [
    "Cube Multiple"
+  ]
+ },
+ {
+  "name": "CubeQuick",
+  "role": "data",
+  "meaning": "a cube, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CUBE_QUICK",
+  "fluent": [
+   "Cube Quick"
+  ]
+ },
+ {
+  "name": "CubeTree",
+  "role": "data",
+  "meaning": "how the things hang together",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CUBE_TREE",
+  "fluent": [
+   "Cube Tree"
   ]
  },
  {
@@ -36277,6 +37772,26 @@
   ]
  },
  {
+  "name": "BuildingCloud",
+  "role": "places",
+  "meaning": "a building in the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BUILDING_CLOUD",
+  "fluent": [
+   "Building Cloud"
+  ]
+ },
+ {
   "name": "BuildingDesktop",
   "role": "places",
   "meaning": "a building on the computer",
@@ -36297,6 +37812,45 @@
   ]
  },
  {
+  "name": "BuildingHome",
+  "role": "places",
+  "meaning": "a tall building and a house",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BUILDING_HOME",
+  "fluent": [
+   "Building Home"
+  ]
+ },
+ {
+  "name": "BuildingLighthouse",
+  "role": "places",
+  "meaning": "a lighthouse",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BUILDING_LIGHTHOUSE",
+  "fluent": [
+   "Building Lighthouse"
+  ]
+ },
+ {
   "name": "BuildingSkyscraper",
   "role": "places",
   "meaning": "a tall building",
@@ -36314,6 +37868,45 @@
   "c": "IM_ICON_BUILDING_SKYSCRAPER",
   "fluent": [
    "Building Skyscraper"
+  ]
+ },
+ {
+  "name": "BuildingTownhouse",
+  "role": "places",
+  "meaning": "two houses wall to wall",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BUILDING_TOWNHOUSE",
+  "fluent": [
+   "Building Townhouse"
+  ]
+ },
+ {
+  "name": "BuildingYurt",
+  "role": "places",
+  "meaning": "a round tent",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BUILDING_YURT",
+  "fluent": [
+   "Building Yurt"
   ]
  },
  {
@@ -36677,6 +38270,46 @@
   ]
  },
  {
+  "name": "VideoRecording",
+  "role": "media",
+  "meaning": "record a video",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VIDEO_RECORDING",
+  "fluent": [
+   "Video Recording"
+  ]
+ },
+ {
+  "name": "VideoSecurity",
+  "role": "media",
+  "meaning": "a camera that watches",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_VIDEO_SECURITY",
+  "fluent": [
+   "Video Security"
+  ]
+ },
+ {
   "name": "VideoShort",
   "role": "media",
   "meaning": "a short film",
@@ -36694,6 +38327,26 @@
   "c": "IM_ICON_VIDEO_SHORT",
   "fluent": [
    "Video Short"
+  ]
+ },
+ {
+  "name": "VideoSwitch",
+  "role": "media",
+  "meaning": "turn a video on or off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VIDEO_SWITCH",
+  "fluent": [
+   "Video Switch"
   ]
  },
  {
@@ -36957,6 +38610,26 @@
   ]
  },
  {
+  "name": "SaveImage",
+  "role": "file",
+  "meaning": "save a picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SAVE_IMAGE",
+  "fluent": [
+   "Save Image"
+  ]
+ },
+ {
   "name": "PrintAdd",
   "role": "file",
   "meaning": "add a printer",
@@ -37155,6 +38828,25 @@
   ]
  },
  {
+  "name": "ShapeOrganic",
+  "role": "edit",
+  "meaning": "a free shape",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHAPE_ORGANIC",
+  "fluent": [
+   "Shape Organic"
+  ]
+ },
+ {
   "name": "ShapeUnion",
   "role": "edit",
   "meaning": "two shapes made into one",
@@ -37295,6 +38987,26 @@
   ]
  },
  {
+  "name": "SlideEraser",
+  "role": "file",
+  "meaning": "rub out a slide",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_ERASER",
+  "fluent": [
+   "Slide Eraser"
+  ]
+ },
+ {
   "name": "SlideGrid",
   "role": "file",
   "meaning": "slides in a grid",
@@ -37311,6 +39023,26 @@
   "c": "IM_ICON_SLIDE_GRID",
   "fluent": [
    "Slide Grid"
+  ]
+ },
+ {
+  "name": "SlideHide",
+  "role": "file",
+  "meaning": "hide a slide",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_HIDE",
+  "fluent": [
+   "Slide Hide"
   ]
  },
  {
@@ -37334,6 +39066,26 @@
   ]
  },
  {
+  "name": "SlideMicrophone",
+  "role": "file",
+  "meaning": "speak to a slide",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_MICROPHONE",
+  "fluent": [
+   "Slide Microphone"
+  ]
+ },
+ {
   "name": "SlideRecord",
   "role": "file",
   "meaning": "record a slide",
@@ -37354,6 +39106,26 @@
   ]
  },
  {
+  "name": "SlideSize",
+  "role": "file",
+  "meaning": "how large a slide is",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_SIZE",
+  "fluent": [
+   "Slide Size"
+  ]
+ },
+ {
   "name": "SlideText",
   "role": "file",
   "meaning": "a slide with text",
@@ -37370,6 +39142,25 @@
   "c": "IM_ICON_SLIDE_TEXT",
   "fluent": [
    "Slide Text"
+  ]
+ },
+ {
+  "name": "SlideTransition",
+  "role": "file",
+  "meaning": "from one slide to the next",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_TRANSITION",
+  "fluent": [
+   "Slide Transition"
   ]
  },
  {
@@ -37468,6 +39259,26 @@
   "c": "IM_ICON_GRID_KANBAN",
   "fluent": [
    "Grid Kanban"
+  ]
+ },
+ {
+  "name": "ColumnEdit",
+  "role": "layout",
+  "meaning": "change the columns",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COLUMN_EDIT",
+  "fluent": [
+   "Column Edit"
   ]
  },
  {
@@ -37699,6 +39510,25 @@
   ]
  },
  {
+  "name": "NumberRow",
+  "role": "text",
+  "meaning": "a row of numbers",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_NUMBER_ROW",
+  "fluent": [
+   "Number Row"
+  ]
+ },
+ {
   "name": "NumberSymbol",
   "role": "text",
   "meaning": "the number sign",
@@ -37774,6 +39604,26 @@
   "c": "IM_ICON_MONEY_OFF",
   "fluent": [
    "Money Off"
+  ]
+ },
+ {
+  "name": "MoneyCalculator",
+  "role": "things",
+  "meaning": "money and what it comes to",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MONEY_CALCULATOR",
+  "fluent": [
+   "Money Calculator"
   ]
  },
  {
@@ -37857,6 +39707,26 @@
   ]
  },
  {
+  "name": "ReceiptSparkles",
+  "role": "file",
+  "meaning": "a receipt, read by an assistant",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_RECEIPT_SPARKLES",
+  "fluent": [
+   "Receipt Sparkles"
+  ]
+ },
+ {
   "name": "GiftCard",
   "role": "things",
   "meaning": "a gift card",
@@ -37934,6 +39804,25 @@
   ]
  },
  {
+  "name": "WeatherDuststorm",
+  "role": "time",
+  "meaning": "a dust storm",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_DUSTSTORM",
+  "fluent": [
+   "Weather Duststorm"
+  ]
+ },
+ {
   "name": "WeatherFog",
   "role": "time",
   "meaning": "fog",
@@ -37951,6 +39840,46 @@
   "c": "IM_ICON_WEATHER_FOG",
   "fluent": [
    "Weather Fog"
+  ]
+ },
+ {
+  "name": "WeatherHaze",
+  "role": "time",
+  "meaning": "haze before the sun",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_HAZE",
+  "fluent": [
+   "Weather Haze"
+  ]
+ },
+ {
+  "name": "WeatherHumidity",
+  "role": "time",
+  "meaning": "how damp the air is",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_HUMIDITY",
+  "fluent": [
+   "Weather Humidity"
   ]
  },
  {
@@ -38032,6 +39961,26 @@
   ]
  },
  {
+  "name": "FoodApple",
+  "role": "things",
+  "meaning": "an apple",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FOOD_APPLE",
+  "fluent": [
+   "Food Apple"
+  ]
+ },
+ {
   "name": "FoodCake",
   "role": "things",
   "meaning": "a cake with candles",
@@ -38089,6 +40038,26 @@
   ]
  },
  {
+  "name": "FoodPizza",
+  "role": "things",
+  "meaning": "a slice of pizza",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FOOD_PIZZA",
+  "fluent": [
+   "Food Pizza"
+  ]
+ },
+ {
   "name": "FoodToast",
   "role": "things",
   "meaning": "a slice of bread",
@@ -38105,6 +40074,64 @@
   "c": "IM_ICON_FOOD_TOAST",
   "fluent": [
    "Food Toast"
+  ]
+ },
+ {
+  "name": "VehicleBicycle",
+  "role": "places",
+  "meaning": "a bicycle",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_VEHICLE_BICYCLE",
+  "fluent": [
+   "Vehicle Bicycle"
+  ]
+ },
+ {
+  "name": "VehicleTrailer",
+  "role": "places",
+  "meaning": "a trailer",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VEHICLE_TRAILER",
+  "fluent": [
+   "Vehicle Trailer"
+  ]
+ },
+ {
+  "name": "VehicleTruck",
+  "role": "places",
+  "meaning": "a truck, goods on the way",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VEHICLE_TRUCK",
+  "fluent": [
+   "Vehicle Truck"
   ]
  },
  {
@@ -38355,6 +40382,25 @@
   ]
  },
  {
+  "name": "Blur",
+  "role": "edit",
+  "meaning": "blur",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BLUR",
+  "fluent": [
+   "Blur"
+  ]
+ },
+ {
   "name": "Braces",
   "role": "text",
   "meaning": "braces, as in code",
@@ -38392,6 +40438,26 @@
   ]
  },
  {
+  "name": "Class",
+  "role": "people",
+  "meaning": "a class in a diagram",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLASS",
+  "fluent": [
+   "Class"
+  ]
+ },
+ {
   "name": "Collections",
   "role": "layout",
   "meaning": "a collection",
@@ -38408,6 +40474,63 @@
   "c": "IM_ICON_COLLECTIONS",
   "fluent": [
    "Collections"
+  ]
+ },
+ {
+  "name": "Comma",
+  "role": "text",
+  "meaning": "a comma",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COMMA",
+  "fluent": [
+   "Comma"
+  ]
+ },
+ {
+  "name": "Cone",
+  "role": "things",
+  "meaning": "a cone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONE",
+  "fluent": [
+   "Cone"
+  ]
+ },
+ {
+  "name": "Connector",
+  "role": "data",
+  "meaning": "two things and the way between them",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_CONNECTOR",
+  "fluent": [
+   "Connector"
   ]
  },
  {
@@ -38429,6 +40552,26 @@
   "fluent": [
    "Button",
    "Control Button"
+  ]
+ },
+ {
+  "name": "Cookies",
+  "role": "things",
+  "meaning": "a biscuit with a bite taken",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COOKIES",
+  "fluent": [
+   "Cookies"
   ]
  },
  {
@@ -38507,6 +40650,26 @@
   ]
  },
  {
+  "name": "Diagram",
+  "role": "data",
+  "meaning": "boxes and how they hang together",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_DIAGRAM",
+  "fluent": [
+   "Diagram"
+  ]
+ },
+ {
   "name": "Diamond",
   "role": "edit",
   "meaning": "a cut diamond",
@@ -38542,6 +40705,26 @@
   "c": "IM_ICON_DOOR",
   "fluent": [
    "Door"
+  ]
+ },
+ {
+  "name": "Drafts",
+  "role": "file",
+  "meaning": "drafts",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_DRAFTS",
+  "fluent": [
+   "Drafts"
   ]
  },
  {
@@ -38583,6 +40766,25 @@
   ]
  },
  {
+  "name": "Dust",
+  "role": "things",
+  "meaning": "dust",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUST",
+  "fluent": [
+   "Dust"
+  ]
+ },
+ {
   "name": "Elevator",
   "role": "places",
   "meaning": "an elevator",
@@ -38599,6 +40801,25 @@
   "c": "IM_ICON_ELEVATOR",
   "fluent": [
    "Elevator"
+  ]
+ },
+ {
+  "name": "Fax",
+  "role": "communication",
+  "meaning": "send a page over the phone line",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FAX",
+  "fluent": [
+   "Fax"
   ]
  },
  {
@@ -38659,6 +40880,83 @@
   ]
  },
  {
+  "name": "Gas",
+  "role": "things",
+  "meaning": "gas",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_GAS",
+  "fluent": [
+   "Gas"
+  ]
+ },
+ {
+  "name": "Gather",
+  "role": "things",
+  "meaning": "everything to one place",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_GATHER",
+  "fluent": [
+   "Gather"
+  ]
+ },
+ {
+  "name": "Gavel",
+  "role": "security",
+  "meaning": "a judge's hammer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_GAVEL",
+  "fluent": [
+   "Gavel"
+  ]
+ },
+ {
+  "name": "GroupFrame",
+  "role": "edit",
+  "meaning": "a frame round a group",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_GROUP_FRAME",
+  "fluent": [
+   "Group"
+  ]
+ },
+ {
   "name": "HD",
   "role": "media",
   "meaning": "a picture in high definition",
@@ -38696,6 +40994,25 @@
   ]
  },
  {
+  "name": "Health2",
+  "role": "status",
+  "meaning": "health",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_HEALTH_2",
+  "fluent": [
+   "Pulse"
+  ]
+ },
+ {
   "name": "Hexagon",
   "role": "edit",
   "meaning": "a hexagon",
@@ -38712,6 +41029,25 @@
   "c": "IM_ICON_HEXAGON",
   "fluent": [
    "Hexagon"
+  ]
+ },
+ {
+  "name": "Highway",
+  "role": "places",
+  "meaning": "a wide road",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_HIGHWAY",
+  "fluent": [
+   "Highway"
   ]
  },
  {
@@ -38850,6 +41186,25 @@
   ]
  },
  {
+  "name": "Markdown",
+  "role": "text",
+  "meaning": "text with marks",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MARKDOWN",
+  "fluent": [
+   "Markdown"
+  ]
+ },
+ {
   "name": "Medal",
   "role": "status",
   "meaning": "a medal",
@@ -38904,6 +41259,63 @@
   "c": "IM_ICON_MICROWAVE",
   "fluent": [
    "Microwave"
+  ]
+ },
+ {
+  "name": "Molecule",
+  "role": "data",
+  "meaning": "a molecule, atoms that hold together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MOLECULE",
+  "fluent": [
+   "Molecule"
+  ]
+ },
+ {
+  "name": "News",
+  "role": "communication",
+  "meaning": "a newspaper",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_NEWS",
+  "fluent": [
+   "News"
+  ]
+ },
+ {
+  "name": "Omega",
+  "role": "text",
+  "meaning": "the letter omega",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_OMEGA",
+  "fluent": [
+   "Omega"
   ]
  },
  {
@@ -38980,6 +41392,25 @@
   "c": "IM_ICON_OVEN",
   "fluent": [
    "Oven"
+  ]
+ },
+ {
+  "name": "Pair",
+  "role": "things",
+  "meaning": "two that belong together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PAIR",
+  "fluent": [
+   "Pair"
   ]
  },
  {
@@ -39079,6 +41510,65 @@
   ]
  },
  {
+  "name": "Predictions",
+  "role": "data",
+  "meaning": "how it went, and how it may go on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_PREDICTIONS",
+  "fluent": [
+   "Predictions"
+  ]
+ },
+ {
+  "name": "Premium",
+  "role": "status",
+  "meaning": "worth more",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PREMIUM",
+  "fluent": [
+   "Premium"
+  ]
+ },
+ {
+  "name": "Prompt",
+  "role": "text",
+  "meaning": "where a command is typed",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_PROMPT",
+  "fluent": [
+   "Prompt"
+  ]
+ },
+ {
   "name": "Refrigerator",
   "role": "places",
   "meaning": "a refrigerator",
@@ -39136,6 +41626,26 @@
   ]
  },
  {
+  "name": "Rocket",
+  "role": "things",
+  "meaning": "a rocket",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ROCKET",
+  "fluent": [
+   "Rocket"
+  ]
+ },
+ {
   "name": "RSS",
   "role": "communication",
   "meaning": "news from a site",
@@ -39152,6 +41662,45 @@
   "c": "IM_ICON_RSS",
   "fluent": [
    "RSS"
+  ]
+ },
+ {
+  "name": "Scratchpad",
+  "role": "things",
+  "meaning": "a pad for quick notes",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SCRATCHPAD",
+  "fluent": [
+   "Scratchpad"
+  ]
+ },
+ {
+  "name": "Script",
+  "role": "file",
+  "meaning": "a script for a play",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SCRIPT",
+  "fluent": [
+   "Script"
   ]
  },
  {
@@ -39209,6 +41758,26 @@
   "c": "IM_ICON_SHIRT",
   "fluent": [
    "Shirt"
+  ]
+ },
+ {
+  "name": "Showerhead",
+  "role": "places",
+  "meaning": "a shower",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHOWERHEAD",
+  "fluent": [
+   "Showerhead"
   ]
  },
  {
@@ -39326,6 +41895,26 @@
   ]
  },
  {
+  "name": "StatusRing",
+  "role": "status",
+  "meaning": "a ring that says how it is",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_STATUS_RING",
+  "fluent": [
+   "Status"
+  ]
+ },
+ {
   "name": "Step",
   "role": "status",
   "meaning": "one step up",
@@ -39404,6 +41993,45 @@
   ]
  },
  {
+  "name": "Stream",
+  "role": "media",
+  "meaning": "things that flow by",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_STREAM",
+  "fluent": [
+   "Stream"
+  ]
+ },
+ {
+  "name": "Syringe",
+  "role": "things",
+  "meaning": "a syringe",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_SYRINGE",
+  "fluent": [
+   "Syringe"
+  ]
+ },
+ {
   "name": "Temperature",
   "role": "time",
   "meaning": "how warm it is",
@@ -39463,6 +42091,45 @@
   ]
  },
  {
+  "name": "Timeline",
+  "role": "data",
+  "meaning": "a line of time with what happened",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TIMELINE",
+  "fluent": [
+   "Timeline"
+  ]
+ },
+ {
+  "name": "Toilet",
+  "role": "places",
+  "meaning": "a toilet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TOILET",
+  "fluent": [
+   "Toilet"
+  ]
+ },
+ {
   "name": "Toolbox",
   "role": "things",
   "meaning": "a box of tools",
@@ -39480,6 +42147,25 @@
   "c": "IM_ICON_TOOLBOX",
   "fluent": [
    "Toolbox"
+  ]
+ },
+ {
+  "name": "Transmission",
+  "role": "data",
+  "meaning": "the gears of a car",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TRANSMISSION",
+  "fluent": [
+   "Transmission"
   ]
  },
  {
@@ -39597,6 +42283,26 @@
   ]
  },
  {
+  "name": "Wand",
+  "role": "edit",
+  "meaning": "a magic wand",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_WAND",
+  "fluent": [
+   "Wand"
+  ]
+ },
+ {
   "name": "Washer",
   "role": "places",
   "meaning": "a washing machine",
@@ -39613,6 +42319,25 @@
   "c": "IM_ICON_WASHER",
   "fluent": [
    "Washer"
+  ]
+ },
+ {
+  "name": "AccessibilityCheckmark",
+  "role": "people",
+  "meaning": "everybody can use it",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ACCESSIBILITY_CHECKMARK",
+  "fluent": [
+   "Accessibility Checkmark"
   ]
  },
  {
@@ -39675,6 +42400,84 @@
   ]
  },
  {
+  "name": "AddStarburst",
+  "role": "edit",
+  "meaning": "something new",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ADD_STARBURST",
+  "fluent": [
+   "Add Starburst"
+  ]
+ },
+ {
+  "name": "AgentsAdd",
+  "role": "people",
+  "meaning": "add an agent",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_AGENTS_ADD",
+  "fluent": [
+   "Agents Add"
+  ]
+ },
+ {
+  "name": "AgentsPerson",
+  "role": "people",
+  "meaning": "an agent that works for a person",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_AGENTS_PERSON",
+  "fluent": [
+   "Agents Person"
+  ]
+ },
+ {
+  "name": "AgentsSync",
+  "role": "people",
+  "meaning": "agents that stay the same everywhere",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_AGENTS_SYNC",
+  "fluent": [
+   "Agents Sync"
+  ]
+ },
+ {
   "name": "AlbumAdd",
   "role": "media",
   "meaning": "add an album",
@@ -39712,6 +42515,66 @@
   "c": "IM_ICON_ALBUM_SUBTRACT",
   "fluent": [
    "Album Subtract"
+  ]
+ },
+ {
+  "name": "AnimalCat",
+  "role": "things",
+  "meaning": "a cat",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ANIMAL_CAT",
+  "fluent": [
+   "Animal Cat"
+  ]
+ },
+ {
+  "name": "AppFolder",
+  "role": "navigation",
+  "meaning": "programs in one place",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_APP_FOLDER",
+  "fluent": [
+   "App Folder"
+  ]
+ },
+ {
+  "name": "AppRecent",
+  "role": "navigation",
+  "meaning": "programs used last",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_APP_RECENT",
+  "fluent": [
+   "App Recent"
   ]
  },
  {
@@ -39775,6 +42638,44 @@
   ]
  },
  {
+  "name": "BatteryCheckmark",
+  "role": "devices",
+  "meaning": "the battery is well",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BATTERY_CHECKMARK",
+  "fluent": [
+   "Battery Checkmark"
+  ]
+ },
+ {
+  "name": "BatteryWarning",
+  "role": "devices",
+  "meaning": "the battery needs attention",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BATTERY_WARNING",
+  "fluent": [
+   "Battery Warning"
+  ]
+ },
+ {
   "name": "BeakerAdd",
   "role": "data",
   "meaning": "add an experiment",
@@ -39835,6 +42736,24 @@
   ]
  },
  {
+  "name": "BeakerEmpty",
+  "role": "data",
+  "meaning": "an empty flask",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BEAKER_EMPTY",
+  "fluent": [
+   "Beaker Empty"
+  ]
+ },
+ {
   "name": "BeakerOff",
   "role": "data",
   "meaning": "experiments: off",
@@ -39872,6 +42791,44 @@
   "c": "IM_ICON_BEAKER_SETTINGS",
   "fluent": [
    "Beaker Settings"
+  ]
+ },
+ {
+  "name": "BinderTriangle",
+  "role": "file",
+  "meaning": "a triangle to draw with",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BINDER_TRIANGLE",
+  "fluent": [
+   "Binder Triangle"
+  ]
+ },
+ {
+  "name": "BoardGames",
+  "role": "navigation",
+  "meaning": "a game on a board",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BOARD_GAMES",
+  "fluent": [
+   "Board Games"
   ]
  },
  {
@@ -39934,6 +42891,26 @@
   ]
  },
  {
+  "name": "BowlChopsticks",
+  "role": "things",
+  "meaning": "a bowl and chopsticks",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BOWL_CHOPSTICKS",
+  "fluent": [
+   "Bowl Chopsticks"
+  ]
+ },
+ {
   "name": "BowTie",
   "role": "things",
   "meaning": "a bow tie",
@@ -39988,6 +42965,44 @@
   "c": "IM_ICON_BRACES_DISMISS",
   "fluent": [
    "Braces Dismiss"
+  ]
+ },
+ {
+  "name": "BracesVariable",
+  "role": "text",
+  "meaning": "a value with a name, in braces",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BRACES_VARIABLE",
+  "fluent": [
+   "Braces Variable"
+  ]
+ },
+ {
+  "name": "BreakoutRoom",
+  "role": "things",
+  "meaning": "smaller rooms beside the big one",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BREAKOUT_ROOM",
+  "fluent": [
+   "Breakout Room"
   ]
  },
  {
@@ -40068,6 +43083,26 @@
   "c": "IM_ICON_BRIEFCASE_SEARCH",
   "fluent": [
    "Briefcase Search"
+  ]
+ },
+ {
+  "name": "BubbleMultiple",
+  "role": "communication",
+  "meaning": "bubbles",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BUBBLE_MULTIPLE",
+  "fluent": [
+   "Bubble Multiple"
   ]
  },
  {
@@ -40328,6 +43363,45 @@
   ]
  },
  {
+  "name": "CollectionsEmpty",
+  "role": "layout",
+  "meaning": "a collection with nothing in it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COLLECTIONS_EMPTY",
+  "fluent": [
+   "Collections Empty"
+  ]
+ },
+ {
+  "name": "ConferenceRoom",
+  "role": "people",
+  "meaning": "a table to meet at",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONFERENCE_ROOM",
+  "fluent": [
+   "Conference Room"
+  ]
+ },
+ {
   "name": "ContentView",
   "role": "layout",
   "meaning": "one large part and what goes with it",
@@ -40368,6 +43442,26 @@
   ]
  },
  {
+  "name": "CopySelect",
+  "role": "file",
+  "meaning": "copy what is chosen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COPY_SELECT",
+  "fluent": [
+   "Copy Select"
+  ]
+ },
+ {
   "name": "CropSparkle",
   "role": "edit",
   "meaning": "a crop, made by an assistant",
@@ -40384,6 +43478,44 @@
   "c": "IM_ICON_CROP_SPARKLE",
   "fluent": [
    "Crop Sparkle"
+  ]
+ },
+ {
+  "name": "CursorProhibited",
+  "role": "navigation",
+  "meaning": "you cannot point here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CURSOR_PROHIBITED",
+  "fluent": [
+   "Cursor Prohibited"
+  ]
+ },
+ {
+  "name": "DarkTheme",
+  "role": "things",
+  "meaning": "dark or light",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DARK_THEME",
+  "fluent": [
+   "Dark Theme"
   ]
  },
  {
@@ -40427,6 +43559,25 @@
   ]
  },
  {
+  "name": "DeskCheckmark",
+  "role": "places",
+  "meaning": "a desk that is yours",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DESK_CHECKMARK",
+  "fluent": [
+   "Desk Checkmark"
+  ]
+ },
+ {
   "name": "DeskMultiple",
   "role": "places",
   "meaning": "more than one desk",
@@ -40442,6 +43593,25 @@
   "c": "IM_ICON_DESK_MULTIPLE",
   "fluent": [
    "Desk Multiple"
+  ]
+ },
+ {
+  "name": "DeskSparkle",
+  "role": "places",
+  "meaning": "a desk with the assistant",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DESK_SPARKLE",
+  "fluent": [
+   "Desk Sparkle"
   ]
  },
  {
@@ -40776,6 +43946,25 @@
   ]
  },
  {
+  "name": "DriveTrain",
+  "role": "data",
+  "meaning": "the wheels and what turns them",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DRIVE_TRAIN",
+  "fluent": [
+   "Drive Train"
+  ]
+ },
+ {
   "name": "EqualCircle",
   "role": "data",
   "meaning": "equal, in a ring",
@@ -40835,6 +44024,25 @@
   ]
  },
  {
+  "name": "ExtendedDock",
+  "role": "devices",
+  "meaning": "a dock along the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_EXTENDED_DOCK",
+  "fluent": [
+   "Extended Dock"
+  ]
+ },
+ {
   "name": "EyedropperOff",
   "role": "edit",
   "meaning": "the colour picker: off",
@@ -40852,6 +44060,25 @@
   "c": "IM_ICON_EYEDROPPER_OFF",
   "fluent": [
    "Eyedropper Off"
+  ]
+ },
+ {
+  "name": "EyeLines",
+  "role": "media",
+  "meaning": "what is read",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_EYE_LINES",
+  "fluent": [
+   "Eye Lines"
   ]
  },
  {
@@ -40912,6 +44139,25 @@
   "c": "IM_ICON_FILMSTRIP_PLAY",
   "fluent": [
    "Filmstrip Play"
+  ]
+ },
+ {
+  "name": "FilmstripSplit",
+  "role": "media",
+  "meaning": "where a film is cut in two",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FILMSTRIP_SPLIT",
+  "fluent": [
+   "Filmstrip Split"
   ]
  },
  {
@@ -41034,6 +44280,66 @@
   ]
  },
  {
+  "name": "FlowArrow",
+  "role": "data",
+  "meaning": "from here onwards",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_FLOW_ARROW",
+  "fluent": [
+   "Flow Arrow"
+  ]
+ },
+ {
+  "name": "FlowchartCircle",
+  "role": "data",
+  "meaning": "steps, one after two",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FLOWCHART_CIRCLE",
+  "fluent": [
+   "Flowchart Circle"
+  ]
+ },
+ {
+  "name": "FlowDot",
+  "role": "data",
+  "meaning": "from one point to the next",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_FLOW_DOT",
+  "fluent": [
+   "Flow Dot"
+  ]
+ },
+ {
   "name": "FlowSparkle",
   "role": "data",
   "meaning": "a flow of work, made by an assistant",
@@ -41071,6 +44377,26 @@
   "c": "IM_ICON_FORM_MULTIPLE",
   "fluent": [
    "Form Multiple"
+  ]
+ },
+ {
+  "name": "FormSparkle",
+  "role": "file",
+  "meaning": "a suggested form",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FORM_SPARKLE",
+  "fluent": [
+   "Form Sparkle"
   ]
  },
  {
@@ -41285,6 +44611,46 @@
   ]
  },
  {
+  "name": "GroupReturn",
+  "role": "edit",
+  "meaning": "back into the group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_GROUP_RETURN",
+  "fluent": [
+   "Group Return"
+  ]
+ },
+ {
+  "name": "HapticWeak",
+  "role": "things",
+  "meaning": "a light touch that can be felt",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_HAPTIC_WEAK",
+  "fluent": [
+   "Haptic Weak"
+  ]
+ },
+ {
   "name": "HeadsetAdd",
   "role": "media",
   "meaning": "add a headset",
@@ -41423,6 +44789,26 @@
   ]
  },
  {
+  "name": "LeafThree",
+  "role": "things",
+  "meaning": "three leaves",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_LEAF_THREE",
+  "fluent": [
+   "Leaf Three"
+  ]
+ },
+ {
   "name": "LightbulbCheckmark",
   "role": "things",
   "meaning": "an idea, checked",
@@ -41440,6 +44826,26 @@
   "c": "IM_ICON_LIGHTBULB_CHECKMARK",
   "fluent": [
    "Lightbulb Checkmark"
+  ]
+ },
+ {
+  "name": "LightbulbFilament",
+  "role": "things",
+  "meaning": "a light bulb and its wire",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_LIGHTBULB_FILAMENT",
+  "fluent": [
+   "Lightbulb Filament"
   ]
  },
  {
@@ -41534,6 +44940,25 @@
   "c": "IM_ICON_LINE_THICKNESS",
   "fluent": [
    "Line Thickness"
+  ]
+ },
+ {
+  "name": "MentionBrackets",
+  "role": "communication",
+  "meaning": "a name in brackets",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MENTION_BRACKETS",
+  "fluent": [
+   "Mention Brackets"
   ]
  },
  {
@@ -41763,6 +45188,25 @@
   "c": "IM_ICON_NAVIGATION_PLAY",
   "fluent": [
    "Navigation Play"
+  ]
+ },
+ {
+  "name": "NavigationUnread",
+  "role": "navigation",
+  "meaning": "a menu with something new",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_NAVIGATION_UNREAD",
+  "fluent": [
+   "Navigation Unread"
   ]
  },
  {
@@ -42024,6 +45468,46 @@
   ]
  },
  {
+  "name": "PipelineAdd",
+  "role": "data",
+  "meaning": "add a pipeline",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PIPELINE_ADD",
+  "fluent": [
+   "Pipeline Add"
+  ]
+ },
+ {
+  "name": "PipelinePlay",
+  "role": "data",
+  "meaning": "run the pipeline",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PIPELINE_PLAY",
+  "fluent": [
+   "Pipeline Play"
+  ]
+ },
+ {
   "name": "PlayingCards",
   "role": "things",
   "meaning": "a game of cards",
@@ -42044,6 +45528,25 @@
   ]
  },
  {
+  "name": "PointScan",
+  "role": "things",
+  "meaning": "scan one point",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_POINT_SCAN",
+  "fluent": [
+   "Point Scan"
+  ]
+ },
+ {
   "name": "PollHorizontal",
   "role": "data",
   "meaning": "the result of a vote, in bars that lie",
@@ -42061,6 +45564,25 @@
   "c": "IM_ICON_POLL_HORIZONTAL",
   "fluent": [
    "Poll Horizontal"
+  ]
+ },
+ {
+  "name": "PollOff",
+  "role": "data",
+  "meaning": "the poll: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_POLL_OFF",
+  "fluent": [
+   "Poll Off"
   ]
  },
  {
@@ -42262,6 +45784,26 @@
   ]
  },
  {
+  "name": "ProhibitedNote",
+  "role": "status",
+  "meaning": "no notes",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PROHIBITED_NOTE",
+  "fluent": [
+   "Prohibited Note"
+  ]
+ },
+ {
   "name": "ProjectionScreen",
   "role": "media",
   "meaning": "a screen to project on",
@@ -42301,6 +45843,26 @@
   ]
  },
  {
+  "name": "PuzzleCube",
+  "role": "things",
+  "meaning": "a part that is a thing of its own",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PUZZLE_CUBE",
+  "fluent": [
+   "Puzzle Cube"
+  ]
+ },
+ {
   "name": "RadarCheckmark",
   "role": "devices",
   "meaning": "the radar, checked",
@@ -42317,6 +45879,46 @@
   "c": "IM_ICON_RADAR_CHECKMARK",
   "fluent": [
    "Radar Checkmark"
+  ]
+ },
+ {
+  "name": "RatingMature",
+  "role": "things",
+  "meaning": "for grown-ups",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_RATING_MATURE",
+  "fluent": [
+   "Rating Mature"
+  ]
+ },
+ {
+  "name": "RealEstate",
+  "role": "places",
+  "meaning": "a sign for a house",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_REAL_ESTATE",
+  "fluent": [
+   "Real Estate"
   ]
  },
  {
@@ -42355,6 +45957,124 @@
   "c": "IM_ICON_RECTANGLE_PORTRAIT",
   "fluent": [
    "Rectangle Portrait"
+  ]
+ },
+ {
+  "name": "ReOrder",
+  "role": "navigation",
+  "meaning": "change the order of the rows",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RE_ORDER",
+  "fluent": [
+   "Re Order",
+   "Reorder"
+  ]
+ },
+ {
+  "name": "ResizeImage",
+  "role": "edit",
+  "meaning": "make a picture larger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RESIZE_IMAGE",
+  "fluent": [
+   "Resize Image"
+  ]
+ },
+ {
+  "name": "ResizeLarge",
+  "role": "edit",
+  "meaning": "make it larger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RESIZE_LARGE",
+  "fluent": [
+   "Resize Large"
+  ]
+ },
+ {
+  "name": "ResizeSmall",
+  "role": "edit",
+  "meaning": "make it smaller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RESIZE_SMALL",
+  "fluent": [
+   "Resize Small"
+  ]
+ },
+ {
+  "name": "ResizeTable",
+  "role": "edit",
+  "meaning": "make a table larger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RESIZE_TABLE",
+  "fluent": [
+   "Resize Table"
+  ]
+ },
+ {
+  "name": "ResizeVideo",
+  "role": "edit",
+  "meaning": "make a video larger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_RESIZE_VIDEO",
+  "fluent": [
+   "Resize Video"
   ]
  },
  {
@@ -42533,6 +46253,63 @@
   ]
  },
  {
+  "name": "ScreenPerson",
+  "role": "media",
+  "meaning": "a person on the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SCREEN_PERSON",
+  "fluent": [
+   "Screen Person"
+  ]
+ },
+ {
+  "name": "ScreenSearch",
+  "role": "media",
+  "meaning": "look for what is on the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SCREEN_SEARCH",
+  "fluent": [
+   "Screen Search"
+  ]
+ },
+ {
+  "name": "SeatAdd",
+  "role": "things",
+  "meaning": "one more seat",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SEAT_ADD",
+  "fluent": [
+   "Seat Add"
+  ]
+ },
+ {
   "name": "SelectObject",
   "role": "edit",
   "meaning": "choose the thing",
@@ -42650,6 +46427,45 @@
   ]
  },
  {
+  "name": "ShareUp",
+  "role": "communication",
+  "meaning": "send it up and out",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHARE_UP",
+  "fluent": [
+   "Share iOS"
+  ]
+ },
+ {
+  "name": "ShiftsActivity",
+  "role": "time",
+  "meaning": "what happened in a shift",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHIFTS_ACTIVITY",
+  "fluent": [
+   "Shifts Activity"
+  ]
+ },
+ {
   "name": "ShiftsAdd",
   "role": "time",
   "meaning": "add shifts",
@@ -42748,6 +46564,45 @@
   ]
  },
  {
+  "name": "SoundSource",
+  "role": "media",
+  "meaning": "where a sound comes from",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SOUND_SOURCE",
+  "fluent": [
+   "Sound Source"
+  ]
+ },
+ {
+  "name": "Space3D",
+  "role": "things",
+  "meaning": "the three directions of space",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SPACE_3_D",
+  "fluent": [
+   "Space 3D"
+  ]
+ },
+ {
   "name": "SparkleCircle",
   "role": "things",
   "meaning": "made by an assistant, in a ring",
@@ -42765,6 +46620,44 @@
   "c": "IM_ICON_SPARKLE_CIRCLE",
   "fluent": [
    "Sparkle Circle"
+  ]
+ },
+ {
+  "name": "SpatulaSpoon",
+  "role": "things",
+  "meaning": "a spatula and a spoon",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SPATULA_SPOON",
+  "fluent": [
+   "Spatula Spoon"
+  ]
+ },
+ {
+  "name": "SplitHint",
+  "role": "edit",
+  "meaning": "where a window would be split",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SPLIT_HINT",
+  "fluent": [
+   "Split Hint"
   ]
  },
  {
@@ -42844,6 +46737,26 @@
   ]
  },
  {
+  "name": "SprayCan",
+  "role": "things",
+  "meaning": "a spray can",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_SPRAY_CAN",
+  "fluent": [
+   "Spray Can"
+  ]
+ },
+ {
   "name": "SquareAdd",
   "role": "edit",
   "meaning": "add a square",
@@ -42881,6 +46794,26 @@
   "c": "IM_ICON_SQUARE_DISMISS",
   "fluent": [
    "Square Dismiss"
+  ]
+ },
+ {
+  "name": "SquareEraser",
+  "role": "edit",
+  "meaning": "rub out a square",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SQUARE_ERASER",
+  "fluent": [
+   "Square Eraser"
   ]
  },
  {
@@ -43139,6 +47072,44 @@
   ]
  },
  {
+  "name": "SwimmingPool",
+  "role": "places",
+  "meaning": "a swimming pool",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SWIMMING_POOL",
+  "fluent": [
+   "Swimming Pool"
+  ]
+ },
+ {
+  "name": "TapDouble",
+  "role": "navigation",
+  "meaning": "tap twice",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TAP_DOUBLE",
+  "fluent": [
+   "Tap Double"
+  ]
+ },
+ {
   "name": "TargetAdd",
   "role": "things",
   "meaning": "add a target",
@@ -43156,6 +47127,25 @@
   "c": "IM_ICON_TARGET_ADD",
   "fluent": [
    "Target Add"
+  ]
+ },
+ {
+  "name": "TargetArrow",
+  "role": "things",
+  "meaning": "right on target",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TARGET_ARROW",
+  "fluent": [
+   "Target Arrow"
   ]
  },
  {
@@ -43199,6 +47189,25 @@
   ]
  },
  {
+  "name": "TetrisApp",
+  "role": "things",
+  "meaning": "a game of falling blocks",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TETRIS_APP",
+  "fluent": [
+   "Tetris App"
+  ]
+ },
+ {
   "name": "TextBoxCheckmark",
   "role": "text",
   "meaning": "a text box, checked",
@@ -43239,6 +47248,26 @@
   ]
  },
  {
+  "name": "TicketDiagonal",
+  "role": "things",
+  "meaning": "a ticket",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TICKET_DIAGONAL",
+  "fluent": [
+   "Ticket Diagonal"
+  ]
+ },
+ {
   "name": "TicketHorizontal",
   "role": "things",
   "meaning": "a ticket",
@@ -43256,6 +47285,25 @@
   "c": "IM_ICON_TICKET_HORIZONTAL",
   "fluent": [
    "Ticket Horizontal"
+  ]
+ },
+ {
+  "name": "TimePicker",
+  "role": "time",
+  "meaning": "choose a time",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TIME_PICKER",
+  "fluent": [
+   "Time Picker"
   ]
  },
  {
@@ -43431,6 +47479,45 @@
   ]
  },
  {
+  "name": "UsbStick",
+  "role": "devices",
+  "meaning": "a memory stick",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_USB_STICK",
+  "fluent": [
+   "Usb Stick"
+  ]
+ },
+ {
+  "name": "ViewDesktop",
+  "role": "navigation",
+  "meaning": "as on the computer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VIEW_DESKTOP",
+  "fluent": [
+   "View Desktop"
+  ]
+ },
+ {
   "name": "VirtualNetwork",
   "role": "devices",
   "meaning": "a virtual network",
@@ -43550,6 +47637,25 @@
   ]
  },
  {
+  "name": "WhiteboardOff",
+  "role": "things",
+  "meaning": "the board: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WHITEBOARD_OFF",
+  "fluent": [
+   "Whiteboard Off"
+  ]
+ },
+ {
   "name": "WifiOff",
   "role": "devices",
   "meaning": "the wireless network: off",
@@ -43566,6 +47672,25 @@
   "c": "IM_ICON_WIFI_OFF",
   "fluent": [
    "WiFi Off"
+  ]
+ },
+ {
+  "name": "WrenchSettings",
+  "role": "things",
+  "meaning": "settings of a repair",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WRENCH_SETTINGS",
+  "fluent": [
+   "Wrench Settings"
   ]
  },
  {
@@ -43669,6 +47794,26 @@
   ]
  },
  {
+  "name": "DocumentHeartPulse",
+  "role": "file",
+  "meaning": "a report on health",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_HEART_PULSE",
+  "fluent": [
+   "Document Heart Pulse"
+  ]
+ },
+ {
   "name": "DocumentMultipleProhibited",
   "role": "file",
   "meaning": "documents may not be used",
@@ -43686,6 +47831,25 @@
   "c": "IM_ICON_DOCUMENT_MULTIPLE_PROHIBITED",
   "fluent": [
    "Document Multiple Prohibited"
+  ]
+ },
+ {
+  "name": "DocumentMultipleSync",
+  "role": "file",
+  "meaning": "documents kept the same",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_MULTIPLE_SYNC",
+  "fluent": [
+   "Document Multiple Sync"
   ]
  },
  {
@@ -43988,6 +48152,26 @@
   ]
  },
  {
+  "name": "DocumentOnePageBeaker",
+  "role": "file",
+  "meaning": "an experiment with one page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_ONE_PAGE_BEAKER",
+  "fluent": [
+   "Document One Page Beaker"
+  ]
+ },
+ {
   "name": "DocumentOnePageColumns",
   "role": "file",
   "meaning": "a page in two columns",
@@ -44167,6 +48351,26 @@
   ]
  },
  {
+  "name": "DocumentPageNumber",
+  "role": "file",
+  "meaning": "the number of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_PAGE_NUMBER",
+  "fluent": [
+   "Document Page Number"
+  ]
+ },
+ {
   "name": "DocumentPageTopCenter",
   "role": "file",
   "meaning": "the number of the page at the top center",
@@ -44224,6 +48428,166 @@
   "c": "IM_ICON_DOCUMENT_PAGE_TOP_RIGHT",
   "fluent": [
    "Document Page Top Right"
+  ]
+ },
+ {
+  "name": "DocumentQueueAdd",
+  "role": "file",
+  "meaning": "add to waiting pages",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_QUEUE_ADD",
+  "fluent": [
+   "Document Queue Add"
+  ]
+ },
+ {
+  "name": "DocumentSplitHint",
+  "role": "file",
+  "meaning": "where a page would be split",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_SPLIT_HINT",
+  "fluent": [
+   "Document Split Hint"
+  ]
+ },
+ {
+  "name": "DocumentTableArrowRight",
+  "role": "file",
+  "meaning": "on to the table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TABLE_ARROW_RIGHT",
+  "fluent": [
+   "Document Table Arrow Right"
+  ]
+ },
+ {
+  "name": "DocumentTableCheckmark",
+  "role": "file",
+  "meaning": "a table that is right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TABLE_CHECKMARK",
+  "fluent": [
+   "Document Table Checkmark"
+  ]
+ },
+ {
+  "name": "DocumentTableSearch",
+  "role": "file",
+  "meaning": "search in a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TABLE_SEARCH",
+  "fluent": [
+   "Document Table Search"
+  ]
+ },
+ {
+  "name": "DocumentTextClock",
+  "role": "file",
+  "meaning": "when a text was written",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TEXT_CLOCK",
+  "fluent": [
+   "Document Text Clock"
+  ]
+ },
+ {
+  "name": "DocumentTextLink",
+  "role": "file",
+  "meaning": "a link to a text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TEXT_LINK",
+  "fluent": [
+   "Document Text Link"
+  ]
+ },
+ {
+  "name": "DocumentTextToolbox",
+  "role": "file",
+  "meaning": "tools for a text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOCUMENT_TEXT_TOOLBOX",
+  "fluent": [
+   "Document Text Toolbox"
   ]
  },
  {
@@ -44307,6 +48671,26 @@
   ]
  },
  {
+  "name": "MailArrowDoubleBack",
+  "role": "communication",
+  "meaning": "answer everybody",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MAIL_ARROW_DOUBLE_BACK",
+  "fluent": [
+   "Mail Arrow Double Back"
+  ]
+ },
+ {
   "name": "MailArrowDown",
   "role": "communication",
   "meaning": "fetch mail",
@@ -44364,6 +48748,26 @@
   "c": "IM_ICON_MAIL_ARROW_UP",
   "fluent": [
    "Mail Arrow Up"
+  ]
+ },
+ {
+  "name": "MailDataBar",
+  "role": "communication",
+  "meaning": "how much mail",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MAIL_DATA_BAR",
+  "fluent": [
+   "Mail Data Bar"
   ]
  },
  {
@@ -44527,6 +48931,26 @@
   ]
  },
  {
+  "name": "CalendarArrowCounterclockwise",
+  "role": "time",
+  "meaning": "the calendar, as it was",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_ARROW_COUNTERCLOCKWISE",
+  "fluent": [
+   "Calendar Arrow Counterclockwise"
+  ]
+ },
+ {
   "name": "CalendarArrowDown",
   "role": "time",
   "meaning": "fetch the calendar",
@@ -44667,6 +49091,26 @@
   ]
  },
  {
+  "name": "CalendarWeekStart",
+  "role": "time",
+  "meaning": "the day on which the week starts",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_CALENDAR_WEEK_START",
+  "fluent": [
+   "Calendar Week Start"
+  ]
+ },
+ {
   "name": "PersonArrowLeft",
   "role": "people",
   "meaning": "move a person back",
@@ -44764,6 +49208,86 @@
   "c": "IM_ICON_PERSON_SQUARE_CHECKMARK",
   "fluent": [
    "Person Square Checkmark"
+  ]
+ },
+ {
+  "name": "PeopleTeamAdd",
+  "role": "people",
+  "meaning": "add to the team",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PEOPLE_TEAM_ADD",
+  "fluent": [
+   "People Team Add"
+  ]
+ },
+ {
+  "name": "PeopleTeamDelete",
+  "role": "people",
+  "meaning": "take away the team",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PEOPLE_TEAM_DELETE",
+  "fluent": [
+   "People Team Delete"
+  ]
+ },
+ {
+  "name": "ImageArrowBack",
+  "role": "media",
+  "meaning": "back to the picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_ARROW_BACK",
+  "fluent": [
+   "Image Arrow Back"
+  ]
+ },
+ {
+  "name": "ImageArrowCounterclockwise",
+  "role": "media",
+  "meaning": "a picture, as it was",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_IMAGE_ARROW_COUNTERCLOCKWISE",
+  "fluent": [
+   "Image Arrow Counterclockwise"
   ]
  },
  {
@@ -45432,6 +49956,44 @@
   ]
  },
  {
+  "name": "TableSimpleExclude",
+  "role": "layout",
+  "meaning": "not this cell",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TABLE_SIMPLE_EXCLUDE",
+  "fluent": [
+   "Table Simple Exclude"
+  ]
+ },
+ {
+  "name": "TableSimpleInclude",
+  "role": "layout",
+  "meaning": "this cell too",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TABLE_SIMPLE_INCLUDE",
+  "fluent": [
+   "Table Simple Include"
+  ]
+ },
+ {
   "name": "TableSimpleMultiple",
   "role": "layout",
   "meaning": "more tables of two by two",
@@ -45567,6 +50129,25 @@
   "c": "IM_ICON_TEXT_ADD_SPACE_BEFORE",
   "fluent": [
    "Text Add Space Before"
+  ]
+ },
+ {
+  "name": "TextArrowDownRightColumn",
+  "role": "text",
+  "meaning": "the text goes on in the next column",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_ARROW_DOWN_RIGHT_COLUMN",
+  "fluent": [
+   "Text Arrow Down Right Column"
   ]
  },
  {
@@ -46137,6 +50718,25 @@
   ]
  },
  {
+  "name": "TextBulletListTree",
+  "role": "text",
+  "meaning": "a list with steps",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_BULLET_LIST_TREE",
+  "fluent": [
+   "Text Bullet List Tree"
+  ]
+ },
+ {
   "name": "TextCaseLowercase",
   "role": "text",
   "meaning": "small letters",
@@ -46284,6 +50884,26 @@
   ]
  },
  {
+  "name": "TextColumnOneWideLightning",
+  "role": "text",
+  "meaning": "one wide column, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_COLUMN_ONE_WIDE_LIGHTNING",
+  "fluent": [
+   "Text Column One Wide Lightning"
+  ]
+ },
+ {
   "name": "TextColumnThree",
   "role": "text",
   "meaning": "text in three columns",
@@ -46356,6 +50976,25 @@
   ]
  },
  {
+  "name": "TextColumnWide",
+  "role": "text",
+  "meaning": "two wide columns",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_COLUMN_WIDE",
+  "fluent": [
+   "Text Column Wide"
+  ]
+ },
+ {
   "name": "TextDescription",
   "role": "text",
   "meaning": "a title with its text",
@@ -46394,6 +51033,101 @@
   "fluent": [
    "Text Direction Horizontal LTR",
    "Text Direction Horizontal RTL"
+  ]
+ },
+ {
+  "name": "TextDirectionRotate270Right",
+  "role": "text",
+  "meaning": "text that is read upwards, its lines one after the other to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DIRECTION_ROTATE_270_RIGHT",
+  "fluent": [
+   "Text Direction Rotate 270 Right"
+  ]
+ },
+ {
+  "name": "TextDirectionRotate315Right",
+  "role": "text",
+  "meaning": "text that rises to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DIRECTION_ROTATE_315_RIGHT",
+  "fluent": [
+   "Text Direction Rotate 315 Right"
+  ]
+ },
+ {
+  "name": "TextDirectionRotate45Right",
+  "role": "text",
+  "meaning": "text that falls to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DIRECTION_ROTATE_45_RIGHT",
+  "fluent": [
+   "Text Direction Rotate 45 Right"
+  ]
+ },
+ {
+  "name": "TextDirectionRotate90Left",
+  "role": "text",
+  "meaning": "text that is read upwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DIRECTION_ROTATE_90_LEFT",
+  "fluent": [
+   "Text Direction Rotate 90 Left"
+  ]
+ },
+ {
+  "name": "TextDirectionRotate90Right",
+  "role": "text",
+  "meaning": "text that is read downwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_DIRECTION_ROTATE_90_RIGHT",
+  "fluent": [
+   "Text Direction Rotate 90 Right"
   ]
  },
  {
@@ -47003,6 +51737,25 @@
   ]
  },
  {
+  "name": "TextListRomanNumeralLowercase",
+  "role": "text",
+  "meaning": "a list with small Roman numerals",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_LIST_ROMAN_NUMERAL_LOWERCASE",
+  "fluent": [
+   "Text List Roman Numeral Lowercase"
+  ]
+ },
+ {
   "name": "TextListRomanNumeralUppercase",
   "role": "text",
   "meaning": "a list with Roman numbers",
@@ -47062,6 +51815,25 @@
   ]
  },
  {
+  "name": "TextParagraphDirection",
+  "role": "text",
+  "meaning": "the way a paragraph is read",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_PARAGRAPH_DIRECTION",
+  "fluent": [
+   "Text Paragraph Direction"
+  ]
+ },
+ {
   "name": "TextParagraphDirectionLeft",
   "role": "text",
   "meaning": "the paragraph runs to the left",
@@ -47116,6 +51888,25 @@
   "c": "IM_ICON_TEXT_PERIOD_ASTERISK",
   "fluent": [
    "Text Period Asterisk"
+  ]
+ },
+ {
+  "name": "TextPositionBehind",
+  "role": "text",
+  "meaning": "the text goes on behind a picture",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_POSITION_BEHIND",
+  "fluent": [
+   "Text Position Behind"
   ]
  },
  {
@@ -47215,6 +52006,25 @@
   "c": "IM_ICON_TEXT_POSITION_SQUARE_RIGHT",
   "fluent": [
    "Text Position Square Right"
+  ]
+ },
+ {
+  "name": "TextPositionThrough",
+  "role": "text",
+  "meaning": "the text goes on through a picture",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEXT_POSITION_THROUGH",
+  "fluent": [
+   "Text Position Through"
   ]
  },
  {
@@ -47529,6 +52339,25 @@
   ]
  },
  {
+  "name": "WindowColumnOneFourthLeftFocusTop",
+  "role": "navigation",
+  "meaning": "a window with a narrow column at the left, its top chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_WINDOW_COLUMN_ONE_FOURTH_LEFT_FOCUS_TOP",
+  "fluent": [
+   "Window Column One Fourth Left Focus Top"
+  ]
+ },
+ {
   "name": "WindowDevEdit",
   "role": "navigation",
   "meaning": "edit in a window",
@@ -47810,6 +52639,45 @@
   ]
  },
  {
+  "name": "TabDesktopMultipleBottom",
+  "role": "navigation",
+  "meaning": "more tabs, at the lower edge",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TAB_DESKTOP_MULTIPLE_BOTTOM",
+  "fluent": [
+   "Tab Desktop Multiple Bottom"
+  ]
+ },
+ {
+  "name": "TabDesktopNewPage",
+  "role": "navigation",
+  "meaning": "a new page in a tab",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TAB_DESKTOP_NEW_PAGE",
+  "fluent": [
+   "Tab Desktop New Page"
+  ]
+ },
+ {
   "name": "TabDesktopSearch",
   "role": "navigation",
   "meaning": "search in a tab",
@@ -47890,6 +52758,26 @@
   ]
  },
  {
+  "name": "ServerSurfaceMultiple",
+  "role": "devices",
+  "meaning": "servers side by side",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SERVER_SURFACE_MULTIPLE",
+  "fluent": [
+   "Server Surface Multiple"
+  ]
+ },
+ {
   "name": "CloudArrowRight",
   "role": "things",
   "meaning": "move the cloud on",
@@ -47967,6 +52855,26 @@
   "c": "IM_ICON_LOCK_CLOSED_KEY",
   "fluent": [
    "Lock Closed Key"
+  ]
+ },
+ {
+  "name": "ArchiveArrowBack",
+  "role": "file",
+  "meaning": "back from the archive",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARCHIVE_ARROW_BACK",
+  "fluent": [
+   "Archive Arrow Back"
   ]
  },
  {
@@ -48070,6 +52978,28 @@
   ]
  },
  {
+  "name": "ClipboardTaskList",
+  "role": "file",
+  "meaning": "tasks on the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLIPBOARD_TASK_LIST",
+  "fluent": [
+   "Clipboard Task List LTR",
+   "Clipboard Task List RTL",
+   "Clipboard Task List"
+  ]
+ },
+ {
   "name": "ClipboardText",
   "role": "file",
   "meaning": "the clipboard with text",
@@ -48109,6 +53039,46 @@
   "c": "IM_ICON_NOTEBOOK_QUESTION_MARK",
   "fluent": [
    "Notebook Question Mark"
+  ]
+ },
+ {
+  "name": "NotebookSectionArrowRight",
+  "role": "file",
+  "meaning": "on to the section",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_NOTEBOOK_SECTION_ARROW_RIGHT",
+  "fluent": [
+   "Notebook Section Arrow Right"
+  ]
+ },
+ {
+  "name": "BookArrowClockwise",
+  "role": "file",
+  "meaning": "a book, once more",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BOOK_ARROW_CLOCKWISE",
+  "fluent": [
+   "Book Arrow Clockwise"
   ]
  },
  {
@@ -48209,6 +53179,26 @@
   "c": "IM_ICON_CHAT_ARROW_BACK",
   "fluent": [
    "Chat Arrow Back"
+  ]
+ },
+ {
+  "name": "ChatArrowDoubleBack",
+  "role": "communication",
+  "meaning": "answer everybody in the chat",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CHAT_ARROW_DOUBLE_BACK",
+  "fluent": [
+   "Chat Arrow Double Back"
   ]
  },
  {
@@ -48369,6 +53359,26 @@
   "c": "IM_ICON_PHONE_PAGE_HEADER",
   "fluent": [
    "Phone Page Header"
+  ]
+ },
+ {
+  "name": "PhoneScreenTime",
+  "role": "communication",
+  "meaning": "time at the phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PHONE_SCREEN_TIME",
+  "fluent": [
+   "Phone Screen Time"
   ]
  },
  {
@@ -48552,6 +53562,26 @@
   ]
  },
  {
+  "name": "LocationTargetSquare",
+  "role": "navigation",
+  "meaning": "a place in the sights, in a square",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_LOCATION_TARGET_SQUARE",
+  "fluent": [
+   "Location Target Square"
+  ]
+ },
+ {
   "name": "StarArrowRight",
   "role": "status",
   "meaning": "move a favourite on",
@@ -48569,6 +53599,63 @@
   "c": "IM_ICON_STAR_ARROW_RIGHT",
   "fluent": [
    "Star Arrow Right"
+  ]
+ },
+ {
+  "name": "StarArrowRightEnd",
+  "role": "status",
+  "meaning": "on to the favourite",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_STAR_ARROW_RIGHT_END",
+  "fluent": [
+   "Star Arrow Right End"
+  ]
+ },
+ {
+  "name": "StarArrowRightStart",
+  "role": "status",
+  "meaning": "on from the favourite",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_STAR_ARROW_RIGHT_START",
+  "fluent": [
+   "Star Arrow Right Start"
+  ]
+ },
+ {
+  "name": "StarLineHorizontal3",
+  "role": "status",
+  "meaning": "lines, marked",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_STAR_LINE_HORIZONTAL_3",
+  "fluent": [
+   "Star Line Horizontal 3"
   ]
  },
  {
@@ -48629,6 +53716,25 @@
   ]
  },
  {
+  "name": "CheckmarkTextBullet",
+  "role": "status",
+  "meaning": "a list of what is done",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_CHECKMARK_TEXT_BULLET",
+  "fluent": [
+   "Checkmark Text Bullet"
+  ]
+ },
+ {
   "name": "CheckmarkUnderlineCircle",
   "role": "status",
   "meaning": "checked and underlined, in a ring",
@@ -48668,6 +53774,26 @@
   ]
  },
  {
+  "name": "CircleMultipleConcentricDashes",
+  "role": "edit",
+  "meaning": "a circle in a ring of dashes",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CIRCLE_MULTIPLE_CONCENTRIC_DASHES",
+  "fluent": [
+   "Circle Multiple Concentric Dashes"
+  ]
+ },
+ {
   "name": "CircleHalfFill",
   "role": "edit",
   "meaning": "a ring with one half solid",
@@ -48683,6 +53809,25 @@
   "c": "IM_ICON_CIRCLE_HALF_FILL",
   "fluent": [
    "Circle Half Fill"
+  ]
+ },
+ {
+  "name": "CircleHintCursor",
+  "role": "edit",
+  "meaning": "point at the place",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CIRCLE_HINT_CURSOR",
+  "fluent": [
+   "Circle Hint Cursor"
   ]
  },
  {
@@ -48702,6 +53847,24 @@
   "c": "IM_ICON_CIRCLE_HINT_DISMISS",
   "fluent": [
    "Circle Hint Dismiss"
+  ]
+ },
+ {
+  "name": "CircleHintHalfVertical",
+  "role": "edit",
+  "meaning": "a circle, half of it there",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CIRCLE_HINT_HALF_VERTICAL",
+  "fluent": [
+   "Circle Hint Half Vertical"
   ]
  },
  {
@@ -48974,6 +54137,25 @@
   ]
  },
  {
+  "name": "ArrowCircleDownDouble",
+  "role": "navigation",
+  "meaning": "down two steps",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_CIRCLE_DOWN_DOUBLE",
+  "fluent": [
+   "Arrow Circle Down Double"
+  ]
+ },
+ {
   "name": "ArrowCircleDownRight",
   "role": "navigation",
   "meaning": "an arrow to the lower right in a ring",
@@ -48991,6 +54173,26 @@
   "c": "IM_ICON_ARROW_CIRCLE_DOWN_RIGHT",
   "fluent": [
    "Arrow Circle Down Right"
+  ]
+ },
+ {
+  "name": "ArrowCircleDownUp",
+  "role": "navigation",
+  "meaning": "down and up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_CIRCLE_DOWN_UP",
+  "fluent": [
+   "Arrow Circle Down Up"
   ]
  },
  {
@@ -49091,6 +54293,25 @@
   "c": "IM_ICON_ARROW_CIRCLE_UP_RIGHT",
   "fluent": [
    "Arrow Circle Up Right"
+  ]
+ },
+ {
+  "name": "ArrowCounterclockwiseInfo",
+  "role": "navigation",
+  "meaning": "about the way back",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_COUNTERCLOCKWISE_INFO",
+  "fluent": [
+   "Arrow Counterclockwise Info"
   ]
  },
  {
@@ -49293,6 +54514,105 @@
   "c": "IM_ICON_ARROW_EXPORT_UP",
   "fluent": [
    "Arrow Export Up"
+  ]
+ },
+ {
+  "name": "ArrowFitIn",
+  "role": "navigation",
+  "meaning": "as narrow as it can be",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FIT_IN",
+  "fluent": [
+   "Arrow Fit In"
+  ]
+ },
+ {
+  "name": "ArrowFlowDiagonalUpRight",
+  "role": "navigation",
+  "meaning": "from here straight up to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FLOW_DIAGONAL_UP_RIGHT",
+  "fluent": [
+   "Arrow Flow Diagonal Up Right"
+  ]
+ },
+ {
+  "name": "ArrowFlowSquareMultiple",
+  "role": "navigation",
+  "meaning": "on to more than one",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FLOW_SQUARE_MULTIPLE",
+  "fluent": [
+   "Arrow Flow Square Multiple"
+  ]
+ },
+ {
+  "name": "ArrowFlowUpRight",
+  "role": "navigation",
+  "meaning": "from here up and to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FLOW_UP_RIGHT",
+  "fluent": [
+   "Arrow Flow Up Right"
+  ]
+ },
+ {
+  "name": "ArrowFlowUpRightRectangleMultiple",
+  "role": "navigation",
+  "meaning": "up and on to more than one",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_FLOW_UP_RIGHT_RECTANGLE_MULTIPLE",
+  "fluent": [
+   "Arrow Flow Up Right Rectangle Multiple"
   ]
  },
  {
@@ -49515,6 +54835,25 @@
   ]
  },
  {
+  "name": "ArrowSortDown",
+  "role": "navigation",
+  "meaning": "in order, downwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_SORT_DOWN",
+  "fluent": [
+   "Arrow Sort Down"
+  ]
+ },
+ {
   "name": "ArrowSortDownLines",
   "role": "navigation",
   "meaning": "sort lines downwards",
@@ -49531,6 +54870,25 @@
   "c": "IM_ICON_ARROW_SORT_DOWN_LINES",
   "fluent": [
    "Arrow Sort Down Lines"
+  ]
+ },
+ {
+  "name": "ArrowSortUp",
+  "role": "navigation",
+  "meaning": "in order, upwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_SORT_UP",
+  "fluent": [
+   "Arrow Sort Up"
   ]
  },
  {
@@ -49742,6 +55100,82 @@
   "c": "IM_ICON_ARROW_TRENDING_CHECKMARK",
   "fluent": [
    "Arrow Trending Checkmark"
+  ]
+ },
+ {
+  "name": "ArrowTrendingLines",
+  "role": "navigation",
+  "meaning": "bars and where they are going",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_TRENDING_LINES",
+  "fluent": [
+   "Arrow Trending Lines"
+  ]
+ },
+ {
+  "name": "ArrowTrendingSettings",
+  "role": "navigation",
+  "meaning": "settings of a rise",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_TRENDING_SETTINGS",
+  "fluent": [
+   "Arrow Trending Settings"
+  ]
+ },
+ {
+  "name": "ArrowTrendingSparkle",
+  "role": "navigation",
+  "meaning": "a rise that was found for you",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_TRENDING_SPARKLE",
+  "fluent": [
+   "Arrow Trending Sparkle"
+  ]
+ },
+ {
+  "name": "ArrowTrendingText",
+  "role": "navigation",
+  "meaning": "what the rise says",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_TRENDING_TEXT",
+  "fluent": [
+   "Arrow Trending Text"
   ]
  },
  {
@@ -50031,6 +55465,44 @@
   "c": "IM_ICON_ARROW_UP_RIGHT",
   "fluent": [
    "Arrow Up Right"
+  ]
+ },
+ {
+  "name": "ArrowUpRightDashes",
+  "role": "navigation",
+  "meaning": "a dashed way up and to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_UP_RIGHT_DASHES",
+  "fluent": [
+   "Arrow Up Right Dashes"
+  ]
+ },
+ {
+  "name": "ArrowWrapUpToDown",
+  "role": "navigation",
+  "meaning": "up, over and down again",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_ARROW_WRAP_UP_TO_DOWN",
+  "fluent": [
+   "Arrow Wrap Up To Down"
   ]
  },
  {
@@ -50326,6 +55798,26 @@
   "c": "IM_ICON_PANEL_RIGHT_GALLERY",
   "fluent": [
    "Panel Right Gallery"
+  ]
+ },
+ {
+  "name": "PanelSeparateWindow",
+  "role": "navigation",
+  "meaning": "take a panel out into its own window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_PANEL_SEPARATE_WINDOW",
+  "fluent": [
+   "Panel Separate Window"
   ]
  },
  {
@@ -50653,6 +56145,25 @@
   "c": "IM_ICON_LAYOUT_COLUMN_ONE_THIRD_RIGHT",
   "fluent": [
    "Layout Column One Third Right"
+  ]
+ },
+ {
+  "name": "LayoutColumnOneThirdRightHint",
+  "role": "layout",
+  "meaning": "where a narrow column at the right would stand",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_LAYOUT_COLUMN_ONE_THIRD_RIGHT_HINT",
+  "fluent": [
+   "Layout Column One Third Right Hint"
   ]
  },
  {
@@ -51646,6 +57157,25 @@
   ]
  },
  {
+  "name": "CodeTextEdit",
+  "role": "text",
+  "meaning": "change code and text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CODE_TEXT_EDIT",
+  "fluent": [
+   "Code Text Edit"
+  ]
+ },
+ {
   "name": "CodeTSRectangle",
   "role": "text",
   "meaning": "a file with code in TypeScript",
@@ -51681,6 +57211,46 @@
   "c": "IM_ICON_CODE_VB_RECTANGLE",
   "fluent": [
    "Code VB Rectangle"
+  ]
+ },
+ {
+  "name": "BranchRequestClosed",
+  "role": "data",
+  "meaning": "the branch was not taken in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BRANCH_REQUEST_CLOSED",
+  "fluent": [
+   "Branch Request Closed"
+  ]
+ },
+ {
+  "name": "BranchRequestDraft",
+  "role": "data",
+  "meaning": "a branch to be brought in, not ready yet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BRANCH_REQUEST_DRAFT",
+  "fluent": [
+   "Branch Request Draft"
   ]
  },
  {
@@ -51721,6 +57291,25 @@
   "c": "IM_ICON_DESKTOP_ARROW_RIGHT",
   "fluent": [
    "Desktop Arrow Right"
+  ]
+ },
+ {
+  "name": "KeyboardLayoutResize",
+  "role": "devices",
+  "meaning": "a wider keyboard",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_KEYBOARD_LAYOUT_RESIZE",
+  "fluent": [
+   "Keyboard Layout Resize"
   ]
  },
  {
@@ -51944,6 +57533,46 @@
   ]
  },
  {
+  "name": "ClockArrowDownload",
+  "role": "time",
+  "meaning": "fetch it later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CLOCK_ARROW_DOWNLOAD",
+  "fluent": [
+   "Clock Arrow Download"
+  ]
+ },
+ {
+  "name": "VideoChevronDown",
+  "role": "media",
+  "meaning": "more for the picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_VIDEO_CHEVRON_DOWN",
+  "fluent": [
+   "Video Chevron Down"
+  ]
+ },
+ {
   "name": "VideoClipMultiple",
   "role": "media",
   "meaning": "more clips",
@@ -51961,6 +57590,26 @@
   "c": "IM_ICON_VIDEO_CLIP_MULTIPLE",
   "fluent": [
    "Video Clip Multiple"
+  ]
+ },
+ {
+  "name": "VideoPlayPause",
+  "role": "media",
+  "meaning": "play or pause",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VIDEO_PLAY_PAUSE",
+  "fluent": [
+   "Video Play Pause"
   ]
  },
  {
@@ -52042,6 +57691,25 @@
   ]
  },
  {
+  "name": "PlayCircleHintHalf",
+  "role": "media",
+  "meaning": "play what is half there",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PLAY_CIRCLE_HINT_HALF",
+  "fluent": [
+   "Play Circle Hint Half"
+  ]
+ },
+ {
   "name": "SaveArrowRight",
   "role": "file",
   "meaning": "move a saved file on",
@@ -52059,6 +57727,103 @@
   "c": "IM_ICON_SAVE_ARROW_RIGHT",
   "fluent": [
    "Save Arrow Right"
+  ]
+ },
+ {
+  "name": "EditArrowBack",
+  "role": "edit",
+  "meaning": "back to the change",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_EDIT_ARROW_BACK",
+  "fluent": [
+   "Edit Arrow Back"
+  ]
+ },
+ {
+  "name": "EditLineHorizontal3",
+  "role": "edit",
+  "meaning": "change lines",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_EDIT_LINE_HORIZONTAL_3",
+  "fluent": [
+   "Edit Line Horizontal 3"
+  ]
+ },
+ {
+  "name": "PaintBrushArrowDown",
+  "role": "edit",
+  "meaning": "take the style",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PAINT_BRUSH_ARROW_DOWN",
+  "fluent": [
+   "Paint Brush Arrow Down"
+  ]
+ },
+ {
+  "name": "PaintBrushArrowUp",
+  "role": "edit",
+  "meaning": "give the style",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PAINT_BRUSH_ARROW_UP",
+  "fluent": [
+   "Paint Brush Arrow Up"
+  ]
+ },
+ {
+  "name": "PaintBrushSubtract",
+  "role": "edit",
+  "meaning": "take the style away",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PAINT_BRUSH_SUBTRACT",
+  "fluent": [
+   "Paint Brush Subtract"
   ]
  },
  {
@@ -52139,6 +57904,26 @@
   "c": "IM_ICON_SLIDE_MULTIPLE_SEARCH",
   "fluent": [
    "Slide Multiple Search"
+  ]
+ },
+ {
+  "name": "SlideTextCall",
+  "role": "file",
+  "meaning": "a slide in a call",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SLIDE_TEXT_CALL",
+  "fluent": [
+   "Slide Text Call"
   ]
  },
  {
@@ -52320,6 +58105,25 @@
   ]
  },
  {
+  "name": "ListBarTreeOffset",
+  "role": "navigation",
+  "meaning": "bars in steps",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_LIST_BAR_TREE_OFFSET",
+  "fluent": [
+   "List Bar Tree Offset"
+  ]
+ },
+ {
   "name": "TaskListAdd",
   "role": "things",
   "meaning": "add a list of tasks",
@@ -52336,6 +58140,26 @@
   "c": "IM_ICON_TASK_LIST_ADD",
   "fluent": [
    "Task List Add"
+  ]
+ },
+ {
+  "name": "TaskListRectangle",
+  "role": "things",
+  "meaning": "tasks on a card",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_TASK_LIST_RECTANGLE",
+  "fluent": [
+   "Task List Rectangle"
   ]
  },
  {
@@ -52476,6 +58300,26 @@
   "c": "IM_ICON_COLUMN_DOUBLE_COMPARE",
   "fluent": [
    "Column Double Compare"
+  ]
+ },
+ {
+  "name": "ColumnSingleCompare",
+  "role": "layout",
+  "meaning": "one column beside another",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COLUMN_SINGLE_COMPARE",
+  "fluent": [
+   "Column Single Compare"
   ]
  },
  {
@@ -53245,6 +59089,44 @@
   ]
  },
  {
+  "name": "MathFormatLinear",
+  "role": "text",
+  "meaning": "a fraction on one line",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MATH_FORMAT_LINEAR",
+  "fluent": [
+   "Math Format Linear"
+  ]
+ },
+ {
+  "name": "MathFormatProfessional",
+  "role": "text",
+  "meaning": "a fraction, one above the other",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MATH_FORMAT_PROFESSIONAL",
+  "fluent": [
+   "Math Format Professional"
+  ]
+ },
+ {
   "name": "ShoppingBagAdd",
   "role": "places",
   "meaning": "add the shopping bag",
@@ -53405,6 +59287,26 @@
   ]
  },
  {
+  "name": "WalletCreditCard",
+  "role": "things",
+  "meaning": "a card in the wallet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WALLET_CREDIT_CARD",
+  "fluent": [
+   "Wallet Credit Card"
+  ]
+ },
+ {
   "name": "GiftCardAdd",
   "role": "things",
   "meaning": "add a gift card",
@@ -53465,6 +59367,65 @@
   ]
  },
  {
+  "name": "WeatherBlowingSnow",
+  "role": "time",
+  "meaning": "blowing snow",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_BLOWING_SNOW",
+  "fluent": [
+   "Weather Blowing Snow"
+  ]
+ },
+ {
+  "name": "WeatherHailDay",
+  "role": "time",
+  "meaning": "hail by day",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_HAIL_DAY",
+  "fluent": [
+   "Weather Hail Day"
+  ]
+ },
+ {
+  "name": "WeatherHailNight",
+  "role": "time",
+  "meaning": "hail by night",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_HAIL_NIGHT",
+  "fluent": [
+   "Weather Hail Night"
+  ]
+ },
+ {
   "name": "WeatherPartlyCloudyDay",
   "role": "time",
   "meaning": "sun and clouds",
@@ -53485,6 +59446,66 @@
   ]
  },
  {
+  "name": "WeatherPartlyCloudyNight",
+  "role": "time",
+  "meaning": "moon and clouds",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_PARTLY_CLOUDY_NIGHT",
+  "fluent": [
+   "Weather Partly Cloudy Night"
+  ]
+ },
+ {
+  "name": "WeatherRainShowersDay",
+  "role": "time",
+  "meaning": "showers by day",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_RAIN_SHOWERS_DAY",
+  "fluent": [
+   "Weather Rain Showers Day"
+  ]
+ },
+ {
+  "name": "WeatherRainShowersNight",
+  "role": "time",
+  "meaning": "showers by night",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_RAIN_SHOWERS_NIGHT",
+  "fluent": [
+   "Weather Rain Showers Night"
+  ]
+ },
+ {
   "name": "WeatherRainSnow",
   "role": "time",
   "meaning": "rain and snow",
@@ -53502,6 +59523,46 @@
   "c": "IM_ICON_WEATHER_RAIN_SNOW",
   "fluent": [
    "Weather Rain Snow"
+  ]
+ },
+ {
+  "name": "WeatherSnowShowerDay",
+  "role": "time",
+  "meaning": "a snow shower by day",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_SNOW_SHOWER_DAY",
+  "fluent": [
+   "Weather Snow Shower Day"
+  ]
+ },
+ {
+  "name": "WeatherSnowShowerNight",
+  "role": "time",
+  "meaning": "a snow shower by night",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_WEATHER_SNOW_SHOWER_NIGHT",
+  "fluent": [
+   "Weather Snow Shower Night"
   ]
  },
  {
@@ -53625,6 +59686,26 @@
   ]
  },
  {
+  "name": "CalculatorArrowClockwise",
+  "role": "data",
+  "meaning": "the calculator, once more",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CALCULATOR_ARROW_CLOCKWISE",
+  "fluent": [
+   "Calculator Arrow Clockwise"
+  ]
+ },
+ {
   "name": "ChannelArrowLeft",
   "role": "communication",
   "meaning": "move a channel back",
@@ -53723,6 +59804,26 @@
   ]
  },
  {
+  "name": "DeleteArrowBack",
+  "role": "things",
+  "meaning": "back from the bin",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_DELETE_ARROW_BACK",
+  "fluent": [
+   "Delete Arrow Back"
+  ]
+ },
+ {
   "name": "DoorArrowLeft",
   "role": "places",
   "meaning": "move a door back",
@@ -53763,6 +59864,26 @@
   ]
  },
  {
+  "name": "DrawerArrowDownload",
+  "role": "file",
+  "meaning": "fetch into the drawer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DRAWER_ARROW_DOWNLOAD",
+  "fluent": [
+   "Drawer Arrow Download"
+  ]
+ },
+ {
   "name": "FilmstripArrowUp",
   "role": "media",
   "meaning": "send a film up",
@@ -53780,6 +59901,25 @@
   "c": "IM_ICON_FILMSTRIP_ARROW_UP",
   "fluent": [
    "Filmstrip Arrow Up"
+  ]
+ },
+ {
+  "name": "MentionArrowDown",
+  "role": "communication",
+  "meaning": "go to the next mention",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MENTION_ARROW_DOWN",
+  "fluent": [
+   "Mention Arrow Down"
   ]
  },
  {
@@ -53961,6 +60101,64 @@
   ]
  },
  {
+  "name": "AnimalPawPrint",
+  "role": "things",
+  "meaning": "the print of a paw",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_ANIMAL_PAW_PRINT",
+  "fluent": [
+   "Animal Paw Print"
+  ]
+ },
+ {
+  "name": "AppFolderHint",
+  "role": "navigation",
+  "meaning": "a place for programs",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_APP_FOLDER_HINT",
+  "fluent": [
+   "App Folder Hint"
+  ]
+ },
+ {
+  "name": "AppsBulletList",
+  "role": "navigation",
+  "meaning": "programs, one below the other",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_APPS_BULLET_LIST",
+  "fluent": [
+   "Apps Bullet List"
+  ]
+ },
+ {
   "name": "BarcodeScannerAdd",
   "role": "devices",
   "meaning": "add a bar code reader",
@@ -53996,6 +60194,45 @@
   "c": "IM_ICON_BARCODE_SCANNER_DISMISS",
   "fluent": [
    "Barcode Scanner Dismiss"
+  ]
+ },
+ {
+  "name": "BezierCurveSquare",
+  "role": "edit",
+  "meaning": "a curve and its handles",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_BEZIER_CURVE_SQUARE",
+  "fluent": [
+   "Bezier Curve Square"
+  ]
+ },
+ {
+  "name": "BroadActivityFeed",
+  "role": "communication",
+  "meaning": "what has happened, the newest first",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_BROAD_ACTIVITY_FEED",
+  "fluent": [
+   "Broad Activity Feed"
   ]
  },
  {
@@ -54228,6 +60465,86 @@
   ]
  },
  {
+  "name": "CompassTrueNorth",
+  "role": "navigation",
+  "meaning": "to the north",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_COMPASS_TRUE_NORTH",
+  "fluent": [
+   "Compass True North"
+  ]
+ },
+ {
+  "name": "ContactCardGroup",
+  "role": "communication",
+  "meaning": "a contact of a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONTACT_CARD_GROUP",
+  "fluent": [
+   "Contact Card Group"
+  ]
+ },
+ {
+  "name": "ContactCardLink",
+  "role": "communication",
+  "meaning": "a link to a contact",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONTACT_CARD_LINK",
+  "fluent": [
+   "Contact Card Link"
+  ]
+ },
+ {
+  "name": "ContactCardRibbon",
+  "role": "communication",
+  "meaning": "a contact with an award",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONTACT_CARD_RIBBON",
+  "fluent": [
+   "Contact Card Ribbon"
+  ]
+ },
+ {
   "name": "ContentViewGallery",
   "role": "layout",
   "meaning": "four parts of a view",
@@ -54265,6 +60582,25 @@
   "c": "IM_ICON_CONTENT_VIEW_GALLERY_LIGHTNING",
   "fluent": [
    "Content View Gallery Lightning"
+  ]
+ },
+ {
+  "name": "ContractUpRight",
+  "role": "navigation",
+  "meaning": "smaller, from the upper right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_CONTRACT_UP_RIGHT",
+  "fluent": [
+   "Contract Up Right"
   ]
  },
  {
@@ -54348,6 +60684,66 @@
   ]
  },
  {
+  "name": "DeviceMeetingRoom",
+  "role": "devices",
+  "meaning": "a room to meet in, with its screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DEVICE_MEETING_ROOM",
+  "fluent": [
+   "Device Meeting Room"
+  ]
+ },
+ {
+  "name": "DeviceMeetingRoomBar",
+  "role": "devices",
+  "meaning": "a room to meet in, with a sound bar",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DEVICE_MEETING_ROOM_BAR",
+  "fluent": [
+   "Device Meeting Room Bar"
+  ]
+ },
+ {
+  "name": "DeviceMeetingRoomRemote",
+  "role": "devices",
+  "meaning": "a room to meet in, and what controls it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DEVICE_MEETING_ROOM_REMOTE",
+  "fluent": [
+   "Device Meeting Room Remote"
+  ]
+ },
+ {
   "name": "DismissSquareMultiple",
   "role": "edit",
   "meaning": "dismiss them all",
@@ -54422,6 +60818,44 @@
   "c": "IM_ICON_DOUBLE_SWIPE_UP",
   "fluent": [
    "Double Swipe Up"
+  ]
+ },
+ {
+  "name": "DoubleTapSwipeDown",
+  "role": "navigation",
+  "meaning": "tap twice, then swipe down",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOUBLE_TAP_SWIPE_DOWN",
+  "fluent": [
+   "Double Tap Swipe Down"
+  ]
+ },
+ {
+  "name": "DoubleTapSwipeUp",
+  "role": "navigation",
+  "meaning": "tap twice, then swipe up",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DOUBLE_TAP_SWIPE_UP",
+  "fluent": [
+   "Double Tap Swipe Up"
   ]
  },
  {
@@ -54544,6 +60978,26 @@
   ]
  },
  {
+  "name": "DualScreenDesktop",
+  "role": "devices",
+  "meaning": "two screens on the computer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_DESKTOP",
+  "fluent": [
+   "Dual Screen Desktop"
+  ]
+ },
+ {
   "name": "DualScreenDismiss",
   "role": "devices",
   "meaning": "take a device with two screens away",
@@ -54564,6 +61018,25 @@
   ]
  },
  {
+  "name": "DualScreenGroup",
+  "role": "devices",
+  "meaning": "two screens as one group",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_GROUP",
+  "fluent": [
+   "Dual Screen Group"
+  ]
+ },
+ {
   "name": "DualScreenHeader",
   "role": "devices",
   "meaning": "the top of a page on two screens",
@@ -54581,6 +61054,25 @@
   "c": "IM_ICON_DUAL_SCREEN_HEADER",
   "fluent": [
    "Dual Screen Header"
+  ]
+ },
+ {
+  "name": "DualScreenMirror",
+  "role": "devices",
+  "meaning": "the same on both screens",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_MIRROR",
+  "fluent": [
+   "Dual Screen Mirror"
   ]
  },
  {
@@ -54624,6 +61116,25 @@
   ]
  },
  {
+  "name": "DualScreenSpan",
+  "role": "devices",
+  "meaning": "one thing over both screens",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_SPAN",
+  "fluent": [
+   "Dual Screen Span"
+  ]
+ },
+ {
   "name": "DualScreenStatusBar",
   "role": "devices",
   "meaning": "the state at the foot of two screens",
@@ -54644,6 +61155,45 @@
   ]
  },
  {
+  "name": "DualScreenTablet",
+  "role": "devices",
+  "meaning": "a tablet and a device of two screens",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_TABLET",
+  "fluent": [
+   "Dual Screen Tablet"
+  ]
+ },
+ {
+  "name": "DualScreenVibrate",
+  "role": "devices",
+  "meaning": "two screens that shake",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_DUAL_SCREEN_VIBRATE",
+  "fluent": [
+   "Dual Screen Vibrate"
+  ]
+ },
+ {
   "name": "ErrorCircleHint",
   "role": "status",
   "meaning": "an error that may come",
@@ -54660,6 +61210,25 @@
   "c": "IM_ICON_ERROR_CIRCLE_HINT",
   "fluent": [
    "Error Circle Hint"
+  ]
+ },
+ {
+  "name": "ExpandUpLeft",
+  "role": "navigation",
+  "meaning": "larger, to the upper left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_EXPAND_UP_LEFT",
+  "fluent": [
+   "Expand Up Left"
   ]
  },
  {
@@ -54703,6 +61272,44 @@
   ]
  },
  {
+  "name": "FontSpaceTrackingIn",
+  "role": "text",
+  "meaning": "letters closer together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FONT_SPACE_TRACKING_IN",
+  "fluent": [
+   "Font Space Tracking In"
+  ]
+ },
+ {
+  "name": "FontSpaceTrackingOut",
+  "role": "text",
+  "meaning": "letters further apart",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_FONT_SPACE_TRACKING_OUT",
+  "fluent": [
+   "Font Space Tracking Out"
+  ]
+ },
+ {
   "name": "HourglassOneQuarter",
   "role": "status",
   "meaning": "most of the time is left",
@@ -54741,6 +61348,25 @@
   ]
  },
  {
+  "name": "InkStrokeArrowDown",
+  "role": "edit",
+  "meaning": "a stroke, and down from there",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_INK_STROKE_ARROW_DOWN",
+  "fluent": [
+   "Ink Stroke Arrow Down"
+  ]
+ },
+ {
   "name": "LayerDiagonalAdd",
   "role": "data",
   "meaning": "add a layer",
@@ -54758,6 +61384,25 @@
   "c": "IM_ICON_LAYER_DIAGONAL_ADD",
   "fluent": [
    "Layer Diagonal Add"
+  ]
+ },
+ {
+  "name": "LineFlowDiagonalUpRight",
+  "role": "edit",
+  "meaning": "a line from here to there",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_LINE_FLOW_DIAGONAL_UP_RIGHT",
+  "fluent": [
+   "Line Flow Diagonal Up Right"
   ]
  },
  {
@@ -54943,6 +61588,25 @@
   ]
  },
  {
+  "name": "MatchAppLayout",
+  "role": "things",
+  "meaning": "windows of one size",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_MATCH_APP_LAYOUT",
+  "fluent": [
+   "Match App Layout"
+  ]
+ },
+ {
   "name": "PictureInPicture",
   "role": "media",
   "meaning": "a small picture over a large one",
@@ -55003,6 +61667,65 @@
   ]
  },
  {
+  "name": "PlugConnectedAdd",
+  "role": "devices",
+  "meaning": "connect one more",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PLUG_CONNECTED_ADD",
+  "fluent": [
+   "Plug Connected Add"
+  ]
+ },
+ {
+  "name": "PlugConnectedCheckmark",
+  "role": "devices",
+  "meaning": "connected, and it works",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PLUG_CONNECTED_CHECKMARK",
+  "fluent": [
+   "Plug Connected Checkmark"
+  ]
+ },
+ {
+  "name": "PlugConnectedSettings",
+  "role": "devices",
+  "meaning": "settings of a connection",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_PLUG_CONNECTED_SETTINGS",
+  "fluent": [
+   "Plug Connected Settings"
+  ]
+ },
+ {
   "name": "PortMicroUSB",
   "role": "devices",
   "meaning": "a Micro USB port",
@@ -55060,6 +61783,25 @@
   "c": "IM_ICON_PORT_USBC",
   "fluent": [
    "Port USB C"
+  ]
+ },
+ {
+  "name": "PositionToBack",
+  "role": "edit",
+  "meaning": "put behind the others",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_POSITION_TO_BACK",
+  "fluent": [
+   "Position To Back"
   ]
  },
  {
@@ -55201,6 +61943,26 @@
   ]
  },
  {
+  "name": "ReadingModeMobile",
+  "role": "things",
+  "meaning": "read on the phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_READING_MODE_MOBILE",
+  "fluent": [
+   "Reading Mode Mobile"
+  ]
+ },
+ {
   "name": "RectangleLandscapeClock",
   "role": "edit",
   "meaning": "a wide rectangle, for later",
@@ -55218,6 +61980,26 @@
   "c": "IM_ICON_RECTANGLE_LANDSCAPE_CLOCK",
   "fluent": [
    "Rectangle Landscape Clock"
+  ]
+ },
+ {
+  "name": "RectangleLandscapeHintCopy",
+  "role": "edit",
+  "meaning": "a copy of a wide frame",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_RECTANGLE_LANDSCAPE_HINT_COPY",
+  "fluent": [
+   "Rectangle Landscape Hint Copy"
   ]
  },
  {
@@ -55301,6 +62083,26 @@
   ]
  },
  {
+  "name": "RectanglePortraitLocationTarget",
+  "role": "edit",
+  "meaning": "a place in the sights, in an upright page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_RECTANGLE_PORTRAIT_LOCATION_TARGET",
+  "fluent": [
+   "Rectangle Portrait Location Target"
+  ]
+ },
+ {
   "name": "RectanglePortraitSlash",
   "role": "edit",
   "meaning": "a tall box with a slash",
@@ -55376,6 +62178,25 @@
   ]
  },
  {
+  "name": "ReOrderVertical",
+  "role": "navigation",
+  "meaning": "change the order of the columns",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_RE_ORDER_VERTICAL",
+  "fluent": [
+   "Re Order Vertical"
+  ]
+ },
+ {
   "name": "ScanTypeCheckmark",
   "role": "things",
   "meaning": "found and right",
@@ -55392,6 +62213,103 @@
   "c": "IM_ICON_SCAN_TYPE_CHECKMARK",
   "fluent": [
    "Scan Type Checkmark"
+  ]
+ },
+ {
+  "name": "ShareCloseTray",
+  "role": "communication",
+  "meaning": "close the tray",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHARE_CLOSE_TRAY",
+  "fluent": [
+   "Share Close Tray"
+  ]
+ },
+ {
+  "name": "ShareScreenStart",
+  "role": "communication",
+  "meaning": "start to show the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHARE_SCREEN_START",
+  "fluent": [
+   "Share Screen Start"
+  ]
+ },
+ {
+  "name": "ShareScreenStop",
+  "role": "communication",
+  "meaning": "stop showing the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHARE_SCREEN_STOP",
+  "fluent": [
+   "Share Screen Stop"
+  ]
+ },
+ {
+  "name": "Shifts30Minutes",
+  "role": "time",
+  "meaning": "a shift of half an hour",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SHIFTS_30_MINUTES",
+  "fluent": [
+   "Shifts 30 Minutes"
+  ]
+ },
+ {
+  "name": "SineWaveDots",
+  "role": "media",
+  "meaning": "a wave of points",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SINE_WAVE_DOTS",
+  "fluent": [
+   "Sine Wave Dots"
   ]
  },
  {
@@ -55449,6 +62367,25 @@
   "c": "IM_ICON_SKIP_FORWARD_15",
   "fluent": [
    "Skip Forward 15"
+  ]
+ },
+ {
+  "name": "SkipForwardTab",
+  "role": "navigation",
+  "meaning": "on to the next tab",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_SKIP_FORWARD_TAB",
+  "fluent": [
+   "Skip Forward Tab"
   ]
  },
  {
@@ -55531,6 +62468,85 @@
   ]
  },
  {
+  "name": "SportAmericanFootball",
+  "role": "things",
+  "meaning": "an American football",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SPORT_AMERICAN_FOOTBALL",
+  "fluent": [
+   "Sport American Football"
+  ]
+ },
+ {
+  "name": "SportCricketBall",
+  "role": "things",
+  "meaning": "a cricket ball",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SPORT_CRICKET_BALL",
+  "fluent": [
+   "Sport Cricket Ball"
+  ]
+ },
+ {
+  "name": "SportCricketBat",
+  "role": "things",
+  "meaning": "a cricket bat",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_SPORT_CRICKET_BAT",
+  "fluent": [
+   "Sport Cricket Bat"
+  ]
+ },
+ {
+  "name": "SquareDovetailJoint",
+  "role": "edit",
+  "meaning": "two pieces that hold each other",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SQUARE_DOVETAIL_JOINT",
+  "fluent": [
+   "Square Dovetail Joint"
+  ]
+ },
+ {
   "name": "SquareHintApps",
   "role": "edit",
   "meaning": "a place for programs",
@@ -55566,6 +62582,45 @@
   "c": "IM_ICON_SQUARE_HINT_ARROW_BACK",
   "fluent": [
    "Square Hint Arrow Back"
+  ]
+ },
+ {
+  "name": "SquareWidthHeight",
+  "role": "edit",
+  "meaning": "how wide and how high",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_SQUARE_WIDTH_HEIGHT",
+  "fluent": [
+   "Square Width Height"
+  ]
+ },
+ {
+  "name": "StreamInputOutput",
+  "role": "media",
+  "meaning": "a stream comes in and goes out",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "c": "IM_ICON_STREAM_INPUT_OUTPUT",
+  "fluent": [
+   "Stream Input Output"
   ]
  },
  {
@@ -55606,6 +62661,25 @@
   "c": "IM_ICON_SUBTRACT_SQUARE_MULTIPLE",
   "fluent": [
    "Subtract Square Multiple"
+  ]
+ },
+ {
+  "name": "TeardropBottomRight",
+  "role": "things",
+  "meaning": "a round shape with one corner",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_TEARDROP_BOTTOM_RIGHT",
+  "fluent": [
+   "Teardrop Bottom Right"
   ]
  },
  {
@@ -56022,6 +63096,26 @@
   "c": "IM_ICON_TRAY_ITEM_REMOVE",
   "fluent": [
    "Tray Item Remove"
+  ]
+ },
+ {
+  "name": "ViewDesktopMobile",
+  "role": "navigation",
+  "meaning": "as on the computer and on the phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "c": "IM_ICON_VIEW_DESKTOP_MOBILE",
+  "fluent": [
+   "View Desktop Mobile"
   ]
  }
 ]
