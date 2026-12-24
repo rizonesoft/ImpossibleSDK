@@ -3,7 +3,8 @@
 
     python3 ../SDK/tools/contribute.py start            prints a folder
     python3 ../SDK/tools/contribute.py finish <folder>  from the program's folder
-    python3 tools/contribute.py waiting                 who is in line; ends with 1 when your unpushed commits have to do with one
+    python3 tools/contribute.py waiting                 who is in line. It ends with 1 when your unpushed commits have to do with
+                                                        one, and with 2 when it cannot tell
 
 `start` gives a folder of your own with the SDK's newest main: make, commit and
 have Codex review the change there, and never in the SDK's own folder, where its
@@ -130,13 +131,12 @@ def place_of(folder, commit):
 
 
 def last_before(folder, head):
-    """The last one in line that this head has to do with, or None."""
-    git(SDK, "fetch", "-q", "origin", "main")
+    """The last one in line that this head has to do with, or None, as far as this SDK knows main. One that holds this head stands on it."""
     main, own = git(SDK, "rev-parse", "origin/main"), str(inside(folder, PLACE).resolve())
     mine = changed(git(SDK, "merge-base", head, main), head)
     for other in reversed(line()):
         if str(Path(other["file"]).resolve()) != own and runs_now(other["file"]) and not on_main(other["head"]) \
-                and touching(head, mine, other["commit"], changed(other["on"], other["commit"])):
+                and git(SDK, "merge-base", head, other["commit"]) != head and touching(head, mine, other["commit"], changed(other["on"], other["commit"])):
             return other
     return None
 
@@ -153,8 +153,19 @@ class Gone(Exception):
     """The contribution below this one failed, stands on something else now, or was stopped."""
 
 
-def below(place, seen={}):
-    """Whether the contribution on which this one stands is on main. Gone says that it does not come."""
+def stopped_for(place):
+    """Seconds since the finish of this place was last there. Its file says so, so the answer outlives whoever asks."""
+    try:
+        return time.time() - os.stat(f"{place['file']}.lock").st_mtime
+    except OSError:
+        return GONE
+
+
+def below(place):
+    """Whether the contribution on which this one stands is on main. Gone says that it does not come. Main holds the author's commits
+    then, perhaps put there from another base: what main has besides is compared in land(), as for any code that arrives meanwhile."""
+    if place and "file" in place:
+        os.utime(f"{place['file']}.lock")  # this finish is there
     under = place and place["below"]
     if not under:
         return True
@@ -164,9 +175,7 @@ def below(place, seen={}):
         return True
     if not same or same.get("failed"):
         raise Gone
-    if runs_now(under["file"]):
-        seen.pop(under["commit"], None)
-    elif time.monotonic() - seen.setdefault(under["commit"], time.monotonic()) >= GONE:
+    if not runs_now(under["file"]) and stopped_for(under) >= GONE:
         raise Gone
     return False
 
@@ -357,8 +366,8 @@ def land(folder, head, commit, on=None):
     has to prove the two together first."""
     result, under = commit, on
     for builds in range(6):
+        git(SDK, "fetch", "-q", "origin", "main")  # GitHub may be slow: only the push holds the others up
         with alone():
-            git(SDK, "fetch", "-q", "origin", "main")
             main = git(SDK, "rev-parse", "origin/main")
             on_it = git(SDK, "merge-base", result, main) == main
             if on_it or only_records(result, main, under):
@@ -387,7 +396,8 @@ def take(folder, head, commit, on, below=None):
 
 
 def write(folder, place):
-    file = inside(folder, PLACE)
+    file = inside(folder, PLACE).resolve()
+    place = {**place, "file": str(file)}
     Path(f"{file}.new").write_text(json.dumps(place), encoding="utf-8")
     os.replace(f"{file}.new", file)
     return place
@@ -397,6 +407,7 @@ def in_line(folder, head):
     """Build this head on the last one in line that it has to do with, or on main, and take the next place."""
     apart = None  # one that it did not fit on
     for _ in range(6):
+        git(SDK, "fetch", "-q", "origin", "main")
         other = last_before(folder, head)
         if other and apart == other["commit"]:
             wait_for({"below": other})
@@ -412,6 +423,7 @@ def in_line(folder, head):
             continue
         if tested == on:
             raise SystemExit("contribute: main holds all of it already" if not other else f"contribute: {on[:12]}, which is in line before it, holds all of it already")
+        git(SDK, "fetch", "-q", "origin", "main")
         with alone():
             now = last_before(folder, head)
             if (now and now["commit"]) == (other and other["commit"]):
@@ -465,9 +477,13 @@ def through(folder, head, prove):
     tested = ref(folder, f"{PROVED}/{head}")
     again = tested and f"contribute/{folder.name}/{tested[:12]}" in branches(folder)  # an earlier finish waited for this one
     if again:  # one of before there was a line stands on the main that it was built with
-        place = place_of(folder, tested) or take(folder, head, tested, git(SDK, "merge-base", tested, "origin/main"))
-        place.pop("failed", None)
-        write(folder, place)
+        place = place_of(folder, tested)
+        if place:
+            place = write(folder, {name: value for name, value in place.items() if name != "failed"})
+        elif tested == head or all(parent == head or on_main(parent) for parent in git(SDK, "rev-parse", f"{tested}^@").split()):
+            place = take(folder, head, tested, git(SDK, "merge-base", tested, "origin/main"))  # from before there was a line
+        else:
+            again = False  # its place is lost, and it holds what is not on main: it may have stood on another one
     while True:
         if not again:
             inside(folder, PLACE).unlink(missing_ok=True)  # nobody stands on what is built again
@@ -484,7 +500,7 @@ def through(folder, head, prove):
             pass
         except SystemExit as error:
             if place["below"] and not on_main(place["below"]["head"]):
-                print(f"{error}\ncontribute: that may be the fault of the one before it: waiting for that one", flush=True)
+                print(f"contribute: {tested[:12]} did not pass on top of {place['on'][:12]}. Whose fault that is shows when that one is on main or gone: waiting", flush=True)
             if wait_for(place):
                 if isinstance(error, Failed):
                     write(folder, {**place, "failed": True})  # those on top of it need not wait; a run started again on GitHub still counts
@@ -548,7 +564,12 @@ def main():
     if args.step == "start":
         start()
     elif args.step == "waiting":
-        raise SystemExit(waiting())
+        try:
+            code = waiting()
+        except (SystemExit, OSError, subprocess.SubprocessError) as error:
+            print(f"{error}\ncontribute: it cannot be told whether a push would send one back", file=sys.stderr)
+            code = 2
+        raise SystemExit(code)
     else:
         finish(args.folder.resolve(), Path.cwd())
 
