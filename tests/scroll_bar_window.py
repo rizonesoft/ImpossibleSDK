@@ -104,8 +104,8 @@ def check_dump(spec, data, record):
         rect = nodes.get(way + part)
         ours = values[4 * i:4 * i + 4]
         if rect is None or rect[along[1]] <= 0 or rect[cross[1]] <= 0:
-            if part == "Thumb" and not has_range and any(v != 0 for v in ours):
-                raise AssertionError(f"{spec['id']}: SDK Thumb non-zero when Maximum == 0: {ours}")
+            if ((mode == "MouseIndicator" and part != "PanningThumb") or (part == "PanningThumb" and not has_range)) and any(v != 0 for v in ours):
+                raise AssertionError(f"{spec['id']}: SDK {part} non-zero when WinUI part is empty: {ours}")
             continue
         if ours[2] <= ours[0] or ours[3] <= ours[1]:
             raise AssertionError(f"{spec['id']}: SDK {part} rect is empty: {ours}")

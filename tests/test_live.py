@@ -116,10 +116,14 @@ class ScrollBarComparison(unittest.TestCase):
 
         def dump(left=28.0, zero_thumb=False, name=b"Horizontal", role=15, flags=(1 | (1 << 10)),
                  inv=b"classic-controls:ScrollBar", val=0, most=300, small=10, large=100, ro=0, child_role=None,
-                 child_pat=None, child_name=None, child_flags=None):
+                 child_pat=None, child_name=None, child_flags=None, large_dec=None, large_inc=None):
             places = [0.0] * 24
             places[0:4] = (0, 10, 12, 22)
+            if large_dec is not None:
+                places[4:8] = large_dec
             places[8:12] = (0, 0, 0, 0) if zero_thumb else (left, 10, left + 30, 22)
+            if large_inc is not None:
+                places[12:16] = large_inc
             places[16:20] = (164, 10, 176, 22)
             buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), role, flags))
             buf += name.ljust(32, b"\0") + inv.ljust(32, b"\0")
@@ -141,6 +145,7 @@ class ScrollBarComparison(unittest.TestCase):
         for bad in (
             (dump(29), record()),
             (dump(zero_thumb=True), record()),
+            (dump(large_dec=(12, 10, 142, 22)), record()),
             (dump(), record(empty=True)),
             (dump(), record(y=12)),
             (dump(), record(root_type="Button")),
@@ -179,6 +184,10 @@ class ScrollBarComparison(unittest.TestCase):
                 scroll_bar_window.check_dump(spec, *bad)
         with self.assertRaises(AssertionError):  # at its own scale WinUI places to half a pixel
             scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record())
+        spec_max = {**self.specs["scroll_bar-lying-300"], "scale": 1.0}
+        scroll_bar_window.check_dump(spec_max, dump(val=300), record(range_value=300.0))
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec_max, dump(val=300, large_inc=(142, 10, 164, 22)), record(range_value=300.0))
 
     def test_disabled_scroll_bar_dump_uses_effective_child_flags(self):
         spec = {**self.specs["scroll_bar-disabled"], "scale": 1.0}
