@@ -65,7 +65,7 @@ Sections: 67 | Checklist items: 375
 | [x]    | D09 T02 §11 | Exported-header check                             | windows-host                  | 6     |
 | [x]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
 | [x]    | D09 T02 §13 | One effective tier for build and packaging        | windows-host                  | 5     |
-| [ ]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
+| [x]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list               | windows-host                  | 6     |
 | [x]    | D09 T03 §2  | Method list set by the two workloads              | none                          | 5     |
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler           | windows-host                  | 5     |
@@ -366,6 +366,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 124/304 verified sections, 65 ready to run now.
+Progress: 125/304 verified sections, 66 ready to run now.
 
-Checklist: 773/2171 items completed (includes Commit items).
+Checklist: 774/2171 items completed (includes Commit items).
