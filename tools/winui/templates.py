@@ -87,6 +87,9 @@ ELEMENT_KINDS = {
     "ScrollPresenter": "IM_ELEM_SCROLL_PRESENTER",
     "ScrollContentPresenter": "IM_ELEM_SCROLL_CONTENT_PRESENTER",
     "ScrollBar": "IM_ELEM_SCROLL_BAR",
+    "TextBox": "IM_ELEM_TEXT_BOX",
+    "RepeatButton": "IM_ELEM_REPEAT_BUTTON",
+    "Popup": "IM_ELEM_POPUP",
 }
 
 _XAML_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -199,6 +202,7 @@ PROP_ELEMENT_TAGS = {
     "RectangleGeometry.Transform",
     "Thumb.Template",
     "ContentControl.Template",
+    "Button.Template",
     "VisualStateManager.VisualStateGroups",
 }
 
@@ -418,6 +422,13 @@ ELEMENT_OWN_PROPS = {
                     "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator")},
     "controls:TitleBar": CONTROL_PROPS | {"Title", "Subtitle", "IsBackButtonEnabled", "LeftHeader", "RightHeader", "Content", "IconSource", "IsBackButtonVisible", "IsPaneToggleButtonVisible", "AutoRefreshDragRegions"},
     "Button": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Flyout", "ToolTipService.ToolTip"},
+    "RepeatButton": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Delay", "Interval"},
+    "Popup": {"Child", "HorizontalOffset", "IsLightDismissEnabled", "IsOpen", "LightDismissOverlayMode", "ShouldConstrainToRootBounds", "VerticalOffset"},
+    "controls:NumberBox": CONTROL_PROPS | {
+        "AcceptsExpression", "Description", "Header", "HeaderTemplate", "InputScope", "IsWrapEnabled", "LargeChange", "Maximum", "Minimum",
+        "NumberFormatter", "PlaceholderText", "PreventKeyboardDisplayOnProgrammaticFocus", "SelectionFlyout", "SelectionHighlightColor",
+        "SmallChange", "SpinButtonPlacementMode", "Text", "TextAlignment", "TextReadingOrder", "ValidationMode", "Value",
+    },
     "ScrollViewer": CONTENT_CONTROL_PROPS | {
         "BringIntoViewOnFocusChange", "CanContentRenderOutsideBounds",
         "ComputedHorizontalScrollBarVisibility", "ComputedVerticalScrollBarVisibility",
@@ -534,6 +545,8 @@ ELEMENT_TYPES = {
     "TextBlock": {"TextBlock", "FrameworkElement", "UIElement"},
     "ContentControl": {"ContentControl", "Control", "FrameworkElement", "UIElement"},
     "Button": {"Button", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "RepeatButton": {"RepeatButton", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "Popup": {"Popup", "FrameworkElement", "UIElement"},
     "ScrollViewer": {"ScrollViewer", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "Thumb": {"Thumb", "Control", "FrameworkElement", "UIElement"},
     "ToggleSwitch": {"ToggleSwitch", "Control", "FrameworkElement", "UIElement"},
@@ -615,7 +628,14 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/ContentDialog_themeresources.xaml", "DefaultContentDialogStyle", "ContentDialog", "IM_TEMPLATE_CONTENT_DIALOG"),
     ("controls/dev/ScrollView/ScrollView.xaml", "DefaultScrollViewStyle", "controls:ScrollView", "IM_TEMPLATE_SCROLL_VIEW"),
     ("controls/dev/CommonStyles/ScrollViewer_themeresources.xaml", "DefaultScrollViewerStyle", "ScrollViewer", "IM_TEMPLATE_SCROLL_VIEWER"),
+    ("controls/dev/NumberBox/NumberBox.xaml", "NumberBoxTextBoxStyle", "TextBox", "IM_TEMPLATE_NUMBER_BOX_TEXT"),
+    ("controls/dev/NumberBox/NumberBox.xaml", "NumberBoxSpinButtonStyle", "RepeatButton", "IM_TEMPLATE_NUMBER_BOX_SPIN"),
+    ("controls/dev/NumberBox/NumberBox.xaml", "NumberBoxPopupSpinButtonStyle", "RepeatButton", "IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN"),
+    ("controls/dev/NumberBox/NumberBox.xaml", None, "controls:NumberBox", "IM_TEMPLATE_NUMBER_BOX"),
 ]
+
+# The style of a type that a style without a template of its own takes the template from, whether it names it or not.
+DEFAULT_STYLES = {"RepeatButton": ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle")}
 
 
 class TemplateError(Exception):
@@ -1375,6 +1395,36 @@ def parse_path_markup(text, file, line):
     return {"fill_rule": fill_rule, "segs": segs}
 
 
+def brush_aliases(dictionary):
+    """The brush keys that a template takes from other keys: a ResourceDictionary of StaticResource lines, the same ones in each theme."""
+    dictionary.visit()
+    themes = {}
+    for group in dictionary.children:
+        group.visit()
+        if group.tag != "ResourceDictionary.ThemeDictionaries":
+            raise TemplateError(f"{group.file}:{group.line}: unknown resource element {group.tag!r}")
+        for theme in group.children:
+            theme.visit()
+            found = themes.setdefault(theme.take("Key"), {})
+            for line in theme.children:
+                line.visit()
+                if line.tag != "StaticResource":
+                    raise TemplateError(f"{line.file}:{line.line}: unknown resource element {line.tag!r}")
+                found[line.take("Key")] = line.take("ResourceKey")
+    if set(themes) != {"Light", "Dark", "HighContrast"} or any(found != themes["Light"] for found in themes.values()):
+        raise TemplateError(f"{dictionary.file}:{dictionary.line}: brushes that not every theme takes from the same key")
+    return themes["Light"]
+
+
+def aliases_in(node):
+    """Those of the first dictionary in a file. compile_element_tree refuses another one that differs."""
+    if node.tag == "Grid.Resources":
+        for child in node.children:
+            if child.tag == "ResourceDictionary":
+                return brush_aliases(child)
+    return next((found for child in node.children if (found := aliases_in(child))), {})
+
+
 class Compiler:
     """Compiles WinUI styles and control templates into flat portable C tables."""
 
@@ -1394,6 +1444,7 @@ class Compiler:
         self.path_segs = []
         self.dash_values = []
         self.local_resources = {}  # nested style keys inside Grid.Resources
+        self.aliases = {}  # brush keys that the template being compiled takes from another key, see brush_aliases
 
     def resolve_string_resource(self, key, file, line):
         if self.res_dict is None:
@@ -1543,6 +1594,7 @@ class Compiler:
                 key = rest.removeprefix("ResourceKey=").strip()
                 if not key or not _XAML_RESKEY_RE.match(key):
                     raise TemplateError(f"{file}:{line}: malformed {head} {text!r}")
+                key = self.aliases.get(key, key)
                 if key in self.local_resources:
                     return {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": self.local_resources[key], "b": 0, "c": 0, "d": 0, "text": key, "fallback": None}
                 if key in self.brushes:
@@ -2045,6 +2097,9 @@ class Compiler:
                                     raise TemplateError(f"{res_node.file}:{res_node.line}: missing or duplicate implicit style target")
                                 implicit_targets.add(target)
                                 self.local_resources[("implicit", target)] = nested_idx
+                        elif res_node.tag == "ResourceDictionary":
+                            if brush_aliases(res_node) != self.aliases:
+                                raise TemplateError(f"{res_node.file}:{res_node.line}: brushes that only a part of the template takes from another key")
                         else:
                             raise TemplateError(f"{res_node.file}:{res_node.line}: unknown resource element {res_node.tag!r}")
 
@@ -2078,7 +2133,7 @@ class Compiler:
                     continue
                 elif child.tag == "VisualStateManager.VisualStateGroups":
                     vsm_groups_out.append(child)
-                elif child.tag in ("Thumb.Template", "ContentControl.Template"):
+                elif child.tag in ("Thumb.Template", "ContentControl.Template", "Button.Template"):
                     if child.tag != node.tag + ".Template":
                         raise TemplateError(f"{child.file}:{child.line}: invalid {child.tag} on {node.tag}")
                     child.visit()
@@ -2238,7 +2293,8 @@ class Compiler:
         })
         return tpl_idx
 
-    def compile_style(self, style_node, key_override=None, enum_id=None):
+    def compile_style(self, style_node, key_override=None, enum_id=None, default=None):
+        """default: the style of the type, which stands below one that has no template of its own."""
         style_node.visit()
         style_key = style_node.take("Key")
         if "Name" in style_node.attrs and style_node.attr_ns.get("Name") != "http://schemas.microsoft.com/winfx/2006/xaml":
@@ -2250,7 +2306,14 @@ class Compiler:
         local_setters = []
         ct_node = None
 
+        setters = []
         for child in style_node.children:
+            if child.tag == "Style.Setters":
+                child.visit()
+                setters.extend(child.children)
+            else:
+                setters.append(child)
+        for child in setters:
             child.visit()
             if child.tag != "Setter":
                 raise TemplateError(f"{child.file}:{child.line}: expected Setter in Style, got {child.tag!r}")
@@ -2302,6 +2365,16 @@ class Compiler:
             else:
                 raise TemplateError(f"{child.file}:{child.line}: Setter for {prop!r} has no Value")
 
+        if ct_node is None and default is not None:
+            if based_on not in (None, "{StaticResource " + default.attrs["Key"] + "}"):
+                raise TemplateError(f"{style_node.file}:{style_node.line}: {based_on!r} is not the default style of {target_type}")
+            below = self.templates[self.compile_style(default)]
+            start = below["style_setter_start"]
+            overrides = {entry["property"] for entry in local_setters}
+            local_setters[:0] = [entry for entry in self.style_setters[start:start + below["style_setter_count"]] if entry["property"] not in overrides]
+            below.update(enum_id=enum_id, key=key, style_setter_start=len(self.style_setters), style_setter_count=len(local_setters))
+            self.style_setters.extend(local_setters)
+            return self.templates.index(below)
         if based_on:
             # Resolve the previously compiled base without inheriting its element tree.
             base = next((t for t in self.templates if based_on == "{StaticResource " + t["key"] + "}"), None)
@@ -2551,7 +2624,8 @@ def compile_checkout(checkout):
         archive = subprocess.run(
             ["git", "-c", f"safe.directory={safe_dir}", "-C", str(checkout), "archive", "--format=tar", PIN["commit"], "--",
              PIN["base"], PIN["controls"].split("*")[0].rstrip("/"),
-             *res_mod.EXTRA_DICTIONARIES, "controls/dev/TitleBar/TitleBar.xaml", "controls/dev/ScrollView/ScrollView.xaml"],
+             *res_mod.EXTRA_DICTIONARIES, "controls/dev/TitleBar/TitleBar.xaml", "controls/dev/ScrollView/ScrollView.xaml",
+             "controls/dev/NumberBox/NumberBox.xaml"],
             capture_output=True, check=True,
         ).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
@@ -2561,10 +2635,13 @@ def compile_checkout(checkout):
         brushes, values, _left = res_mod.collect(res_dict)
         compiler = Compiler(res_dict=res_dict, brushes=brushes, values=values)
 
-        parsed_cache = {}
+        def parsed(rel_path):
+            return parse_xaml((root / rel_path).read_text(encoding="utf-8-sig"), rel_path)
+
+        parsed_cache, compiled = {}, {}
         for rel_path, style_key, target_type, enum_id in TARGET_STYLES:
             if rel_path not in parsed_cache:
-                parsed_cache[rel_path] = parse_xaml((root / rel_path).read_text(encoding="utf-8"), rel_path)
+                parsed_cache[rel_path] = parsed(rel_path)
             doc = parsed_cache[rel_path]
             found = None
             for node in doc.children:
@@ -2572,13 +2649,21 @@ def compile_checkout(checkout):
                     if style_key is None and "Key" not in node.attrs and "BasedOn" not in node.attrs:
                         found = node
                         break
-                    if style_key is not None and node.attrs.get("Key") == style_key:
+                    if style_key is not None and style_key in (node.attrs.get("Key"), node.attrs.get("Name")):
                         found = node
                         break
             if found is None:
                 raise TemplateError(f"{rel_path}:1: Style key={style_key!r} TargetType={target_type!r} not found")
-            compiler.compile_style(found, enum_id=enum_id)
+            default = None
+            if target_type in DEFAULT_STYLES:
+                path, key = DEFAULT_STYLES[target_type]
+                default = next(node for node in parsed(path).children if node.attrs.get("Key") == key)
+            compiler.aliases = aliases_in(doc)
+            compiler.local_resources = dict(compiled.get(rel_path, {}))
+            compiled.setdefault(rel_path, {})[style_key] = compiler.compile_style(found, enum_id=enum_id, default=default)
             verify_fully_consumed(found)
+            if default is not None:
+                verify_fully_consumed(default)
         validate_corpus_paths(root)
         validate_corpus_transitions(root)
         return compiler

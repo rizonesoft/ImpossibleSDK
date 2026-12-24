@@ -30,7 +30,11 @@ typedef enum im_template_id {
     IM_TEMPLATE_CONTENT_DIALOG = 23,
     IM_TEMPLATE_SCROLL_VIEW = 24,
     IM_TEMPLATE_SCROLL_VIEWER = 25,
-    IM_TEMPLATE_COUNT = 26
+    IM_TEMPLATE_NUMBER_BOX_TEXT = 27,
+    IM_TEMPLATE_NUMBER_BOX_SPIN = 28,
+    IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN = 29,
+    IM_TEMPLATE_NUMBER_BOX = 31,
+    IM_TEMPLATE_COUNT = 32
 } im_template_id;
 
 /* Top-level compiled templates table. */
