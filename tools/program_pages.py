@@ -31,6 +31,7 @@ import app_json
 import bootstrap
 import png_look
 import private_desktop
+import windows_capture
 
 SDK = Path(__file__).resolve().parents[1]
 PARTS = ("head", "status", "what", "screenshots", "get", "licence")
@@ -287,8 +288,8 @@ def _digest(data):
 
 def _take(capture, state, theme, scale=SCALE):
     """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer."""
-    with tempfile.TemporaryDirectory(prefix="impossible-page-", ignore_cleanup_errors=True) as folder:
-        out, home = Path(folder) / "out", Path(folder) / "home"
+    with windows_capture.capture_temp_dir("impossible-page-") as folder:  # a drive of Windows: file locks do not work on a WSL path
+        out, home = folder / "out", folder / "home"
         out.mkdir(), home.mkdir()
         env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
         try:

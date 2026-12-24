@@ -416,6 +416,14 @@ class Screenshots(Program):
         self.assertTrue(run.call_args.kwargs["force_private"])
         self.assertLessEqual(run.call_args.kwargs["max_output_bytes"], 1 << 20)
 
+    def test_screenshot_is_written_to_a_drive_of_windows(self):
+        """A program that writes its picture under a file lock cannot do that on the network path of a Linux folder (Calculator, 2026-12-24)."""
+        with mock.patch.object(program_pages.private_desktop, "run", return_value=mock.Mock(returncode=2)) as run, self.assertRaises(program_pages.PageError):
+            program_pages._take(self.capture, "first-run", "dark")
+        command = run.call_args.args[0]
+        for path in (command[command.index("--out") + 1], run.call_args.kwargs["env"]["LOCALAPPDATA"]):
+            self.assertRegex(path, r"^[A-Za-z]:\\")
+
     def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
         draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
         good = {(n, t, s): draw(i * 40, j * 90, 7, s * 2 + 200) for i, n in enumerate(("one", "two")) for j, t in enumerate(program_pages.THEMES) for s in (200,)}
