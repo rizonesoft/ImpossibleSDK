@@ -665,10 +665,8 @@ static bool inspect_number_box(im_number_box *nb) {
     im_allocator alloc = {sa_alloc, sa_realloc, sa_free, NULL};
     im_peer_tree tree;
     im_peer_id id;
-    im_peer_info box, text;
-    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK || im_number_box_create_peer(nb, &tree, IM_PEER_NONE, &id) != IM_PEER_OK ||
-        im_peer_get_info(&tree, id, &box) != IM_PEER_OK || im_peer_get_info(&tree, nb->text.peer_id, &text) != IM_PEER_OK) return false;
-    int32_t dump[48] = {0};
+    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK || im_number_box_create_peer(nb, &tree, IM_PEER_NONE, &id) != IM_PEER_OK) return false;
+    int32_t dump[42] = {0};
     const im_rect parts[9] = {nb->text.parts.header, nb->text.parts.box, nb->text.parts.content, nb->text.parts.clear, nb->text.parts.description,
                               nb->parts.up, nb->parts.down, nb->parts.indicator, nb->parts.popup};
     for (int i = 0; i < 9; i++) {
@@ -676,12 +674,26 @@ static bool inspect_number_box(im_number_box *nb) {
         dump[4 * i + 2] = parts[i].right, dump[4 * i + 3] = parts[i].bottom;
     }
     dump[36] = nb->up.is_enabled, dump[37] = nb->down.is_enabled;
-    dump[38] = box.role, dump[39] = (int32_t)box.pattern_mask, dump[40] = text.role, dump[41] = (int32_t)text.pattern_mask;
-    dump[42] = (box.state_flags & IM_PEER_STATE_ENABLED) != 0, dump[43] = (text.state_flags & IM_PEER_STATE_ENABLED) != 0;
     const im_rect shadow = im_number_box_popup(nb);
-    dump[44] = shadow.left, dump[45] = shadow.top, dump[46] = shadow.right, dump[47] = shadow.bottom;
+    dump[38] = shadow.left, dump[39] = shadow.top, dump[40] = shadow.right, dump[41] = shadow.bottom;
+    /* The box, its text and its two buttons as a screen reader hears of them: role, actions, state, name and inventory id, all 0 for one
+       that is not there. */
+    struct { int32_t role, patterns, on; char name[52], id[32]; } said[4] = {{0}};
+    im_peer_id all[8] = {id};
+    uint32_t count = 0;
+    bool ok = im_peer_get_children(&tree, id, all + 1, 7u, &count) == IM_PEER_OK && count < 4u;
+    for (uint32_t i = 0; ok && i <= count; i++) {
+        im_peer_info one;
+        size_t len = 0;
+        ok = im_peer_get_info(&tree, all[i], &one) == IM_PEER_OK && one.inventory_id &&
+             im_peer_compute_name(&tree, all[i], said[i].name, sizeof said[i].name, &len) == IM_PEER_OK && len < sizeof said[i].name;
+        if (!ok) break;
+        said[i].role = one.role, said[i].patterns = (int32_t)one.pattern_mask, said[i].on = (one.effective_state_flags & IM_PEER_STATE_ENABLED) != 0;
+        for (size_t j = 0; one.inventory_id[j] && j + 1u < sizeof said[i].id; j++) said[i].id[j] = one.inventory_id[j];
+    }
     im_peer_tree_destroy(&tree);
-    return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    return ok && write_all(out, dump, sizeof dump) && write_all(out, said, sizeof said);
 }
 
 bool gallery_page_menu(im_surface *surface, const im_menu_options *options, const im_menu_item *items,
@@ -1109,7 +1121,7 @@ static int emit_control_file(HANDLE out) {
     int menu_keys[32];
     bool menu_dump = false, scroll_dump = false, text_dump = false;
     char header[256] = "", description[256] = "";
-    int many_lines = 0, wrap = 0, spin = 0, show_clear = 0, show_popup = 0, box_disabled = 0;
+    int many_lines = 0, wrap = 0, spin = 0, show_clear = 0, show_popup = 0, box_disabled = 0, box_focused = 0, box_pointer = 0, text_percent = 100;
     int scroll_size[2] = {0}, scroll_view[3] = {0, 0, 100};
     lv_shot_items lv_items;
     lv_items.count = 0;
@@ -1177,6 +1189,9 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k, "spin")) { if (!parse_int_c(v, &spin) || spin < 0 || spin > 2) return 3; }
         else if (str_eq_c(k, "show_clear")) { if (!parse_int_c(v, &show_clear) || show_clear < 0 || show_clear > 1) return 3; }
         else if (str_eq_c(k, "show_popup")) { if (!parse_int_c(v, &show_popup) || show_popup < 0 || show_popup > 1) return 3; }
+        else if (str_eq_c(k, "box_focused")) { if (!parse_int_c(v, &box_focused) || box_focused < 0 || box_focused > 1) return 3; }
+        else if (str_eq_c(k, "box_pointer")) { if (!parse_int_c(v, &box_pointer) || box_pointer < 0 || box_pointer > 3) return 3; }
+        else if (str_eq_c(k, "text_percent")) { if (!parse_int_c(v, &text_percent) || text_percent < 100 || text_percent > 225) return 3; }
         else if (str_eq_c(k, "box_disabled")) { if (!parse_int_c(v, &box_disabled) || box_disabled < 0 || box_disabled > 1) return 3; }
         else if (str_eq_c(k, "text_dump")) { if (!str_eq_c(v, "1")) return 3; text_dump = true; }
         else if (str_eq_c(k, "scroll_dump")) { if (!str_eq_c(v, "1")) return 3; scroll_dump = true; }
@@ -1433,7 +1448,9 @@ static int emit_control_file(HANDLE out) {
     } else if (str_eq_c(kind, "NumberBox")) {
         gallery_number_box page = {.font = font_ptr, .value = im_number_none(), .header = header[0] ? header : NULL, .placeholder = placeholder[0] ? placeholder : NULL,
                                    .description = description[0] ? description : NULL, .state = state_s, .buttons = (im_number_buttons)spin, .disabled = box_disabled != 0,
-                                   .clear = show_clear != 0, .popup = show_popup != 0, .rtl = rtl};
+                                   .clear = show_clear != 0, .popup = show_popup != 0, .rtl = rtl, .focused = box_focused != 0,
+                                   .text_scale = (im_fixed)((int64_t)text_percent * IM_ONE / 100)};
+        page.pointer = box_pointer == 1 ? GALLERY_NUMBER_OVER_TEXT : box_pointer == 2 ? GALLERY_NUMBER_OVER_UP : box_pointer == 3 ? GALLERY_NUMBER_PRESSES_UP : GALLERY_NUMBER_NO_POINTER;
         im_number_format english;
         im_number_format_default(&english);
         if (text_val[0] && !im_number_read(text_val, str_len_c(text_val), &english, &page.value)) return 3;

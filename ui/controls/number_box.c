@@ -496,9 +496,9 @@ void im_number_box_draw(im_number_box *nb, im_surface *surface, uint32_t now_ms)
     if (surface->scale != nb->scale) im_number_box_layout(nb, nb->text.bounds, surface->scale, now_ms);
     im_text_box_draw(&nb->text, surface, now_ms);
     if (nb->buttons == IM_NUMBER_BUTTONS_INLINE) {
-        const im_fixed *edge = im_value(&surface->palette, IM_VALUE_NumberBoxSpinButtonBorderThickness);
-        draw_button(nb, surface, &nb->up, nb->parts.up, edge, nb->text.font_size, now_ms);
-        draw_button(nb, surface, &nb->down, nb->parts.down, edge, nb->text.font_size, now_ms);
+        const im_fixed *edge = im_value(&surface->palette, IM_VALUE_NumberBoxSpinButtonBorderThickness), glyph = scaled(nb->text.font_size, nb->text.text_scale);
+        draw_button(nb, surface, &nb->up, nb->parts.up, edge, glyph, now_ms);
+        draw_button(nb, surface, &nb->down, nb->parts.down, edge, glyph, now_ms);
     } else if (nb->buttons == IM_NUMBER_BUTTONS_COMPACT) {
         draw_glyph(nb, surface, IM_ICON_SCROLL_UP_DOWN, nb->parts.indicator, INDICATOR,
                    im_brush_over(&surface->palette, IM_BRUSH_NumberBoxPopupIndicatorForeground, 0, IM_ONE, surface->scale));
@@ -516,8 +516,9 @@ void im_number_box_draw_popup(im_number_box *nb, im_surface *surface, uint32_t n
     im_fill(surface, im_inset(px, edge), im_grow(round, -edge / 2), IM_BRUSH_NumberBoxPopupBackground);
     im_stroke(surface, px, round, edge < IM_ONE ? IM_ONE : edge, IM_BRUSH_NumberBoxPopupBorderBrush);
     const im_fixed *spin = im_value(palette, IM_VALUE_NumberBoxPopupSpinButtonBorderThickness);
-    draw_button(nb, surface, &nb->up, nb->parts.up, spin, POPUP_GLYPH, now_ms);
-    draw_button(nb, surface, &nb->down, nb->parts.down, spin, POPUP_GLYPH, now_ms);
+    const im_fixed glyph = scaled(POPUP_GLYPH, nb->text.text_scale);
+    draw_button(nb, surface, &nb->up, nb->parts.up, spin, glyph, now_ms);
+    draw_button(nb, surface, &nb->down, nb->parts.down, spin, glyph, now_ms);
 }
 
 /* ---- Automation. ---- */

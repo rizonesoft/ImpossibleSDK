@@ -4119,7 +4119,10 @@ class Drawing(unittest.TestCase):
             kv = [k for k in kv if not k.startswith(("ctrl_h=", "text="))] + [f"ctrl_h={props['Margin'][1]}", f"text={'' if value is None else value}"]
             kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
                        f"spin={('Hidden', 'Compact', 'Inline').index(props.get('SpinButtonPlacementMode', 'Hidden'))}",
-                       f"show_clear={int('InnerState' in props)}", f"show_popup={int('PopupInPlace' in props)}",
+                       f"show_clear={int(props.get('InnerState') == 'ButtonVisible')}",
+                       f"box_focused={int(props.get('InnerState', '').startswith('Focused'))}",
+                       f"box_pointer={1 if props.get('InnerState') == 'PointerOver' else {'PointerOver': 2, 'Pressed': 3}.get(props.get('SpinState'), 0)}",
+                       f"text_percent={round(props.get('FontSize', 14) * 100 / 14)}", f"show_popup={int('PopupInPlace' in props)}",
                        f"box_disabled={int(not props.get('IsEnabled', True))}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
@@ -4206,6 +4209,33 @@ class Drawing(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
         self.drawn_frames("number_box", CASES * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+
+    def test_each_wrong_peer_of_a_number_box_is_told(self):
+        from number_window import PEER, check_peers
+
+        def real(kind, name, pattern, on=True):
+            return {"ControlType": kind, "Name": name, "IsEnabled": on, "Patterns": [pattern]}
+        theirs = [real("Spinner", "Width", "RangeValue"), real("Edit", "Width", "Value"), real("Button", "Delete", "Invoke"),
+                  real("Button", "Increase", "Invoke"), real("Button", "Decrease", "Invoke")]
+        ours = [[17, 1 << 3, 1, b"Width", b"controls:NumberBox"], [5, 1 << 2 | 1 << 19, 1, b"Width", b"controls:TextBox"],
+                [1, 1, 1, b"Increase", b"controls:Button"], [1, 1, 1, b"Decrease", b"controls:Button"]]
+        spec = {"id": "x", "state": "Normal", "properties": {"Header": "Width", "SpinButtonPlacementMode": "Inline"}}
+
+        def check(spec, ours, theirs=theirs):
+            check_peers(spec, b"".join(PEER.pack(*peer) for peer in ours), theirs)
+        check(spec, ours)
+        nothing = [0, 0, 0, b"", b""]
+        check({**spec, "properties": {"Header": "Width"}}, [*ours[:2], nothing, nothing], theirs[:2])
+        check({**spec, "state": "DownSpinButtonDisabled"}, [*ours[:3], [1, 1, 0, *ours[3][3:]]])
+        for i in range(4):
+            for j, wrong in enumerate((3, 1 << 9, 0, b"Other", b"controls:Other")):
+                with self.subTest(peer=i, field=j), self.assertRaises(AssertionError):
+                    check(spec, [[*peer[:j], wrong, *peer[j + 1:]] if n == i else peer for n, peer in enumerate(ours)])
+        for i in (0, 1, 3, 4):
+            with self.subTest(gone=i), self.assertRaises(AssertionError):
+                check(spec, ours, theirs[:i] + theirs[i + 1:])
+        with self.assertRaises(AssertionError):
+            check(spec, [*ours[:3], nothing])
 
     def test_only_a_shadow_is_left_out_of_a_number_box_frame(self):
         """WinUI's picture of the pop-up has no shadow. What stands under ours is compared all the same, and every other pixel as it is."""

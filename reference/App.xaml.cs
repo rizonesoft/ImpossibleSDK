@@ -1051,11 +1051,30 @@ public partial class App : Application
             case "InnerState" when el is NumberBox inner:
             {
                 // A state of the text inside of it, which a pointer or the focus brings.
-                string state = val.GetString() ?? "";
+                string states = val.GetString() ?? "";
                 inner.Loaded += (_, _) =>
                 {
-                    if (!VisualStateManager.GoToState((Control)NamedPart(inner, "InputBox")!, state, false))
-                        throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                    foreach (string state in states.Split(' '))
+                        if (!VisualStateManager.GoToState((Control)NamedPart(inner, "InputBox")!, state, false))
+                            throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                };
+                break;
+            }
+            case "SpinState" when el is NumberBox pushed:
+            {
+                // A state of its upper button, in the open pop-up where PopupInPlace shows one.
+                string state = val.GetString() ?? "";
+                pushed.Loaded += (_, _) =>
+                {
+                    var frame = (Panel)pushed.Parent;
+                    var button = (Control)(NamedPart(frame, "PopupUpSpinButton") ?? NamedPart(frame, "UpSpinButton")!);
+                    void Go()
+                    {
+                        if (!VisualStateManager.GoToState(button, state, false))
+                            throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                    }
+                    if (button.IsLoaded) Go();
+                    else button.Loaded += (_, _) => Go();
                 };
                 break;
             }

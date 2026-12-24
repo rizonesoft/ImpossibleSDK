@@ -60,7 +60,7 @@ class NumberTrace(Built):
 
     def test_the_steps_of_a_real_one(self):
         with NumberBox(self.exe) as box:
-            for name in ("keys", "wraps", "keeps_what_is_wrong", "limits_change", "wheel", "buttons_inline", "buttons_compact"):
+            for name in ("keys", "wraps", "keeps_what_is_wrong", "limits_change", "wheel", "buttons_inline", "buttons_compact", "clicks"):
                 case = TRACE[name]
                 rules = case["rules"] | AT_FIRST.get(name, {})
                 box("new")
@@ -73,6 +73,11 @@ class NumberTrace(Built):
                             box("focus", 1)
                         elif what == "Escape" and name.startswith("keeps"):  # the recorder gave it the focus first
                             box("focus", 1), box.key("Escape")
+                        elif name == "clicks" and what in ("Tab", "gone"):
+                            box("focus", 0)
+                        elif name == "clicks" and what[:5] in ("press", "click"):
+                            box("time", 600)  # as far apart as two clicks that are no double one
+                            box.mouse("down" if what[:5] == "press" else "up", 40 + int(what[6:]), 40 + 16)
                         elif what in ("start", "shown", "gone"):
                             box("select", box.is_["at"], box.is_["at"] + box.is_["length"])
                         elif what == "off":
@@ -155,7 +160,7 @@ class NumberTrace(Built):
                                      [there["type"], name, there["cls"], there["enabled"], there["focusable"], there["content"], there["control"]], part)
                     # The patterns of a text are given by the text service of Windows outside of WinUI's own peer: reference/text_trace.json.
                     self.assertEqual({p for p, bit in PATTERNS.items() if peer[9] & bit}, {"Value", "Text"} if part == "text" else set(there["patterns"]), part)
-                    self.assertEqual(peer[10], {"box": "controls:NumberBox", "text": "controls:TextBox"}.get(part, peer[10]), part)
+                    self.assertEqual(peer[10], {"box": "controls:NumberBox", "text": "controls:TextBox"}.get(part, "controls:Button"), part)
                 self.assertFalse(real["box"]["range"]["read_only"])
                 told = real["box"]["range"]
                 self.assertEqual([read(v) for v in own["range"]], [None if told[k] in FAR or told[k] is None else Decimal(told[k]) for k in ("value", "min", "max", "small", "large")])

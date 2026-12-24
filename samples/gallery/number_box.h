@@ -10,6 +10,9 @@ typedef struct gallery_number_box {
     im_number_buttons buttons;
     bool disabled, clear, rtl; /* clear: with the button of its text that empties it */
     bool popup;                /* with its pop-up, which is open while the user types */
+    bool focused;              /* as the keyboard focus shows it, with its caret at rest */
+    enum { GALLERY_NUMBER_NO_POINTER, GALLERY_NUMBER_OVER_TEXT, GALLERY_NUMBER_OVER_UP, GALLERY_NUMBER_PRESSES_UP } pointer;
+    im_fixed text_scale;       /* the user's text size, 16.16; 0 is 100 percent */
 } gallery_number_box;
 
 /* Paint one whose top left corner and width are given, as high as it wants to be. inspect may be NULL. */
