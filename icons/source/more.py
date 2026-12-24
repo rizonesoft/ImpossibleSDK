@@ -662,3 +662,15 @@ import more_thirds  # noqa: E402,F401
 import more_ninths  # noqa: E402,F401
 import more_fourths  # noqa: E402,F401
 import more_fifthsets  # noqa: E402,F401
+import more_openings  # noqa: E402,F401
+import more_sixfold  # noqa: E402,F401
+import more_sevenfold  # noqa: E402,F401
+import more_eightfold  # noqa: E402,F401
+import more_ninefold  # noqa: E402,F401
+import more_tenfold  # noqa: E402,F401
+import more_elevenfold  # noqa: E402,F401
+import more_twelvefold  # noqa: E402,F401
+import more_thirteenfold  # noqa: E402,F401
+import more_fourteenfold  # noqa: E402,F401
+import more_fifteenfold  # noqa: E402,F401
+import more_sixteenfold  # noqa: E402,F401
