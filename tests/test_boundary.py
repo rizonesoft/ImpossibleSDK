@@ -1662,6 +1662,7 @@ int im_main(void) {
             "a Shift let go for good comes back": ("            st->shift_released = 0; /* what", "            /* what"),
             "Shift outlives its digit": ("        st->shift_feigned = false; /* Windows gives", "        /* Windows gives"),
             "a key goes up as another press": ("(im_event){.kind = IM_KEY_UP, ", "(im_event){.kind = IM_KEY_DOWN, "),
+            "a release that comes first tells nothing": ("(down ? !repeat : first)", "down && !repeat"),
             "lost focus keeps Shift": ("    st->shift_held = st->shift_released = st->shift_digit = 0;\n    st->shift_feigned = st->shift_known = false;", "    (void)st;"),
         }
         with tempfile.TemporaryDirectory(prefix="im_keypad_mut_") as folder:

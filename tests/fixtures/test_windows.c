@@ -6274,7 +6274,7 @@ static int test_keypad_and_shift(void) {
         {VK_END, 0x4F, NUM, 1, true}, {'A', 0x1E, NUM, 0, false}, {VK_END, 0x4F, NUM, 1, true},
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false},
         /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
-        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
+        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, true}, {'A', 0x1E, NUM, 0, false},
         /* The keyboard comes here while a digit repeats, with and without Shift. */
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
@@ -6418,6 +6418,19 @@ static int test_keypad_between_windows(void) {
             line[27] = (char)('0' + i % 10);
             write_str(line);
         }
+    }
+    /* The keyboard comes with the digit down, and its release is the first that B hears: with Shift, and without. */
+    static const uint8_t scan[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+    static const uint8_t navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
+    for (int i = 0; i < 18 && !bad; ++i) {
+        bool shift = i < 9;
+        SendMessageW(w[B].state->native, WM_KILLFOCUS, 0, 0);
+        rec[B].count = 0;
+        SendMessageW(w[B].state->native, WM_KEYUP, shift ? navigation[i] : VK_NUMPAD1 + i - 9, (LPARAM)(1u | (uint32_t)scan[i % 9] << 16 | 3u << 30));
+        SendMessageW(w[B].state->native, WM_KEYDOWN, 'A', (LPARAM)(1u | 0x1Eu << 16));
+        const im_event *e = rec[B].events;
+        bad = rec[B].count != 2 || e[0].kind != IM_KEY_UP || e[0].keypad_digit != i % 9 + 1 || e[0].physical_shift != shift || e[1].physical_shift;
+        if (bad) write_str("keypad: two windows, release first mismatch\n");
     }
     if (!set_keys(saved)) bad = 1;
     im_window_close(&w[A]);

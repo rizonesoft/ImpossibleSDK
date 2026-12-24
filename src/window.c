@@ -1611,9 +1611,10 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     bool logical = (mods & IM_MOD_SHIFT) != 0;
     if (!st) return logical;
     bool shift = key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT;
-    /* The first message of a digit held while the keyboard came here is news, and so is a repeat of another digit. */
-    if (!st->shift_known || (st->shift_digit && digit != st->shift_digit)) repeat = false;
-    if (shift || (down && digit)) st->shift_known = true; /* no other key tells anything of Shift */
+    /* The first message of a digit held while the keyboard came here is news, its release too, and so is a repeat of another digit. */
+    bool first = !st->shift_known;
+    if (first || (st->shift_digit && digit != st->shift_digit)) repeat = false;
+    if (shift || digit) st->shift_known = true; /* no other key tells anything of Shift */
     if (shift) {
         bool right = key == VK_RSHIFT || (((unsigned)(info >> 16) & 0xFFu) == 0x36u);
         uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
@@ -1629,7 +1630,7 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     }
     if (logical) {
         st->shift_feigned = false;
-    } else if (down && digit && !repeat) {
+    } else if (digit && (down ? !repeat : first)) {
         st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
         if (st->shift_feigned) {
             if (!st->shift_held) st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
