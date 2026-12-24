@@ -11,10 +11,7 @@
 #define IM_MSG_FRAME_WAKE (WM_APP + 1)
 #define IM_MSG_REDRAW_RETRY (WM_APP + 2)
 #define IM_MSG_LOOP_WAKE (WM_APP + 3)
-#define IM_MSG_CANVAS_HIDDEN (WM_APP + 9)
 #define IM_MAX_REDRAW_RETRIES 4u
-#define IM_CANVAS_TIMER_ID ((UINT_PTR)0x100000004ULL)
-#define IM_CANVAS_TIMER_MS 500u
 #define IM_PARENT_TIMER_ID ((UINT_PTR)0x100000003ULL)
 
 /* Only the specialized open functions link these operations. A framed window
@@ -44,10 +41,10 @@ void im_win_test_activation_result(int result) {
 }
 static int g_fail_next_draw = 0;
 static bool g_fail_next_present;
+static bool g_fail_next_buffer;
 static int g_closing_invalidates = 0;
 static int g_fail_next_invalidate = 0;
 static int g_fail_next_post = 0;
-static int g_fail_next_canvas_timer = 0;
 static void (*g_before_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
 static void *g_before_show_user = NULL;
 static void (*g_after_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
@@ -161,6 +158,10 @@ void im_win_test_fail_next_present(void) {
     g_fail_next_present = true;
 }
 
+void im_win_test_fail_next_buffer(void) {
+    g_fail_next_buffer = true;
+}
+
 void im_win_test_fail_next_draw(int fail_flag) {
     g_fail_next_draw = fail_flag;
 }
@@ -187,10 +188,6 @@ void im_win_test_fail_next_invalidate(int fail_count) {
 
 void im_win_test_fail_next_post(int fail_count) {
     g_fail_next_post = fail_count;
-}
-
-void im_win_test_fail_next_canvas_timer(int fail_count) {
-    g_fail_next_canvas_timer = fail_count;
 }
 
 void im_win_test_set_before_show_hook(void (*hook)(im_window *window, HWND hwnd, void *user), void *user) {
@@ -792,11 +789,17 @@ void im_win_test_pointer_sample(const POINT *point) {
     if (point) g_pointer_sample = *point;
 }
 
+static bool pointer_point(POINT *pt) {
+    if (g_have_pointer_sample) {
+        *pt = g_pointer_sample;
+        return true;
+    }
+    return GetCursorPos(pt) != 0;
+}
+
 bool im_window_pointer_position(int *x, int *y) {
     POINT pt;
-    if (!x || !y || g_test_fail_cursor_pos) return false;
-    if (g_have_pointer_sample) pt = g_pointer_sample;
-    else if (!GetCursorPos(&pt)) return false;
+    if (!x || !y || g_test_fail_cursor_pos || !pointer_point(&pt)) return false;
     *x = pt.x;
     *y = pt.y;
     return true;
@@ -804,7 +807,7 @@ bool im_window_pointer_position(int *x, int *y) {
 
 static void apply_fullscreen_cursor(im_window_state *st) {
     POINT pt;
-    if (GetCursorPos(&pt) && WindowFromPoint(pt) == st->native)
+    if (pointer_point(&pt) && WindowFromPoint(pt) == st->native)
         SetCursor(st->hide_cursor ? NULL : st->cursor);
 }
 
@@ -996,16 +999,9 @@ static bool post_msg_checked(HWND handle, UINT msg, WPARAM w, LPARAM l) {
     return PostMessageW(handle, msg, w, l) != 0;
 }
 
-static bool canvas_timer_starts(HWND handle) {
-    if (g_fail_next_canvas_timer > 0) {
-        g_fail_next_canvas_timer--;
-        return false;
-    }
-    return SetTimer(handle, IM_CANVAS_TIMER_ID, IM_CANVAS_TIMER_MS, NULL) != 0;
-}
-
+/* A paint needs no place in a queue, so it is never refused, and any thread may ask for one. */
 void im_window_look_again(void *native) {
-    if (!post_msg_checked(native, IM_MSG_CANVAS_HIDDEN, 0, 0)) (void)canvas_timer_starts(native); /* A full queue: the clock needs no place in it. */
+    (void)InvalidateRect(native, NULL, FALSE);
 }
 
 static bool one_frame_is_settled(const im_window *window, const im_window_state *st) {
@@ -1168,16 +1164,15 @@ static void finish_window_teardown(im_window *window) {
         if (g_capture_owner == st) g_capture_owner = NULL;
         st->closing = true;
         window->active = false;
+        /* Held until the state is freed. A step below can bring a message back to the window, as WindowFromPoint does
+           with its hit test, and the end of that message must not start a second teardown of the same state. */
+        st->dispatch_depth++;
         if (window->failed && !st->opening && window->event) {
-            st->dispatch_depth++;
             window->event(window, &(im_event){.kind = IM_WINDOW_FAILED});
-            st->dispatch_depth--;
         }
         detach_window_worker(st);
         detach_window_uia(st);
-        st->dispatch_depth++;
         im_win_popup_dismiss_for_owner(window);
-        st->dispatch_depth--;
         HWND native = st->native;
         if (native) {
             if (st->hide_cursor) {
@@ -1352,6 +1347,14 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
     return true;
 }
 
+/* A program that paints at once from its ticks takes every paint that would read a missed appearance again. */
+static void tick(im_window *window, HWND handle) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    if (st->palette_retry_pending) sync_window_palette(window, handle, true);
+    if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending && window->tick) window->tick(window);
+}
+
 static void paint(im_window *window, HWND handle) {
     if (!window_is_live(window)) {
         PAINTSTRUCT dummy;
@@ -1361,7 +1364,7 @@ static void paint(im_window *window, HWND handle) {
     }
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
-    if (st->palette_retry_pending) {
+    if (st->palette_retry_pending && !st->painting_now) {
         sync_window_palette(window, handle, true);
         if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
             PAINTSTRUCT dummy;
@@ -1429,6 +1432,7 @@ static void paint(im_window *window, HWND handle) {
     if (!is_nested) {
         window->pending_count = 0;
         window->pending_overflow = false;
+        st->asked = false;
     }
 
     im_dirty_rect single_rect = {dl, dt, dr, db};
@@ -1463,7 +1467,8 @@ static void paint(im_window *window, HWND handle) {
         } else {
             if (need > window->capacity) {
                 if (window->buffer) VirtualFree(window->buffer, 0, MEM_RELEASE);
-                window->buffer = VirtualAlloc(NULL, need, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                window->buffer = g_fail_next_buffer ? NULL : VirtualAlloc(NULL, need, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                g_fail_next_buffer = false;
                 window->capacity = window->buffer ? need : 0;
             }
             target_buf = window->buffer;
@@ -2156,16 +2161,11 @@ dispatch:
             }
             break;
         }
-        if (wide == IM_CANVAS_TIMER_ID) {
-            KillTimer(handle, wide);
-            if (window_is_live(window)) (void)window_invalidate_native(window, handle, NULL);
-            break;
-        }
         KillTimer(handle, wide);
         if (window_is_live(window) && window->frame_timer_active && !window->frame_timer_is_posted &&
             wide == (WPARAM)window->frame_token) {
             window->frame_timer_active = false;
-            if (window->tick) window->tick(window);
+            tick(window, handle);
         }
         break;
     case IM_WM_WTSSESSION_CHANGE:
@@ -2194,9 +2194,6 @@ dispatch:
     case IM_MSG_CANVAS_SEEN:
         if (window_is_live(window)) (void)window_invalidate_native(window, handle, NULL);
         break;
-    case IM_MSG_CANVAS_HIDDEN:
-        if (window_is_live(window) && !canvas_timer_starts(handle)) (void)post_msg_checked(handle, IM_MSG_CANVAS_SEEN, 0, 0);
-        break;
     case IM_MSG_FRAME_WAKE:
         /* A continuous stream of posted frames can starve WM_TIMER. */
         if (window_is_live(window) && st->host_parent) track_host_parent(window, handle, st);
@@ -2204,7 +2201,7 @@ dispatch:
             wide == (WPARAM)window->frame_token) {
             window->frame_timer_active = false;
             window->frame_timer_is_posted = false;
-            if (window->tick) window->tick(window);
+            tick(window, handle);
         }
         break;
     case IM_MSG_REDRAW_RETRY:
@@ -4017,6 +4014,7 @@ bool im_window_invalidate(im_window *window, int left, int top, int right, int b
         }
     }
     window->event_damaged = true;
+    window->state->asked = true;
     return true;
 }
 
@@ -4029,6 +4027,19 @@ bool im_window_invalidate_rects(im_window *window, const im_dirty_rect *rects, i
         }
     }
     return any;
+}
+
+bool im_window_paint_now(im_window *window) {
+    if (!window_is_live(window)) return false;
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id, frames = st->frames;
+    LONG_PTR style = GetWindowLongPtrW(st->native, GWL_STYLE);
+    if (!st->asked || st->paint_depth > 0 || !(style & WS_VISIBLE) || (style & WS_MINIMIZE)) return false;
+    st->painting_now = true;
+    UpdateWindow(st->native);
+    if (window->state != st || st->instance_id != sid) return false;
+    st->painting_now = false;
+    return window_is_live(window) && st->frames != frames;
 }
 
 static uint32_t next_frame_token(im_window *window) {

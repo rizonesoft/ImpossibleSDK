@@ -87,6 +87,9 @@ _FILE_SHARE_READ = 0x00000001
 _FILE_SHARE_WRITE = 0x00000002
 _OPEN_EXISTING = 3
 _FILE_ATTRIBUTE_NORMAL = 0x00000080
+# A test gives way to the person at the PC, and what it starts inherits that. Only a tool that measures time asks for the other.
+_NORMAL_PRIORITY_CLASS = 0x00000020
+_BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 _STD_INPUT_HANDLE = 0xFFFFFFF6
 _DUPLICATE_SAME_ACCESS = 0x00000002
 
@@ -549,6 +552,7 @@ def _run_windows_job(
     owner_port: int | None = None,
     owner_token: str | None = None,
     max_output_bytes: int | None = None,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
     """Execute cmd on Windows inside an atomic creation-time kill-on-close Job Object,
     optionally on a brand-new private desktop."""
@@ -706,6 +710,7 @@ def _run_windows_job(
             | _CREATE_UNICODE_ENVIRONMENT
             | _CREATE_NO_WINDOW
             | _CREATE_NEW_PROCESS_GROUP
+            | (_NORMAL_PRIORITY_CLASS if normal_priority else _BELOW_NORMAL_PRIORITY_CLASS)
         )
         ok = _kernel32.CreateProcessW(
             app_name,
@@ -1192,6 +1197,7 @@ def _run_direct_kill_tree_linux(
     text: bool = False,
     check: bool = False,
     max_output_bytes: int | None = None,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
     status_r, status_w = os.pipe()
     sup_cmd = [
@@ -1322,6 +1328,7 @@ def _run_wsl_windows(
     force_private: bool = False,
     use_private: bool = True,
     max_output_bytes: int | None = None,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
     """From WSL, launch a Windows executable via Windows Python inside a Job Object
     (and private desktop unless opted out), with dedicated owner-liveness pipe, timeout marker,
@@ -1357,6 +1364,8 @@ def _run_wsl_windows(
             wrapper_cmd.append("--force-private")
         elif not use_private:
             wrapper_cmd.append("--visible")
+        if normal_priority:
+            wrapper_cmd.append("--normal-priority")
         if timeout is not None:
             wrapper_cmd.extend(["--timeout", str(float(timeout))])
         if cwd is not None:
@@ -1495,8 +1504,12 @@ def run(
     startupinfo=None,
     force_private: bool = False,
     max_output_bytes: int | None = None,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
-    """Run cmd, isolating Windows executables on a private desktop inside a Job Object."""
+    """Run cmd, isolating Windows executables on a private desktop inside a Job Object.
+
+    A Windows program and all that it starts run below normal priority, so that they give way to the person at the PC.
+    normal_priority is for a tool that measures time."""
     str_cmd = [str(a) for a in cmd]
     if not str_cmd:
         raise ValueError("cmd must not be empty")
@@ -1518,6 +1531,7 @@ def run(
             check=check,
             startupinfo=startupinfo,
             max_output_bytes=max_output_bytes,
+            normal_priority=normal_priority,
         )
     if is_windows_exe(str_cmd[0]) and _is_wsl():
         use_private = should_use_private_desktop(env, force_private=force_private)
@@ -1534,6 +1548,7 @@ def run(
             force_private=force_private,
             use_private=use_private,
             max_output_bytes=max_output_bytes,
+            normal_priority=normal_priority,
         )
     return _run_direct_kill_tree_linux(
         str_cmd,
@@ -1636,6 +1651,7 @@ def popen(
     stderr=None,
     text: bool = False,
     force_private: bool = False,
+    normal_priority: bool = False,
 ) -> subprocess.Popen:
     """Start an asynchronous process isolated on a private desktop inside a Windows Job Object.
 
@@ -1656,6 +1672,8 @@ def popen(
             wrapper_cmd.append("--visible")
         if stdin == subprocess.PIPE:
             wrapper_cmd.append("--passthrough-stdin")
+        if normal_priority:
+            wrapper_cmd.append("--normal-priority")
         wrapper_cmd.extend(["--owner-port", str(owner_port), "--owner-token", owner_token])
         if cwd is not None:
             wrapper_cmd.extend(["--cwd", str(cwd)])
@@ -1688,6 +1706,8 @@ def popen(
             wrapper_cmd.append("--visible")
         if stdin == subprocess.PIPE:
             wrapper_cmd.append("--passthrough-stdin")
+        if normal_priority:
+            wrapper_cmd.append("--normal-priority")
         if cwd is not None:
             wrapper_cmd.extend(["--cwd", _wsl_to_win(cwd)])
 
@@ -1755,6 +1775,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cwd", type=str, default=None, help="working directory")
     parser.add_argument("--force-private", action="store_true", help="always create a private desktop (even in CI)")
     parser.add_argument("--visible", action="store_true", help="keep the caller's desktop while still containing the child in a Job Object")
+    parser.add_argument("--normal-priority", action="store_true", help="for a tool that measures time; everything else gives way to the person at the PC")
     parser.add_argument("--watch-stdin-eof", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--owner-port", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--owner-token", type=str, default=None, help=argparse.SUPPRESS)
@@ -1797,6 +1818,7 @@ def main(argv: list[str] | None = None) -> int:
                 watch_stdin_eof=args.watch_stdin_eof,
                 owner_port=args.owner_port,
                 owner_token=args.owner_token,
+                normal_priority=args.normal_priority,
             )
             if args.exit_code_file:
                 try:
@@ -1815,6 +1837,7 @@ def main(argv: list[str] | None = None) -> int:
             capture_output=False,
             startupinfo=si,
             force_private=args.force_private,
+            normal_priority=args.normal_priority,
         )
         return res.returncode
     except subprocess.TimeoutExpired:

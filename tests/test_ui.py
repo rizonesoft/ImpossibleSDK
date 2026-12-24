@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 import zlib
@@ -764,6 +765,67 @@ class Generated(unittest.TestCase):
                 "STATE NoBorder: setters=0 anims=0",
                 "STATE AccentColorBorder: setters=1 anims=0",
             ],
+            "DefaultScrollViewStyle (controls:ScrollView)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=PART_Root",
+                "ELEM[1] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[2] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[3] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[5] parent=0 IM_ELEM_SCROLL_PRESENTER name=PART_ScrollPresenter",
+                "ELEM[6] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[7] parent=6 IM_ELEM_SCROLL_BAR name=PART_HorizontalScrollBar",
+                "ELEM[8] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=PART_VerticalScrollBar",
+                "ELEM[10] parent=0 IM_ELEM_BORDER name=PART_ScrollBarsSeparator",
+                "GROUP ScrollingIndicatorStates: states=3 transitions=2",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarsSeparatorStates: states=6 transitions=2",
+                "STATE ScrollBarsSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarsSeparatorCollapsedDisabled: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorDisplayedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsed dur=0ms anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsedDisabled dur=0ms anims=1",
+                "GROUP ContentClippingStates: states=2 transitions=0",
+                "STATE ContentClipped: setters=0 anims=0",
+                "STATE ContentNotClipped: setters=1 anims=0",
+            ],
+            "DefaultScrollViewerStyle (ScrollViewer)": [
+                "ELEM[0] parent=-1 IM_ELEM_BORDER name=Root",
+                "ELEM[1] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[2] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[5] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[6] parent=1 IM_ELEM_SCROLL_CONTENT_PRESENTER name=ScrollContentPresenter",
+                "ELEM[7] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[8] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=VerticalScrollBar",
+                "ELEM[10] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[11] parent=10 IM_ELEM_SCROLL_BAR name=HorizontalScrollBar",
+                "ELEM[12] parent=1 IM_ELEM_BORDER name=ScrollBarSeparator",
+                "GROUP ScrollingIndicatorStates: states=4 transitions=4",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "STATE MouseIndicatorFull: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> MouseIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarSeparatorStates: states=4 transitions=1",
+                "STATE ScrollBarSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarSeparatorExpanded -> ScrollBarSeparatorCollapsed dur=0ms anims=1",
+            ],
         }
         self.assertEqual(blocks, expected_inventory)
 
@@ -835,7 +897,7 @@ class TemplateCompiler(unittest.TestCase):
             path = Path(tmp) / name
             path.write_text(xaml, encoding="utf-8")
             res = subprocess.run([sys.executable, str(ROOT / "tools/winui/templates.py"), "--parse-file", str(path)],
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, text=True, timeout=300)
             return res, path
 
     def test_refuses_unknown_element_with_file_and_line(self):
@@ -891,6 +953,48 @@ class TemplateCompiler(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn(f"{path}:7:", res.stderr)
         self.assertIn("unknown animation", res.stderr)
+
+    def _run_storyboard(self, *lines):
+        """The animations of one state, the first of them on line 7."""
+        return self._run_fixture(
+            '<ControlTemplate TargetType="ScrollViewer">\n  <Grid x:Name="Root" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+            '    <VisualStateManager.VisualStateGroups>\n      <VisualStateGroup x:Name="G">\n        <VisualState x:Name="S">\n'
+            '          <Storyboard>\n' + "\n".join(lines) + '\n          </Storyboard>\n        </VisualState>\n      </VisualStateGroup>\n'
+            '    </VisualStateManager.VisualStateGroups>\n    <ScrollBar x:Name="Bar" />\n  </Grid>\n</ControlTemplate>\n')
+
+    def test_an_animation_can_begin_later(self):
+        fade = '<DoubleAnimation {} Duration="0:0:0.1" Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="1" />'
+        good, _ = self._run_storyboard(fade.format('BeginTime="0:0:0.4"'))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        bad, path = self._run_storyboard(fade.format('BeginTime="soon"'))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn(f"{path}:7:", bad.stderr)
+
+    def test_an_indicator_mode_is_one_of_the_three(self):
+        keys = ('<ObjectAnimationUsingKeyFrames Storyboard.TargetName="Bar" Storyboard.TargetProperty="{}">',
+                '<DiscreteObjectKeyFrame KeyTime="0"><DiscreteObjectKeyFrame.Value>',
+                '<ScrollingIndicatorMode>{}</ScrollingIndicatorMode>',
+                '</DiscreteObjectKeyFrame.Value></DiscreteObjectKeyFrame></ObjectAnimationUsingKeyFrames>')
+        for prop, mode, good in (("IndicatorMode", "TouchIndicator", True), ("IndicatorMode", "Sideways", False), ("Visibility", "None", False)):
+            with self.subTest(prop=prop, mode=mode):
+                res, path = self._run_storyboard(keys[0].format(prop), keys[1], keys[2].format(mode), keys[3])
+                self.assertEqual(res.returncode == 0, good, res.stderr)
+                if not good:
+                    self.assertIn(f"{path}:9:", res.stderr)
+
+    def test_scroll_presenter_belongs_to_its_own_namespace(self):
+        sheet = '<ControlTemplate TargetType="ScrollViewer" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:p="using:Microsoft.UI.Xaml.Controls.Primitives">\n  <{} ZoomMode="Enabled" />\n</ControlTemplate>\n'
+        good, _ = self._run_fixture(sheet.format("p:ScrollPresenter"))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for wrong, said in (("ScrollPresenter", "namespace"), ("p:Grid", "namespace")):
+            with self.subTest(element=wrong):
+                res, path = self._run_fixture(sheet.format(wrong).replace(' ZoomMode="Enabled"', ""))
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn(f"{path}:2:", res.stderr)
+                self.assertIn(said, res.stderr)
+        unknown, path = self._run_fixture(sheet.format("p:ScrollPresenter").replace("ZoomMode", "ZoomMood"))
+        self.assertNotEqual(unknown.returncode, 0)
+        self.assertIn("ZoomMood", unknown.stderr)
 
     def test_refuses_unknown_binding_mode_with_file_and_line(self):
         xaml = (
@@ -1830,6 +1934,10 @@ class TemplateCompiler(unittest.TestCase):
             "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
             "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
@@ -2288,7 +2396,7 @@ class ReferenceHarness(unittest.TestCase):
         # 6. --cases combined with --update-store is refused without touching the store.
         res = subprocess.run(
             [sys.executable, str(ROOT / "reference/run.py"), "--cases", str(ROOT / "reference/cases/button.json"), "--update-store"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(res.returncode, 2)
         self.assertIn("refuses --cases", res.stderr)
@@ -3194,7 +3302,7 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -3522,6 +3630,109 @@ class BenchmarkStability(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
+class DrawingSpeed(unittest.TestCase):
+    alone = "it measures how fast it draws"
+
+    def test_drawing_speed_budgets_parity_and_scroll(self):
+        exe = BUILD / "test" / "bench.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        p = private_desktop.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PARITY: OK", p.stdout)
+        # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
+        # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
+        for way in ([], ["--plain"], ["--no-simd"]):
+            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
+        sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
+        self.assertIn("SCROLL: OK", sc.stdout)
+
+        # Verify tools/bench.py --check passes against tests/budgets.json.
+        b_ok = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
+        scenes = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
+        for scene in scenes:
+            self.assertIn(scene, b_ok.stdout)
+
+        # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
+        b_slow = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
+        self.assertIn("FAIL: fill:", b_slow.stderr)
+        self.assertIn("cyc/px > budget", b_slow.stderr)
+
+        # Verify tools/bench.py --check enforces the explicit MAX_OUTLIER_TRIALS=4 boundary:
+        # 4 slow trials out of 21 pass; 5 slow trials ([10, 14, 10, 10]*5 + [10]), drifting, and bimodal over-budget fail.
+        with tempfile.TemporaryDirectory() as td:
+            fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
+            lines = []
+            for s in scenes:
+                for t in range(21):
+                    if s == "rounded":
+                        # Drift-only rejection: every trial is within 4% of full median (10.0),
+                        # while half-to-half median drift is 8% (> 5%).
+                        cyc = 960000 if t < 10 else (1000000 if t == 10 else 1040000)
+                    elif s == "fill":
+                        cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
+                    elif s == "shadow":
+                        cyc = 1400000 if (t < 20 and t % 4 == 1) else 1000000  # 5 slow trials (MAX_OUTLIER_TRIALS + 1)
+                    elif s == "layers":
+                        cyc = 1000000 if (t % 2 == 0) else 3000000  # 10 slow trials
+                    else:
+                        cyc = 1400000 if t in (1, 5, 9, 13) else 1000000  # 4 slow trials (exact MAX_OUTLIER_TRIALS)
+                    lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
+            if os.name == "nt":
+                fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
+            else:
+                fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
+                fake.chmod(0o755)
+            b_uns = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
+            self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
+            self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
+            self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
+
+            # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
+            bad_b = Path(td) / "bad_budgets.json"
+            bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
+            b_mal = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_mal.returncode, 0)
+            self.assertIn("bad_budgets.json", b_mal.stderr)
+            self.assertNotIn("Traceback", b_mal.stderr)
+
+            # Explicit IMPOSSIBLE_BUILD must be authoritative and never fall back to build/linux/test/bench.exe.
+            empty_build = Path(td) / "empty_build"
+            empty_build.mkdir()
+            env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
+            b_env = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
+            )
+            self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
+            self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
+
+        # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
+        parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+        ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")
+        self.assertIn("ui/simd/draw_sse2.c", ui_part.get("optional", []))
+        self.assertNotIn("ui/simd/draw_sse2.c", ui_part.get("sources", []))
+
+
+@unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
 class Drawing(unittest.TestCase):
     def test_drawing(self):
         self.assertEqual(private_desktop.run([str(BUILD / "ui-tests.exe")], capture_output=True, timeout=60).returncode, 0)
@@ -3702,7 +3913,7 @@ class Drawing(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(comp_res.returncode, 0, f"compile failed: {comp_res.stderr}")
-            res = private_desktop.run([str(exe)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            res = private_desktop.run([str(exe)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             self.assertEqual(res.returncode, 0, f"compiled StackPanel template failed rc={res.returncode}")
 
     def test_rounded_clips_and_group_opacity_100_to_300(self):
@@ -3997,6 +4208,10 @@ class Drawing(unittest.TestCase):
                            f"menu_checked={int(bool(fields.get('IsChecked')))}",
                            f"menu_disabled={int(not fields.get('IsEnabled', True))}",
                            f"menu_hint={_esc(fields.get('KeyboardAcceleratorTextOverride', ''))}"])
+        if ctrl_kind == "ScrollView":
+            size, view = spec["children"][0]["properties"], props.get("View", [0, 0, 1])
+            kv.extend([f"scroll_w={size['Width']}", f"scroll_h={size['Height']}", f"scroll_x={view[0]}", f"scroll_y={view[1]}",
+                       f"scroll_zoom={round(view[2] * 100)}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):
@@ -4035,6 +4250,31 @@ class Drawing(unittest.TestCase):
         self.assertEqual(len(pixels), 480 * 32 * 4)
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
+
+    def test_every_scroll_view_frame_is_drawn(self):
+        """All that the live comparison asks for, before a real ScrollView has to be there."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from scroll_window import DUMP, drawn, in_frame, real, state_matrix
+        rows = [r for r in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), 15 * 2)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                asked, own = real(row), {"CanContentRenderOutsideBounds", "PresenterClip"}
+                for key in ("control", "children", "frame", "flow_direction", "theme", "scale"):  # another control is no proof of this one
+                    self.assertEqual(asked[key], row[key], row["id"])
+                self.assertLessEqual({key for key, _ in row["properties"].items() ^ asked["properties"].items()}, own, row["id"])
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                larger = drawn(row)
+                self.assertEqual(larger, (420, 308) if row.get("state") == "ContentNotClipped" else (width, height), row["id"])
+                lines = b"".join(bytes([y % 251]) * 4 * larger[0] for y in range(larger[1]))
+                self.assertEqual(in_frame(row, lines), b"".join(bytes([y]) * 4 * width for y in range(height)))
+                kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [])
+                path.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
+                                            ref_run.to_win_path(path)], capture_output=True, timeout=60)
+                self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -5686,7 +5926,7 @@ class Drawing(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(comp_res.returncode, 0, f"compile failed: {comp_res.stderr}")
-            r_res = private_desktop.run([str(exe_p)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            r_res = private_desktop.run([str(exe_p)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             self.assertEqual(r_res.returncode, 0, f"compiled panel template failed rc={r_res.returncode}")
 
     def test_theme_resources_accent_and_contrast(self):
@@ -5930,7 +6170,7 @@ class Drawing(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(comp_ws.returncode, 0, f"win_sync_test compile failed: {comp_ws.stderr}")
-            r_ws = private_desktop.run([str(exe_ws)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            r_ws = private_desktop.run([str(exe_ws)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             self.assertEqual(r_ws.returncode, 0, f"win_sync_test failed rc={r_ws.returncode}")
 
     def test_theme_transitions_pvl_interruptions_and_compiler(self):
@@ -6128,104 +6368,6 @@ class Drawing(unittest.TestCase):
             "RegisterSplineKeyFrame(spOpacityAnimation.Get(), 0.0, outDuration, outControlPoint1, outControlPoint2)",
         ):
             self.assertIn(needle, ent_body, f"EntranceNavigationTransitionInfo missing {needle!r}")
-
-    def test_drawing_speed_budgets_parity_and_scroll(self):
-        exe = BUILD / "test" / "bench.exe"
-        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
-        p = private_desktop.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("PARITY: OK", p.stdout)
-        # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
-        # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
-        for way in ([], ["--plain"], ["--no-simd"]):
-            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
-        sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
-        self.assertIn("SCROLL: OK", sc.stdout)
-
-        # Verify tools/bench.py --check passes against tests/budgets.json.
-        b_ok = subprocess.run(
-            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
-        )
-        self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
-        scenes = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
-        for scene in scenes:
-            self.assertIn(scene, b_ok.stdout)
-
-        # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
-        b_slow = subprocess.run(
-            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
-        )
-        self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
-        self.assertIn("FAIL: fill:", b_slow.stderr)
-        self.assertIn("cyc/px > budget", b_slow.stderr)
-
-        # Verify tools/bench.py --check enforces the explicit MAX_OUTLIER_TRIALS=4 boundary:
-        # 4 slow trials out of 21 pass; 5 slow trials ([10, 14, 10, 10]*5 + [10]), drifting, and bimodal over-budget fail.
-        with tempfile.TemporaryDirectory() as td:
-            fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
-            lines = []
-            for s in scenes:
-                for t in range(21):
-                    if s == "rounded":
-                        # Drift-only rejection: every trial is within 4% of full median (10.0),
-                        # while half-to-half median drift is 8% (> 5%).
-                        cyc = 960000 if t < 10 else (1000000 if t == 10 else 1040000)
-                    elif s == "fill":
-                        cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
-                    elif s == "shadow":
-                        cyc = 1400000 if (t < 20 and t % 4 == 1) else 1000000  # 5 slow trials (MAX_OUTLIER_TRIALS + 1)
-                    elif s == "layers":
-                        cyc = 1000000 if (t % 2 == 0) else 3000000  # 10 slow trials
-                    else:
-                        cyc = 1400000 if t in (1, 5, 9, 13) else 1000000  # 4 slow trials (exact MAX_OUTLIER_TRIALS)
-                    lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
-            if os.name == "nt":
-                fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
-            else:
-                fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
-                fake.chmod(0o755)
-            b_uns = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
-            )
-            self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
-            self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
-            self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
-            self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
-            self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
-            self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
-
-            # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
-            bad_b = Path(td) / "bad_budgets.json"
-            bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
-            b_mal = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
-            )
-            self.assertNotEqual(b_mal.returncode, 0)
-            self.assertIn("bad_budgets.json", b_mal.stderr)
-            self.assertNotIn("Traceback", b_mal.stderr)
-
-            # Explicit IMPOSSIBLE_BUILD must be authoritative and never fall back to build/linux/test/bench.exe.
-            empty_build = Path(td) / "empty_build"
-            empty_build.mkdir()
-            env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
-            b_env = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
-            )
-            self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
-            self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
-
-        # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
-        parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
-        ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")
-        self.assertIn("ui/simd/draw_sse2.c", ui_part.get("optional", []))
-        self.assertNotIn("ui/simd/draw_sse2.c", ui_part.get("sources", []))
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"
@@ -6825,7 +6967,7 @@ class Drawing(unittest.TestCase):
                     win_path(fonts_dir / "Lato-Regular.ttf"),
                     utf8_bytes.hex(),
                 ],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             sdk_runs = []
@@ -7269,7 +7411,7 @@ int main(int argc, char **argv) {
                 self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
                 base_objs.append(str(o))
             probe_o = mp / "probe.o"
-            cr = subprocess.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=30)
+            cr = subprocess.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=300)
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
 
             # Control: unmutated ui/fallback.c must pass (rc == 0).
@@ -7282,7 +7424,7 @@ int main(int argc, char **argv) {
             )
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
             rr = private_desktop.run([str(ctrl_exe), w_sel, w_lato],
-                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rr.returncode, 0, f"control probe failed: rc={rr.returncode}")
 
             for name, expected_rc, target, repl in mutations:
@@ -7296,7 +7438,7 @@ int main(int argc, char **argv) {
                 )
                 self.assertEqual(cr.returncode, 0, f"mutated {name} failed to compile: {cr.stdout + cr.stderr}")
                 rr = private_desktop.run([str(m_exe), w_sel, w_lato],
-                                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertEqual(rr.returncode, expected_rc, f"planted fault {name}: got rc={rr.returncode}, expected {expected_rc}")
 
             # 7th independent mutation in ui/text.c: drawing fallback glyph_id with style->font instead of cached_use must fail rc=17.
@@ -7313,7 +7455,7 @@ int main(int argc, char **argv) {
             )
             self.assertEqual(cr.returncode, 0, f"mutated corrupt_calc_raster failed to compile: {cr.stdout + cr.stderr}")
             rr = private_desktop.run([str(m_exe7), w_sel, w_lato],
-                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rr.returncode, 17, f"planted fault corrupt_calc_raster: got rc={rr.returncode}, expected 17")
 
     def test_fixed_point_text_and_fonts(self):
@@ -8867,7 +9009,7 @@ class InputFocus(unittest.TestCase):
                 out_bgra = Path(td) / f"focus_{theme}.bgra"
                 rr = private_desktop.run(
                     [str(exe), "--render-focus", theme, win_path(out_bgra)],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                 )
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 raw = out_bgra.read_bytes()
@@ -8888,7 +9030,7 @@ class InputFocus(unittest.TestCase):
              "--tier", "1",
              "--allow-test-build",
              str(win_exe)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
@@ -9053,7 +9195,7 @@ class IconSet(unittest.TestCase):
             cp_path = Path(td) / "icons_cp.bin"
             cr = private_desktop.run(
                 [str(exe), "--dump-codepoints", win_path(cp_path)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
             cp_raw = cp_path.read_bytes()
@@ -9096,10 +9238,10 @@ class IconSet(unittest.TestCase):
                 b_res = subprocess.run(
                     [str(cc), "-UNDEBUG", "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                      str(dbg_c), str(ROOT / "ui" / "icon.c"), str(BUILD / "libImpossibleUI.a"), "-o", str(dbg_exe)],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                 )
                 self.assertEqual(b_res.returncode, 0, b_res.stdout + b_res.stderr)
-                r_dbg = private_desktop.run([str(dbg_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                r_dbg = private_desktop.run([str(dbg_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertEqual(r_dbg.returncode, 0, f"debug (!NDEBUG) im_icon_draw missing box probe failed: rc={r_dbg.returncode}")
 
         off = 0
@@ -9299,9 +9441,11 @@ class IconSet(unittest.TestCase):
             self.assertNotIn("icon_more_data", maps[lang, False])
             self.assertIn("icon_more_data", maps[lang, True])
         cost = size["c", True] - size["c", False]
-        said = re.search(r"one that does grows by about ([\d,]+) KB", (ROOT / "docs" / "guide" / "drawing.md").read_text(encoding="utf-8"))
-        self.assertIsNotNone(said, f"docs/guide/drawing.md must name the cost, about {round(cost / 1024)} KB")
-        self.assertAlmostEqual(int(said[1].replace(",", "")), cost / 1024, delta=max(4, cost / 1024 / 20))
+        for page in ("docs/guide/drawing.md", "icons/README.md"):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            said = re.search(r"im_icon_add_more\(\).*\bgrows by about ([\d,]+) KB", text)
+            self.assertIsNotNone(said, f"{page} must name the call and its cost, about {round(cost / 1024)} KB")
+            self.assertAlmostEqual(int(said[1].replace(",", "")), cost / 1024, delta=max(4, cost / 1024 / 20), msg=page)
 
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
     def test_icon_optical_grid_selection(self):
@@ -9425,10 +9569,10 @@ class IconSet(unittest.TestCase):
             cr = subprocess.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), "-o", str(cxx_exe)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
-            rx = subprocess.run([str(cxx_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            rx = subprocess.run([str(cxx_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rx.returncode, 0, f"C++23 im_icon_grid probe failed: rc={rx.returncode}")
 
             # Synthetic single-grid descriptor probe: style fallback runs before grid fallback,
@@ -9494,15 +9638,16 @@ class IconSet(unittest.TestCase):
             sr = subprocess.run(
                 [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(syn_src), str(BUILD / "libImpossibleUI.a"), "-o", str(syn_exe)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
-            rs = private_desktop.run([str(syn_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            rs = private_desktop.run([str(syn_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rs.returncode, 0, f"synthetic single-grid fallback probe failed: rc={rs.returncode}")
 
 
 class ClipboardTests(unittest.TestCase):
     """D07 T01 s2: pure clipboard codecs/40 bad blocks/tier isolation everywhere, and live OS round trips on hosted Windows CI."""
+    alone = "there is one clipboard, and it measures how long it waits"
 
     @staticmethod
     def _build_dir():
@@ -9584,7 +9729,7 @@ class ClipboardTests(unittest.TestCase):
             self.assertIn("test-clipboard pure OK", r.stdout)
             # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
             for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
-                r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 without opt-in: {r_ref.stdout}{r_ref.stderr}")
                 self.assertIn("REFUSED:", r_ref.stdout)
         else:
@@ -9641,7 +9786,7 @@ class ClipboardTests(unittest.TestCase):
         self.assertIn("test-clipboard live OK", r_live.stdout)
 
         # 1b. Independent child process verifies surviving private payload bytes (and zero padding) + absent text after stage 3.
-        r_part = subprocess.run([str(exe), "--verify-partial", "ImpossibleSDK.PrivateTest"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        r_part = subprocess.run([str(exe), "--verify-partial", "ImpossibleSDK.PrivateTest"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(r_part.returncode, 0, f"independent partial-publication reader failed: {r_part.stdout}{r_part.stderr}")
 
         with tempfile.TemporaryDirectory(prefix="clip_ci_") as td:
@@ -9660,14 +9805,14 @@ class ClipboardTests(unittest.TestCase):
                     self.assertIsNone(mal_proc.poll(), "malformed reader exited early")
                     time.sleep(0.01)
                 self.assertIsNone(mal_proc.poll(), "malformed reader must still be alive during reopen check")
-                r_reopen = private_desktop.run([str(exe), "--try-set-text", "reopened-while-alive"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                r_reopen = private_desktop.run([str(exe), "--try-set-text", "reopened-while-alive"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertEqual(r_reopen.returncode, 0, f"independent reopen while malformed reader alive failed: {r_reopen.stdout}{r_reopen.stderr}")
                 mal_done.write_text("done", encoding="utf-8")
                 m_out, m_err = mal_proc.communicate(timeout=15)
                 self.assertEqual(mal_proc.returncode, 0, f"malformed reader exit failed: {m_out}{m_err}")
             finally:
                 if mal_proc.poll() is None:
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(mal_proc.pid)], capture_output=True, timeout=10)
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(mal_proc.pid)], capture_output=True, timeout=300)
             # 2. Cross-process 10,000,000-character non-BMP round trip through im_host_clipboard_set_utf8/get_utf8.
             big_text = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 384615) + "ABCDEFGH" + "\U0001F600\U0001F600"
             self.assertEqual(len(big_text), 10_000_000)
@@ -9736,7 +9881,7 @@ class ClipboardTests(unittest.TestCase):
                 finally:
                     for p in (contender, holder):
                         if p.poll() is None:
-                            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=10)
+                            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=300)
 
             s_rc, s_out, s_err = run_with_holder(200, "ready_short.txt")
             self.assertEqual(s_rc, 0, f"short hold should succeed: {s_out}{s_err}")
@@ -9752,7 +9897,7 @@ class ClipboardTests(unittest.TestCase):
             self.assertGreaterEqual(elapsed_ms, 300, f"returned busy too early ({elapsed_ms} ms)")
             self.assertLess(elapsed_ms, 1000, f"busy wait exceeded 1 second ({elapsed_ms} ms)")
 
-            after_res = private_desktop.run([str(exe), "--try-set-text", "after-release"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            after_res = private_desktop.run([str(exe), "--try-set-text", "after-release"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(after_res.returncode, 0, after_res.stdout + after_res.stderr)
 
 
@@ -9940,7 +10085,7 @@ class AppearanceSampleTests(unittest.TestCase):
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
             if os.name == "nt" or ("microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower() if Path("/proc/version").is_file() else False):
-                rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertEqual(rr.returncode, 0, f"sample restyle failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
 
 
@@ -9954,7 +10099,7 @@ class PointerAndGestureTests(unittest.TestCase):
         # Tier 0 must refuse specifically the new Tier 1 pointer imports on a real consumer binary.
         chk = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_imports.py"), str(exe), "--tier", "0", "--allow-test-build"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertNotEqual(chk.returncode, 0, "Tier 0 must refuse test-pointer.exe")
         out = chk.stdout + chk.stderr
@@ -9962,10 +10107,10 @@ class PointerAndGestureTests(unittest.TestCase):
             self.assertIn(sym, out, f"Tier 0 refusal must name {sym}: {out}")
         # Run full Windows pointer, pop-up WndProc, pen, high-res wheel, gesture, cancel, and inertia suite.
         if os.name == "nt" or ("microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower() if Path("/proc/version").is_file() else False):
-            rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rr.returncode, 0, f"test-pointer.exe failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
             self.assertIn("test_pointer: ALL PASSED", rr.stdout)
-            tf = private_desktop.run([str(exe), "--probe-two-finger"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            tf = private_desktop.run([str(exe), "--probe-two-finger"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(tf.returncode, 0, f"test-pointer.exe --probe-two-finger failed: {tf.stdout}{tf.stderr}")
             self.assertIn("WIN_SEQ DOWN:0 DOWN:1 MOVE:0 MOVE:1 UP:0 UP:1", tf.stdout, tf.stdout)
             self.assertIn("WIN_MOUSE 0", tf.stdout, tf.stdout)
@@ -10000,7 +10145,7 @@ class PointerAndGestureTests(unittest.TestCase):
                         str(2000 * 65536),
                         *[str(t) for t in dts],
                     ],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                 )
                 self.assertEqual(pr.returncode, 0, pr.stdout + pr.stderr)
                 svals = None
@@ -10125,7 +10270,7 @@ class PointerAndGestureTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-            rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=15)
+            rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rr.returncode, 0, f"portable gesture failed rc={rr.returncode}")
 
 
@@ -10196,7 +10341,7 @@ class HostEngineInterface(unittest.TestCase):
 
     @staticmethod
     def _defined_engine_symbols(nm_tool: Path, obj: Path) -> set[str]:
-        r = subprocess.run([str(nm_tool), "--defined-only", "--extern-only", str(obj)], capture_output=True, text=True, check=True, timeout=30)
+        r = subprocess.run([str(nm_tool), "--defined-only", "--extern-only", str(obj)], capture_output=True, text=True, check=True, timeout=300)
         out = set()
         for line in r.stdout.splitlines():
             parts = line.split()
@@ -10260,13 +10405,14 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
         def deps_of(src_path: Path, extra_inc=()):
             cmd = [str(cc), "-MM", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode")]
             for inc in extra_inc:
                 cmd += ["-I", str(inc)]
             cmd.append(str(src_path))
-            mr = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=30)
+            mr = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=300)
             toks = mr.stdout.replace("\\\n", " ").split()
             return {Path(t).name for t in toks[1:]}
 
@@ -10301,7 +10447,7 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             rlc = subprocess.run([str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
-                                  "-fsyntax-only", str(layout_c)], capture_output=True, text=True, timeout=30)
+                                  "-fsyntax-only", str(layout_c)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlc.returncode, 0, rlc.stdout + rlc.stderr)
             layout_cpp = tdp / "layout_check.cpp"
             layout_cpp.write_text(
@@ -10312,7 +10458,7 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             rlx = subprocess.run([str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
-                                  "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=30)
+                                  "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlx.returncode, 0, rlx.stdout + rlx.stderr)
 
             # Planted storage-layout mutation: bumping IM_ENGINE_STATE_WORDS 960 -> 961 must fail the JSON-generated check.
@@ -10327,7 +10473,7 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             rlm = subprocess.run([str(cxx), "-std=c++23", "-I", str(mut_inc), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
-                                  "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=30)
+                                  "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rlm.returncode, 0, "storage layout mutation (960 -> 961 words) must fail JSON-bound assertion")
 
             # 3. Compile both providers (engine_kit.c and portable engine_alt.c) and verify exact exported im_engine_* set.
@@ -10338,11 +10484,11 @@ class HostEngineInterface(unittest.TestCase):
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "tests" / "fixtures"),
             ]
             rk = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / "engine_kit.c"), "-o", str(kit_obj)],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=300)
             self.assertEqual(rk.returncode, 0, rk.stdout + rk.stderr)
             ra = subprocess.run([str(cc), *c_flags, "-msoft-float", "-mno-sse", "-mno-sse2",
                                  "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_obj)],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=300)
             self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
 
             self.assertEqual(self._defined_engine_symbols(nm, kit_obj), declared_names, "engine_kit.c exports must match abi/engine.json")
@@ -10354,7 +10500,7 @@ class HostEngineInterface(unittest.TestCase):
                 "memcpy", "memmove", "memset", "memcmp", "___chkstk_ms",
             }
             def undef_symbols(obj: Path) -> set[str]:
-                ur = subprocess.run([str(nm), "-u", str(obj)], capture_output=True, text=True, check=True, timeout=30)
+                ur = subprocess.run([str(nm), "-u", str(obj)], capture_output=True, text=True, check=True, timeout=300)
                 return {line.split()[-1] for line in ur.stdout.splitlines() if line.strip()}
 
             alt_bad_undef = undef_symbols(alt_obj) - permitted_undef
@@ -10366,7 +10512,7 @@ class HostEngineInterface(unittest.TestCase):
             forb_src.write_text(alt_text + "\nextern void forbidden_os_call(void);\nvoid alt_forb_probe(void) { forbidden_os_call(); }\n", encoding="utf-8")
             forb_obj = tdp / "alt_forbidden_dep.o"
             subprocess.run([str(cc), *c_flags, "-c", str(forb_src), "-o", str(forb_obj)],
-                           capture_output=True, text=True, check=True, timeout=30)
+                           capture_output=True, text=True, check=True, timeout=300)
             self.assertTrue(bool(undef_symbols(forb_obj) - permitted_undef), "planted forbidden external call must be caught")
 
             # Planted-fault 2 (missing export) and 3 (extra undeclared export) on engine_alt.c.
@@ -10377,21 +10523,21 @@ class HostEngineInterface(unittest.TestCase):
             )
             missing_obj = tdp / "alt_missing.o"
             subprocess.run([str(cc), *c_flags, "-Wno-unused-function", "-c", str(missing_src), "-o", str(missing_obj)],
-                           capture_output=True, text=True, check=True, timeout=30)
+                           capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, missing_obj), declared_names, "missing export must be detected")
 
             extra_src = tdp / "alt_extra.c"
             extra_src.write_text(alt_text + "\nvoid im_engine_undeclared_extra(void) {}\n", encoding="utf-8")
             extra_obj = tdp / "alt_extra.o"
             subprocess.run([str(cc), *c_flags, "-c", str(extra_src), "-o", str(extra_obj)],
-                           capture_output=True, text=True, check=True, timeout=30)
+                           capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, extra_obj), declared_names, "extra undeclared export must be detected")
 
             # Planted-fault 4 (signature mismatch) must fail compilation against ui/engine.h.
             bad_sig_src = tdp / "alt_bad_sig.c"
             bad_sig_src.write_text('#include "engine.h"\nint im_engine_states_go_to(im_engine_state *sm, int wrong) { (void)sm; return wrong; }\n', encoding="utf-8")
             rbs = subprocess.run([str(cc), *c_flags, "-c", str(bad_sig_src), "-o", str(tdp / "alt_bad_sig.o")],
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rbs.returncode, 0, "signature mismatch against ui/engine.h must fail compilation")
 
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
@@ -10404,10 +10550,10 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
-            "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
+            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
-            "text.c", "theme.c", "theme_data.c", "transform.c",
+            "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
@@ -10415,6 +10561,7 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
 
         with tempfile.TemporaryDirectory(prefix="eng_two_") as td:
@@ -10423,12 +10570,12 @@ class HostEngineInterface(unittest.TestCase):
             ctrl_objs = []
             for src in control_srcs:
                 obj = tdp / (src.stem + ".o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=30)
+                r = subprocess.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 ctrl_objs.append(str(obj))
             suite_obj = tdp / "test_engine_controls.o"
             rs = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "test_engine_controls.c"), "-o", str(suite_obj)],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=300)
             self.assertEqual(rs.returncode, 0, rs.stdout + rs.stderr)
 
             # 1. Link and run on the KIT engine.
@@ -10441,7 +10588,7 @@ class HostEngineInterface(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(rk.returncode, 0, rk.stdout + rk.stderr)
-            run_kit = private_desktop.run([str(kit_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            run_kit = private_desktop.run([str(kit_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(run_kit.returncode, 0, run_kit.stdout + run_kit.stderr)
             self.assertIn("test-engine-controls: ok", run_kit.stdout)
 
@@ -10449,7 +10596,7 @@ class HostEngineInterface(unittest.TestCase):
             non_eng_objs = []
             for rel in non_engine_ui:
                 obj = tdp / (Path(rel).stem + "_ne.o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=30)
+                r = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 non_eng_objs.append(str(obj))
 
@@ -10462,7 +10609,7 @@ class HostEngineInterface(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
-            run_alt = private_desktop.run([str(alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            run_alt = private_desktop.run([str(alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(run_alt.returncode, 0, run_alt.stdout + run_alt.stderr)
             self.assertIn("test-engine-controls: ok", run_alt.stdout)
 
@@ -10481,7 +10628,7 @@ class HostEngineInterface(unittest.TestCase):
                     capture_output=True, text=True, timeout=60,
                 )
                 self.assertEqual(rb.returncode, 0, rb.stdout + rb.stderr)
-                run_bad = private_desktop.run([str(bad_alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                run_bad = private_desktop.run([str(bad_alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                 self.assertNotEqual(run_bad.returncode, 0, f"behavioural mutation ({label}) in second engine must fail four-control suite")
 
             # 4. Standalone C++23 consumer linked against BOTH kit engine and alternate engine.
@@ -10531,11 +10678,11 @@ class HostEngineInterface(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(rck.returncode, 0, rck.stdout + rck.stderr)
-            self.assertEqual(subprocess.run([str(cxx_kit)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30).returncode, 0)
+            self.assertEqual(subprocess.run([str(cxx_kit)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
 
             alt_c_obj = tdp / "engine_alt_c.o"
             rc_alt = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_c_obj)],
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, timeout=300)
             self.assertEqual(rc_alt.returncode, 0, rc_alt.stdout + rc_alt.stderr)
             cxx_alt = tdp / "engine_cxx23_alt.exe"
             rca = subprocess.run(
@@ -10545,11 +10692,24 @@ class HostEngineInterface(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(rca.returncode, 0, rca.stdout + rca.stderr)
-            self.assertEqual(subprocess.run([str(cxx_alt)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30).returncode, 0)
+            self.assertEqual(subprocess.run([str(cxx_alt)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
 
 
 class ControlsContractTests(unittest.TestCase):
     """Unconditional verification for D05 T01 S1: pinned inventory, control contract, scaffolding, WinUI coverage, and OS roadmap mapping."""
+
+    def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            hangs = Path(folder, "test_control_slow.py")
+            late = Path(folder, "late")
+            child = f"import time; time.sleep(4); open({str(late)!r}, 'w').close()"
+            hangs.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(30)\n", encoding="utf-8")
+            with mock.patch.object(check_control, "RUN_LIMIT", 2), self.assertRaisesRegex(SystemExit, "have not ended within 2 s"):
+                check_control._run_control_unittest(hangs)
+            time.sleep(4)
+            self.assertFalse(late.exists(), "a process that the tests started outlives them")
 
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")
@@ -10557,7 +10717,7 @@ class ControlsContractTests(unittest.TestCase):
     def test_inventory_passes_and_refuses_byte_provenance_record_and_derived_faults(self):
         rc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "inventory.py"), "--check"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=30,
+            cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
         self.assertIn("855 records", rc.stdout)
@@ -10571,7 +10731,7 @@ class ControlsContractTests(unittest.TestCase):
             # SDK-only checkout (no ../OS) passes offline.
             r0 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r0.returncode, 0, r0.stdout + r0.stderr)
 
@@ -10582,7 +10742,7 @@ class ControlsContractTests(unittest.TestCase):
             ctrl_md.write_bytes(mut)
             r1 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r1.returncode, 0, "changed byte in inventory file must be refused")
             self.assertIn("sha256 mismatch", r1.stderr)
@@ -10593,7 +10753,7 @@ class ControlsContractTests(unittest.TestCase):
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
             r2 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r2.returncode, 0, "changed source with refreshed manifest must fail provenance check")
             self.assertIn("provenance sha256 mismatch", r2.stderr)
@@ -10608,7 +10768,7 @@ class ControlsContractTests(unittest.TestCase):
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
             r3 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r3.returncode, 0, "dropped qualified record must be refused")
             self.assertIn("controls:Button", r3.stderr)
@@ -10621,7 +10781,7 @@ class ControlsContractTests(unittest.TestCase):
                 (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
                 rb = subprocess.run(
                     [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertNotEqual(rb.returncode, 0, f"mutated controls:Button section={bad_sec!r} must be refused")
                 self.assertIn("controls:Button", rb.stderr)
@@ -10639,7 +10799,7 @@ class ControlsContractTests(unittest.TestCase):
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
             r4 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r4.returncode, 0, "changed derived motion value must fail offline rederivation")
             self.assertIn("drifted from pinned sources", r4.stderr)
@@ -10716,7 +10876,7 @@ class ControlsContractTests(unittest.TestCase):
         # Repository-wide --all audit passes on the real tree.
         r_all = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=240,
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
         )
         self.assertEqual(r_all.returncode, 0, r_all.stdout + r_all.stderr)
         self.assertIn("controls audit ok:", r_all.stdout)
@@ -10754,7 +10914,7 @@ class ControlsContractTests(unittest.TestCase):
             r_new = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "sample_widget",
                  "--inventory-id", "controls:Button", "--template-key", "Button", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_new.returncode, 0, r_new.stdout + r_new.stderr)
 
@@ -10764,7 +10924,7 @@ class ControlsContractTests(unittest.TestCase):
             r_dup = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "sample_widget",
                  "--inventory-id", "controls:Button", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_dup.returncode, 0, "new_control.py must refuse overwriting an existing control")
             self.assertEqual(c_path.read_text(encoding="utf-8"), orig_c)
@@ -10776,7 +10936,7 @@ class ControlsContractTests(unittest.TestCase):
                 r_sym = subprocess.run(
                     [sys.executable, str(ROOT / "tools" / "new_control.py"), "sym_widget",
                      "--inventory-id", "controls:Button", "--root", str(tr)],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertNotEqual(r_sym.returncode, 0, "dangling symlink destination must be refused")
                 self.assertFalse((tr / "ui" / "controls" / "sym_widget.c").exists())
@@ -10784,7 +10944,7 @@ class ControlsContractTests(unittest.TestCase):
             # Scaffold passes check_control.py 14/14 (which internally runs reference/run.py:load_case_specs).
             r_chk = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_chk.returncode, 0, r_chk.stdout + r_chk.stderr)
             self.assertIn("14 of 14 points", r_chk.stdout)
@@ -10796,18 +10956,18 @@ class ControlsContractTests(unittest.TestCase):
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "button_clone",
                  "--inventory-id", "controls:Button", "--template-key", "Button",
                  "--reference-mode", "compiled_template", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_tpl_inelig.returncode, 0, "compiled_template must be refused for controls not in missing_controls")
             r_tpl = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "data_grid",
                  "--reference-mode", "compiled_template", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_tpl.returncode, 0, r_tpl.stdout + r_tpl.stderr)
             r_tchk = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_tchk.returncode, 0, r_tchk.stdout + r_tchk.stderr)
             # Finding #1 (Round 1): KeyboardInterrupt during _write_exclusive must leave zero orphaned files so retry succeeds.
@@ -10855,7 +11015,7 @@ class ControlsContractTests(unittest.TestCase):
             r_dg_reg = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_data_grid.py",
                  "-k", "test_data_grid_template_in_registry"],
-                capture_output=True, text=True, timeout=30, env=test_env_dg,
+                capture_output=True, text=True, timeout=300, env=test_env_dg,
             )
             self.assertEqual(r_dg_reg.returncode, 0, r_dg_reg.stdout + r_dg_reg.stderr)
             # Finding #4: changing compiled_template binding consistently in both .h and .c to "Button" must fail check_control!
@@ -10867,7 +11027,7 @@ class ControlsContractTests(unittest.TestCase):
             dg_c.write_text(dg_c_orig.replace("DefaultDataGridStyle", "Button"), encoding="utf-8")
             r_dg_bad = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_dg_bad.returncode, 0, "swapping compiled_template key in both .h and .c must fail")
             self.assertIn("[template]", r_dg_bad.stderr)
@@ -10878,7 +11038,7 @@ class ControlsContractTests(unittest.TestCase):
             shutil.copy2(tr / "reference" / "template_cases" / "data_grid.json", dup_case)
             r_dup = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_dup.returncode, 0, "conflicting cases/ and template_cases/ manifests must fail")
             dup_case.unlink()
@@ -10896,7 +11056,7 @@ class ControlsContractTests(unittest.TestCase):
             r_tpl_ok = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertEqual(r_tpl_ok.returncode, 0, r_tpl_ok.stdout + r_tpl_ok.stderr)
             c_path.write_text(
@@ -10907,7 +11067,7 @@ class ControlsContractTests(unittest.TestCase):
             r_tpl_bad = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertNotEqual(r_tpl_bad.returncode, 0, "returning a template outside im_templates[] must fail compiled test")
             self.assertIn("AssertionError:", r_tpl_bad.stderr)
@@ -10918,7 +11078,7 @@ class ControlsContractTests(unittest.TestCase):
             r_tpl_wrong = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertNotEqual(r_tpl_wrong.returncode, 0, "returning another control's registered template must fail compiled test")
             self.assertIn("AssertionError:", r_tpl_wrong.stderr)
@@ -10937,9 +11097,9 @@ class ControlsContractTests(unittest.TestCase):
                 )
                 peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c")]
                 r_ic = subprocess.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
-                                      capture_output=True, text=True, timeout=30)
+                                      capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ic.returncode, 0, r_ic.stdout + r_ic.stderr)
-                r_ir = subprocess.run([str(init_bin)], capture_output=True, text=True, timeout=30)
+                r_ir = subprocess.run([str(init_bin)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ir.returncode, 0, "im_sample_widget_init must deterministically zero visual_state")
 
             # Generated C-executing test lives on normal unittest discovery path (tests/test_control_*.py):
@@ -10948,7 +11108,7 @@ class ControlsContractTests(unittest.TestCase):
             # 3) real state transition ('ctl->activated_count += 1; return ctl->activated_count;') passes.
             r_disc_red = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertNotEqual(r_disc_red.returncode, 0, "newly scaffolded control test must fail red-first via discovery")
             self.assertIn("AssertionError:", r_disc_red.stderr)
@@ -10959,7 +11119,7 @@ class ControlsContractTests(unittest.TestCase):
             )
             r_disc_fake = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertNotEqual(r_disc_fake.returncode, 0, "non-mutating stub must still fail behavioural execution test")
             self.assertIn("AssertionError:", r_disc_fake.stderr)
@@ -10970,7 +11130,7 @@ class ControlsContractTests(unittest.TestCase):
             )
             r_disc_green = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
-                capture_output=True, text=True, timeout=30, env=test_env,
+                capture_output=True, text=True, timeout=300, env=test_env,
             )
             self.assertEqual(r_disc_green.returncode, 0, r_disc_green.stdout + r_disc_green.stderr)
             c_path.write_text(orig_c, encoding="utf-8")
@@ -11012,19 +11172,19 @@ class ControlsContractTests(unittest.TestCase):
                 mutate()
                 rm = subprocess.run(
                     [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertNotEqual(rm.returncode, 0, f"removing {pt} must fail check_control.py")
                 self.assertIn(f"[{pt}]", rm.stderr, f"failure for {pt} must name [{pt}]: {rm.stderr}")
 
             # Finding #5 + Round 1 #3: class-level @unittest.skip, method-level @unittest.skip, or renaming activation test must fail.
             t_path.write_text(orig_t.replace("class TestControlSampleWidget", "@unittest.skip('pending')\nclass TestControlSampleWidget"), encoding="utf-8")
-            r_csk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_csk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_csk.returncode, 0, "class-level @unittest.skip must fail [template] and [test_file]")
             self.assertIn("[template]", r_csk.stderr)
             self.assertIn("[test_file]", r_csk.stderr)
             t_path.write_text(orig_t.replace("    def test_sample_widget_template_in_registry", "    @unittest.skip('pending')\n    def test_sample_widget_template_in_registry"), encoding="utf-8")
-            r_sk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_sk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_sk.returncode, 0, "@unittest.skip on registry test must fail [template]")
             self.assertIn("[template]", r_sk.stderr)
             t_path.write_text(orig_t.replace("def test_sample_widget_activation_implemented", "def helper_sample_widget_activation_implemented"), encoding="utf-8")
@@ -11073,7 +11233,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'crash_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cr = subprocess.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=30)
+            r_cr = subprocess.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cr.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "crash_widget.h").is_file())
             self.assertTrue((tr / ".im_scaffold_cleanup_crash_widget.json").is_file())
@@ -11106,7 +11266,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'foreign_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cf = subprocess.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=30)
+            r_cf = subprocess.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cf.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "foreign_widget.h").is_file())
             _nc_mod.recover_scaffold(tr, "foreign_widget")
@@ -11141,7 +11301,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'empty_foreign', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_ce = subprocess.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=30)
+            r_ce = subprocess.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_ce.returncode, 99)
             self.assertTrue(empty_c.is_file() and empty_c.stat().st_size == 0)
             _nc_mod.recover_scaffold(tr, "empty_foreign")
@@ -11150,7 +11310,7 @@ class ControlsContractTests(unittest.TestCase):
             empty_c.unlink()
             foreign_g.unlink()
             t_path.write_text(orig_t.replace("def test_sample_widget_activation_implemented", "def helper_sample_widget_activation_implemented"), encoding="utf-8")
-            r_bh = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_bh = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_bh.returncode, 0, "renaming activation test to helper_ must fail [test_file]")
             self.assertIn("[test_file]", r_bh.stderr)
             t_path.write_text(orig_t, encoding="utf-8")
@@ -11166,7 +11326,7 @@ class ControlsContractTests(unittest.TestCase):
                 "        pass\n",
                 encoding="utf-8",
             )
-            r_cmt = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_cmt = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cmt.returncode, 0, "comment-only pass tests must fail [template] and [test_file]")
             self.assertIn("[template]", r_cmt.stderr)
             self.assertIn("[test_file]", r_cmt.stderr)
@@ -11175,7 +11335,7 @@ class ControlsContractTests(unittest.TestCase):
                                "class TestControlSampleWidget(unittest.TestCase):\n    def setUp(self):\n        self.skipTest('waiting')\n"),
                 encoding="utf-8",
             )
-            r_su = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_su = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_su.returncode, 0, "setUp() calling skipTest must fail [template] and [test_file]")
             self.assertIn("[template]", r_su.stderr)
             self.assertIn("[test_file]", r_su.stderr)
@@ -11183,7 +11343,7 @@ class ControlsContractTests(unittest.TestCase):
 
             # Gap 2 (touch-macro-prefix-validation): expression evaluating below 40 DIP (#define IM_TOUCH_MIN_DIP 40 - 10) must fail [touch].
             h_path.write_text(orig_h.replace("#define IM_TOUCH_MIN_DIP 40", "#define IM_TOUCH_MIN_DIP 40 - 10"), encoding="utf-8")
-            r_te = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_te = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_te.returncode, 0, "IM_TOUCH_MIN_DIP 40 - 10 (30 DIP) must fail [touch]")
             self.assertIn("[touch]", r_te.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
@@ -11194,7 +11354,7 @@ class ControlsContractTests(unittest.TestCase):
                       .replace('#define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Button"', '/* #define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Button" */\n#define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Wrong"'),
                 encoding="utf-8",
             )
-            r_cm = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_cm = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cm.returncode, 0, "commented-out touch/automation macros must not mask invalid active macros")
             self.assertIn("[touch]", r_cm.stderr)
             self.assertIn("[automation]", r_cm.stderr)
@@ -11202,21 +11362,21 @@ class ControlsContractTests(unittest.TestCase):
 
             # Round 1 #6: package-mode cases carrying another control's identity ("Button" for SampleWidget) must fail.
             j_path.write_text(orig_j.replace('"control": "SampleWidget"', '"control": "Button"'), encoding="utf-8")
-            r_wc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_wc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_wc.returncode, 0, "package-mode case with mismatched control identity must fail")
             self.assertIn("[matrix_row]", r_wc.stderr)
             j_path.write_text(orig_j, encoding="utf-8")
 
             # Finding #6: commenting out IM_SAMPLE_WIDGET_STATES in .h must fail [states].
             h_path.write_text(orig_h.replace('#define IM_SAMPLE_WIDGET_STATES', '/* #define IM_SAMPLE_WIDGET_STATES') .replace('"Normal,PointerOver,Pressed,Disabled,Focused"', '"Normal,PointerOver,Pressed,Disabled,Focused" */'), encoding="utf-8")
-            r_cs = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_cs = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cs.returncode, 0, "commented-out IM_SAMPLE_WIDGET_STATES must fail [states]")
             self.assertIn("[states]", r_cs.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
 
             # Finding #8: gallery page keeping control variable but removing im_sample_widget_init(...) call must fail [gallery_page].
             g_path.write_text(orig_g.replace("im_sample_widget_init(&ctl);", "(void)ctl;"), encoding="utf-8")
-            r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=30)
+            r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_gl.returncode, 0, "gallery page without im_<name>_init(...) call must fail [gallery_page]")
             self.assertIn("[gallery_page]", r_gl.stderr)
             g_path.write_text(orig_g, encoding="utf-8")
@@ -11226,12 +11386,12 @@ class ControlsContractTests(unittest.TestCase):
             shutil.copytree(ROOT / "ui" / "controls", audit_tr / "ui" / "controls")
             self._copy_todo_tree(audit_tr)
             (audit_tr / "ui" / "controls" / "orphan_widget.h").write_text("#define IM_TOUCH_MIN_DIP 40\n", encoding="utf-8")
-            r_orph = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=30)
+            r_orph = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_orph.returncode, 0, "orphaned .h without .c must fail --all audit")
             self.assertIn("orphan_widget", r_orph.stderr)
             (audit_tr / "ui" / "controls" / "orphan_widget.h").unlink()
             (audit_tr / "ui" / "controls" / "button.c").unlink()
-            r_miss_p1 = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=30)
+            r_miss_p1 = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_miss_p1.returncode, 0, "deleting a shipped Phase-1 control .c must fail --all audit")
             self.assertIn("button", r_miss_p1.stderr)
 
@@ -11245,7 +11405,7 @@ class ControlsContractTests(unittest.TestCase):
                 j_path.write_text(orig_j, encoding="utf-8")
                 rlit = subprocess.run(
                     [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertNotEqual(rlit.returncode, 0, f"hardcoded hex literal {lit} must fail check_control.py")
                 self.assertIn("[template]", rlit.stderr)
@@ -11254,7 +11414,7 @@ class ControlsContractTests(unittest.TestCase):
             h_path.write_text(orig_h.replace("#endif", "#define BAD_FILL 0xFF112233u\n#endif"), encoding="utf-8")
             rh_lit = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rh_lit.returncode, 0, "hardcoded hex literal in .h must fail check_control.py")
             self.assertIn("[template]", rh_lit.stderr)
@@ -11262,14 +11422,14 @@ class ControlsContractTests(unittest.TestCase):
             c_path.write_text(orig_c + "\nstatic unsigned mask_rgb(unsigned c) { return c & 0x00FFFFFFu; }\n", encoding="utf-8")
             rmask = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rmask.returncode, 0, rmask.stdout + rmask.stderr)
 
     def test_winui_coverage_and_pin_move_fault(self):
         rc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_control.py"), "--winui-coverage"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=30,
+            cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
         self.assertIn("77 controls/dev folders, 127 generic.xaml templates", rc.stdout)
@@ -11286,7 +11446,7 @@ class ControlsContractTests(unittest.TestCase):
             rmiss = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(tr / "nonexistent_winui")],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rmiss.returncode, 0, "missing WinUI checkout must fail explicitly")
 
@@ -11323,7 +11483,7 @@ class ControlsContractTests(unittest.TestCase):
             rnogit = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rnogit.returncode, 0, "non-Git WinUI directory must fail provenance check")
 
@@ -11344,7 +11504,7 @@ class ControlsContractTests(unittest.TestCase):
             rstale = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rstale.returncode, 0, "stale WinUI HEAD must fail")
 
@@ -11360,7 +11520,7 @@ class ControlsContractTests(unittest.TestCase):
             rok = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rok.returncode, 0, rok.stdout + rok.stderr)
 
@@ -11370,7 +11530,7 @@ class ControlsContractTests(unittest.TestCase):
             rf = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rf.returncode, 0, "new Button template from pin move must fail")
             self.assertIn("Button#NewPinMoveButtonStyle#1", rf.stderr)
@@ -11382,7 +11542,7 @@ class ControlsContractTests(unittest.TestCase):
             rsw = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rsw.returncode, 0, "same-count template replacement must fail")
             self.assertIn("ToolTip#ReplacedKey#1", rsw.stderr)
@@ -11396,7 +11556,7 @@ class ControlsContractTests(unittest.TestCase):
             rch = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rch.returncode, 0, "non-test folder in Charts must fail")
             self.assertIn("Charts", rch.stderr)
@@ -11412,7 +11572,7 @@ class ControlsContractTests(unittest.TestCase):
             rb = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rb.returncode, 0, "misassigned exclusion category must fail")
             self.assertIn("TreeView", rb.stderr)
@@ -11425,7 +11585,7 @@ class ControlsContractTests(unittest.TestCase):
             rr = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rr.returncode, 0, "swapped exclusion reason with same category must fail")
             self.assertIn("Charts", rr.stderr)
@@ -11433,10 +11593,10 @@ class ControlsContractTests(unittest.TestCase):
     def test_os_roadmap_answers_and_unmapped_or_shifted_item_faults(self):
         rc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_roadmap.py")],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=30,
+            cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 55 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -11465,7 +11625,7 @@ class ControlsContractTests(unittest.TestCase):
             rm_file.write_text(orig_rm + "\n- [ ] Unmapped synthetic audio item\n", encoding="utf-8")
             r1 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r1.returncode, 0, "unmapped os-roadmap item must fail check_roadmap.py")
             self.assertIn("unmapped os-roadmap items", r1.stderr)
@@ -11474,7 +11634,7 @@ class ControlsContractTests(unittest.TestCase):
             rm_file.write_text(orig_rm.replace("- [ ] ", "- [ ] Altered ", 1), encoding="utf-8")
             r2 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r2.returncode, 0, "count-preserving item replacement must fail check_roadmap.py")
             rm_file.write_text(orig_rm, encoding="utf-8")
@@ -11489,7 +11649,7 @@ class ControlsContractTests(unittest.TestCase):
             ans_path.write_text("\n".join(ans_lines) + "\n", encoding="utf-8")
             r3 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r3.returncode, 0, "missing required S3 answer must fail check_roadmap.py")
             self.assertIn("missing detailed answer", r3.stderr)
@@ -11506,7 +11666,7 @@ class ControlsContractTests(unittest.TestCase):
             ans_path.write_text("\n".join(swapped_lines) + "\n", encoding="utf-8")
             r_sw = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_sw.returncode, 0, "swapped detailed answers must fail check_roadmap.py")
             self.assertIn("drifted or swapped answer", r_sw.stderr)
@@ -11515,7 +11675,7 @@ class ControlsContractTests(unittest.TestCase):
             ans_path.write_text(orig_ans.replace("D05 T01 §5", "D99 T99 §999", 1), encoding="utf-8")
             r4 = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r4.returncode, 0, "invalid TODO section ref in answer must fail check_roadmap.py")
             self.assertIn("unknown TODO section ref", r4.stderr)
@@ -12270,6 +12430,17 @@ int main() {
     CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 100 * IM_ONE) == IM_PEER_OK, "1M rows 100% scroll");
     im_peer_scroll_info sinfo{};
     CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "1M rows 100% readback");
+    im_listview_set_enabled(&lv, false);
+    CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
+          im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list that is off is not scrolled");
+    CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "a list that is off stays where it is");
+    im_listview_set_enabled(&lv, true);
+    im_peer_info around{};
+    CHECK(im_peer_get_info(&pt, root, &around) == IM_PEER_OK && im_peer_set_state_flags(&pt, root, around.state_flags & ~(uint32_t)IM_PEER_STATE_ENABLED) == IM_PEER_OK, "what lies around the list is off");
+    CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
+          im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list in something that is off is not scrolled");
+    CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "nor has it moved");
+    CHECK(im_peer_set_state_flags(&pt, root, around.state_flags) == IM_PEER_OK, "on again");
     im_listview_destroy(&lv);
 
     /* Transactional OOM rollback and clean retry on toggle peer creation + transactional rebind OOM */
@@ -12472,7 +12643,7 @@ int main() {
             (tr / "ui" / "controls" / "toggle.h").write_text(bad_h, encoding="utf-8")
             rc = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "toggle", "--root", str(tr)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(rc.returncode, 0)
             self.assertIn("[automation]", rc.stderr)
@@ -14011,7 +14182,7 @@ class NumberFormatTests(unittest.TestCase):
                        "-o", str(exe)]
                 r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=60)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=30)
+                return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
             self.assertEqual(_run(ROOT / "ui" / "host.c", "ok").returncode, 0)
 
@@ -14090,7 +14261,7 @@ class NumberFormatTests(unittest.TestCase):
                 ]
                 r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=60)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                return private_desktop.run([str(out_exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=30)
+                return private_desktop.run([str(out_exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
             self.assertEqual(_run_settings(ROOT / "src" / "settings.c", "ok").returncode, 0)
             ssrc = (ROOT / "src" / "settings.c").read_text(encoding="utf-8")

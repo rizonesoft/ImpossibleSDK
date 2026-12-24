@@ -36,6 +36,7 @@ import headers  # noqa: E402
 import program_pages  # noqa: E402
 import family_sync  # noqa: E402
 from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, found_by, render, slug, wrong_commands  # noqa: E402
+from web import address_of  # noqa: E402
 
 FIRST = ["base", "text", "file", "window", "theme", "draw", "button", "image"]  # the order to read them in; any other header follows
 COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "program_pages", "prove", "contribute"]
@@ -61,8 +62,10 @@ class Page:
 
 
 class Site:
-    def __init__(self, root, built, run=True):
+    def __init__(self, root, built, run=True, plan=None):
         self.root, self.built, self.run = root, built, run
+        if plan:
+            self._plan = json.loads(plan.read_text(encoding="utf-8"))
         self.project = json.loads(self.read("project.json"))
         try:
             self.members = program_pages.family(self.root / "site/family.json")
@@ -421,7 +424,7 @@ class Site:
         """Builds every program of the pages with the pinned toolchain, and measures them."""
         import build
         with tempfile.TemporaryDirectory(prefix="impossible-docs-") as folder:
-            loose, projects = [], {}
+            loose, projects, before = [], {}, len(self.faults)
             for where, language, options, code in self.fences:
                 if "project" in options:
                     if language in projects.setdefault(options["project"], {}):
@@ -431,16 +434,8 @@ class Site:
                     if options["program"] in [o["program"] for _, o, _ in loose]:
                         self.fault(f"{where}: a second program called {options['program']}")
                     loose.append((where, options, code))
-            for name, parts in projects.items():
-                if set(parts) != {"c", "cmake"}:
-                    self.fault(f"{parts[next(iter(parts))][0]}: the project {name} needs one c and one cmake block")
-                    continue
-                home = Path(folder, name)
-                (home / "src").mkdir(parents=True)
-                (home / "src/main.c").write_text(parts["c"][1], encoding="utf-8")
-                (home / "CMakeLists.txt").write_text(parts["cmake"][1], encoding="utf-8")
-                self.compile(build, home, parts["c"][0])
-            if loose:
+            # Each build compiles the SDK anew, which takes minutes, and a page with a fault has to be mended first: the first fault ends it.
+            if loose and len(self.faults) == before:
                 home = Path(folder, "loose")
                 home.mkdir()
                 text = f'cmake_minimum_required(VERSION 4.0)\nproject(Pages LANGUAGES C)\ninclude("{self.root.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
@@ -449,6 +444,17 @@ class Site:
                     text += f"impossible_add_program({options['program']} {'WINDOW' if 'window' in options else 'CONSOLE'} TIER {options['tier']} SOURCES {options['program']}.c)\n"
                 (home / "CMakeLists.txt").write_text(text, encoding="utf-8")
                 self.compile(build, home, ", ".join(sorted({where for where, _, _ in loose})))
+            for name, parts in projects.items():
+                if len(self.faults) > before:
+                    return
+                if set(parts) != {"c", "cmake"}:
+                    self.fault(f"{parts[next(iter(parts))][0]}: the project {name} needs one c and one cmake block")
+                    continue
+                home = Path(folder, name)
+                (home / "src").mkdir(parents=True)
+                (home / "src/main.c").write_text(parts["c"][1], encoding="utf-8")
+                (home / "CMakeLists.txt").write_text(parts["cmake"][1], encoding="utf-8")
+                self.compile(build, home, parts["c"][0])
 
     def compile(self, build, home, where):
         out = home / "out"
@@ -577,7 +583,7 @@ class Site:
         self.files["family.json"] = self.read("site/family.json")
         self.files["CNAME"] = self.project["site_url"].split("//")[1] + "\n"
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.project['site_url']}/sitemap.xml\n"
-        urls = "".join(f"<url><loc>{self.project['site_url']}/{'' if f == 'index.html' else f.removesuffix('index.html')}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
+        urls = "".join(f"<url><loc>{self.project['site_url']}/{address_of(f)}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
         self.files["site.json"] = json.dumps({"commit": self.commit, "files": {name: hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest() for name, data in sorted(self.files.items())}}, indent=1) + "\n"
         self.readme()
@@ -685,6 +691,7 @@ def main():
     parser.add_argument("--prove", action="store_true")
     parser.add_argument("--no-run", action="store_true")
     parser.add_argument("--no-examples", action="store_true", help="for the tests of this tool")
+    parser.add_argument("--plan", type=Path, help="for the tests of this tool: what todo-graph.py query plan said of the same work list")
     parser.add_argument("--names", action="store_true", help="print the name of every file of the site, as a list in JSON; nothing has to be built for it")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--outward", type=Path, help="write the links that leave the site here")
@@ -698,6 +705,8 @@ def main():
         site.assemble(build_examples=False)
         print(json.dumps(sorted(set(site.files) - {"site.json"})))
         return 0
+    if args.plan and root == ROOT:
+        parser.error("--plan is for a copy of the SDK: the site itself asks the work list")
     if args.out and (args.no_run or args.no_examples) and root == ROOT:
         parser.error("--no-run and --no-examples leave parts out, so there is no site to write")
     built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
@@ -705,7 +714,7 @@ def main():
         subprocess.run([sys.executable, str(ROOT / "tools/build.py"), "--no-test"], check=True)
     if not (built / "hello-window.exe").is_file():
         raise Drift(f"nothing is built in {built}: run python tools/build.py first")
-    site = Site(root, built, run=not args.no_run)
+    site = Site(root, built, run=not args.no_run, plan=args.plan)
     if args.sync:
         site.readme(write=True)
         return 0

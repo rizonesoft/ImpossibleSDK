@@ -48,6 +48,8 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 13 | §13 | First public release | §12 | [ ] |
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
+| 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
+| 17 | §17 | A full Build in 25 minutes | -- | [ ] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -390,6 +392,68 @@ Follow-up P3 from `D08 T01 §14` (`docs/reviews/08-release/D08-T01-s14.md`): bou
 - [ ] Commit: `tools: bound supervisor JSON status payload bytes`
 
 **Test checkpoint:** `python3 -m unittest tests.test_windows_capture -v` exits 0.
+
+## 16. Contributions land in a line, one proof each
+
+Contributions that have to do with each other overtake each other in `tools/contribute.py finish`: whoever lands first sends all the others back to a new proof of about 80 minutes. On 2026-12-24 three of them waited 5 to 13 hours, one with three green proofs behind it. A second cause makes it worse: `related()` compares bare file names, so a document that says `README.md` or `index.json` has to do with every file of that name.
+
+**Requested-by:** impossible/watcher 1798106552311997-9fd09b, blocked since 2026-12-24
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The finishes of several programs run at the same time on one Linux machine, each as a process of its own that can be stopped at any moment and started again; they share the git folder of the SDK and one short lock. Main also gets commits that no finish makes. A contribution must never bring another one to main that was not proven and landed by its own finish, never wait without end for one that is gone, and never be told of a failure that the other one brought. GitHub may not answer; no answer is no proof.
+
+**Build order:**
+
+1. Give each finish a place in the line, kept in its own git folder. Done when: a finish that is started again finds its place and the same proof.
+2. Put a contribution on top of the last one in the line that it has to do with, wait until that one landed, and prove it again without it only when that one failed or is gone. Done when: two related ones land from one proof each.
+3. Compare paths, and bare names only where one file has the name. Done when: a shared general name relates nothing.
+
+- [x] Keep the line in `tools/contribute.py`: each finish writes what it is proving, on what it stands and since when, and holds a lock while it runs. Done when: `tests/test_contribute.py` stops a finish, starts it again, and it waits for the same proof on the same base; and one whose place cannot be read never goes on with a proof that stands on another contribution. Cheaper substitute: a list in memory.
+- [x] Place a contribution on the last related one in the line in `tools/contribute.py`, looking again under the lock before it takes its place. Done when: a test with two related contributions at once ends in one proof each and both on main, in order. Cheaper substitute: a wait until the first has landed.
+- [x] Wait for the one below, and take the contribution off it when it failed, was placed again or stopped for ten minutes. Done when: tests show that nothing of a failed one reaches main, that the second lands after a proof without it, that a failure together is told, in what is printed too, only once the one below has landed; that the ten minutes count on when the one that waits is started again; and that three in a line, as processes of their own with the first one killed, end with the other two on main and nothing of the first. No fetch holds the lock. Cheaper substitute: an endless wait.
+- [x] Compare whole paths in `related()`, and bare names only where the repository has one file of that name. Done when: a test with a shared `README.md` or `index.json` relates nothing, and one with a unique name still does. Cheaper substitute: a list of names to leave out.
+- [x] Print the line with `python3 tools/contribute.py waiting`, and end with 1 when the commits here that main lacks have to do with one in it, so that a run holds its push back. It ends with 2 when it cannot tell. Done when: a test of the command sees all three answers. Cheaper substitute: a message to a person.
+- [x] Say it in `docs/guide/adding.md` and the help of the tool. Done when: both say how the line works, and the guide how to see that a push would send one back. The rule of when the SDK's own run pushes stays the operator's (`docs/unattended-prompt.md`), and a line for it is proposed in the run file. Cheaper substitute: the help text alone.
+- [x] Commit: `tools: contributions land in a line, one proof each`
+
+**Test checkpoint:** `python3 -m unittest tests.test_contribute` exits 0 on Linux, and each new test fails without the line.
+
+> **Verified:** 2026-12-24 | §16 | 09255d2a0a56d4abf48737e05f347d801160aa32
+> **Review:** `docs/reviews/d08-t01-s16.json`
+
+## 17. A full Build in 25 minutes
+
+> **Started:** 2026-12-24T13:52Z
+
+A full `Build` takes 40 to 100 minutes on each of seven machines, and all repositories of the family share one limit on machines. On 2026-12-24 about 60 of them started in 19 hours, 11 told of a failure only after 67 to 151 minutes, and Calculator, Heliograph, Sounds, Minesweeper and Screensavers waited for a machine.
+
+**Requested-by:** cadence/oliver-grant 1798119206713281-18af3d, blocked since 2026-12-24
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The Build is what proves a contribution before it reaches main, so a faster one that proves less is worse than a slow one. Tests that run beside each other share the machine, the build folder, the desktop and the clock: one that measures time or needs the real window must never see another. A Build of `main` is never cancelled by a newer one, since the next commit is not proof of this one.
+
+**Build order:**
+
+1. Measure where the time goes for each step, module and test on both systems. Done when: the numbers of before are in the review file.
+2. Take out what is built again and gives the same files. Done when: every planted fault is still refused by the same words.
+3. Run modules beside each other where they share nothing, and deal the shards by measured seconds. Done when: each shard ends in 25 minutes.
+
+- [ ] End the older Build of a contribution or a pull request when a newer commit comes, and none of `main`, also none that waits: `.github/workflows/build.yml`, and `tools/contribute.py`, whose branches carry the commit in their name. Done when: a test reads the rule of the workflow, one of `finish` sees the older run of the same folder ended and its branch gone, and three pushes to `main` in a row each keep a group of their own. Cheaper substitute: cancelling by hand.
+- [ ] Check the headers of an SDK once for each content in `tools/header_check.py`: `tools/header_answers.py` keeps a pass under a digest of the header, all that it includes, its include folders, the rules and the compiler. Done when: a second build of a program on the same SDK starts no compiler for headers; a changed header, manifest, rule or compiler, a check that failed, half an answer and a folder that cannot be written each lead to a fresh check; and a build of a program verifies the toolchain once. Cheaper substitute: a flag that leaves the check out.
+- [ ] Build once for each module what its tests share, in the modules that measuring names (`tests/test_apps.py`, `tests/test_site.py`, `tests/test_new_app.py`, `tests/test_seed.py`, `tests/test_windows_host.py`). Done when: each planted fault builds again only what it touches, every fault is still refused, and the seconds of before and after stand beside each other. Cheaper substitute: leaving out a planted fault.
+- [ ] Shorten `test_time_from_input_to_picture` in `tests/test_program_limits.py` without a weaker rule. Done when: each planted wait is measured at its whole length, which the old test did not ask, the plain window is still measured with 40 answers for each input, and the log of a Windows Build shows that both classes ran. Cheaper substitute: a wider limit.
+- [ ] Run the classes of a shard beside each other in `tools/run_tests.py`, as many as `tools/workers.py` allows (two in the queue of a PC, one for each processor on a hosted runner), and alone, after them, those that measure time or need the desktop or the clipboard. Done when: a test starts classes that write when they ran, sees some overlap, never more than allowed, and none beside an `alone` one; every listed test runs once and one that never ran fails the shard; a failing class fails it and its output is whole; one that hangs is ended with what it started. Cheaper substitute: more shards.
+- [ ] Deal the modules to the shards by the seconds of a real Build, and start the quick ones first. Done when: the longest shard of each system is at most a quarter longer than the shortest, and the weights name the run that they come from. Cheaper substitute: a count of tests.
+- [ ] Prove it on GitHub. Done when: in one green full Build each of its jobs, the two `live` halves among them, takes 25 minutes or less from its start to its end, with its run number, each time and the numbers of before in the review file; the wait for a machine stands apart. Cheaper substitute: a time of this machine.
+- [ ] Commit: `tools: a full Build in 25 minutes`
+
+**Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_prove tests.test_contribute tests.test_site` and the modules that changed exit 0 on Linux and on Windows, and a full Build on GitHub is green in 25 minutes or less.
 
 ## Verification
 

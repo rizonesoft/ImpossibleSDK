@@ -1,0 +1,562 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "scroll_view-NoIndicator",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "NoIndicator"
+    },
+    {
+      "id": "scroll_view-TouchIndicator",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "TouchIndicator"
+    },
+    {
+      "id": "scroll_view-MouseIndicator",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "MouseIndicator"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorCollapsed",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Dark",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorCollapsed"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorCollapsedDisabled",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorCollapsedDisabled"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorExpanded",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Default",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorExpanded"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorDisplayedWithoutAnimation",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorDisplayedWithoutAnimation"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorExpandedWithoutAnimation",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorExpandedWithoutAnimation"
+    },
+    {
+      "id": "scroll_view-ScrollBarsSeparatorCollapsedWithoutAnimation",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ScrollBarsSeparatorCollapsedWithoutAnimation"
+    },
+    {
+      "id": "scroll_view-ContentClipped",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Dark",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ContentClipped"
+    },
+    {
+      "id": "scroll_view-ContentNotClipped",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "CanContentRenderOutsideBounds": true,
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden"
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ],
+      "state": "ContentNotClipped"
+    },
+    {
+      "id": "scroll_view-offset",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden",
+        "View": [
+          6,
+          4,
+          1
+        ]
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scroll_view-end",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden",
+        "View": [
+          240,
+          236,
+          1
+        ]
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scroll_view-zoom",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden",
+        "View": [
+          20,
+          10,
+          2
+        ]
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "scroll_view-rtl",
+      "case_group": "scroll_view",
+      "control": "ScrollView",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "properties": {
+        "Width": 160,
+        "Height": 64,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "ContentOrientation": "None",
+        "ZoomMode": "Enabled",
+        "HorizontalScrollBarVisibility": "Hidden",
+        "VerticalScrollBarVisibility": "Hidden",
+        "View": [
+          6,
+          4,
+          1
+        ]
+      },
+      "children": [
+        {
+          "control": "Border",
+          "properties": {
+            "Name": "Board",
+            "Width": 400,
+            "Height": 300,
+            "BorderThickness": 12,
+            "BorderBrush": "#FFC04010",
+            "Background": "#FF2060A0"
+          }
+        }
+      ]
+    }
+  ]
+}

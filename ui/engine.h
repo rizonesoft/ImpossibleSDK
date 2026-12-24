@@ -78,7 +78,9 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_MENU_PRESENTER = 20,
     IM_ENGINE_TEMPLATE_MENU_RADIO = 21,
     IM_ENGINE_TEMPLATE_CONTENT_DIALOG = 23,
-    IM_ENGINE_TEMPLATE_INFO_BADGE = 24
+    IM_ENGINE_TEMPLATE_SCROLL_VIEW = 24,
+    IM_ENGINE_TEMPLATE_SCROLL_VIEWER = 25,
+    IM_ENGINE_TEMPLATE_INFO_BADGE = 26
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
@@ -242,6 +244,10 @@ uint32_t im_engine_states_sample_color(const im_engine_state *sm, const char *ta
 /* Sample a 16.16 fixed-point property on target from sm at now_ms, returning fallback_val if absent. */
 im_fixed im_engine_states_sample_fixed(const im_engine_state *sm, const char *target,
                                        const char *property, uint32_t now_ms, im_fixed fallback_val);
+
+/* Sample a property on target that holds a word (e.g. IndicatorMode) from sm at now_ms, returning fallback if absent. */
+const char *im_engine_states_sample_word(const im_engine_state *sm, const char *target,
+                                         const char *property, uint32_t now_ms, const char *fallback);
 
 /* Set a named 16.16 fixed-point template binding value on sm (e.g. KnobTranslateX). */
 bool im_engine_states_set_binding_fixed(im_engine_state *sm, const char *name, im_fixed value);

@@ -2,7 +2,7 @@
 
 Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7 and §8 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
 
-## Detailed Answers (TODO-19 §1, §3, §11, §12, §14, §22 and TODO-05 §7, §8 and TODO-06 §7)
+## Detailed Answers (TODO-19 §1, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
 
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::1::93158be3` -> `D01 T01 §14` [test]: tools/check_control.py rejects raw hex colour literals in ui/controls/*.c; tested by planted fault in tests/test_ui.py.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::2::6418bfa5` -> `D01 T01 §14` [reason]: CTRL_COLOR_* belonged to the legacy OS widget header; SDK controls use compiled WinUI theme tokens from D01 T01 §2/§14.
@@ -12,6 +12,12 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-05-widget-library-core.md::S8::2::66ff6e9b` -> `D05 T01 §5` [test]: Automation roles are exposed via ui/peer.c (D05 T01 §5, tested in tests/test_ui.py); native Windows UIA bridge lives in src/uia.c (D07 T01 §8).
 - `08-graphics-ui-TODO-05-widget-library-core.md::S8::3::51587124` -> `D05 T01 §5` [test]: Public peer declarations live in ui/peer.h under D05 T01 §5 (C11/C++23 verified in tests/test_ui.py) rather than legacy include/desktop/controls.h.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S8::4::3adfca66` -> `D05 T01 §5` [reason]: Replaced by D05 T01 §5 automation peers and D07 T01 §8 UIA bridge; stub-only ARIA strings are not shipped.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::1::a0025645` -> `D05 T01 §31` [need]: D05 T01 §31 draws WinUI's thin bar. ui/controls/scroll_view.c decides when it shows: 2 s after the last use, and never when all fits.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::2::0e29a74a` -> `D05 T01 §31` [need]: D05 T01 §31 owns the expanded bar and its arrows. ui/controls/scroll_view.c already tells it that the pointer is over its place.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::3::ea69d28a` -> `D05 T01 §31` [test]: tests/fixtures/scroll_view.c checks that the bars lie over the content and that the viewport keeps its full size.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::4::39146d26` -> `D05 T01 §31` [need]: D05 T01 §31 owns the thumb. It moves the position model that wheel, touch, pen and keys share in ui/scroller.c.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::5::356184c0` -> `D05 T01 §31` [test]: tests/fixtures/scroll_view.c checks when the bars come and go and the unchanged viewport. D05 T01 §31 adds the thumb's geometry.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S9::6::716c2fab` -> `D05 T01 §31` [need]: D05 T01 §31 commits the scroll bar itself. D05 T01 §2 delivers the view that it moves.
 - `08-graphics-ui-TODO-06-widget-dialogs.md::S7::1::c9861cf8` -> `D05 T01 §14` [test]: Portable tooltip registration and shared ToolTipService live in ui/controls/tooltip.h and ui/controls/tooltip.c; verified by ToolTipTests in tests/test_ui.py and tests/test_control_tooltip.py.
 - `08-graphics-ui-TODO-06-widget-dialogs.md::S7::2::e9ce8b31` -> `D05 T01 §14` [test]: Tooltip timer progression (im_tooltip_step_timers in ui/controls/tooltip.c) drives WinUI's 1000 ms default hover delay (configurable to OS roadmap 400 ms via svc->initial_delay_ms), 400 ms instant reshow, and 5000 ms auto-close paused over owner or tooltip; verified by ToolTipTests in tests/test_ui.py.
 - `08-graphics-ui-TODO-06-widget-dialogs.md::S7::3::b126309d` -> `D05 T01 §14` [test]: Compiled WinUI DefaultToolTipStyle Closed/Opened visual state transitions and reduced-motion snapping live in ui/controls/tooltip.c and ui/template_data.c; verified by ToolTipTests in tests/test_ui.py.

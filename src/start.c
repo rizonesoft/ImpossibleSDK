@@ -64,6 +64,11 @@ __attribute__((noreturn)) void __im_exit_process(int code) {
     ExitProcess((UINT)code);
 }
 
+[[noreturn]] void im_exit(uint32_t code) {
+    __im_mark_immediate_exit(); /* no callback of a thread-local value runs either */
+    ExitProcess(code);
+}
+
 /* The linker's entry point: there is no C runtime. */
 __attribute__((noreturn)) void impossible_start(void) {
     im_run_constructors();

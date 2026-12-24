@@ -227,7 +227,7 @@ int32_t im_test_gpu_made(const char *name, int32_t result) {
     return result;
 }
 
-void im_test_gpu_watch(const void *factory, uint32_t cookie, bool begins) {
+void im_test_gpu_watched(const void *factory, uint32_t cookie, bool begins) {
     static uint32_t cookies[64];
     static const void *taken[64]; /* The factory that gave it. */
     int found = -1, place = -1;

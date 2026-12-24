@@ -179,6 +179,8 @@ class Planted(unittest.TestCase):
                     ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/\1/planted\.c"),
                     ("tier", r"(\w+)\.exe: part 'gpu' requires tier 6, which is above tier 5"))}
                 (sdk / of).write_text(whole, encoding="utf-8")
+                if "tier" in refused and refused["tier"]:  # it says what to write
+                    self.assertIn("gpu_desktop.exe: write TIER 6 for gpu_desktop in its CMakeLists.txt, or take out what needs it", said)
                 failed = re.findall(r"^FAILED: .*?(\w+)\.exe", said, re.M)
                 return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe") if path.stem not in failed), said
 
@@ -187,7 +189,7 @@ class Planted(unittest.TestCase):
             self.assertEqual((refused, built), (all_of_them, ["gpu_ok", "no_fault", "only_a_type"]), said)
             app = Path(tmp, "app")
             app.mkdir()
-            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5")):
+            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5.*write \"tier\": 6 for it in app\\.json")):
                 (app / "app.json").write_text(json.dumps({"name": "Planted", "label": "Planted", "version": "0.1.0", "opens": [], "needs": [],
                                                           "programs": [{"name": "Planted", "entry": f"{name}.exe", "tier": tier}]}), encoding="utf-8")
                 with self.subTest(package=name):
@@ -331,6 +333,7 @@ _TYPE_EQUIV = {
     "uint32_t": "UINT",
     "uint8_t": "UINT8",
     "ULONG": "UINT",
+    "DWORD": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
     "size_t": "SIZE_T",
@@ -598,7 +601,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 73)
+        self.assertEqual(total_methods, 75)
 
         # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
@@ -992,6 +995,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    if (w.theme_mode != IM_WINDOW_THEME_AUTO) return 3;\n'
                 '    if (!im_window_set_theme_mode(&w, IM_WINDOW_THEME_DARK)) return 4;\n'
                 '    w.on_close = oc;\n'
+                '    if (im_window_paint_now(&w)) return 5;\n'
                 '    return w.state == 0 ? 0 : 1;\n'
                 '}\n',
                 encoding="utf-8",
@@ -1125,6 +1129,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    if (!im_window_error_name(im_window_last_error(&w))) return 3;\n'
                 '    if (im_window_open_count() != 0) return 4;\n'
                 '    if (im_popup_is_open(0u)) return 5;\n'
+                '    if (im_window_paint_now(&w)) return 13;\n'
                 '    return 0;\n'
                 '}\n',
                 encoding="utf-8",
@@ -1135,6 +1140,46 @@ class OpaqueWindowBoundary(unittest.TestCase):
             if _windows_host_available():
                 r_run = _run_kill_tree([str(cpp_exe)], timeout=30)
                 self.assertEqual(r_run.returncode, 0, r_run.stderr + r_run.stdout)
+
+    def test_paint_now_in_each_language_at_tier_1(self):
+        """A program in C11, C23 and C++23 that paints at once links with the SDK alone and needs nothing above tier 1."""
+        cc = str(_pinned_cc())
+        cxx = str(Path(cc).with_name(Path(cc).name.replace("clang", "clang++")))
+        built = Path(os.environ.get("IMPOSSIBLE_BUILD") or (ROOT / "build" / bootstrap.host()))
+        libs = [*(built / f"libImpossible{name}.a" for name in ("SDK", "UI", "Parts")), built / "generated/libim_win.a"]
+        for lib in libs:
+            self.assertTrue(lib.is_file(), f"missing {lib}")
+        code = """#include <impossible/window.h>
+#ifdef __cplusplus
+extern "C" int im_main(void);
+#endif
+static void paint(im_window *w, im_canvas *c) { (void)w; if (c->width > 0 && c->height > 0) c->pixels[0] = 0u; }
+static bool event(im_window *w, const im_event *e) {
+    (void)e;
+    return im_window_invalidate(w, 0, 0, 9, 9) && im_window_paint_now(w);
+}
+int im_main(void) {
+    static im_window w;
+    w.title = L"Now";
+    w.width = w.height = 90;
+    w.paint = paint;
+    w.event = event;
+    return im_window_run(&w, true) ? 0 : 1;
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="im_paint_now_") as folder:
+            for compiler, standard, name in ((cc, "c11", "a.c"), (cc, "c23", "b.c"), (cxx, "c++23", "c.cpp")):
+                with self.subTest(standard=standard):
+                    source = Path(folder) / name
+                    source.write_text(code, encoding="utf-8")
+                    program = source.with_suffix(".exe")
+                    done = _run_kill_tree([compiler, f"-std={standard}", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-nostdlib",
+                                           f"-I{ROOT / 'include'}", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows", "-Wl,--gc-sections",
+                                           "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", str(source),
+                                           "-Wl,--start-group", *map(str, libs), "-Wl,--end-group", "-o", str(program)])
+                    self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+                    checked = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "1", str(program)], timeout=60)
+                    self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
 
     def test_pointer_leave_planted_faults(self):
         """Planted faults in pointer-leave tracking, pen decode, and ABI layout must fail cleanly."""
@@ -1739,6 +1784,10 @@ class OpaqueWindowBoundary(unittest.TestCase):
         src = (ROOT / "src" / "window.c").read_text(encoding="utf-8")
         # Strip C block/line comments so comments mentioning InvalidateRect do not false-positive.
         stripped = re.sub(r"/\*.*?\*/|//[^\n]*", "", src, flags=re.S)
+        # The one that any thread may call knows only the handle: it cannot read the state that the owner's way checks.
+        away = re.search(r"^void im_window_look_again\([^)]*\) \{\n.*?^\}", stripped, re.S | re.M).group(0)
+        self.assertEqual(away.count("InvalidateRect("), 1)
+        stripped = stripped.replace(away, "")
         matches = list(re.finditer(r"\bInvalidateRect\s*\(", stripped))
         self.assertEqual(len(matches), 1, f"expected exactly 1 InvalidateRect( call in src/window.c, found {len(matches)}")
         fn = re.search(r"static\s+bool\s+window_invalidate_native\s*\([^)]*\)\s*\{", stripped)

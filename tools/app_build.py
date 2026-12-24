@@ -342,7 +342,7 @@ def verify_app_manifest(program, out, sdk=SDK):
             )
             detail = "; ".join(offenders)
             errors.append(
-                f"{name}: {entry}: measured tier {measured} is above declared tier {declared} ({detail})"
+                f"{name}: {entry}: measured tier {measured} is above declared tier {declared} ({detail}): write \"tier\": {measured} for it in app.json, or take out what needs it"
             )
         elif measured < declared:
             errors.append(
@@ -372,7 +372,8 @@ def hold_limits(built, out):
     if others:
         raise SystemExit(f"error: {', '.join(path.name for path in others)}: a program with a window needs its limits in app.json, "
                          "or NOT_SHIPPED in its impossible_add_program when it is an aid of the tests")
-    windows = [(prog, exe) for prog, exe, data in built if opens_window(data)]
+    # One that says no_window is started too, whatever its file looks like.
+    windows = [(prog, exe) for prog, exe, data in built if opens_window(data) or "no_window" in (prog.get("limits") or {})]
     for prog, exe in windows:
         missing = app_json.missing_limits(prog.get("limits"))
         if missing:

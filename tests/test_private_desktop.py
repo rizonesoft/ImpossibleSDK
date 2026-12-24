@@ -262,6 +262,7 @@ class PointerRules(unittest.TestCase):
 class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
     """Real Windows execution proving private desktop identity, Job Object teardown,
     quoting, large binary streams, fail-closed negative paths, and pixel readback."""
+    alone = "it moves the mouse, and it is about the desktop itself"
 
     def _win_py(self) -> str:
         return sys.executable if os.name == "nt" else "python.exe"
@@ -305,6 +306,40 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         self.assertNotEqual(parts["D1"].lower(), "default")
         if parts["INP"] != "None":
             self.assertNotEqual(parts["D1"].lower(), parts["INP"].lower())
+
+    # The priority class of a program that a program starts, which is what the person at the PC feels.
+    GRANDCHILD = ("import subprocess, sys; print(subprocess.run([sys.executable, '-c', \"import ctypes as c; k = c.WinDLL('kernel32'); "
+                  "k.GetCurrentProcess.restype = c.c_void_p; k.GetPriorityClass.argtypes = [c.c_void_p]; print(k.GetPriorityClass(k.GetCurrentProcess()))\"], "
+                  "capture_output=True, text=True, check=True).stdout.strip())")
+
+    def test_what_a_test_starts_gives_way_and_what_measures_time_does_not(self):
+        import windows_capture
+        command = [self._win_py(), "-c", self.GRANDCHILD]
+        said = dict(capture_output=True, text=True, timeout=60)
+
+        def popen(command, **more):
+            proc = private_desktop.popen(command, stdout=subprocess.PIPE, text=True, **more)
+            return subprocess.CompletedProcess(command, proc.wait(60), proc.communicate()[0])
+        ways = {"run": lambda **more: private_desktop.run(command, **said, **more), "popen": lambda **more: popen(command, **more),
+                "run_windows_capture": lambda **more: windows_capture.run_windows_capture(command[0], command[1:], **said, **more),
+                "run_tree": lambda **more: windows_capture.run_tree(command, **said, **more)}
+        for name, way in ways.items():
+            for more, want in ({}, "16384"), ({"normal_priority": True}, "32"):
+                with self.subTest(name, **more):
+                    done = way(**more)
+                    self.assertEqual((done.returncode, done.stdout.strip()), (0, want), done.stderr)
+        inside = "import sys; sys.path.insert(0, sys.argv[1]); import private_desktop as pd; print(pd.run([sys.executable, '-c', sys.argv[2]], capture_output=True, text=True, normal_priority=True).stdout)"
+        nested = private_desktop.run([self._win_py(), "-c", inside, self._win_tools_dir(), self.GRANDCHILD], **said)
+        self.assertEqual(nested.stdout.strip(), "32", nested.stderr)  # a measure inside a suite, as on Windows
+
+    def test_the_tools_that_measure_time_ask_for_normal_priority(self):
+        import bench
+        import program_limits
+        for ask in (lambda: bench.run_bench(Path("bench.exe"), []), lambda: program_limits.measure(Path("a.exe"))):
+            with mock.patch.object(private_desktop, "run", side_effect=ZeroDivisionError) as run, mock.patch.object(private_desktop, "find_windows_python", return_value=["python.exe"]), \
+                    self.assertRaises(ZeroDivisionError):
+                ask()
+            self.assertIs(run.call_args.kwargs["normal_priority"], True)
 
     # A window that waits, then either says itself that the move loop started, or starts it.
     MOVER = (
@@ -686,7 +721,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         try:
             oline = owner_sub.stdout.readline().strip()
             oparts = oline.split("|")
-            self.assertEqual(len(oparts), 3, f"unexpected popen owner line: {oline!r}")
+            self.assertEqual(len(oparts), 3, f"unexpected popen owner line: {oline!r}" if oline else owner_sub.communicate(timeout=30)[1])
             self.assertEqual(oparts[2], "alive-popen")
             child_pid, gc_pid_pub = int(oparts[0]), int(oparts[1])
             t_owner = time.monotonic()

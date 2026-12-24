@@ -1,4 +1,6 @@
 """The live pass: CI's live job is its proof, and tools/winvm/live.py runs it in the test machine on request."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -50,6 +52,22 @@ class LivePass(unittest.TestCase):
         job = workflow[workflow.index("\n  live:\n"):]
         self.assertIn("run: python reference/live_job.py\n", job)
         self.assertNotIn("continue-on-error", job)
+        self.assertIn('part: ["1/2", "2/2"]\n', job)
+        self.assertIn("IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}\n", job)
+
+    def test_every_live_test_is_in_one_half_and_the_halves_are_alike(self):
+        sys.path[:0] = [str(ROOT / "reference"), str(ROOT / "tests")]
+        import live_job
+        import test_live
+        suite = unittest.defaultTestLoader.loadTestsFromModule(test_live)
+        whole = [test.id() for test in live_job.dealt(suite, "1/1")]
+        halves = [[test.id() for test in live_job.dealt(suite, f"{part}/2")] for part in (1, 2)]
+        self.assertEqual(sorted(whole), sorted(halves[0] + halves[1]))
+        self.assertEqual(set(live_job.TOOK) - {name.rpartition(".")[2] for name in whole}, set())  # a name that is gone deals nothing
+        first, second = (sum(live_job.TOOK.get(name.rpartition(".")[2], live_job.SHORT) for name in half) for half in halves)
+        self.assertLess(abs(first + live_job.CAPTURE - second), 60)
+        with self.assertRaises(ValueError):
+            live_job.dealt(suite, "3/2")
 
     def test_a_pass_outside_the_test_machine_is_refused_unless_asked_for(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -79,6 +97,10 @@ class LivePass(unittest.TestCase):
                 suite = unittest.TestSuite([case("test_it")])
                 with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite):
                     self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), want)
+            suite, run = unittest.TestSuite([Passes("test_it")]), mock.Mock()
+            with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite), mock.patch.dict(os.environ, IMPOSSIBLE_LIVE_PART="2/2"):
+                self.assertEqual(live_job.live_pass(run, "Reference.exe"), 0)
+            run.run_reference.assert_not_called()  # the first half captures the store
 
     def test_not_now_is_neither_passed_nor_failed(self):
         for code, result in ((75, {}), (75, {"outcome": "not-now", "reason": "other is Running"}), (4, {})):
@@ -292,6 +314,46 @@ class LivePass(unittest.TestCase):
         self.assertEqual(live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root: self.work, native_dpi=wanted), 0)
         self.assertIn(live.NATIVE_DPI, self.commands[-1])
         self.assertEqual(wanted.read_text(), "{}")
+
+    def test_a_recording_is_made_in_parts(self):
+        """The first part begins the file and each other one adds to it; what a failed one leaves goes beside it. It is packed without the tests."""
+        packed, wanted = [], self.root / "trace.json"
+        beside = self.root / "trace.json.failed"
+
+        def record(part, code, said):
+            def ran(command, out):
+                self.commands.append(command)
+                out.mkdir(parents=True)
+                if said is not None:
+                    (out / "scroll-trace.json").write_text(json.dumps(said))
+                return code, {"outcome": "ran", "exit": code}
+            got = live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root, tests=True: packed.append(tests) or self.work, trace=("scroll", part, wanted))
+            self.assertIn(live.TRACE.format("scroll", part), self.commands[-1])
+            return got
+        self.assertEqual(record(1, 1, None), 1)
+        self.assertFalse(wanted.exists() or beside.exists())
+        self.assertEqual(record(1, 0, {"scale": 1, "runs": [1, 2], "states": []}), 0)
+        self.assertEqual(record(2, 1, {"scale": 1, "runs": [9], "states": []}), 1)
+        self.assertEqual(json.loads(beside.read_text())["runs"], [9])
+        self.assertEqual(json.loads(wanted.read_text())["runs"], [1, 2])
+        self.assertEqual(record(2, 0, {"scale": 1, "runs": [3], "states": ["on"]}), 0)
+        self.assertEqual(json.loads(wanted.read_text()), {"scale": 1, "runs": [1, 2, 3], "states": ["on"]})
+        with self.assertRaisesRegex(RuntimeError, "scale is 1, and 2 in part 2"):
+            record(2, 0, {"scale": 2, "runs": [4], "states": []})
+        self.assertEqual(json.loads(wanted.read_text())["runs"], [1, 2, 3])
+        self.assertEqual(set(packed), {False})
+
+    def test_the_parts_come_one_after_the_other(self):
+        done = []
+
+        def turns(given, trace=None):
+            done.append(trace)
+            return live.NOT_NOW if len(done) == 2 else 0
+        with mock.patch.object(live, "turns", turns), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
+            self.assertIn("--from-part 2", said.getvalue())
+            self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
+        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), *(("scroll", part) for part in (2, *range(2, live.PARTS["scroll"] + 1)))])
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and

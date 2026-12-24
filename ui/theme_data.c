@@ -1228,6 +1228,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 34, 0}, /* ScrollBarTrackStroke */
     {0, 1, 34, 0}, /* ScrollBarTrackStrokeDisabled */
     {0, 1, 34, 0}, /* ScrollBarTrackStrokePointerOver */
+    {0, 1, 18, 0}, /* ScrollViewScrollBarsSeparatorBackground */
     {0, 1, 18, 0}, /* ScrollViewerScrollBarSeparatorBackground */
     {0, 1, 137, 0}, /* SemanticZoomButtonBackgroundThemeBrush */
     {0, 1, 137, 0}, /* SemanticZoomButtonBorderThemeBrush */
@@ -3216,6 +3217,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 35, 0}, /* ScrollBarTrackStroke */
     {0, 1, 35, 0}, /* ScrollBarTrackStrokeDisabled */
     {0, 1, 35, 0}, /* ScrollBarTrackStrokePointerOver */
+    {0, 1, 18, 0}, /* ScrollViewScrollBarsSeparatorBackground */
     {0, 1, 18, 0}, /* ScrollViewerScrollBarSeparatorBackground */
     {0, 1, 137, 0}, /* SemanticZoomButtonBackgroundThemeBrush */
     {0, 1, 137, 0}, /* SemanticZoomButtonBorderThemeBrush */
@@ -5204,6 +5206,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 11, 0}, /* ScrollBarTrackStroke */
     {0, 1, 19, 0}, /* ScrollBarTrackStrokeDisabled */
     {0, 1, 11, 0}, /* ScrollBarTrackStrokePointerOver */
+    {0, 1, 18, 0}, /* ScrollViewScrollBarsSeparatorBackground */
     {0, 1, 18, 0}, /* ScrollViewerScrollBarSeparatorBackground */
     {0, 1, 8, 0}, /* SemanticZoomButtonBackgroundThemeBrush */
     {0, 1, 11, 0}, /* SemanticZoomButtonBorderThemeBrush */
@@ -6599,6 +6602,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 262144}, /* ScrollBarVerticalIncreaseMargin */
     {1966080}, /* ScrollBarVerticalThumbMinHeight */
     {524288}, /* ScrollBarVerticalThumbMinWidth */
+    {65536, 65536, 65536, 65536}, /* ScrollViewScrollBarsMargin */
     {65536, 65536, 65536, 65536}, /* ScrollViewerScrollBarMargin */
     {262144}, /* SemanticZoomButtonFontSize */
     {0, 0, 0, 0}, /* SliderBorderThemeThickness */
@@ -7075,6 +7079,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 262144}, /* ScrollBarVerticalIncreaseMargin */
     {1966080}, /* ScrollBarVerticalThumbMinHeight */
     {524288}, /* ScrollBarVerticalThumbMinWidth */
+    {65536, 65536, 65536, 65536}, /* ScrollViewScrollBarsMargin */
     {65536, 65536, 65536, 65536}, /* ScrollViewerScrollBarMargin */
     {262144}, /* SemanticZoomButtonFontSize */
     {0, 0, 0, 0}, /* SliderBorderThemeThickness */
@@ -7551,6 +7556,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 262144}, /* ScrollBarVerticalIncreaseMargin */
     {1966080}, /* ScrollBarVerticalThumbMinHeight */
     {524288}, /* ScrollBarVerticalThumbMinWidth */
+    {65536, 65536, 65536, 65536}, /* ScrollViewScrollBarsMargin */
     {65536, 65536, 65536, 65536}, /* ScrollViewerScrollBarMargin */
     {262144}, /* SemanticZoomButtonFontSize */
     {65536, 65536, 65536, 65536}, /* SliderBorderThemeThickness */
@@ -8896,6 +8902,7 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "ScrollBarTrackStroke",
     "ScrollBarTrackStrokeDisabled",
     "ScrollBarTrackStrokePointerOver",
+    "ScrollViewScrollBarsSeparatorBackground",
     "ScrollViewerScrollBarSeparatorBackground",
     "SemanticZoomButtonBackgroundThemeBrush",
     "SemanticZoomButtonBorderThemeBrush",
@@ -10018,6 +10025,7 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "ScrollBarVerticalIncreaseMargin",
     "ScrollBarVerticalThumbMinHeight",
     "ScrollBarVerticalThumbMinWidth",
+    "ScrollViewScrollBarsMargin",
     "ScrollViewerScrollBarMargin",
     "SemanticZoomButtonFontSize",
     "SliderBorderThemeThickness",

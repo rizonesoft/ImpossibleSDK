@@ -83,33 +83,34 @@ class Plan(unittest.TestCase):
 
     def test_icon_sections_are_held_for_non_claude_and_ready_for_claude_opus(self):
         base_env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
-        # Antigravity/Gemini (Neon) and Codex runs must not see D01 T02 §15 in query ready --have auto.
-        for runner_env in (
-            {"ANTIGRAVITY_CONVERSATION_ID": "neon-session"},
-            {"CODEX_RUNNER_SESSION": "impossible-sdk-codex", "RUN_ENGINE": "codex"},
-        ):
-            r = subprocess.run(
-                [sys.executable, str(ROOT / "scripts/todo-graph.py"), "resolve", "D01 T02 §15", "--have", "auto"],
-                cwd=ROOT,
-                env={**base_env, **runner_env},
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-            payload = json.loads(r.stdout)
-            self.assertIn("claude-opus", payload["missing_needs"])
+        # A stamped section answers 3 to everyone; what it still says is which Needs a run lacks. So the test outlives the plan.
+        for ref in ("D01 T02 §15", "D01 T02 §16"):
+            def resolve(have, runner_env):
+                r = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/todo-graph.py"), "resolve", ref, "--have", have],
+                    cwd=ROOT,
+                    env={**base_env, **runner_env},
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                return r.returncode, json.loads(r.stdout)
 
-        # A Claude Opus run with windows-host receives D01 T02 §15 as ready (exit 0).
-        r_claude = subprocess.run(
-            [sys.executable, str(ROOT / "scripts/todo-graph.py"), "resolve", "D01 T02 §15", "--have", "windows-host,claude-opus"],
-            cwd=ROOT,
-            env={**base_env, "CLAUDECODE": "1"},
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        self.assertEqual(r_claude.returncode, 0, r_claude.stdout + r_claude.stderr)
+            # Antigravity/Gemini (Neon) and Codex runs must not see the section in query ready --have auto.
+            for runner_env in (
+                {"ANTIGRAVITY_CONVERSATION_ID": "neon-session"},
+                {"CODEX_RUNNER_SESSION": "impossible-sdk-codex", "RUN_ENGINE": "codex"},
+            ):
+                with self.subTest(ref=ref, runner=runner_env):
+                    code, payload = resolve("auto", runner_env)
+                    self.assertEqual(code, 3 if payload["done"] else 4, payload)
+                    self.assertIn("claude-opus", payload["missing_needs"])
+
+            # A Claude Opus run with windows-host lacks nothing.
+            with self.subTest(ref=ref, runner="claude"):
+                code, payload = resolve("windows-host,claude-opus", {"CLAUDECODE": "1"})
+                self.assertEqual(code, 3 if payload["done"] else 0, payload)
+                self.assertEqual(payload["missing_needs"], [])
         # And auto-detection under CLAUDECODE=1 includes claude-opus in `detect`.
         d_claude = subprocess.run(
             [sys.executable, str(ROOT / "scripts/todo-graph.py"), "detect"],

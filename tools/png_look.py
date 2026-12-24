@@ -1,4 +1,5 @@
 """Look at the pixels of a PNG that a program of this kit wrote: 1 to 8 bits a sample, not interlaced. Stdlib only."""
+import functools
 import struct
 import zlib
 
@@ -107,6 +108,7 @@ def _far(a, b):
     return max(abs(x - y) for x, y in zip(a, b)) > 48
 
 
+@functools.lru_cache(maxsize=64)  # a picture stands on several pages, and several checks look at it
 def fault(data):
     """What is wrong with a picture of a whole window, or None."""
     try:

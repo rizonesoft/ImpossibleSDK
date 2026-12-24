@@ -45,15 +45,16 @@ title: "TODO-02 -- The Windows Boundary"
 | 6 | §6 | Private-name import library | §1, §5 | [x] |
 | 7 | §7 | Link only objects built here | §6 | [x] |
 | 8 | §8 | Private names only in the Windows layer | §6 | [x] |
-| 9 | §9 | Source check for Windows headers | -- | [ ] |
+| 9 | §9 | Source check for Windows headers | -- | [x] |
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [x] |
 | 11 | §11 | Exported-header check | §10 | [x] |
-| 12 | §12 | Portable parts stay portable | §6, §8 | [ ] |
+| 12 | §12 | Portable parts stay portable | §6, §8 | [x] |
 | 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [x] |
-| 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [ ] |
+| 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [x] |
 | 15 | §15 | Boundary checks on the site | §14 | [ ] |
 | 16 | §16 | Header-check walk order regression | §11 | [x] |
 | 17 | §17 | Skip foreign-repo bosun jobs in heartbeat-still | -- | [x] |
+| 18 | §18 | A refusal leads to the line to change | §13, D09 T03 §11 | [ ] |
 
 ## 1. Test-only build path for test programs
 
@@ -283,6 +284,9 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a fixture that includes `<windows.h>` only for `HANDLE` fails with its own diagnostic.
 
+> **Verified:** 2026-12-23 | §9 | 8352060c236d91a7e3fba1317e2d2983fc5a7a25
+> **Review:** `docs/reviews/d09-t02-s9.json`
+
 ## 10. Markers on untyped pointers in headers
 
 > **Started:** 2026-12-02T01:29Z
@@ -356,9 +360,12 @@ Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing 
 - [x] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile, and in the build of the library `tools/link_check.py` refuses a part whose compiler read the header, by a flag, another header or a branch for Windows. Cheaper substitute: a review rule.
 - [x] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: what `llvm-nm` lists as undefined, less what the part and the parts it depends on define, is on the allow-list, for the operating system and for Windows, and a call behind `#ifdef _WIN32` fails with its name. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and `tools/check_parts.py` refuses every other part that says so.**
 - [x] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic, which names the part, the symbol and the file, when the library is made and at the last link. Cheaper substitute: the generic one.
-- [ ] Commit: `tests: every portable part is checked`
+- [x] Commit: `tests: every portable part is checked`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, and `tests.test_parts.PortableParts` and `PrivateNameBoundary` pass with their planted parts.
+
+> **Verified:** 2026-12-23 | §12 | 7463b1b1ae75e3e804cc99fc607cb9f7aa8c30db
+> **Review:** `docs/reviews/d09-t02-s12.json`
 
 ## 13. One effective tier for build and packaging
 
@@ -411,9 +418,12 @@ One case per class. All programs and libraries are built in one run and each is 
 - [x] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.
 - [x] Plant a portable part that uses a private name. Done when: it fails with the portable-part diagnostic. Cheaper substitute: the generic undefined-symbol message.
 - [x] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run, the three are in the list that the build checks, and `<windows.h>` planted in each header of `cxx` is found, so that each was read. Cheaper substitute: running the checks on one header.
-- [ ] Commit: `tests: planted boundary cases and accepted controls`
+- [x] Commit: `tests: planted boundary cases and accepted controls`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and each case fails when its own rule is disabled.
+
+> **Verified:** 2026-12-24 | §14 | 81a9cfed5bbed2c5d98548d79d60140b24955a3b
+> **Review:** `docs/reviews/d09-t02-s14.json`
 
 ## 15. Boundary checks on the site
 
@@ -490,6 +500,28 @@ Filed from `D07 T01 §20` reconciliation finding 8 (P3, `docs/reviews/07-windows
 
 > **Verified:** 2026-12-13 | §17 | 89a3fe6fecb9a7b87c4529e288b87cb7c01020f0
 > **Review:** `docs/reviews/d09-t02-s17.json`
+
+## 18. A refusal leads to the line to change
+
+A program above its tier is refused by the build and by the packaging with the words to write, and its writer still has to find the place. Editors open a message of the form `file(line): error CODE: words` at that line, as MSBuild and CMake write theirs. Filed from `D09 T03 §11` (completion review, `docs/reviews/09-platform/D09-T03-s11.md`).
+
+**Phase:** 7
+**Needs:** windows-host
+**Surface:** no
+
+**Threat model:** A slip of somebody who writes a program. The place is found by reading the program's own files; nothing of them is run or changed.
+
+**Build order:**
+
+1. Give the refusal of the build the file and line of the `impossible_add_program` that names the target. Done when: the planted Desktop program names its own line.
+2. Give that of the packaging the line of the `tier` in `app.json`. Done when: the understated manifest names it.
+
+- [ ] Write `CMakeLists.txt(line): error IM0001:` before the refusal of `tools/check_imports.py`, with the place that `cmake/ImpossibleSDK.cmake` hands over. Done when: `tests/test_boundary.py` reads the line of `gpu_desktop` from it, also when the call goes over several lines or stands in an included file. Cheaper substitute: the folder alone.
+- [ ] Write `app.json(line): error IM0002:` before the refusal of `tools/app_build.py`. Done when: `tests/test_apps.py` finds the line of the right program among several. Cheaper substitute: line 1.
+- [ ] List the codes with what to do in `docs/guide/testing.md`. Done when: a test finds each code that a tool writes in the guide. Cheaper substitute: the words alone.
+- [ ] Commit: `tools: a refusal leads to the line to change`
+
+**Test checkpoint:** `python3 tests/test_boundary.py` and `python3 tests/test_apps.py EffectiveTier` exit 0, and fail when the line is taken from the wrong program.
 
 ## Verification
 

@@ -16,6 +16,8 @@ import private_desktop
 
 
 class HostProcess(unittest.TestCase):
+    alone = "a window has 0.2 s to follow"
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "portable display host runs on Linux")
     def test_portable_host(self):
         with tempfile.TemporaryDirectory() as tmp:

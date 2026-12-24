@@ -45,7 +45,13 @@ async function find() {
   const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return close();
   const mine = ++asked;
-  try { entries ??= await (await fetch(base + 'docs/search.json')).json(); } catch { entries = undefined; }
+  try {
+    if (!entries) {
+      const all = await (await fetch(base + 'docs/search.json')).json(), text = v => typeof v === 'string';
+      if (!all.every(e => ['u', 't', 'h', 'x'].every(k => text(e[k])) && (e.k === undefined || text(e.k)))) throw new TypeError('not a list to search in');
+      entries = all;
+    }
+  } catch { /* no list: the reader is told below */ }
   if (mine !== asked) return; /* a newer search, or the list was closed */
   const score = e => words.reduce((sum, w) => {
     const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase(), k = (e.k || '').toLowerCase();
@@ -67,7 +73,7 @@ async function find() {
   if (!hits.length) {
     const none = document.createElement('li');
     none.className = 'none'; none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
-    none.textContent = entries ? 'Nothing found. Try one word, such as a function name.' : 'The search list could not be loaded. Reload the page to try again.';
+    none.textContent = entries ? 'Nothing found. Try one word of what you look for.' : 'The search list could not be loaded. Reload the page to try again.';
     list.append(none);
   }
   list.hidden = false;
@@ -153,3 +159,5 @@ if ($('#tiers')) {
   open(1);
   $('#cmp').oninput = e => $('.cmp').style.setProperty('--x', e.target.value + '%');
 }
+
+document.documentElement.dataset.ran = ''; /* the last line: without it a page hides the controls that nothing would answer */

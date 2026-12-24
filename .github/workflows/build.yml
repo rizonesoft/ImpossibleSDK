@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a branch or pull request ends the Build of the older one, which nobody waits for. Each commit of main has a
+# group of its own: in a shared one GitHub drops the Build that waits when a third commit comes, and that one is never proven.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
+  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   scope:
@@ -183,6 +185,10 @@ jobs:
   live:
     needs: scope
     if: needs.scope.outputs.full != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -290,5 +296,6 @@ jobs:
       - name: Capture real WinUI, hold it against the store, and run the live tests
         env:
           IMPOSSIBLE_DISPLAY: desktop
+          IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}
           IMPOSSIBLE_BUILD: build/windows
         run: python reference/live_job.py

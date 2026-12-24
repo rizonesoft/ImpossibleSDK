@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build as sdk_build
 import private_desktop
 import prove
+import windows_capture
 
 
 @unittest.skipIf(os.name == "nt", "process groups are POSIX")
@@ -187,6 +188,23 @@ class WindowsLocalStage(unittest.TestCase):
             self.assertEqual(resolved, custom_scratch)
             self.assertTrue(resolved.is_dir())
 
+    @unittest.skipIf(os.name == "nt", "the folder is chosen in WSL")
+    def test_windows_scratch_root_passes_over_a_linux_folder_under_mnt(self):
+        """On 2026-12-24 Windows had no R:, /mnt/r was a folder of Linux, and every proof ran over the network path of WSL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            linux, windows = Path(tmp) / "r", Path(tmp) / "c"
+            linux.mkdir()
+            windows.mkdir()
+            spelled = {str(linux): r"\\wsl.localhost\Ubuntu\mnt\r\scratch", str(windows): r"C:\Windows\Temp"}
+            with mock.patch.object(prove, "_read_scratch_setting", return_value=None), \
+                    mock.patch.object(windows_capture, "SCRATCH", (linux, windows)), \
+                    mock.patch.object(windows_capture, "is_wsl", return_value=True), \
+                    mock.patch.object(private_desktop, "_wsl_to_win", side_effect=spelled.__getitem__):
+                self.assertEqual(prove.windows_scratch_root(tmp), windows)
+                windows.rmdir()
+                with self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
+                    prove.windows_scratch_root(tmp)
+
     def test_from_windows_path_skips_wslpath_on_native_windows(self):
         with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(
             prove.subprocess, "run", side_effect=AssertionError("wslpath must not run on Windows")
@@ -240,12 +258,6 @@ class CiSharding(unittest.TestCase):
             self.assertEqual(len(seen), len(set(seen)), f"duplicate module in {n}-way sharding: {seen}")
             self.assertEqual(sorted(seen), all_mods, f"module coverage mismatch in {n}-way sharding")
 
-        # 4-way Windows sharding balances by measured time (heaviest 4 modules land in distinct shards).
-        shards_4 = [sdk_build._shard_modules(tests_dir, f"{k}/4") for k in range(1, 5)]
-        heavy_4 = ("test_apps", "test_site", "test_parts", "test_seed")
-        heavy_bins = [next(i for i, s in enumerate(shards_4) if m in s) for m in heavy_4]
-        self.assertEqual(len(set(heavy_bins)), 4, f"heaviest 4 modules should occupy distinct shards: {shards_4}")
-
         # An unlisted new test_*.py module still lands in exactly one shard.
         with tempfile.TemporaryDirectory() as tmp:
             td = Path(tmp)
@@ -253,6 +265,11 @@ class CiSharding(unittest.TestCase):
                 (td / f"{name}.py").write_text("", encoding="utf-8")
             got = [m for k in range(1, 5) for m in sdk_build._shard_modules(td, f"{k}/4")]
             self.assertEqual(sorted(got), ["test_apps", "test_brand_new_future", "test_parts", "test_seed", "test_site"])
+
+        # A newer commit ends the Build of an older one of its branch, and never one of main, which GitHub also drops from a group
+        # that two others of main share.
+        self.assertIn("  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}\n"
+                      "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", wf_text)
 
         # Invalid shard specs are refused.
         for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):

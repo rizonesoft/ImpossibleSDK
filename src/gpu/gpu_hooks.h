@@ -70,8 +70,8 @@ int32_t im_test_gpu_failure(void);
 int32_t im_test_gpu_made(const char *name, int32_t result);
 void im_test_gpu_seen(const char *name);
 
-/* device.c asked this factory to watch a window and got this number, or gave it back. */
-void im_test_gpu_watch(const void *factory, uint32_t cookie, bool begins);
+/* Windows was asked by a canvas to watch its window, or is about to be told to stop: counted with the number that Windows gave (IM_GPU_WATCHED). */
+void im_test_gpu_watched(const void *factory, uint32_t cookie, bool begins);
 
 /* Arms one-shot fault injection at the specified loader/creation operation boundary. */
 void im_test_gpu_set_open_fault(im_test_gpu_fault fault);

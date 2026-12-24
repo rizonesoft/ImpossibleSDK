@@ -263,6 +263,8 @@ def gate(name, glyphs):
     g, out = glyphs[name], []
     base = g.get("mirror_of")
     for n in (16, 20):
+        if "accent" in g["styles"] and not any(p.acc and not p.hole for p in g["fn"](n)):
+            out.append(f"{n}px: its Accent style has no part in the accent colour")
         if base is None:
             out += [f"{n}px: {d}" for d in check(name, g["fn"](n), n, g["small"], g["offcentre"])]
             continue

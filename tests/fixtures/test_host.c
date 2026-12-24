@@ -749,6 +749,22 @@ int im_main(void) {
         im_win_host_init(&wh, NULL);
         if (im_host_accept(&wh, NULL) != IM_HOST_OK) return 63;
 
+        /* Every size around which src/host.c asks Windows for another one: what was there stays and what is new is zero,
+           also where a block was made smaller and larger again in the room that it already had. */
+        static const size_t sizes[] = {1u, 1024u, 1025u, 2048u, 1500u, 2049u, 4096u, 3000u, 4000u, 4097u, 8192u, 8193u, 9000u, 8500u,
+                                       16384u, 16385u, 17408u, 17409u, 40000u, 12000u, 17000u, 1100u, 900u, 1300u};
+        unsigned char *bytes = NULL;
+        size_t had = 0;
+        for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+            bytes = (unsigned char *)im_host_realloc(&wh, bytes, had, sizes[i]);
+            if (!bytes) return 200;
+            for (size_t at = 0; at < sizes[i]; at++)
+                if (bytes[at] != (at < had ? 0xA5u : 0u)) return 201;
+            for (size_t at = 0; at < sizes[i]; at++) bytes[at] = 0xA5u;
+            had = sizes[i];
+        }
+        im_host_free(&wh, bytes, had);
+
         /* Tree backed directly by Windows host allocator (exercises win_realloc(NULL, 0, ...) on first append!). */
         im_tree wtree;
         if (!im_tree_init(&wtree, im_host_allocator(&wh))) return 64;

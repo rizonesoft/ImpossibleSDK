@@ -81,7 +81,7 @@ Unknown keys in a `needs` item are rejected.
 
 ### `page` (public pages)
 
-`tools/program_pages.py` writes the README parts of a program from these facts. All of them are required once `page` is there. Text may not contain `<`, `>`, `[`, `]`, `|`, `` ` ``, `*`, `_`, `~` or `\`, holds no address and begins with a letter or a number, so that none of it becomes Markdown or HTML.
+`tools/program_pages.py` writes the README parts of a program from these facts. All but `unreleased` are required once `page` is there. Text may not contain `<`, `>`, `[`, `]`, `|`, `` ` ``, `*`, `_`, `~` or `\`, holds no address and begins with a letter or a number, so that none of it becomes Markdown or HTML.
 
 - `line`: what the program is, in one sentence of 20 to 160 characters.
 - `topics`: 1 to 20 different GitHub topics of small letters, digits and dashes, 50 characters at most.
@@ -89,10 +89,11 @@ Unknown keys in a `needs` item are rejected.
 - `repository`: its public `https://github.com/<owner>/<name>`, or `null` while it is not public.
 - `highlights`: up to 8 sentences of 10 to 200 characters. May be empty.
 - `screenshots`: up to 8 objects with `name` (small letters, digits and single dashes, 40 characters at most) and `alt` (what the picture shows, 20 to 300 characters). Each is stored as `docs/screenshots/<name>-light.png` and `docs/screenshots/<name>-dark.png`. May be empty.
+- `unreleased` (optional): `true` while the version is made and tested but not out. The pages then say that there is no release and offer no download. A text that names this version is refused, and a guide or the README that names it is found by the check. Take it out with the release: the look at the live pages names one that is out while this stands here.
 
 The build makes the pictures with a window that never ships, `<name>-capture.exe` (`NOT_SHIPPED` in `CMakeLists.txt`). `tools/program_pages.py screenshots` starts it once for each picture as `<name>-capture.exe --design-state <screenshot> --theme light|dark --scale 200 --out <folder>`, in an empty folder for its settings. It writes `<screenshot>-<theme>.png` there within a minute and ends with 0, or with another code for a state it does not have. It is refused when the picture is empty, of one colour, cut at an edge, another one the second time, the same in both themes or in two states, not half as large at scale 100, or carries words or a date beside its pixels.
 
-The version, the status, counts, the licence and the commit are computed and are refused here. Version `0.0.0` means that nothing is released; any other is the release with the tag `v<version>`.
+The version, the status, counts, the licence and the commit are computed and are refused here. Version `0.0.0` means that nothing is released; any other is the release with the tag `v<version>`, unless `unreleased` stands beside it.
 
 ### `limits` (speed and resources)
 
@@ -107,9 +108,11 @@ Every program with a window states all of these. `tools/app_build.py` measures t
 | `handle_growth`, `gdi_growth`, `user_growth` | 4, 0, 0 | Handles, drawing and window objects, the same way. |
 | `file_kb`, `private_kb` | its own | Size of the file, and memory after the first picture, plus a tenth. |
 
+A program that opens a window only with arguments, such as a screensaver that Windows starts with `/s`, has nothing to measure at a plain start. It writes `"limits": {"no_window": "Windows starts it with /s or /p", "file_kb": 300}`. The build then starts it once and stops when a window appears or when it does not end with 0, so the entry holds only as long as it is true. Like every limit it is proved on Windows and in WSL: a Linux computer that runs no Windows programs says that nothing was measured.
+
 The window has its size at 150 percent. The small allowances above zero are what Windows itself moves in a quiet program: a program that loses 4 KB or one handle for each action is far above them. A program that draws without end while nothing happens fails too. A limit of size or memory that is more than twice what the program takes, and 512 KB or 8 MB above that, is refused with the number to write.
 
-A limit is a whole number. One above what every program holds needs its reason beside it: `"first_picture_ms": {"limit": 900, "why": "reads the whole font collection first"}`. `python3 tools/program_limits.py <program.exe> --suggest` measures a program and prints its `limits`. A control that is drawn late, by a timer or by another thread, counts with its whole time. The program is started with empty user folders, so it neither reads nor writes the settings of a person. A window that never ships, such as an aid of the tests, has `NOT_SHIPPED` in its `impossible_add_program`; every other window that is not in `app.json` stops the build. The time limits are counted as exceeded only when three rounds of 40 answers in a row are above them, or twelve starts, so a busy computer does not fail a fast program. Where a thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict at all: the build stops with "not measured", and has to run again. Growth of handles, drawing objects and window objects counts when three times 900 actions in a row bring as much again. Growth of memory counts after eight, since the heap of Windows grows for a while and then stops.
+A limit is a whole number. One above what every program holds needs its reason beside it: `"first_picture_ms": {"limit": 900, "why": "reads the whole font collection first"}`. `python3 tools/program_limits.py <program.exe> --suggest` measures a program and prints its `limits`. A control that is drawn late, by a timer or by another thread, counts with its whole time. The program is started with empty user folders, so it neither reads nor writes the settings of a person. A window that never ships, such as an aid of the tests, has `NOT_SHIPPED` in its `impossible_add_program`; every other window that is not in `app.json` stops the build. The time limits are counted as exceeded only when three rounds of 40 answers in a row are above them, or twelve starts, so a busy computer does not fail a fast program. Where a thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict at all: the build stops with "not measured", and has to run again. Growth of memory, handles, drawing objects and window objects counts when three times 900 actions in a row bring as much again.
 
 ### Windows path rules (`entry` and `icon`)
 

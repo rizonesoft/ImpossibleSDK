@@ -11,6 +11,8 @@ impossible_add_test_program(held-file CONSOLE TIER 0 SOURCES tests/fixtures/held
 impossible_add_test_program(file-wait CONSOLE TIER 0 SOURCES tests/fixtures/file_wait.c)
 impossible_add_test_program(file-reader-test CONSOLE TIER 0 SOURCES tests/fixtures/file_reader_test.c)
 impossible_add_test_program(file-reader-wait CONSOLE TIER 0 SOURCES tests/fixtures/file_reader_wait.c)
+impossible_add_test_program(file-open-test CONSOLE UNCHECKED SOURCES tests/fixtures/file_open_test.c)
+impossible_add_test_program(file-step-faults CONSOLE UNCHECKED FILE_TEST SOURCES tests/fixtures/file_step_faults.c)
 impossible_add_test_program(file-storage-test CONSOLE UNCHECKED FILE_TEST SOURCES tests/fixtures/file_storage_test.c)
 impossible_add_program(reopen WINDOW TIER 1 SOURCES tests/fixtures/reopen.c)
 impossible_add_program(ui-tests CONSOLE TIER 0 SOURCES tests/fixtures/ui_tests.c)
@@ -58,7 +60,7 @@ impossible_add_test_program(png-tests CONSOLE TIER 0 SOURCES tests/fixtures/png_
 impossible_add_test_program(write-tests CONSOLE TIER 0 SOURCES tests/fixtures/write_tests.c)
 impossible_add_program(unicode-tests CONSOLE TIER 0 SOURCES tests/fixtures/unicode_tests.c)
 
-impossible_add_test_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c samples/gallery/title_bar.c samples/gallery/menu.c samples/gallery/info_badge.c samples/gallery/content_dialog.c)
+impossible_add_test_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c samples/gallery/title_bar.c samples/gallery/menu.c samples/gallery/info_badge.c samples/gallery/content_dialog.c samples/gallery/scroll_view.c)
 target_include_directories(control-shots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 impossible_add_test_program(test-controls CONSOLE TIER 0 SOURCES tests/fixtures/test_controls.c)
 impossible_add_test_program(test-commands-lists CONSOLE TIER 0 SOURCES tests/fixtures/test_commands_lists.c)

@@ -32,14 +32,16 @@ def github(path):
 
 def missing(jobs):
     """What a full Build has to run and these green jobs do not hold."""
-    required = {"live"}
+    halves = {"live (1/2)", "live (2/2)"}
+    required = set(halves)
     for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)):
         required.update(f"{system} {i}/{count}" for i in range(1, count+1))
     for job in jobs:
         if job["conclusion"] != "success":
             continue
         match = re.fullmatch(r"build \(([^,]+), .+, (\d+/\d+)\)", job["name"])
-        required.discard(" ".join(match.groups()) if match else job["name"])
+        # A Build from before 2026-12-24 ran the live tests in one job.
+        required -= halves if job["name"] == "live" else {" ".join(match.groups()) if match else job["name"]}
     return sorted(required)
 
 
@@ -66,9 +68,9 @@ def main():
     chain = candidates(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BEFORE"))
     if chain:
         run = proof(chain)
-        message = f"Code {chain[0]} passed all six shards and live in [Build {run['head_sha']}]({run['html_url']})."
+        message = f"Code {chain[0]} passed all six shards and both live jobs in [Build {run['head_sha']}]({run['html_url']})."
     else:
-        message = "Run all six build shards and live on this revision."
+        message = "Run all six build shards and both live jobs on this revision."
     print(message)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         print(message, file=summary)

@@ -15,9 +15,10 @@ PAGE = {
 }
 MANIFEST = {"name": "Sample", "label": "Sample", "version": "0.0.0", "tier": 1, "opens": [], "needs": [], "page": PAGE}
 LICENSE = b"MIT License\n\nCopyright (c) 2026 A person\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and more.\n"
+# The names are of guides that the SDK has too: its workflow makes this sample with the address of the SDK, and follows every link.
 GUIDE = {
-    "start": "# Start here\n\nWhat to do first.\n\n## Open it\n\nSee [the keys](keys.md#save) and [the licence](../../LICENSE).\n\n```sh\nsample.exe  # starts\n```\n",
-    "keys": "# Keys\n\nEvery key and what it does.\n\n## Save\n\n| Key | What it does |\n| --- | --- |\n| Ctrl+S | Saves |\n",
+    "install": "# Start here\n\nWhat to do first.\n\n## Open it\n\nSee [the keys](first-window.md#save) and [the licence](../../LICENSE).\n\n```sh\nsample.exe  # starts\n```\n",
+    "first-window": "# Keys\n\nEvery key and what it does.\n\n## Save\n\n| Key | What it does |\n| --- | --- |\n| Ctrl+S | Saves |\n",
 }
 
 
@@ -33,11 +34,12 @@ def picture(size, square, ground):
     return png([[v for x in range(size) for v in (square if edge < x < size - edge and edge < y < size - edge else (*ground[:2], ground[2] + x % 9))] for y in range(size)], colour=2)
 
 
-def make(root):
+def make(root, repository=MANIFEST["page"]["repository"]):
+    manifest = {**MANIFEST, "page": {**MANIFEST["page"], "repository": repository}}
     root, icon = Path(root), picture(256, (200, 30, 40), (240, 240, 240))
     files = {"identity/icon-256.png": icon, "identity/icon.ico": struct.pack("<HHHBBBBHHII", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon), 22) + icon,
              "docs/screenshots/first-run-light.png": picture(480, (200, 30, 40), (240, 240, 240)), "docs/screenshots/first-run-dark.png": picture(480, (200, 30, 40), (24, 24, 24)),
-             "LICENSE": LICENSE, "app.json": json.dumps(MANIFEST, indent=2).encode()}
+             "LICENSE": LICENSE, "app.json": json.dumps(manifest, indent=2).encode()}
     files.update({f"docs/guide/{name}.md": text.encode() for name, text in GUIDE.items()})
     for name, data in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -45,4 +47,4 @@ def make(root):
 
 
 if __name__ == "__main__":
-    make(sys.argv[1])
+    make(*sys.argv[1:3])  # the folder, and a repository that is there when the links are followed

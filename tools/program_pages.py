@@ -31,8 +31,10 @@ import app_json
 import bootstrap
 import png_look
 import private_desktop
+import windows_capture
 
 SDK = Path(__file__).resolve().parents[1]
+README_WIDTH = 830  # pixels that GitHub gives the text of a README on a wide screen
 PARTS = ("head", "status", "what", "screenshots", "get", "licence")
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 KINDS = ("family", "program")
@@ -81,17 +83,32 @@ def check_family(data):
 
 def family(path=SDK / "site/family.json"):
     try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:  # this is of the SDK, so no fault of the program and nothing it can mend
+        data = Path(path).read_bytes()
+    except OSError as error:  # this is of the SDK, so no fault of the program and nothing it can mend
         raise NotLooked(f"the list of the family cannot be read: {error}") from None
+    return _members(data, Path(path).name)
+
+
+def _members(data, name="family.json"):
+    """The members in the bytes of a list, wherever they were read: a byte that is no text is refused here, for the folder and for a commit."""
     try:
-        data, twice = app_json._parse_json_no_dups(text)
+        data, twice = app_json._parse_json_no_dups(data.decode("utf-8"))
+    except UnicodeDecodeError as error:
+        raise NotLooked(f"the list of the family cannot be read: {error}") from None
     except ValueError as error:
-        raise PageError([f"{Path(path).name}: {error}"]) from None
+        raise PageError([f"{name}: {error}"]) from None
     faults = [message for _, message in twice] or check_family(data)
     if faults:
-        raise PageError(f"{Path(path).name}: {fault}" for fault in faults)
+        raise PageError(f"{name}: {fault}" for fault in faults)
     return data["members"]
+
+
+def family_at(commit):
+    """The family as this commit of the SDK has it, whatever stands in the folder now."""
+    done = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "show", f"{commit}:site/family.json"], capture_output=True)
+    if done.returncode:
+        raise NotLooked(f"the list of the family cannot be read: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return _members(done.stdout)
 
 
 def shown(members, kind="family"):
@@ -147,13 +164,24 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    return {**data["page"], "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
-            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
+    return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
+            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
+            "held": data["version"] if "unreleased" in data["page"] else None}
+
+
+def _width(path):
+    """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
+    try:
+        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
+    except png_look.PngError:
+        return "100%"  # the check of the pictures says what is wrong with it
+    return str(wide) if wide < README_WIDTH else "100%"
 
 
 def _plain(text):
     """Text that Markdown shows as it is."""
-    return re.sub(r"([\\`*_\[\]|])", r"\\\1", html.escape(text, quote=False))
+    return re.sub(r"([\\`*_\[\]|~#])", r"\\\1", html.escape(text, quote=False))
 
 
 def _picture(dark, light, alt, width):
@@ -178,7 +206,7 @@ def parts(fact, members):
     label, repository = _plain(fact["label"]), fact["repository"]
     head = '<div align="center">\n\n'
     if fact["banner"]:
-        head += _picture("identity/banner-dark.png", "identity/banner-light.png", f"{fact['label']}: {fact['line']}", "100%") + "\n"
+        head += _picture("identity/banner-dark.png", "identity/banner-light.png", f"{fact['label']}: {fact['line']}", "100%") + "\n<br>\n<br>\n\n"
     else:
         head += f"# {label}\n\n"
     if fact["build"] and repository:
@@ -197,7 +225,7 @@ def parts(fact, members):
         get = "There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):\n"
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
-    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
+    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], s["width"]) for s in fact["screenshots"])
     return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 
@@ -226,6 +254,18 @@ def _replace(path, data):
         raise
 
 
+def _alone(text, name):
+    """The marks of a part stand on lines of their own, and no heading of a person is between them: that is where a mark was moved."""
+    start, end = _between(text, name)
+    faults = [f"README.md: {mark} must stand alone on its line" for mark in (f"<!-- page:{name} -->", f"<!-- /page:{name} -->")
+              if not re.search(rf"^{re.escape(mark)}\r?$", text, re.M)]
+    if heading := re.search(r"^##+ .*$", text[start:end], re.M):
+        faults.append(f"README.md: the part {name} holds {heading[0].strip()!r}, which is a person's: put <!-- /page:{name} --> before it")
+    if faults:
+        raise PageError(faults)
+    return start, end
+
+
 def readme(program, write=False, members=None):
     """The names of the parts of the README that were not as they should be. They are, once written."""
     root = Path(program)
@@ -234,18 +274,21 @@ def readme(program, write=False, members=None):
     if not _file(root, "README.md"):
         raise PageError(["README.md: missing"])
     try:
-        text = path.read_bytes().decode("utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
         raise PageError([f"README.md: not UTF-8 ({error})"]) from None
     line = "\r\n" if "\r\n" in text else "\n"
     old, faults, places = [], [], []
     for name in PARTS:
         try:
-            places.append((*_between(text, name), name))
+            places.append((*_alone(text, name), name))
         except PageError as error:
             faults += error.faults
     places.sort()
     faults += [f"README.md: the parts {a[2]} and {b[2]} stand in each other" for a, b in zip(places, places[1:]) if b[0] < a[1]]
+    if not faults and [name for *_, name in places] != list(PARTS):
+        faults = [f"README.md: the parts stand as {', '.join(name for *_, name in places)}, and their order is {', '.join(PARTS)}"]
     if faults:
         raise PageError(faults)
     for start, end, name in reversed(places):
@@ -254,6 +297,8 @@ def readme(program, write=False, members=None):
             old.append(name)
             text = text[:start] + body + text[end:]
     if old and write:
+        if path.read_bytes() != raw:
+            raise PageError(["README.md: somebody changed it while its parts were made: run this again"])
         _replace(path, text.encode("utf-8"))
     return old[::-1]
 
@@ -270,8 +315,8 @@ def _digest(data):
 
 def _take(capture, state, theme, scale=SCALE):
     """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer."""
-    with tempfile.TemporaryDirectory(prefix="impossible-page-", ignore_cleanup_errors=True) as folder:
-        out, home = Path(folder) / "out", Path(folder) / "home"
+    with windows_capture.capture_temp_dir("impossible-page-") as folder:  # a drive of Windows: file locks do not work on a WSL path
+        out, home = folder / "out", folder / "home"
         out.mkdir(), home.mkdir()
         env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
         try:
@@ -398,6 +443,12 @@ def about(fact, get=_get):
             old.append(f"{where}: has no release v{fact['version']}, and the pages offer it")
         elif status != 200:
             unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
+    elif fact["version"] != "0.0.0":  # made, and said to be kept back
+        status = get(f"https://api.github.com/repos/{where}/releases/tags/v{fact['version']}", token=os.environ.get("GH_TOKEN"))[0]
+        if status == 200:
+            old.append(f"{where}: has the release v{fact['version']}, and app.json says that it is unreleased")
+        elif status != 404:
+            unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
     want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
     return old + [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
             for name in want if said[name] != want[name]], unknown
@@ -407,6 +458,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
     """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
     twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes.
     What is live and right goes into bodies, when that is given."""
+    from web import address_of
     address, mark = address.rstrip("/"), int(time.time())
     names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
 
@@ -416,7 +468,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
         if len(silent) >= 20:
             return None, f"{address}/{name}: not asked for, because nobody answers"
         missing = name == "404.html"
-        status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
+        status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else address_of(name)}?at={mark}")
         want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
         right = (status == 404) == missing and (_digest(body).encode() if digests else body) == want
         if right and bodies is not None:
@@ -438,13 +490,40 @@ def prose(root, fact):
     def read(name):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
     wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
-    for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
+    page = MarkdownIt("commonmark").enable("table").render(text)
+    if fact["held"] and app_json.page_names_version(page, fact["held"]):
+        wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
+    for href in dict.fromkeys(Marks(page).hrefs):
         path = href.partition("#")[0]
         if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):
             there = (root / urllib.parse.unquote(path)).resolve()
             if not there.is_relative_to(root.resolve()) or not there.exists():
                 wrong.append(f"leads nowhere: {href}")
     return wrong
+
+
+def held_back(root, fact):
+    """The guides that name a version which is not out, of a program that has no website yet, whose pages would be looked at."""
+    if not fact["held"]:
+        return []
+    import program_site
+    site = program_site.Site(root, fact, [])
+    site.read()
+    return [fault for fault in site.faults if fault.endswith(program_site.HELD)]
+
+
+def outward(files, address, repository, get=_get):
+    """(the links of the site that lead to a page that is gone, the ones where nobody answered). A server that answers and refuses is there."""
+    from pages import check_links
+    from web import UNTRUSTED
+    edit, seen = f"{repository}/edit/", f"{repository}/blob/"  # GitHub asks for a sign-in before an edit, so the file itself is asked for
+    links = check_links(files, address.rstrip("/") + "/", lambda _: None)
+    urls = sorted({seen + u.removeprefix(edit) if u.startswith(edit) else u for u in links if u.startswith("https://")})
+    with ThreadPoolExecutor(6) as pool:
+        said = list(zip(urls, pool.map(lambda url: get(url)[0], urls)))
+    wrong = {404: "is not there any more", 410: "is not there any more", UNTRUSTED: "has no good certificate"}
+    return ([f"the website links to {url}, which {wrong[status]}" for url, status in said if status in wrong],
+            [f"the link of the website to {url}: {status or 'no answer'}" for url, status in said if status not in wrong and (status == 0 or status >= 500)])
 
 
 def check(program, built=None, pictures=True, online=False, members=None, get=_get):
@@ -469,8 +548,10 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
             files = site(program, members=members)
         except PageError as error:
             old += error.faults
+    else:
+        old += held_back(Path(program), fact)
     if online and fact["repository"]:
-        for more in (about(fact, get), published(files, fact["address"], get) if files else ([], [])):
+        for more in (about(fact, get), *((published(files, fact["address"], get), outward(files, fact["address"], fact["repository"], get)) if files else ())):
             old, unknown = old + more[0], unknown + more[1]
     return old, unknown
 
@@ -480,6 +561,22 @@ def new_readme(label, prose):
     mark = {name: f"<!-- page:{name} -->\n<!-- /page:{name} -->\n" for name in PARTS}
     return (f"{mark['head']}\n{mark['status']}\n{mark['what']}\n{mark['screenshots']}\n## How do I get {_plain(label)}?\n\n{mark['get']}\n"
             f"{prose}\n## License\n\n{mark['licence']}")
+
+
+def pinned_tool(program):
+    """This tool as the SDK has it that the program is pinned to, or None when that is this one, with nothing of it changed. app_build.py
+    checks the pages with that one, whose list of the family may be another. A copy of a commit has no history and is asked for itself."""
+    if not (Path(program) / "sdk.json").is_file() or not (SDK / ".git").exists():
+        return None
+    import app_build
+    commit = app_build.pinned(Path(program))
+    same = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "diff", "--quiet", commit, "--", "tools", "site", "abi"], capture_output=True)
+    if same.returncode == 0:
+        return None
+    tool = app_build.sdk_at(commit) / "tools/program_pages.py"
+    if not tool.is_file():
+        raise PageError([f"sdk.json: the SDK at {commit[:8]} does not write a README yet: name a newer commit first"])
+    return tool
 
 
 def main():
@@ -494,6 +591,7 @@ def main():
         else:
             one.add_argument("--check", action="store_true", help="write nothing, and fail when something is not as it should be")
         if name == "site":
+            one.add_argument("--links", action="store_true", help="follow the links that leave the site, and fail on one that is gone or does not answer")
             one.add_argument("--out", type=Path, help="folder for the site; one that holds something else is refused")
         if name in ("screenshots", "check"):
             one.add_argument("--built", type=Path, help="build folder (default <program>/build/<host>)")
@@ -501,6 +599,8 @@ def main():
     if args.command == "site" and args.check == bool(args.out):
         parser.error("site needs --out DIR, or --check without it")
     try:
+        if args.command in ("readme", "check") and (tool := pinned_tool(args.program)):
+            raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]]).returncode)
         if args.command == "check":
             old, unknown = check(args.program, args.built, pictures=not args.no_pictures, online=args.live)
             for text in unknown:
@@ -519,6 +619,15 @@ def main():
                     program_site.write(files, args.out)
                 except program_site.SiteError as error:
                     raise PageError(error.faults) from None
+            if args.links:
+                fact = facts(args.program)
+                gone, unknown = outward(files, fact["address"], fact["repository"])
+                for text in unknown:
+                    print(f"not known: {text}")
+                if gone:
+                    raise PageError(gone)
+                if unknown:  # nobody answered, so nobody looked
+                    raise SystemExit(1)
             print(f"site: {sum(name.endswith('.html') for name in files)} pages" + (f" in {args.out}" if args.out else ", as they should be"))
             return
         if args.command == "readme":

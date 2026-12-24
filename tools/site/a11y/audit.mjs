@@ -31,7 +31,10 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const pages = ['index.html', '404.html', ...(await readdir(join(site, 'docs')).catch(error => { if (program && error.code === 'ENOENT') return []; throw error; })).filter(n => n.endsWith('.html')).map(n => 'docs/' + n)];
 const docs = pages.some(n => n.startsWith('docs/'));
 const sample = program ? (docs ? pages.find(n => n.startsWith('docs/') && n !== 'docs/index.html') : 'index.html') : 'docs/install.html';
-const entry = program && docs ? JSON.parse(await readFile(join(site, 'docs/search.json'), 'utf8'))[0] : {t: 'im_write', u: 'api-file.html#im_write'};
+const known = program && docs ? JSON.parse(await readFile(join(site, 'docs/search.json'), 'utf8')) : [];
+// Where the words of a search may lead first: a title or a heading of the guide has every one of them.
+const answers = text => known.filter(e => text.toLowerCase().split(/\s+/).every(word => `${e.t} ${e.h}`.toLowerCase().includes(word))).map(e => e.u);
+const entry = program && docs ? known[0] : {t: 'im_write', u: 'api-file.html#im_write'};
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const faults = [];
 const browser = await chromium.launch();
@@ -107,13 +110,13 @@ try {
       // The header is impossibleos.co's, so that nothing moves between the two sites: 69 high, its mark's artwork 36 square, 24 in and 16 down.
       await page.goto(`${base}/index.html`);
       await page.evaluate(() => document.fonts.ready.then(() => 0));
-      const look = () => page.evaluate(() => {
+      const look = () => page.evaluate(own => {
         const at = s => document.querySelector(s).getBoundingClientRect(), mark = at('.brand img'), row = at('.top .wrap');
-        const space = mark.width / 12; // the icon's own, on each side of its artwork
+        const space = own ? 0 : mark.width / 12; // the icon's own, on each side of its artwork; that of a program has none
         return [at('.top').height, mark.x + space - row.x, mark.y + space, mark.width - 2 * space, mark.height - 2 * space].map(Math.round);
-      });
+      }, program);
       const places = await look();
-      if (!program && String(places) !== '69,24,16,36,36') faults.push(`${name}, ${colorScheme}: the header is not impossibleos.co's: ${places}`);
+      if (String(places) !== '69,24,16,36,36') faults.push(`${name}, ${colorScheme}: the header is not impossibleos.co's: ${places}`);
       const across = page.locator('.links a[href="https://impossibleos.co/"]');
       if (name === 'phone') {
         const button = async () => (await heard(page)).find(n => n.role === 'button' && n.name === 'Menu')?.expanded;
@@ -169,11 +172,28 @@ try {
       await page.waitForSelector('#r0');
       await page.keyboard.press('ArrowDown');
       const chosen = await page.evaluate(() => new URL(document.querySelector('#r0').dataset.url, location.href).href);
-      if (!program && !chosen.endsWith('/docs/' + entry.u)) faults.push(`${name}: searching for ${entry.t} offers ${chosen} first`);
+      const right = program ? answers(entry.t) : [entry.u];
+      if (!right.some(u => chosen.endsWith('/docs/' + u))) faults.push(`${name}: searching for ${entry.t} offers ${chosen} first`);
       await page.keyboard.press('Enter');
       await page.waitForURL(url => url.href === chosen, {timeout: 5000}).catch(() => faults.push(`${name}: searching for ${entry.t} led to ${page.url()}`));
       await context.close();
     }
+
+  // A list to search in that does not come, or is none, is told, and a reload with a good one finds again.
+  if (docs) {
+    const reader = await browser.newPage(), said = async () => { await reader.fill('#q', entry.t); await reader.waitForSelector('#results li', {timeout: 5000}); return reader.innerText('#results'); };
+    reader.on('pageerror', error => faults.push(`with a broken list to search in: ${error.message}`));
+    for (const broken of [route => route.abort(), route => route.fulfill({body: '<html>'}), route => route.fulfill({json: {}}), route => route.fulfill({json: [{u: 'a.html'}]}), route => route.fulfill({json: [{u: 'a', t: 'a', h: 'a', x: 'a', k: ['a']}]})]) {
+      await reader.route('**/search.json', broken);
+      await reader.goto(`${base}/${sample}`);
+      const text = await said().catch(() => 'nothing');
+      if (!text.includes('could not be loaded')) faults.push(`a broken list to search in: ${text.slice(0, 60)} is shown`);
+      await reader.unroute('**/search.json');
+    }
+    await reader.reload();
+    if (!(await said().catch(() => 'nothing')).includes(entry.t)) faults.push('a list that is there again is not searched');
+    await reader.close();
+  }
 
   // A browser that keeps nothing and copies nothing: the theme still switches, and the code is selected for the reader to copy.
   const context = await browser.newContext({viewport: {width: 1440, height: 900}});
@@ -199,8 +219,21 @@ try {
   if (!copied && !program) faults.push('no page has code to copy');
   await context.close();
 
+  // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
+  for (const width of [390, 1440]) for (const [without, answer] of [['without scripts'], ['its script not loaded', route => route.abort()], ['its script empty', route => route.fulfill({contentType: 'text/javascript', body: ''})],
+      ['its script cut off', async route => { const got = await route.fetch(), text = await got.text(); await route.fulfill({response: got, body: text.slice(0, text.length / 2)}); }]]) {
+    const refused = !answer, plain = await browser.newContext({javaScriptEnabled: !refused, viewport: {width, height: 900}}), still = await plain.newPage();
+    if (answer) await still.route('**/app.js', answer);
+    for (const path of pages) {
+      await still.goto(`${base}/${path}`);
+      if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, ${without}: the menu cannot be reached`);
+      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
+    }
+    await plain.close();
+  }
+
   // The page of the family shows each state that was found, those without a row of their own included.
-  if (pages.includes('docs/family.html')) {
+  if (!program && pages.includes('docs/family.html')) {
     const page = await browser.newPage();
     await page.goto(`${base}/docs/family.html`);
     const listed = await page.evaluate(() => [...document.querySelectorAll('#family-rows tbody tr[data-row]')].map(row => row.dataset.row));

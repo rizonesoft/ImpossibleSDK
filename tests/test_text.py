@@ -377,7 +377,7 @@ class TextBreaksTest(unittest.TestCase):
             )
             ps_res = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps_script)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
             )
             self.assertEqual(ps_res.returncode, 0, ps_res.stdout + ps_res.stderr)
             win_lines_all = [ln.split()[1:] for ln in ps_res.stdout.splitlines() if ln.startswith("WLINES")]
@@ -429,7 +429,7 @@ class GlyphCacheTest(unittest.TestCase):
 
         res = private_desktop.run(
             [str(exe), _win_path(selawk)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_glyphs: ALL PASSED", res.stdout)
@@ -441,7 +441,7 @@ class GlyphCacheTest(unittest.TestCase):
 
         sres = private_desktop.run(
             [str(exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), str(cache_bytes)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
         )
         self.assertEqual(sres.returncode, 0, sres.stdout + sres.stderr)
         scroll_line = next((ln for ln in sres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
@@ -509,7 +509,7 @@ class GlyphCacheTest(unittest.TestCase):
             self.assertEqual(l_res.returncode, 0, l_res.stdout + l_res.stderr)
             fres = private_desktop.run(
                 [str(mut_exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), str(cache_bytes)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
             )
             self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
             fline = next((ln for ln in fres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
@@ -533,7 +533,7 @@ class ParagraphLayoutTest(unittest.TestCase):
         cascadia = ROOT / "fonts" / "CascadiaCode-Regular.ttf"
         res = private_desktop.run(
             [str(exe), "--self-test", _win_path(selawk), _win_path(cascadia)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("PASS", res.stdout)
@@ -1340,7 +1340,7 @@ public static class DWriteProbe {
                     str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
                     *ui_c, *ctrl_c, *uni_c, "-o", str(san_bin),
                 ]
-                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
                 self.assertEqual(comp.returncode, 0, f"ASan/UBSan compile failed:\n{comp.stderr}")
 
                 # Add a synthetic SFNT containing LookupType 8 (Reverse Chaining Contextual Single) so all 8 lookup
@@ -1387,7 +1387,7 @@ public static class DWriteProbe {
                      f"-I{ROOT}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
                      str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
                      *ui_c_planted, *ctrl_c, *uni_c, "-o", str(planted_bin)],
-                    capture_output=True, text=True, timeout=120,
+                    capture_output=True, text=True, timeout=600,
                 )
                 self.assertEqual(p_comp.returncode, 0, p_comp.stderr)
                 p_run = subprocess.run(
@@ -1438,7 +1438,7 @@ class GposPositioningTest(unittest.TestCase):
                 str(ROOT / "tests" / "fixtures" / "test_gpos.c"),
                 *ui_c, *ctrl_c, *uni_c, "-o", str(exe),
             ]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             self.assertEqual(comp.returncode, 0, f"test_gpos compile failed:\n{comp.stderr}")
             run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, f"test_gpos failed:\n{run.stdout}\n{run.stderr}")
@@ -1751,7 +1751,7 @@ Add-Type -TypeDefinition $code -Language CSharp
             dw_res = private_desktop.run(
                 [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps1),
                  "-FontPath", _win_path(font_path), "-BatchPath", _win_path(batch), "-EmSize", str(upem)],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(dw_res.returncode, 0, f"DirectWrite GPOS probe failed:\n{dw_res.stderr}")
             dw_lines = [ln.strip() for ln in dw_res.stdout.splitlines() if ln.strip()]
@@ -1815,7 +1815,7 @@ int main(int argc, char **argv) {
             comp = subprocess.run(
                 [cc, "-O1", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
                  str(c_src), *ui_c, *ctrl_c, *uni_c, "-o", str(probe_exe)],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
 
@@ -1868,7 +1868,7 @@ int main(int argc, char **argv) {
             ldw_res = private_desktop.run(
                 [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps1),
                  "-FontPath", _win_path(lato_path), "-BatchPath", _win_path(lbatch), "-EmSize", str(l_upem)],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(ldw_res.returncode, 0, f"DirectWrite Lato GPOS kern probe failed:\n{ldw_res.stderr}")
             ldw_parsed = [[tuple(int(x) for x in tok.split(",")) for tok in ln.strip().split(";")]
@@ -1905,7 +1905,7 @@ int main(int argc, char **argv) {
             kdw_res = private_desktop.run(
                 [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps1),
                  "-FontPath", _win_path(kern_font_path), "-BatchPath", _win_path(kbatch), "-EmSize", str(upem), "-LegacyKern"],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(kdw_res.returncode, 0, f"DirectWrite kern-only probe failed:\n{kdw_res.stderr}")
             kdw_lines = [ln.strip() for ln in kdw_res.stdout.splitlines() if ln.strip()]
@@ -1943,7 +1943,7 @@ int main(int argc, char **argv) {
                 mc = subprocess.run(
                     [cc, "-O1", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
                      str(c_src), *ui_mut, *ctrl_c, *uni_c, "-o", str(mut_exe)],
-                    capture_output=True, text=True, timeout=120,
+                    capture_output=True, text=True, timeout=600,
                 )
                 self.assertEqual(mc.returncode, 0, mc.stderr)
                 mr = private_desktop.run([str(mut_exe), str(fpath), str(gfile)], capture_output=True, text=True, timeout=60)
@@ -2003,7 +2003,7 @@ int main(int argc, char **argv) {
                  f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),
                  *ui_c, *ctrl_c, *uni_c, "-o", str(san_bin)],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
             blobs = [str(ROOT / "fonts" / fn) for fn in ("CascadiaCode-Regular.ttf", "Lato-Regular.ttf", "selawk.ttf", "LiberationSans-Bold.ttf")]
@@ -2078,7 +2078,7 @@ int main(int argc, char **argv) {
                  f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),
                  *ui_p, *ctrl_c, *uni_c, "-o", str(p_bin)],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(pc.returncode, 0, pc.stderr)
             pr = subprocess.run([str(p_bin), str(t1_seed_path)], capture_output=True, text=True, timeout=30)

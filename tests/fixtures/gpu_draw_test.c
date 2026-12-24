@@ -17,7 +17,6 @@ __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
 __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
 
 void im_win_test_fail_next_post(int fail_count);
-void im_win_test_fail_next_canvas_timer(int fail_count);
 
 extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
 extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
@@ -1048,14 +1047,16 @@ static uint64_t private_bytes(void) {
 
 /* 4,500 rounds of making, drawing and closing, in both orders. The driver of a card keeps what it was given for the next
    time, which goes on growing for the first 3,000 (26 MB on the card that was measured over 12,000), and then goes up and down
-   by 1 MB with the work that waits: the least of the last 800 rounds may not be 1 MB above the least of 2,500 to 3,300. */
+   by 1 MB with the work that waits: the least of the last 800 rounds may not be 1 MB above the least of 2,500 to 3,300.
+   The driver of GitHub's machine was not done growing by then once (1,124 KB). So what is above it is asked twice more, each
+   time against 1,200 rounds before: what a driver keeps comes to rest, and what a round loses is lost in every one. */
 static void closing_in_any_order(void) {
     im_test_gpu_stats before, after;
     im_test_gpu_get_stats(&before, true);
     uint64_t early = UINT64_MAX, late = UINT64_MAX;
     tools t = {0};
     if (!open_tools(&t)) return;
-    for (int i = 0; i < 4500; i++) {
+    for (int i = 0, end = 4500; i < end; i++) {
         im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 64, 64), *to = texture(&t, IM_GPU_RGBA8, 64, 64);
         im_gpu_draw_info draw = quad(&t, to, from);
         OK(im_gpu_draw(t.gpu, &draw));
@@ -1069,7 +1070,12 @@ static void closing_in_any_order(void) {
             uint64_t now = private_bytes();
             HOLDS(now > 0);
             if (i >= 2500 && i < 3300 && now < early) early = now;
-            if (i >= 3700 && now < late) late = now;
+            if (i >= end - 800 && now < late) late = now;
+        }
+        if (i == end - 1 && end < 6900 && late >= early + 1024 * 1024) {
+            early = late;
+            late = UINT64_MAX;
+            end += 1200;
         }
     }
     if (late >= early + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((late - early) / 1024), 1024);
@@ -1720,22 +1726,78 @@ static void hidden_and_seen(void) {
     SAME(paints_in(700, 1), 1);
     SAME(paints_in(1200, 1000), 0);
 
-    /* So it does when its queue is full, and when Windows gives no clock the next message paints at once. */
+    /* Nothing that another program posts puts the clock off or stops it: every number a program may take, with the canvas and
+       without, and words that once meant something here. */
     g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_post(1);
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    SAME(paints_in(200, 1000), 1);
-    SAME(paints_in(700, 1), 1);
+    (void)paints_in(100, 1000);
+    int before_noise = g_seen.paints;
+    for (int i = 0; i < 16; i++) {
+        for (uint32_t message = 0x8009; message < 0x8010; message++) post(native, message, i & 4 ? (uintptr_t)g_seen.canvas : 0u, i % 4);
+        (void)paints_in(100, 1000);
+    }
+    turns = g_seen.paints - before_noise;
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock while others talk", turns, 3);
+
+    /* A queue that takes nothing more keeps no paint away. */
+    im_win_test_fail_next_post(1000);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints with a full queue", turns, 3);
+
+    /* A frame that is seen for another reason ends the clock at once, with the queue full too. */
     g_seen.answer = SHOWN;
-    SAME(paints_in(700, 1), 1);
-    g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_canvas_timer(3);
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    SAME(paints_in(300, 1000), 4);
+    SAME(paints_in(1200, 1000), 1);
+    im_win_test_fail_next_post(0);
+
+    /* A window that is busy for longer than the clock gets one paint for all of it. */
+    g_seen.answer = NOT_SEEN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
+    im_thread_sleep_ms(1300);
+    SAME(paints_in(200, 1000), 1);
 
     /* The clock ends with the canvas. */
     close_seen();
-    HOLDS(paints_in(1200, 1000) <= 1);
+    SAME(paints_in(1200, 1000), 0);
+
+    /* With a refused clock too the paints go on every half second by themselves, a posted message brings one at once, and the
+       first clock that Windows gives goes on from there. The clock is refused at the opening and at each of these frames. */
+    g_seen.answer = NOT_SEEN;
+    im_test_gpu_fail_next("im_thread_start");
+    open_seen(&window, false);
+    im_test_gpu_fail_next("im_thread_start");
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    for (int i = 0; i < 3; i++) {
+        im_test_gpu_fail_next("im_thread_start");
+        SAME(paints_in(200, 1000), 0);
+        SAME(paints_in(700, 1), 1);
+    }
+    close_seen();
+    SAME(paints_in(700, 1000), 0);
+    im_test_gpu_fail_next("im_thread_start");
+    open_seen(&window, false);
+    im_test_gpu_fail_next("im_thread_start");
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that came late", turns, 3);
+    g_seen.answer = SHOWN;
+    SAME(paints_in(700, 1), 1);
+    SAME(paints_in(700, 1000), 0);
+    close_seen();
+
+    /* Opened and closed at any moment of the clock. */
+    g_seen.answer = NOT_SEEN;
+    for (int i = 0; i < 40; i++) {
+        open_seen(&window, false);
+        (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+        (void)paints_in(i % 4 * 10, 1000);
+        close_seen();
+    }
 
     /* Back from minimized and from the lock screen, with nobody watching. */
     g_seen.answer = SHOWN;

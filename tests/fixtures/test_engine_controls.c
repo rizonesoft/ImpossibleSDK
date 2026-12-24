@@ -4,6 +4,7 @@
 #include <impossible/base.h>
 #include <windows.h>
 #include "accent.h"
+#include "controls/scroll_view.h"
 #include "controls/button.h"
 #include "controls/listview.h"
 #include "controls/textbox.h"
@@ -636,6 +637,22 @@ static void test_listview_on_engine(im_eng_test_ctx *ectx, im_allocator alloc, c
     im_listview_destroy(&lv);
 }
 
+/* The control holds the offset and the input; the engine only says how long the bars stay. */
+static void test_scroll_view_on_engine(const im_palette *pal) {
+    static im_scroll_view view;
+    im_scroll_view_init(&view, pal);
+    im_scroll_view_layout(&view, (im_rect){0, 0, 200 * IM_ONE, 100 * IM_ONE}, 200 * IM_ONE, 1000 * IM_ONE, 0u);
+    check(im_scroll_view_indicator(&view, 0u) == IM_SCROLL_INDICATOR_NONE, "scroll view begins without bars");
+    im_input_event e = {.kind = IM_INPUT_POINTER_WHEEL, .device = IM_DEVICE_MOUSE, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE,
+                        .wheel_dy = -120, .timestamp_ms = 1000u};
+    check(im_scroll_view_on_event(&view, &e, IM_ONE), "scroll view takes the wheel");
+    for (uint32_t t = 1000u; t < 2000u; t += 16u) (void)im_scroll_view_step(&view, t);
+    check(view.scroller.axis[1].offset == IM_SCROLLER_WHEEL_NOTCH, "scroll view moved by one notch");
+    check(im_scroll_view_indicator(&view, 2000u) == IM_SCROLL_INDICATOR_MOUSE, "scroll view shows its bars");
+    check(im_scroll_view_indicator(&view, 9000u) == IM_SCROLL_INDICATOR_NONE, "scroll view hides its bars");
+    im_scroll_view_destroy(&view);
+}
+
 int main(void) {
     test_heap th = { GetProcessHeap(), -1, 0 };
     im_allocator alloc = { th_alloc, th_realloc, th_free, &th };
@@ -658,6 +675,7 @@ int main(void) {
         test_toggle_on_engine(ectx, alloc, &dark, font_buf ? &font : NULL);
         test_textbox_on_engine(ectx, &th, alloc, &dark);
         test_listview_on_engine(ectx, alloc, &dark, font_buf ? &font : NULL);
+        test_scroll_view_on_engine(&dark);
         im_eng_test_destroy(ectx);
     }
     if (font_buf) HeapFree(GetProcessHeap(), 0, font_buf);

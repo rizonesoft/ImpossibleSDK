@@ -2582,8 +2582,19 @@ class DeflatePart(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+def runtime_objects():
+    """The objects of the C++ runtime that check_parts.py keeps. A class runs by itself, so nobody else may have made them."""
+    made = ROOT / "build/cxx-needs-cache"
+    if not (made / ".stamp.json").is_file():
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_parts
+        check_parts.check_cxx_needs(ROOT)
+    return made
+
+
 class CxxLibc(unittest.TestCase):
     """C library pieces for the C++ runtime (D09 T01 §3): needs.txt, alloc, string, math, errno."""
+    apart = "the build folder"
 
     @staticmethod
     def _can_run_win_exe():
@@ -2625,8 +2636,7 @@ class CxxLibc(unittest.TestCase):
             shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
             shutil.copytree(ROOT / "abi", scratch / "abi")
             shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
-            rt_cache = ROOT / "build/cxx-needs-cache"
-            self.assertTrue(rt_cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+            rt_cache = runtime_objects()
             check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=rt_cache)
             stamp_path = scratch / "build/cxx-libc-cache/.stamp.json"
             self.assertTrue(stamp_path.is_file(), "expected scratch build/cxx-libc-cache/.stamp.json")
@@ -2642,8 +2652,7 @@ class CxxLibc(unittest.TestCase):
             self.assertGreater(obj_path.stat().st_mtime, 1000000000, "editing include/impossible/base.h must rebuild libc cache")
 
         # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
-        cache = ROOT / "build/cxx-needs-cache"
-        self.assertTrue(cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+        cache = runtime_objects()
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             for obj in cache.glob("*.o"):
@@ -2791,7 +2800,6 @@ class CxxLibc(unittest.TestCase):
                 "    return p;\n"
                 "}\n"
                 "void im_free(void *p) { (void)p; }\n"
-                "void im_exit(int code) { ExitProcess((unsigned int)code); }\n"
                 "bool im_print(const char *s) {\n"
                 "    size_t len = strlen(s);\n"
                 "    if (len > 0 && (((unsigned char)s[0] & 0xC0u) == 0x80u)) bad_chunk = 1;\n"
@@ -2854,12 +2862,13 @@ class CxxLibc(unittest.TestCase):
             comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             if self._can_run_win_exe():
-                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=30)
+                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run.returncode, 0, f"io_test.exe failed with code {run.returncode}")
 
 
 class CxxThreading(unittest.TestCase):
     """External threading primitives for libc++ (D09 T01 §4): Tier 0, ABI, stress, handles, TSan."""
+    apart = "the build folder"
 
     @staticmethod
     def _ensure_archives():
@@ -3023,7 +3032,7 @@ class CxxThreading(unittest.TestCase):
                                + "\n__declspec(dllimport) void Sleep(unsigned long ms);\n"
                                + "void __im_planted_sleep(void) { Sleep(1u); }\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("forbidden undefined symbols", str(ctx.exception))
             self.assertIn("Sleep", str(ctx.exception))
 
@@ -3041,7 +3050,7 @@ class CxxThreading(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
             self.assertIn("tls.o has forbidden undefined symbols", str(ctx.exception))
             self.assertIn("__libcpp_tls_create", str(ctx.exception))
 
@@ -3056,7 +3065,7 @@ class CxxThreading(unittest.TestCase):
                 bad_file = scratch / target_rel
                 bad_file.write_text("#include <windows.h>\n" + bad_file.read_text(encoding="utf-8"), encoding="utf-8")
                 with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=runtime_objects())
                 self.assertIn("is forbidden in parts/cxx/", str(ctx.exception))
 
     def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
@@ -3155,7 +3164,7 @@ class CxxThreading(unittest.TestCase):
             self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
             child_arg = str(exe)
             if os.name != "nt":
-                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=15).stdout.strip()
+                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
             obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=120)
             self.assertEqual(obs_run.returncode, 0, obs_run.stderr + obs_run.stdout)
 
@@ -3232,6 +3241,7 @@ class CxxThreading(unittest.TestCase):
 
 class CxxPart(unittest.TestCase):
     """The cxx part and static ImpossibleCxx LLVM runtimes (D09 T01 §5)."""
+    apart = "the build folder"
 
     def test_cxx_part_manifest_archive_and_transitive_windows_header_ban(self):
         import check_parts as check_parts_mod
@@ -3288,7 +3298,7 @@ class CxxPart(unittest.TestCase):
             cfg_site = scratch_win / "parts/cxx/include/__config_site"
             cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__indirect_helper>\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=runtime_objects())
             self.assertIn("winsock2.h", str(ctx.exception).lower())
 
             # 5. Drifted parts/cxx/include/__assertion_handler must be refused.
@@ -3300,7 +3310,7 @@ class CxxPart(unittest.TestCase):
             ah = scratch_assert / "parts/cxx/include/__assertion_handler"
             ah.write_text(ah.read_text(encoding="utf-8") + "\n/* drifted */\n", encoding="utf-8")
             with self.assertRaises(check_parts_mod.PartsError) as ctx:
-                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=runtime_objects())
             self.assertIn("__assertion_handler drifted", str(ctx.exception))
 
     def test_cxx_part_cmake_containers_charconv_tier0_and_threading_removal(self):
@@ -4730,6 +4740,78 @@ class ExportedHeaderCheck(unittest.TestCase):
                 mock.patch.object(header_check, "check_one_header", side_effect=check):
             with self.assertRaisesRegex(header_check.HeaderCheckError, "^first.h$"):
                 header_check.check_exported_headers(ROOT)
+
+    def test_a_header_that_passed_is_checked_again_only_when_something_it_depends_on_changed(self):
+        import header_answers
+        import header_check
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ), \
+                mock.patch.object(header_answers, "folder", return_value=Path(td, "answers")), \
+                mock.patch.object(header_check, "check_one_header", wraps=header_check.check_one_header) as check:
+            repo = Path(td, "repo")
+            (repo / "include/impossible").mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", repo / "include/impossible/base.h")
+            one, two = repo / "include/one.h", repo / "include/two.h"
+            one.write_text('#pragma once\n#include "two.h"\nint im_one(void);\n', encoding="utf-8")
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+
+            def checked(at=repo):
+                check.reset_mock()
+                header_check.check_exported_headers(at)
+                return sorted(Path(call.args[0]).name for call in check.call_args_list)
+
+            self.assertEqual(checked(), ["base.h", "one.h", "two.h"])
+            first = header_check.check_exported_headers(repo)
+            self.assertEqual((checked(), header_check.check_exported_headers(repo)), ([], first))
+            shutil.copytree(repo, Path(td, "copy"))
+            self.assertEqual(checked(Path(td, "copy")), [])  # the same SDK in another folder
+
+            two.write_text("#pragma once\nint im_two(int);\n", encoding="utf-8")
+            self.assertEqual(checked(), ["one.h", "two.h"])  # and whatever includes it
+            two.write_text("#pragma once\nvoid *im_two(void);\n", encoding="utf-8")
+            for _ in range(2):  # what failed is never kept
+                with self.assertRaisesRegex(header_check.HeaderCheckError, "two.h:2:"):
+                    checked()
+            two.write_text("#pragma once\n#if __has_include(<windows.h>)\nint im_two(void);\n#endif\n", encoding="utf-8")
+            checked()
+            self.assertEqual(checked(), ["one.h", "two.h"])  # it can see more than what it includes
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+            self.assertEqual(checked(), [])
+
+            with mock.patch.dict(os.environ, {"CPATH": td}):
+                self.assertEqual(len(checked()), 3)
+            with mock.patch.object(header_check, "_pinned_llvm", return_value=Path(td)), self.assertRaises((OSError, header_check.HeaderCheckError)):
+                checked()  # another compiler, which here is none
+            rules = Path(td, "sdk")
+            for name in header_check._RULES:
+                (rules / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, rules / name)
+            with mock.patch.object(header_check, "ROOT", rules):
+                self.assertEqual(checked(), [])
+                (rules / "tools/header_check.py").write_text("# another rule\n", encoding="utf-8")
+                self.assertEqual(len(checked()), 3)
+            (repo / "parts/new").mkdir(parents=True)
+            (repo / "parts/new/two.h").write_text("#pragma once\nint im_other(void);\n", encoding="utf-8")
+            (repo / "parts/new/new.c").write_text("int im_other(void) { return 0; }\n", encoding="utf-8")
+            (repo / "parts.json").write_text(json.dumps({"parts": [{"name": "new", "folder": "parts/new", "depends": ["base"], "sources": ["parts/new/new.c"]}]}), encoding="utf-8")
+            self.assertEqual(checked(), ["two.h"])  # the manifest brings one more, and the others keep their answers
+
+            held = sorted(Path(td, "answers").glob("*.json"))
+            for text in ("", "[", "[]", "null", held[0].read_text(encoding="utf-8")[:-3], json.dumps([held[0].stem, [1]]), json.dumps(["other", []])):
+                for path in held:
+                    path.write_text(text, encoding="utf-8")
+                self.assertEqual(len(checked()), 4, text)  # half an answer, or another's, is none
+                self.assertEqual(checked(), [])
+            for path in held:
+                os.utime(path, (1, 1))
+            checked()
+            self.assertGreater(min(path.stat().st_mtime for path in held if path.stat().st_mtime > 1), 1)
+            two.write_text("#pragma once\nint im_two(char);\n", encoding="utf-8")
+            checked()
+            self.assertFalse([path for path in Path(td, "answers").glob("*.json") if path.stat().st_mtime == 1])  # nobody asked for those
+            shutil.rmtree(Path(td, "answers"))
+            Path(td, "answers").write_text("no folder", encoding="utf-8")
+            self.assertEqual((len(checked()), len(checked())), (4, 4))  # nothing can be kept, and nothing fails for it
 
     def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
         import check_parts

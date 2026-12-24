@@ -138,6 +138,7 @@
           "SystemParametersInfoW",
           "TrackMouseEvent",
           "TranslateMessage",
+          "UpdateWindow",
           "WindowFromPoint"
         ],
         "gdi32.dll": [
