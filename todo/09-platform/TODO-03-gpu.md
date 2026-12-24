@@ -2,7 +2,7 @@
 schema_version: 1
 id: gpu-tier
 domain: 09-platform
-status: active
+status: done
 title: "TODO-03 -- The GPU Tier"
 ---
 
@@ -47,7 +47,7 @@ title: "TODO-03 -- The GPU Tier"
 | 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [x] |
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [x] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [x] |
-| 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
+| 12 | §12 | GPU tier docs and the OS need | §2, §11 | [x] |
 | 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [x] |
 
 ## 1. The GPU tier entry in the tier list
@@ -413,9 +413,12 @@ The site documents the tier, and the OS gets what it needs to implement.
 - [x] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. It has one whole C and CMake project with `GPU TIER 6`, and quotes the recovery after a loss, the move to a new window and the shader line with `from=`, so that they are the lines the tests of `D09 T03 §9` run. Done when: `python3 tools/site/build.py --check` builds the project and finds the quotes in their files, and `tests.test_boundary.GpuNeedOfImpossibleOS` fails when the project, its `GPU` or a step of the recovery is gone. Cheaper substitute: the design record, or recovery code of the page's own that nothing runs.
 - [x] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` with `tools/gen_imports.py --os-need`, and let the bare `--check` compare it and `src/gpu/im_d3d.h`. Done when: the test reads the page back into (kind, library or interface, name) and finds the tier's own set, a page without one function, one resolved name, one method or one `Release` of several is told apart, a changed tier with the old page exits 1 with "is missing or out of date", a new run makes the check exit 0, and the test runs in the normal build. Cheaper substitute: a hand list, or a generator compared with itself.
 - [x] State in it that reading `resolved` and `methods` is a change to the OS's `scripts/imports.py --needs`, made in the OS import section of the tier and reporting an unprovided method under its interface. Done when: the page says so and the SDK edits nothing in the OS repository. Cheaper substitute: editing the OS repository.
-- [ ] Commit: `docs: the GPU tier and the OS need`
+- [x] Commit: `docs: the GPU tier and the OS need`
 
 **Test checkpoint:** `python3 tools/site/build.py --check` exits 0, `python3 tools/gen_imports.py --check` exits 0 on the kept files and 1 with the page named when `abi/tiers.json` changes without regeneration, and `python3 -m unittest tests.test_boundary.GpuNeedOfImpossibleOS` passes.
+
+> **Verified:** 2026-12-24 | §12 | d92877707c6cb1296ad824f9b35d85fc71ef23df
+> **Review:** `docs/reviews/d09-t03-s12.json`
 
 ## 13. A hidden canvas asks nothing until it is seen
 
