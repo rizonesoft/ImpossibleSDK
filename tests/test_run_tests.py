@@ -16,7 +16,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-import build as sdk_build  # noqa: E402
 import run_tests  # noqa: E402
 
 HANG = 300  # seconds for a tool or a program that answers a test
@@ -216,23 +215,44 @@ class Runner(unittest.TestCase):
 
 
 class Dealt(unittest.TestCase):
-    def test_every_mark_is_seen_without_loading_the_module(self):
-        """The shards are dealt from the text of the tests: a class that runs alone costs its shard all of its time."""
+    def rows(self, host):
+        """What the tests/times.json of a system holds, as the run lists it, with the marks that stand in the tests."""
         marks = {}
         for path in (ROOT / "tests").glob("test_*.py"):
-            for name in re.findall(r"^    (?:alone|apart) = (.*)$", path.read_text(encoding="utf-8"), re.M):
-                self.assertRegex(name, r'^"[^"]{8,}"$', path.name)
-                marks[path.stem] = marks.get(path.stem, 0) + 1
-        self.assertIn("test_program_limits", marks)
-        self.assertEqual({name: len(sdk_build.alone_in(ROOT / "tests" / f"{name}.py")) for name in marks if sdk_build.alone_in(ROOT / "tests" / f"{name}.py")},
-                         {name: count for name in marks if (count := len(re.findall(r"^    alone = ", (ROOT / "tests" / f"{name}.py").read_text(encoding="utf-8"), re.M)))})
+            for name, body in re.findall(r"^class (\w+)[^\n]*\n(.*?)(?=^\S|\Z)", path.read_text(encoding="utf-8"), re.M | re.S):
+                for mark, words in re.findall(r"^    (alone|apart) = (.*)$", body, re.M):
+                    self.assertRegex(words, r'^"[^"]{8,}"$', path.name)
+                    marks[f"{path.stem}.{name}"] = (words, None) if mark == "alone" else (None, words)
+        self.assertIn("test_program_limits.RealWindow", marks)
+        return [[name, [f"{name}.test"], *marks.get(name, (None, None))] for name in run_tests.times(host)]
 
-    def test_the_longest_shard_is_at_most_a_quarter_longer_than_the_shortest(self):
+    def test_every_part_is_in_one_shard_and_a_new_one_too(self):
+        for host in ("windows", "linux"):
+            whole = run_tests.parts([*self.rows(host), ["test_new.T", ["test_new.T.test"], None, None]], run_tests.times(host))
+            for count in (1, 2, 4, 5):
+                got = [part.name for k in range(1, count + 1) for part in run_tests.dealt(whole, f"{k}/{count}")]
+                self.assertEqual(sorted(got), sorted(part.name for part in whole))
+        for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                run_tests.dealt([], bad)
+
+    def test_the_longest_shard_is_at_most_a_tenth_longer_than_the_shortest(self):
         for host, count in (("windows", 4), ("linux", 2)):
-            took = run_tests.times(host)
-            with self.subTest(host), mock.patch.object(run_tests, "times", lambda took=took: took):
-                loads = [sum(sdk_build.seconds_of(ROOT / "tests" / f"{name}.py", took) for name in sdk_build._shard_modules(ROOT / "tests", f"{k}/{count}")) for k in range(1, count + 1)]
-                self.assertLessEqual(max(loads), 1.25 * min(loads), loads)
+            whole = run_tests.parts(self.rows(host), run_tests.times(host))
+            loads = [sum(map(run_tests.cost, run_tests.dealt(whole, f"{k}/{count}"))) for k in range(1, count + 1)]
+            self.assertLessEqual(max(loads), 1.1 * min(loads), (host, loads))
+
+    def test_the_shards_of_a_run_hold_all_of_its_tests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("test_a", "test_b", "test_c"):
+                Path(folder, f"{name}.py").write_text(f"import unittest\nclass T(unittest.TestCase):\n    def test_it(self): print('ran {name}')\n", encoding="utf-8")
+            said = [io.StringIO(), io.StringIO()]
+            for k, out in enumerate(said, 1):
+                with contextlib.redirect_stdout(out):
+                    self.assertTrue(run_tests.run(Path(folder), ["test_a", "test_b", "test_c"], took={}, shard=f"{k}/2"))
+        ran = [re.findall(r"ran (test_\w)", out.getvalue()) for out in said]
+        self.assertEqual(sorted(sum(ran, [])), ["test_a", "test_b", "test_c"])
+        self.assertTrue(all(ran), ran)
 
 
 if __name__ == "__main__":

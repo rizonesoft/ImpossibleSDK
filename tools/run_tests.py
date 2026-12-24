@@ -6,6 +6,7 @@ A part is one class of tests, or the small ones of a module together. Two marks 
     apart = "the build folder"   it never runs with another class that has the same words
 
     python tools/run_tests.py test_text test_ui
+    python tools/run_tests.py --shard 2/4 test_text test_ui     the second of four computers that share these modules
 """
 import argparse
 import json
@@ -29,6 +30,8 @@ import workers  # noqa: E402
 
 TIMES = ROOT / "tests/times.json"
 SMALL = 20  # seconds: the classes of a module below this share a process, since each new one imports the module again
+NEW = 10  # seconds: a part that tests/times.json does not know yet
+HOSTED = 4  # how many parts go side by side on a hosted runner
 LIMIT = 45 * 60  # seconds for one part, against a hang
 
 
@@ -116,6 +119,25 @@ def parts(rows, took):
     return sorted(own, key=lambda part: (part.alone is not None, part.took >= SMALL, -part.took if part.took >= SMALL else part.took, part.name))
 
 
+def cost(part):
+    """What a part adds to the time of its computer: all of its own where it runs alone, and else its share of what goes side by side."""
+    return (part.took or NEW) / (1 if part.alone else HOSTED)
+
+
+def dealt(waiting, shard):
+    """The parts of computer K of N ("2/4"), in their order. Each of the N deals the same list the same way, so every part is in one."""
+    at, of = (int(number) for number in re.fullmatch(r"(\d+)/(\d+)", shard).groups()) if re.fullmatch(r"\d+/\d+", shard) else (0, 0)
+    if not 1 <= at <= of:
+        raise ValueError(f"no shard {shard!r}: K/N, with K from 1 to N")
+    loads, mine = [0] * of, set()
+    for part in sorted(waiting, key=lambda part: (-cost(part), part.name)):
+        least = loads.index(min(loads))
+        loads[least] += cost(part)
+        if least == at - 1:
+            mine.add(part.name)
+    return [part for part in waiting if part.name in mine]
+
+
 class Running:
     def __init__(self, part, folder, tests, env):
         self.part, self.started = part, time.monotonic()
@@ -157,8 +179,8 @@ class Running:
         return faults, said
 
 
-def run(tests, modules, env=None, most=None, took=None):
-    """Run every test of these modules once. True where all of them passed."""
+def run(tests, modules, env=None, most=None, took=None, shard=None):
+    """Run every test of these modules once, or those of one shard. True where all of them passed."""
     env = {**(os.environ if env is None else env), "PYTHONIOENCODING": "utf-8"}
     listing = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), "--list", *modules], cwd=tests, env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, text=True, encoding="utf-8", timeout=600)
@@ -167,6 +189,9 @@ def run(tests, modules, env=None, most=None, took=None):
     rows = json.loads(listing.stdout.splitlines()[-1])
     empty = set(modules) - {row[0].split(".")[0] for row in rows}
     waiting = parts(rows, times() if took is None else took)
+    if shard:
+        print(f"run_tests: shard {shard} of {len(waiting)} parts", flush=True)
+        waiting = dealt(waiting, shard)
     most = most or workers.count()
     faults, ended, running = [f"{module} has no test" for module in sorted(empty)], [], []
     began = time.monotonic()
@@ -223,6 +248,7 @@ def main():
     parser.add_argument("--list", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--run", metavar="REPORT", help=argparse.SUPPRESS)
     parser.add_argument("--times", metavar="RUN", help="take the times in tests/times.json from this full Build on GitHub")
+    parser.add_argument("--shard", metavar="K/N", help="only the parts that computer K of N runs")
     parser.add_argument("modules", nargs="*", metavar="module")
     args = parser.parse_args()
     if args.times:
@@ -239,7 +265,7 @@ def main():
             out.reconfigure(errors="backslashreplace")
     here = Path.cwd() if Path(f"{args.modules[0]}.py").is_file() else ROOT / "tests"
     build = ROOT / "build" / bootstrap.host()
-    return 0 if run(here, args.modules, {"IMPOSSIBLE_BUILD": str(build), "IMPOSSIBLE_SDK_DIR": str(ROOT), **os.environ}) else 1
+    return 0 if run(here, args.modules, {"IMPOSSIBLE_BUILD": str(build), "IMPOSSIBLE_SDK_DIR": str(ROOT), **os.environ}, shard=args.shard) else 1
 
 
 if __name__ == "__main__":

@@ -10695,6 +10695,17 @@ class HostEngineInterface(unittest.TestCase):
             self.assertEqual(subprocess.run([str(cxx_alt)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
 
 
+class ControlsAudit(unittest.TestCase):
+    def test_every_control_of_the_sdk_keeps_the_contract(self):
+        # Repository-wide --all audit passes on the real tree.
+        r_all = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
+        )
+        self.assertEqual(r_all.returncode, 0, r_all.stdout + r_all.stderr)
+        self.assertIn("controls audit ok:", r_all.stdout)
+
+
 class ControlsContractTests(unittest.TestCase):
     """Unconditional verification for D05 T01 S1: pinned inventory, control contract, scaffolding, WinUI coverage, and OS roadmap mapping."""
 
@@ -10873,14 +10884,6 @@ class ControlsContractTests(unittest.TestCase):
         self.assertEqual(find_c_func_body(signature + " { init(); }", "gallery_page_bar"), " init(); ")
 
     def test_new_control_passes_structure_fails_first_test_and_check_control_catches_each_removed_point(self):
-        # Repository-wide --all audit passes on the real tree.
-        r_all = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
-        )
-        self.assertEqual(r_all.returncode, 0, r_all.stdout + r_all.stderr)
-        self.assertIn("controls audit ok:", r_all.stdout)
-
         # Finding #8: docs/control-contract.md documented points must match tools/check_control.py CONTRACT_POINTS 1:1.
         import check_control as _cc_mod
         contract_md = (ROOT / "docs" / "control-contract.md").read_text(encoding="utf-8")
