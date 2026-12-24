@@ -405,6 +405,22 @@ class RealWindow(unittest.TestCase):
             limits.measure(FIXTURE, ["--start-wait", "60000"], only="time", timeout=8)
         self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
 
+    def test_a_start_that_nothing_interrupts_is_ended_and_leaves_no_folder_behind(self):
+        with tempfile.TemporaryDirectory(dir=BUILD) as at:  # a call into a share that does not answer comes back to nobody
+            hangs, folder = Path(at) / "program_limits.py", str(ROOT / "tools") if os.name == "nt" else private_desktop._wsl_to_win(ROOT / "tools")
+            hangs.write_text(f'''import ctypes, sys
+sys.path.insert(0, {folder!r})
+import program_limits
+program_limits.Program = lambda *_, **__: ctypes.windll.kernel32.Sleep(120000)
+sys.exit(program_limits.main())
+''', encoding="utf-8")
+            temporary = windows("import tempfile; print(tempfile.mkdtemp())")
+            self.addCleanup(windows, "import shutil, sys; shutil.rmtree(sys.argv[1])", temporary)
+            with mock.patch.dict(os.environ, TMPDIR=temporary, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TMPDIR", "TEMP", "TMP")))), \
+                    mock.patch.object(limits, "__file__", str(hangs)), mock.patch.object(limits, "LONGER", 6), self.assertRaisesRegex(limits.NotMeasured, "no end within 2 s"):
+                limits.measure(FIXTURE, only="time", timeout=2)
+            self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
+
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
             limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")

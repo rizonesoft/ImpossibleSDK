@@ -28,6 +28,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -146,6 +147,9 @@ def too_busy(waits):
         raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
+FOLDER, LONGER = "impossible-limits-", 30  # what the folder's name begins with, and the seconds that the inside has to end by itself
+
+
 def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     """The numbers of a program, from Windows or WSL. Raises NotMeasured."""
     import private_desktop
@@ -155,9 +159,12 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
-    try:  # what runs inside ends itself in time and takes its folders away, which it cannot once it is ended from here
-        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + 30, force_private=True, normal_priority=True)
-    except subprocess.TimeoutExpired:
+    try:  # what runs inside ends itself in time and takes its folder away
+        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + LONGER, force_private=True, normal_priority=True)
+    except subprocess.TimeoutExpired as late:  # it hangs in a call that nothing interrupts, into a share that does not answer: it has been ended
+        for line in (late.output or "").splitlines():
+            if line.startswith("FOLDER ") and re.fullmatch(FOLDER + r"\w+", line.rpartition("\\")[2]):
+                private_desktop.run([*python, "-B", name(Path(__file__).resolve()), "--take-away", line[7:]], timeout=60)
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
@@ -617,7 +624,8 @@ def inside(command, only, limits, within):
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, beside = None, Path(command[0]).parent
     far = on_a_share(command[0])  # asked before there is a folder: a share that does not answer cannot be left before the end from outside
-    made = tempfile.mkdtemp(prefix="impossible-limits-")  # all that stands in it goes with it
+    made = tempfile.mkdtemp(prefix=FOLDER)  # all that stands in it goes with it
+    print("FOLDER " + made, flush=True)  # for the outside, which takes it away when this process has to be ended
     starting = threading.Lock()  # a program that is half started when the time runs out would be ended by nobody
 
     def stop():
@@ -709,7 +717,11 @@ def main(argv=None):
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
     parser.add_argument("--within", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--take-away", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.take_away:
+        take_away(args.program)
+        return 0
     if args.inside:
         return inside([str(args.program), *args.arguments], args.only, args.limits, args.within)
     if args.only == "start":

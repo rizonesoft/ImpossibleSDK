@@ -183,7 +183,7 @@ try {
   if (docs) {
     const reader = await browser.newPage(), said = async () => { await reader.fill('#q', entry.t); await reader.waitForSelector('#results li', {timeout: 5000}); return reader.innerText('#results'); };
     reader.on('pageerror', error => faults.push(`with a broken list to search in: ${error.message}`));
-    for (const broken of [route => route.abort(), route => route.fulfill({body: '<html>'}), route => route.fulfill({json: {}}), route => route.fulfill({json: [{u: 'a.html'}]})]) {
+    for (const broken of [route => route.abort(), route => route.fulfill({body: '<html>'}), route => route.fulfill({json: {}}), route => route.fulfill({json: [{u: 'a.html'}]}), route => route.fulfill({json: [{u: 'a', t: 'a', h: 'a', x: 'a', k: ['a']}]})]) {
       await reader.route('**/search.json', broken);
       await reader.goto(`${base}/${sample}`);
       const text = await said().catch(() => 'nothing');
@@ -220,9 +220,10 @@ try {
   await context.close();
 
   // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
-  for (const width of [390, 1440]) for (const without of ['without scripts', 'its script not loaded']) {
-    const refused = without === 'without scripts', plain = await browser.newContext({javaScriptEnabled: !refused, viewport: {width, height: 900}}), still = await plain.newPage();
-    if (!refused) await still.route('**/app.js', route => route.abort());
+  for (const width of [390, 1440]) for (const [without, answer] of [['without scripts'], ['its script not loaded', route => route.abort()], ['its script empty', route => route.fulfill({contentType: 'text/javascript', body: ''})],
+      ['its script cut off', async route => { const got = await route.fetch(), text = await got.text(); await route.fulfill({response: got, body: text.slice(0, text.length / 2)}); }]]) {
+    const refused = !answer, plain = await browser.newContext({javaScriptEnabled: !refused, viewport: {width, height: 900}}), still = await plain.newPage();
+    if (answer) await still.route('**/app.js', answer);
     for (const path of pages) {
       await still.goto(`${base}/${path}`);
       if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, ${without}: the menu cannot be reached`);

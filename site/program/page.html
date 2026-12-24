@@ -12,6 +12,7 @@
 {{header}}
 {{body}}
 {{footer}}
-<script src="{{base}}app.js" onerror="document.documentElement.classList.add('plain')"></script>
+<script src="{{base}}app.js"></script>
+<script>if (!('ran' in document.documentElement.dataset)) document.documentElement.classList.add('plain')</script>
 </body>
 </html>

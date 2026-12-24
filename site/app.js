@@ -46,10 +46,12 @@ async function find() {
   if (!words.length) return close();
   const mine = ++asked;
   try {
-    const all = entries ?? await (await fetch(base + 'docs/search.json')).json();
-    if (!all.every(e => ['u', 't', 'h', 'x'].every(k => typeof e[k] === 'string'))) throw new TypeError('not a list to search in');
-    entries = all;
-  } catch { entries = undefined; }
+    if (!entries) {
+      const all = await (await fetch(base + 'docs/search.json')).json(), text = v => typeof v === 'string';
+      if (!all.every(e => ['u', 't', 'h', 'x'].every(k => text(e[k])) && (e.k === undefined || text(e.k)))) throw new TypeError('not a list to search in');
+      entries = all;
+    }
+  } catch { /* no list: the reader is told below */ }
   if (mine !== asked) return; /* a newer search, or the list was closed */
   const score = e => words.reduce((sum, w) => {
     const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase(), k = (e.k || '').toLowerCase();
@@ -157,3 +159,5 @@ if ($('#tiers')) {
   open(1);
   $('#cmp').oninput = e => $('.cmp').style.setProperty('--x', e.target.value + '%');
 }
+
+document.documentElement.dataset.ran = ''; /* the last line: without it a page hides the controls that nothing would answer */

@@ -10,6 +10,7 @@
 <body>
 {{header}}
 <main class="wrap phome" id="main" tabindex="-1"><h1>This page is not here</h1><p>It may have moved. Search above, or start from the <a href="/docs/">documentation</a>.</p></main>
-<script src="/app.js" onerror="document.documentElement.classList.add('plain')"></script>
+<script src="/app.js"></script>
+<script>if (!('ran' in document.documentElement.dataset)) document.documentElement.classList.add('plain')</script>
 </body>
 </html>
