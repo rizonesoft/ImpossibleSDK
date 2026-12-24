@@ -3,6 +3,7 @@
 One definition per symbol and grid, built from the same parts and held to the same gates as glyphs2.py."""
 import functools
 import math
+import re
 import sys
 from pathlib import Path as FilePath
 
@@ -685,3 +686,14 @@ import more_lastones  # noqa: E402,F401
 import more_finalround  # noqa: E402,F401
 import more_wayhome  # noqa: E402,F401
 import more_atlast  # noqa: E402,F401
+
+
+# ---------------------------------------------------------------- direction
+# A family flips as one, as in the first part (export.py): lists, the parts of a page or a window at its left or right side,
+# answers, what is sent, and a mark on a symbol that flips. A symbol drawn with mirror=True says so itself. What is turned on
+# its side (90, 270) runs from top to bottom, so it stays, and so does a symbol with a mark that reads one way only: a tick, a
+# clock, a pencil, a lens or the arrows of a sync would be wrong in the mirror, and a list is a list from either side.
+READING_ORDER = re.compile(r"(?!.*(90|270)|.*(Checkmark|Clock|Edit|Search|Sync)$)(.*List(?!en)|Panel(Left|Right|SquareRight)|WindowColumnOneFourth|TableFreezeColumn|LocationAdd(Left|Right)|"
+                           r"Send|(Mail|Chat)ArrowDoubleBack|DocumentQueue|SeatAdd|OpenOff)")
+for _name, _entry in MORE.items():
+    _entry["mirror"] = _entry["mirror"] or bool(READING_ORDER.match(_name))

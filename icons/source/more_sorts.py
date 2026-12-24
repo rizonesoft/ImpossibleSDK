@@ -116,7 +116,7 @@ def resized(n, *content):
 
 
 # ---------------------------------------------------------------- lines and lists
-@glyph("CheckmarkTextBullet", "a list of what is done", styles=RA, offcentre=True, mirror=True)
+@glyph("CheckmarkTextBullet", "a list of what is done", styles=RA, offcentre=True)
 def done(n):
     out, e = [], n - 1.5
     for i, y in enumerate(S(n, (4.5, 11.5), (5.5, 14.5))):

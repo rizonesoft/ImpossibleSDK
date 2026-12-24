@@ -29953,7 +29953,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_MAIL_LIST",
   "fluent": [
@@ -31913,7 +31913,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PEOPLE_LIST",
   "fluent": [
@@ -50166,7 +50166,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_OPEN_OFF",
   "fluent": [
@@ -51509,7 +51509,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_SEAT_ADD",
   "fluent": [
@@ -51587,7 +51587,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_SEND_COPY",
   "fluent": [
@@ -51607,7 +51607,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_SEND_PERSON",
   "fluent": [
@@ -53680,7 +53680,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_BULLET_LIST",
   "fluent": [
@@ -53739,7 +53739,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_BULLET_LIST_CUBE",
   "fluent": [
@@ -53759,7 +53759,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_BULLET_LIST_MULTIPLE",
   "fluent": [
@@ -53778,7 +53778,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_BULLET_LIST_OFF",
   "fluent": [
@@ -54353,7 +54353,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_QUEUE_ADD",
   "fluent": [
@@ -54372,7 +54372,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_DOCUMENT_QUEUE_MULTIPLE",
   "fluent": [
@@ -54783,7 +54783,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_MAIL_ARROW_DOUBLE_BACK",
   "fluent": [
@@ -56322,7 +56322,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TABLE_FREEZE_COLUMN_AND_ROW_DISMISS",
   "fluent": [
@@ -56341,7 +56341,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TABLE_FREEZE_COLUMN_DISMISS",
   "fluent": [
@@ -57259,7 +57259,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_ADD",
   "fluent": [
@@ -57297,7 +57297,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_DISMISS",
   "fluent": [
@@ -57376,7 +57376,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_SQUARE_PERSON",
   "fluent": [
@@ -57416,7 +57416,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_SQUARE_SETTINGS",
   "fluent": [
@@ -57436,7 +57436,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_SQUARE_SHIELD",
   "fluent": [
@@ -57456,7 +57456,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_SQUARE_TOOLBOX",
   "fluent": [
@@ -57476,7 +57476,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TEXT_BULLET_LIST_SQUARE_WARNING",
   "fluent": [
@@ -59330,7 +59330,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_WINDOW_BULLET_LIST",
   "fluent": [
@@ -59350,7 +59350,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_WINDOW_BULLET_LIST_ADD",
   "fluent": [
@@ -59369,7 +59369,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_WINDOW_COLUMN_ONE_FOURTH_LEFT",
   "fluent": [
@@ -59389,7 +59389,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_WINDOW_COLUMN_ONE_FOURTH_LEFT_FOCUS_LEFT",
   "fluent": [
@@ -60295,7 +60295,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_CLIPBOARD_TASK_LIST",
   "fluent": [
@@ -60670,7 +60670,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_CHAT_ARROW_DOUBLE_BACK",
   "fluent": [
@@ -61236,7 +61236,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_LOCATION_ADD_LEFT",
   "fluent": [
@@ -61255,7 +61255,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_LOCATION_ADD_RIGHT",
   "fluent": [
@@ -61716,7 +61716,7 @@
    16,
    20
   ],
-  "mirror": true,
+  "mirror": false,
   "codepoint": null,
   "c": "IM_ICON_CHECKMARK_TEXT_BULLET",
   "fluent": [
@@ -63908,7 +63908,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_ADD",
   "fluent": [
@@ -63966,7 +63966,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_HEADER_ADD",
   "fluent": [
@@ -63986,7 +63986,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_HEADER_KEY",
   "fluent": [
@@ -64005,7 +64005,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_KEY",
   "fluent": [
@@ -64024,7 +64024,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_TALL",
   "fluent": [
@@ -64063,7 +64063,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_TEXT_ADD",
   "fluent": [
@@ -64083,7 +64083,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_LEFT_TEXT_DISMISS",
   "fluent": [
@@ -64103,7 +64103,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_RIGHT_ADD",
   "fluent": [
@@ -64143,7 +64143,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_RIGHT_CURSOR",
   "fluent": [
@@ -64201,7 +64201,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_PANEL_SQUARE_RIGHT_TEXT",
   "fluent": [
@@ -67264,7 +67264,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_LIST_BAR_TREE",
   "fluent": [
@@ -67302,7 +67302,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_ADD",
   "fluent": [
@@ -67341,7 +67341,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE",
   "fluent": [
@@ -67363,7 +67363,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE_ADD",
   "fluent": [
@@ -67382,7 +67382,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE_DATABASE",
   "fluent": [
@@ -67402,7 +67402,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE_PERSON",
   "fluent": [
@@ -67422,7 +67422,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE_SETTINGS",
   "fluent": [
@@ -67442,7 +67442,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_TASK_LIST_SQUARE_SPARKLE",
   "fluent": [
@@ -72548,7 +72548,7 @@
    16,
    20
   ],
-  "mirror": false,
+  "mirror": true,
   "codepoint": null,
   "c": "IM_ICON_READING_LIST_ADD",
   "fluent": [
