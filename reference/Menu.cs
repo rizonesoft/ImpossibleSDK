@@ -175,6 +175,8 @@ public partial class App
         var previousFlow = canvas.FlowDirection;
         canvas.FlowDirection = flow;
         canvas.UpdateLayout();
+        // A menu of a window that is not in front closes before it says that it opened.
+        await Script.KeepFrontAsync(window, spec.Id);
         using var pointer = new Script.MenuPointer(window, canvas);
         await Task.Delay(80);
         anchor.Focus(FocusState.Keyboard);

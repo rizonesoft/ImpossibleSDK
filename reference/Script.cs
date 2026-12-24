@@ -219,6 +219,21 @@ public static class Script
         return GetForegroundWindow() == hwnd;
     }
 
+    /// <summary>The same, tried for as long as a change of the theme keeps the shell busy.</summary>
+    public static async Task KeepFrontAsync(Window window, string step)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            if (TakeFront(window))
+            {
+                await Task.Delay(120);
+                if (GetForegroundWindow() == WindowNative.GetWindowHandle(window)) return;
+            }
+            else await Task.Delay(120);
+        }
+        throw new InvalidOperationException($"{step}: the reference window does not come to the front, where {InFront()} is");
+    }
+
     private static void EnsureForeground(IntPtr hwnd, string step)
     {
         if (GetForegroundWindow() != hwnd)
@@ -835,18 +850,7 @@ public static class Script
     public static async Task<ScriptResultDto> RunAsync(Window window, FrameworkElement target, IReadOnlyList<ScriptActionSpec> actions)
     {
         var hwnd = WindowNative.GetWindowHandle(window);
-        for (int tries = 0; tries < 8 && GetForegroundWindow() != hwnd; tries++)
-        {
-            window.Activate();
-            SetForegroundWindow(hwnd);
-            if (GetForegroundWindow() == hwnd) break;
-            await Task.Delay(120);
-        }
-        if (GetForegroundWindow() != hwnd)
-        {
-            throw new InvalidOperationException("Script.RunAsync: failed to activate reference window as foreground");
-        }
-        await Task.Delay(120);
+        await KeepFrontAsync(window, "Script.RunAsync");
         EnsureForeground(hwnd, "init");
 
         var result = new ScriptResultDto();
