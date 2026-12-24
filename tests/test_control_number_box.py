@@ -1,5 +1,5 @@
-"""ui/controls/number_box.c on the kit's engine: first the steps that reference/NumberTrace.cs took with a real NumberBox, from reference/number_trace.json,
-then what the recording does not show: fingers, places, a language from the right, a program that destroys it, and too little memory."""
+"""ui/controls/number_box.c on the kit's engine: what the recording of a real one in tests/test_number_trace.py does not show. Fingers, places,
+a language from the right, a program that destroys it, and too little memory."""
 import json
 import pathlib
 import subprocess
@@ -11,9 +11,7 @@ from decimal import Decimal
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import private_desktop
-from native_fixture import built
-from test_control_text_box import CTRL, KEYS, SHIFT, hexed
-from test_number import FORMS, LOOKS, OTHERWISE, TRACE, parts
+from native_fixture import KEYS, built, hexed
 
 HIDDEN, COMPACT, INLINE = 0, 1, 2
 FAR = {"-1.7976931348623157E+308", "1.7976931348623157E+308"}  # what a real one has for no limit
@@ -22,8 +20,8 @@ FAR = {"-1.7976931348623157E+308", "1.7976931348623157E+308"}  # what a real one
 def written(value):
     if value is None or value in FAR:
         return "none"
-    digits, power = parts(value)
-    return f"{digits}e{power}"
+    sign, number, power = Decimal(value).as_tuple()
+    return f"{'-' if sign else ''}{''.join(map(str, number))}e{power}"
 
 
 def read(value):
@@ -117,170 +115,6 @@ class Built(unittest.TestCase):
         cls.exe, cls.picture = built("number_box", folder.name), pathlib.Path(folder.name) / "picture"
 
 
-# What the recorder set before the first step of a case, where it changed it later.
-AT_FIRST = {"keeps_what_is_wrong": {"keep": False}, "limits_change": {"min": "0", "max": "10", "small": "1"}, "buttons_inline": {"wrap": False}, "buttons_compact": {"wrap": False},
-            "told": {"min": "0", "max": "10"}}
-
-
-class NumberTrace(Built):
-    def same(self, step, box):
-        """The box against the real one after the same step. Times come from two clocks and are compared on their own."""
-        ours = {k: box.is_[k] for k in ("text", "at", "length")} | {k: bool(box.is_[k]) for k in ("up", "down", "open")}
-        self.assertEqual(ours, {k: step[k] for k in ours})
-        # A binary 0.30000000000000004 becomes 0.3 before the next step, and a real one tells of it: a decimal number has nothing to tell.
-        told = [e for e in step["events"] if None in (e["from"], e["to"]) or abs(Decimal(e["from"]) - Decimal(e["to"])) > Decimal("1e-12")]
-        for real, own in [(step["value"], box.is_["value"]), *((a, b) for one, two in zip(told, box.is_["events"]) for a, b in ((one["from"], two[0]), (one["to"], two[1])))]:
-            self.assertEqual(real is None, own is None)
-            if real is not None:
-                self.assertLessEqual(abs(Decimal(real) - own), max(abs(own), 1) * Decimal("1e-13"))
-        self.assertEqual(len(told), len(box.is_["events"]))
-
-    def step(self, box, step, rules):
-        """Do what the recorder did."""
-        what, _, more = step["what"].partition(" ")
-        if what == "Enter" and step["more"]:
-            return box.enter(step["more"]["typed"])
-        if what == "typed":
-            box.typed(more)
-            if more == "9":
-                box("select", 0, 0)
-            return box.is_
-        if what == "value":
-            return box("value", written(None if more == "none" else more))
-        if what in ("max", "min"):  # in WinUI the other limit gives way
-            rules[what] = more
-            other = "min" if what == "max" else "max"
-            if Decimal(rules["min"]) > Decimal(rules["max"]):
-                rules[other] = more
-            return box("limits", written(rules["min"]), written(rules["max"]))
-        if what == "Text":
-            box.typed(more.removeprefix("= "))
-            return box("validate")
-        if what == "wheel":
-            return box("wheel", 60 * 64, 56 * 64, more)
-        if what.endswith("SpinButton"):
-            # Its owner let it go a little later than asked: so long as the last step that it did, then.
-            return box.hold("Up" in what, round(step["events"][-1]["ms"]) + 5 if int(more) > 1000 else int(more))
-        *mods, key = what.split("+")
-        return box.key(key, sum({"Ctrl": CTRL, "Shift": SHIFT}[m] for m in mods))
-
-    def test_the_steps_of_a_real_one(self):
-        with NumberBox(self.exe) as box:
-            for name in ("keys", "wraps", "keeps_what_is_wrong", "limits_change", "wheel", "buttons_inline", "buttons_compact"):
-                case = TRACE[name]
-                rules = case["rules"] | AT_FIRST.get(name, {})
-                box("new")
-                box("value", written(case["steps"][0]["value"]))
-                box.rules(rules)
-                for n, step in enumerate(case["steps"]):
-                    what = step["what"]
-                    with self.subTest(case=name, step=n, what=what):
-                        if what in ("focus", "back"):
-                            box("focus", 1)
-                        elif what == "Escape" and name.startswith("keeps"):  # the recorder gave it the focus first
-                            box("focus", 1), box.key("Escape")
-                        elif what in ("start", "shown", "gone"):
-                            box("select", box.is_["at"], box.is_["at"] + box.is_["length"])
-                        elif what == "off":
-                            box("on", 0)
-                        elif what == "wraps":
-                            box("on", 1), box("rules", 1, 0, 0)
-                        elif what == "overwrites":
-                            box("rules", 0, 0, 0)
-                        elif what in ("A", "Left"):  # a letter is not taken by the number, and the caret is the text box's own
-                            box("char", ord("a")) if what == "A" else box.key(what)
-                        else:
-                            if name == "limits_change" and what == "value 0":
-                                box("steps", "1e-1", "10e0")
-                            self.step(box, step, rules)
-                        self.same(step, box)
-
-    def test_a_held_button_repeats_when_a_real_one_does(self):
-        for name in ("buttons_inline", "buttons_compact"):
-            with NumberBox(self.exe) as box:
-                box("value", "5e0"), box.rules(TRACE[name]["rules"] | {"wrap": False}), box("focus", 1)
-                for step in TRACE[name]["steps"]:
-                    if not step["what"].endswith("000"):
-                        continue
-                    real = [event["ms"] for event in step["events"]]
-                    box.number("value", step["events"][0]["from"])
-                    own = [event[2] for event in box.hold("Up" in step["what"], round(real[-1]) + 5)["events"]]
-                    with self.subTest(case=name, what=step["what"]):
-                        self.assertEqual(len(own), len(real))
-                        self.assertLessEqual(max(abs(a - b) for a, b in zip(own, real)), 60)
-
-    def test_what_was_typed_and_written_in_eight_languages(self):
-        with NumberBox(self.exe) as box:
-            for name, case in TRACE.items():
-                first, _, rest = name.partition(" ")
-                if first not in ("reads", "sums", "sums_off", "writes") or rest == "fa-IR":  # its minus stands behind, which im_host does not tell
-                    continue
-                language, _, look = rest.partition(" ")
-                box("new")
-                point, group, minus, ten, one, two = FORMS[language or "en-US"]
-                box("form", *map(hexed, (point, group, minus, ten)), one, two)
-                whole, part, grouped, digits, power = LOOKS[look or ("" if not language or language == "en-US" else "2" if language == "de-DE" else "grouped")]
-                box("look", whole, part, grouped, f"{digits}e{power}")
-                box("rules", 0, int(first == "sums"), 0)
-                box("focus", 1)
-                for step in case["steps"][2:]:
-                    typed = step["more"]["typed"] if step["what"] == "Enter" else step["what"].removeprefix("value ")
-                    if typed in OTHERWISE or len(typed) > 24:
-                        box("value", "42e0")
-                        continue
-                    if typed == "42":  # before each text, whatever the last one gave
-                        box("value", "42e0")
-                        self.assertEqual(box.is_["text"], step["text"])
-                        continue
-                    with self.subTest(case=name, typed=typed):
-                        box.enter(typed) if step["what"] == "Enter" else box("value", written(typed))
-                        self.same(step, box)
-
-    def test_what_a_screen_reader_is_told(self):
-        steps = {step["what"]: step for step in TRACE["told"]["steps"]}
-        with NumberBox(self.exe) as box:
-            box("value", "5e0"), box("rules", 0, 0, 0), box("limits", "0e0", "10e0"), box("steps", "2e0", "4e0"), box("buttons", INLINE)
-            box("labels", hexed("Width"), hexed("Empty"), "-")
-            box("focus", 1)
-
-            def same(what):
-                real, own = steps[what]["more"], box("peer")
-                # WinUI's inner names are "Minimum0" without a space, which a screen reader runs together: ours has one. Its texts of
-                # the header and the eater of the presses have no peer of their own here.
-                children = [c.replace("mum", "mum ") for c in real["box"]["children"] if c != "Button " and not c.startswith("Text ")]
-                self.assertEqual([f"{role} {name}" for role, name, *_ in own["peers"][1:]], children)
-                self.assertEqual(own["peers"][0][:5], [real["box"]["type"], real["box"]["name"], real["box"]["cls"], real["box"]["enabled"], real["box"]["focusable"]])
-                for peer, part in zip(own["peers"][1:], ("text", "up", "down")):
-                    self.assertEqual(peer[0:1] + peer[2:4], [real[part]["type"], real[part]["cls"], real[part]["enabled"]])
-                    if part != "text":
-                        self.assertFalse(peer[4])
-                told = real["box"]["range"]
-                self.assertEqual([read(v) for v in own["range"]], [None if told[k] in FAR or told[k] is None else Decimal(told[k]) for k in ("value", "min", "max", "small", "large")])
-
-            same("5")
-            box("peer", "set", "7e0")
-            self.assertEqual((box.is_["done"], box.is_["heard"], box.is_["events"][0][:2]), (0, [["5e0", "7e0"]], (5, 7)))
-            for value in ("50e0", "-50e0", "none"):  # a real one takes the nearest limit, or empties; the pattern asks for a refusal
-                self.assertNotEqual(box("peer", "set", value)["done"], 0)
-                self.assertEqual(read(box.is_["range"][0]), 7)
-            box("value", "none")
-            same("none")
-            box("value", "3e0")
-            self.assertEqual(box("peer")["heard"][-1], [None, "3e0"])
-            box("on", 0)
-            same("off")
-            self.assertNotEqual(box("peer", "set", "4e0")["done"], 0)  # a real one changes even while it is disabled
-            box("on", 1), box("value", "4e0"), box("labels", "-", hexed("Empty"), "-"), box("name", hexed("Named")), box("limits", "none", "none")
-            same("named, no limits")
-            box("value", "3e0")
-            self.assertEqual((box("peer", "press", 1)["done"], read(box.is_["range"][0])), (0, 5))
-            self.assertEqual((box("peer", "press", 2)["done"], read(box.is_["range"][0])), (0, 3))
-            box("buttons", COMPACT)
-            self.assertEqual([p[0] for p in box("peer")["peers"]], ["Spinner", "Edit"])
-            box("buttons", INLINE)
-            self.assertEqual([p[1] for p in box("peer")["peers"][2:]], ["Increase", "Decrease"])
-
-
 class Control(Built):
     def test_places(self):
         """NumberBox.xaml: a column of 72 with two buttons of 32 and margins of 4, a sign of 12 before a margin of 8, a pop-up of 50 by 90."""
@@ -370,6 +204,23 @@ class Control(Built):
             is_ = box("focus", 0)  # a held button does not go on without it
             self.assertEqual((is_["open"], is_["popup_ink"], box("time", 1200)["events"]), (False, [0, 0, 0, 0], []))
 
+    def test_compact_density(self):
+        with NumberBox(self.exe) as box:
+            box("value", "5e0"), box("buttons", INLINE)
+            self.assertEqual((box("density", 2)["done"], box("density", 1)["done"]), (0, 1))
+            is_ = box("place", 220, 0, 100)
+            self.assertEqual((is_["box"], is_["up_at"]), ([40, 40, 260, 64], [188, 44, 220, 60]))
+            for x, y, value in ((181, 33, 6), (259, 71, 5)):  # a finger still finds 40 by 40
+                box.mouse("@down", x, y)
+                self.assertEqual(box.mouse("@up", x, y)["value"], value)
+
+    def test_a_pen(self):
+        with NumberBox(self.exe) as box:
+            box("value", "5e0"), box("buttons", INLINE), box.mouse("^down", 204, 56)
+            self.assertEqual((box.mouse("^up", 204, 56)["value"], box.is_["focused"]), (6, 0))
+            box.mouse("^down", 181, 56)  # it presses what it points at, and beside the button nothing
+            self.assertEqual(box.mouse("^up", 181, 56)["value"], 6)
+
     def test_limits(self):
         with NumberBox(self.exe) as box:
             box.number("value", 50)
@@ -398,7 +249,7 @@ class Control(Built):
     def test_the_user_writes_numbers_in_another_way_now(self):
         with NumberBox(self.exe) as box:
             box.number("value", "1.5")
-            box("form", *map(hexed, FORMS["de-DE"][:4]), 3, 3)
+            box("form", *map(hexed, (",", ".", "-", ",".join("0123456789"))), 3, 3)
             self.assertEqual(box("appearance")["text"], "1,5")
             box("focus", 1), box.typed("2,"), box("appearance")
             self.assertEqual(box.is_["text"], "2,")  # not while it is typed

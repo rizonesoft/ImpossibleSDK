@@ -22,6 +22,11 @@ extern "C" {
 #define IM_NUMBER_BOX_TEMPLATE_KEY "controls:NumberBox"
 #define IM_NUMBER_BOX_STATES "Normal,Disabled,SpinButtonsCollapsed,SpinButtonsVisible,SpinButtonsPopup,UpSpinButtonEnabled,UpSpinButtonDisabled,DownSpinButtonEnabled,DownSpinButtonDisabled"
 
+/* Minimum touch target dimension in DIPs (control contract point 5). */
+#ifndef IM_TOUCH_MIN_DIP
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
 /* Where its two buttons are (SpinButtonPlacementMode). */
 typedef enum im_number_buttons {
     IM_NUMBER_BUTTONS_HIDDEN = 0,
@@ -107,6 +112,9 @@ void im_number_box_set_look(im_number_box *nb, const im_number_look *look, uint3
 
 /* Enable or disable it: a disabled one takes no input. */
 void im_number_box_set_enabled(im_number_box *nb, bool enabled, uint32_t now_ms);
+
+/* 0 for standard, 1 for compact. False for any other number. */
+bool im_number_box_set_density(im_number_box *nb, int density);
 
 /* Mirror it for a language that is written from right to left. */
 void im_number_box_set_rtl(im_number_box *nb, bool rtl);

@@ -9,19 +9,12 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import private_desktop
-from native_fixture import built
+from native_fixture import ALT, CTRL, KEYS, SHIFT, built, hexed
 
-SHIFT, CTRL, ALT = 1, 2, 4
-KEYS = {"Back": 8, "Tab": 9, "Enter": 13, "Escape": 27, "Space": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
-        "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46, "F10": 121}
 WORDS = "one two three four"
 LINES = "\n".join(f"line {n}" for n in range(40))
 LEFT, TOP = 40, 40  # where the box stands in its window
 INSIDE = 11         # from its edge to its text
-
-
-def hexed(text):
-    return text.encode("utf-8", "surrogatepass").hex() if isinstance(text, str) else bytes(text).hex()
 
 
 class Box:

@@ -10,7 +10,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 from native_fixture import built
-from test_control_text_box import ALT, CTRL, KEYS, LEFT, SHIFT, Box
+from native_fixture import ALT, CTRL, KEYS, SHIFT
+from test_control_text_box import LEFT, Box
 from test_edit import PASTED, ours, units
 
 # Windows looks Thai words up in a dictionary, parts Hangul by the syllable or its letters and a flag into its letters, and keeps a euro

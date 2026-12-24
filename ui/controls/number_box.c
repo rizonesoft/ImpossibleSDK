@@ -78,7 +78,7 @@ static bool below(const im_number_box *nb, im_number v) { return !nb->minimum.no
 static bool above(const im_number_box *nb, im_number v) { return !nb->maximum.none && im_number_compare(v, nb->maximum) > 0; }
 
 /* UpdateSpinButtonEnabled, and the states of the template. */
-static void set_states(im_number_box *nb, uint32_t now_ms) {
+static void im_state_buttons(im_number_box *nb, uint32_t now_ms) {
     static const char *const PLACES[] = {"SpinButtonsCollapsed", "SpinButtonsPopup", "SpinButtonsVisible"};
     const bool any = !nb->value.none, free = nb->wraps || nb->keeps_invalid, on = usable(nb);
     const bool up = any && (free || nb->maximum.none || im_number_compare(nb->value, nb->maximum) < 0);
@@ -128,7 +128,7 @@ static bool take_value(im_number_box *nb, im_number v, uint32_t now_ms) {
         if (!leave(nb, &g)) return false;
     }
     if (!write_text(nb, now_ms)) return false;
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
     return true;
 }
 
@@ -239,7 +239,7 @@ void im_number_box_layout(im_number_box *nb, im_rect bounds, im_fixed scale, uin
     if (!nb) return;
     nb->scale = scale > 0 ? scale : IM_ONE;
     im_text_box_layout(&nb->text, bounds, nb->scale, now_ms);
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
     place(nb);
 }
 
@@ -273,9 +273,9 @@ static bool over_buttons(const im_number_box *nb, im_fixed x, im_fixed y) {
 }
 
 /* A finger needs more room than the button shows. */
-static im_rect target(const im_number_box *nb, bool up, bool finger) {
+static im_rect finger_target(const im_number_box *nb, bool up) {
     im_rect r = up ? nb->parts.up : nb->parts.down;
-    if (!finger || r.right <= r.left) return r;
+    if (r.right <= r.left) return r;
     const im_fixed least = DIP(IM_TOUCH_MIN_DIP), high = r.bottom - r.top;
     if (nb->buttons == IM_NUMBER_BUTTONS_COMPACT) {
         const im_fixed between = nb->parts.up.bottom + POPUP_BETWEEN / 2;
@@ -292,11 +292,10 @@ static im_rect target(const im_number_box *nb, bool up, bool finger) {
     return r;
 }
 
-/* True when it was used. Look at the guard after it. */
-static bool on_pointer(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
+/* The buttons at these places take the event, or the text does. True when it was used. Look at the guard after it. */
+static bool point(im_number_box *nb, const im_input_event *ev, const im_rect places[2], im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
     const im_fixed x = (im_fixed)((int64_t)ev->dev_x * IM_ONE / nb->scale), y = (im_fixed)((int64_t)ev->dev_y * IM_ONE / nb->scale);
     const bool finger = ev->device == IM_DEVICE_TOUCH, held = nb->up.pointer_pressed || nb->down.pointer_pressed;
-    const im_rect places[2] = {target(nb, true, finger), target(nb, false, finger)};
     const bool mine = over_buttons(nb, x, y) || (finger && ev->kind == IM_INPUT_POINTER_DOWN && (contains(places[0], x, y) || contains(places[1], x, y)));
     bool did = false, used = false;
     for (int i = 0; i < 2; i++) {
@@ -321,23 +320,41 @@ static bool on_pointer(im_number_box *nb, const im_input_event *ev, im_focus_man
     return used;
 }
 
+static bool on_pointer(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
+    const im_rect places[2] = {nb->parts.up, nb->parts.down};
+    return point(nb, ev, places, focus, g, now_ms, repaint);
+}
+
+/* A pen presses what it points at, as the mouse does; in the text it is the pen of the text box. */
+static bool on_pen(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
+    return on_pointer(nb, ev, focus, g, now_ms, repaint);
+}
+
+static bool on_touch(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
+    const im_rect places[2] = {finger_target(nb, true), finger_target(nb, false)};
+    return point(nb, ev, places, focus, g, now_ms, repaint);
+}
+
+/* The arrows and pages step as the key goes down, Enter and Escape act as it comes up. True when it was used. */
+static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms, bool *repaint) {
+    if (!nb->text.focused || !usable(nb) || nb->text.composed_len) return false;
+    if (ev->kind == IM_INPUT_KEY_DOWN) {
+        const bool small = ev->key == IM_VK_UP || ev->key == IM_VK_DOWN, more = ev->key == IM_VK_UP || ev->key == IM_VK_PRIOR;
+        if (!small && ev->key != IM_VK_PRIOR && ev->key != IM_VK_NEXT) return false;
+        const im_number by = small ? nb->small_change : nb->large_change;
+        (void)step_by(nb, more ? by : minus(by), now_ms);
+    } else if (ev->key == IM_VK_RETURN) (void)validate(nb, now_ms);
+    else if (ev->key == IM_VK_ESCAPE) (void)write_text(nb, now_ms);
+    else return false;
+    *repaint = true;
+    return true;
+}
+
 static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
-    const bool keys = nb->text.focused && usable(nb) && !nb->text.composed_len;
     switch (ev->kind) {
     case IM_INPUT_KEY_DOWN:
-        if (keys && (ev->key == IM_VK_UP || ev->key == IM_VK_DOWN || ev->key == IM_VK_PRIOR || ev->key == IM_VK_NEXT)) {
-            const im_number by = ev->key == IM_VK_UP || ev->key == IM_VK_DOWN ? nb->small_change : nb->large_change;
-            *repaint = true;
-            (void)step_by(nb, ev->key == IM_VK_UP || ev->key == IM_VK_PRIOR ? by : minus(by), now_ms);
-            return true;
-        }
-        break;
     case IM_INPUT_KEY_UP:
-        if (keys && (ev->key == IM_VK_RETURN || ev->key == IM_VK_ESCAPE)) {
-            *repaint = true;
-            (void)(ev->key == IM_VK_RETURN ? validate(nb, now_ms) : write_text(nb, now_ms));
-            return true;
-        }
+        if (on_key(nb, ev, now_ms, repaint)) return true;
         break;
     case IM_INPUT_POINTER_WHEEL: {
         const im_fixed x = (im_fixed)((int64_t)ev->dev_x * IM_ONE / nb->scale), y = (im_fixed)((int64_t)ev->dev_y * IM_ONE / nb->scale);
@@ -352,7 +369,10 @@ static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manag
     case IM_INPUT_POINTER_LEAVE:
     case IM_INPUT_POINTER_CANCEL:
     case IM_INPUT_SECONDARY_DOWN:
-    case IM_INPUT_SECONDARY_UP: return usable(nb) && on_pointer(nb, ev, focus, g, now_ms, repaint);
+    case IM_INPUT_SECONDARY_UP:
+        if (!usable(nb)) return false;
+        if (ev->device == IM_DEVICE_TOUCH) return on_touch(nb, ev, focus, g, now_ms, repaint);
+        return ev->device == IM_DEVICE_PEN ? on_pen(nb, ev, focus, g, now_ms, repaint) : on_pointer(nb, ev, focus, g, now_ms, repaint);
     case IM_INPUT_FOCUS_LOST:
         for (int i = 0; i < 2; i++) (void)im_button_handle_event(i ? &nb->down : &nb->up, ev, (im_rect){0}, nb->scale, NULL, now_ms, NULL);
         break;
@@ -677,7 +697,7 @@ void im_number_box_set_limits(im_number_box *nb, im_number minimum, im_number ma
     nb->minimum = minimum;
     nb->maximum = maximum;
     name_text(nb);
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
     /* A text that the user still types stays as long as the number does. */
     if (im_number_compare(held(nb, nb->value), nb->value) != 0) (void)take_value(nb, nb->value, now_ms);
 }
@@ -701,7 +721,7 @@ void im_number_box_set_buttons(im_number_box *nb, im_number_buttons buttons, uin
     im_text_box_set_tail(&nb->text, buttons == IM_NUMBER_BUTTONS_INLINE ? COLUMN : buttons == IM_NUMBER_BUTTONS_COMPACT ?
                          INDICATOR + im_value(&palette, IM_VALUE_NumberBoxPopupIndicatorMargin)[2] : 0, CLEAR_LEAST);
     (void)im_engine_states_go_to(&nb->text.sm, PLACES[buttons], now_ms);
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
     tell_buttons(nb);
     place(nb);
 }
@@ -713,7 +733,7 @@ void im_number_box_set_rules(im_number_box *nb, bool wraps, bool calculates, boo
     nb->calculates = calculates;
     nb->keeps_invalid = keeps_invalid;
     if (other && !validate(nb, now_ms)) return;
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
 }
 
 void im_number_box_set_look(im_number_box *nb, const im_number_look *look, uint32_t now_ms) {
@@ -730,10 +750,16 @@ void im_number_box_set_enabled(im_number_box *nb, bool enabled, uint32_t now_ms)
     im_text_box_set_enabled(&nb->text, enabled, now_ms);
     if (!g.gone) (void)follow_focus(nb, now_ms);
     if (!leave(nb, &g)) return;
-    set_states(nb, now_ms);
+    im_state_buttons(nb, now_ms);
     im_peer_info info;
     if (has_peer(nb) && im_peer_get_info(nb->peer_tree, nb->peer_id, &info) == IM_PEER_OK)
         (void)im_peer_set_state_flags(nb->peer_tree, nb->peer_id, enabled ? info.state_flags | IM_PEER_STATE_ENABLED : info.state_flags & ~(uint32_t)IM_PEER_STATE_ENABLED);
+}
+
+bool im_number_box_set_density(im_number_box *nb, int density) {
+    if (!nb || !im_text_box_set_density(&nb->text, density)) return false;
+    place(nb);
+    return true;
 }
 
 void im_number_box_set_rtl(im_number_box *nb, bool rtl) {

@@ -146,9 +146,10 @@ int main(int argc, char **argv) {
         bool used = false, paint = false, event = true;
         int done = 0;
         im_input_event ev = {.timestamp_ms = now};
-        const bool finger = word[0] == '@';
-        const char *what = word + finger;
+        const bool finger = word[0] == '@', pen = word[0] == '^';
+        const char *what = word + (finger || pen);
         if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 7;
+        if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 8;
         if (!strcmp(what, "move")) ev.kind = IM_INPUT_POINTER_MOVE;
         else if (!strcmp(what, "down")) ev.kind = IM_INPUT_POINTER_DOWN;
         else if (!strcmp(what, "up")) ev.kind = IM_INPUT_POINTER_UP;
@@ -211,6 +212,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "rules")) im_number_box_set_rules(&nb, NUM(1), NUM(2), NUM(3), now);
         else if (!strcmp(word, "buttons")) im_number_box_set_buttons(&nb, (im_number_buttons)NUM(1), now);
         else if (!strcmp(word, "on")) im_number_box_set_enabled(&nb, NUM(1), now);
+        else if (!strcmp(word, "density")) done = im_number_box_set_density(&nb, (int)NUM(1));
         else if (!strcmp(word, "rtl")) im_number_box_set_rtl(&nb, NUM(1));
         else if (!strcmp(word, "focus")) im_number_box_set_focus(&nb, NUM(1), now);
         else if (!strcmp(word, "activate")) done = im_number_box_activate(&nb);

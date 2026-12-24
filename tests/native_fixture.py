@@ -7,6 +7,14 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHIFT, CTRL, ALT = 1, 2, 4
+KEYS = {"Back": 8, "Tab": 9, "Enter": 13, "Escape": 27, "Space": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
+        "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46, "F10": 121}
+
+
+def hexed(text):
+    """A text as the programs of tests/fixtures read it."""
+    return text.encode("utf-8", "surrogatepass").hex() if isinstance(text, str) else bytes(text).hex()
 
 
 def built(name, folder, *options):
