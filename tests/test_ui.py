@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 import zlib
@@ -10702,9 +10703,13 @@ class ControlsContractTests(unittest.TestCase):
         import check_control
         with tempfile.TemporaryDirectory() as folder:
             hangs = Path(folder, "test_control_slow.py")
-            hangs.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
-            with mock.patch.object(check_control, "RUN_LIMIT", 1), self.assertRaisesRegex(SystemExit, "have not ended within 1 s"):
+            late = Path(folder, "late")
+            child = f"import time; time.sleep(4); open({str(late)!r}, 'w').close()"
+            hangs.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(30)\n", encoding="utf-8")
+            with mock.patch.object(check_control, "RUN_LIMIT", 2), self.assertRaisesRegex(SystemExit, "have not ended within 2 s"):
                 check_control._run_control_unittest(hangs)
+            time.sleep(4)
+            self.assertFalse(late.exists(), "a process that the tests started outlives them")
 
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")

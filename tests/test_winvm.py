@@ -52,6 +52,22 @@ class LivePass(unittest.TestCase):
         job = workflow[workflow.index("\n  live:\n"):]
         self.assertIn("run: python reference/live_job.py\n", job)
         self.assertNotIn("continue-on-error", job)
+        self.assertIn('part: ["1/2", "2/2"]\n', job)
+        self.assertIn("IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}\n", job)
+
+    def test_every_live_test_is_in_one_half_and_the_halves_are_alike(self):
+        sys.path[:0] = [str(ROOT / "reference"), str(ROOT / "tests")]
+        import live_job
+        import test_live
+        suite = unittest.defaultTestLoader.loadTestsFromModule(test_live)
+        whole = [test.id() for test in live_job.dealt(suite, "1/1")]
+        halves = [[test.id() for test in live_job.dealt(suite, f"{part}/2")] for part in (1, 2)]
+        self.assertEqual(sorted(whole), sorted(halves[0] + halves[1]))
+        self.assertEqual(set(live_job.TOOK) - {name.rpartition(".")[2] for name in whole}, set())  # a name that is gone deals nothing
+        first, second = (sum(live_job.TOOK.get(name.rpartition(".")[2], live_job.SHORT) for name in half) for half in halves)
+        self.assertLess(abs(first + live_job.CAPTURE - second), 60)
+        with self.assertRaises(ValueError):
+            live_job.dealt(suite, "3/2")
 
     def test_a_pass_outside_the_test_machine_is_refused_unless_asked_for(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -81,6 +97,10 @@ class LivePass(unittest.TestCase):
                 suite = unittest.TestSuite([case("test_it")])
                 with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite):
                     self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), want)
+            suite, run = unittest.TestSuite([Passes("test_it")]), mock.Mock()
+            with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite), mock.patch.dict(os.environ, IMPOSSIBLE_LIVE_PART="2/2"):
+                self.assertEqual(live_job.live_pass(run, "Reference.exe"), 0)
+            run.run_reference.assert_not_called()  # the first half captures the store
 
     def test_not_now_is_neither_passed_nor_failed(self):
         for code, result in ((75, {}), (75, {"outcome": "not-now", "reason": "other is Running"}), (4, {})):

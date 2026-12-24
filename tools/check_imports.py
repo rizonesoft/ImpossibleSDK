@@ -247,6 +247,11 @@ def _allowed_from_spec(tier, spec, tpath):
 
 
 def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), parts_path=None):
+    return _examined(data, tier, allow_test_build, tiers_path, parts, parts_path)[0]
+
+
+def _examined(data, tier, allow_test_build, tiers_path, parts, parts_path):
+    """(what is wrong with a program of this tier, the tier that it needs)."""
     tpath = TIERS if tiers_path is None else tiers_path
     ppath = PARTS if parts_path is None else parts_path
     image = Image(data)
@@ -306,7 +311,7 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
             found.extend(part_notes)
         elif not any("is not in tier " in msg for msg in found):
             found.append(f"effective tier {eff} is above tier {tier}")
-    return found
+    return found, eff
 
 
 def measure_tier(data, tiers_path=None, *, allow_test_build=False, parts=(), parts_path=None):
@@ -352,15 +357,8 @@ def main():
             parts.extend(read_target_parts(args.parts_file, args.target))
         if args.objects_dir is not None:
             parts.extend(read_link_receipt_parts(args.objects_dir, args.build_dir, args.program, data, required=True))
-        found = problems(
-            data,
-            args.tier,
-            allow_test_build=args.allow_test_build,
-            parts=parts,
-            parts_path=args.parts_json,
-        )
-        needs = measure_tier(data, allow_test_build=args.allow_test_build, parts=parts, parts_path=args.parts_json)[0] if found else None
-        if needs is not None and needs > args.tier:
+        found, needs = _examined(data, args.tier, args.allow_test_build, None, parts, args.parts_json)
+        if needs > args.tier:
             found.append(f"write TIER {needs} for {args.target or args.program.stem} in its CMakeLists.txt, or take out what needs it")
     except (OSError, ValueError, struct.error) as error:
         found = [str(error)]

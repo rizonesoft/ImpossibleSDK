@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -98,6 +99,13 @@ class ImportCheck(unittest.TestCase):
             optional = struct.unpack_from("<I", data, 0x3C)[0] + 24
             struct.pack_into("<I", data, optional + 112 + 8 * index, 0x1000)
             self.assertEqual(check_imports.problems(bytes(data), 0), [words])
+            planted = Path(tempfile.mkdtemp(), "planted.exe")
+            self.addCleanup(shutil.rmtree, planted.parent)
+            planted.write_bytes(data)  # a second mistake does not hide what to write for the first
+            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=120)
+            self.assertEqual(said.returncode, 1)
+            self.assertIn(words, said.stderr)
+            self.assertIn("write TIER 6 for planted in its CMakeLists.txt", said.stderr)
 
 
 @unittest.skipUnless(os.name == "nt", "the refusals are Windows'")

@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -318,17 +319,24 @@ print(json.dumps({
             pass
 
     try:
-        proc = subprocess.run(
-            [sys.executable, "-B", "-c", runner, str(test_path)],
-            capture_output=True, text=True, timeout=RUN_LIMIT, env=env,
-        )
-    except subprocess.TimeoutExpired:  # no answer is not the answer that there is no test
-        raise SystemExit(f"{test_path.name}: its tests have not ended within {RUN_LIMIT} s") from None
+        proc = subprocess.Popen([sys.executable, "-B", "-c", runner, str(test_path)], env=env, text=True, start_new_session=True,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return False, set(), set(), 0, 1
+    try:
+        said, _ = proc.communicate(timeout=RUN_LIMIT)
+    except BaseException as late:  # with the compilers and programs that it started
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        if isinstance(late, subprocess.TimeoutExpired):  # no answer is not the answer that there is no test
+            raise SystemExit(f"{test_path.name}: its tests have not ended within {RUN_LIMIT} s") from None
+        raise
     if proc.returncode != 0:
         return False, set(), set(), 0, 1
-    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    lines = [ln.strip() for ln in said.splitlines() if ln.strip()]
     if not lines:
         return False, set(), set(), 0, 1
     try:
