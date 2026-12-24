@@ -359,6 +359,9 @@ def main():
             parts=parts,
             parts_path=args.parts_json,
         )
+        needs = measure_tier(data, allow_test_build=args.allow_test_build, parts=parts, parts_path=args.parts_json)[0] if found else None
+        if needs is not None and needs > args.tier:
+            found.append(f"write TIER {needs} for {args.target or args.program.stem} in its CMakeLists.txt, or take out what needs it")
     except (OSError, ValueError, struct.error) as error:
         found = [str(error)]
     for line in found:

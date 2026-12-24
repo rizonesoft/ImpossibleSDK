@@ -10697,6 +10697,15 @@ class HostEngineInterface(unittest.TestCase):
 class ControlsContractTests(unittest.TestCase):
     """Unconditional verification for D05 T01 S1: pinned inventory, control contract, scaffolding, WinUI coverage, and OS roadmap mapping."""
 
+    def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            hangs = Path(folder, "test_control_slow.py")
+            hangs.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+            with mock.patch.object(check_control, "RUN_LIMIT", 1), self.assertRaisesRegex(SystemExit, "have not ended within 1 s"):
+                check_control._run_control_unittest(hangs)
+
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")
 

@@ -257,6 +257,9 @@ def _replace_c_func_body(c_source: str, func_name: str, new_body: str) -> str | 
     return None
 
 
+RUN_LIMIT = 600  # seconds for the tests of one control, with others at work beside them
+
+
 def _run_control_unittest(test_path: pathlib.Path) -> tuple[bool, set[str], set[str], int, int]:
     """Run unittest module at test_path in an isolated subprocess.
 
@@ -317,9 +320,11 @@ print(json.dumps({
     try:
         proc = subprocess.run(
             [sys.executable, "-B", "-c", runner, str(test_path)],
-            capture_output=True, text=True, timeout=60, env=env,
+            capture_output=True, text=True, timeout=RUN_LIMIT, env=env,
         )
-    except Exception:
+    except subprocess.TimeoutExpired:  # no answer is not the answer that there is no test
+        raise SystemExit(f"{test_path.name}: its tests have not ended within {RUN_LIMIT} s") from None
+    except OSError:
         return False, set(), set(), 0, 1
     if proc.returncode != 0:
         return False, set(), set(), 0, 1

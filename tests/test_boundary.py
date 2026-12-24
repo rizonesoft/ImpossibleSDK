@@ -179,6 +179,8 @@ class Planted(unittest.TestCase):
                     ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/\1/planted\.c"),
                     ("tier", r"(\w+)\.exe: part 'gpu' requires tier 6, which is above tier 5"))}
                 (sdk / of).write_text(whole, encoding="utf-8")
+                if "tier" in refused and refused["tier"]:  # it says what to write
+                    self.assertIn("gpu_desktop.exe: write TIER 6 for gpu_desktop in its CMakeLists.txt, or take out what needs it", said)
                 failed = re.findall(r"^FAILED: .*?(\w+)\.exe", said, re.M)
                 return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe") if path.stem not in failed), said
 
@@ -187,7 +189,7 @@ class Planted(unittest.TestCase):
             self.assertEqual((refused, built), (all_of_them, ["gpu_ok", "no_fault", "only_a_type"]), said)
             app = Path(tmp, "app")
             app.mkdir()
-            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5")):
+            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5.*write \"tier\": 6 for it in app\\.json")):
                 (app / "app.json").write_text(json.dumps({"name": "Planted", "label": "Planted", "version": "0.1.0", "opens": [], "needs": [],
                                                           "programs": [{"name": "Planted", "entry": f"{name}.exe", "tier": tier}]}), encoding="utf-8")
                 with self.subTest(package=name):

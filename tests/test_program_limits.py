@@ -574,11 +574,11 @@ class LateWindow(unittest.TestCase):
 
     def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
         # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window.
-        for program, arguments in ((FIXTURE, ["--paint"]), (BUILD / "hello-window.exe", [])):
-            found = limits.measure(program, arguments, only="resources", whole=True)
-            with self.subTest(program.name):  # each span by itself: the least of them hides one that brings a megabyte
-                self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
-                self.assertLess(max(found["memory_of_spans_kb"]), 256, found)
+        found = limits.measure(FIXTURE, ["--paint"], only="resources", whole=True)  # it may fill its few sizes once, with 20 blocks of each
+        self.assertEqual(words(found, ["memory_growth_kb"]), [], found)
+        found = limits.measure(BUILD / "hello-window.exe", only="resources", whole=True)
+        self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
+        self.assertLess(max(found["memory_of_spans_kb"]), 256, found)  # each by itself: the least of them hides one that brings a megabyte
 
     def test_resources_and_time_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
         for fault, said in (("--hang", "has not answered for 5 s"), ("--end", "ended with 7")):

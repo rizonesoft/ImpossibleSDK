@@ -1995,7 +1995,7 @@ class EffectiveTier(unittest.TestCase):
             (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
             too_low = self._run_app_build(app_dir, out)
             self.assertNotEqual(too_low.returncode, 0)
-            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5")
+            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5.*write \"tier\": 6 for it in app\.json")
             with self.assertRaises(SystemExit) as ctx:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))
