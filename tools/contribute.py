@@ -338,14 +338,18 @@ WORD = re.compile(r"[\w./-]+")
 
 
 def mentions(text, names, bare):
-    """Whether text names one of these files. A longer word around a name that is a file of its own names that one:
-    other/ui/index.json is not ui/index.json, and data.c is not a.c. Any other word that holds a name counts."""
+    """Whether text names one of these files. A word names the file that its longest end from a / on is, whatever stands before it, a
+    folder of somebody's or a name of the repository: SDK/other/ui/index.json is other/ui/index.json and not ui/index.json, and data.c
+    is not a.c. A word that ends in no file counts when it holds one of the names."""
     if any(name in text for name in names if not WORD.fullmatch(name)):
         return True
-    for word in {re.sub(r"\A(\.{0,2}/)+", "", word).rstrip(".") for word in WORD.findall(text)}:
+    for word in {word.rstrip(".") for word in WORD.findall(text)}:
         last = word.rsplit("/", 1)[-1]
-        if word in bare or word in bare.get(last, ()):
-            if word in names or last in names:
+        if last in bare:
+            ends = [word]
+            while "/" in ends[-1]:
+                ends.append(ends[-1].split("/", 1)[1])
+            if last in names or next((end for end in ends if end in bare[last]), None) in names:
                 return True
         elif any(name in word for name in names):
             return True
