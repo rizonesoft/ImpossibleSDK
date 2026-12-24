@@ -423,7 +423,9 @@ The text box of the first controls, completed.
 
 ## 10. Number box
 
-> **Started:** 2026-12-24T09:40Z
+> **Started:** 2026-12-24T11:39Z
+
+**Corrected 2026-12-24:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T09:40Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s10-chain1.md`.
 
 A number typed, stepped or calculated.
 
