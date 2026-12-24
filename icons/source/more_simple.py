@@ -1,12 +1,12 @@
 """The second part of the set: plain signs, stacks and screens, the forty-seventh batch."""
 from core import Part, Path, circle, poly
 from glyphs2 import S, bx, sq
-from more import glyph
+from more import R, glyph
 from more_arrows import RA
 from more_nodes import wire
 
 
-@glyph("Comma", "a comma", styles=RA, offcentre=True)
+@glyph("Comma", "a comma", styles=R, offcentre=True)
 def comma(n):
     x, y, q = S(n, (8.5, 5, 4), (10.5, 6, 5))
     return [Part(circle(x - 0.5, y, q), role="solid", name="dot", join=("tail",)), Part(Path().M(x + q - 1, y).A(S(n, 9, 11), x - q, n - 1.5, sweep=1).s(), name="tail", join=("dot",))]

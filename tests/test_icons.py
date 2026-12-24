@@ -771,6 +771,16 @@ class SecondPartTests(unittest.TestCase):
         self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
 
 
+class AccentGateTests(unittest.TestCase):
+    def test_an_accent_style_without_a_part_in_the_accent_colour_is_refused(self):
+        # Comma and BeakerEmpty had one that was the Regular drawing again, and only the renderer test on GitHub saw it.
+        plain = Part("M1.5 8.5H14.5", name="line")
+        for part, wanted in ((plain, 2), (Part("M1.5 8.5H14.5", name="line", acc=True), 0)):
+            for styles in (("regular", "accent"), ("regular",)):
+                said = checks.gate("X", {"X": {"fn": lambda n: [part], "styles": styles, "small": True, "offcentre": True}})
+                self.assertEqual(sum("no part in the accent colour" in d for d in said), wanted if "accent" in styles else 0)
+
+
 class MarkKindTests(unittest.TestCase):
     def test_a_second_mark_of_one_name_is_refused(self):
         # The symbols that carry the first one would change without a word: SlideTextCall did, by a second handset.

@@ -10915,8 +10915,8 @@
  "BeakerEmpty": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "b56a8cb406822dec",
-  "reviewed": "2026-12-23"
+  "drawing": "6616e5d4897b00ed",
+  "reviewed": "2026-12-24"
  },
  "Fax": {
   "verdict": "PASS",
@@ -10951,8 +10951,8 @@
  "Comma": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "af71e37d7412a646",
-  "reviewed": "2026-12-23"
+  "drawing": "76e60515751ae98d",
+  "reviewed": "2026-12-24"
  },
  "ImageBorder": {
   "verdict": "PASS",

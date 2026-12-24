@@ -1,7 +1,7 @@
 """The second part of the set: things of the house, the lab and the desk, the forty-fifth batch."""
 from core import Part, Path, circle, poly
 from glyphs2 import S, bx, sq
-from more import glyph
+from more import R, glyph
 from more_arrows import RA
 from more_nodes import wire
 
@@ -36,7 +36,7 @@ def timeline(n):
             wire("note0", (1.5, S(n, 3.5, 4.5)), (S(n, 6.5, 8.5), S(n, 3.5, 4.5))), wire("note1", (n - S(n, 6.5, 8.5), S(n, 12.5, 15.5)), (n - 1.5, S(n, 12.5, 15.5)))]
 
 
-@glyph("BeakerEmpty", "an empty flask", styles=RA)
+@glyph("BeakerEmpty", "an empty flask", styles=R)
 def flask(n):
     c, y, b = S(n, (8, 6.5, 14.5), (10, 7.5, 18.5))
     m = 2.5

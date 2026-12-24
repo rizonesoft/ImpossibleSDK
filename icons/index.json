@@ -40481,8 +40481,7 @@
   "role": "text",
   "meaning": "a comma",
   "styles": [
-   "regular",
-   "accent"
+   "regular"
   ],
   "sizes": [
    16,
@@ -42741,8 +42740,7 @@
   "role": "data",
   "meaning": "an empty flask",
   "styles": [
-   "regular",
-   "accent"
+   "regular"
   ],
   "sizes": [
    16,
