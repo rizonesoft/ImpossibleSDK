@@ -151,6 +151,8 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
         raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])
+    if done.stderr:
+        print(done.stderr.strip(), file=sys.stderr)  # what stayed behind
     return json.loads(lines[-1][7:])
 
 
@@ -527,29 +529,24 @@ def on_a_disk(program, made):
     made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
-    return in_time(shutil.copyfile, program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
+    return copy(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
 
 
-def in_time(work, *arguments):
-    """The answer of work, beside this thread: the time that runs out does not interrupt a call into a share that does not answer."""
-    import queue
-    import threading
-    answers = queue.SimpleQueue()
+COPY = "import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])"
 
-    def run():
+
+def copy(source, target):
+    """By a process of its own: the end of time does not interrupt a call into a share that does not answer, and a process that is ended
+    holds its file no more."""
+    with subprocess.Popen([sys.executable, "-c", COPY, str(source), str(target)], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as child:
         try:
-            answers.put((work(*arguments), None))
-        except Exception as why:
-            answers.put((None, why))
-    threading.Thread(target=run, daemon=True).start()
-    while True:
-        try:
-            answer, why = answers.get(timeout=0.1)
-        except queue.Empty:
-            continue
-        if why:
-            raise why
-        return answer
+            while child.poll() is None:
+                time.sleep(0.02)
+        finally:
+            child.kill()
+        if child.returncode:
+            raise NotMeasured(f"the program was not copied from its share: {child.stderr.read().strip()[-300:]}")
+    return target
 
 
 def take_away(folder, tries=50):

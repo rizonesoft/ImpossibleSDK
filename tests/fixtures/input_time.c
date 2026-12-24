@@ -147,14 +147,14 @@ int im_main(void) {
     if (g_brief) CreateThread(NULL, 0, hire, NULL, 0, NULL);
     if (g_start_wait) Sleep((DWORD)g_start_wait);
     if (g_write) {
-        wchar_t folder[MAX_PATH];
-        DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH), done;
+        static wchar_t folder[32768]; /* the longest path of Windows */
+        DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, ARRAYSIZE(folder)), done;
         HANDLE file = CreateFileW(L"input-time.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (file != INVALID_HANDLE_VALUE) {
             WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
             WriteFile(file, L"\n", sizeof *folder, &done, NULL);
-            length = GetModuleFileNameW(NULL, folder, MAX_PATH);
-            if (length && length < MAX_PATH) WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
+            length = GetModuleFileNameW(NULL, folder, ARRAYSIZE(folder));
+            if (length && length < ARRAYSIZE(folder)) WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
             CloseHandle(file);
         }
     }

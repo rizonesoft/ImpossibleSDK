@@ -180,7 +180,7 @@ class Verdict(unittest.TestCase):
         with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
                 mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
                 mock.patch.object(limits.tempfile, "mkdtemp", return_value=r"C:\near") as asked, \
-                mock.patch.object(limits.shutil, "copyfile", side_effect=lambda source, to: to) as copied, \
+                mock.patch.object(limits, "copy", side_effect=lambda source, to: to) as copied, \
                 mock.patch.multiple(limits.os.path, join=lambda *parts: "\\".join(parts), basename=lambda path: path.rsplit("\\", 1)[1]):
             made = []
             self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", made), r"C:\built\x.exe")
@@ -244,17 +244,29 @@ class Verdict(unittest.TestCase):
         program.close.assert_called_once_with()
         self.assertLess(time.monotonic() - begun, 4)
 
-    def test_a_share_that_does_not_answer_is_given_up_in_time(self):
-        answers = threading.Event()
-        self.addCleanup(answers.set)
-        threading.Timer(0.3, _thread.interrupt_main).start()
-        begun = time.monotonic()
-        with self.assertRaises(KeyboardInterrupt):
-            limits.in_time(answers.wait, 20)
-        self.assertLess(time.monotonic() - begun, 5)
-        self.assertEqual(limits.in_time(max, 1, 2), 2)
-        with self.assertRaises(FileNotFoundError):
-            limits.in_time(open, "/no/such/file")
+    def test_a_copy_that_does_not_end_is_given_up_in_time_and_leaves_no_folder(self):
+        def share(path):
+            return "limits-program" not in str(path)
+        hangs = "import sys, time; held = open(sys.argv[2], 'wb'); held.write(b'MZ'); held.flush(); time.sleep(20)"
+        made, begun = [], time.monotonic()
+        with mock.patch.object(limits, "on_a_share", side_effect=share), mock.patch.object(limits, "COPY", hangs):
+            threading.Timer(1, _thread.interrupt_main).start()
+            with self.assertRaises(KeyboardInterrupt):
+                limits.on_a_disk(ROOT / "README.md", made)
+        self.assertLess(time.monotonic() - begun, 10)
+        limits.take_away(made[0])
+        self.assertFalse(Path(made[0]).exists())
+
+    def test_a_copy_that_fails_says_why(self):
+        with tempfile.TemporaryDirectory() as at, self.assertRaisesRegex(limits.NotMeasured, "FileNotFoundError"):
+            limits.copy(Path(at) / "none", Path(at) / "x")
+
+    def test_what_stays_behind_is_said_with_the_numbers_too(self):
+        done = limits.subprocess.CompletedProcess("x", 0, 'RESULT {"a": 1}\n', "x stays: another program holds a file in it\n")
+        with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                mock.patch("private_desktop._wsl_to_win", side_effect=str), mock.patch("sys.stderr") as said:
+            self.assertEqual(limits.measure(ROOT / "README.md"), {"a": 1})
+        self.assertIn("stays", said.write.call_args_list[0].args[0])
 
     def test_a_folder_that_another_program_holds_is_taken_away_when_it_lets_go(self):
         with tempfile.TemporaryDirectory() as at, mock.patch.object(limits.time, "sleep"), mock.patch("sys.stderr") as said:
