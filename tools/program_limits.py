@@ -27,9 +27,11 @@ A program whose app.json says `no_window` is only started: it has to end with 0 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -146,6 +148,9 @@ def too_busy(waits):
         raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
+FOLDER, LONGER = "impossible-limits-", 30  # what the folder's name begins with, and the seconds that the inside has to end by itself
+
+
 def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EACH, whole=False):
     """The numbers of a program, from Windows or WSL. Raises NotMeasured. A build asks for EACH answers in a round; fewer are for
     a test whose program is late by design, where each answer takes seconds, and `whole` for one that asks for each span."""
@@ -155,47 +160,23 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EA
     python = [sys.executable] if windows else private_desktop.find_windows_python()
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []), "--each", str(each), *(["--whole"] if whole else []),
-               "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
-    try:
-        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True, normal_priority=True)
-    except subprocess.TimeoutExpired:
+               "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
+    try:  # what runs inside ends itself in time and takes its folder away
+        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + LONGER, force_private=True, normal_priority=True)
+    except subprocess.TimeoutExpired as late:  # it hangs in a call that nothing interrupts, into a share that does not answer: it has been ended
+        for line in (late.output or "").splitlines():
+            if line.startswith("FOLDER ") and re.fullmatch(FOLDER + r"\w+", line.rpartition("\\")[2]):
+                private_desktop.run([*python, "-B", name(Path(__file__).resolve()), "--take-away", line[7:]], timeout=60)
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
         raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])
+    if done.stderr:
+        print(done.stderr.strip(), file=sys.stderr)  # what stayed behind
     return json.loads(lines[-1][7:])
 
 
 # ---- inside: Windows only, on the private desktop ----
-def near(program, folder):
-    """The program on a disk of Windows: itself, or a copy in `folder` when it is on a share, as all of WSL is. The copy
-    is what Windows reads; the program is still told its own path, where it finds the files beside it."""
-    if not str(program).startswith("\\\\"):
-        return str(program)
-    copy = Path(folder) / str(program).rpartition("\\")[2]
-    shutil.copyfile(program, copy)
-    return str(copy)
-
-
-def away(room):
-    """Takes a folder of this tool away. Windows refuses its mark while its run has it open, and a folder without one is another's."""
-    (room / "in-use").unlink()
-    shutil.rmtree(room, ignore_errors=True)
-    if room.exists():
-        (room / "in-use").touch()  # what Windows still holds goes tomorrow
-
-
-def sweep(room):
-    """Takes away what runs left that were stopped from outside, a day later. One that is still going keeps its folder."""
-    for left in room.parent.glob("impossible-limits-*"):
-        try:
-            if left == room or time.time() - left.stat().st_mtime < 24 * 3600:
-                continue
-            away(left)
-        except OSError:
-            continue
-
-
 class Program:
     def __init__(self, command, home=None, image=None, watch=False):
         import ctypes as c
@@ -586,25 +567,108 @@ def growth(program, limits, whole=False):
     return {**kept, "from_100_to_1000": began, "memory_of_spans_kb": spans}
 
 
-def inside(command, only, limits, each, whole=False):
+def on_a_share(path):
+    """Whether Windows reads it over the network: \\\\server\\share, which WSL's disk is too, or a letter that stands for one."""
     import ctypes
+    path = os.path.realpath(path)  # a folder on a disk can be a link to a share
+    if path.startswith("\\\\?\\") and path[5:6] == ":":
+        path = path[4:]  # a long path of a disk
+    return path.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") == 4  # DRIVE_REMOTE
+
+
+def on_a_disk(program, folder):
+    """The program as somebody starts it. To load a build in WSL from its share took 750 ms where the same file took 110 ms from a
+    disk (2026-12-24): that is the time of the share. A program of the SDK is one file, and folder takes its copy."""
+    if on_a_share(folder):
+        raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
+    return copy(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
+
+
+COPY = "import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])"
+
+
+def copy(source, target):
+    """By a process of its own: the end of time does not interrupt a call into a share that does not answer, and a process that is ended
+    holds its file no more."""
+    with subprocess.Popen([sys.executable, "-I", "-c", COPY, str(source), str(target)], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as child:
+        said = None
+        try:
+            while said is None:
+                try:
+                    said = child.communicate(timeout=0.02)[1]
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            child.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(5)
+        if child.returncode:
+            raise NotMeasured(f"the program was not copied from its share: {said.strip()[-300:]}")
+    return target
+
+
+MARK = "in-use"  # open for as long as its run is, so that Windows does not let another take it
+
+
+def take_away(folder, tries=50):
+    """A scanner of the computer can hold a program for a moment after its end."""
+    for left in reversed(range(tries)):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            return
+        if left:
+            time.sleep(0.1)
+    Path(folder, MARK).touch()  # a later run takes it
+    print(f"{folder} stays: another program holds a file in it", file=sys.stderr)
+
+
+def sweep(room):
+    """Takes away what runs left that were stopped from outside, a day later. One that is still going keeps its folder, and a folder
+    without the mark is another's."""
+    for left in room.parent.glob(FOLDER + "*"):
+        try:
+            if left != room and time.time() - left.stat().st_mtime >= 24 * 3600:
+                (left / MARK).unlink()
+                take_away(left, tries=1)
+        except OSError:
+            continue
+
+
+def inside(command, only, limits, within, each=EACH, whole=False):
+    import _thread
+    import ctypes
+    import threading
     import private_desktop
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, room = None, tempfile.mkdtemp(prefix="impossible-limits-")
-    held = (Path(room) / "in-use").open("w")  # noqa: SIM115 (open for as long as the run is)
+    program, image = None, None
+    far = on_a_share(command[0])  # asked before there is a folder: a share that does not answer cannot be left before the end from outside
+    made = tempfile.mkdtemp(prefix=FOLDER)  # all that stands in it goes with it
+    print("FOLDER " + made, flush=True)  # for the outside, which takes it away when this process has to be ended
+    held = Path(made, MARK).open("w")  # noqa: SIM115 (open for as long as the run is)
+    starting = threading.Lock()  # a program that is half started when the time runs out would be ended by nobody
+
+    def stop():
+        with starting:
+            _thread.interrupt_main()
+    late = threading.Timer(within, stop)
+    late.daemon = True
     try:
-        sweep(Path(room))
-        home, image = Path(room) / "home", near(command[0], room)
-        home.mkdir()
+        late.start()
+        sweep(Path(made))
+        if far:  # Windows reads the copy, and the program is told its own path, where it finds the files beside it
+            image = on_a_disk(command[0], made)
         if only == "start":
-            program = Program(command, home, image, watch=True)
+            with starting:
+                program = Program(command, tempfile.mkdtemp(dir=made), image, watch=True)
             print("RESULT " + json.dumps(result | program.end()))
             return 0
         starts, waits = [], []
         while True:
-            program = Program(command, home, image)
+            home = tempfile.mkdtemp(dir=made)  # each start is a first one
+            with starting:
+                program = Program(command, home, image)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
@@ -651,13 +715,17 @@ def inside(command, only, limits, each, whole=False):
     except NotMeasured as why:
         print(f"{Path(command[0]).name}: {why}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print(f"{Path(command[0]).name}: no end within {within:g} s", file=sys.stderr)
+        return 2
     finally:
+        late.cancel()
         try:
             if program:
                 program.close()
         finally:
             held.close()
-            away(Path(room))
+            take_away(made)
     print("RESULT " + json.dumps(result))
     return 0
 
@@ -672,10 +740,15 @@ def main(argv=None):
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
     parser.add_argument("--each", type=int, default=EACH, help=argparse.SUPPRESS)
     parser.add_argument("--whole", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--within", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--take-away", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.take_away:
+        take_away(args.program)
+        return 0
     if args.inside:
-        return inside([str(args.program), *args.arguments], args.only, args.limits, args.each, args.whole)
+        return inside([str(args.program), *args.arguments], args.only, args.limits, args.within, args.each, args.whole)
     if args.only == "start":
         parser.error("argument --only: invalid choice: 'start': the build asks that, from no_window in app.json")
     try:
