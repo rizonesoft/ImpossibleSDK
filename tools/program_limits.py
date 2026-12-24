@@ -143,15 +143,15 @@ def too_busy(waits):
         raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
-def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EACH):
+def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EACH, whole=False):
     """The numbers of a program, from Windows or WSL. Raises NotMeasured. A build asks for EACH answers in a round; fewer are for
-    a test whose program is late by design, where each answer takes seconds."""
+    a test whose program is late by design, where each answer takes seconds, and `whole` for one that asks for each span."""
     import private_desktop
     windows = os.name == "nt"
     name = str if windows else private_desktop._wsl_to_win
     python = [sys.executable] if windows else private_desktop.find_windows_python()
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
-               *(["--only", only] if only else []), "--each", str(each),
+               *(["--only", only] if only else []), "--each", str(each), *(["--whole"] if whole else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
     try:
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True, normal_priority=True)
@@ -533,12 +533,13 @@ class Program:
         return memory.private, handles.value, *objects
 
 
-def growth(program, limits):
+def growth(program, limits, whole=False):
     """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
     growth above a limit counts only when each of SPANS spans of 900 actions brings as much again. The result
-    has the least of them, and beside it what the actions from 100 to 1,000 kept."""
+    has the least of them, and beside it what the actions from 100 to 1,000 kept, and the memory of each span. With `whole` no
+    span is left out when the verdict is known before."""
     names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
-    began = {}
+    began, spans = {}, []
     for span in range(SPANS):
         program.act(900)
         last = program.sample()
@@ -546,13 +547,14 @@ def growth(program, limits):
             more = max(0, last[i] - first[i]) // (1 if i else 1024)
             kept[name] = min(kept.get(name, more), more)
             began.setdefault(name, more)
-        if all(kept[name] <= limits[name] for name in names):
+        spans.append((last[0] - first[0]) // 1024)
+        if not whole and all(kept[name] <= limits[name] for name in names):
             break
         first = last
-    return {**kept, "from_100_to_1000": began}
+    return {**kept, "from_100_to_1000": began, "memory_of_spans_kb": spans}
 
 
-def inside(command, only, limits, each):
+def inside(command, only, limits, each, whole=False):
     import ctypes
     import private_desktop
     private_desktop.require_private_job()
@@ -609,7 +611,7 @@ def inside(command, only, limits, each):
             program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["restless"] = program.restless
             program.act(100)
-            result |= growth(program, limits)
+            result |= growth(program, limits, whole)
     except NotMeasured as why:
         print(f"{Path(command[0]).name}: {why}", file=sys.stderr)
         return 2
@@ -630,10 +632,11 @@ def main(argv=None):
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
     parser.add_argument("--each", type=int, default=EACH, help=argparse.SUPPRESS)
+    parser.add_argument("--whole", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.inside:
-        return inside([str(args.program), *args.arguments], args.only, args.limits, args.each)
+        return inside([str(args.program), *args.arguments], args.only, args.limits, args.each, args.whole)
     if args.only == "start":
         parser.error("argument --only: invalid choice: 'start': the build asks that, from no_window in app.json")
     try:

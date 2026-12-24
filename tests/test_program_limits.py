@@ -109,8 +109,11 @@ class Verdict(unittest.TestCase):
             program = mock.Mock(sample=mock.Mock(side_effect=[(size, 5, 6, 7) for size in memory]))
             found = limits.growth(program, limits.LIMITS)
             self.assertEqual(found.pop("from_100_to_1000"), {"memory_growth_kb": memory[1] // kb, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
-            self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
+            spans = [(after - before) // kb for before, after in zip(memory, memory[1:])]
+            self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0, "memory_of_spans_kb": spans})
             self.assertEqual(program.act.call_args_list, [mock.call(900)] * asked)
+        program = mock.Mock(sample=mock.Mock(side_effect=[(size * kb, 5, 6, 7) for size in (0, 100, 800, 700)]))
+        self.assertEqual(limits.growth(program, limits.LIMITS, whole=True)["memory_of_spans_kb"], [100, 700, -100])  # all of them, however good the first is
 
     def test_growth_of_what_is_counted_by_the_piece_counts_after_three_spans_whatever_comes_then(self):
         for which, name in enumerate(("handle_growth", "gdi_growth", "user_growth"), 1):
@@ -338,9 +341,10 @@ class LateWindow(unittest.TestCase):
     def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
         # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window.
         for program, arguments in ((FIXTURE, ["--paint"]), (BUILD / "hello-window.exe", [])):
-            found = limits.measure(program, arguments, only="resources")
-            with self.subTest(program.name):
-                self.assertEqual(words(found, ["memory_growth_kb"]), [], found)
+            found = limits.measure(program, arguments, only="resources", whole=True)
+            with self.subTest(program.name):  # each span by itself: the least of them hides one that brings a megabyte
+                self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
+                self.assertLess(max(found["memory_of_spans_kb"]), 256, found)
 
     def test_resources_and_time_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
         for fault, said in (("--hang", "has not answered for 5 s"), ("--end", "ended with 7")):

@@ -40,8 +40,10 @@ static void *win_realloc(void *ctx, void *ptr, size_t old_size, size_t new_size)
         ptr = HeapReAlloc(heap, HEAP_ZERO_MEMORY, ptr, heap_size(new_size));
         if (!ptr) return NULL;
     }
-    /* What the block had beyond its old size is not new to Windows, and may hold bytes from before it was made smaller. */
-    if (new_size > old_size) memset((unsigned char *)ptr + old_size, 0, new_size - old_size);
+    /* Windows clears what it adds. What the block had beyond its old size is not new to it, and may hold bytes from before
+       it was made smaller. */
+    size_t held = heap_size(old_size) < new_size ? heap_size(old_size) : new_size;
+    if (held > old_size) memset((unsigned char *)ptr + old_size, 0, held - old_size);
     return ptr;
 }
 
