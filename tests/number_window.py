@@ -1,5 +1,6 @@
 """The cases of reference/cases/number_box.json in every theme and scale, and what a NumberBox's dump and frame have to say."""
 import struct
+from decimal import Decimal
 
 from scroll_window import places as standing, walk
 from text_window import EDIT, VALUE_AND_TEXT, check_text_frame, same_place
@@ -11,7 +12,8 @@ VIEWS = ("placeholder", "clear", "popup", "popup-last", "popup-rtl", "rtl",
 CASES = len(STATES) + len(VIEWS)
 PARTS = ("HeaderContentPresenter", "BorderElement", "ContentElement", "DeleteButton", "DescriptionPresenter", "UpSpinButton", "DownSpinButton",
          "PopupIndicator", "PopupContentRoot")
-PEER = struct.Struct("<3i52s32s")  # role, actions, enabled, name, inventory id
+PEER = struct.Struct("<4iq52s32s44s")  # role, actions, enabled, the number as a power of 10 and its digits, name, inventory id, text
+NONE = 1000  # the power of a number that is none
 DUMP = 42 * 4 + 4 * PEER.size
 BUTTON = 1
 # By WinUI's control type: IM_ROLE_*, IM_PAT_* and the id in inventory.json.
@@ -40,10 +42,14 @@ def check_peers(spec, said, theirs):
             any("Invoke" not in n["Patterns"] for n in theirs[2:]) or [n["Name"] for n in theirs[2:]] != ["Increase", "Decrease"][:len(theirs) - 2] or \
             theirs[0]["Name"] != spec["properties"].get("Header", ""):
         raise AssertionError(f"{cid}: WinUI's peers are {theirs}")
-    want = [(role, actions, there["IsEnabled"], there["Name"], inventory) for (_, role, actions, inventory, _), there in zip(told, theirs)]
-    ours = [(role, actions, bool(enabled), *(text.split(b"\0")[0].decode() for text in (name, inventory)))
-            for role, actions, enabled, name, inventory in PEER.iter_unpack(said)]
-    if ours != want + [(0, 0, False, "", "")] * (4 - len(want)):
+    value = {"Spinner": lambda n: None if n["Value"] == "NaN" else Decimal(n["Value"]), "Edit": lambda n: n["Value"], "Button": lambda n: ""}
+    want = [(role, actions, there["IsEnabled"], there["Name"], inventory, value[kind](there)) for (kind, role, actions, inventory, _), there in zip(told, theirs)]
+    ours = []
+    for role, actions, enabled, power, digits, *texts in PEER.iter_unpack(said):
+        name, inventory, text = (t.split(b"\0")[0].decode() for t in texts)
+        number = None if power == NONE else Decimal(digits).scaleb(power)
+        ours.append((role, actions, bool(enabled), name, inventory, number if role == PEERS["Spinner"][0] else text))
+    if ours != want + [(0, 0, False, "", "", "")] * (4 - len(want)):
         raise AssertionError(f"{cid}: the peers are {ours}, WinUI's are {want}")
 
 

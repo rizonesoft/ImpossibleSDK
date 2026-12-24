@@ -59,6 +59,9 @@ public sealed class AutomationNode
     public string? ToggleState { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExpandState { get; set; }
+    /// <summary>The number or the text that the peer gives, a number that is none as NaN.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Value { get; set; }
     public List<string> Patterns { get; set; } = new();
     public RectDto Rect { get; set; } = new();
     public List<AutomationNode> Children { get; set; } = new();
@@ -416,6 +419,11 @@ public static class Dump
             Patterns = patterns,
             Rect = rect,
         };
+
+        if (peer.GetPattern(PatternInterface.RangeValue) is Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider range)
+            node.Value = range.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        else if (peer.GetPattern(PatternInterface.Value) is Microsoft.UI.Xaml.Automation.Provider.IValueProvider value)
+            node.Value = value.Value ?? "";
 
         if (menu)
         {

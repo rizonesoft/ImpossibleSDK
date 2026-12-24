@@ -17,6 +17,12 @@ AT_FIRST = {"keeps_what_is_wrong": {"keep": False}, "limits_change": {"min": "0"
 PATTERNS = {"Invoke": 1 << 0, "Value": 1 << 2, "RangeValue": 1 << 3, "Text": 1 << 19}  # IM_PAT_* of ui/peer.h
 
 
+def held(step):
+    """How long the recorder held a button: so long as it was asked to, or until the last step that it saw, since it let go a little late."""
+    asked = int(step["what"].split(" ")[1])
+    return max(asked, round(step["events"][-1]["ms"]) + 5) if asked > 1000 else asked
+
+
 class NumberTrace(Built):
     def same(self, step, box):
         """The box against the real one after the same step. Times come from two clocks and are compared on their own."""
@@ -53,8 +59,7 @@ class NumberTrace(Built):
         if what == "wheel":
             return box("wheel", 60 * 64, 56 * 64, more)
         if what.endswith("SpinButton"):
-            # Its owner let it go a little later than asked: so long as the last step that it did, then.
-            return box.hold("Up" in what, round(step["events"][-1]["ms"]) + 5 if int(more) > 1000 else int(more))
+            return box.hold("Up" in what, held(step))
         *mods, key = what.split("+")
         return box.key(key, sum({"Ctrl": CTRL, "Shift": SHIFT}[m] for m in mods))
 
@@ -103,7 +108,7 @@ class NumberTrace(Built):
                         continue
                     real = [event["ms"] for event in step["events"]]
                     box.number("value", step["events"][0]["from"])
-                    own = [event[2] for event in box.hold("Up" in step["what"], round(real[-1]) + 5)["events"]]
+                    own = [event[2] for event in box.hold("Up" in step["what"], held(step))["events"]]
                     with self.subTest(case=name, what=step["what"]):
                         self.assertEqual(len(own), len(real))
                         self.assertLessEqual(max(abs(a - b) for a, b in zip(own, real)), 60)

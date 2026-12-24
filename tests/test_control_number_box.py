@@ -190,6 +190,35 @@ class Control(Built):
             box.mouse("@down", 260, 30), box("@cancel", 260 * 64, 30 * 64)
             self.assertEqual(box("time", 1200)["events"], [])
 
+    def test_a_finger_on_the_button_that_empties_the_text(self):
+        """It stands beside the two others, and each press goes to the one it is on."""
+        for rtl in (0, 1):
+            with NumberBox(self.exe) as box:
+                box("rtl", rtl), box("buttons", INLINE), box("focus", 1)
+                for x, text in ((149, ""), (184, ""), (187, ""), (189, "6"), (222, "6"), (225, "4"), (259, "4")):
+                    box("value", "5e0"), box("time", 600)
+                    self.assertEqual(box.is_["clear"], 1)
+                    with self.subTest(rtl=rtl, x=x):
+                        box.mouse("@down", 300 - x if rtl else x, 56)
+                        self.assertEqual(box.mouse("@up", 300 - x if rtl else x, 56)["text"], text)
+
+    def test_a_held_button_waits_while_the_pointer_is_away(self):
+        with NumberBox(self.exe) as box:
+            box("value", "5e0"), box("buttons", INLINE), box.mouse("move", 200, 56), box.mouse("down", 200, 56)
+            self.assertEqual(box("time", 700)["value"] > 7, True)
+            was = box("leave", 0, 0)["value"]
+            self.assertEqual((box("time", 2000)["value"], box.is_["states"][1]), (was, "Normal"))
+            box.mouse("move", 200, 56)
+            self.assertGreater(box("time", 200)["value"], was)
+            box.mouse("up", 200, 56)
+
+    def test_what_is_being_composed_counts_before_a_step(self):
+        for step in (lambda box: box("wheel", 60 * 64, 56 * 64, 120), lambda box: box.mouse("down", 200, 56), lambda box: box.mouse("@down", 200, 56)):
+            with NumberBox(self.exe) as box:
+                box("value", "5e0"), box("buttons", INLINE), box("focus", 1), box("select", 0, 1), box("compose", hexed("12"))
+                step(box)
+                self.assertEqual((box.is_["value"], box.is_["text"]), (13, "13"))
+
     def test_the_popup_is_there_with_the_focus_and_takes_all_presses(self):
         with NumberBox(self.exe) as box:
             box("value", "5e0"), box("buttons", COMPACT)

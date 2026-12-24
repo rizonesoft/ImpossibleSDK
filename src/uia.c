@@ -397,31 +397,93 @@ static double ten_to(int power) {
     return v;
 }
 
-/* As many digits as every double keeps, so that 0.1 is one tenth again. */
+/* A number in all its digits, the last one first. The smallest one here, 10 to the -41st, has 150 of them. */
+#define EXACT 160
+typedef struct exact {
+    uint8_t d[EXACT];
+    int n;
+} exact;
+
+static void take_times(exact *x, unsigned by) {
+    unsigned carry = 0;
+    for (int i = 0; i < x->n || carry; i++) {
+        if (i == EXACT) return; /* cannot be: see above */
+        if (i == x->n) x->d[x->n++] = 0;
+        const unsigned v = x->d[i] * by + carry;
+        x->d[i] = (uint8_t)(v % 10u);
+        carry = v / 10u;
+    }
+}
+
+static exact exact_of(uint64_t v) {
+    exact x = {{0}, 0};
+    for (; v; v /= 10u) x.d[x.n++] = (uint8_t)(v % 10u);
+    return x;
+}
+
+/* The shortest number that is this double and no other, as real programs show one: 0.1 is one tenth again. A whole one is itself. */
 bool im_uia_double_to_number(double v, im_number *out) {
     if (!out || (v != v) || ((v - v) != 0.0)) return false;
     const double size = v < 0.0 ? -v : v;
-    if (size >= ten_to(IM_NUMBER_POWER)) return false;
+    if (size >= 1e40) return false;
+    if (size < 1e18 && (double)(int64_t)size == size) {
+        *out = im_number_make((int64_t)v, 0);
+        return true;
+    }
+    if (size < 1e-41) {
+        *out = im_number_make(0, 0);
+        return true;
+    }
+    /* size is m times 2 to the e, and what lies within half of its last bit is read as it. Both are written out in units of 10 to `power`,
+       four times finer, so that half a bit is whole. Just below a power of 2 the doubles stand twice as close, and there is half the room. */
+    const union { double d; uint64_t bits; } raw = {size};
+    const uint64_t fraction = raw.bits & ((1ull << 52) - 1u);
+    exact all = exact_of((fraction | 1ull << 52) << 2), room = exact_of(2u);
     int power = 0;
-    double scaled = size;
-    while (size > 0.0 && scaled < 1e14 && power > -2 * IM_NUMBER_POWER) {
-        power--;
-        scaled = -power <= 22 ? size * ten_to(-power) : size * 1e22 * ten_to(-power - 22);
+    for (int e = (int)(raw.bits >> 52) - 1075 - 2; e; e += e < 0 ? 1 : -1) {
+        const unsigned by = e < 0 ? 5u : 2u;
+        if (e < 0) power--;
+        take_times(&all, by);
+        take_times(&room, by);
     }
-    while (scaled >= 1e15) {
-        power++;
-        scaled = power <= 22 ? size / ten_to(power) : size / 1e22 / ten_to(power - 22);
+    for (int digits = 15;; digits++) {
+        const int off = all.n - digits; /* so many digits go */
+        const bool up = off > 0 && all.d[off - 1] >= 5u;
+        /* The way to the rounded number, digit by digit: what goes, or what is missing to the next one. */
+        exact way = {{0}, off > 0 ? off : 0};
+        unsigned carry = 1;
+        for (int i = 0; i < way.n; i++) {
+            const unsigned one = up ? 9u - all.d[i] + carry : all.d[i];
+            way.d[i] = (uint8_t)(one % 10u);
+            carry = one / 10u;
+        }
+        if (!fraction && !up) take_times(&way, 2u);
+        int order = 0; /* of the way against the room */
+        for (int i = 0; i < EXACT; i++) {
+            const int a = i < way.n ? way.d[i] : 0, b = i < room.n ? room.d[i] : 0;
+            if (a != b) order = a < b ? -1 : 1;
+        }
+        if ((order > 0 || (!order && fraction & 1u)) && digits < 17) continue; /* the middle of two is read as the even one */
+        int64_t kept = up;
+        for (int i = all.n - 1; i >= way.n; i--) kept = (kept - up) * 10 + all.d[i] + up;
+        *out = im_number_make(v < 0.0 ? -kept : kept, power + way.n);
+        return !out->none;
     }
-    const int64_t digits = (int64_t)(scaled + 0.5);
-    *out = im_number_make(v < 0.0 ? -digits : digits, power);
-    return !out->none;
 }
 
+/* The double whose number this is. Where none is, or several are since all numbers end at the 40th decimal, the nearest but one at worst. */
 double im_uia_number_to_double(im_number v, double none) {
     if (v.none) return none;
     const double d = (double)v.digits;
-    if (v.power >= 0) return v.power <= 22 ? d * ten_to(v.power) : d * 1e22 * ten_to(v.power - 22);
-    return v.power >= -22 ? d / ten_to(-v.power) : d / 1e22 / ten_to(-v.power - 22);
+    const double about = v.power >= 0 ? (v.power <= 22 ? d * ten_to(v.power) : d * 1e22 * ten_to(v.power - 22))
+                                      : v.power >= -22 ? d / ten_to(-v.power) : d / 1e22 / ten_to(-v.power - 22);
+    for (int i = 0; i < 5 && v.digits; i++) { /* it, and two on each side of it */
+        union { double d; int64_t bits; } other = {about};
+        other.bits += i & 1 ? (i + 1) / 2 : -(i / 2);
+        im_number back;
+        if (im_uia_double_to_number(other.d, &back) && im_number_compare(back, v) == 0) return other.d;
+    }
+    return about;
 }
 
 void im_uia_dip_rect_to_screen(const im_uia_bridge *bridge, im_rect dip, struct UiaRect *out_rc) {

@@ -133,7 +133,8 @@ class Number(unittest.TestCase):
         numbers = Numbers(self.exe)
         right = {"2+3*4": "14", "0.1+0.2": "0.3", "100-99.9": "0.1", "1/8": "0.125", "2^10": "1024", "2^-2": "0.25", "1.1^2": "1.21", "(1+2)*(3+4)": "21",
                  "999999999999999999+0": "999999999999999999", "0.1*0.1*0.1": "0.001", "1/3*3": "0.999999999999999999", "(-1)^1000000000001": "-1",
-                 "1^999999999999": "1", "0^5": "0", "0^0": "1", "10^39": "1e39", "-1/8": "-0.125", "7/7/7*49": "6.99999999999999999"}
+                 "1^999999999999": "1", "0^5": "0", "0^0": "1", "10^39": "1e39", "-1/8": "-0.125", "10^-40": "1e-40", "10^-41": "0", "(1/4)^-2": "16", "0.1^-39": "1e39", "0.01^20": "1e-40",
+                  "7/7/7*49": "6.99999999999999999"}
         wrong = ["2++3", "2+", "(", ")", "()", "2)", "((2)", "2 2", "", "+", "a", "2+a", "10^40", "10^39*10", "0^-1", "2^0.5", "1.2.3", "1,00", "--2", "2^99999",
                  "(" * 65 + "1" + ")" * 65, "2=", "\0", "\u00a02", "\xff"]
         for text in [*right, *wrong]:
@@ -145,6 +146,28 @@ class Number(unittest.TestCase):
         for text, answer in zip(wrong, answers[len(right):]):
             with self.subTest(text=text):
                 self.assertIsNone(answer)
+
+    def test_a_separator_that_is_also_a_sign(self):
+        """Persian writes a half as 0/5, and what is written has to be read back."""
+        numbers = Numbers(self.exe)
+        numbers.form("fa-IR")
+        asked = {"\u06f0/\u06f5": "0.5", "0/5": "0.5", "-0/5": "-0.5", "1/5*2": "3", "/5+1": "1.5", "6 / 3": "2", "6/(3)": "2", "(6)/3": "2", "1/5 / 0/5": "3", "2^-1/1": None, "6/": None}
+        for text in asked:
+            numbers.ask("sum", text)
+        for (text, want), answer in zip(asked.items(), numbers.answers(), strict=True):
+            with self.subTest(text=text):
+                self.assertEqual(answer and answer[0], want and Decimal(want))
+
+    def test_the_largest_numbers_are_written_and_too_large_ones_are_none(self):
+        numbers = Numbers(self.exe)
+        numbers.ask("write", 999999999999999999, 22), numbers.ask("write", -999999999999999999, 22)
+        for digits, power in ((10, 2 ** 31 - 1), (1, 40), (-1, 2 ** 31 - 1), (999999999999999999, 23)):
+            numbers.ask("write", digits, power)
+        numbers.ask("write", 9223372036854775807, -2 ** 31)
+        numbers.look(0, 2, 0, 25, -2)
+        numbers.ask("write", 1, 39)
+        most = "9" * 10 + "0" * 30
+        self.assertEqual([text for _, text in numbers.answers()], [most, "-" + most, "", "", "", "", "0", "1" + "0" * 39 + ".00"])
 
     def test_arithmetic_is_that_of_decimal(self):
         chance = random.Random(7)

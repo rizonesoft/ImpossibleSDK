@@ -1,6 +1,6 @@
 /* Impossible UI: WinUI's NumberBox: a number that the user types, steps or calculates. Portable.
    Its look is the compiled template of controls/dev/NumberBox/NumberBox.xaml (MIT) of the pinned microsoft-ui-xaml, its rules are those of
-   NumberBox.cpp there, and what it does was recorded from the real control: reference/number_trace.json, tests/test_number_box.py. */
+   NumberBox.cpp there, and what it does was recorded from the real control: reference/number_trace.json, tests/test_control_number_box.py and tests/test_number_trace.py. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

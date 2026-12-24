@@ -13,11 +13,11 @@ static const im_number NONE = {0, 0, true}, ZERO = {0, 0, false}, ONE = {1, 0, f
 static uint64_t size_of(int64_t v) { return v < 0 ? 0u - (uint64_t)v : (uint64_t)v; }
 
 /* The number of a row of decimal digits, the first one the largest, whose last one stands for 10 to `power`. `more` tells that
-   something that is not 0 follows them. */
-static im_number from_digits(const uint8_t *d, int count, int32_t power, bool negative, bool more) {
+   something that is not 0 follows them. One that is not `bounded` may be of any size, as a step of a calculation is. */
+static im_number of_row(const uint8_t *d, int count, int32_t power, bool negative, bool more, bool bounded) {
     int first = 0;
     while (first < count && !d[first]) first++;
-    if (first == count || count - first + power <= -IM_NUMBER_POWER) return ZERO;
+    if (first == count || (bounded && count - first + power <= -IM_NUMBER_POWER)) return ZERO;
     int last = count;
     uint64_t v = 0;
     if (count - first > IM_NUMBER_DIGITS) last = first + IM_NUMBER_DIGITS;
@@ -31,8 +31,11 @@ static im_number from_digits(const uint8_t *d, int count, int32_t power, bool ne
             }
     }
     power += count - last;
-    return im_number_make(negative ? -(int64_t)v : (int64_t)v, power);
+    const im_number all = {negative ? -(int64_t)v : (int64_t)v, power, false};
+    return bounded ? im_number_make(all.digits, power) : all;
 }
+
+static im_number from_digits(const uint8_t *d, int count, int32_t power, bool negative, bool more) { return of_row(d, count, power, negative, more, true); }
 
 static int digits_of(uint64_t v, uint8_t out[20]) {
     int n = 0;
@@ -46,7 +49,8 @@ static int digits_of(uint64_t v, uint8_t out[20]) {
 im_number im_number_none(void) { return NONE; }
 
 im_number im_number_make(int64_t digits, int32_t power) {
-    if (!digits) return ZERO;
+    if (!digits || power < -IM_NUMBER_POWER - 20) return ZERO; /* 19 digits at most */
+    if (power >= IM_NUMBER_POWER) return NONE;
     while (digits % 10 == 0) {
         digits /= 10;
         power++;
@@ -139,7 +143,7 @@ static im_number minus(im_number a) {
 
 im_number im_number_subtract(im_number a, im_number b) { return im_number_add(a, minus(b)); }
 
-im_number im_number_multiply(im_number a, im_number b) {
+static im_number product(im_number a, im_number b, bool bounded) {
     if (a.none || b.none) return NONE;
     uint8_t x[20], y[20], out[40] = {0};
     const int n = digits_of(size_of(a.digits), x), m = digits_of(size_of(b.digits), y);
@@ -152,8 +156,10 @@ im_number im_number_multiply(im_number a, im_number b) {
         }
         out[i] = (uint8_t)carry;
     }
-    return from_digits(out, n + m, a.power + b.power, (a.digits < 0) != (b.digits < 0), false);
+    return of_row(out, n + m, a.power + b.power, (a.digits < 0) != (b.digits < 0), false, bounded);
 }
+
+im_number im_number_multiply(im_number a, im_number b) { return product(a, b, true); }
 
 im_number im_number_divide(im_number a, im_number b) {
     if (a.none || b.none || !b.digits) return NONE;
@@ -197,8 +203,11 @@ im_number im_number_round(im_number a, int digits) {
     uint8_t d[20];
     const int over = digits_of(size_of(a.digits), d) - digits;
     if (over <= 0) return a;
-    const im_number r = to_whole((im_number){a.digits, -over, false});
-    return r.none ? r : im_number_make(r.digits, r.power + a.power + over);
+    const im_number r = to_whole((im_number){a.digits, -over, false}), near = im_number_make(r.digits, r.power + a.power + over);
+    if (!near.none) return near;
+    int64_t kept = a.digits; /* the nearest is larger than any number: the largest one with so many digits */
+    for (int i = 0; i < over; i++) kept /= 10;
+    return im_number_make(kept, a.power + over);
 }
 
 /* ---- Read. ---- */
@@ -340,11 +349,10 @@ static bool power_of(im_number a, im_number b, im_number *out) {
     if (n > MOST_POWER || n < -MOST_POWER || (!a.digits && n < 0)) return false;
     im_number v = ONE, square = a;
     for (uint64_t left = size_of(n); left; left >>= 1) {
-        if (left & 1u) v = im_number_multiply(v, square);
-        if (left > 1u) square = im_number_multiply(square, square);
-        if (v.none || square.none) return false;
+        if (left & 1u) v = product(v, square, false);
+        if (left > 1u) square = product(square, square, false);
     }
-    *out = n < 0 ? im_number_divide(ONE, v) : v;
+    *out = n < 0 ? im_number_divide(ONE, v) : im_number_make(v.digits, v.power);
     return !out->none;
 }
 
@@ -382,8 +390,19 @@ bool im_number_calculate(const char *utf8, size_t len, const im_number_format *f
             at++;
         } else if (wants_number) {
             size_t end = at + (c == '-');
-            while (end < len && !blank(utf8[end]) && !(utf8[end] == '-' || utf8[end] == '+' || utf8[end] == '/' || utf8[end] == '*' ||
-                                                      utf8[end] == '(' || utf8[end] == ')' || utf8[end] == '^')) end++;
+            for (bool behind = false; end < len; end++) {
+                /* The separator of some languages is a sign of a sum: Persian writes a half as 0/5. Before a digit it is the separator, once
+                   in a number; 6 / 3 with spaces is a division there, and so is 6/(3). */
+                int digit, kind;
+                const size_t n = behind ? 0u : begins(utf8 + end, len - end, format->decimal_sep);
+                if (n && digit_at(utf8 + end + n, len - end - n, format, &digit, &kind)) {
+                    behind = true;
+                    end += n - 1u;
+                    continue;
+                }
+                if (blank(utf8[end]) || utf8[end] == '-' || utf8[end] == '+' || utf8[end] == '/' || utf8[end] == '*' ||
+                    utf8[end] == '(' || utf8[end] == ')' || utf8[end] == '^') break;
+            }
             if (count == MOST_DEEP || !im_number_read(utf8 + at, end - at, format, &values[count])) return false;
             count++;
             wants_number = false;
@@ -440,7 +459,10 @@ size_t im_number_write(im_number value, const im_number_look *look, const im_num
     const im_number_look plain = {0};
     if (!look) look = &plain;
     value = im_number_round(value, SHOWN_DIGITS);
-    if (!look->step.none && look->step.digits > 0) value = im_number_multiply(to_whole(im_number_divide(value, look->step)), look->step);
+    if (!look->step.none && look->step.digits > 0) {
+        const im_number stepped = im_number_multiply(to_whole(im_number_divide(value, look->step)), look->step);
+        if (!stepped.none) value = stepped; /* a number so large that its steps cannot be counted has none that show */
+    }
     if (value.none) return 0u;
     uint8_t d[20];
     const int n = value.digits ? digits_of(size_of(value.digits), d) : 0;

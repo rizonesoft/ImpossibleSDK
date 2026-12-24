@@ -254,6 +254,10 @@ bool im_button_set_hover(im_button *btn, bool hovered, uint32_t now_ms) {
     if (!btn) return false;
     bool prev = btn->pointer_over;
     btn->pointer_over = hovered;
+    if (!hovered && btn->pointer_pressed) { /* a held button that the pointer has left waits for it, as after a move beside it */
+        btn->pointer_inside_press = false;
+        if (btn->repeat_armed) btn->repeat_paused = true;
+    }
     return sync_visual_state(btn, now_ms) || (prev != hovered);
 }
 

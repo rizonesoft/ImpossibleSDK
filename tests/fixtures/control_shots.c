@@ -683,9 +683,9 @@ static bool inspect_number_box(im_number_box *nb) {
     dump[36] = nb->up.is_enabled, dump[37] = nb->down.is_enabled;
     const im_rect shadow = im_number_box_popup(nb);
     dump[38] = shadow.left, dump[39] = shadow.top, dump[40] = shadow.right, dump[41] = shadow.bottom;
-    /* The box, its text and its two buttons as a screen reader hears of them: role, actions, state, name and inventory id, all 0 for one
-       that is not there. */
-    struct { int32_t role, patterns, on; char name[52], id[32]; } said[4] = {{0}};
+    /* The box, its text and its two buttons as a screen reader hears of them: role, actions, state, the number (10 to a power of 1000 when it
+       is none), name, inventory id and text, all 0 for one that is not there or has none. */
+    struct { int32_t role, patterns, on, power; int64_t digits; char name[52], id[32], text[44]; } said[4] = {{0}};
     im_peer_id all[8] = {id};
     uint32_t count = 0;
     bool ok = im_peer_get_children(&tree, id, all + 1, 7u, &count) == IM_PEER_OK && count < 4u;
@@ -697,6 +697,11 @@ static bool inspect_number_box(im_number_box *nb) {
         if (!ok) break;
         said[i].role = one.role, said[i].patterns = (int32_t)one.pattern_mask, said[i].on = (one.effective_state_flags & IM_PEER_STATE_ENABLED) != 0;
         for (size_t j = 0; one.inventory_id[j] && j + 1u < sizeof said[i].id; j++) said[i].id[j] = one.inventory_id[j];
+        im_peer_range_info range;
+        if (one.pattern_mask & IM_PAT_RANGE_VALUE) {
+            ok = im_peer_range_get(&tree, all[i], &range) == IM_PEER_OK;
+            said[i].digits = range.value.digits, said[i].power = range.value.none ? 1000 : range.value.power;
+        } else if (one.pattern_mask & IM_PAT_VALUE) ok = im_peer_get_value(&tree, all[i], said[i].text, sizeof said[i].text, &len) == IM_PEER_OK && len < sizeof said[i].text;
     }
     im_peer_tree_destroy(&tree);
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);

@@ -151,7 +151,13 @@ static bool is_empty(const char *s, size_t len) {
 /* ValidateInput. False when the box is gone. */
 static bool validate(im_number_box *nb, uint32_t now_ms) {
     /* 12345678901 is written as 12345678900. A real NumberBox reads that back, and the number is another one without any edit; here it stays. */
-    if (as_written(nb)) return write_text(nb, now_ms);
+    if (nb->text.composed_len) { /* what an input method shows counts as typed */
+        guard g;
+        enter(nb, &g);
+        im_text_box_select(&nb->text, nb->text.edit.len, nb->text.edit.len);
+        if (!leave(nb, &g)) return false;
+    }
+    if (as_written(nb)) return !nb->unwritten || write_text(nb, now_ms);
     const char *s = nb->text.edit.text;
     const size_t len = nb->text.edit.len;
     im_number typed = im_number_none();
@@ -296,9 +302,11 @@ static im_rect finger_target(const im_number_box *nb, bool up) {
         r.top -= (least - high) / 2;
         r.bottom = r.top + least;
     }
+    /* Beside a button that empties the text there is only the column, and the two share it: that button keeps its own 40. */
     const im_rect box = nb->text.parts.box;
-    if (nb->text.flow_rtl) r.left = up ? box.left + least : box.left, r.right = r.left + least;
-    else r.right = up ? box.right - least : box.right, r.left = r.right - least;
+    const im_fixed wide = nb->text.clear_visible ? COLUMN / 2 : least;
+    if (nb->text.flow_rtl) r.left = up ? box.left + wide : box.left, r.right = r.left + wide;
+    else r.right = up ? box.right - wide : box.right, r.left = r.right - wide;
     return r;
 }
 
