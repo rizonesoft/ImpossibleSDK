@@ -3,11 +3,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "draw.h"
-#include "input.h"
+#include "engine.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* The router of input.h, which a control that takes gestures does not need. */
+typedef struct im_input_router im_input_router;
 
 /* Maximum simultaneous contacts tracked by im_gesture_recognizer. */
 #define IM_GESTURE_MAX_CONTACTS 16
@@ -78,7 +81,10 @@ typedef struct im_gesture_contact {
     im_fixed start_y;
     im_fixed last_x;
     im_fixed last_y;
-    im_fixed vel_x;         /* smoothed velocity in 16.16 DIPs/sec */
+    im_fixed path_x[8], path_y[8]; /* where it was lately, the newest last */
+    uint32_t path_ms[8];
+    uint32_t path_count;
+    im_fixed vel_x;         /* velocity over the last 80 ms in 16.16 DIPs/sec */
     im_fixed vel_y;
     uint32_t down_ms;
     uint32_t last_ms;

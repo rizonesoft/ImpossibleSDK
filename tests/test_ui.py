@@ -764,6 +764,67 @@ class Generated(unittest.TestCase):
                 "STATE NoBorder: setters=0 anims=0",
                 "STATE AccentColorBorder: setters=1 anims=0",
             ],
+            "DefaultScrollViewStyle (controls:ScrollView)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=PART_Root",
+                "ELEM[1] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[2] parent=0 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[3] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[5] parent=0 IM_ELEM_SCROLL_PRESENTER name=PART_ScrollPresenter",
+                "ELEM[6] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[7] parent=6 IM_ELEM_SCROLL_BAR name=PART_HorizontalScrollBar",
+                "ELEM[8] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=PART_VerticalScrollBar",
+                "ELEM[10] parent=0 IM_ELEM_BORDER name=PART_ScrollBarsSeparator",
+                "GROUP ScrollingIndicatorStates: states=3 transitions=2",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarsSeparatorStates: states=6 transitions=2",
+                "STATE ScrollBarsSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarsSeparatorCollapsedDisabled: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorDisplayedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarsSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsed dur=0ms anims=1",
+                "TRANSITION ScrollBarsSeparatorExpanded -> ScrollBarsSeparatorCollapsedDisabled dur=0ms anims=1",
+                "GROUP ContentClippingStates: states=2 transitions=0",
+                "STATE ContentClipped: setters=0 anims=0",
+                "STATE ContentNotClipped: setters=1 anims=0",
+            ],
+            "DefaultScrollViewerStyle (ScrollViewer)": [
+                "ELEM[0] parent=-1 IM_ELEM_BORDER name=Root",
+                "ELEM[1] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[2] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[5] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[6] parent=1 IM_ELEM_SCROLL_CONTENT_PRESENTER name=ScrollContentPresenter",
+                "ELEM[7] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[8] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[9] parent=8 IM_ELEM_SCROLL_BAR name=VerticalScrollBar",
+                "ELEM[10] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[11] parent=10 IM_ELEM_SCROLL_BAR name=HorizontalScrollBar",
+                "ELEM[12] parent=1 IM_ELEM_BORDER name=ScrollBarSeparator",
+                "GROUP ScrollingIndicatorStates: states=4 transitions=4",
+                "STATE NoIndicator: setters=0 anims=0",
+                "STATE TouchIndicator: setters=0 anims=2",
+                "STATE MouseIndicator: setters=0 anims=2",
+                "STATE MouseIndicatorFull: setters=0 anims=2",
+                "TRANSITION MouseIndicator -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> NoIndicator dur=0ms anims=2",
+                "TRANSITION MouseIndicatorFull -> MouseIndicator dur=0ms anims=2",
+                "TRANSITION TouchIndicator -> NoIndicator dur=0ms anims=2",
+                "GROUP ScrollBarSeparatorStates: states=4 transitions=1",
+                "STATE ScrollBarSeparatorCollapsed: setters=0 anims=0",
+                "STATE ScrollBarSeparatorExpanded: setters=0 anims=1",
+                "STATE ScrollBarSeparatorExpandedWithoutAnimation: setters=0 anims=1",
+                "STATE ScrollBarSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
+                "TRANSITION ScrollBarSeparatorExpanded -> ScrollBarSeparatorCollapsed dur=0ms anims=1",
+            ],
         }
         self.assertEqual(blocks, expected_inventory)
 
@@ -891,6 +952,48 @@ class TemplateCompiler(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn(f"{path}:7:", res.stderr)
         self.assertIn("unknown animation", res.stderr)
+
+    def _run_storyboard(self, *lines):
+        """The animations of one state, the first of them on line 7."""
+        return self._run_fixture(
+            '<ControlTemplate TargetType="ScrollViewer">\n  <Grid x:Name="Root" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+            '    <VisualStateManager.VisualStateGroups>\n      <VisualStateGroup x:Name="G">\n        <VisualState x:Name="S">\n'
+            '          <Storyboard>\n' + "\n".join(lines) + '\n          </Storyboard>\n        </VisualState>\n      </VisualStateGroup>\n'
+            '    </VisualStateManager.VisualStateGroups>\n    <ScrollBar x:Name="Bar" />\n  </Grid>\n</ControlTemplate>\n')
+
+    def test_an_animation_can_begin_later(self):
+        fade = '<DoubleAnimation {} Duration="0:0:0.1" Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="1" />'
+        good, _ = self._run_storyboard(fade.format('BeginTime="0:0:0.4"'))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        bad, path = self._run_storyboard(fade.format('BeginTime="soon"'))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn(f"{path}:7:", bad.stderr)
+
+    def test_an_indicator_mode_is_one_of_the_three(self):
+        keys = ('<ObjectAnimationUsingKeyFrames Storyboard.TargetName="Bar" Storyboard.TargetProperty="{}">',
+                '<DiscreteObjectKeyFrame KeyTime="0"><DiscreteObjectKeyFrame.Value>',
+                '<ScrollingIndicatorMode>{}</ScrollingIndicatorMode>',
+                '</DiscreteObjectKeyFrame.Value></DiscreteObjectKeyFrame></ObjectAnimationUsingKeyFrames>')
+        for prop, mode, good in (("IndicatorMode", "TouchIndicator", True), ("IndicatorMode", "Sideways", False), ("Visibility", "None", False)):
+            with self.subTest(prop=prop, mode=mode):
+                res, path = self._run_storyboard(keys[0].format(prop), keys[1], keys[2].format(mode), keys[3])
+                self.assertEqual(res.returncode == 0, good, res.stderr)
+                if not good:
+                    self.assertIn(f"{path}:9:", res.stderr)
+
+    def test_scroll_presenter_belongs_to_its_own_namespace(self):
+        sheet = '<ControlTemplate TargetType="ScrollViewer" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:p="using:Microsoft.UI.Xaml.Controls.Primitives">\n  <{} ZoomMode="Enabled" />\n</ControlTemplate>\n'
+        good, _ = self._run_fixture(sheet.format("p:ScrollPresenter"))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for wrong, said in (("ScrollPresenter", "namespace"), ("p:Grid", "namespace")):
+            with self.subTest(element=wrong):
+                res, path = self._run_fixture(sheet.format(wrong).replace(' ZoomMode="Enabled"', ""))
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn(f"{path}:2:", res.stderr)
+                self.assertIn(said, res.stderr)
+        unknown, path = self._run_fixture(sheet.format("p:ScrollPresenter").replace("ZoomMode", "ZoomMood"))
+        self.assertNotEqual(unknown.returncode, 0)
+        self.assertIn("ZoomMood", unknown.stderr)
 
     def test_refuses_unknown_binding_mode_with_file_and_line(self):
         xaml = (
@@ -1830,6 +1933,10 @@ class TemplateCompiler(unittest.TestCase):
             "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
             "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
@@ -3194,7 +3301,7 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4100,6 +4207,10 @@ class Drawing(unittest.TestCase):
                            f"menu_checked={int(bool(fields.get('IsChecked')))}",
                            f"menu_disabled={int(not fields.get('IsEnabled', True))}",
                            f"menu_hint={_esc(fields.get('KeyboardAcceleratorTextOverride', ''))}"])
+        if ctrl_kind == "ScrollView":
+            size, view = spec["children"][0]["properties"], props.get("View", [0, 0, 1])
+            kv.extend([f"scroll_w={size['Width']}", f"scroll_h={size['Height']}", f"scroll_x={view[0]}", f"scroll_y={view[1]}",
+                       f"scroll_zoom={round(view[2] * 100)}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):
@@ -4138,6 +4249,31 @@ class Drawing(unittest.TestCase):
         self.assertEqual(len(pixels), 480 * 32 * 4)
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
+
+    def test_every_scroll_view_frame_is_drawn(self):
+        """All that the live comparison asks for, before a real ScrollView has to be there."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from scroll_window import DUMP, drawn, in_frame, real, state_matrix
+        rows = [r for r in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), 15 * 2)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                asked, own = real(row), {"CanContentRenderOutsideBounds", "PresenterClip"}
+                for key in ("control", "children", "frame", "flow_direction", "theme", "scale"):  # another control is no proof of this one
+                    self.assertEqual(asked[key], row[key], row["id"])
+                self.assertLessEqual({key for key, _ in row["properties"].items() ^ asked["properties"].items()}, own, row["id"])
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                larger = drawn(row)
+                self.assertEqual(larger, (420, 308) if row.get("state") == "ContentNotClipped" else (width, height), row["id"])
+                lines = b"".join(bytes([y % 251]) * 4 * larger[0] for y in range(larger[1]))
+                self.assertEqual(in_frame(row, lines), b"".join(bytes([y]) * 4 * width for y in range(height)))
+                kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [])
+                path.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
+                                            ref_run.to_win_path(path)], capture_output=True, timeout=60)
+                self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -10268,6 +10404,7 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
         def deps_of(src_path: Path, extra_inc=()):
             cmd = [str(cc), "-MM", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode")]
@@ -10412,10 +10549,10 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
-            "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
+            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
-            "text.c", "theme.c", "theme_data.c", "transform.c",
+            "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
@@ -10423,6 +10560,7 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
 
         with tempfile.TemporaryDirectory(prefix="eng_two_") as td:
@@ -11444,7 +11582,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 55 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -12278,6 +12416,17 @@ int main() {
     CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 100 * IM_ONE) == IM_PEER_OK, "1M rows 100% scroll");
     im_peer_scroll_info sinfo{};
     CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "1M rows 100% readback");
+    im_listview_set_enabled(&lv, false);
+    CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
+          im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list that is off is not scrolled");
+    CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "a list that is off stays where it is");
+    im_listview_set_enabled(&lv, true);
+    im_peer_info around{};
+    CHECK(im_peer_get_info(&pt, root, &around) == IM_PEER_OK && im_peer_set_state_flags(&pt, root, around.state_flags & ~(uint32_t)IM_PEER_STATE_ENABLED) == IM_PEER_OK, "what lies around the list is off");
+    CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
+          im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list in something that is off is not scrolled");
+    CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "nor has it moved");
+    CHECK(im_peer_set_state_flags(&pt, root, around.state_flags) == IM_PEER_OK, "on again");
     im_listview_destroy(&lv);
 
     /* Transactional OOM rollback and clean retry on toggle peer creation + transactional rebind OOM */

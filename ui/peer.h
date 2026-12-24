@@ -440,6 +440,7 @@ typedef struct im_peer_pattern_ops {
                                          im_fixed h_pct, im_fixed v_pct);
     im_peer_result (*scroll_get)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                  im_peer_scroll_info *out_info);
+    bool scroll_when_off; /* an element that is turned off is scrolled too, because what is in it can still be read */
     im_peer_result (*scroll_into_view)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx);
     /* Grid & GridItem */
     im_peer_result (*grid_get)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,

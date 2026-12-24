@@ -52,6 +52,9 @@ typedef enum im_element_kind {
     IM_ELEM_VARIABLE_SIZED_WRAP_GRID,
     IM_ELEM_ITEMS_WRAP_GRID,
     IM_ELEM_CONTENT_CONTROL,
+    IM_ELEM_SCROLL_PRESENTER,
+    IM_ELEM_SCROLL_CONTENT_PRESENTER,
+    IM_ELEM_SCROLL_BAR,
     IM_ELEM_COUNT
 } im_element_kind;
 
@@ -171,6 +174,7 @@ typedef struct im_template_anim {
     const char *target_name;
     const char *target_property;
     uint32_t duration_ms;
+    uint32_t begin_ms; /* how long after its start it holds still first (BeginTime) */
     im_anim_direction direction;
     bool has_from;
     bool has_from_y;

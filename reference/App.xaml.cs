@@ -138,6 +138,7 @@ public partial class App : Application
         string? casesPath = null;
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
+        int scrollTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -147,6 +148,10 @@ public partial class App : Application
             else if (cli[i] == "--native-clipboard-probe")
             {
                 nativeClipProbe = true;
+            }
+            else if (cli[i] == "--scroll-trace" && i + 1 < cli.Length)
+            {
+                scrollTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -165,6 +170,10 @@ public partial class App : Application
             if (nativeClipProbe)
             {
                 await RunNativeClipboardProbeAsync(canvas, folder);
+            }
+            else if (scrollTrace > 0)
+            {
+                await ScrollTrace.RunAsync(window, canvas, folder, scrollTrace);
             }
             else if (contrastFourProbe)
             {
@@ -900,6 +909,12 @@ public partial class App : Application
                 if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.child";
                 vb.Child = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
             }
+            else if (el is ScrollView scroller && spec.Children.Count == 1)
+            {
+                var childSpec = spec.Children[0];
+                if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.content";
+                scroller.Content = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
+            }
             else if (el is ContentControl cc && spec.Children.Count == 1)
             {
                 var childSpec = spec.Children[0];
@@ -988,6 +1003,33 @@ public partial class App : Application
                 }
                 el.Shadow = new ThemeShadow();
                 break;
+            case "View" when el is ScrollView scrolled:
+            {
+                // [offset x, offset y, zoom] once the view has its presenter: before that a request is lost.
+                var view = val.EnumerateArray().Select(n => n.GetDouble()).ToArray();
+                scrolled.Loaded += (_, _) =>
+                {
+                    scrolled.ZoomTo((float)view[2], System.Numerics.Vector2.Zero, new ScrollingZoomOptions(ScrollingAnimationMode.Disabled));
+                    scrolled.ScrollTo(view[0] * scaleFactor, view[1] * scaleFactor,
+                        new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+                };
+                break;
+            }
+            case "PresenterClip" when el is ScrollView open && !val.GetBoolean():
+            {
+                // CanContentRenderOutsideBounds, which this package lacks, takes away the clip that ScrollPresenter gives itself when it
+                // is arranged, and its state ContentNotClipped the round corners of PART_Root, which clip as well. So here both go, and
+                // the view stays the one that is measured.
+                open.CornerRadius = default;
+                open.Loaded += (_, _) =>
+                {
+                    var presenter = open.ScrollPresenter;
+                    if (presenter.Clip == null) throw new InvalidOperationException($"{caseId}.{prop}: this ScrollPresenter has no clip of its own");
+                    presenter.Clip = null;
+                    presenter.LayoutUpdated += (_, _) => { if (presenter.Clip != null) presenter.Clip = null; };
+                };
+                break;
+            }
             case "Title" when el is TitleBar title:
                 title.Title = val.GetString() ?? "";
                 break;

@@ -4,6 +4,7 @@
     python3 tools/winvm/live.py            run a pass: 0 passed, 1 failed, 75 not now
     python3 tools/winvm/live.py --wait     the same, trying again every 2 minutes while the answer is not now
     python3 tools/winvm/live.py --native-dpi FILE   the cases of reference/native-dpi.json at 100 % and 150 %, written to FILE
+    python3 tools/winvm/live.py --scroll-trace FILE  where a real ScrollView stands after each input (reference/scroll_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -41,6 +42,8 @@ TURN_SECONDS = 340      # the last resort, below the 360 inventory waits
 RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
+TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
+PARTS = {"scroll": 4}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
@@ -181,8 +184,9 @@ def publish(source, out, seconds=1200):
     _run_with_tree_kill(command, cwd=source, timeout=None, check=True)
 
 
-def pack(root):
-    """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path."""
+def pack(root, tests=True):
+    """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path.
+    Without tests it needs no build of this checkout."""
     work = windows_temp() / "impossible-live" / hashlib.sha256(str(root).encode()).hexdigest()[:12]
     job = work / "in"
     for part in ("repo", "python", "fonts"):
@@ -193,13 +197,14 @@ def pack(root):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, target)
     built_from = reference_digest(job / "repo", names)  # the copy that is built, not a tree that may have moved
-    if not (root / "build/linux/build.ninja").is_file() or not shutil.which("cmake"):
+    if tests and (not (root / "build/linux/build.ninja").is_file() or not shutil.which("cmake")):
         raise RuntimeError("pack requires cmake and configured build/linux to rebuild the live test binaries")
-    binaries = live_test_binaries(root)
-    samples = live_sample_binaries(root)
+    binaries = live_test_binaries(root) if tests else []
+    samples = live_sample_binaries(root) if tests else []
     targets = [Path(b).stem for b in binaries] + [Path(b).stem for b in samples]
-    _run_with_tree_kill(["cmake", "--build", str(root / "build/linux"), "--target", *targets],
-                        cwd=root, timeout=300, check=True)
+    if targets:
+        _run_with_tree_kill(["cmake", "--build", str(root / "build/linux"), "--target", *targets],
+                            cwd=root, timeout=300, check=True)
     for bin_name in binaries:
         src_bin = root / "build/linux/test" / bin_name
         if not src_bin.is_file():
@@ -252,14 +257,15 @@ def run_machine(command, out):
     return code, read(out / "result.json")
 
 
-def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None):
+def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None, trace=None):
+    """`trace` is what to record, the part of it, and the file that it goes to."""
     if not settings.get("name"):
         print("not now: .conclave/local.toml names no machine ([winvm])")
         return NOT_NOW
-    work = packer(root)
+    work = packer(root, tests=False) if trace else packer(root)
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
-        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else LIVE_JOB), out)
+        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else TRACE.format(*trace[:2]) if trace else LIVE_JOB), out)
         if (code == NOT_NOW and result.get("outcome") != "ran") or result.get("outcome") == "not-now" or (code == 4 and not result):
             print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}")
             return NOT_NOW
@@ -268,6 +274,11 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         if log.is_file():
             text = log.read_text(encoding="utf-8", errors="replace")
             print(text[-1500:] if passed else text[-6000:])
+        recorded = out / f"{trace[0]}-trace.json" if trace else None
+        if trace and passed:
+            add_part(recorded, trace[2], trace[1])
+        elif trace and recorded.is_file():  # how far it came
+            shutil.copyfile(recorded, trace[2].with_name(trace[2].name + ".failed"))
         if not passed:
             print(f"FAILED: exit {code}, {result or 'no result'}")
             return 1
@@ -277,6 +288,21 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         return 0
     finally:
         shutil.rmtree(out, ignore_errors=True)
+
+
+def add_part(recorded, to, part):
+    """The first part begins the file; each other one adds to its lists."""
+    whole = json.loads(recorded.read_text(encoding="utf-8"))
+    if part > 1:
+        more, whole = whole, json.loads(to.read_text(encoding="utf-8"))
+        for name, value in more.items():
+            if isinstance(value, list):
+                whole[name] += value
+            elif whole[name] != value:
+                raise RuntimeError(f"{to.name}: {name} is {whole[name]}, and {value} in part {part}")
+    beside = to.with_name(to.name + ".new")
+    beside.write_text(json.dumps(whole, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    os.replace(beside, to)
 
 
 def settings_of(root):
@@ -290,12 +316,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--native-dpi", type=Path, metavar="FILE")
+    parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
+    parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
     given = parser.parse_args(argv)
+    if not given.scroll_trace:
+        return turns(given)
+    for part in range(given.from_part, PARTS["scroll"] + 1):
+        code = turns(given, ("scroll", part, given.scroll_trace))
+        if code:
+            print(f"part {part} is missing: go on with --from-part {part}")
+            return code
+    return 0
+
+
+def turns(given, trace=None):
     start = time.monotonic()
     while True:
         with alone(ROOT) as mine:
             if mine:
-                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi)
+                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi, trace=trace)
             else:
                 print("not now: another pass of this checkout is under way")
                 code = NOT_NOW
