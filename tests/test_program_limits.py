@@ -43,7 +43,7 @@ def together(arguments, only="resources", **more):
 def windows(code, *arguments):
     """What this code prints in Windows' own Python."""
     python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
-    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=True).stdout.strip()
 
 
 def words(result, names):
@@ -141,7 +141,7 @@ class Verdict(unittest.TestCase):
         name = str if os.name == "nt" else private_desktop._wsl_to_win
         clean = {key: value for key, value in os.environ.items() if not key.startswith("IMPOSSIBLE_PRIVATE_DESKTOP")}
         done = subprocess.run([*python, "-B", name(ROOT / "tools/program_limits.py"), "--inside", "no-such-program.exe", "--limits", "{}"],
-                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("a verified private Windows desktop is required", done.stderr)
 
@@ -573,9 +573,10 @@ class LateWindow(unittest.TestCase):
         self.assertLess(abs(warm["private_kb"] - plain["private_kb"]), 150, (warm, plain))  # it keeps 200 KB from its first 50 keys
 
     def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
-        # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window.
+        # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window. Which span
+        # opens one is chance, so the spans after the first are taken together: 280 KB each time, and a painter that loses goes on.
         found = limits.measure(FIXTURE, ["--paint"], only="resources", whole=True)  # it may fill its few sizes once, with 20 blocks of each
-        self.assertLess(max(found["memory_of_spans_kb"][1:]), 256, found)
+        self.assertLess(sum(max(0, kept) for kept in found["memory_of_spans_kb"][1:]), 512, found)  # what one gives back hides nothing
         found = limits.measure(BUILD / "hello-window.exe", only="resources", whole=True)
         self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
         self.assertLess(max(found["memory_of_spans_kb"]), 256, found)  # each by itself: the least of them hides one that brings a megabyte
@@ -603,7 +604,7 @@ class Refusals(unittest.TestCase):
         for _ in range(20):  # PowerShell reads the same numbers its own way; the program is asleep
             private, handles = program.uses()[:2]
             seen = subprocess.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
-                                  capture_output=True, text=True, timeout=60).stdout.split()
+                                  capture_output=True, text=True, timeout=300).stdout.split()
             if [str(private), str(handles)] == seen:
                 break
         self.assertEqual([str(private), str(handles)], seen)

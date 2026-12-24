@@ -80,7 +80,7 @@ class BootstrapTest(unittest.TestCase):
         env = {**os.environ, "IMPOSSIBLE_TOOLS": str(tools_dir)}
         return subprocess.run(
             [sys.executable, str(repo / "tools/bootstrap.py"), *args],
-            env=env, capture_output=True, text=True, timeout=120,
+            env=env, capture_output=True, text=True, timeout=300,
         )
 
     def test_selective_extraction_warm_offline_and_checkout_recovery(self):

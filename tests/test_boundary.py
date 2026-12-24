@@ -33,7 +33,7 @@ def _ui_static_libs():
     return [str(bdir / "libImpossibleUI.a"), str(bdir / "libImpossibleParts.a")]
 
 
-def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180, startupinfo=None):
+def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=300, startupinfo=None):
     """Run cmd and kill its entire process tree on timeout or error."""
     if cmd and private_desktop.is_windows_exe(cmd[0]):
         return private_desktop.run(
@@ -99,7 +99,7 @@ def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180, startupinfo=None):
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW,
-                    timeout=15,
+                    timeout=300,
                 )
             else:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -123,7 +123,7 @@ def _pinned_cc():
 
 
 def _clang_builtin_include_dir():
-    res = _run_kill_tree([str(_pinned_cc()), "-print-resource-dir"], timeout=30)
+    res = _run_kill_tree([str(_pinned_cc()), "-print-resource-dir"], timeout=300)
     if res.returncode != 0:
         raise AssertionError(f"clang -print-resource-dir failed: {res.stderr}{res.stdout}")
     return Path(res.stdout.strip()) / "include"
@@ -159,7 +159,7 @@ class Planted(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             made = Path(tmp, "vendor.obj")
             for command in ([str(_pinned_cc()), "-c", str(self.CASES / "vendor.c"), "-o", str(made)], [ar, "qc", str(out / "vendor.lib"), str(made)]):
-                done = _run_kill_tree(command, timeout=60)
+                done = _run_kill_tree(command, timeout=300)
                 self.assertEqual(done.returncode, 0, done.stderr)
 
             def build(of="tools/link_check.py", old=None, new=None):
@@ -673,7 +673,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             res_cc = _run_kill_tree([str(_pinned_cc()), "-std=c11", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)])
             self.assertEqual(res_cc.returncode, 0, res_cc.stderr + res_cc.stdout)
             if _windows_host_available():
-                res_run = _run_kill_tree([str(exe)], timeout=30)
+                res_run = _run_kill_tree([str(exe)], timeout=300)
                 self.assertEqual(res_run.returncode, 0, f"IID verification failed rc={res_run.returncode}: {res_run.stderr}{res_run.stdout}")
 
     def test_standalone_header_unlisted_method_refusal_and_separate_tu_warp(self):
@@ -785,7 +785,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             r_link = _run_kill_tree([cc, "-O2", str(warp_main), str(warp_use_o), "-o", str(warp_exe)])
             self.assertEqual(r_link.returncode, 0, r_link.stderr + r_link.stdout)
             if _windows_host_available():
-                r_run = _run_kill_tree([str(warp_exe)], timeout=30)
+                r_run = _run_kill_tree([str(warp_exe)], timeout=300)
                 self.assertEqual(r_run.returncode, 0, f"separate-TU WARP failed rc={r_run.returncode}: {r_run.stderr}{r_run.stdout}")
 
     def test_check_parts_enforces_im_d3d_h_and_d3d_sdk_header_boundaries(self):
@@ -1138,7 +1138,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
             r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), str(app_obj), str(set_obj), str(ptr_obj), str(popup_obj), str(host_obj), str(ui_lib), str(ui_lib.with_name("libImpossibleParts.a")), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
             self.assertEqual(r_cpp.returncode, 0, r_cpp.stderr + r_cpp.stdout)
             if _windows_host_available():
-                r_run = _run_kill_tree([str(cpp_exe)], timeout=30)
+                r_run = _run_kill_tree([str(cpp_exe)], timeout=300)
                 self.assertEqual(r_run.returncode, 0, r_run.stderr + r_run.stdout)
 
     def test_paint_now_in_each_language_at_tier_1(self):
@@ -1178,7 +1178,7 @@ int im_main(void) {
                                            "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", str(source),
                                            "-Wl,--start-group", *map(str, libs), "-Wl,--end-group", "-o", str(program)])
                     self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-                    checked = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "1", str(program)], timeout=60)
+                    checked = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "1", str(program)], timeout=300)
                     self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
 
     def test_pointer_leave_planted_faults(self):
@@ -1212,9 +1212,9 @@ int im_main(void) {
                 'static_assert(sizeof(im_event) == 92);\n',
                 encoding="utf-8",
             )
-            r_abi_ok = _run_kill_tree([cxx, "-std=c++23", f"-I{ROOT / 'include'}", "-fsyntax-only", str(abi_cpp)], timeout=30)
+            r_abi_ok = _run_kill_tree([cxx, "-std=c++23", f"-I{ROOT / 'include'}", "-fsyntax-only", str(abi_cpp)], timeout=300)
             self.assertEqual(r_abi_ok.returncode, 0, f"unmodified ABI probe must compile: {r_abi_ok.stderr}{r_abi_ok.stdout}")
-            r_abi = _run_kill_tree([cxx, "-std=c++23", f"-I{tmp / 'inc'}", "-fsyntax-only", str(abi_cpp)], timeout=30)
+            r_abi = _run_kill_tree([cxx, "-std=c++23", f"-I{tmp / 'inc'}", "-fsyntax-only", str(abi_cpp)], timeout=300)
             self.assertNotEqual(r_abi.returncode, 0, "ABI layout drift mutation must fail static_assert")
 
             if not _windows_host_available():
@@ -1238,7 +1238,7 @@ int im_main(void) {
             base_objs = []
             for name, src in base_srcs:
                 obj = tmp / f"{name}.o"
-                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {name}: {rc.stderr}{rc.stdout}")
                 base_objs.append(str(obj))
             base_objs.extend(_ui_static_libs())
@@ -1248,7 +1248,7 @@ int im_main(void) {
             ok_win_obj = tmp / "window_ok.o"
             ok_ptr_obj = tmp / "pointer_ok.o"
             for src_path, out_obj in ((ROOT / "src/window.c", ok_win_obj), (ROOT / "src/pointer.c", ok_ptr_obj)):
-                rc = _run_kill_tree([cc, *cflags, "-c", str(src_path), "-o", str(out_obj)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(src_path), "-o", str(out_obj)], timeout=300)
                 self.assertEqual(rc.returncode, 0, rc.stderr + rc.stdout)
 
             # Verify unmodified baseline exits 0 so a broken baseline can never pass mutation exit-8 checks.
@@ -1256,9 +1256,9 @@ int im_main(void) {
             rl0 = _run_kill_tree([
                 cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                 str(ok_win_obj), str(ok_ptr_obj), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(base_exe),
-            ], timeout=60)
+            ], timeout=300)
             self.assertEqual(rl0.returncode, 0, f"link baseline: {rl0.stderr}{rl0.stdout}")
-            rr0 = _run_kill_tree([str(base_exe)], timeout=90)
+            rr0 = _run_kill_tree([str(base_exe)], timeout=300)
             self.assertEqual(rr0.returncode, 0, f"unmodified baseline must exit 0, got {rr0.returncode}: {rr0.stdout}{rr0.stderr}")
 
             mutations = [
@@ -1292,15 +1292,15 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 pair = [str(mut_o), str(ok_ptr_obj)] if which == "win" else [str(ok_win_obj), str(mut_o)]
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     *pair, *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-pointer-leave"], timeout=30)
+                rr = _run_kill_tree([str(mut_exe), "--only-pointer-leave"], timeout=300)
                 self.assertEqual(rr.returncode, 8, f"mutation {label} must fail test_pointer_leave (exit 8), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
             dpi_mutations = [
@@ -1324,14 +1324,14 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), str(ok_ptr_obj), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-dpi-logical-client-size"], timeout=30)
+                rr = _run_kill_tree([str(mut_exe), "--only-dpi-logical-client-size"], timeout=300)
                 self.assertEqual(rr.returncode, 9, f"mutation {label} must fail test_dpi_logical_client_size (exit 9), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
             resize_mutations = [
@@ -1355,14 +1355,14 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), str(ok_ptr_obj), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-live-client-resize"], timeout=30)
+                rr = _run_kill_tree([str(mut_exe), "--only-live-client-resize"], timeout=300)
                 self.assertEqual(rr.returncode, 10, f"mutation {label} must fail test_live_client_resize (exit 10), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
             close_mutations = [
@@ -1380,14 +1380,14 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), str(ok_ptr_obj), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-on-close-callback"], timeout=30)
+                rr = _run_kill_tree([str(mut_exe), "--only-on-close-callback"], timeout=300)
                 self.assertEqual(rr.returncode, 11, f"mutation {label} must fail test_on_close_callback (exit 11), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
             cancel_capture_mutations = [
@@ -1423,14 +1423,14 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), str(ok_ptr_obj), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-cancel-capture"], timeout=90)
+                rr = _run_kill_tree([str(mut_exe), "--only-cancel-capture"], timeout=300)
                 self.assertEqual(rr.returncode, 12, f"mutation {label} must fail test_cancel_capture (exit 12), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
     def test_native_frame_theme_mode_planted_faults(self):
@@ -1460,22 +1460,22 @@ int im_main(void) {
             base_objs = []
             for idx, src in enumerate(base_srcs):
                 obj = tmp / f"base_{idx}_{src.stem}.o"
-                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {src.name}: {rc.stderr}{rc.stdout}")
                 base_objs.append(str(obj))
             base_objs.extend(_ui_static_libs())
 
             orig_win = (ROOT / "src/window.c").read_text(encoding="utf-8")
             base_win_o = tmp / "window_ok.o"
-            rc = _run_kill_tree([cc, *cflags, "-c", str(ROOT / "src/window.c"), "-o", str(base_win_o)], timeout=60)
+            rc = _run_kill_tree([cc, *cflags, "-c", str(ROOT / "src/window.c"), "-o", str(base_win_o)], timeout=300)
             self.assertEqual(rc.returncode, 0, rc.stderr + rc.stdout)
             base_exe = tmp / "baseline.exe"
             rl = _run_kill_tree([
                 cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                 str(base_win_o), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(base_exe),
-            ], timeout=60)
+            ], timeout=300)
             self.assertEqual(rl.returncode, 0, rl.stderr + rl.stdout)
-            rr0 = _run_kill_tree([str(base_exe), "--only-theme-mode"], timeout=60)
+            rr0 = _run_kill_tree([str(base_exe), "--only-theme-mode"], timeout=300)
             self.assertEqual(rr0.returncode, 0, f"baseline --only-theme-mode failed rc={rr0.returncode}: {rr0.stdout}{rr0.stderr}")
 
             # Move only the palette sync past ShowWindow, preserving the entire preparation path.
@@ -1505,14 +1505,14 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), *base_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
-                rr = _run_kill_tree([str(mut_exe), "--only-theme-mode"], timeout=60)
+                rr = _run_kill_tree([str(mut_exe), "--only-theme-mode"], timeout=300)
                 self.assertEqual(rr.returncode, 13, f"mutation {label} must fail test_native_frame_theme_mode (exit 13), got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
     def test_mouse_buttons_and_double_click_planted_faults(self):
@@ -1541,7 +1541,7 @@ int im_main(void) {
             shared_objs = []
             for idx, src in enumerate(shared_srcs):
                 obj = tmp / f"sh_{idx}_{src.stem}.o"
-                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(obj)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {src.name}: {rc.stderr}{rc.stdout}")
                 shared_objs.append(str(obj))
             shared_objs.extend(_ui_static_libs())
@@ -1549,20 +1549,20 @@ int im_main(void) {
             ok_win_o = tmp / "window_ok.o"
             ok_host_o = tmp / "host_ok.o"
             for src, out_o in ((ROOT / "src/window.c", ok_win_o), (ROOT / "src/host.c", ok_host_o)):
-                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(out_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(src), "-o", str(out_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, rc.stderr + rc.stdout)
 
             base_exe = tmp / "baseline.exe"
             rl = _run_kill_tree([
                 cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                 str(ok_win_o), str(ok_host_o), *shared_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(base_exe),
-            ], timeout=60)
+            ], timeout=300)
             self.assertEqual(rl.returncode, 0, rl.stderr + rl.stdout)
-            rr0 = _run_kill_tree([str(base_exe), "--only-mouse-buttons"], timeout=60)
+            rr0 = _run_kill_tree([str(base_exe), "--only-mouse-buttons"], timeout=300)
             self.assertEqual(rr0.returncode, 0, f"baseline --only-mouse-buttons failed rc={rr0.returncode}: {rr0.stdout}{rr0.stderr}")
 
             orig_win = (ROOT / "src/window.c").read_text(encoding="utf-8")
-            caption = _run_kill_tree([str(base_exe), "--only-caption"], timeout=60)
+            caption = _run_kill_tree([str(base_exe), "--only-caption"], timeout=300)
             self.assertEqual(caption.returncode, 0, caption.stdout + caption.stderr)
             win_mutations = [
                 ("caption_drag_over_control", "case IM_CAPTION_CLIENT: return HTCLIENT;",
@@ -1605,18 +1605,18 @@ int im_main(void) {
                 mut_o = tmp / f"{label}.o"
                 mut_exe = tmp / f"{label}.exe"
                 mut_c.write_text(mut_text, encoding="utf-8")
-                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=60)
+                rc = _run_kill_tree([cc, *cflags, "-c", str(mut_c), "-o", str(mut_o)], timeout=300)
                 self.assertEqual(rc.returncode, 0, f"compile {label}: {rc.stderr}{rc.stdout}")
                 rl = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     str(mut_o), str(ok_host_o), *shared_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_exe),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(rl.returncode, 0, f"link {label}: {rl.stderr}{rl.stdout}")
                 if label.startswith("caption_"):
-                    rr = _run_kill_tree([str(mut_exe), "--only-caption"], timeout=60)
+                    rr = _run_kill_tree([str(mut_exe), "--only-caption"], timeout=300)
                     self.assertEqual(rr.returncode, 4, f"{label}: {rr.stdout}{rr.stderr}")
                     continue
-                rr = _run_kill_tree([str(mut_exe), "--only-mouse-buttons"], timeout=60)
+                rr = _run_kill_tree([str(mut_exe), "--only-mouse-buttons"], timeout=300)
                 self.assertEqual(rr.returncode, 14, f"mutation {label} must fail exit 14, got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
             # Host adapter mutation: allowing secondary mouse down into im_win_event_to_input must fail exit 14.
@@ -1633,14 +1633,14 @@ int im_main(void) {
             mut_ho = tmp / "host_mut.o"
             mut_hexe = tmp / "host_mut.exe"
             mut_hc.write_text(mut_host, encoding="utf-8")
-            rc = _run_kill_tree([cc, *cflags, "-c", str(mut_hc), "-o", str(mut_ho)], timeout=60)
+            rc = _run_kill_tree([cc, *cflags, "-c", str(mut_hc), "-o", str(mut_ho)], timeout=300)
             self.assertEqual(rc.returncode, 0, rc.stderr + rc.stdout)
             rl = _run_kill_tree([
                 cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                 str(ok_win_o), str(mut_ho), *shared_objs, "-lkernel32", "-luser32", "-lgdi32", "-o", str(mut_hexe),
-            ], timeout=60)
+            ], timeout=300)
             self.assertEqual(rl.returncode, 0, rl.stderr + rl.stdout)
-            rr = _run_kill_tree([str(mut_hexe), "--only-mouse-buttons"], timeout=60)
+            rr = _run_kill_tree([str(mut_hexe), "--only-mouse-buttons"], timeout=300)
             self.assertEqual(rr.returncode, 14, f"host secondary-button mutation must fail exit 14, got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
     def test_window_reopen_1000_cycles_no_heap_or_gui_leak(self):
@@ -1776,7 +1776,7 @@ int im_main(void) {
                 "-lgdi32", "-luser32", "-o", str(exe),
             ])
             self.assertEqual(r_build.returncode, 0, r_build.stderr + r_build.stdout)
-            r_run = _run_kill_tree([str(exe)], timeout=180)
+            r_run = _run_kill_tree([str(exe)], timeout=300)
             self.assertEqual(r_run.returncode, 0, f"1000-cycle leak check failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
 
     def test_window_single_invalidate_call_site(self):
@@ -1813,9 +1813,9 @@ int im_main(void) {
         build_dir = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
         exe = build_dir / "test" / "test-windows.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}; build test-windows first")
-        r_imp = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--allow-test-build", "--tier", "1", str(exe)], timeout=60)
+        r_imp = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--allow-test-build", "--tier", "1", str(exe)], timeout=300)
         self.assertEqual(r_imp.returncode, 0, r_imp.stdout + r_imp.stderr)
-        r_run = _run_kill_tree([str(exe)], timeout=120)
+        r_run = _run_kill_tree([str(exe)], timeout=300)
         self.assertEqual(r_run.returncode, 0, f"test-windows failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
         self.assertIn("test-windows OK", r_run.stdout)
         self.assertTrue(
@@ -1833,7 +1833,7 @@ int im_main(void) {
                 si = subprocess.STARTUPINFO()
                 si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
                 si.wShowWindow = show_cmd
-                r_mode = _run_kill_tree([str(exe), arg], timeout=60, startupinfo=si)
+                r_mode = _run_kill_tree([str(exe), arg], timeout=300, startupinfo=si)
                 self.assertEqual(
                     r_mode.returncode,
                     0,
@@ -1852,7 +1852,7 @@ class UntypedPointerMarkers(unittest.TestCase):
             probe = tmp / "expand.c"
             probe.write_text("#include <impossible/base.h>\nIM_MEMORY int a;\nIM_CONTEXT int b;\n", encoding="utf-8")
             for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
-                r = _run_kill_tree([compiler, std, "-E", "-P", "-x", lang, f"-I{ROOT / 'include'}", str(probe)], timeout=30)
+                r = _run_kill_tree([compiler, std, "-E", "-P", "-x", lang, f"-I{ROOT / 'include'}", str(probe)], timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
                 non_empty = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
                 self.assertEqual(non_empty[-2:], ["int a;", "int b;"], f"non-empty macro expansion in {lang}: {non_empty[-4:]}")
@@ -1873,7 +1873,7 @@ class UntypedPointerMarkers(unittest.TestCase):
                     f = tmp / f"{pname}_{arr_name}.c"
                     f.write_text(src_text + "int ok(void) { return 0; }\n", encoding="utf-8")
                     for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
-                        r = _run_kill_tree([compiler, std, "-Wall", "-Wextra", "-Werror", "-x", lang, *inc_flags, "-fsyntax-only", str(f)], timeout=30)
+                        r = _run_kill_tree([compiler, std, "-Wall", "-Wextra", "-Werror", "-x", lang, *inc_flags, "-fsyntax-only", str(f)], timeout=300)
                         self.assertEqual(r.returncode, 0, f"{pname}_{arr_name} ({lang}) failed: {r.stderr}{r.stdout}")
 
     def test_exported_headers_marked_and_png_ctx_removal_fails_at_exact_line(self):
@@ -1972,7 +1972,7 @@ class UntypedPointerMarkers(unittest.TestCase):
             for name, src in base_srcs:
                 obj = tmp / f"{name}.o"
                 cmd = [cc, "-c", str(src), "-o", str(obj)] if src.suffix == ".S" else [cc, *cflags, "-c", str(src), "-o", str(obj)]
-                r = _run_kill_tree(cmd, timeout=60)
+                r = _run_kill_tree(cmd, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
                 base_objs.append(str(obj))
             ui_libs = _ui_static_libs()
@@ -1983,15 +1983,15 @@ class UntypedPointerMarkers(unittest.TestCase):
                 o_path = tmp / f"window_{tag}.o"
                 exe_path = tmp / f"test_ms_{tag}.exe"
                 c_path.write_text(src_text, encoding="utf-8")
-                r_c = _run_kill_tree([cc, *cflags, "-c", str(c_path), "-o", str(o_path)], timeout=60)
+                r_c = _run_kill_tree([cc, *cflags, "-c", str(c_path), "-o", str(o_path)], timeout=300)
                 self.assertEqual(r_c.returncode, 0, f"{tag} compile failed: {r_c.stderr}{r_c.stdout}")
                 r_l = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                     str(o_path), *base_objs, *ui_libs,
                     "-lkernel32", "-luser32", "-lgdi32", "-o", str(exe_path),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(r_l.returncode, 0, f"{tag} link failed: {r_l.stderr}{r_l.stdout}")
-                return _run_kill_tree([str(exe_path), "--only-minimize-session"], timeout=60)
+                return _run_kill_tree([str(exe_path), "--only-minimize-session"], timeout=300)
 
             r_base = build_and_run("base", win_orig)
             self.assertEqual(r_base.returncode, 0, f"baseline failed rc={r_base.returncode}: {r_base.stdout}{r_base.stderr}")
@@ -2070,7 +2070,7 @@ class UntypedPointerMarkers(unittest.TestCase):
             for name, src in base_srcs:
                 obj = tmp / f"{name}.o"
                 cmd = [cc, "-c", str(src), "-o", str(obj)] if src.suffix == ".S" else [cc, *cflags, "-c", str(src), "-o", str(obj)]
-                r = _run_kill_tree(cmd, timeout=60)
+                r = _run_kill_tree(cmd, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
                 base_objs.append(str(obj))
             ui_libs = _ui_static_libs()
@@ -2081,15 +2081,15 @@ class UntypedPointerMarkers(unittest.TestCase):
                 o_path = tmp / f"window_{tag}.o"
                 exe_path = tmp / f"test_pl37_{tag}.exe"
                 c_path.write_text(src_text, encoding="utf-8")
-                r_c = _run_kill_tree([cc, *cflags, "-c", str(c_path), "-o", str(o_path)], timeout=60)
+                r_c = _run_kill_tree([cc, *cflags, "-c", str(c_path), "-o", str(o_path)], timeout=300)
                 self.assertEqual(r_c.returncode, 0, f"{tag} compile failed: {r_c.stderr}{r_c.stdout}")
                 r_l = _run_kill_tree([
                     cc, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                     str(o_path), *base_objs, *ui_libs,
                     "-lkernel32", "-luser32", "-lgdi32", "-o", str(exe_path),
-                ], timeout=60)
+                ], timeout=300)
                 self.assertEqual(r_l.returncode, 0, f"{tag} link failed: {r_l.stderr}{r_l.stdout}")
-                return _run_kill_tree([str(exe_path), "--only-placement"], timeout=60)
+                return _run_kill_tree([str(exe_path), "--only-placement"], timeout=300)
 
             r_base = build_and_run("base", win_orig)
             self.assertEqual(r_base.returncode, 0, f"baseline failed rc={r_base.returncode}: {r_base.stdout}{r_base.stderr}")

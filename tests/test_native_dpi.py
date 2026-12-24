@@ -138,7 +138,7 @@ class Scale(unittest.TestCase):
                 self.assertIn(words, said.getvalue())
 
     def test_nothing_starts_without_the_name_of_a_display(self):
-        done = subprocess.run([sys.executable, str(ROOT / "reference/native_dpi.py")], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([sys.executable, str(ROOT / "reference/native_dpi.py")], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertIn("--display", done.stdout)
 

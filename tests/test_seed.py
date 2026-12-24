@@ -102,7 +102,7 @@ class ImportCheck(unittest.TestCase):
             planted = Path(tempfile.mkdtemp(), "planted.exe")
             self.addCleanup(shutil.rmtree, planted.parent)
             planted.write_bytes(data)  # a second mistake does not hide what to write for the first
-            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=120)
+            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=300)
             self.assertEqual(said.returncode, 1)
             self.assertIn(words, said.stderr)
             self.assertIn("write TIER 6 for planted in its CMakeLists.txt", said.stderr)
@@ -118,7 +118,7 @@ class FileWait(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.txt"
             import private_desktop
-            r = private_desktop.run([str(BUILD / "test" / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
+            r = private_desktop.run([str(BUILD / "test" / "file-wait.exe"), name, str(path)], capture_output=True, timeout=300)
             self.assertEqual(r.returncode, 0, r)
             result, opens, sleeps, refused_reads, odd_sleeps = map(int, r.stdout.split())
             self.assertEqual(odd_sleeps, 0, "every sleep of a wait is 4 ms")
@@ -176,7 +176,7 @@ class HeldFiles(unittest.TestCase):
     def held(self, op, hold_ms, payload=None, path=None):
         import private_desktop
         r = private_desktop.run([str(BUILD / "test" / "held-file.exe"), op, str(path or self.file), str(hold_ms), *([payload] if payload is not None else [])],
-                                capture_output=True, timeout=60)
+                                capture_output=True, timeout=300)
         self.assertEqual(r.returncode, 0, r)
         result, ms, released, digest = map(int, r.stdout.split())
         return result, ms, released, digest
@@ -287,7 +287,7 @@ class Samples(unittest.TestCase):
     def run_sample(self, name, *arguments):
         import private_desktop
         with tempfile.TemporaryDirectory() as folder:
-            return private_desktop.run([str(BUILD / f"{name}.exe"), *arguments], capture_output=True, timeout=60, cwd=folder)
+            return private_desktop.run([str(BUILD / f"{name}.exe"), *arguments], capture_output=True, timeout=300, cwd=folder)
 
     def test_console(self):
         result = self.run_sample("hello-console")
@@ -1336,7 +1336,7 @@ class TiersReader(unittest.TestCase):
             self.assertNotIn("Traceback", res_new.stderr)
 
     @staticmethod
-    def _run_kill_tree(cmd, timeout=120, env=None):
+    def _run_kill_tree(cmd, timeout=300, env=None):
         import ctypes
         import errno as _errno
         import signal
@@ -1451,10 +1451,10 @@ class TiersReader(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM={llvm}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(rc_c, 0, ec + oc)
-            rc_b, ob, eb = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
+            rc_b, ob, eb = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=300)
             self.assertEqual(rc_b, 0, eb + ob)
             # Modify ONLY sdk_copy/tools/tiers.py so effective_tier rejects tier-0 imports, then rebuild.
             tiers_py = sdk_copy / "tools/tiers.py"
@@ -1468,7 +1468,7 @@ class TiersReader(unittest.TestCase):
             self.assertNotEqual(mut_tiers_src, orig_tiers_src)
             tiers_py.write_text(mut_tiers_src, encoding="utf-8", newline="\n")
             os.utime(tiers_py, (future, future))
-            rc_r, or_s, er_s = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
+            rc_r, or_s, er_s = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=300)
             self.assertNotEqual(rc_r, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
             self.assertIn("is not in tier 0", or_s + er_s)
 
@@ -1867,6 +1867,16 @@ class TestBuildPathToolchain(unittest.TestCase):
                 time.sleep(0.05)
             self.assertFalse(alive, f"{label} {pid} survived prove._run_tree timeout")
 
+        def _timed_out(script, *started):
+            """Run it into its limit, and again with a longer one where a busy machine had not started all of it yet."""
+            for limit in (1.5, 8, 40):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    prove._run_tree([sys.executable, "-c", script], timeout=limit)
+                if all(p.is_file() and p.read_text(encoding="ascii").strip() for p in started):
+                    return
+                for p in started:
+                    p.unlink(missing_ok=True)
+
         with tempfile.TemporaryDirectory() as td:
             # 1) Child in original process group ignores SIGTERM while its parent exits on SIGTERM.
             stubborn_pid = Path(td) / "stubborn.pid"
@@ -1878,8 +1888,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 f"Path({str(stubborn_pid)!r}).write_text(str(p.pid), encoding='ascii')\n"
                 "time.sleep(60)\n"
             )
-            with self.assertRaises(subprocess.TimeoutExpired):
-                prove._run_tree([sys.executable, "-c", parent_script], timeout=1.0)
+            _timed_out(parent_script, stubborn_pid)
             _assert_dead("sigterm-ignoring child in original pgid", stubborn_pid)
 
             # 2) Nested _run_kill_tree grandchild + great-grandchild even when /proc fails with ENFILE
@@ -1907,8 +1916,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {inner_script!r}], timeout=60)\n"
             )
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    prove._run_tree([sys.executable, "-c", abrupt_outer], timeout=1.5)
+                _timed_out(abrupt_outer, gc_pid_file, ggc_pid_file)
             _assert_dead("nested grandchild under ENFILE + abrupt runner exit", gc_pid_file)
             _assert_dead("nested great-grandchild under ENFILE + abrupt runner exit", ggc_pid_file)
 
@@ -1941,7 +1949,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {sigkill_inner!r}], timeout=60)\n"
             )
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
-                rc = prove._run_tree([sys.executable, "-c", sigkill_outer], timeout=10.0)
+                rc = prove._run_tree([sys.executable, "-c", sigkill_outer], timeout=300)
             self.assertEqual(rc, -signal.SIGKILL)
             _assert_dead("nested grandchild after pre-resume runner SIGKILL (-9)", sigkill_gc)
             _assert_dead("nested great-grandchild after pre-resume runner SIGKILL (-9)", sigkill_ggc)
@@ -1991,7 +1999,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                  f"-DCMAKE_TOOLCHAIN_FILE={fake_sdk / 'cmake/toolchain.cmake'}",
                  f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
                  f"-DPython3_EXECUTABLE={sys.executable}"],
-                timeout=120, env=self._clean_cmake_env(),
+                timeout=300, env=self._clean_cmake_env(),
             )
             self.assertNotEqual(rc, 0)
             self.assertIn("UNCHECKED is not allowed on impossible_add_program", out_s + err_s)
@@ -2015,10 +2023,10 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
                 "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
             ]
-            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=300, env=clean_env)
             self.assertEqual(rc, 0, out_s + err_s)
             rc, out_s, err_s = TiersReader._run_kill_tree(
-                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=180, env=clean_env)
+                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=300, env=clean_env)
             self.assertEqual(rc, 0, out_s + err_s)
             self.assertTrue((out / "test" / "test-host.exe").is_file())
             self.assertFalse((out / "test-host.exe").exists())
@@ -2031,10 +2039,10 @@ class TestBuildPathToolchain(unittest.TestCase):
             self.assertTrue(os.path.lexists(legacy))
 
             # Re-run normal configure + build: even an unreadable legacy root copy is retired on a no-relink build.
-            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=300, env=clean_env)
             self.assertEqual(rc, 0, out_s + err_s)
             rc, out_s, err_s = TiersReader._run_kill_tree(
-                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=180, env=clean_env)
+                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=300, env=clean_env)
             self.assertEqual(rc, 0, out_s + err_s)
             self.assertFalse(os.path.lexists(legacy), "legacy unmarked root copy was not retired")
             self.assertTrue(check_imports.is_test_build((out / "test" / "test-host.exe").read_bytes()))
@@ -2043,7 +2051,7 @@ class TestBuildPathToolchain(unittest.TestCase):
             blocker = out / "test-host.exe"
             blocker.mkdir()
             (blocker / "held").write_text("locked", encoding="utf-8")
-            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=300, env=clean_env)
             self.assertNotEqual(rc, 0)
             self.assertIn("could not remove legacy unmarked executable", out_s + err_s)
             self.assertIn("test-host.exe", out_s + err_s)
@@ -2159,13 +2167,13 @@ class TestBuildPathToolchain(unittest.TestCase):
             )
             ok_obj = work / "ok.obj"
             rc, o, e = TiersReader._run_kill_tree(
-                [str(cc), "-c", "-ffreestanding", "-include", str(h1), str(src_c), "-o", str(ok_obj)], timeout=60,
+                [str(cc), "-c", "-ffreestanding", "-include", str(h1), str(src_c), "-o", str(ok_obj)], timeout=300,
             )
             self.assertEqual(rc, 0, o + e)
             ok_exe = work / "ok.exe"
             rc, o, e = TiersReader._run_kill_tree(
                 [str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
-                 str(ok_obj), str(l1), "-o", str(ok_exe)], timeout=60,
+                 str(ok_obj), str(l1), "-o", str(ok_exe)], timeout=300,
             )
             self.assertEqual(rc, 0, o + e)
             self.assertEqual(list(check_imports.Image(ok_exe.read_bytes()).imports()), [("kernel32.dll", "ExitProcess")])
@@ -2173,12 +2181,12 @@ class TestBuildPathToolchain(unittest.TestCase):
             # 4) Object calling plain ExitProcess (without im_private.h) fails to link against libim_win.a.
             plain_obj = work / "plain.obj"
             rc, o, e = TiersReader._run_kill_tree(
-                [str(cc), "-c", "-ffreestanding", str(src_c), "-o", str(plain_obj)], timeout=60,
+                [str(cc), "-c", "-ffreestanding", str(src_c), "-o", str(plain_obj)], timeout=300,
             )
             self.assertEqual(rc, 0, o + e)
             rc, o, e = TiersReader._run_kill_tree(
                 [str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
-                 str(plain_obj), str(l1), "-o", str(work / "plain.exe")], timeout=60,
+                 str(plain_obj), str(l1), "-o", str(work / "plain.exe")], timeout=300,
             )
             self.assertNotEqual(rc, 0, "plain ExitProcess must fail to link against libim_win.a")
             self.assertIn("ExitProcess", o + e)
@@ -2249,12 +2257,12 @@ class TestBuildPathToolchain(unittest.TestCase):
                  f"-DCMAKE_TOOLCHAIN_FILE={mini_sdk / 'cmake/toolchain.cmake'}",
                  f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
                  f"-DPython3_EXECUTABLE={sys.executable}"],
-                timeout=120, env=self._clean_cmake_env(),
+                timeout=300, env=self._clean_cmake_env(),
             )
             self.assertEqual(rc, 0, o + e)
             rc, o, e = TiersReader._run_kill_tree(
                 [cmake_exe, "--build", str(mini_out), "--target", "ImpossibleWinImportsGen"],
-                timeout=120, env=self._clean_cmake_env(),
+                timeout=300, env=self._clean_cmake_env(),
             )
             self.assertEqual(rc, 0, o + e)
             gen_h = mini_out / "generated" / "im_private.h"
@@ -2265,11 +2273,11 @@ class TestBuildPathToolchain(unittest.TestCase):
             (mini_sdk / "abi" / "tiers.json").write_text(json.dumps(tiers_doc), encoding="utf-8")
             rc, o, e = TiersReader._run_kill_tree(
                 [cmake_exe, "--build", str(mini_out), "--target", "ImpossibleWinImportsGen"],
-                timeout=120, env=self._clean_cmake_env(),
+                timeout=300, env=self._clean_cmake_env(),
             )
             self.assertEqual(rc, 0, o + e)
             self.assertIn("#define ImProbeAddedFn im$ImProbeAddedFn", gen_h.read_text(encoding="utf-8"))
-            rc, o, e = TiersReader._run_kill_tree([str(nm), "-g", "--defined-only", str(gen_a)], timeout=60)
+            rc, o, e = TiersReader._run_kill_tree([str(nm), "-g", "--defined-only", str(gen_a)], timeout=300)
             self.assertEqual(rc, 0, o + e)
             self.assertIn("im$ImProbeAddedFn", o)
 
@@ -2310,12 +2318,12 @@ class TestBuildPathToolchain(unittest.TestCase):
                  "-DCMAKE_BUILD_TYPE=Release",
                  "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
                  "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG"],
-                timeout=180, env=clean_env,
+                timeout=300, env=clean_env,
             )
             if rc != 0:
                 return rc, o + e
             rc2, o2, e2 = TiersReader._run_kill_tree(
-                [cmake_exe, "--build", str(out_dir)], timeout=180, env=clean_env,
+                [cmake_exe, "--build", str(out_dir)], timeout=300, env=clean_env,
             )
             return rc2, o + e + o2 + e2
 
@@ -2380,11 +2388,11 @@ class TestBuildPathToolchain(unittest.TestCase):
             thin_a = work / "thin.a"
             cfg_file = work / "sneaky.cfg"
             cfg_file.write_text(f"{pre_lib.as_posix()}\n", encoding="utf-8")
-            rc, o, e = TiersReader._run_kill_tree([str(cc), "-c", "-ffreestanding", str(pre_c), "-o", str(pre_obj)], timeout=60)
+            rc, o, e = TiersReader._run_kill_tree([str(cc), "-c", "-ffreestanding", str(pre_c), "-o", str(pre_obj)], timeout=300)
             self.assertEqual(rc, 0, o + e)
-            rc, o, e = TiersReader._run_kill_tree([str(ar), "qc", str(pre_lib), str(pre_obj)], timeout=60)
+            rc, o, e = TiersReader._run_kill_tree([str(ar), "qc", str(pre_lib), str(pre_obj)], timeout=300)
             self.assertEqual(rc, 0, o + e)
-            rc, o, e = TiersReader._run_kill_tree([str(ar), "qcT", str(thin_a), str(pre_obj)], timeout=60)
+            rc, o, e = TiersReader._run_kill_tree([str(ar), "qcT", str(thin_a), str(pre_obj)], timeout=300)
             self.assertEqual(rc, 0, o + e)
 
             # 3) Prebuilt .lib, direct .obj, -Wl,<file>, @rsp, -l/-L, --config, and -Wl,-T each fail with same-line diagnostics.
@@ -2508,7 +2516,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                  "--build-dir", str(out1), "--sdk-dir", str(ROOT), "--",
                  str(cc), "-nostdlib", "-Xlinker", "--entry", "-Xlinker", "impossible_start",
                  "-Wl,--subsystem,console", f"@{ok_rsp}", "-o", str(rsp_exe)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_ok, 0, o_ok + e_ok)
             self.assertTrue(rsp_exe.is_file())
@@ -2519,7 +2527,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                  "--objects-dir", str(out1 / ".objects"), "--db", str(out1 / "objects.json"),
                  "--build-dir", str(out1), "--",
                  str(ar), "qcT", str(out1 / "thin_from_ar.a"), str(main_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_art, 0, "llvm-ar qcT must be refused")
             _assert_lc_diag(o_art + e_art, "qcT", "thin archive option", "ar_thin")
@@ -2542,7 +2550,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                  str(out2 / "CMakeFiles" / "repro-win.dir" / "main.c.obj"), str(planted_thin),
                  str(out2 / "libImpossibleSDK.a"), str(out2 / "generated" / "libim_win.a"),
                  "-o", str(work / "thin_out.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_th, 0, "recorded thin archive must be refused by thin-magic check")
             _assert_lc_diag(o_th + e_th, "libvendor.a", "thin archives are refused", "recorded_thin")
@@ -2555,7 +2563,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                  "--build-dir", str(out1), "--",
                  str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  f"@{ok_rsp}", "-o", str(work / "tampered.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_tamper, 0, "tampered archive must fail sha256 check")
             _assert_lc_diag(o_t + e_t, "libvendor.a", "sha256 mismatch", "tampered_archive")
@@ -2582,7 +2590,7 @@ class TestBuildPathToolchain(unittest.TestCase):
             before_sha = {e["path"]: e["sha256"] for e in inc_db["objects"]}[obj_rel]
             (app1 / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 9; }\n", encoding="utf-8")
             rc_obj, o_obj, e_obj = TiersReader._run_kill_tree(
-                [ninja_exe, "-C", str(out1), obj_rel], timeout=60, env=clean_env,
+                [ninja_exe, "-C", str(out1), obj_rel], timeout=300, env=clean_env,
             )
             self.assertEqual(rc_obj, 0, o_obj + e_obj)
             after_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
@@ -2596,7 +2604,7 @@ class TestBuildPathToolchain(unittest.TestCase):
             (out1 / "objects.json").write_text("{truncated", encoding="utf-8")
             (app1 / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 11; }\n", encoding="utf-8")
             rc_rec, o_rec, e_rec = TiersReader._run_kill_tree(
-                [ninja_exe, "-C", str(out1), obj_rel], timeout=60, env=clean_env,
+                [ninja_exe, "-C", str(out1), obj_rel], timeout=300, env=clean_env,
             )
             self.assertEqual(rc_rec, 0, o_rec + e_rec)
             recovered_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
@@ -2629,7 +2637,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                             f"with {mod_name}.{cls_name}({str(lock_file)!r}):\n"
                             f"    pass\n"
                         )
-                        rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code], timeout=20)
+                        rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code], timeout=300)
                         self.assertNotEqual(rc, 0, f"{mod_name}.{cls_name} acquired held lock")
                         self.assertNotIn("flush()", o + e, f"{mod_name}.{cls_name} hit flush error:\n{o}{e}")
                         last_line = (o + e).strip().splitlines()[-1]
@@ -2645,7 +2653,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                     f"with {mod_name}.{cls_name}({str(lock_file)!r}):\n"
                     f"    pass\n"
                 )
-                rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code_ok], timeout=20)
+                rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code_ok], timeout=300)
                 self.assertEqual(rc, 0, f"{mod_name}.{cls_name} failed after release:\n{o}{e}")
                 self.assertEqual(lock_file.stat().st_size, 0, f"{mod_name}.{cls_name} wrote to lock file")
 

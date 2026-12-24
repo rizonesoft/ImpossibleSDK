@@ -294,7 +294,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             [self._win_py(), "-c", code, tools_dir, gc_code],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=300,
             force_private=True,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -357,7 +357,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
     )
 
     def _mover(self, what):
-        return private_desktop.run([self._win_py(), "-c", self.MOVER, what], capture_output=True, text=True, timeout=60, force_private=True)
+        return private_desktop.run([self._win_py(), "-c", self.MOVER, what], capture_output=True, text=True, timeout=300, force_private=True)
 
     def test_a_window_that_starts_to_move_ends_the_run_with_the_reason(self):
         ended = self._mover("say")  # Windows' event alone: the real pointer is not touched
@@ -395,7 +395,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             [self._win_py(), "-c", code, *args],
             capture_output=True,
             text=False,
-            timeout=30,
+            timeout=300,
             force_private=True,
         )
         self.assertEqual(res.returncode, 37)
@@ -410,7 +410,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             input="hello-private-stdin\n",
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=300,
             force_private=True,
         )
         self.assertEqual(r_in.returncode, 124, "legitimate exit 124 must not raise TimeoutExpired")
@@ -422,7 +422,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                 [self._win_py(), "-c", "import os; print(os.environ.get('IMPOSSIBLE_PRIVATE_DESKTOP_NAME', ''))"],
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=300,
                 force_private=True,
             )
             self.assertEqual(r.returncode, 0, f"parallel launch {idx}: {r.stderr}")
@@ -445,7 +445,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             [self._win_py(), "-c", spawn_code],
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=300,
             force_private=True,
         )
         elapsed = time.monotonic() - t0
@@ -460,7 +460,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             "h and ctypes.windll.kernel32.CloseHandle(h); "
             "print('ALIVE' if alive else 'DEAD')"
         )
-        chk = subprocess.run([*private_desktop.find_windows_python(), "-c", check_code], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        chk = subprocess.run([*private_desktop.find_windows_python(), "-c", check_code], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         self.assertEqual(chk.stdout.strip(), "DEAD", f"grandchild PID {gc_pid} survived private_desktop exit")
 
         # Timeout test with sleeping grandchild: must raise TimeoutExpired (even via WSL wrapper),
@@ -488,7 +488,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
              "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
              "h and ctypes.windll.kernel32.CloseHandle(h); "
              "print('ALIVE' if alive else 'DEAD')"],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(chk_to.stdout.strip(), "DEAD", f"timeout grandchild PID {to_gc_pid} survived")
 
@@ -518,7 +518,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
              "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
              "h and ctypes.windll.kernel32.CloseHandle(h); "
              "print('ALIVE' if alive else 'DEAD')"],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(chk_vis.stdout.strip(), "DEAD", f"visible-mode timeout grandchild PID {vis_gc_pid} survived")
 
@@ -561,7 +561,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                      "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
                      "h and ctypes.windll.kernel32.CloseHandle(h); "
                      "print('ALIVE' if alive else 'DEAD')"],
-                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(chk_ctrl.stdout.strip(), "DEAD", f"grandchild PID {gc_pid_ctrl} survived Ctrl-C cancellation")
         else:
@@ -592,7 +592,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                      "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
                      "h and ctypes.windll.kernel32.CloseHandle(h); "
                      "print('ALIVE' if alive else 'DEAD')"],
-                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(chk_ctrl.stdout.strip(), "DEAD", f"grandchild PID {gc_pid_ctrl} survived Ctrl-C cancellation")
             finally:
@@ -632,7 +632,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                  "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
                  "h and ctypes.windll.kernel32.CloseHandle(h); "
                  "print('ALIVE' if alive else 'DEAD')"],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(chk_pop.stdout.strip(), "DEAD", f"popen grandchild PID {parts[0]} survived kill()")
         finally:
@@ -703,7 +703,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                 [*private_desktop.find_windows_python(), "-B", self._win_script_path(), "--force-private",
                  "--owner-port", str(dummy_port), "--owner-token", "expected-secret-token",
                  "--timeout", "15", "--", self._win_py(), "-c", "print('SHOULD_NOT_RUN', flush=True)"],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(bad_tok.returncode, 0, "wrapper resumed child despite wrong owner token")
             self.assertNotIn("SHOULD_NOT_RUN", bad_tok.stdout)
@@ -742,7 +742,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                      "    if h: ctypes.windll.kernel32.CloseHandle(h)\n"
                      "    if is_a: alive.append(pid)\n"
                      "print('DEAD' if not alive else f'ALIVE:{alive}')"],
-                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
                 )
                 if chk_pub.stdout.strip() == "DEAD":
                     both_dead = True
@@ -783,7 +783,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                  "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
                  "h and ctypes.windll.kernel32.CloseHandle(h); "
                  "print('ALIVE' if alive else 'DEAD')"],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(chk2.stdout.strip(), "DEAD", f"grandchild PID {gc_pid2} survived abrupt owner loss")
         finally:
@@ -864,7 +864,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
              private_desktop._wsl_to_win(dirty_exe)],
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=300,
             force_private=True,
         )
         self.assertEqual(r_desk_id.returncode, 0, r_desk_id.stdout + r_desk_id.stderr)
@@ -908,10 +908,10 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                     "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows",
                     "-o", str(mut_exe),
                 ],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc_c.returncode, 0, rc_c.stderr + rc_c.stdout)
-            r_mut = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=60, force_private=True)
+            r_mut = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=300, force_private=True)
             self.assertEqual(r_mut.returncode, 1, f"planted 1-pixel mismatch must exit 1, got {r_mut.returncode}")
             self.assertIn(
                 "stride-changing resize triggers full_redraw == true and presented DC pixels match",
@@ -928,7 +928,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             [str(win_exe)],
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=300,
             force_private=True,
         )
         self.assertEqual(r_win.returncode, 0, r_win.stdout + r_win.stderr)

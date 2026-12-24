@@ -6,7 +6,6 @@ build/linux. Both build Windows programs.
 """
 import argparse
 import os
-import re
 import subprocess
 import sys
 import uuid
@@ -15,7 +14,6 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import bootstrap
 import private_desktop
-import run_tests
 import workers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,45 +26,6 @@ def _is_sdk_root(path):
         and (p / "abi/tiers.json").is_file()
         and (p / "include/impossible/base.h").is_file()
     )
-
-
-HOSTED = 4  # how many parts go side by side on a hosted runner
-_NEW = 10  # seconds of a module that tests/times.json does not know yet: it still is in exactly one shard
-
-
-def alone_in(path):
-    """The classes of a test module that run with nothing beside them, as tools/run_tests.py takes it."""
-    found, name = set(), None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("class "):
-            name = re.match(r"class (\w+)", line)[1]
-        elif line.startswith("    alone = "):
-            found.add(name)
-    return found
-
-
-def seconds_of(path, took):
-    """What a test module costs its shard: what runs alone its whole time, and the rest is done several at a time."""
-    own, alone = {name.split(".")[1]: seconds for name, seconds in took.items() if name.split(".")[0] == path.stem}, alone_in(path)
-    return sum(seconds if name in alone else seconds / HOSTED for name, seconds in own.items()) if own else _NEW
-
-
-def _shard_modules(tests_dir, shard):
-    """Return sorted test module names belonging to 1-based shard 'K/N', balanced by the seconds that tests/times.json holds."""
-    parts = shard.split("/")
-    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
-        raise ValueError(f"invalid --shard {shard!r}; expected K/N (e.g. 1/4)")
-    idx, total = int(parts[0]), int(parts[1])
-    if total < 1 or idx < 1 or idx > total:
-        raise ValueError(f"invalid --shard {shard!r}; K must be in 1..N")
-    took = run_tests.times()
-    load = {path.stem: seconds_of(path, took) for path in Path(tests_dir).glob("test_*.py")}
-    bins, loads = [[] for _ in range(total)], [0] * total
-    for name in sorted(load, key=lambda name: (-load[name], name)):
-        target = min(range(total), key=lambda i: (loads[i], len(bins[i]), i))
-        bins[target].append(name)
-        loads[target] += load[name]
-    return sorted(bins[idx - 1])
 
 
 def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None, modules=None):
@@ -149,22 +108,22 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
             ):
                 test_env["IMPOSSIBLE_VISUAL_DIR"] = str(Path(out) / "visual-manual")
         tests = Path(source) / "tests"
-        mods = modules or (_shard_modules(tests, shard) if shard else [])
-        if is_sdk_tree and not mods and not shard:
-            mods = sorted(path.stem for path in tests.glob("test_*.py"))
+        side_by_side = is_sdk_tree and not want_visual
+        if shard and not side_by_side:
+            raise SystemExit("--shard deals the SDK's own tests, and not while they fill one list of pictures")
+        mods = modules or (sorted(path.stem for path in tests.glob("test_*.py")) if is_sdk_tree else [])
         if mods:
-            print(f"{'shard ' + shard if shard else 'modules'}: {', '.join(mods)}", flush=True)
+            print(f"modules: {', '.join(mods)}", flush=True)
         # Side by side go only the SDK's own tests, whose classes say what they share, and not while they fill one list of pictures.
-        if is_sdk_tree and not want_visual:
-            ut_cmd = [sys.executable, "-B", str(ROOT / "tools/run_tests.py"), *mods]
+        if side_by_side:
+            ut_cmd = [sys.executable, "-B", str(ROOT / "tools/run_tests.py"), *(["--shard", shard] if shard else []), *mods]
         else:
             ut_cmd = [sys.executable, "-B", "-m", "unittest", "-v", *mods] if mods else [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests), "-v"]
-        if mods or not shard:
-            where = {"cwd": str(tests)} if mods else {}
-            if os.name == "nt" and private_desktop.should_use_private_desktop(test_env):
-                private_desktop.run(ut_cmd, check=True, env=test_env, timeout=None, **where)
-            else:
-                subprocess.run(ut_cmd, check=True, env=test_env, **where)
+        where = {"cwd": str(tests)} if mods else {}
+        if os.name == "nt" and private_desktop.should_use_private_desktop(test_env):
+            private_desktop.run(ut_cmd, check=True, env=test_env, timeout=None, **where)
+        else:
+            subprocess.run(ut_cmd, check=True, env=test_env, **where)
         if want_visual:
             vroot = Path(test_env["IMPOSSIBLE_VISUAL_DIR"]) if test_env.get("IMPOSSIBLE_VISUAL_DIR") else (Path(out) / "visual")
             index_path = vroot / "index.html"

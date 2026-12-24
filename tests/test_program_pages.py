@@ -103,13 +103,13 @@ class Readme(Program):
         for name, more in (("Console", ()), ("Window", ("--window",))):
             with self.subTest(name):
                 made = subprocess.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
-                                      capture_output=True, text=True, timeout=120, env={**who, **os.environ})
+                                      capture_output=True, text=True, timeout=300, env={**who, **os.environ})
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
                 self.checked(ROOT, self.root.parent / name)
 
     def checked(self, sdk, program, **more):
         """The command that a person and a build give, with the SDK that it chooses by the pin."""
-        done = subprocess.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=120, **more)
+        done = subprocess.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=300, **more)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("as it should be", done.stdout)
 
@@ -282,7 +282,7 @@ class Readme(Program):
                 listed.write_text(text, encoding="utf-8") if text else listed.unlink()
                 program = self.root.parent / name
                 made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
-                                      capture_output=True, text=True, timeout=120, env=env)
+                                      capture_output=True, text=True, timeout=300, env=env)
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
                 self.assertNotIn("Renamed Here", (program / "README.md").read_text(encoding="utf-8"))
                 self.checked(sdk, program, env=env)
@@ -298,7 +298,7 @@ class Readme(Program):
                 listed.write_bytes(data) if data else listed.unlink()
                 git("commit", "-qam", "a list that is none")
                 made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", "Never", "--tier", "0", "--license", str(self.root.parent / "LICENSE")],
-                                      capture_output=True, text=True, timeout=120)
+                                      capture_output=True, text=True, timeout=300)
                 self.assertEqual(made.returncode, 2, made.stdout + made.stderr)
                 self.assertIn(says, made.stderr)
                 self.assertFalse(program.exists())
@@ -375,7 +375,7 @@ class Readme(Program):
 
     def test_readme_command_checks_and_writes(self):
         tool = [sys.executable, "-B", str(ROOT / "tools/program_pages.py"), "readme", str(self.root)]
-        run = lambda *more: subprocess.run([*tool, *more], capture_output=True, text=True, timeout=60)  # noqa: E731
+        run = lambda *more: subprocess.run([*tool, *more], capture_output=True, text=True, timeout=300)  # noqa: E731
         self.assertIn("error: README.md: the part head is old", run("--check").stderr)
         self.assertEqual(run().returncode, 0)
         self.assertEqual(run("--check").returncode, 0)

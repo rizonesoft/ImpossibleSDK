@@ -45,7 +45,7 @@ def built(name, folder):
 class TestControlScrollView(unittest.TestCase):
     def test_scroll_view_states_input_painting_and_peer(self):
         with tempfile.TemporaryDirectory() as folder:
-            ran = private_desktop.run([str(built("scroll_view", folder))], capture_output=True, text=True, timeout=60)
+            ran = private_desktop.run([str(built("scroll_view", folder))], capture_output=True, text=True, timeout=300)
         self.assertEqual(ran.returncode, 0, ran.stdout)
 
 

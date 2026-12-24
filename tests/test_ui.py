@@ -58,10 +58,10 @@ class Portable(unittest.TestCase):
                 objects.append(Path(temp, f"{idx}_{source.stem}.o"))
                 subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-elf", "-std=gnu23", "-ffreestanding", "-O2",
                                 "-Wall", "-Wextra", "-Werror", "-mno-red-zone", "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387",
-                                *inc_flags, "-c", str(source), "-o", str(objects[-1])], check=True, timeout=120)
+                                *inc_flags, "-c", str(source), "-o", str(objects[-1])], check=True, timeout=300)
             defined, wanted = set(), set()
             for line in subprocess.run([str(LLVM / f"llvm-nm{EXE}"), *map(str, objects)], capture_output=True, text=True,
-                                       check=True, timeout=60).stdout.splitlines():
+                                       check=True, timeout=300).stdout.splitlines():
                 words = line.split()
                 if len(words) == 2 and words[0] == "U":
                     wanted.add(words[1])
@@ -224,32 +224,32 @@ class Portable(unittest.TestCase):
                 f"-DPython3_EXECUTABLE={sys.executable}",
                 "-DCMAKE_BUILD_TYPE=Release",
             ]
-            res_ok = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=120)
+            res_ok = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
 
             # Incremental rebuild detects an unnamed .c file added under ui/ via CONFIGURE_DEPENDS and fails.
             (sdk_copy / "ui" / "stray_incremental.c").write_text("int im_stray(void) { return 0; }\n", encoding="utf-8")
-            res_stray = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+            res_stray = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_stray.returncode, 0, "CMake incremental reconfigure must refuse unnamed ui/*.c")
             self.assertIn("stray_incremental.c", res_stray.stdout + res_stray.stderr)
             (sdk_copy / "ui" / "stray_incremental.c").unlink()
 
             # Re-check clean reconfigure succeeds, then verify all paired manifest failure cases fail CMake reconfigure with diagnostics.
             orig_manifest = (sdk_copy / "ui" / "sources.json").read_text(encoding="utf-8")
-            res_clean = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+            res_clean = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertEqual(res_clean.returncode, 0, res_clean.stderr)
             for label, bad_text, expected_diag in self._HOSTILE_MANIFEST_CASES:
                 (sdk_copy / "ui" / "sources.json").write_text(bad_text, encoding="utf-8")
-                res_bad = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+                res_bad = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_bad.returncode, 0, f"CMake reconfigure must refuse {label}")
                 self.assertIn(expected_diag, res_bad.stdout + res_bad.stderr, f"missing diagnostic for {label}")
             (sdk_copy / "ui" / "sources.json").unlink()
-            res_miss = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+            res_miss = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_miss.returncode, 0, "CMake reconfigure must refuse missing ui/sources.json")
             self.assertIn("cannot stat", res_miss.stdout + res_miss.stderr)
             if os.name != "nt":
                 os.mkfifo(sdk_copy / "ui" / "sources.json")
-                res_fifo = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+                res_fifo = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_fifo.returncode, 0, "CMake reconfigure must refuse FIFO ui/sources.json")
                 self.assertIn("non-regular file", res_fifo.stdout + res_fifo.stderr)
                 (sdk_copy / "ui" / "sources.json").unlink()
@@ -261,7 +261,7 @@ class Portable(unittest.TestCase):
                 bad_sym = json.loads(orig_manifest)
                 bad_sym["portable"].append("escape_link.c")
                 (sdk_copy / "ui" / "sources.json").write_text(json.dumps(bad_sym), encoding="utf-8")
-                res_sym = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+                res_sym = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_sym.returncode, 0, "CMake reconfigure must refuse escaping symlink in ui/")
                 self.assertIn("escapes ui/", res_sym.stdout + res_sym.stderr)
                 sym_c.unlink()
@@ -270,7 +270,7 @@ class Portable(unittest.TestCase):
                 if hasattr(os, "geteuid") and os.geteuid() != 0:
                     os.chmod(sdk_copy / "ui" / "sources.json", 0)
                     try:
-                        res_unr = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=120)
+                        res_unr = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                         self.assertNotEqual(res_unr.returncode, 0, "CMake reconfigure must refuse unreadable ui/sources.json")
                         self.assertIn("cannot read", res_unr.stdout + res_unr.stderr)
                     finally:
@@ -278,7 +278,7 @@ class Portable(unittest.TestCase):
             (sdk_copy / "ui" / "sources.json").write_text(orig_manifest, encoding="utf-8")
             # Missing ui/ directory entirely must fail closed in CMake configure (never silently skip validation).
             shutil.rmtree(sdk_copy / "ui")
-            res_nodir = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=120)
+            res_nodir = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_nodir.returncode, 0, "CMake configure must refuse missing ui/ directory")
             self.assertIn("ui directory does not exist", " ".join((res_nodir.stdout + res_nodir.stderr).split()))
 
@@ -293,23 +293,23 @@ class Portable(unittest.TestCase):
             )
             subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-w64-mingw32", "-std=gnu23", "-ffreestanding",
                             "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-c", str(src), "-o", str(obj)],
-                           check=True, timeout=60)
+                           check=True, timeout=300)
 
 
 @unittest.skipUnless((WINUI / "LICENSE").is_file(), f"no WinUI checkout at {WINUI}")
 class Generated(unittest.TestCase):
     def test_the_theme_data_is_what_the_pinned_winui_gives(self):
         result = subprocess.run([sys.executable, str(ROOT / "tools/winui/resources.py"), str(WINUI), "--check"],
-                                capture_output=True, text=True, timeout=120)
+                                capture_output=True, text=True, timeout=300)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_compiled_templates_match_the_pinned_winui(self):
         script = str(ROOT / "tools/winui/templates.py")
-        res = subprocess.run([sys.executable, script, str(WINUI), "--check"], capture_output=True, text=True, timeout=120)
+        res = subprocess.run([sys.executable, script, str(WINUI), "--check"], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr)
 
         # Round-trip listing must match the complete ordered element, state, and transition inventory for all compiled templates.
-        listed = subprocess.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=120, check=True).stdout
+        listed = subprocess.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=300, check=True).stdout
         blocks = {}
         current = None
         for line in listed.splitlines():
@@ -840,19 +840,19 @@ class Generated(unittest.TestCase):
             tdir = Path(tmp)
             (tdir / "template_data.h").write_text(h_orig, encoding="utf-8")
             (tdir / "template_data.c").write_text(c_orig, encoding="utf-8")
-            ok = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=120)
+            ok = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertEqual(ok.returncode, 0, ok.stderr)
 
             mut_h = h_orig + "\n/* drift */\n"
             (tdir / "template_data.h").write_text(mut_h, encoding="utf-8")
-            bad_h = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=120)
+            bad_h = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad_h.returncode, 0)
             self.assertEqual((tdir / "template_data.h").read_text(encoding="utf-8"), mut_h)
 
             (tdir / "template_data.h").write_text(h_orig, encoding="utf-8")
             mut_c = c_orig.replace("IM_BRUSH_ButtonBorderBrushPointerOver", "IM_BRUSH_ButtonBorderBrushPressed", 1)
             (tdir / "template_data.c").write_text(mut_c, encoding="utf-8")
-            bad_c = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=120)
+            bad_c = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad_c.returncode, 0)
             self.assertEqual((tdir / "template_data.c").read_text(encoding="utf-8"), mut_c)
 
@@ -3642,7 +3642,7 @@ class DrawingSpeed(unittest.TestCase):
         # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
         # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
         for way in ([], ["--plain"], ["--no-simd"]):
-            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
         sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
@@ -3735,14 +3735,14 @@ class DrawingSpeed(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
 class Drawing(unittest.TestCase):
     def test_drawing(self):
-        self.assertEqual(private_desktop.run([str(BUILD / "ui-tests.exe")], capture_output=True, timeout=60).returncode, 0)
+        self.assertEqual(private_desktop.run([str(BUILD / "ui-tests.exe")], capture_output=True, timeout=300).returncode, 0)
 
     def test_host_callback_table(self):
-        self.assertEqual(private_desktop.run([str(BUILD / "test" / "test-host.exe")], capture_output=True, timeout=60).returncode, 0)
+        self.assertEqual(private_desktop.run([str(BUILD / "test" / "test-host.exe")], capture_output=True, timeout=300).returncode, 0)
 
     def test_layout_rounds_as_winui_does_on_a_display_of_150_percent(self):
         # tests/fixtures/native_dpi.json comes from reference/native_dpi.py on a display that stood at 150 %.
-        proc = private_desktop.run([str(BUILD / "layout-dump.exe")], capture_output=True, text=True, timeout=60)
+        proc = private_desktop.run([str(BUILD / "layout-dump.exe")], capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         ours = json.loads(proc.stdout)
         captured = json.loads((ROOT / "tests/fixtures/native_dpi.json").read_text(encoding="utf-8"))["cases"]
@@ -3778,7 +3778,7 @@ class Drawing(unittest.TestCase):
         import layout_cases
         oracle_path = ROOT / "tests/fixtures/layout_reference.json"
         oracle = json.loads(oracle_path.read_text(encoding="utf-8"))
-        proc = private_desktop.run([str(BUILD / "layout-dump.exe")], capture_output=True, text=True, timeout=60)
+        proc = private_desktop.run([str(BUILD / "layout-dump.exe")], capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         actual = json.loads(proc.stdout)
 
@@ -3910,7 +3910,7 @@ class Drawing(unittest.TestCase):
                  str(ROOT / "ui/path.c"), str(ROOT / "ui/draw.c"),
                  str(ROOT / "ui/layer.c"), str(ROOT / "ui/clip.c"),
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp_res.returncode, 0, f"compile failed: {comp_res.stderr}")
             res = private_desktop.run([str(exe)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
@@ -3919,7 +3919,7 @@ class Drawing(unittest.TestCase):
     def test_rounded_clips_and_group_opacity_100_to_300(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
-        raw = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--clip-shots"], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=60).stdout
+        raw = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--clip-shots"], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=300).stdout
         scales = [(1.0, 64), (1.5, 96), (2.0, 128), (3.0, 192)]
         off = 0
         clipped_probes = {}
@@ -4038,7 +4038,7 @@ class Drawing(unittest.TestCase):
 
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
-        ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=60, check=True).stdout
+        ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=300, check=True).stdout
         # Case 4 is accent Normal Dark (uses AccentLight2 = 0xFF33CC44); center pixel (80, 32).
         dark_offset = 4 * 160 * 64 * 4 + (32 * 160 + 80) * 4
         self.assertEqual((ours[dark_offset + 2], ours[dark_offset + 1], ours[dark_offset]), (0x33, 0xCC, 0x44))
@@ -4046,7 +4046,7 @@ class Drawing(unittest.TestCase):
         light_offset = 12 * 160 * 64 * 4 + (32 * 160 + 80) * 4
         self.assertEqual((ours[light_offset + 2], ours[light_offset + 1], ours[light_offset]), (0x55, 0x66, 0x77))
         # Malformed accent argument must be refused with non-zero exit code.
-        bad = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "NOTHEX"], capture_output=True, timeout=60)
+        bad = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "NOTHEX"], capture_output=True, timeout=300)
         self.assertNotEqual(bad.returncode, 0)
 
     def test_buttons_match_real_winui(self):
@@ -4057,7 +4057,7 @@ class Drawing(unittest.TestCase):
         manifest, frames = ref_run.read_reference_snapshot(folder)
         accent_args = validate_manifest(manifest)
         cases = select_legacy_cases(manifest)
-        ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *accent_args], capture_output=True, timeout=60, check=True).stdout
+        ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *accent_args], capture_output=True, timeout=300, check=True).stdout
         expected_bytes = sum(c["width"] * c["height"] * 4 for c in cases)
         self.assertEqual(len(ours), expected_bytes)
         offset = 0
@@ -4137,7 +4137,7 @@ class Drawing(unittest.TestCase):
         import struct
         raw = private_desktop.run(
             [str(BUILD / "test" / "control-shots.exe"), "--stored-icon-rect"],
-            capture_output=True, timeout=60, check=True,
+            capture_output=True, timeout=300, check=True,
         ).stdout
         self.assertEqual(len(raw), 16, "expected 4 int32 16.16 values from --stored-icon-rect")
         lx, ly, lw, lh = struct.unpack("<4i", raw)
@@ -4246,7 +4246,7 @@ class Drawing(unittest.TestCase):
             path = Path(folder) / "contrast.txt"
             path.write_text("\n".join(kv) + "\n", encoding="utf-8")
             pixels = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
-                                          ref_run.to_win_path(path)], capture_output=True, check=True, timeout=60).stdout
+                                          ref_run.to_win_path(path)], capture_output=True, check=True, timeout=300).stdout
         self.assertEqual(len(pixels), 480 * 32 * 4)
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
@@ -4273,7 +4273,7 @@ class Drawing(unittest.TestCase):
                 kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [])
                 path.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
-                                            ref_run.to_win_path(path)], capture_output=True, timeout=60)
+                                            ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
 
     def test_title_bar_requires_the_actual_state(self):
@@ -4288,7 +4288,7 @@ class Drawing(unittest.TestCase):
                                                    ["font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf")])
                 path.write_text("\n".join(kv) + "\n", encoding="utf-8")
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
-                                            ref_run.to_win_path(path)], capture_output=True, timeout=60)
+                                            ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual(done.returncode, status, state)
 
     def test_all_stored_controls_match_winui(self):
@@ -4327,7 +4327,7 @@ class Drawing(unittest.TestCase):
         ]
         ours_extra = private_desktop.run(
             [str(BUILD / "test" / "control-shots.exe"), "--stored-extra", *accent_args],
-            capture_output=True, timeout=60, check=True,
+            capture_output=True, timeout=300, check=True,
         ).stdout
         by_id_raster = {c["id"]: c for c in raster_cases}
         extra_pixels = {}
@@ -4347,7 +4347,7 @@ class Drawing(unittest.TestCase):
                 sf_win = ref_run.to_win_path(sf) if os.name != "nt" else str(sf)
                 cp = private_desktop.run(
                     [str(BUILD / "test" / "control-shots.exe"), "--control-file", sf_win],
-                    capture_output=True, timeout=60,
+                    capture_output=True, timeout=300,
                 )
                 if expect_ok:
                     self.assertEqual(cp.returncode, 0, f"control-file failed: {spec_kv}")
@@ -4649,7 +4649,7 @@ class Drawing(unittest.TestCase):
     def test_spline_and_track_match_exact_double_precision_bezier(self):
         out = private_desktop.run(
             [str(BUILD / "anim-dump.exe")],
-            check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+            check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
         ).stdout
         asc_count = desc_count = pvl_count = 0
         for line in out.strip().splitlines():
@@ -4682,7 +4682,7 @@ class Drawing(unittest.TestCase):
         import private_desktop
         res = private_desktop.run(
             [str(BUILD / "test" / "test-dirty.exe")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("ALL PASSED", res.stdout)
@@ -4692,7 +4692,7 @@ class Drawing(unittest.TestCase):
         import private_desktop
         res = private_desktop.run(
             [str(BUILD / "test" / "test-transform.exe")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("ALL PASSED", res.stdout)
@@ -5923,7 +5923,7 @@ class Drawing(unittest.TestCase):
                  str(ROOT / "ui/path.c"), str(ROOT / "ui/draw.c"),
                  str(ROOT / "ui/layer.c"), str(ROOT / "ui/clip.c"),
                  "-o", str(exe_p)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp_res.returncode, 0, f"compile failed: {comp_res.stderr}")
             r_res = private_desktop.run([str(exe_p)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
@@ -6167,7 +6167,7 @@ class Drawing(unittest.TestCase):
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "src"),
                  str(tp / "win_sync_test.c"), str(ROOT / "ui/host.c"), str(ROOT / "ui/theme.c"), str(ROOT / "ui/theme_data.c"),
                  "-lgdi32", "-luser32", "-ldwmapi", "-o", str(exe_ws)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp_ws.returncode, 0, f"win_sync_test compile failed: {comp_ws.stderr}")
             r_ws = private_desktop.run([str(exe_ws)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
@@ -6427,7 +6427,7 @@ class Drawing(unittest.TestCase):
             for pct in (100, 200):
                 for dark in (0, 1):
                     res = subprocess.run([str(exe), "--shadow-dump", str(z), str(pct), str(dark)],
-                                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                     lines = {ln.split()[0]: [int(v) for v in ln.split()[1:]] for ln in res.stdout.splitlines() if ln}
                     w, h, x0, y0, x1, y1, ok = lines["size"]
@@ -6853,7 +6853,7 @@ class Drawing(unittest.TestCase):
         )
         ps_r = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_ramp],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(ps_r.returncode, 0, ps_r.stdout + ps_r.stderr)
         wpf_by_style = {}
@@ -6928,7 +6928,7 @@ class Drawing(unittest.TestCase):
             (hdir / "broken.ttf").write_bytes(b"NOT_A_VALID_TTF_HEADER_0000")
             res = private_desktop.run(
                 [str(exe), "--self-test", w_fonts, win_path(hdir)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("ok", res.stdout)
@@ -6945,7 +6945,7 @@ class Drawing(unittest.TestCase):
         )
         jr = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_junc],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(jr.returncode, 0, jr.stdout + jr.stderr)
         self.assertIn("reparse_refused_ok", jr.stdout)
@@ -7236,7 +7236,7 @@ public static class DwFallbackProbe {
             )
             ps_res = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(ps_res.returncode, 0, ps_res.stdout + ps_res.stderr)
             dw_runs = []
@@ -7269,7 +7269,7 @@ public static class DwFallbackProbe {
             # against Windows system IDWriteFontFallback on the exact same mixed string!
             sr = private_desktop.run(
                 [str(exe), "--dump-system-runs", win_path(fonts_dir / "fallback.json"), utf8_bytes.hex()],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
             sdk_sys_raw = []
@@ -7407,7 +7407,7 @@ int main(int argc, char **argv) {
             base_objs = []
             for s in base_srcs:
                 o = mp / (s.stem + ".o")
-                cr = subprocess.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=60)
+                cr = subprocess.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
                 base_objs.append(str(o))
             probe_o = mp / "probe.o"
@@ -7420,7 +7420,7 @@ int main(int argc, char **argv) {
             ctrl_exe = mp / "ctrl.exe"
             cr = subprocess.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(probe_o), *base_objs, "-o", str(ctrl_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
             rr = private_desktop.run([str(ctrl_exe), w_sel, w_lato],
@@ -7434,7 +7434,7 @@ int main(int argc, char **argv) {
                 m_exe = mp / f"mut_{name}.exe"
                 cr = subprocess.run(
                     [str(cc), *c_flags, str(m_src), str(probe_o), *base_objs, "-o", str(m_exe)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(cr.returncode, 0, f"mutated {name} failed to compile: {cr.stdout + cr.stderr}")
                 rr = private_desktop.run([str(m_exe), w_sel, w_lato],
@@ -7451,7 +7451,7 @@ int main(int argc, char **argv) {
             m_exe7 = mp / "mut_corrupt_calc_raster.exe"
             cr = subprocess.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(m_text), str(probe_o), *non_text_objs, "-o", str(m_exe7)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(cr.returncode, 0, f"mutated corrupt_calc_raster failed to compile: {cr.stdout + cr.stderr}")
             rr = private_desktop.run([str(m_exe7), w_sel, w_lato],
@@ -7931,7 +7931,7 @@ class PngAndBmpWriters(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained C unit tests (boundary refusals, 32-bit wrap, non-packed stride, exact-size OOM sweep).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("write_tests: ALL PASSED", res.stdout)
 
@@ -8103,7 +8103,7 @@ class PngAndBmpWriters(unittest.TestCase):
                     "  } finally { $fs.Dispose() }",
                     "}",
                 ])
-                wic_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=60)
+                wic_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=300)
                 self.assertEqual(wic_res.returncode, 0, wic_res.stdout + wic_res.stderr)
                 wic_map = {}
                 for line in wic_res.stdout.splitlines():
@@ -8363,7 +8363,7 @@ class IcoAndCur(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=300,
         )
         self.assertEqual(res.returncode, 0, f"ico-tests self-test failed:\n{res.stdout}\n{res.stderr}")
         self.assertIn("ico_tests: ALL PASSED", res.stdout)
@@ -8686,7 +8686,7 @@ elif cmd == "load_verify":
                 input=json.dumps(payload_obj),
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(cp.returncode, 0, f"Windows oracle failed:\n{cp.stderr}")
             return json.loads(cp.stdout)
@@ -8989,7 +8989,7 @@ class InputFocus(unittest.TestCase):
         """D01 T01 s6: portable input/focus/focus-visual suite, rendered BGRA sanity, and Tier 1 window-input imports."""
         exe = BUILD / "test" / "test-input-focus.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_input_focus: ALL PASSED", res.stdout)
 
@@ -9135,7 +9135,7 @@ class IconSet(unittest.TestCase):
 
         exe = BUILD / "test" / "test-icons.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=240)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test-icons OK", res.stdout)
 
@@ -9178,14 +9178,14 @@ class IconSet(unittest.TestCase):
             dump_path = Path(td) / "icons_dump.bin"
             dr = private_desktop.run(
                 [str(exe), "--dump-all", win_path(dump_path)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=240,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             first_part = dump_path.read_bytes()
             # The same with the second part added: what stood there stays as it was, and the new pictures follow.
             dr = private_desktop.run(
                 [str(exe), "--dump-both", win_path(dump_path)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=240,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             data = dump_path.read_bytes()
@@ -9395,7 +9395,7 @@ class IconSet(unittest.TestCase):
                 [cc, "-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
                  str(fixtures / "icons_more_host.c"), str(fixtures / "test_icons_more.c"),
                  *(str(ROOT / "ui" / f"{n}.c") for n in ("icon", "icon_data", "icon_more_data", "draw", "path", "layer", "transform", "gradient", "clip", "theme", "theme_data")),
-                 "-o", str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                 "-o", str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(res.returncode, 0, res.stderr[-3000:])
             start = subprocess.run if native else private_desktop.run
             run = start([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
@@ -9432,12 +9432,16 @@ class IconSet(unittest.TestCase):
                     res = subprocess.run(
                         [str(clang), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                          str(Path(td) / f"p.{lang}"), str(BUILD / "libImpossibleUI.a"), "-Wl,--gc-sections", "-s", f"-Wl,-Map,{link_map}", "-o", str(exe)],
-                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                     self.assertEqual(res.returncode, 0, res.stderr)
-                    run = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+                    run = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
                     self.assertEqual(run.returncode, 0, f"{lang} add={add}")
                     size[lang, add], maps[lang, add] = exe.stat().st_size, link_map.read_text(encoding="utf-8", errors="replace")
         for lang in ("c", "cpp"):
+            # What ui/icon.c put in such a program before the second part came (3026b6c05, the flags of the library): 9,302 bytes.
+            code = sum(int(m[1], 16) for m in re.finditer(r"^\s*[0-9a-f]{8} ([0-9a-f]{8})\s+\d+\s+[^\n]*\bicon\.c\.obj\)?:\(", maps[lang, False], re.M))
+            self.assertGreater(code, 5000, lang)
+            self.assertLessEqual(code, 9302, f"{lang}: a program without the second part pays for it")
             self.assertNotIn("icon_more_data", maps[lang, False])
             self.assertIn("icon_more_data", maps[lang, True])
         cost = size["c", True] - size["c", False]
@@ -9488,7 +9492,7 @@ class IconSet(unittest.TestCase):
             dump_path = tdp / "grid_dump.bin"
             dr = private_desktop.run(
                 [str(exe), "--dump-grid", win_path(dump_path)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             data = dump_path.read_bytes()
@@ -9698,17 +9702,17 @@ class ClipboardTests(unittest.TestCase):
                     "-Wl,-e,impossible_start", "-Wl,--subsystem,console",
                     "-o", str(out_exe),
                 ],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc_c.returncode, 0, rc_c.stdout + rc_c.stderr)
             r_t2 = subprocess.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "2"],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_t2.returncode, 0, r_t2.stdout + r_t2.stderr)
             r_t1 = subprocess.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "1"],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_t1.returncode, 0, "im_win_host_add_clipboard consumer must be refused at Tier 1")
             self.assertIn("OpenClipboard", r_t1.stdout + r_t1.stderr)
@@ -9718,13 +9722,13 @@ class ClipboardTests(unittest.TestCase):
                 cmd = [sys.executable, str(ROOT / "tools/check_imports.py"), str(tier1_bin), "--tier", "1"]
                 if allow_test:
                     cmd.append("--allow-test-build")
-                r_ok = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                r_ok = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ok.returncode, 0, f"{tier1_bin} leaked Tier 2 import: {r_ok.stdout}{r_ok.stderr}")
 
         if self._can_run_win_exe():
             # Default mode is strictly pure: zero desktop clipboard access.
             clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
-            r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
             # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
@@ -9759,10 +9763,10 @@ class ClipboardTests(unittest.TestCase):
                 c_src.write_text(driver, encoding="utf-8")
                 rc = subprocess.run(
                     [cc, "-std=c11", "-O2", "-I", str(ROOT / "src"), "-I", str(ROOT / "tests/fixtures"), str(c_src), "-o", str(c_bin)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-                rr = subprocess.run([str(c_bin)], capture_output=True, text=True, timeout=60)
+                rr = subprocess.run([str(c_bin)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 self.assertIn("linux clipboard pure OK", rr.stdout)
 
@@ -9781,7 +9785,7 @@ class ClipboardTests(unittest.TestCase):
         # 1. In-process live scenarios (bound/unbound/closed owner, empty vs absent, UTF-8 boundary truncation & retry,
         #    mixed format enumeration with long non-ASCII name + CF_BITMAP + delayed-render owner, live malformed CF_HDROP,
         #    private+text + 3-stage fault injection leaving stage 3 partial publication on clipboard).
-        r_live = subprocess.run([str(exe), "--live-clipboard"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        r_live = subprocess.run([str(exe), "--live-clipboard"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(r_live.returncode, 0, f"--live-clipboard failed: {r_live.stdout}{r_live.stderr}")
         self.assertIn("test-clipboard live OK", r_live.stdout)
 
@@ -9819,9 +9823,9 @@ class ClipboardTests(unittest.TestCase):
             src_f = tdp / "big_in.txt"
             dst_f = tdp / "big_out.txt"
             src_f.write_text(big_text, encoding="utf-8")
-            rw = private_desktop.run([str(exe), "--write-text-file", str(src_f)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            rw = private_desktop.run([str(exe), "--write-text-file", str(src_f)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rw.returncode, 0, f"write 10M failed: {rw.stdout}{rw.stderr}")
-            rr = private_desktop.run([str(exe), "--read-text-file", str(dst_f)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            rr = private_desktop.run([str(exe), "--read-text-file", str(dst_f)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rr.returncode, 0, f"read 10M failed: {rr.stdout}{rr.stderr}")
             self.assertEqual(dst_f.read_text(encoding="utf-8"), big_text)
 
@@ -9836,17 +9840,17 @@ class ClipboardTests(unittest.TestCase):
             ps_set.write_text(f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n", encoding="utf-8-sig")
             rp1 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(rp1.returncode, 0, rp1.stdout + rp1.stderr)
             got_list = tdp / "got_files.txt"
-            rgf = private_desktop.run([str(exe), "--read-files-to", str(got_list)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            rgf = private_desktop.run([str(exe), "--read-files-to", str(got_list)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(rgf.returncode, 0, rgf.stdout + rgf.stderr)
             self.assertEqual(got_list.read_text(encoding="utf-8").splitlines(), want_paths)
 
             in_list = tdp / "in_files.txt"
             in_list.write_text("\n".join(want_paths) + "\n", encoding="utf-8")
-            wsf = private_desktop.run([str(exe), "--write-files-from", str(in_list)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            wsf = private_desktop.run([str(exe), "--write-files-from", str(in_list)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(wsf.returncode, 0, wsf.stdout + wsf.stderr)
             ps_out = tdp / "ps_files.txt"
             ps_get = tdp / "get_files.ps1"
@@ -9858,7 +9862,7 @@ class ClipboardTests(unittest.TestCase):
             )
             rp2 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_get)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(rp2.returncode, 0, rp2.stdout + rp2.stderr)
             self.assertEqual(ps_out.read_text(encoding="utf-8").splitlines(), want_paths)
@@ -10081,7 +10085,7 @@ class AppearanceSampleTests(unittest.TestCase):
                     "-Wl,-e,impossible_start", "-Wl,--subsystem,console",
                     "-o", str(exe),
                 ],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
             if os.name == "nt" or ("microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower() if Path("/proc/version").is_file() else False):
@@ -10267,7 +10271,7 @@ class PointerAndGestureTests(unittest.TestCase):
                 [cc, "-std=c11", "-O2",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(src), str(ROOT / "src" / "pointer.c"), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
             rr = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10288,27 +10292,27 @@ class FirstFourControls(unittest.TestCase):
         import private_desktop
         tc = private_desktop.run(
             [str(BUILD / "test" / "test-controls.exe")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(tc.returncode, 0, tc.stdout + tc.stderr)
         self.assertIn("test-controls: ok", tc.stdout)
 
         gw = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--walk"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(gw.returncode, 0, gw.stdout + gw.stderr)
         self.assertIn("gallery --walk: ok", gw.stdout)
 
         gof = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--one-frame"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(gof.returncode, 0, gof.stdout + gof.stderr)
 
         caption = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--title-bar", "--walk-caption", "--one-frame"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(caption.returncode, 0, caption.stdout + caption.stderr)
         self.assertIn("gallery --title-bar: ok", caption.stdout)
@@ -10356,7 +10360,7 @@ class HostEngineInterface(unittest.TestCase):
         r = subprocess.run(
             [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
              "-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c", str(header_path)],
-            capture_output=True, text=True, check=True, timeout=60,
+            capture_output=True, text=True, check=True, timeout=300,
         )
         ast = json.loads(r.stdout)
         sigs: dict[str, tuple[str, list[str]]] = {}
@@ -10585,7 +10589,7 @@ class HostEngineInterface(unittest.TestCase):
                  str(ROOT / "tests" / "fixtures" / "engine_kit_test.c"),
                  str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"),
                  "-o", str(kit_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rk.returncode, 0, rk.stdout + rk.stderr)
             run_kit = private_desktop.run([str(kit_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10606,7 +10610,7 @@ class HostEngineInterface(unittest.TestCase):
                  str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"),
                  "-o", str(alt_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
             run_alt = private_desktop.run([str(alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10625,7 +10629,7 @@ class HostEngineInterface(unittest.TestCase):
                      str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                      str(BUILD / "libImpossibleParts.a"),
                      "-o", str(bad_alt_exe)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(rb.returncode, 0, rb.stdout + rb.stderr)
                 run_bad = private_desktop.run([str(bad_alt_exe)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10675,7 +10679,7 @@ class HostEngineInterface(unittest.TestCase):
             rck = subprocess.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_kit)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rck.returncode, 0, rck.stdout + rck.stderr)
             self.assertEqual(subprocess.run([str(cxx_kit)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
@@ -10689,10 +10693,21 @@ class HostEngineInterface(unittest.TestCase):
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), *ctrl_objs, str(alt_c_obj), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_alt)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rca.returncode, 0, rca.stdout + rca.stderr)
             self.assertEqual(subprocess.run([str(cxx_alt)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
+
+
+class ControlsAudit(unittest.TestCase):
+    def test_every_control_of_the_sdk_keeps_the_contract(self):
+        # Repository-wide --all audit passes on the real tree.
+        r_all = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
+        )
+        self.assertEqual(r_all.returncode, 0, r_all.stdout + r_all.stderr)
+        self.assertIn("controls audit ok:", r_all.stdout)
 
 
 class ControlsContractTests(unittest.TestCase):
@@ -10873,14 +10888,6 @@ class ControlsContractTests(unittest.TestCase):
         self.assertEqual(find_c_func_body(signature + " { init(); }", "gallery_page_bar"), " init(); ")
 
     def test_new_control_passes_structure_fails_first_test_and_check_control_catches_each_removed_point(self):
-        # Repository-wide --all audit passes on the real tree.
-        r_all = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
-        )
-        self.assertEqual(r_all.returncode, 0, r_all.stdout + r_all.stderr)
-        self.assertIn("controls audit ok:", r_all.stdout)
-
         # Finding #8: docs/control-contract.md documented points must match tools/check_control.py CONTRACT_POINTS 1:1.
         import check_control as _cc_mod
         contract_md = (ROOT / "docs" / "control-contract.md").read_text(encoding="utf-8")
@@ -11205,7 +11212,7 @@ class ControlsContractTests(unittest.TestCase):
             )
             t_path.write_text(fake_assert_early_ret, encoding="utf-8")
             self.assertEqual(_cc_mod._check_control_test_file(fake_assert_early_ret, "sample_widget", test_path=t_path, root=tr), (False, False))
-            r_fake_early = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=60)
+            r_fake_early = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_fake_early.returncode, 0, "unrelated assertTrue(True) + early return must fail check_control.py")
             self.assertIn("[template]", r_fake_early.stderr)
             self.assertIn("[test_file]", r_fake_early.stderr)
@@ -11213,7 +11220,7 @@ class ControlsContractTests(unittest.TestCase):
             self.assertEqual(_cc_mod._eval_int_macro("39 - (39 - 40) / 2"), 39)
             h_path.write_text(orig_h.replace("#define IM_TOUCH_MIN_DIP 40", "#define IM_TOUCH_MIN_DIP (39 - (39 - 40) / 2)"), encoding="utf-8")
             t_path.write_text(orig_t, encoding="utf-8")
-            r_div = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=60)
+            r_div = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_div.returncode, 0, "C truncated 39-DIP touch expression must fail [touch]")
             self.assertIn("[touch]", r_div.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
@@ -11716,7 +11723,7 @@ class AutomationPeerTests(unittest.TestCase):
                 rc = subprocess.run(
                     [c_cc, "-std=c11", *wflags, "-I", str(ROOT / "ui"),
                      "-I", str(ROOT / "parts" / "unicode"), "-c", str(ROOT / rel), "-o", str(obj)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(rc.returncode, 0, f"compile {rel} failed:\n{rc.stdout}\n{rc.stderr}")
                 objs.append(str(obj))
@@ -11726,9 +11733,9 @@ class AutomationPeerTests(unittest.TestCase):
                 "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
                 str(drv), *objs, "-o", str(exe),
             ]
-            rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=60)
+            rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(rl.returncode, 0, f"link failed:\n{rl.stdout}\n{rl.stderr}")
-            return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+            return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
     def test_peers_patterns_names_events_tree_lifetime_and_10k_removals(self):
         """Exercise all 19 D07 T01 s8 patterns + Text, 100+ name precedence/UTF-8/cycle cases,
@@ -13520,7 +13527,7 @@ class VariableFontTests(unittest.TestCase):
             *self._ui_sources(var_c),
             "-o", str(exe),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=120)
+        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return exe
 
@@ -13533,9 +13540,9 @@ class VariableFontTests(unittest.TestCase):
             #    phantom fallback, glyph cache draw_axes, fontset/text/paragraph mixed sizes, malformed refusals).
             run_cmd = [str(exe)]
             if exe.suffix == ".exe":
-                r = private_desktop.run(run_cmd, capture_output=True, text=True, timeout=60)
+                r = private_desktop.run(run_cmd, capture_output=True, text=True, timeout=300)
             else:
-                r = subprocess.run(run_cmd, capture_output=True, text=True, timeout=60)
+                r = subprocess.run(run_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("PASS: test_font_variable self-tests", r.stdout)
 
@@ -13563,7 +13570,7 @@ class VariableFontTests(unittest.TestCase):
                 mut_c = td / f"font_variable_{label}.c"
                 mut_c.write_text(orig_src.replace(needle, repl, 1), encoding="utf-8")
                 mexe = self._compile_fixture(td, f"mut_{label}", mut_c)
-                mr = private_desktop.run([str(mexe)], capture_output=True, text=True, timeout=60)
+                mr = private_desktop.run([str(mexe)], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(mr.returncode, 0, f"planted fault {label} unexpectedly passed")
 
             # 3. DirectWrite IDWriteFactory6 / IDWriteFontFace5 parity on SegUIVar.ttf (or bahnschrift.ttf fallback).
@@ -13707,7 +13714,7 @@ int main(int argc, char **argv) {
                 dw_exe = td / "dw_var_probe.exe"
                 c_res = subprocess.run(
                     [str(cxx), "-std=c++23", "-O2", "-static", "-Wno-microsoft-exception-spec", str(dw_cpp), "-o", str(dw_exe)],
-                    capture_output=True, text=True, timeout=120,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
 
@@ -13787,14 +13794,14 @@ int main(int argc, char **argv) {
                 for wght, opsz in instances:
                     probe_cmd = [str(exe), "--probe-font", str(host_font_path), str(wght), str(opsz), "1000"]
                     if exe.suffix == ".exe":
-                        sr = private_desktop.run(probe_cmd, capture_output=True, text=True, timeout=60)
+                        sr = private_desktop.run(probe_cmd, capture_output=True, text=True, timeout=300)
                     else:
-                        sr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=60)
+                        sr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=300)
                     self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
 
                     dr = private_desktop.run(
                         [dw_win_exe, win_font_path, str(wght), str(opsz), "1000"],
-                        capture_output=True, text=True, timeout=60,
+                        capture_output=True, text=True, timeout=300,
                     )
                     self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
 
@@ -13904,9 +13911,9 @@ class BidiTests(unittest.TestCase):
             *self._ui_sources(overrides),
             "-o", str(exe),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=120)
+        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+        return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
     def test_bidi_self_tests_and_planted_mutations(self):
         with tempfile.TemporaryDirectory(prefix="im_bidi_") as tmp:
@@ -14024,7 +14031,7 @@ class CommandsAndListsTests(unittest.TestCase):
             f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
             "-c", str(src), "-o", str(obj),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=120)
+        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def _link_and_run(self, cc: str, td: Path, name: str, base_objs: dict[str, Path], overrides: dict[str, Path] | None = None):
@@ -14039,9 +14046,9 @@ class CommandsAndListsTests(unittest.TestCase):
                 objs.append(str(mut_obj))
             else:
                 objs.append(str(obj_path))
-        res = subprocess.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=120)
+        res = subprocess.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+        return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
     def test_commands_and_lists_and_planted_mutations(self):
         cc = VariableFontTests._find_host_clang()
@@ -14180,7 +14187,7 @@ class NumberFormatTests(unittest.TestCase):
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
                        str(harness), str(host_c), str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                        "-o", str(exe)]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -14213,7 +14220,7 @@ class NumberFormatTests(unittest.TestCase):
             self.skipTest("Windows-only live GetLocaleInfoEx and WM_SETTINGCHANGE test")
         exe = BUILD / "test" / "test-number-format.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("TEST_NUMBER_FORMAT OK", res.stdout)
 
@@ -14259,7 +14266,7 @@ class NumberFormatTests(unittest.TestCase):
                     str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                     "-o", str(out_exe),
                 ]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(out_exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 

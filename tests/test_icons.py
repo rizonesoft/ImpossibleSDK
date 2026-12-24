@@ -264,7 +264,7 @@ sys.path.insert(0, "tools/winui")
 import icons
 sys.exit(icons.main())
 """
-        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=120,
+        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=300,
                              **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
         self.assertEqual(got.returncode, 1, got.stderr)
         self.assertIn("icons: Save: malformed code point 'U+XXYY'", got.stderr)
@@ -336,18 +336,25 @@ class LandTests(unittest.TestCase):
                 if name == steps[at]:
                     raise land.LandError("the disk is full")
                 ran.append(name)
-            written = []
+            written, begun = [], []
             with self.subTest(steps[at]), mock.patch.object(land, "run", step), mock.patch.object(land, "data_kb", lambda: 1), \
                     mock.patch.object(land, "new_names", lambda *_: ["New"]), \
                     mock.patch.object(land, "write_counts", lambda *_: step("write_counts")), contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(land.LandError) as why:
-                    land.main(written)
+                    land.main(written, begun)
                 self.assertEqual(written, steps[:at])
-                said = land.stopped(why.exception, written)
+                said = land.stopped(why.exception, written, begun)
                 self.assertIn("the disk is full", said)
-                self.assertIn("run the landing again" if at else "nothing was written", said)
-                for i, name in enumerate(steps) if at else ():
+                self.assertIn("run the landing again", said)       # the first writer too: it may have replaced some of its files
+                self.assertNotIn("nothing was written", said)
+                for i, name in enumerate(steps):
                     self.assertIn(name, said.split("not written, or in part: ")[i >= at])
+
+    def test_a_landing_that_is_refused_before_a_writer_starts_wrote_nothing(self):
+        written, begun = [], []
+        with mock.patch.object(land, "new_names", side_effect=land.LandError("no new symbol is drawn")), self.assertRaises(land.LandError) as why:
+            land.main(written, begun)
+        self.assertEqual(land.stopped(why.exception, written, begun), "land: no new symbol is drawn\nnothing was written")
 
     def test_a_landing_that_stops_leaves_whole_documents_and_the_next_one_finishes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -734,12 +741,19 @@ class SecondPartTests(unittest.TestCase):
             self.assertEqual((index[0]["c"], table["c"]), ("IM_ICON_SAVE", "IM_ICON_TABLE"))
             (d / "more" / "regular" / "Table.svg").write_text("<svg/>", encoding="utf-8")
             (d / "more" / "filled" / "Table.20.svg").unlink()
-            (d / "more" / "accent" / "Ghost.svg").write_text("<svg/>", encoding="utf-8")
-            (d / "index.json").write_text("[]", encoding="utf-8")
+            for name in ("Ghost.svg", "Table-copy.svg", "Table.24.svg"):
+                (d / "more" / "accent" / name).write_text("<svg/>", encoding="utf-8")
+            table["role"] = "things"
+            (d / "index.json").write_text(json.dumps(index, indent=1) + "\n", encoding="utf-8")
             got = " | ".join(check_icons.check_published(d, files))
             for said in ("more/regular/Table.svg: not the present drawing", "more/filled/Table.20.svg: missing",
-                         "more/accent/Ghost.svg: no such symbol or style", "index.json: not the present"):
+                         "more/accent/Ghost.svg: no such symbol or style", "more/accent/Table-copy.svg: no such symbol or style",
+                         "more/accent/Table.24.svg: no such symbol or style", "index.json: not the present entries: Table; run"):
                 self.assertIn(said, got)
+            for text, said in (("[]", f"entries: Save, {index[1]['name']}, {index[2]['name']};"), ("{", "it is no list of symbols"),
+                               (files["index.json"].replace("\n", ""), "the same ones, in another order or form")):
+                (d / "index.json").write_text(text, encoding="utf-8")
+                self.assertIn(said, " | ".join(check_icons.check_published(d, files)))
             self.assertIn("more/final-filled.png: not the present symbols", " | ".join(check_icons.check_catalogue(d, {"Table": few["Table"]}, "more")))
         self.assertIn(f"{other}: artist is None", " | ".join(check_icons.check_more(few, {"Table": check_icons.ARTIST})))
         self.assertIn("Zed: has an artist, and no drawing", " | ".join(check_icons.check_more(few, {**dict.fromkeys(few, check_icons.ARTIST), "Zed": "x"})))

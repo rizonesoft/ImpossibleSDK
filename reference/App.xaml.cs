@@ -188,6 +188,7 @@ public partial class App : Application
         catch (Exception error)
         {
             File.WriteAllText(Path.Combine(folder, "error.txt"), error.ToString());
+            Console.Error.WriteLine(error);  // the folder of a test is gone before anybody reads the file in it
             Environment.Exit(1);
         }
     }
@@ -360,8 +361,9 @@ public partial class App : Application
             await Task.Delay(350);
             results["caption_accent"] = $"{accent.A:X2}{accent.R:X2}{accent.G:X2}{accent.B:X2}";
             results["spi_enabled"] = enabledOk;
-            // SPI reports success before the new palette reaches the window.
-            for (int n = 0; n < 40 && !new AccessibilitySettings().HighContrast; ++n) await Task.Delay(50);
+            // SPI reports success before the new palette reaches the window: seconds before, for the first contrast theme of a session.
+            for (int n = 0; n < 600 && !(new AccessibilitySettings().HighContrast && (initialContrast || GetSysColor(5) != initialWindow)); ++n)
+                await Task.Delay(50);
             await Task.Delay(650);
             results["window_sys_color"] = GetSysColor(5);
             results["text_sys_color"] = GetSysColor(8);
@@ -423,20 +425,32 @@ public partial class App : Application
                 await RunCases(window, canvas, folder, casesPath, background);
             results["captures"] = captures;
         }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"under the contrast theme: {error.Message}");     // a theme that does not come back would hide it
+            throw;
+        }
         finally
         {
             origHc.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>();
-            restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
             canvas.Children.Clear();
             canvas.Children.Add(frame);
-            window.Activate();
             // SPI can return while the window is still using the outgoing theme.
             // Wait for the system change and foreground activation before sampling the title.
             bool Ready() => new AccessibilitySettings().HighContrast == initialContrast &&
                 GetSysColor(5) == initialWindow && GetSysColor(8) == initialText &&
                 GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window);
-            for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
-            if (!restored || !Ready()) throw new InvalidOperationException("Caption contrast or activation did not restore");
+            // Windows sets a contrast theme in the background, the first one of a session slowly, and it can arrive after it was taken back.
+            for (int asked = 0; asked < 8 && !(restored && Ready()); ++asked)
+            {
+                restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
+                Script.TakeFront(window);
+                for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
+            }
+            if (!restored || !Ready())
+                throw new InvalidOperationException($"Caption contrast or activation did not restore: contrast {new AccessibilitySettings().HighContrast}, " +
+                    $"window {GetSysColor(5):X6} for {initialWindow:X6}, text {GetSysColor(8):X6} for {initialText:X6}, " +
+                    $"in front {Script.InFront()} ({GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window)}), set {restored}");
             results["restored"] = restored;
             await SaveTitle("restored", ElementTheme.Light, light);
             results["initial_contrast"] = initialContrast;
@@ -1537,6 +1551,16 @@ public partial class App : Application
             else if (emptyFrom && emptyTo) fallback = t;
         }
         return exact ?? toOnly ?? fromOnly ?? fallback;
+    }
+
+    /// <summary>Whether a control is in a state now. A pointer or focus event can take it out of one that was set by name.</summary>
+    private static bool IsInState(Control control, string stateName)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(control); i++)
+            if (VisualTreeHelper.GetChild(control, i) is FrameworkElement root)
+                foreach (var g in VisualStateManager.GetVisualStateGroups(root))
+                    if (g.States.Any(s => s.Name == stateName)) return g.CurrentState?.Name == stateName;
+        return false;
     }
 
     private static async Task<bool> ApplyVisualStateAsync(string caseId, Control control, string stateName, bool useTransitions, int timeoutMs = 3000)

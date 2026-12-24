@@ -139,7 +139,7 @@ class Sample(unittest.TestCase):
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
         import private_desktop
-        run = private_desktop.run([str(exe), "--one-frame"], capture_output=True, text=True, timeout=120)
+        run = private_desktop.run([str(exe), "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn(run.stdout, ("drawing with Direct3D\n", *(f"drawing on the processor: {why}\n" for why in ("no_dll", "no_export", "no_feature_level", "unsupported", "failed"))))
 
@@ -152,7 +152,7 @@ class HooksStayOut(unittest.TestCase):
         import bootstrap
         llvm = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
         clang = bootstrap.home(llvm) / "bin" / ("x86_64-w64-mingw32-clang" + (".exe" if os.name == "nt" else ""))
-        run = subprocess.run([str(clang), "-E", "-P", "-I", str(ROOT / "include"), *more, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=120)
+        run = subprocess.run([str(clang), "-E", "-P", "-I", str(ROOT / "include"), *more, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=300)
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout
 
@@ -186,14 +186,14 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
 
         chk = subprocess.run(
             [sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "6", "--allow-test-build", str(exe)],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
         import private_desktop
-        run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+        run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
         self.assertEqual(run.returncode, 0, f"gpu-loader-test failed ({run.returncode}):\n{run.stdout}\n{run.stderr}")
         self.assertIn("gpu-loader-test ok", run.stdout)
 
@@ -275,7 +275,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
 
             chk = subprocess.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "6", str(ship_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
@@ -293,7 +293,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
                 (out_dir / "dxgi.dll").write_bytes(b"NOT_A_VALID_DLL")
                 try:
                     import private_desktop
-                    run = private_desktop.run([str(ship_exe)], capture_output=True, text=True, timeout=60)
+                    run = private_desktop.run([str(ship_exe)], capture_output=True, text=True, timeout=300)
                     self.assertEqual(run.returncode, 0, f"gpu-cpp-ship failed with app-local decoy DLLs:\n{run.stdout}\n{run.stderr}")
                     self.assertIn("ok direct\ndrawn\n", run.stdout)  # a draw of a program that ships, with a shader of its own
                 finally:

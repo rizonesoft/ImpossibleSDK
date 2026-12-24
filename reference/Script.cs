@@ -197,6 +197,43 @@ public static class Script
         }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder name, int size);
+
+    /// <summary>The window that is in front, by its class, for what an error says.</summary>
+    public static string InFront()
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetForegroundWindow() is var front && front != IntPtr.Zero && GetClassNameW(front, name, name.Capacity) > 0 ? name.ToString() : "no window";
+    }
+
+    /// <summary>Put the window in front. Windows refuses that to a program that did not get the last input, as after a change of
+    /// the contrast theme, which the shell answers: so the program first presses Alt, which is that input.</summary>
+    public static bool TakeFront(Window window)
+    {
+        var hwnd = WindowNative.GetWindowHandle(window);
+        window.Activate();
+        if (GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd) return true;
+        SendKey((ushort)VirtualKey.Menu, false);
+        SendKey((ushort)VirtualKey.Menu, true);
+        SetForegroundWindow(hwnd);
+        return GetForegroundWindow() == hwnd;
+    }
+
+    /// <summary>The same, tried for as long as a change of the theme keeps the shell busy.</summary>
+    public static async Task KeepFrontAsync(Window window, string step)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            if (TakeFront(window))
+            {
+                await Task.Delay(120);
+                if (GetForegroundWindow() == WindowNative.GetWindowHandle(window)) return;
+            }
+            else await Task.Delay(120);
+        }
+        throw new InvalidOperationException($"{step}: the reference window does not come to the front, where {InFront()} is");
+    }
+
     private static void EnsureForeground(IntPtr hwnd, string step)
     {
         if (GetForegroundWindow() != hwnd)
@@ -813,18 +850,7 @@ public static class Script
     public static async Task<ScriptResultDto> RunAsync(Window window, FrameworkElement target, IReadOnlyList<ScriptActionSpec> actions)
     {
         var hwnd = WindowNative.GetWindowHandle(window);
-        for (int tries = 0; tries < 8 && GetForegroundWindow() != hwnd; tries++)
-        {
-            window.Activate();
-            SetForegroundWindow(hwnd);
-            if (GetForegroundWindow() == hwnd) break;
-            await Task.Delay(120);
-        }
-        if (GetForegroundWindow() != hwnd)
-        {
-            throw new InvalidOperationException("Script.RunAsync: failed to activate reference window as foreground");
-        }
-        await Task.Delay(120);
+        await KeepFrontAsync(window, "Script.RunAsync");
         EnsureForeground(hwnd, "init");
 
         var result = new ScriptResultDto();
