@@ -525,8 +525,6 @@ def on_a_share(path):
 def on_a_disk(program, folder):
     """The program as somebody starts it. To load a build in WSL from its share took 750 ms where the same file took 110 ms from a
     disk (2026-12-24): that is the time of the share. A program of the SDK is one file, and folder takes its copy."""
-    if not on_a_share(program):
-        return str(program)
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
     return copy(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
@@ -575,6 +573,7 @@ def inside(command, only, limits, within):
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, beside = None, Path(command[0]).parent
+    far = on_a_share(command[0])  # asked before there is a folder: a share that does not answer cannot be left before the end from outside
     made = tempfile.mkdtemp(prefix="impossible-limits-")  # all that stands in it goes with it
     starting = threading.Lock()  # a program that is half started when the time runs out would be ended by nobody
 
@@ -585,12 +584,13 @@ def inside(command, only, limits, within):
     late.daemon = True
     try:
         late.start()
-        command = [on_a_disk(command[0], made), *command[1:]]
+        if far:
+            command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
             home = tempfile.mkdtemp(dir=made)  # each start is a first one
             with starting:
-                program = Program(command, home, beside)
+                program = Program(command, home, beside)  # it finds the files that it reads where it was built
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
@@ -642,9 +642,11 @@ def inside(command, only, limits, within):
         return 2
     finally:
         late.cancel()
-        if program:
-            program.close()
-        take_away(made)
+        try:
+            if program:
+                program.close()
+        finally:
+            take_away(made)
     print("RESULT " + json.dumps(result))
     return 0
 

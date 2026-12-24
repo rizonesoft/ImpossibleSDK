@@ -2,7 +2,6 @@
 import _thread
 import concurrent.futures
 import os
-import re
 import statistics
 import subprocess
 import sys
@@ -181,9 +180,9 @@ class Verdict(unittest.TestCase):
                 mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
                 mock.patch.object(limits, "copy", side_effect=lambda source, to: to) as copied, \
                 mock.patch.multiple(limits.os.path, join=lambda *parts: "\\".join(parts), basename=lambda path: path.rsplit("\\", 1)[1]):
-            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", r"Z:\near"), r"C:\built\x.exe")
-            self.assertEqual(copied.call_count, 0)
+            self.assertFalse(limits.on_a_share(r"C:\built\x.exe"))
             for source in (r"\\wsl.localhost\Ubuntu\home\x.exe", r"Z:\built\x.exe"):
+                self.assertTrue(limits.on_a_share(source))
                 self.assertEqual(limits.on_a_disk(source, r"C:\near"), r"C:\near\x.exe")
                 for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near", r"C:\linked\far", r"\\?\Z:\near"):
                     with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
@@ -233,6 +232,14 @@ class Verdict(unittest.TestCase):
             self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
         program.close.assert_called_once_with()
         self.assertLess(time.monotonic() - begun, 4)
+
+    def test_a_program_that_does_not_end_keeps_no_folder(self):
+        program, homes = mock.Mock(waits=[], **{"open.side_effect": limits.NotMeasured("enough"), "close.side_effect": subprocess.TimeoutExpired("x", 10)}), []
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=lambda command, home, beside: homes.append(Path(home)) or program), mock.patch("sys.stderr"), \
+                self.assertRaises(subprocess.TimeoutExpired):
+            limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 600)
+        self.assertFalse(homes[0].parent.exists())
 
     def test_a_copy_that_does_not_end_is_given_up_in_time_and_leaves_no_folder(self):
         hangs = "import sys, time; held = open(sys.argv[2], 'wb'); held.write(b'MZ'); held.flush(); time.sleep(20)"
@@ -338,9 +345,10 @@ class RealWindow(unittest.TestCase):
         built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
         share = windows("import ctypes, os, re, sys; at = re.sub(r'^\\\\\\\\[?]\\\\(?=.:)', '', os.path.realpath(sys.argv[1])); "
                         "print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built)
-        staged = r"\\impossible-limits-[^\\]+\\test-input-time\.exe$"
-        (self.assertRegex if share == "True" else self.assertNotRegex)(started, staged)
-        self.assertRegex(started, r"\\test-input-time\.exe$")
+        if share == "True":
+            self.assertRegex(started, r"\\impossible-limits-[^\\]+\\test-input-time\.exe$")
+        else:
+            self.assertEqual(started.lower(), built.lower())
         self.assertNotEqual(started.rpartition("\\")[0], settings)  # the user folders stay empty
 
     def test_time_that_runs_out_leaves_no_folder_behind(self):
