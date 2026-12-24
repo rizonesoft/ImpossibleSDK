@@ -179,6 +179,7 @@ class Refused(unittest.TestCase):
     def test_generated_window_starter_passes_first_app_build(self):
 
         def run_kill_tree(cmd, timeout, env):
+            cmd, timeout = workers.limited(cmd, timeout)
             kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env}
             if os.name == "nt":
                 kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
