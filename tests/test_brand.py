@@ -243,7 +243,8 @@ class Redraw(unittest.TestCase):
     def test_a_folder_that_is_not_impossible_brand_is_refused(self):
         for options in ({"name": "os"}, {"name": "nowhere"}, {"name": "Brand/identity"}, {"origin": None}, {"origin": "https://github.com/rizonesoft/ImpossibleSDK.git"}, {"origin": "https://github.com/another-owner/ImpossibleBrand.git"},
                         {"origin": "https://git.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://github.com.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "/tmp/rizonesoft/ImpossibleBrand"}, {"origin": "git@github.com/rizonesoft/ImpossibleBrand.git"},
-                        {"origin": "github.com/rizonesoft/ImpossibleBrand"}, {"origin": "https://github.com@git.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://git.example.org/@github.com/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://github.com/rizonesoft/ImpossibleBrand.git/../../another-owner/ImpossibleBrand"}, {"origin": "https:/github.com/rizonesoft/ImpossibleBrand"},
+                        {"origin": "github.com/rizonesoft/ImpossibleBrand"}, {"origin": "https://github.com@git.example.org/rizonesoft/ImpossibleBrand.git"}, {"origin": "https://git.example.org/@github.com/rizonesoft/ImpossibleBrand.git"},
+                        *({"origin": f"https://git.example.org{mark}@github.com/rizonesoft/ImpossibleBrand.git"} for mark in ("?", "#", "\\", ":443?", "%2f", ".")), {"origin": "https://github.com/rizonesoft/ImpossibleBrand.git/../../another-owner/ImpossibleBrand"}, {"origin": "https:/github.com/rizonesoft/ImpossibleBrand"},
                         {"linked": "identity/sdk"}, {"linked": "identity/sdk/png"}, {"linked": "identity/sdk/icon"}, {"linked": "build"}):
             with self.subTest(**options), tempfile.TemporaryDirectory() as folder:
                 ended, changed = self.redraw(folder, self.fail, **options)
