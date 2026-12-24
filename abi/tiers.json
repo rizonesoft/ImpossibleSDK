@@ -162,11 +162,14 @@
           "UiaClientsAreListening",
           "UiaDisconnectAllProviders",
           "UiaDisconnectProvider",
+          "UiaGetReservedMixedAttributeValue",
+          "UiaGetReservedNotSupportedValue",
           "UiaHostProviderFromHwnd",
           "UiaRaiseAutomationEvent",
           "UiaRaiseAutomationPropertyChangedEvent",
           "UiaRaiseNotificationEvent",
           "UiaRaiseStructureChangedEvent",
+          "UiaRaiseTextEditTextChangedEvent",
           "UiaReturnRawElementProvider"
         ]
       }

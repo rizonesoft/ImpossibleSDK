@@ -43,7 +43,7 @@ def _compile_test_uia(out_exe, extra_defines=None, uia_sources=None):
     cflags = [
         "-std=c23", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
         "-DNTDDI_VERSION=0x0A000002", "-DIM_UIA_TEST_HOOKS",
-        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}",
+        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts/unicode'}",
     ]
     if extra_defines:
         cflags.extend(extra_defines)
@@ -216,6 +216,22 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 src_txt,
                 "        const char *fn = run->font_name ? run->font_name : \"\";",
                 "        const char *fn = \"WrongFont\";",
+                "client-full",
+            ),
+            (
+                "break_text_word_trailing_space",
+                "uia_text.c",
+                src_txt,
+                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n            while (cur < len && is_horiz_space((unsigned char)s[cur])) cur++;",
+                "            /* planted fault: drop trailing spaces */",
+                "client-full",
+            ),
+            (
+                "break_text_link_attr",
+                "uia_text.c",
+                src_txt,
+                "        /* Per UIA spec, LinkAttributeId is VT_UNKNOWN containing destination ITextRangeProvider, or NULL. */\n        if (!run->is_link) {",
+                "        if (true) {",
                 "client-full",
             ),
         ]

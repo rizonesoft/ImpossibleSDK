@@ -273,6 +273,14 @@ static bool tb_fire_text_changed(im_textbox *tb) {
         ev.peer = tb->peer_id;
         ev.property = IM_PEER_PROP_VALUE;
         (void)im_peer_raise_event(tb->peer_tree, &ev);
+        if (im_peer_is_alive(tb->peer_tree, tb->peer_id)) {
+            im_peer_event tev;
+            for (size_t i = 0u; i < sizeof(tev); i++) ((unsigned char *)&tev)[i] = 0u;
+            tev.kind = IM_PEER_EVENT_TEXT_CHANGED;
+            tev.peer = tb->peer_id;
+            tev.text_edit_kind = IM_PEER_TEXT_EDIT_NONE;
+            (void)im_peer_raise_event(tb->peer_tree, &tev);
+        }
     }
     if (!tb->on_text_changed) return true;
     bool destroyed = false;
@@ -889,6 +897,14 @@ bool im_textbox_set_text(im_textbox *tb, const char *utf8, size_t len, uint32_t 
         ev.peer = tb->peer_id;
         ev.property = IM_PEER_PROP_VALUE;
         (void)im_peer_raise_event(tb->peer_tree, &ev);
+        if (im_peer_is_alive(tb->peer_tree, tb->peer_id)) {
+            im_peer_event tev;
+            for (size_t i = 0u; i < sizeof(tev); i++) ((unsigned char *)&tev)[i] = 0u;
+            tev.kind = IM_PEER_EVENT_TEXT_CHANGED;
+            tev.peer = tb->peer_id;
+            tev.text_edit_kind = IM_PEER_TEXT_EDIT_NONE;
+            (void)im_peer_raise_event(tb->peer_tree, &tev);
+        }
     }
     return true;
 }
@@ -1609,6 +1625,14 @@ static im_peer_result tb_peer_set_value(im_peer_tree *tree, im_peer_id peer, IM_
     bool ok = tb_replace_range(tb, 0u, (uint32_t)tb->text_len, src, eff_len, IM_TB_EDIT_PROGRAMMATIC, true, 0u);
     if (im_peer_is_alive(tree, peer)) tb->suppress_peer_value_ev = prev_sup;
     if (!ok) return IM_PEER_ERR_NO_MEMORY;
+    if (im_peer_is_alive(tree, peer)) {
+        im_peer_event tev;
+        for (size_t i = 0u; i < sizeof(tev); i++) ((unsigned char *)&tev)[i] = 0u;
+        tev.kind = IM_PEER_EVENT_TEXT_CHANGED;
+        tev.peer = peer;
+        tev.text_edit_kind = IM_PEER_TEXT_EDIT_NONE;
+        (void)im_peer_raise_event(tree, &tev);
+    }
     return IM_PEER_OK;
 }
 
@@ -1640,6 +1664,128 @@ static im_peer_result tb_peer_text_set_sel(im_peer_tree *tree, im_peer_id peer, 
     return IM_PEER_OK;
 }
 
+static im_peer_result tb_peer_text_get_caret(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                             uint32_t *out_offset, bool *out_active) {
+    (void)tree;
+    (void)peer;
+    im_textbox *tb = (im_textbox *)ctx;
+    if (!tb || !out_offset || !out_active) return IM_PEER_ERR_INVALID;
+    *out_offset = tb->nav.active.byte_offset;
+    *out_active = tb->focused;
+    return IM_PEER_OK;
+}
+
+static im_peer_result tb_peer_text_get_line_range(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                                  uint32_t byte_offset, uint32_t *out_start, uint32_t *out_end) {
+    (void)tree;
+    (void)peer;
+    im_textbox *tb = (im_textbox *)ctx;
+    if (!tb || !out_start || !out_end) return IM_PEER_ERR_INVALID;
+    if (tb->para_valid && tb->para.line_count > 0u && tb->para.lines) {
+        uint32_t n = tb->para.line_count;
+        for (uint32_t i = 0u; i < n; i++) {
+            const im_para_line *ln = &tb->para.lines[i];
+            if (byte_offset >= ln->byte_start && (byte_offset < ln->byte_end || i + 1u == n)) {
+                *out_start = ln->byte_start;
+                *out_end = ln->byte_end;
+                return IM_PEER_OK;
+            }
+        }
+    }
+    *out_start = 0u;
+    *out_end = (uint32_t)tb->text_len;
+    return IM_PEER_OK;
+}
+
+static im_peer_result tb_peer_text_get_rects(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                             uint32_t start, uint32_t end, im_rect *out_rects,
+                                             uint32_t cap, uint32_t *out_count) {
+    im_textbox *tb = (im_textbox *)ctx;
+    if (!tb || !out_count) return IM_PEER_ERR_INVALID;
+    *out_count = 0u;
+    im_peer_info info;
+    if (im_peer_get_info(tree, peer, &info) != IM_PEER_OK) return IM_PEER_ERR_REMOVED;
+    im_rect bounds = info.bounds;
+    im_palette safe_pal = tb_safe_palette(tb);
+    const im_fixed *pad = im_value(&safe_pal, IM_VALUE_TextControlThemePadding);
+    bool rtl = im_engine_node_is_rtl(tb->node);
+    im_fixed pad_l = (rtl && tb->delete_btn_visible) ? (34 * IM_ONE) : pad[0];
+    im_fixed pad_t = pad[1];
+    im_fixed pad_r = (!rtl && tb->delete_btn_visible) ? (34 * IM_ONE) : pad[2];
+    if (start > (uint32_t)tb->text_len) start = (uint32_t)tb->text_len;
+    if (end > (uint32_t)tb->text_len) end = (uint32_t)tb->text_len;
+    if (end < start) { uint32_t tmp = start; start = end; end = tmp; }
+
+    if (tb->para_valid && tb->para.line_count > 0u) {
+        im_fixed ox = bounds.left + pad_l - (im_fixed)tb->scroll_x;
+        im_fixed oy = bounds.top + pad_t - (im_fixed)tb->scroll_y;
+        if (end > start) {
+            uint32_t needed = 0u;
+            im_caret_pos pa = { start, IM_CARET_LEADING };
+            im_caret_pos pb = { end, IM_CARET_LEADING };
+            (void)im_caret_selection_rects(&tb->para, pa, pb, NULL, 0u, &needed);
+            *out_count = needed;
+            if (!out_rects || cap == 0u || needed == 0u) return IM_PEER_OK;
+            uint32_t take = needed < cap ? needed : cap;
+            im_caret_sel_rect stack_sr[16];
+            im_caret_sel_rect *buf = (take <= 16u) ? stack_sr : NULL;
+            if (!buf) { take = 16u; buf = stack_sr; }
+            uint32_t got = 0u;
+            (void)im_caret_selection_rects(&tb->para, pa, pb, buf, take, &got);
+            if (got > take) got = take;
+            for (uint32_t i = 0u; i < got; i++) {
+                im_fixed l = ox + (im_fixed)buf[i].x;
+                im_fixed t = oy + (im_fixed)buf[i].y;
+                out_rects[i] = (im_rect){ l, t, l + (im_fixed)buf[i].width, t + buf[i].height };
+            }
+            *out_count = got;
+            return IM_PEER_OK;
+        } else {
+            im_caret_rect cr;
+            if (im_caret_rect_for_pos(&tb->para, (im_caret_pos){ start, IM_CARET_LEADING }, IM_ONE, &cr)) {
+                *out_count = 1u;
+                if (out_rects && cap >= 1u) {
+                    im_fixed l = ox + (im_fixed)cr.x;
+                    im_fixed t = oy + (im_fixed)cr.y;
+                    out_rects[0] = (im_rect){ l, t, l + cr.width, t + cr.height };
+                }
+                return IM_PEER_OK;
+            }
+        }
+    }
+    /* Headless fallback matching tb_hit_pos (8 DIP per byte inside content padding). */
+    *out_count = 1u;
+    if (out_rects && cap >= 1u) {
+        im_fixed content_l = bounds.left + pad_l;
+        im_fixed content_r = bounds.right - pad_r;
+        if (content_r < content_l) content_r = content_l;
+        im_fixed content_t = bounds.top + pad_t;
+        im_fixed content_b = bounds.bottom - pad[3];
+        if (content_b < content_t) content_b = content_t;
+        im_fixed approx_char = 8 * IM_ONE;
+        im_fixed l = content_l + (im_fixed)start * approx_char;
+        im_fixed r = content_l + (im_fixed)((end > start) ? end : start) * approx_char;
+        if (end == start) r = l + IM_ONE;
+        if (l > content_r) l = content_r;
+        if (r > content_r) r = content_r;
+        if (r < l) r = l;
+        out_rects[0] = (im_rect){ l, content_t, r, content_b };
+    }
+    return IM_PEER_OK;
+}
+
+static im_peer_result tb_peer_text_offset_from_pt(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                                  im_fixed x, im_fixed y, uint32_t *out_offset) {
+    im_textbox *tb = (im_textbox *)ctx;
+    if (!tb || !out_offset) return IM_PEER_ERR_INVALID;
+    im_peer_info info;
+    if (im_peer_get_info(tree, peer, &info) != IM_PEER_OK) return IM_PEER_ERR_REMOVED;
+    im_caret_pos pos = { 0u, IM_CARET_LEADING };
+    if (!tb_hit_pos(tb, info.bounds, IM_ONE, x, y, &pos)) return IM_PEER_ERR_UNSUPPORTED;
+    *out_offset = pos.byte_offset;
+    return IM_PEER_OK;
+}
+
 static void tb_peer_on_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
     im_textbox *tb = (im_textbox *)ctx;
     if (tb && tb->peer_tree == tree && tb->peer_id == peer) {
@@ -1654,7 +1800,11 @@ static const im_peer_pattern_ops g_textbox_peer_ops = {
     .value_is_readonly = tb_peer_value_is_readonly,
     .text_get_document = tb_peer_get_value,
     .text_get_selection = tb_peer_text_get_sel,
-    .text_set_selection = tb_peer_text_set_sel
+    .text_set_selection = tb_peer_text_set_sel,
+    .text_get_line_range = tb_peer_text_get_line_range,
+    .text_get_bounding_rects = tb_peer_text_get_rects,
+    .text_offset_from_point = tb_peer_text_offset_from_pt,
+    .text_get_caret = tb_peer_text_get_caret
 };
 
 im_peer_result im_textbox_create_peer(im_textbox *tb, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {

@@ -11,12 +11,14 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <limits.h>
 #include <math.h>
 #include <impossible/window.h>
 #include <impossible/uia.h>
 #include "../../src/uia_internal.h"
 #include "../../ui/peer.h"
 #include "../../ui/controls/listview.h"
+#include "../../ui/controls/textbox.h"
 #include "../../ui/theme.h"
 
 #define TEST_PEER_STATE_DEFAULT (IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT)
@@ -70,6 +72,8 @@ typedef struct uia_fixture {
     im_peer_id txt_readonly;
     im_peer_id txt_password;
     im_peer_id txt_rich;
+    im_textbox tb;
+    im_peer_id tb_peer;
     im_peer_id sld_range;
     im_peer_id cmb_expand;
     im_peer_id lst_select;
@@ -108,6 +112,7 @@ typedef struct uia_fixture {
     uint32_t text_comp_end;
     uint32_t text_target_start;
     uint32_t text_target_end;
+    bool text_scrolled_into_view;
     im_peer_text_run text_runs[30];
     im_fixed range_val;
     im_peer_expand_state expand_state;
@@ -565,6 +570,19 @@ static im_peer_result cb_text_get_composition(im_peer_tree *t, im_peer_id id, vo
     if (out_active) *out_active = f->text_comp_active;
     return IM_PEER_OK;
 }
+static im_peer_result cb_text_get_visible_range(im_peer_tree *t, im_peer_id id, void *ctx,
+                                                uint32_t *out_s, uint32_t *out_e) {
+    (void)t; (void)id; (void)ctx;
+    if (out_s) *out_s = 0u;
+    if (out_e) *out_e = 31u;
+    return IM_PEER_OK;
+}
+static im_peer_result cb_text_scroll_into_view(im_peer_tree *t, im_peer_id id, void *ctx,
+                                               uint32_t s, uint32_t e, bool align_to_top) {
+    (void)t; (void)id; (void)s; (void)e; (void)align_to_top;
+    ((uia_fixture *)ctx)->text_scrolled_into_view = true;
+    return IM_PEER_OK;
+}
 
 static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
 
@@ -665,6 +683,8 @@ static bool fixture_init(uia_fixture *f) {
         .text_offset_from_point = cb_text_offset_from_pt,
         .text_get_caret = cb_text_get_caret,
         .text_get_composition = cb_text_get_composition,
+        .text_get_visible_range = cb_text_get_visible_range,
+        .text_scroll_into_view = cb_text_scroll_into_view,
     };
     im_peer_set_patterns(f->tree, f->txt_password, IM_PAT_VALUE | IM_PAT_TEXT, &val_text_ops, f);
 
@@ -696,6 +716,10 @@ static bool fixture_init(uia_fixture *f) {
         rn->is_italic = (i % 2u) == 1u;
         rn->is_underline = (i % 3u) == 1u;
         rn->is_link = (i % 5u) == 0u;
+        if (rn->is_link) {
+            rn->link_target_start = 62u; /* "Third" */
+            rn->link_target_end = 67u;
+        }
         rn->is_spelling_error = (i % 7u) == 0u;
         run_pos = end;
     }
@@ -800,6 +824,18 @@ static bool fixture_init(uia_fixture *f) {
     if (im_listview_create_peer(&f->lv, f->tree, f->root, &f->lv_peer) == IM_PEER_OK) {
         im_peer_set_name(f->tree, f->lv_peer, "Virtual List", 12u);
         im_peer_set_automation_id(f->tree, f->lv_peer, "lv_peer", 7u);
+    }
+
+    /* Real TextBox (real text events, backward selection caret, sub-rect geometry, hit-test) */
+    im_textbox_init(&f->tb, test_allocator(), NULL, &pal);
+    im_textbox_set_text(&f->tb, "Hello backward selection", 24u, 0u);
+    im_textbox_set_selection_utf8(&f->tb, 14u, 6u); /* backward: anchor=14, active=6 */
+    f->tb.focused = true;
+    f->tb_peer = IM_PEER_NONE;
+    if (im_textbox_create_peer(&f->tb, f->tree, f->root, &f->tb_peer) == IM_PEER_OK) {
+        im_peer_set_name(f->tree, f->tb_peer, "Real TextBox", 12u);
+        im_peer_set_automation_id(f->tree, f->tb_peer, "tb_real", 7u);
+        im_peer_set_bounds(f->tree, f->tb_peer, (im_rect){ 20 * IM_ONE, 465 * IM_ONE, 420 * IM_ONE, 495 * IM_ONE });
     }
 
     /* Reparenting / descendant effective-state test containers */
@@ -1080,6 +1116,9 @@ static HRESULT STDMETHODCALLTYPE ev_te_handle(IUIAutomationTextEditTextChangedEv
                     InterlockedIncrement(&c->text_edit_payload_ok);
                 } else if (ct == TextEditChangeType_CompositionFinalized && wcscmp(b, L"fin") == 0) {
                     InterlockedOr(&c->text_edit_seen_mask, 4);
+                    InterlockedIncrement(&c->text_edit_payload_ok);
+                } else if (ct == TextEditChangeType_AutoComplete && wcscmp(b, L"cmp") == 0) {
+                    InterlockedOr(&c->text_edit_seen_mask, 8);
                     InterlockedIncrement(&c->text_edit_payload_ok);
                 }
                 SysFreeString(b);
@@ -1481,28 +1520,82 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         IUIAutomationTextRange_CompareEndpoints(doc_r, TextPatternRangeEndpoint_Start, r1, TextPatternRangeEndpoint_End, &cmp_ep);
         if (cmp_ep >= 0) { fprintf(stderr, "CompareEndpoints expected < 0, got %d\n", cmp_ep); goto done; }
 
-        /* MoveEndpointByUnit on End to Start, expand by Word -> "Alpha", Move by Word -> " " then "beta" */
+        /* MoveEndpointByUnit on End to Start, expand by Word -> "Alpha " (UIA includes trailing space), Move(Word, 1) -> "beta " */
         int moved = 0;
         IUIAutomationTextRange_MoveEndpointByRange(r1, TextPatternRangeEndpoint_End, doc_r, TextPatternRangeEndpoint_Start);
         IUIAutomationTextRange_ExpandToEnclosingUnit(r1, TextUnit_Word);
         BSTR wtxt = NULL;
         IUIAutomationTextRange_GetText(r1, -1, &wtxt);
-        if (!wtxt || wcscmp(wtxt, L"Alpha") != 0) {
-            fprintf(stderr, "Expand Word expected Alpha, got %ls\n", wtxt ? wtxt : L"(null)");
+        if (!wtxt || wcscmp(wtxt, L"Alpha ") != 0) {
+            fprintf(stderr, "Expand Word expected 'Alpha ', got '%ls'\n", wtxt ? wtxt : L"(null)");
             if (wtxt) SysFreeString(wtxt);
             goto done;
         }
         SysFreeString(wtxt);
 
-        IUIAutomationTextRange_Move(r1, TextUnit_Word, 2, &moved);
+        IUIAutomationTextRange_Move(r1, TextUnit_Word, 1, &moved);
         wtxt = NULL;
         IUIAutomationTextRange_GetText(r1, -1, &wtxt);
-        if (moved != 2 || !wtxt || wcscmp(wtxt, L"beta") != 0) {
-            fprintf(stderr, "Move Word 2 expected beta (moved=%d), got %ls\n", moved, wtxt ? wtxt : L"(null)");
+        if (moved != 1 || !wtxt || wcscmp(wtxt, L"beta ") != 0) {
+            fprintf(stderr, "Move Word 1 expected 'beta ' (moved=%d), got '%ls'\n", moved, wtxt ? wtxt : L"(null)");
             if (wtxt) SysFreeString(wtxt);
             goto done;
         }
         SysFreeString(wtxt);
+
+        /* Boundary preservation, INT_MIN overflow safety, and Document unit navigation */
+        {
+            IUIAutomationTextRange *bnd_r = NULL;
+            IUIAutomationTextRange_Clone(r1, &bnd_r);
+            IUIAutomationTextRange_Move(bnd_r, TextUnit_Word, 1000, &moved);
+            BSTR last_w = NULL;
+            IUIAutomationTextRange_GetText(bnd_r, -1, &last_w);
+            if (!last_w || wcslen(last_w) == 0) {
+                fprintf(stderr, "Move(Word, 1000) collapsed to empty range\n");
+                if (last_w) SysFreeString(last_w);
+                IUIAutomationTextRange_Release(bnd_r);
+                goto done;
+            }
+            int stay = -1;
+            IUIAutomationTextRange_Move(bnd_r, TextUnit_Word, 1, &stay);
+            BSTR stay_w = NULL;
+            IUIAutomationTextRange_GetText(bnd_r, -1, &stay_w);
+            if (stay != 0 || !stay_w || wcscmp(stay_w, last_w) != 0) {
+                fprintf(stderr, "Move past end did not preserve range (moved=%d got='%ls' want='%ls')\n",
+                        stay, stay_w ? stay_w : L"(null)", last_w);
+                SysFreeString(last_w);
+                if (stay_w) SysFreeString(stay_w);
+                IUIAutomationTextRange_Release(bnd_r);
+                goto done;
+            }
+            SysFreeString(last_w);
+            SysFreeString(stay_w);
+
+            IUIAutomationTextRange_Move(bnd_r, TextUnit_Word, INT_MIN, &moved);
+            BSTR head_w = NULL;
+            IUIAutomationTextRange_GetText(bnd_r, -1, &head_w);
+            if (moved >= 0 || !head_w || wcscmp(head_w, L"Alpha ") != 0) {
+                fprintf(stderr, "Move(Word, INT_MIN) failed (moved=%d got='%ls')\n", moved, head_w ? head_w : L"(null)");
+                if (head_w) SysFreeString(head_w);
+                IUIAutomationTextRange_Release(bnd_r);
+                goto done;
+            }
+            SysFreeString(head_w);
+
+            IUIAutomationTextRange_ExpandToEnclosingUnit(bnd_r, TextUnit_Document);
+            int dmv = -1;
+            IUIAutomationTextRange_Move(bnd_r, TextUnit_Document, 1, &dmv);
+            BSTR doc_t = NULL;
+            IUIAutomationTextRange_GetText(bnd_r, -1, &doc_t);
+            if (dmv != 0 || !doc_t || wcsstr(doc_t, L"Third paragraph") == NULL) {
+                fprintf(stderr, "Document unit nav failed (dmv=%d)\n", dmv);
+                if (doc_t) SysFreeString(doc_t);
+                IUIAutomationTextRange_Release(bnd_r);
+                goto done;
+            }
+            SysFreeString(doc_t);
+            IUIAutomationTextRange_Release(bnd_r);
+        }
 
         /* Visual Line unit check: [0,17) vs Paragraph [0,31) */
         IUIAutomationTextRange_MoveEndpointByRange(r1, TextPatternRangeEndpoint_Start, doc_r, TextPatternRangeEndpoint_Start);
@@ -1613,8 +1706,36 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             VariantClear(&av);
 
             IUIAutomationTextRange_GetAttributeValue(fmt_r, UIA_LinkAttributeId, &av);
-            if (av.vt != VT_BOOL || ((av.boolVal != VARIANT_FALSE) != ((ri % 5) == 0))) {
-                fprintf(stderr, "Run %d Link mismatch\n", ri); VariantClear(&av); goto done;
+            if ((ri % 5) == 0) {
+                IUIAutomationTextRange *link_r = NULL;
+                BSTR link_txt = NULL;
+                bool link_ok = (av.vt == VT_UNKNOWN && av.punkVal != NULL &&
+                                SUCCEEDED(IUnknown_QueryInterface(av.punkVal, &IID_IUIAutomationTextRange, (void **)&link_r)) &&
+                                link_r != NULL &&
+                                SUCCEEDED(IUIAutomationTextRange_GetText(link_r, -1, &link_txt)) &&
+                                link_txt != NULL && wcscmp(link_txt, L"Third") == 0);
+                if (link_txt) SysFreeString(link_txt);
+                if (link_r) IUIAutomationTextRange_Release(link_r);
+                if (!link_ok) {
+                    fprintf(stderr, "Run %d Link expected VT_UNKNOWN range 'Third', vt=%d\n", ri, (int)av.vt);
+                    VariantClear(&av);
+                    goto done;
+                }
+            } else {
+                /* Windows UIA Core delivers ReservedNotSupportedValue for a NULL VT_UNKNOWN LinkAttributeId. */
+                IUnknown *ns = NULL;
+                bool is_ns = false;
+                if (av.vt == VT_UNKNOWN && av.punkVal != NULL &&
+                    SUCCEEDED(IUIAutomation_get_ReservedNotSupportedValue(uia, &ns)) && ns) {
+                    is_ns = (av.punkVal == ns);
+                    IUnknown_Release(ns);
+                }
+                if (!(av.vt == VT_UNKNOWN && (av.punkVal == NULL || is_ns))) {
+                    fprintf(stderr, "Run %d Link expected null/NotSupported VT_UNKNOWN, got vt=%d is_not_supported=%d\n",
+                            ri, (int)av.vt, (int)is_ns);
+                    VariantClear(&av);
+                    goto done;
+                }
             }
             VariantClear(&av);
 
@@ -1705,9 +1826,52 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         if (FAILED(IUIAutomationTextPattern2_RangeFromPoint(tp2, hit_pt, &pt_r)) || !pt_r) {
             fprintf(stderr, "RangeFromPoint failed\n"); goto done;
         }
+        IUIAutomationTextRange_ExpandToEnclosingUnit(pt_r, TextUnit_Character);
+        BSTR pt_ch = NULL;
+        IUIAutomationTextRange_GetText(pt_r, -1, &pt_ch);
         IUIAutomationTextRange_Release(pt_r);
+        if (!pt_ch || wcscmp(pt_ch, L"p") != 0) {
+            /* rx is offset 0 (20 DIP), +6 DIP => offset 3 ('h' or 'p' depending on rounding) */
+            if (!pt_ch || (wcscmp(pt_ch, L"h") != 0 && wcscmp(pt_ch, L"p") != 0)) {
+                fprintf(stderr, "RangeFromPoint landed on wrong char: '%ls'\n", pt_ch ? pt_ch : L"(null)");
+                if (pt_ch) SysFreeString(pt_ch);
+                goto done;
+            }
+        }
+        SysFreeString(pt_ch);
 
-        /* Select + GetSelection + GetCaretRange */
+        /* GetVisibleRanges returns [0, 31) ("Alpha beta gamma delta epsilon\n") */
+        IUIAutomationTextRangeArray *vis_ra = NULL;
+        int vis_n = 0;
+        if (FAILED(IUIAutomationTextPattern2_GetVisibleRanges(tp2, &vis_ra)) || !vis_ra) {
+            fprintf(stderr, "GetVisibleRanges failed\n"); goto done;
+        }
+        IUIAutomationTextRangeArray_get_Length(vis_ra, &vis_n);
+        IUIAutomationTextRange *vis_r = NULL;
+        BSTR vis_txt = NULL;
+        if (vis_n == 1 && SUCCEEDED(IUIAutomationTextRangeArray_GetElement(vis_ra, 0, &vis_r)) && vis_r) {
+            IUIAutomationTextRange_GetText(vis_r, -1, &vis_txt);
+            IUIAutomationTextRange_Release(vis_r);
+        }
+        IUIAutomationTextRangeArray_Release(vis_ra);
+        if (!vis_txt || wcscmp(vis_txt, L"Alpha beta gamma delta epsilon\n") != 0) {
+            fprintf(stderr, "GetVisibleRanges mismatch: '%ls'\n", vis_txt ? vis_txt : L"(null)");
+            if (vis_txt) SysFreeString(vis_txt);
+            goto done;
+        }
+        SysFreeString(vis_txt);
+
+        /* ScrollIntoView forwards to peer callback; AddToSelection rejects single-selection */
+        f->text_scrolled_into_view = false;
+        if (FAILED(IUIAutomationTextRange_ScrollIntoView(r1, TRUE)) || !f->text_scrolled_into_view) {
+            fprintf(stderr, "ScrollIntoView did not invoke peer callback\n"); goto done;
+        }
+        HRESULT hr_add = IUIAutomationTextRange_AddToSelection(r1);
+        if (hr_add != (HRESULT)UIA_E_INVALIDOPERATION) {
+            fprintf(stderr, "AddToSelection expected UIA_E_INVALIDOPERATION, got 0x%08lx\n", (unsigned long)hr_add); goto done;
+        }
+
+        /* Select + GetSelection + GetCaretRange (verify exact endpoints!) */
         if (FAILED(IUIAutomationTextRange_Select(r1)) || f->text_sel_start != 0u || f->text_sel_end != 5u) {
             fprintf(stderr, "Select failed (%u..%u)\n", f->text_sel_start, f->text_sel_end); goto done;
         }
@@ -1717,15 +1881,82 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             fprintf(stderr, "GetSelection failed\n"); goto done;
         }
         IUIAutomationTextRangeArray_get_Length(sel_ra, &sel_rc);
+        IUIAutomationTextRange *sel0 = NULL;
+        BSTR sel_txt = NULL;
+        if (sel_rc == 1 && SUCCEEDED(IUIAutomationTextRangeArray_GetElement(sel_ra, 0, &sel0)) && sel0) {
+            IUIAutomationTextRange_GetText(sel0, -1, &sel_txt);
+            IUIAutomationTextRange_Release(sel0);
+        }
         IUIAutomationTextRangeArray_Release(sel_ra);
-        if (sel_rc != 1) { fprintf(stderr, "GetSelection expected 1, got %d\n", sel_rc); goto done; }
+        if (sel_rc != 1 || !sel_txt || wcscmp(sel_txt, L"Alpha") != 0) {
+            fprintf(stderr, "GetSelection mismatch (n=%d txt='%ls')\n", sel_rc, sel_txt ? sel_txt : L"(null)");
+            if (sel_txt) SysFreeString(sel_txt);
+            goto done;
+        }
+        SysFreeString(sel_txt);
 
         BOOL caret_active = FALSE;
         IUIAutomationTextRange *caret_r = NULL;
         if (FAILED(IUIAutomationTextPattern2_GetCaretRange(tp2, &caret_active, &caret_r)) || !caret_r || !caret_active) {
             fprintf(stderr, "GetCaretRange failed (active=%d)\n", (int)caret_active); goto done;
         }
+        IUIAutomationTextRange_ExpandToEnclosingUnit(caret_r, TextUnit_Character);
+        BSTR caret_ch = NULL;
+        IUIAutomationTextRange_GetText(caret_r, -1, &caret_ch);
         IUIAutomationTextRange_Release(caret_r);
+        if (!caret_ch || wcscmp(caret_ch, L" ") != 0) {
+            fprintf(stderr, "GetCaretRange expected offset 5 (' '), got '%ls'\n", caret_ch ? caret_ch : L"(null)");
+            if (caret_ch) SysFreeString(caret_ch);
+            goto done;
+        }
+        SysFreeString(caret_ch);
+
+        /* Real im_textbox peer: backward selection caret=6 ('b'), sub-rect < full 400 DIP width, RangeFromPoint */
+        {
+            IUIAutomationElement *el_tb = find_by_aid(uia, root, L"tb_real");
+            IUIAutomationTextPattern2 *tb_tp2 = NULL;
+            if (!el_tb || FAILED(IUIAutomationElement_GetCurrentPatternAs(el_tb, UIA_TextPattern2Id,
+                                                                         &IID_IUIAutomationTextPattern2, (void **)&tb_tp2)) || !tb_tp2) {
+                fprintf(stderr, "Real textbox TextPattern2 missing\n"); goto done;
+            }
+            BOOL tb_ca = FALSE;
+            IUIAutomationTextRange *tb_cr = NULL;
+            if (FAILED(IUIAutomationTextPattern2_GetCaretRange(tb_tp2, &tb_ca, &tb_cr)) || !tb_cr || !tb_ca) {
+                fprintf(stderr, "Real textbox GetCaretRange failed\n"); goto done;
+            }
+            IUIAutomationTextRange_ExpandToEnclosingUnit(tb_cr, TextUnit_Character);
+            BSTR tb_cc = NULL;
+            IUIAutomationTextRange_GetText(tb_cr, -1, &tb_cc);
+            IUIAutomationTextRange_Release(tb_cr);
+            if (!tb_cc || wcscmp(tb_cc, L"b") != 0) {
+                fprintf(stderr, "Real textbox backward selection caret expected 'b' (offset 6), got '%ls'\n", tb_cc ? tb_cc : L"(null)");
+                if (tb_cc) SysFreeString(tb_cc);
+                goto done;
+            }
+            SysFreeString(tb_cc);
+
+            IUIAutomationTextRange *tb_doc = NULL;
+            IUIAutomationTextPattern2_get_DocumentRange(tb_tp2, &tb_doc);
+            IUIAutomationTextRange_MoveEndpointByRange(tb_doc, TextPatternRangeEndpoint_End, tb_doc, TextPatternRangeEndpoint_Start);
+            int tm = 0;
+            IUIAutomationTextRange_MoveEndpointByUnit(tb_doc, TextPatternRangeEndpoint_End, TextUnit_Character, 5, &tm);
+            SAFEARRAY *tb_rcs = NULL;
+            if (FAILED(IUIAutomationTextRange_GetBoundingRectangles(tb_doc, &tb_rcs)) || !tb_rcs) {
+                fprintf(stderr, "Real textbox GetBoundingRectangles failed\n"); goto done;
+            }
+            LONG tlb = 0;
+            SafeArrayGetLBound(tb_rcs, 1, &tlb);
+            LONG ti2 = tlb + 2;
+            double tb_w = 0.0;
+            SafeArrayGetElement(tb_rcs, &ti2, &tb_w);
+            SafeArrayDestroy(tb_rcs);
+            IUIAutomationTextRange_Release(tb_doc);
+            if (tb_w <= 0.0 || tb_w >= 120.0) {
+                fprintf(stderr, "Real textbox [0,5) rect expected sub-rect (< 120 DIP), got %.1f\n", tb_w); goto done;
+            }
+            IUIAutomationTextPattern2_Release(tb_tp2);
+            IUIAutomationElement_Release(el_tb);
+        }
 
         /* Dynamic password toggle on an ALREADY-HELD server ITextRangeProvider must immediately return E_ACCESSDENIED */
         {
@@ -2012,7 +2243,8 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
     }
     if (FAILED(IUIAutomation3_AddTextEditTextChangedEventHandler(uia3, root, TreeScope_Subtree, TextEditChangeType_AutoCorrect, NULL, &evc.text_edit_iface)) ||
         FAILED(IUIAutomation3_AddTextEditTextChangedEventHandler(uia3, root, TreeScope_Subtree, TextEditChangeType_Composition, NULL, &evc.text_edit_iface)) ||
-        FAILED(IUIAutomation3_AddTextEditTextChangedEventHandler(uia3, root, TreeScope_Subtree, TextEditChangeType_CompositionFinalized, NULL, &evc.text_edit_iface))) {
+        FAILED(IUIAutomation3_AddTextEditTextChangedEventHandler(uia3, root, TreeScope_Subtree, TextEditChangeType_CompositionFinalized, NULL, &evc.text_edit_iface)) ||
+        FAILED(IUIAutomation3_AddTextEditTextChangedEventHandler(uia3, root, TreeScope_Subtree, TextEditChangeType_AutoComplete, NULL, &evc.text_edit_iface))) {
         IUIAutomation3_Release(uia3);
         fprintf(stderr, "AddTextEditTextChangedEventHandler failed\n"); goto done;
     }
@@ -2039,8 +2271,8 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             evc.prop_offscreen_hits >= 4 && evc.struct_added_hits >= 3 &&
             evc.struct_removed_hits >= 3 && evc.struct_removed_rtid_ok >= 3 &&
             evc.prop_has_focus_hits >= 2 && evc.invoke_event_hits >= 1 &&
-            evc.text_changed_hits >= 4 && evc.text_sel_hits >= 1 &&
-            evc.text_edit_hits >= 3 && evc.text_edit_seen_mask == 7 &&
+            evc.text_changed_hits >= 6 && evc.text_sel_hits >= 1 &&
+            evc.text_edit_hits >= 4 && evc.text_edit_seen_mask == 15 &&
             (!fg_owned || evc.focus_event_hits >= 1) && evc.notify_payload_ok >= 1) break;
         Sleep(25);
     }
@@ -2087,30 +2319,30 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         fprintf(stderr, "UiaRaiseAutomationEvent(FocusChanged) expected exact 1, got %d\n",
                 im_uia_test_get_focus_event_count() - focus_ev_before); goto done;
     }
-    if ((im_uia_test_get_text_changed_count() - text_chg_before) != 4) {
-        fprintf(stderr, "TextChanged expected exact 4 (password suppressed), got %d\n",
+    if ((im_uia_test_get_text_changed_count() - text_chg_before) != 6) {
+        fprintf(stderr, "TextChanged expected exact 6 (5 rich + 1 real textbox, password suppressed), got %d\n",
                 im_uia_test_get_text_changed_count() - text_chg_before); goto done;
     }
     if ((im_uia_test_get_text_sel_changed_count() - text_sel_before) != 1) {
         fprintf(stderr, "TextSelectionChanged expected exact 1 (password suppressed), got %d\n",
                 im_uia_test_get_text_sel_changed_count() - text_sel_before); goto done;
     }
-    if ((im_uia_test_get_text_edit_count() - text_edit_before) != 3 ||
-        im_uia_test_get_last_text_edit_kind() != (int32_t)IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED ||
+    if ((im_uia_test_get_text_edit_count() - text_edit_before) != 4 ||
+        im_uia_test_get_last_text_edit_kind() != (int32_t)IM_PEER_TEXT_EDIT_AUTOCOMPLETE ||
         im_uia_test_get_last_text_edit_len() != 3) {
-        fprintf(stderr, "TextEdit expected exact 3, got count=%d (last kind=%d len=%d) client hits=%ld mask=%ld ok=%ld leak=%ld tc=%ld ts=%ld\n",
+        fprintf(stderr, "TextEdit expected exact 4, got count=%d (last kind=%d len=%d) client hits=%ld mask=%ld ok=%ld leak=%ld tc=%ld ts=%ld\n",
                 im_uia_test_get_text_edit_count() - text_edit_before,
                 im_uia_test_get_last_text_edit_kind(), im_uia_test_get_last_text_edit_len(),
                 evc.text_edit_hits, evc.text_edit_seen_mask, evc.text_edit_payload_ok, evc.text_edit_pw_leaked,
                 evc.text_changed_hits, evc.text_sel_hits); goto done;
     }
 #endif
-    if (evc.text_changed_hits != 4 || evc.text_sel_hits != 1) {
-        fprintf(stderr, "Client Text events expected 4/1, got %ld/%ld\n",
+    if (evc.text_changed_hits != 6 || evc.text_sel_hits != 1) {
+        fprintf(stderr, "Client Text events expected 6/1, got %ld/%ld\n",
                 evc.text_changed_hits, evc.text_sel_hits); goto done;
     }
-    if (evc.text_edit_hits != 3 || evc.text_edit_seen_mask != 7 || evc.text_edit_payload_ok != 3 || evc.text_edit_pw_leaked != 0) {
-        fprintf(stderr, "Client TextEdit events expected hits=3 mask=7 ok=3 leak=0, got hits=%ld mask=%ld ok=%ld leak=%ld\n",
+    if (evc.text_edit_hits != 4 || evc.text_edit_seen_mask != 15 || evc.text_edit_payload_ok != 4 || evc.text_edit_pw_leaked != 0) {
+        fprintf(stderr, "Client TextEdit events expected hits=4 mask=15 ok=4 leak=0, got hits=%ld mask=%ld ok=%ld leak=%ld\n",
                 evc.text_edit_hits, evc.text_edit_seen_mask, evc.text_edit_payload_ok, evc.text_edit_pw_leaked); goto done;
     }
     if (evc.notify_client_hits != 1 || evc.notify_payload_ok != 1) {
@@ -2194,13 +2426,18 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
             tev.new_text = "fin"; tev.new_text_len = 3u;
             tev.text_edit_kind = IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED;
             im_peer_raise_event(f->tree, &tev);
+            tev.new_text = "cmp"; tev.new_text_len = 3u;
+            tev.text_edit_kind = IM_PEER_TEXT_EDIT_AUTOCOMPLETE;
+            im_peer_raise_event(f->tree, &tev);
             tev.kind = IM_PEER_EVENT_TEXT_SELECTION_CHANGED;
             im_peer_raise_event(f->tree, &tev);
-            /* Suppressed password text + selection events */
+            /* Real im_textbox edit must emit IM_PEER_EVENT_TEXT_CHANGED to UIA client */
+            im_textbox_set_text(&f->tb, "Edited textbox", 14u, 100u);
+            /* Suppressed password text (nonzero TextEdit category!) + selection events */
             tev.kind = IM_PEER_EVENT_TEXT_CHANGED;
             tev.peer = f->txt_password;
             tev.new_text = "Secret"; tev.new_text_len = 6u;
-            tev.text_edit_kind = IM_PEER_TEXT_EDIT_NONE;
+            tev.text_edit_kind = IM_PEER_TEXT_EDIT_COMPOSITION;
             im_peer_raise_event(f->tree, &tev);
             tev.kind = IM_PEER_EVENT_TEXT_SELECTION_CHANGED;
             im_peer_raise_event(f->tree, &tev);

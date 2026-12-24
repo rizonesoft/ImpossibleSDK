@@ -372,6 +372,8 @@ typedef struct im_peer_text_run {
     uint32_t foreground_argb;
     uint32_t background_argb;
     bool is_link;
+    uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
+    uint32_t link_target_end;
     bool is_spelling_error;
     bool is_italic;
     bool is_underline;
@@ -423,7 +425,8 @@ typedef struct im_peer_tree {
     bool destroy_pending;
 } im_peer_tree;
 
-/* Pattern vtable implemented by a control or test fixture. All callbacks are optional. */
+/* Static-library source-level pattern vtable implemented by a control or test fixture. Rebuild callers together with
+   ImpossibleUI when fields are appended; zero-initialized optional slots default to unsupported. */
 typedef struct im_peer_pattern_ops {
     /* Invoke */
     im_peer_result (*invoke)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx);
@@ -534,6 +537,10 @@ typedef struct im_peer_pattern_ops {
                                            uint32_t *out_comp_start, uint32_t *out_comp_end,
                                            uint32_t *out_target_start, uint32_t *out_target_end,
                                            bool *out_active);
+    im_peer_result (*text_get_visible_range)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                             uint32_t *out_start, uint32_t *out_end);
+    im_peer_result (*text_scroll_into_view)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                            uint32_t start, uint32_t end, bool align_to_top);
 } im_peer_pattern_ops;
 
 /* Owned UTF-8 string buffer stored inside a peer slot (allocated via tree->alloc). */
@@ -952,6 +959,14 @@ im_peer_result im_peer_text_get_composition(im_peer_tree *tree, im_peer_id id,
                                             uint32_t *out_comp_start, uint32_t *out_comp_end,
                                             uint32_t *out_target_start, uint32_t *out_target_end,
                                             bool *out_active);
+
+/* TextPattern: query visible UTF-8 byte range [out_start, out_end). */
+im_peer_result im_peer_text_get_visible_range(im_peer_tree *tree, im_peer_id id,
+                                              uint32_t *out_start, uint32_t *out_end);
+
+/* TextRangeProvider: scroll the given UTF-8 byte range [start, end) into view. */
+im_peer_result im_peer_text_scroll_into_view(im_peer_tree *tree, im_peer_id id,
+                                             uint32_t start, uint32_t end, bool align_to_top);
 
 #ifdef __cplusplus
 }

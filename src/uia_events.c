@@ -157,6 +157,7 @@ void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEX
         break;
     }
     case IM_PEER_EVENT_TEXT_SELECTION_CHANGED: {
+        if (ev->is_password) break; /* Honor snapshot captured before earlier listeners ran. */
         im_peer_info pi;
         if (im_peer_get_info(tree, target, &pi) != IM_PEER_OK ||
             ((pi.state_flags | pi.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {
