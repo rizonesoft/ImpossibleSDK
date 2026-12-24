@@ -18,6 +18,7 @@
     "src/uia_internal.h",
     "src/uia_fragment.c",
     "src/uia_patterns.c",
+    "src/uia_text.c",
     "src/uia_events.c",
     "src/thread.c",
     "src/worker.c",

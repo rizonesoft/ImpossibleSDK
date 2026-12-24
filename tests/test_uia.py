@@ -33,6 +33,7 @@ def _sdk_uia_sources():
         str(ROOT / "src/uia_fragment.c"),
         str(ROOT / "src/uia_patterns.c"),
         str(ROOT / "src/uia_events.c"),
+        str(ROOT / "src/uia_text.c"),
     ]
 
 
@@ -166,6 +167,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
             self.skipTest("requires Windows host or WSL")
         src_uia = (ROOT / "src/uia.c").read_text(encoding="utf-8")
         src_ev = (ROOT / "src/uia_events.c").read_text(encoding="utf-8")
+        src_txt = (ROOT / "src/uia_text.c").read_text(encoding="utf-8")
 
         mutations = [
             (
@@ -198,6 +200,22 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 src_uia,
                 "    return LoadLibraryW(path);",
                 "    return NULL;",
+                "client-full",
+            ),
+            (
+                "break_text_password_check",
+                "uia_text.c",
+                src_txt,
+                "    if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {\n        return E_ACCESSDENIED;\n    }",
+                "    if (false) {\n        return E_ACCESSDENIED;\n    }",
+                "client-full",
+            ),
+            (
+                "break_text_font_name_attr",
+                "uia_text.c",
+                src_txt,
+                "        const char *fn = run->font_name ? run->font_name : \"\";",
+                "        const char *fn = \"WrongFont\";",
                 "client-full",
             ),
         ]

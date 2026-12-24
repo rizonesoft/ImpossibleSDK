@@ -353,6 +353,30 @@ typedef struct im_peer_drop_target_info {
     uint32_t drop_target_effect_count;
 } im_peer_drop_target_info;
 
+/* TextEditChangeType matching UIA TextEditChangeType enum values 1:1. */
+typedef enum im_peer_text_edit_kind {
+    IM_PEER_TEXT_EDIT_NONE = 0,
+    IM_PEER_TEXT_EDIT_AUTOCORRECT = 1,
+    IM_PEER_TEXT_EDIT_COMPOSITION = 2,
+    IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED = 3,
+    IM_PEER_TEXT_EDIT_AUTOCOMPLETE = 4
+} im_peer_text_edit_kind;
+
+/* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */
+typedef struct im_peer_text_run {
+    uint32_t start;
+    uint32_t end;
+    const char *font_name;
+    im_fixed font_size;
+    int32_t font_weight;
+    uint32_t foreground_argb;
+    uint32_t background_argb;
+    bool is_link;
+    bool is_spelling_error;
+    bool is_italic;
+    bool is_underline;
+} im_peer_text_run;
+
 /* Event payload delivered to registered automation listeners. */
 typedef struct im_peer_event {
     im_peer_event_kind kind;
@@ -371,6 +395,7 @@ typedef struct im_peer_event {
     im_rect old_bounds;
     im_rect new_bounds;
     bool is_password;
+    im_peer_text_edit_kind text_edit_kind;
 } im_peer_event;
 
 /* Automation peer tree owning generation-counted slots, listeners, and optional im_tree observer hook. */
@@ -494,6 +519,21 @@ typedef struct im_peer_pattern_ops {
     /* Window WaitForInputIdle readiness query (optional) */
     im_peer_result (*window_wait_for_input_idle)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                                  int32_t milliseconds, bool *out_idle);
+    /* Extended Text/Text2 metadata queries (optional) */
+    im_peer_result (*text_get_runs)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                    im_peer_text_run *out_runs, uint32_t cap, uint32_t *out_count);
+    im_peer_result (*text_get_line_range)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                          uint32_t byte_offset, uint32_t *out_start, uint32_t *out_end);
+    im_peer_result (*text_get_bounding_rects)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                              uint32_t start, uint32_t end, im_rect *out_rects, uint32_t cap, uint32_t *out_count);
+    im_peer_result (*text_offset_from_point)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                             im_fixed x, im_fixed y, uint32_t *out_offset);
+    im_peer_result (*text_get_caret)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                     uint32_t *out_offset, bool *out_active);
+    im_peer_result (*text_get_composition)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
+                                           uint32_t *out_comp_start, uint32_t *out_comp_end,
+                                           uint32_t *out_target_start, uint32_t *out_target_end,
+                                           bool *out_active);
 } im_peer_pattern_ops;
 
 /* Owned UTF-8 string buffer stored inside a peer slot (allocated via tree->alloc). */
@@ -887,6 +927,31 @@ im_peer_result im_peer_text_get_selection(im_peer_tree *tree, im_peer_id id, uin
 
 /* TextPattern: set selection range [start, end] and raise TEXT_SELECTION_CHANGED on change. */
 im_peer_result im_peer_text_set_selection(im_peer_tree *tree, im_peer_id id, uint32_t start, uint32_t end);
+
+/* TextPattern: enumerate styled attribute runs covering the document (returns untruncated count in *out_count). */
+im_peer_result im_peer_text_get_runs(im_peer_tree *tree, im_peer_id id, im_peer_text_run *out_runs,
+                                     uint32_t cap, uint32_t *out_count);
+
+/* TextPattern: return UTF-8 byte range [out_start, out_end) for the visual line containing byte_offset. */
+im_peer_result im_peer_text_get_line_range(im_peer_tree *tree, im_peer_id id, uint32_t byte_offset,
+                                           uint32_t *out_start, uint32_t *out_end);
+
+/* TextPattern: return bounding rectangles in 16.16 DIPs for UTF-8 byte range [start, end). */
+im_peer_result im_peer_text_get_bounding_rects(im_peer_tree *tree, im_peer_id id, uint32_t start, uint32_t end,
+                                               im_rect *out_rects, uint32_t cap, uint32_t *out_count);
+
+/* TextPattern: map a logical 16.16 DIP point to the nearest UTF-8 byte offset. */
+im_peer_result im_peer_text_offset_from_point(im_peer_tree *tree, im_peer_id id, im_fixed x, im_fixed y,
+                                              uint32_t *out_offset);
+
+/* TextPattern2: query caret UTF-8 byte offset and whether the caret belongs to the active focus. */
+im_peer_result im_peer_text_get_caret(im_peer_tree *tree, im_peer_id id, uint32_t *out_offset, bool *out_active);
+
+/* TextEditPattern: query active IME composition and conversion-target UTF-8 byte ranges. */
+im_peer_result im_peer_text_get_composition(im_peer_tree *tree, im_peer_id id,
+                                            uint32_t *out_comp_start, uint32_t *out_comp_end,
+                                            uint32_t *out_target_start, uint32_t *out_target_end,
+                                            bool *out_active);
 
 #ifdef __cplusplus
 }
