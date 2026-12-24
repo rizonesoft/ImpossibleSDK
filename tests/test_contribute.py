@@ -611,9 +611,9 @@ elif text != want or pathlib.Path("drifted.c").exists():
         def second(n, seen):
             raise contribute.Failed("contribute: Build failed")
         said = []
-        ended, seen = self.two(lambda n, seen: self.until(lambda: any("did not pass on top of" in line for line in said)), second, said=said)
+        ended, seen = self.two(lambda n, seen: self.until(lambda: any("GitHub is done with" in line for line in said)), second, said=said)
         self.assertEqual({name: str(error) for name, error in ended.items()}, {"B": "contribute: Build failed"})
-        self.assertFalse([line for line in said if "Build failed" in line], said)  # not before it is known whose fault it is
+        self.assertFalse([line for line in said if "fail" in line or "not pass" in line], said)  # not before it is known whose fault it is
         self.assertEqual((len(seen["B"]), self.holds()), (1, ["a.c", "one"]))
 
     def test_one_that_was_stopped_is_waited_for_and_then_left_out(self):
@@ -798,6 +798,31 @@ elif text != want or pathlib.Path("drifted.c").exists():
         with mock.patch.object(contribute, "git", looks), mock.patch("builtins.print"):
             contribute.finish(folder, self.root / "A", PASS)
         self.assertEqual(held, [True, True])
+
+    def test_a_name_inside_the_name_of_another_file_relates_nothing(self):
+        bare = {"index.json": {"ui/index.json", "other/ui/index.json"}, "a.c": {"a.c"}, "data.c": {"src/data.c"}, "my file.c": {"my file.c"}}
+        for text, names, related in (("see other/ui/index.json", {"ui/index.json"}, False), ("see ui/index.json.", {"ui/index.json"}, True), ("../ui/index.json", {"ui/index.json"}, True),
+                                     ("SDK/ui/index.json", {"ui/index.json"}, True), ("data.c", {"a.c"}, False), ("src/data.c", {"a.c"}, False), ("src/data.c", {"data.c"}, True),
+                                     ("(a.c)", {"a.c"}, True), ("-Ia.c", {"a.c"}, True), ("in my file.c", {"my file.c"}, True), ("other/ui/index.json ui/index.json", {"ui/index.json"}, True)):
+            with self.subTest(text=text, names=names):
+                self.assertEqual(contribute.mentions(text, names, bare), related)
+        for name in ("ui/index.json", "other/ui/index.json", "notes"):
+            self.moved(name, "one")
+        theirs = self.started("notes", "reads other/ui/index.json")
+        self.git(theirs, "fetch", "-q", "origin", "main")
+        base = self.git(theirs, "merge-base", "HEAD", "origin/main")
+        self.moved("ui/index.json", "two")
+        self.git(self.root / "sdk", "fetch", "-q", "origin", "main")
+        self.assertFalse(contribute.related(self.git(theirs, "rev-parse", "HEAD"), self.main(), base))
+        self.moved("other/ui/index.json", "two")
+        self.git(self.root / "sdk", "fetch", "-q", "origin", "main")
+        self.assertTrue(contribute.related(self.git(theirs, "rev-parse", "HEAD"), self.main(), base))
+
+    def test_a_lock_that_cannot_be_opened_is_no_finish_that_stopped(self):
+        place = self.root / "place"
+        self.assertFalse(contribute.runs_now(place))
+        (self.root / "place.lock").mkdir()  # an error of the system whoever runs the test, also as root
+        self.assertRaisesRegex(SystemExit, "cannot be told", contribute.runs_now, place)
 
     def test_two_fetches_in_one_moment_are_no_fault_and_any_other_refusal_is(self):
         said = "contribute: git fetch: error: fetching ref refs/remotes/origin/main failed: incorrect old value provided"

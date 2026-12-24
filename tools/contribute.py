@@ -110,14 +110,17 @@ def running(folder):
 
 
 def runs_now(place):
+    """Whether the finish of this place runs. Its lock says so; one that is there and cannot be opened says nothing."""
     import fcntl
     try:
         with open(f"{place}.lock") as lock:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except BlockingIOError:
         return True
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as error:
+        raise SystemExit(f"contribute: it cannot be told whether the finish of {place} runs: {error}") from None
     return False
 
 
@@ -321,12 +324,30 @@ def touching(ours, mine, theirs, new):
         for name in git(SDK, "ls-tree", "-rz", "--name-only", commit).split("\0"):
             bare.setdefault(Path(name).name, set()).add(name)
     for side, own, others in ((ours, *sides), (theirs, *reversed(sides))):
-        names = "".join(f"{name if len(bare.get(Path(name).name, ())) > 1 else Path(name).name}\n" for name in sorted(others))
-        found = subprocess.run(["git", "--literal-pathspecs", "-C", str(SDK), "grep", "-q", "-F", "-f", "-", side, "--", *sorted(own)],
-                               input=names, capture_output=True, text=True, timeout=600, env=clean())
+        names = {name if len(bare.get(Path(name).name, ())) > 1 else Path(name).name for name in others}
+        found = subprocess.run(["git", "--literal-pathspecs", "-C", str(SDK), "grep", "-a", "-h", "-F", "-f", "-", side, "--", *sorted(own)],
+                               input="".join(f"{name}\n" for name in sorted(names)), capture_output=True, text=True, errors="replace", timeout=600, env=clean())
         if found.returncode not in (0, 1):  # stopped by a signal too: that is no answer
             raise SystemExit(f"contribute: git grep: {found.stderr.strip() or found.returncode}")
-        if found.returncode == 0:
+        if found.returncode == 0 and mentions(found.stdout, names, bare):
+            return True
+    return False
+
+
+WORD = re.compile(r"[\w./-]+")
+
+
+def mentions(text, names, bare):
+    """Whether text names one of these files. A longer word around a name that is a file of its own names that one:
+    other/ui/index.json is not ui/index.json, and data.c is not a.c. Any other word that holds a name counts."""
+    if any(name in text for name in names if not WORD.fullmatch(name)):
+        return True
+    for word in {re.sub(r"\A(\.{0,2}/)+", "", word).rstrip(".") for word in WORD.findall(text)}:
+        last = word.rsplit("/", 1)[-1]
+        if word in bare or word in bare.get(last, ()):
+            if word in names or last in names:
+                return True
+        elif any(name in word for name in names):
             return True
     return False
 
@@ -517,7 +538,7 @@ def through(folder, head, prove):
             pass
         except SystemExit as error:
             if place["below"] and not on_main(place["below"]["head"]):
-                print(f"contribute: {tested[:12]} did not pass on top of {place['on'][:12]}. Whose fault that is shows when that one is on main or gone: waiting", flush=True)
+                print(f"contribute: GitHub is done with {tested[:12]}, which stands on {place['on'][:12]}. What it says about yours shows when that one is on main or gone: waiting", flush=True)
             if wait_for(place):
                 if not on_main(place["on"]):  # its author's commits are there, but not what failed together with these
                     print("contribute: the one before it is on main, but not as this one stood on it: GitHub proves the two together", flush=True)
