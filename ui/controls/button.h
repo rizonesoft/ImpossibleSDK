@@ -20,9 +20,10 @@ extern "C" {
 /* Source-qualified inventory identifier for Button (inventory.json). */
 #define IM_BUTTON_INVENTORY_ID "controls:Button"
 
-/* Default RepeatButton timings matching WinUI RepeatButton (250 ms delay, 33 ms interval). */
-#define IM_BUTTON_DEFAULT_REPEAT_DELAY_MS    250u
-#define IM_BUTTON_DEFAULT_REPEAT_INTERVAL_MS 33u
+/* A RepeatButton goes on after 500 ms (RepeatButton_Delay in DependencyProperty.cpp), and then every 33. Its timer ends with a tick of
+   Windows' clock, which made that 47 or 48 in reference/number_trace.json. */
+#define IM_BUTTON_DEFAULT_REPEAT_DELAY_MS    500u
+#define IM_BUTTON_DEFAULT_REPEAT_INTERVAL_MS 47u
 
 /* WinUI ClickMode governing when a Button raises its click callback. */
 typedef enum im_button_click_mode {

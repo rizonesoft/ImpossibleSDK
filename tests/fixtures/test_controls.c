@@ -275,25 +275,25 @@ static void test_button_behaviour_and_repeat(void) {
     (void)im_button_handle_event(&b2, &ev, r, IM_ONE, NULL, 530u, &rep);
     check(c2.clicks == 2, "ClickMode Hover fires on enter");
 
-    /* RepeatButton: 250ms delay, 33ms interval, pause on leave, cancel on IM_INPUT_FOCUS_LOST. */
+    /* RepeatButton: 500ms delay, 47ms interval, pause on leave, cancel on IM_INPUT_FOCUS_LOST. */
     im_button_set_click_mode(&b1, IM_CLICK_RELEASE);
     im_button_set_repeat(&b1, true, 0u, 0u);
-    check(b1.repeat_delay_ms == 250u && b1.repeat_interval_ms == 33u, "Repeat defaults 250/33");
+    check(b1.repeat_delay_ms == 500u && b1.repeat_interval_ms == 47u, "Repeat defaults 500/47");
     c1.clicks = 0;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE };
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1000u, &rep);
     check(c1.clicks == 1, "Repeat Space fires initial click");
     uint32_t delay = 0u;
     check(im_button_next_delay_ms(&b1, 1000u, &delay) && delay == 16u, "Repeat next_delay == 16ms during 83ms BrushTransition");
-    check(im_button_next_delay_ms(&b1, 1100u, &delay) && delay == 150u, "Repeat next_delay == 150ms after transition settles");
-    check(!im_button_step_repeat(&b1, 1249u, &rep) && c1.clicks == 1, "Repeat does not fire before 250ms");
-    check(im_button_step_repeat(&b1, 1250u, &rep) && c1.clicks == 2, "Repeat fires at 250ms");
-    check(im_button_step_repeat(&b1, 1283u, &rep) && c1.clicks == 3, "Repeat fires at +33ms");
+    check(im_button_next_delay_ms(&b1, 1100u, &delay) && delay == 400u, "Repeat next_delay == 400ms after transition settles");
+    check(!im_button_step_repeat(&b1, 1499u, &rep) && c1.clicks == 1, "Repeat does not fire before 500ms");
+    check(im_button_step_repeat(&b1, 1500u, &rep) && c1.clicks == 2, "Repeat fires at 500ms");
+    check(im_button_step_repeat(&b1, 1547u, &rep) && c1.clicks == 3, "Repeat fires at +47ms");
 
     /* Window deactivation (IM_INPUT_FOCUS_LOST) cancels Space repeat without waiting for key-up! */
     ev = (im_input_event){ .kind = IM_INPUT_FOCUS_LOST };
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1290u, &rep);
-    check(!im_button_step_repeat(&b1, 1400u, &rep) && c1.clicks == 3, "FOCUS_LOST stops repeat without key-up");
+    check(!im_button_step_repeat(&b1, 1700u, &rep) && c1.clicks == 3, "FOCUS_LOST stops repeat without key-up");
     check(!im_button_next_delay_ms(&b1, 1400u, &delay), "No repeat timer armed after FOCUS_LOST");
 
     /* Disabled suppression & teardown during callback. */
