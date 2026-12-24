@@ -167,7 +167,7 @@ def identity(checkout):
     home, build = checkout / "identity/sdk", checkout / "build"
     told = [subprocess.run(["git", "-C", checkout, *words], capture_output=True, text=True).stdout.strip() if checkout.is_dir() else "" for words in
             (["rev-parse", "--show-toplevel"], ["remote", "get-url", "origin"], ["ls-files", "identity/sdk/icon/icon.svg"])]
-    if not told[0] or Path(told[0]).resolve() != checkout or not re.search(r"[/:]rizonesoft/ImpossibleBrand(\.git)?/?$", told[1]) or not told[2] or not (home / "icon/icon.svg").is_file():
+    if not told[0] or Path(told[0]).resolve() != checkout or not re.fullmatch(r"(https://([^/@]+@)?github\.com/|(ssh://)?git@github\.com[:/])rizonesoft/ImpossibleBrand(\.git)?/?", told[1]) or not told[2] or not (home / "icon/icon.svg").is_file():
         raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
     if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
         raise ValueError(f"{checkout} has a link in identity/sdk or for build")
