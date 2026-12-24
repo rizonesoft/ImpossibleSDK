@@ -152,6 +152,9 @@ int im_main(void) {
         HANDLE file = CreateFileW(L"input-time.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (file != INVALID_HANDLE_VALUE) {
             WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
+            WriteFile(file, L"\n", sizeof *folder, &done, NULL);
+            length = GetModuleFileNameW(NULL, folder, MAX_PATH);
+            WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
             CloseHandle(file);
         }
     }

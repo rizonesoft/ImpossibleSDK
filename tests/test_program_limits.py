@@ -165,6 +165,18 @@ class Verdict(unittest.TestCase):
             with self.subTest(call), mock.patch.object(limits.Program, "settle"), self.assertRaises(limits.NotMeasured):
                 program.enlarge()
 
+    def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home, built = Path(folder, "home"), Path(folder, "built", "x.exe")
+            home.mkdir()
+            built.parent.mkdir()
+            built.write_bytes(b"MZ")
+            self.assertEqual(limits.on_a_disk(str(built), home), str(built))
+            self.assertEqual(list(home.iterdir()), [])
+            with mock.patch.object(limits.shutil, "copy2", side_effect=lambda source, to: Path(to, Path(source.replace("\\", "/")).name)) as copied:
+                there = limits.on_a_disk(r"\\wsl.localhost\Ubuntu\home\x.exe", home)
+            self.assertEqual((Path(there), copied.call_count), (home / "program/x.exe", 1))
+
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
@@ -218,7 +230,9 @@ class RealWindow(unittest.TestCase):
             self.assertEqual(list(Path(at).iterdir()), [])
         written = FIXTURE.with_name("input-time.txt")
         self.addCleanup(written.unlink)
-        self.assertIn("impossible-limits-", written.read_text(encoding="utf-16-le"))
+        settings, started = written.read_text(encoding="utf-16-le").splitlines()
+        self.assertIn("impossible-limits-", settings)
+        self.assertFalse(started.startswith("\\\\"), started)  # in WSL the fixture stands on a share, and the time of that is not the program's
 
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):

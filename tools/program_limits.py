@@ -156,7 +156,7 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
 
 # ---- inside: Windows only, on the private desktop ----
 class Program:
-    def __init__(self, command, home=None):
+    def __init__(self, command, home=None, cwd=None):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -172,7 +172,7 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent)
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=cwd or Path(command[0]).parent)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
         self.restless = self.ticks = False
@@ -510,17 +510,28 @@ def growth(program, limits):
     return {**kept, "from_100_to_1000": began}
 
 
+def on_a_disk(program, home):
+    """The program as somebody starts it. A build in WSL stands on a network share for Windows, and to load it from there took 750 ms
+    where the same file took 110 ms from a disk (2026-12-24): that is the time of the share. A program of the SDK is one file."""
+    if not str(program).startswith("\\\\"):
+        return str(program)
+    folder = Path(home, "program")
+    folder.mkdir()
+    return str(shutil.copy2(program, folder))
+
+
 def inside(command, only, limits):
     import ctypes
     import private_desktop
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
+    program, home, beside = None, tempfile.mkdtemp(prefix="impossible-limits-"), Path(command[0]).parent
     try:
+        command = [on_a_disk(command[0], home), *command[1:]]
         starts, waits = [], []
         while True:
-            program = Program(command, home)
+            program = Program(command, home, beside)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
