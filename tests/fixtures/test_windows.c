@@ -6290,6 +6290,18 @@ static int test_keypad_and_shift(void) {
         /* What one digit told does not pass to the repeats of another. */
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_NUMPAD2, 0x50, NUM | REPEAT, 2, false},
         {VK_NUMPAD2, 0x50, NUM | UP, 2, false},
+        /* One Shift let go for good, then the other with a digit: the first does not come back. */
+        {0, 0, LOST | NUM, 0, false}, {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false},
+        {VK_SHIFT, R, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM, 7, true},
+        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM | REPEAT, 7, false}, {VK_HOME, 0x47, NUM | UP, 7, false},
+        {'A', 0x1E, NUM, 0, false},
+        /* Shift is never given back after the digit, as made-up input can be: it ends with the digit. */
+        {0, 0, LOST | NUM, 0, false}, {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {'A', 0x1E, NUM | UP, 0, false}, {'A', 0x1E, NUM, 0, false},
+        /* Digit after digit under one Shift that Windows gives back only at the end. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {VK_DOWN, 0x50, NUM, 2, true}, {VK_DOWN, 0x50, NUM | UP, 2, true},
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false}, {'A', 0x1E, NUM, 0, false},
         /* Num Lock off: navigation with and without Shift. */
         {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
         {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},
@@ -6328,7 +6340,7 @@ static int test_keypad_and_shift(void) {
         state[VK_SHIFT] = held ? 0x80 : 0;
         state[VK_CONTROL] = state[VK_MENU] = 0;
         state[VK_NUMLOCK] = num ? 1 : 0;
-        set_keys(state);
+        bad = !set_keys(state);
         rec.count = 0;
         if (!all && (steps[i].flags & LOST)) {
             SendMessageW(h, WM_KILLFOCUS, 0, 0);
@@ -6336,17 +6348,18 @@ static int test_keypad_and_shift(void) {
         }
         SendMessageW(h, up ? WM_KEYUP : WM_KEYDOWN, key, info);
         const im_event *e = &rec.events[0];
-        bad = rec.count != 1 || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
+        bad = bad || rec.count != 1 || e->kind != (up ? IM_KEY_UP : IM_KEY_DOWN) || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
               e->physical_shift != (!all && steps[i].shift) || e->mods != (held ? IM_MOD_SHIFT : 0u) ||
               e->key_repeat != repeat;
         if (bad) {
-            char line[] = "keypad: step 00 mismatch\n";
-            line[13] = (char)('0' + i / 10 % 10);
-            line[14] = (char)('0' + i % 10);
+            char line[] = "keypad: step 000 mismatch\n";
+            line[13] = (char)('0' + i / 100);
+            line[14] = (char)('0' + i / 10 % 10);
+            line[15] = (char)('0' + i % 10);
             write_str(line);
         }
     }
-    set_keys(saved);
+    if (!set_keys(saved)) bad = 1;
     im_window_close(&w);
     return bad;
 }
@@ -6393,12 +6406,12 @@ static int test_keypad_between_windows(void) {
         state[VK_SHIFT] = (flags & SHIFT) != 0 ? 0x80 : 0;
         state[VK_CONTROL] = state[VK_MENU] = 0;
         state[VK_NUMLOCK] = 1;
-        set_keys(state);
+        bad = !set_keys(state);
         rec[at].count = 0;
         SendMessageW(w[at].state->native, (flags & UP) ? WM_KEYUP : WM_KEYDOWN, steps[i].key,
                      (LPARAM)(1u | (uint32_t)steps[i].scan << 16 | ((flags & (UP | REPEAT)) ? 1u << 30 : 0u) | ((flags & UP) ? 1u << 31 : 0u)));
         const im_event *e = &rec[at].events[0];
-        bad = rec[at].count != 1 || e->keypad_digit != steps[i].digit || e->physical_shift != steps[i].shift;
+        bad = bad || rec[at].count != 1 || e->kind != ((flags & UP) ? IM_KEY_UP : IM_KEY_DOWN) || e->keypad_digit != steps[i].digit || e->physical_shift != steps[i].shift;
         if (bad) {
             char line[] = "keypad: two windows, step 00 mismatch\n";
             line[26] = (char)('0' + i / 10);
@@ -6406,7 +6419,7 @@ static int test_keypad_between_windows(void) {
             write_str(line);
         }
     }
-    set_keys(saved);
+    if (!set_keys(saved)) bad = 1;
     im_window_close(&w[A]);
     im_window_close(&w[B]);
     return bad;

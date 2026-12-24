@@ -1659,6 +1659,9 @@ int im_main(void) {
             "a genuine release while the digit repeats": ("            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);", "            (void)0;"),
             "one Shift let go is both": ("            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);", "            st->shift_held = 0;"),
             "Num Lock off counts as on": ("st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;", "st->shift_feigned = key < VK_NUMPAD0;"),
+            "a Shift let go for good comes back": ("            st->shift_released = 0; /* what", "            /* what"),
+            "Shift outlives its digit": ("        st->shift_feigned = false; /* Windows gives", "        /* Windows gives"),
+            "a key goes up as another press": ("(im_event){.kind = IM_KEY_UP, ", "(im_event){.kind = IM_KEY_DOWN, "),
             "lost focus keeps Shift": ("    st->shift_held = st->shift_released = st->shift_digit = 0;\n    st->shift_feigned = st->shift_known = false;", "    (void)st;"),
         }
         with tempfile.TemporaryDirectory(prefix="im_keypad_mut_") as folder:
@@ -1733,7 +1736,7 @@ int main(void) {
         if (!SetKeyboardState(keys)) return 102;
         count = 0;
         SendMessageW(h, (steps[i].info & 0x80000000) ? WM_KEYUP : WM_KEYDOWN, steps[i].key, steps[i].info);
-        if (count != 1 || got.keypad_digit != steps[i].digit || got.physical_shift != steps[i].held || locked_digit(&got) != steps[i].shortcut) return i + 1;
+        if (count != 1 || got.kind != ((steps[i].info & 0x80000000) ? IM_KEY_UP : IM_KEY_DOWN) || got.keypad_digit != steps[i].digit || got.physical_shift != steps[i].held || locked_digit(&got) != steps[i].shortcut) return i + 1;
     }
     return im_window_close(&w) ? 0 : 103;
 }

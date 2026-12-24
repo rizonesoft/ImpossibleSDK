@@ -1619,6 +1619,7 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
         uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
         if (down) {
             st->shift_held |= side;
+            st->shift_released = 0; /* what went up before this one was the person's own */
             st->shift_feigned = false;
         } else {
             st->shift_released |= side;
@@ -1639,7 +1640,10 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     if (down && !digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
     if (!logical && !st->shift_feigned) st->shift_held = 0;
     bool held = logical || st->shift_held != 0;
-    if (!down && digit && digit == st->shift_digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    if (!down && digit && digit == st->shift_digit) {
+        st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+        st->shift_feigned = false; /* Windows gives Shift back now, so a key that comes without it has none */
+    }
     return held;
 }
 
