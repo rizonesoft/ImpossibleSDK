@@ -34,7 +34,7 @@ Sections: 65 | Checklist items: 360
 | [x]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
 | [x]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
 | [x]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §26 | Facts, family list and README of a program        | none                          | 6     |
+| [x]    | D01 T01 §26 | Facts, family list and README of a program        | none                          | 6     |
 | [ ]    | D01 T01 §27 | Real screenshots of a program                     | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §28 | Website of a program                              | none                          | 5     |
 | [ ]    | D01 T01 §29 | Drift check and repair of program pages           | none                          | 5     |
@@ -364,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 118/302 verified sections, 64 ready to run now.
+Progress: 119/302 verified sections, 65 ready to run now.
 
-Checklist: 764/2156 items completed (includes Commit items).
+Checklist: 765/2156 items completed (includes Commit items).

@@ -59,7 +59,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 23 | §23 | Time from input to picture | §18, §22 | [x] |
 | 24 | §24 | Resource use of a running program | §23 | [x] |
 | 25 | §25 | Speed and resource limits in every program | §23, §24 | [x] |
-| 26 | §26 | Facts, family list and README of a program | -- | [ ] |
+| 26 | §26 | Facts, family list and README of a program | -- | [x] |
 | 27 | §27 | Real screenshots of a program | §26 | [ ] |
 | 28 | §28 | Website of a program | §26, §27 | [ ] |
 | 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
@@ -867,9 +867,12 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 - [x] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
 - [x] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
 - [x] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
-- [ ] Commit: `tools: facts, family list and README parts of a program`
+- [x] Commit: `tools: facts, family list and README parts of a program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages tests.test_new_app` exits 0, and each unsafe value fails.
+
+> **Verified:** 2026-12-24 | §26 | 14b2db9a7218818756a39e5350f8bb83c15f649a
+> **Review:** `docs/reviews/d01-t01-s26.json`
 
 ## 27. Real screenshots of a program
 
