@@ -341,8 +341,14 @@ def mentions(text, names, bare):
     """Whether text names one of these files. A word names the file that its longest end from a / on is, whatever stands before it, a
     folder of somebody's or a name of the repository: SDK/other/ui/index.json is other/ui/index.json and not ui/index.json, and data.c
     is not a.c. A word that ends in no file counts when it holds one of the names."""
-    if any(name in text for name in names if not WORD.fullmatch(name)):
-        return True
+    for name in names:
+        if not WORD.fullmatch(name):  # a space in it: no word holds it, so the longer names that end in it are taken out first
+            longer = {end for last, paths in bare.items() for end in (last, *paths) if end.endswith(name) and end != name and last != name}
+            rest = text
+            for end in sorted(longer, key=len, reverse=True):
+                rest = rest.replace(end, "\n")
+            if name in rest:
+                return True
     for word in {word.rstrip(".") for word in WORD.findall(text)}:
         last = word.rsplit("/", 1)[-1]
         if last in bare:

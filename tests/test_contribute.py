@@ -800,11 +800,13 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.assertEqual(held, [True, True])
 
     def test_a_name_inside_the_name_of_another_file_relates_nothing(self):
-        bare = {"index.json": {"ui/index.json", "other/ui/index.json"}, "a.c": {"a.c"}, "data.c": {"src/data.c"}, "my file.c": {"my file.c"}}
+        bare = {"index.json": {"ui/index.json", "other/ui/index.json"}, "a.c": {"a.c"}, "data.c": {"src/data.c"}, "my file.c": {"src/my file.c"}, "not my file.c": {"not my file.c"},
+                "the file.c": {"ui/the file.c", "other/ui/the file.c"}}
         for text, names, related in (("see other/ui/index.json", {"ui/index.json"}, False), ("see ui/index.json.", {"ui/index.json"}, True), ("../ui/index.json", {"ui/index.json"}, True),
                                      ("SDK/ui/index.json", {"ui/index.json"}, True), ("SDK/other/ui/index.json", {"ui/index.json"}, False), ("/home/x/SDK/other/ui/index.json", {"ui/index.json"}, False),
                                      ("SDK/other/ui/index.json", {"other/ui/index.json"}, True), ("index.json", {"ui/index.json"}, False), ("SDK/src/data.c", {"data.c"}, True), ("data.c", {"a.c"}, False), ("src/data.c", {"a.c"}, False), ("src/data.c", {"data.c"}, True),
-                                     ("(a.c)", {"a.c"}, True), ("-Ia.c", {"a.c"}, True), ("in my file.c", {"my file.c"}, True), ("other/ui/index.json ui/index.json", {"ui/index.json"}, True)):
+                                     ("(a.c)", {"a.c"}, True), ("-Ia.c", {"a.c"}, True), ("in my file.c", {"my file.c"}, True), ("src/my file.c", {"my file.c"}, True), ("not my file.c", {"my file.c"}, False),
+                                     ("SDK/other/ui/the file.c", {"ui/the file.c"}, False), ("SDK/ui/the file.c", {"ui/the file.c"}, True), ("SDK/other/ui/the file.c", {"other/ui/the file.c"}, True), ("other/ui/index.json ui/index.json", {"ui/index.json"}, True)):
             with self.subTest(text=text, names=names):
                 self.assertEqual(contribute.mentions(text, names, bare), related)
         for name in ("ui/index.json", "other/ui/index.json", "notes"):
