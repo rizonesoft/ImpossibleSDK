@@ -2,6 +2,8 @@
 """The live reference tests, in the test machine and never on this desktop (WSL only).
 
     python3 tools/winvm/live.py            run a pass: 0 passed, 1 failed, 75 not now
+    python3 tools/winvm/live.py --only test_live_menu_keys   the tests of that name alone: the machine turns itself off after
+                                          270 seconds, and the whole pass takes longer
     python3 tools/winvm/live.py --wait     the same, trying again every 2 minutes while the answer is not now
     python3 tools/winvm/live.py --native-dpi FILE   the cases of reference/native-dpi.json at 100 % and 150 %, written to FILE
     python3 tools/winvm/live.py --scroll-trace FILE  where a real ScrollView stands after each input (reference/scroll_trace.json)
@@ -257,7 +259,7 @@ def run_machine(command, out):
     return code, read(out / "result.json")
 
 
-def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None, trace=None):
+def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None, trace=None, only=()):
     """`trace` is what to record, the part of it, and the file that it goes to."""
     if not settings.get("name"):
         print("not now: .conclave/local.toml names no machine ([winvm])")
@@ -265,7 +267,8 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
     work = packer(root, tests=False) if trace else packer(root)
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
-        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else TRACE.format(*trace[:2]) if trace else LIVE_JOB), out)
+        began = time.monotonic()
+        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else TRACE.format(*trace[:2]) if trace else " ".join([LIVE_JOB, *only])), out)
         if (code == NOT_NOW and result.get("outcome") != "ran") or result.get("outcome") == "not-now" or (code == 4 and not result):
             print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}")
             return NOT_NOW
@@ -280,7 +283,8 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         elif trace and recorded.is_file():  # how far it came
             shutil.copyfile(recorded, trace[2].with_name(trace[2].name + ".failed"))
         if not passed:
-            print(f"FAILED: exit {code}, {result or 'no result'}")
+            late = not result and time.monotonic() - began >= HARD_SECONDS
+            print(f"FAILED: exit {code}, {result or 'no result'}" + (f": the machine turned itself off after {HARD_SECONDS} s, so name one test with --only" if late else ""))
             return 1
         if native_dpi:
             shutil.copyfile(out / "native-dpi.json", native_dpi)
@@ -315,6 +319,7 @@ def settings_of(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wait", action="store_true")
+    parser.add_argument("--only", action="append", default=[], metavar="TEST", help="the live tests whose name holds this")
     parser.add_argument("--native-dpi", type=Path, metavar="FILE")
     parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
     parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
@@ -334,7 +339,7 @@ def turns(given, trace=None):
     while True:
         with alone(ROOT) as mine:
             if mine:
-                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi, trace=trace)
+                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi, trace=trace, only=given.only)
             else:
                 print("not now: another pass of this checkout is under way")
                 code = NOT_NOW
