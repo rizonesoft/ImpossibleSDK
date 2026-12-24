@@ -5,6 +5,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -21,6 +23,9 @@ public static class TextTrace
 {
     private const string Words = "The quick, brown-fox  jumps_over 3.14 don't (a+b) \u00e9t\u00e9 \u65e5\u672c\u8a9e \U0001F600\U0001F601 end.";
     private const string Lines = "First line here\rSecond, a longer line that has to wrap because the box is narrow\r\rFourth\rFifth line";
+
+    // The font of the SDK's own tests, so that lines wrap and characters stand at the same places there and here.
+    private static readonly FontFamily Selawik = new("ms-appx:///fonts/selawk.ttf#Selawik");
 
     private const string ClientBegin = """
         $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -62,6 +67,7 @@ public static class TextTrace
         var failed = new List<string>();
         TextBox box = null!;
         var steps = new List<object>();
+        var events = new List<string>(); // since the step before
         string error = "";
         int group = 1; // the guest turns itself off after some minutes, so one start records one part
         void Save() => File.WriteAllText(Path.Combine(folder, "text-trace.json"), JsonSerializer.Serialize(new { words = Words, lines = Lines, cases, failed }));
@@ -70,7 +76,8 @@ public static class TextTrace
         {
             var view = Inside(box);
             steps.Add(new { what, text = box.Text, at = box.SelectionStart, length = box.SelectionLength, undo = box.CanUndo, redo = box.CanRedo,
-                off = view == null ? null : new[] { Math.Round(view.HorizontalOffset, 2), Math.Round(view.VerticalOffset, 2) }, error, more });
+                off = view == null ? null : new[] { Math.Round(view.HorizontalOffset, 2), Math.Round(view.VerticalOffset, 2) }, error, events = events.ToArray(), more });
+            events.Clear();
             error = "";
         }
         async Task Key(VirtualKey key, bool ctrl = false, bool shift = false, bool alt = false, int wait = 45)
@@ -116,10 +123,15 @@ public static class TextTrace
             steps = new List<object>();
             double[][] places = [];
             double[] size = [];
-            box = new TextBox { Width = 420, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(40), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
+            box = new TextBox { FontFamily = Selawik, Width = 420, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(40), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
             try
             {
                 set(box);
+                events.Clear();
+                box.BeforeTextChanging += (_, e) => events.Add(e.Cancel ? "refused" : "before");
+                box.TextChanging += (_, _) => events.Add("changing");
+                box.TextChanged += (_, _) => events.Add("text");
+                box.SelectionChanged += (_, _) => events.Add("selection");
                 canvas.Children.Add(box);
                 await Task.Delay(120);
                 box.Focus(FocusState.Keyboard);
@@ -225,6 +237,15 @@ public static class TextTrace
         {
             foreach (int times in new[] { 2, 3, 4 }) foreach (double y in new[] { 16.0, 36, 56, 76, 96, 116, 136, 160 }) { await Click(60, y, times); await Task.Delay(60); Note($"{times} times {y}"); await Task.Delay(560); }
         });
+        // Left of the text, where a click takes lines.
+        await Case("click_beside", b => { b.AcceptsReturn = true; b.Text = Lines; b.TextWrapping = TextWrapping.Wrap; b.Width = 200; b.Height = 180; }, async () =>
+        {
+            foreach (int times in new[] { 1, 2, 3 }) foreach (double y in new[] { 16.0, 36, 56, 116 }) { await Click(6, y, times); await Task.Delay(60); Note($"beside {times} {y}"); await Task.Delay(560); }
+            Script.MoveMouse(window, box, 6, 36); await Task.Delay(60);
+            Script.MouseButton(window, box, 6, 36, true); await Task.Delay(400); Note("beside press");
+            foreach (double y in new[] { 56.0, 116, 36, 16 }) { Script.MoveMouse(window, box, 6, y); await Task.Delay(60); Note($"beside drag {y}"); }
+            Script.MouseButton(window, box, 6, 16, false); await Task.Delay(620); Note("beside up");
+        });
         await Case("drag", b => b.Text = Words, async () =>
         {
             foreach (int times in new[] { 1, 2, 3 })
@@ -269,6 +290,39 @@ public static class TextTrace
                 await Menu("empty"); await Type("abc"); await Menu("typed"); At(0, 2); await Menu("selected"); At(0, 3); await Menu("all selected");
                 await Undo(1); await Menu("undone"); await Redo(1); box.IsReadOnly = true; await Menu("read-only"); At(0, 2); await Menu("read-only, selected");
             });
+
+        // Each of its commands, chosen in the open menu.
+        await Case("menu_chosen", _ => { }, async () =>
+        {
+            async Task Choose(string label)
+            {
+                await Key(VirtualKey.F10, false, true, false, 700);
+                var flyout = (TextCommandBarFlyout)box.ContextFlyout;
+                var one = flyout.PrimaryCommands.Concat(flyout.SecondaryCommands).OfType<AppBarButton>().FirstOrDefault(b => b.Label == label);
+                if (one != null) ((IInvokeProvider)new AppBarButtonAutomationPeer(one).GetPattern(PatternInterface.Invoke)).Invoke();
+                await Task.Delay(500);
+                bool open = flyout.IsOpen, focused = box.FocusState != FocusState.Unfocused;
+                flyout.Hide();
+                await Task.Delay(200);
+                Note("choose " + label, new { there = one != null, open, focused });
+                box.Focus(FocusState.Keyboard);
+            }
+            await Clip("CLIP");
+            await Type("abcdef");
+            At(1, 2); await Choose("Copy"); await Choose("Cut"); await Choose("Paste"); await Choose("Undo"); await Choose("Redo"); await Choose("Select All"); await Choose("Paste");
+        });
+        // Where the right button puts the caret, inside and outside of a selection.
+        await Case("click_right", b => b.Text = Words, async () =>
+        {
+            foreach (double x in new[] { 60.0, 200, 330 })
+            {
+                At(4, 20); await Click(x, 16, 1, true); await Task.Delay(500);
+                bool open = box.ContextFlyout is { IsOpen: true };
+                box.ContextFlyout?.Hide(); await Task.Delay(200);
+                Note($"right {x}", new { open });
+                box.Focus(FocusState.Keyboard);
+            }
+        });
 
         // 6. What a screen reader is told. The text service of Windows answers for the text, not WinUI, so nothing in this process
         // sees it: a client of its own asks, as a screen reader would.

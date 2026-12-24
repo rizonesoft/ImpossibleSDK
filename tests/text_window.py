@@ -7,6 +7,7 @@ STATES = ("Normal", "Disabled", "PointerOver", "Focused", "ButtonVisible", "Butt
 VIEWS = ("placeholder-Disabled", "placeholder-Focused", "placeholder-Normal", "placeholder-PointerOver", "lines", "rtl", "wrap")
 PARTS = ("HeaderContentPresenter", "BorderElement", "ContentElement", "DeleteButton", "DescriptionPresenter")
 DUMP = 24 * 4
+EDIT, VALUE_AND_TEXT = 5, 1 << 2 | 1 << 19  # IM_ROLE_EDIT, IM_PAT_VALUE | IM_PAT_TEXT
 
 
 def state_matrix(specs):
@@ -37,8 +38,11 @@ def check_text_dump(spec, data, record):
             if any(abs(a - b) > 0.51 for a, b in zip(own, want)):
                 raise AssertionError(f"{cid}: {part} is at {own}, WinUI's at {want}")
             places[part] = own
+    # The dump is taken inside of WinUI's process. Value and Text are given to a client of another one by the text service of Windows, which
+    # reference/text_trace.json recorded. A case named Disabled only looks so: the state is set and not the property.
     peers = [n for n in walk(record["automation"]) if n["ControlType"] == "Edit"]
-    if len(peers) != 1 or not {"Value", "Text"} <= set(peers[0]["Patterns"]) or bool(numbers[23]) != peers[0]["IsEnabled"]:
+    named = spec["properties"].get("Header") or spec["properties"].get("PlaceholderText", "")
+    if len(peers) != 1 or peers[0]["Name"] != named or not peers[0]["IsEnabled"] or numbers[21:23] != (EDIT, VALUE_AND_TEXT):
         raise AssertionError(f"{cid}: peer {numbers[21:]} differs from WinUI's {peers}")
     return places
 

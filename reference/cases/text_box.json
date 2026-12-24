@@ -321,8 +321,8 @@
           0,
           0
         ],
-        "Text": "One\rTwo\rThree",
-        "AcceptsReturn": true
+        "AcceptsReturn": true,
+        "Text": "One\rTwo\rThree"
       }
     },
     {

@@ -208,15 +208,11 @@ static void place_parts(im_text_box *tb, const im_palette *palette) {
     if (p.box.bottom < p.box.top) p.box.bottom = p.box.top;
     p.content = p.box;
     if (tb->clear_visible) {
-        /* TextBox_Partial.cpp, OnDeleteButtonSizeChanged: as wide as it is high. */
-        const im_fixed *margin = im_value(palette, IM_VALUE_TextBoxInnerButtonMargin);
-        const im_fixed high = p.box.bottom - p.box.top - margin[1] - margin[3], side = high > 0 ? high : 0;
-        p.clear = (im_rect){p.box.right - margin[2] - side, p.box.top + margin[1], p.box.right - margin[2], p.box.top + margin[1] + side};
-        p.content.right = p.clear.left - margin[0];
-        if (tb->flow_rtl) {
-            p.clear = (im_rect){p.box.left + margin[2], p.clear.top, p.box.left + margin[2] + side, p.clear.bottom};
-            p.content = (im_rect){p.clear.right + margin[0], p.box.top, p.box.right, p.box.bottom};
-        }
+        /* TextBox_Partial.cpp, OnDeleteButtonSizeChanged: as wide as it is high. What is seen of it is smaller, see draw_clear. */
+        const im_fixed side = p.box.bottom - p.box.top;
+        p.clear = p.box;
+        if (tb->flow_rtl) p.content.left = p.clear.right = p.box.left + side;
+        else p.content.right = p.clear.left = p.box.right - side;
     }
     const im_fixed *edge = im_value(palette, IM_VALUE_TextControlBorderThemeThickness);
     p.content = (im_rect){p.content.left + edge[0], p.content.top + edge[1], p.content.right - edge[2], p.content.bottom - edge[3]};
@@ -487,11 +483,12 @@ static bool copy_out(im_text_box *tb) {
     return ok;
 }
 
+/* A text ends at a NUL, so what comes after one is not looked at. */
 static bool valid_utf8(const char *s, size_t len) {
-    for (size_t at = 0; at < len;) {
+    for (size_t at = 0; at < len && s[at];) {
         uint32_t cp;
         const size_t n = im_utf8_decode(s + at, len - at, &cp);
-        if (!cp || (cp == 0xFFFDu && !(n == 3 && (uint8_t)s[at] == 0xEFu && (uint8_t)s[at + 1] == 0xBFu && (uint8_t)s[at + 2] == 0xBDu))) return false;
+        if ((cp == 0xFFFDu && !(n == 3 && (uint8_t)s[at] == 0xEFu && (uint8_t)s[at + 1] == 0xBFu && (uint8_t)s[at + 2] == 0xBDu))) return false;
         at += n;
     }
     return true;
@@ -577,7 +574,9 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
     im_caret_nav nav = {{e->anchor, IM_CARET_LEADING}, {e->active, tb->affinity}, tb->preferred_x, tb->has_preferred_x};
     bool done = false;
     if (selected && !extend) {
-        if (kind == IM_CARET_MOVE_WORD_LEFT) kind = IM_CARET_MOVE_LEFT;
+        /* Ctrl with Left stays at the start only when a word begins there. */
+        const uint32_t start = im_edit_start(e), word = (uint32_t)im_breaks_prev_word(e->text, e->len, start);
+        if (kind == IM_CARET_MOVE_WORD_LEFT && (!start || im_breaks_next_word(e->text, e->len, word) == start)) kind = IM_CARET_MOVE_LEFT;
         if (kind != IM_CARET_MOVE_LEFT && kind != IM_CARET_MOVE_RIGHT) {
             nav.active = nav.anchor = (im_caret_pos){on ? im_edit_end(e) : im_edit_start(e), IM_CARET_LEADING};
             nav.has_preferred_x = false;
@@ -587,7 +586,7 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
     if (!done && current(tb)) {
         const uint32_t from = nav.active.byte_offset;
         const im_rect seen = im_scroll_view_viewport(&tb->view);
-        im_caret_rect at;
+        im_caret_rect at, first;
         /* Lines keep the column that the first arrow set out from; a page goes from where the caret stands. */
         if (kind == IM_CARET_MOVE_PAGE_UP || kind == IM_CARET_MOVE_PAGE_DOWN) nav.has_preferred_x = false;
         if (!im_caret_rect_for_pos(&tb->para, nav.active, IM_ONE, &at) || at.height <= 0) return false;
@@ -595,6 +594,8 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
         if (!im_caret_move(&tb->para, &nav, kind, extend, (lines > 0 ? lines : 1) * at.height)) return false;
         /* From the last line down is its end, and a selection that is drawn up from the first one takes all before it. */
         if (nav.active.byte_offset == from && (kind == IM_CARET_MOVE_DOWN || kind == IM_CARET_MOVE_PAGE_DOWN)) nav.active = (im_caret_pos){e->len, IM_CARET_LEADING};
+        if (kind == IM_CARET_MOVE_UP && !extend && im_caret_rect_for_pos(&tb->para, (im_caret_pos){0u, IM_CARET_LEADING}, IM_ONE, &first) && first.y == at.y)
+            nav.active = (im_caret_pos){from, tb->affinity};
         if (nav.active.byte_offset == from && extend && (kind == IM_CARET_MOVE_UP || kind == IM_CARET_MOVE_PAGE_UP)) nav.active = (im_caret_pos){0u, IM_CARET_LEADING};
     } else if (!done) {
         const uint32_t at = selected && !extend && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT)
@@ -913,8 +914,21 @@ static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im
     }
 }
 
-/* A pen writes and selects as a mouse does. */
+/* A pen selects as a mouse does with its tip, and with its button held it is the right button. Its other end does nothing. */
 static bool on_pen(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
+    const uint32_t flags = ev->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS ? ev->pen_flags : 0u;
+    if (ev->kind == IM_INPUT_POINTER_DOWN && flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER)) {
+        if (!contains(tb->bounds, x, y) || tb->selecting || tb->clear_pressed) return false;
+        tb->barrel = !(flags & IM_PEN_FLAG_ERASER);
+        tb->pointer_id = ev->pointer_id;
+        return true;
+    }
+    if (ev->kind == IM_INPUT_POINTER_UP && tb->barrel && ev->pointer_id == tb->pointer_id) {
+        im_input_event menu = *ev;
+        menu.kind = IM_INPUT_SECONDARY_UP;
+        tb->barrel = false;
+        return on_pointer(tb, &menu, x, y, focus, now_ms, repaint);
+    }
     return on_pointer(tb, ev, x, y, focus, now_ms, repaint);
 }
 
@@ -1040,7 +1054,7 @@ static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_f
 }
 
 static void let_go(im_text_box *tb) {
-    tb->selecting = tb->clear_pressed = tb->clear_over = tb->touching = tb->held = false;
+    tb->selecting = tb->barrel = tb->clear_pressed = tb->clear_over = tb->touching = tb->held = false;
     tb->gripper = 0;
 }
 
@@ -1062,7 +1076,7 @@ bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bou
         im_caret_blink_refresh_rate(&tb->blink, tb->host, now_ms);
         return false;
     case IM_INPUT_POINTER_CANCEL: {
-        const bool had = (tb->selecting || tb->clear_pressed || tb->touching || tb->gripper) && ev->pointer_id == tb->pointer_id;
+        const bool had = (tb->selecting || tb->barrel || tb->clear_pressed || tb->touching || tb->gripper) && ev->pointer_id == tb->pointer_id;
         if (had) let_go(tb);
         if (ev->device == IM_DEVICE_TOUCH) (void)im_scroll_view_on_event(&tb->view, ev, scale);
         *repaint = im_state_common(tb, now_ms) || had;
@@ -1332,7 +1346,7 @@ void im_text_box_set_rtl(im_text_box *tb, bool rtl) {
 
 void im_text_box_set_text_scale(im_text_box *tb, im_fixed scale) {
     if (!tb) return;
-    tb->text_scale = scale < IM_ONE ? IM_ONE : scale > IM_ONE * 9 / 4 ? IM_ONE * 9 / 4 : scale;
+    tb->text_scale = scale < IM_ONE ? IM_ONE : scale > 3 * IM_ONE ? 3 * IM_ONE : scale;
     place_all(tb, 0u);
 }
 
@@ -1380,7 +1394,7 @@ im_fixed im_text_box_height(im_text_box *tb, im_fixed width) {
     const im_fixed *over = im_value(&palette, IM_VALUE_TextBoxTopHeaderMargin);
     const im_fixed least = tb->density ? COMPACT_HEIGHT : im_value(&palette, IM_VALUE_TextControlThemeMinHeight)[0];
     int64_t high = 0;
-    if (lay_text(tb, scaled(width - pad[0] - pad[2] - edge[0] - edge[2], tb->para_scale))) high = to_dip(tb, whole(tb->para.height + IM_ONE / 2 - 1));
+    if (lay_text(tb, scaled(width - pad[0] - pad[2] - edge[0] - edge[2], tb->para_scale))) high = to_dip(tb, whole(tb->para.height));
     high += pad[1] + pad[3] + edge[1] + edge[3];
     if (high < least) high = least;
     const im_fixed header = label_height(tb, tb->header, width, tb->para_scale);
@@ -1541,7 +1555,10 @@ static void draw_text(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
 static void draw_clear(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
     const im_fixed scale = surface->scale;
     const im_palette *palette = &surface->palette;
-    const im_rect at = px_rect(tb->parts.clear, scale);
+    const im_fixed *margin = im_value(palette, IM_VALUE_TextBoxInnerButtonMargin);
+    const im_fixed before = tb->flow_rtl ? margin[2] : margin[0], after = tb->flow_rtl ? margin[0] : margin[2];
+    const im_rect inner = {tb->parts.clear.left + before, tb->parts.clear.top + margin[1], tb->parts.clear.right - after, tb->parts.clear.bottom - margin[3]};
+    const im_rect at = px_rect(inner, scale);
     const im_fixed *corner = im_value(palette, IM_VALUE_ControlCornerRadius);
     const im_radii round = {scaled(corner[0], scale), scaled(corner[1], scale), scaled(corner[2], scale), scaled(corner[3], scale)};
     const uint32_t fill = im_engine_states_sample_color(&tb->clear_sm, "ButtonLayoutGrid", "Background", now_ms,
@@ -1552,8 +1569,8 @@ static void draw_clear(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
                                                        im_brush_over(palette, IM_BRUSH_TextControlButtonForeground, 0, IM_ONE, scale));
     if (fill >> 24) im_fill_argb(surface, at, round, fill);
     if (line >> 24) im_stroke_argb(surface, at, round, scaled(im_value(palette, IM_VALUE_TextControlBorderThemeThickness)[0], scale), line);
-    const im_fixed size = im_value(palette, IM_VALUE_TextBoxIconFontSize)[0], x = tb->parts.clear.left + (tb->parts.clear.right - tb->parts.clear.left - size) / 2,
-                   y = tb->parts.clear.top + (tb->parts.clear.bottom - tb->parts.clear.top - size) / 2;
+    const im_fixed size = im_value(palette, IM_VALUE_TextBoxIconFontSize)[0], x = inner.left + (inner.right - inner.left - size) / 2,
+                   y = inner.top + (inner.bottom - inner.top - size) / 2;
     (void)im_icon_draw(surface, tb->alloc, IM_ICON_CANCEL, IM_ICON_REGULAR, (im_rect){x, y, x + size, y + size}, ink, ink, false);
 }
 

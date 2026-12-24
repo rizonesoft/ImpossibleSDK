@@ -114,6 +114,15 @@ static uint32_t length(arriving in) {
     return len;
 }
 
+/* Whether the case of anything is changed. */
+static bool recased(arriving in) {
+    arriving plain = in;
+    uint32_t a, b;
+    plain.casing = IM_EDIT_CASE_AS_TYPED;
+    while (next(&in, &a) && next(&plain, &b)) if (a != b) return true;
+    return false;
+}
+
 static void write(char *to, arriving in) {
     uint32_t cp;
     while (next(&in, &cp)) to += put_utf8(to, cp);
@@ -221,7 +230,9 @@ static im_edit_result bring(im_edit *e, const char *utf8, size_t len, bool join)
     }
     if (!length(in) && (join || start == end)) return IM_EDIT_SAME;
     if (join) return change(e, start, end, in, true, e->anchor, e->active);
-    return change(e, start, end, in, false, start, end); /* undo brings back only what a paste took */
+    const im_edit_result done = change(e, start, end, in, false, start, end); /* undo brings back only what a paste took */
+    if (done == IM_EDIT_CHANGED && recased(in)) e->anchor = e->active = start; /* a real TextBox leaves the caret before it then */
+    return done;
 }
 
 im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len) { return bring(e, utf8, len, true); }

@@ -102,7 +102,8 @@ typedef struct im_text_box {
     im_caret_blink blink;
 
     bool focused, pointer_over, clear_over, clear_pressed, clear_visible;
-    bool selecting;            /* a mouse or pen button is down and the selection follows */
+    bool selecting;            /* a mouse button or the tip of a pen is down and the selection follows */
+    bool barrel;               /* a pen came down with its button held: it asks for the menu when it goes up */
     uint32_t pointer_id;
     uint32_t click_ms, click_count;
     im_fixed click_x, click_y; /* in DIPs */

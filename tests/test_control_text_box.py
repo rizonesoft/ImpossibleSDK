@@ -12,7 +12,7 @@ from native_fixture import built
 
 SHIFT, CTRL, ALT = 1, 2, 4
 KEYS = {"Back": 8, "Tab": 9, "Enter": 13, "Escape": 27, "Space": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
-        "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46}
+        "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46, "F10": 121}
 WORDS = "one two three four"
 LINES = "\n".join(f"line {n}" for n in range(40))
 LEFT, TOP = 40, 40  # where the box stands in its window
@@ -87,6 +87,19 @@ class Box:
             self("time", 48)
         return self
 
+    def seen(self):
+        """What is seen: the entries of the open menu or None, the visual state, the button, the caret, the text's edges and the focus."""
+        menu, rest = self.ask("shown").split("\t")
+        state, clear, caret, left, right, top, bottom, focused = rest.split(" ")
+        return {"menu": menu[2:].split("|") if menu[0] == "1" else None, "state": state, "clear": clear == "1", "caret": caret == "1",
+                "text": (float(left), float(right)), "edge": (float(top), float(bottom)), "focused": focused == "1"}
+
+    def picture(self, file, theme=0):
+        """The window of 500 x 300 DIPs as rows of pixels."""
+        width = self("paint", theme).done
+        raw = memoryview(pathlib.Path(file).read_bytes()).cast("I")
+        return [raw[at:at + width].tolist() for at in range(0, len(raw), width)]
+
     @property
     def chosen(self):
         start, end = sorted((self.anchor, self.active))
@@ -98,6 +111,11 @@ class Box:
         x = self("select", at, at).x - LEFT
         self("select", *was)
         return x
+
+    @property
+    def stands(self):
+        """All that an edit may change."""
+        return self.text, self.anchor, self.active, self.undo, self.redo, self.texts, self.selections
 
     def peer(self, what=0, a=0, b=0, text=""):
         result, edit, patterns, on, fixed, start, end, rest = self.ask("peer", what, a, b, text).split(" ", 7)
@@ -111,10 +129,11 @@ class TestControlTextBox(unittest.TestCase):
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
+        cls.file = pathlib.Path(folder.name) / "picture"
         cls.exe = built("text_box", folder.name)
 
     def box(self, text="", width=420, height=0, lines=None):
-        box = Box(self.exe)
+        box = Box(self.exe, self.file)
         if lines is not None:
             box("lines", 1, lines)
         if text:
@@ -223,6 +242,201 @@ class TestControlTextBox(unittest.TestCase):
             box("clip", text=b"\xff\xfe").key("V", CTRL)
             self.assertEqual(box.text, "a")
 
+    def test_a_clipboard_that_fails(self):
+        """A cut that cannot be written takes nothing out, a paste that cannot be read puts nothing in, and the next try works."""
+        with self.box(WORDS) as box:
+            box("clip", text="old")("select", 4, 7)
+            for trouble in (2, 5):
+                before = box("trouble", trouble).stands
+                box.key("X", CTRL)
+                self.assertEqual((box.stands, box("trouble").ask("clipped")), (before, hexed("old")), trouble)
+                box("trouble", trouble).key("C", CTRL)
+                self.assertEqual((box.stands, box("trouble").ask("clipped")), (before, hexed("old")), trouble)
+            for trouble in (1, 3, 4, 5):
+                before = box("trouble", trouble).stands
+                box.key("V", CTRL)
+                self.assertEqual(box.stands, before, trouble)
+                self.assertEqual(bool(box("key", KEYS["F10"], SHIFT).menu & 4), trouble in (3, 4), trouble)  # Paste is in the menu
+            box("trouble").key("V", CTRL)
+            self.assertEqual(box.text, "one old three four")
+            box.key("Z", CTRL)
+            self.assertEqual((box.text, box.chosen), (WORDS, "two"))
+            box.key("X", CTRL)
+            self.assertEqual((box.text, box.ask("clipped")), ("one  three four", hexed("two")))
+
+    def test_its_menu_is_shown_and_chosen_from(self):
+        """Opened by a key, the mouse, a pen and a finger in a real menu, whose entries are chosen by a key and by the mouse."""
+        def by_key(box):
+            return box("key", KEYS["F10"], SHIFT)
+
+        def by_mouse(box):
+            x = box.x_of(5)
+            return box.at("right", x, 16)
+
+        def by_pen(box):
+            x = box.x_of(5)
+            box.at("!down", x, 16, 1)
+            return box.at("!up", x, 16)
+
+        def by_finger(box):
+            x = box.x_of(5)
+            box.at("@down", x, 16)("time", 1200)
+            return box.at("@up", x, 16)
+
+        for opened in (by_key, by_mouse, by_pen, by_finger):
+            for chosen in ("key", "mouse"):
+                with self.subTest(opened=opened.__name__, chosen=chosen), self.box("one two") as box:
+                    box("shows_menu", 1)("clip", text="new")("select", 4, 7)
+
+                    def choose(label):
+                        opened(box)
+                        entries = box.seen()["menu"]
+                        self.assertIn(label, entries)
+                        if chosen == "key":
+                            for _ in range(entries.index(label)):
+                                box("in_menu", KEYS["Down"])
+                            box("in_menu", KEYS["Enter"])
+                        else:
+                            box("in_menu", 0, entries.index(label))
+                        seen = box("time", 0).seen()
+                        self.assertEqual((seen["menu"], seen["focused"], seen["state"]), (None, True, "Focused"))
+
+                    choose("Paste")
+                    self.assertEqual(box.text, "one new")
+                    choose("Undo")
+                    self.assertEqual((box.text, box.chosen), ("one two", "two"))
+                    choose("Copy")
+                    self.assertEqual(box.ask("clipped"), hexed("two"))
+                    choose("Cut")
+                    self.assertEqual(box.text, "one ")
+                    box.key("Z", CTRL).key("Y", CTRL).key("Z", CTRL)
+                    choose("Redo")
+                    self.assertEqual(box.text, "one ")
+                    box.key("Z", CTRL)
+                    choose("Select All")
+                    self.assertEqual(box.chosen, "one two")
+                    before = opened(box).stands
+                    box("in_menu", KEYS["Escape"])
+                    self.assertEqual((box.seen()["menu"], box.seen()["focused"], box.stands), (None, True, before))
+
+    def test_a_pen(self):
+        """Its tip selects as the mouse does, its button asks for the menu, its other end does nothing, and it can go away."""
+        with self.box(WORDS) as box:
+            start, end = box.x_of(4), box.x_of(7)
+            self.assertEqual(box.at("!move", start, 16).seen()["state"], "Focused")
+            box.at("!down", start, 16).at("!move", end, 16).at("!up", end, 16)
+            self.assertEqual(box.chosen, "two")
+            self.assertTrue(box.at("!down", start + 3, 16, 1).done)
+            self.assertFalse(box.menu)
+            self.assertTrue(box.at("!move", start + 4, 16, 1).chosen == "two" and box.at("!up", start + 4, 16).menu)
+            before = box.stands
+            box.at("!down", box.x_of(1), 16, 4)
+            self.assertEqual((box.at("!up", box.x_of(1), 16).menu, box.stands[:5]), (0, before[:5]))
+            box.at("!down", start, 16, 1).at("!cancel", start, 16)
+            self.assertFalse(box.at("!up", start, 16).menu)
+            box("focus", 0).at("!move", start, 16)
+            self.assertEqual(box.seen()["state"], "PointerOver")
+            box.at("!leave", start, 16)
+            self.assertEqual(box.seen()["state"], "Normal")
+
+    def test_a_pointer_that_is_taken_away(self):
+        with self.box(WORDS) as box:
+            x, end = box.x_of(4), box.x_of(9)
+            box.at("move", x, 16).at("down", x, 16).at("cancel", x, 16)
+            self.assertEqual(box.at("move", end, 16).chosen, "")
+            box.at("move", 404, 16).at("down", 404, 16).at("cancel", 404, 16).at("up", 404, 16)
+            self.assertEqual(box.text, WORDS)
+            box("focus", 0).at("move", x, 16)
+            self.assertEqual(box.seen()["state"], "PointerOver")
+            self.assertEqual(box.at("leave", x, 16).seen()["state"], "Normal")
+
+    def test_the_focus_comes_by_keys(self):
+        with self.box(WORDS) as box:
+            for way in (0, 1, 2):
+                self.assertEqual(box.ask("reach", way), "1", way)  # Tab, Shift+Tab and the access key of its label
+
+    def test_what_the_user_does_gives_the_states(self):
+        """The states that the gallery sets one by one, reached as a user reaches them."""
+        with self.box(WORDS) as box:
+            wide = box("focus", 0).seen()["text"]
+            self.assertEqual(box.seen()["state"], "Normal")
+            self.assertEqual(box.at("move", 60, 16).seen()["state"], "PointerOver")
+            box.click(60)
+            seen = box.seen()
+            self.assertEqual((seen["state"], seen["clear"], seen["caret"], seen["focused"]), ("Focused", True, True, True))
+            self.assertEqual(seen["text"][0], wide[0])
+            self.assertLess(seen["text"][1], wide[1])  # the button takes its place from the text
+            box("time", 700)
+            self.assertFalse(box.seen()["caret"])
+            self.assertTrue(box.type("x").seen()["caret"])
+            box.click(404)
+            seen = box.seen()
+            self.assertEqual((box.text, seen["state"], seen["clear"], seen["text"]), ("", "Focused", False, wide))
+            self.assertTrue(box.type("ab").seen()["clear"])
+            self.assertFalse(box("read_only", 1).seen()["clear"])
+            self.assertTrue(box("read_only", 0).seen()["clear"])
+            seen = box("on", 0).seen()
+            self.assertEqual((seen["state"], seen["clear"], seen["caret"], seen["text"]), ("Disabled", False, False, wide))
+            box.at("leave", 60, 16)
+            seen = box("on", 1)("focus", 0).seen()
+            self.assertEqual((seen["state"], seen["clear"], seen["caret"], seen["text"]), ("Normal", False, False, wide))
+
+    def test_nothing_of_it_is_animated(self):
+        """Its states change at once in WinUI too, so reduced animation has nothing to leave out: only the caret changes with time."""
+        with self.box("ab") as box:
+            for word, value in (("on", 0), ("on", 1), ("focus", 0), ("focus", 1)):
+                first = box(word, value).picture(self.file)
+                for wait in (16, 100, 300):
+                    later = box("time", wait).picture(self.file)
+                    self.assertEqual(first, later, (word, value, wait))
+
+    def test_sizes(self):
+        """Compact, larger text up to three times, and a target for a finger that is 40 high."""
+        with self.box(WORDS) as box:
+            edge = box.seen()["edge"]
+            self.assertEqual(edge[1] - edge[0], 32)
+            line = box.bottom - box.top
+            edge = box("density", 1)("place", 420, 0, 100).seen()["edge"]
+            self.assertEqual(edge[1] - edge[0], 24)
+            self.assertTrue(edge[0] <= box.top < box.bottom <= edge[1])
+            box("density", 0)
+            for percent in (150, 225, 300):
+                box("scale", percent)("place", 420, 0, 100)
+                edge = box.seen()["edge"]
+                self.assertAlmostEqual(box.bottom - box.top, line * percent / 100, delta=1.01)
+                self.assertTrue(edge[0] <= box.top < box.bottom <= edge[1], percent)
+
+    def test_what_is_composed_is_underlined(self):
+        """The text of an input method stands in the line with a line below it, a thicker one below the part that is being converted."""
+        with self.box("ab  ef") as box:
+            box("select", 3, 3)("time", 16)
+            box("compose", 0, 0, 0, "cdgh")
+            whole, plain = box.picture(self.file), None
+            part = box("compose", 2, 0, 2, "cdgh").picture(self.file)
+            box("compose")("commit", text="cdgh")
+            plain = box.picture(self.file)
+            left, right, top, bottom = (round(n) for n in (LEFT + box.x_of(3), LEFT + box.x_of(7), box.top, box.bottom))
+            half = round(LEFT + box.x_of(5))
+
+            def lines(picture, x):
+                return [y for y in range(len(picture)) if picture[y][x] != plain[y][x]]
+            for x in range(left + 3, right - 2):
+                self.assertTrue(lines(whole, x) and min(lines(whole, x)) > (top + bottom) / 2 and max(lines(whole, x)) <= bottom, x)
+            self.assertGreater(len(lines(part, half - 4)), len(lines(whole, half - 4)))
+            self.assertEqual(len(lines(part, right - 4)), len(lines(whole, right - 4)))
+            changed = {x for picture in (whole, part) for row, other in zip(picture, plain) for x in range(len(row)) if row[x] != other[x]}
+            self.assertTrue(min(changed) >= left - 2 and max(changed) <= right + 2, (min(changed), max(changed)))
+        with self.box("one two", 120, 60, lines=1) as box:  # it wraps and scrolls as the text does
+            box.key("End", CTRL)
+            composed = "abc def ghi jkl mno pqr stu vwx yz abc def ghi jkl mno"
+            box("compose", len(composed), 0, len(composed), composed)("time", 500)
+            self.assertEqual(box.text, "one two")
+            self.assertGreater(box.down, 0)
+            scope, times, *caret = box.ask("host").split()
+            self.assertTrue(TOP <= float(caret[1]) < float(caret[2]) <= TOP + 60, caret)
+            box("compose")("time", 500)
+            self.assertEqual((box.text, box.down), ("one two", 0))
+
     def test_the_wheel(self):
         with self.box(LINES, 200, 100, lines=0) as box:
             box("time", 500)
@@ -323,8 +537,10 @@ class TestControlTextBox(unittest.TestCase):
             before = told(box)[2][0]
             box("compose", 3, 0, 3, "\u306b")
             self.assertGreater(told(box)[2][0], before)  # at the caret of what is composed
-            box("compose")("scope", 2).type("c")
-            self.assertEqual(told(box)[0], 2)
+            box("compose")
+            for scope in range(6):  # as they are, a web address, an e-mail address, numbers, a telephone number, a search
+                self.assertEqual(told(box("scope", scope).type("c"))[0], scope)
+            box("scope", 2).type("c")
             for word in ("read_only", "on", "focus"):
                 off = word == "read_only"
                 box(word, off)
@@ -399,23 +615,31 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertEqual(box.left, 0)
 
     def test_without_memory(self):
-        """Whichever allocation fails, the text is the old or the new one, and it goes on afterwards."""
-        refused = set()
-        for change, new in ((lambda box: box("char", 97), "a two three four"), (lambda box: box("key", ord("V"), CTRL), "clip two three four"),
-                            (lambda box: box("set", text="other"), "other"), (lambda box: box("commit", text="xy"), "xy two three four"),
+        """Whichever allocation fails, all of a change is made or nothing of it: text, selection, steps and what the program is told."""
+        long = 300 * "xy"
+        for change, new in ((lambda box: box("char", 97), "a two three four"), (lambda box: box("key", ord("V"), CTRL), long + " two three four"),
+                            (lambda box: box("set", text=long), long), (lambda box: box("commit", text=long), long + " two three four"),
                             (lambda box: box("key", 8), " two three four")):
-            for room in range(1, 40):
-                with self.box(WORDS) as box:
-                    box("clip", text="clip")("select", 0, 3)("fail", room)
-                    change(box)
-                    self.assertIn(box.text, (WORDS, new), room)
-                    if box.text == WORDS:
-                        refused.add(new)
-                    box("time", 32)("fail", 0)("time", 32)
-                    box.key("End").type("!")
-                    self.assertIn(box.text, (WORDS + "!", new + "!"), room)
-                    self.assertTrue(TOP <= box.top < box.bottom, room)
-        self.assertTrue(refused, "no allocation failed that a change needs")
+            refused = 0
+            for edited in (False, True):  # with nothing to undo and a rule of the program, which gets a copy; and with steps to undo
+                for room in range(1, 30):
+                    with self.box(WORDS) as box:
+                        box("no_digit", not edited)
+                        if edited:
+                            box("select", 0, 3)("commit", text="1").key("Z", CTRL).key("Y", CTRL)("select", 0, 1)("commit", text="one")
+                        before = box("clip", text=long)("select", 0, 3).stands
+                        box("fail", room)
+                        change(box)
+                        if box.text == WORDS:
+                            refused += 1
+                            self.assertEqual(box.stands, before, room)
+                        else:
+                            self.assertEqual((box.text, box.texts, box.anchor), (new, before[5] + 1, box.active), room)
+                        box("time", 32)("fail", 0)("time", 32)
+                        box.key("End").type("!")
+                        self.assertIn(box.text, (WORDS + "!", new + "!"), room)
+                        self.assertTrue(TOP <= box.top < box.bottom, room)
+            self.assertTrue(refused, f"no allocation failed that is needed for {new!r}")
 
     def test_a_long_text(self):
         """A place in a text of many thousand lines is shown and found as in a short one, beyond what a coordinate can hold."""
@@ -436,6 +660,19 @@ class TestControlTextBox(unittest.TestCase):
                 box.key("Down")
             self.assertEqual(box.active, text.index("row 3020"))
             self.assertTrue(TOP <= box.top < box.bottom <= TOP + 100, (box.top, box.bottom))
+
+
+    def test_an_edit_and_a_step_of_the_wheel_are_in_time(self):
+        """Each with its frame in less than the 16 ms of one, in 10,000 lines and beside one long one, by the clock of the processor."""
+        with tempfile.TemporaryDirectory() as folder:
+            exe = built("text_box", folder, "-O2")
+            with Box(exe, self.file) as box:
+                box("brief", 1)("lines", 1, 1)("set", text="\n".join(f"row {n} of a text that is long" for n in range(10000)))
+                box("place", 300, 200, 100)
+                for at in (0, 150000, 290000):
+                    box("select", at, at)
+                    edit, worst_edit, wheel, worst_wheel = map(int, box.ask("cost", 100).split())
+                    self.assertTrue(0 < edit < 16000 and 0 < wheel < 16000, (at, edit, worst_edit, wheel, worst_wheel))
 
 
 if __name__ == "__main__":

@@ -120,9 +120,7 @@ class EditTest(unittest.TestCase):
                 edit.say("select", edit.bytes_at(start["at"]), edit.bytes_at(start["at"] + start["length"]))
                 for number, step in enumerate(case["steps"][1:], 1):
                     edit.step(step["what"], step)
-                    # A real one leaves the caret before what it pasted when it changed the case. Ours goes behind it, as after each paste.
-                    at = step.get("ours_at", step["at"])
-                    self.assertEqual(edit.state(), (ours(step["text"]), at, step["length"], step["undo"], step["redo"]), f"{number}: {step['what']!r}")
+                    self.assertEqual(edit.state(), (ours(step["text"]), step["at"], step["length"], step["undo"], step["redo"]), f"{number}: {step['what']!r}")
                     steps += 1
         self.assertGreater(steps, 700)
 

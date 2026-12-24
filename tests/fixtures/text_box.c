@@ -3,10 +3,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "accent.h"
 #include "controls/text_box.h"
+#include "focus.h"
 #include "host.h"
 #include "resources.h"
+#include "states.h"
+#include "tree.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
 static size_t held;
@@ -37,8 +41,20 @@ static void drop(void *ctx, void *ptr, size_t size) {
 static char clip[1 << 19];
 static size_t clip_len;
 
+/* What goes wrong with the clipboard: 1 it cannot be read, 2 it cannot be written, 3 it is taken away between its length and its text,
+   4 a longer text comes there in between, 5 it is not there at all. */
+static int trouble;
+
 static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
     (void)ctx;
+    if (trouble == 5) return IM_HOST_UNSUPPORTED;
+    if (trouble == 1 || (trouble == 3 && buf)) return IM_HOST_FAILED;
+    if (trouble == 4 && buf) {
+        *out_len = cap + 7u;
+        for (size_t i = 0; i + 1u < cap; i++) buf[i] = 'z';
+        if (cap) buf[cap - 1u] = 0;
+        return IM_HOST_OK;
+    }
     *out_len = clip_len;
     if (buf && cap) {
         const size_t n = clip_len < cap - 1u ? clip_len : cap - 1u;
@@ -50,7 +66,8 @@ static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len
 
 static im_host_result clip_set(void *ctx, const char *utf8, size_t len) {
     (void)ctx;
-    if (len > sizeof clip) return IM_HOST_FAILED;
+    if (trouble == 5) return IM_HOST_UNSUPPORTED;
+    if (trouble == 2 || len > sizeof clip) return IM_HOST_FAILED;
     memcpy(clip, utf8, len);
     clip_len = len;
     return IM_HOST_OK;
@@ -68,12 +85,31 @@ static void on_selection(im_text_box *tb, void *ctx) {
     (void)ctx;
     selections++;
 }
+
+/* The menu as a window shows it: ui/controls/menu.c with the entries of the box, and the entry that is chosen given back to it. */
+static im_menu menu;
+static im_menu_row menu_rows[IM_TEXT_BOX_COMMANDS];
+static im_menu_options menu_options;
+static const im_text_box_command *menu_commands;
+static bool shows_menu;
+static uint32_t clock_ms;
+static bool on_choice(im_menu *m, im_menu_action action, size_t index, void *ctx) {
+    if (action == IM_MENU_EXECUTE) {
+        const im_text_box_command chosen = menu_commands[index];
+        im_menu_close(m);
+        return im_text_box_do(ctx, chosen, clock_ms);
+    }
+    if (action == IM_MENU_DISMISS) im_menu_close(m);
+    return true;
+}
+
 static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items, const im_text_box_command *commands, size_t count, void *ctx) {
-    (void)tb;
     (void)x;
     (void)y;
     (void)ctx;
     menus = 0;
+    menu_commands = commands;
+    if (shows_menu && !im_menu_show(&menu, &menu_options, items, count, menu_rows, on_choice, tb)) exit(5);
     for (size_t i = 0; i < count; i++) menus |= items[i].label ? 1u << commands[i] : 0u;
 }
 
@@ -166,15 +202,18 @@ int main(int argc, char **argv) {
         memcpy(text, bytes, n);
         im_input_event ev = {.timestamp_ms = now, .mods = (uint32_t)c, .dev_x = (im_fixed)(((int64_t)a * IM_ONE / 64 * scale) >> 16),
                              .dev_y = (im_fixed)(((int64_t)b * IM_ONE / 64 * scale) >> 16)};
-        const bool finger = word[0] == '@'; /* a finger instead of the mouse */
-        const char *what = word + finger;
+        const bool finger = word[0] == '@', pen = word[0] == '!'; /* instead of the mouse */
+        const char *what = word + (finger || pen);
         if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 7;
+        if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 9, ev.mods = 0, ev.pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, ev.pen_flags = (uint32_t)c;
+        clock_ms = now;
         bool event = true;
         if (!strcmp(what, "move")) ev.kind = IM_INPUT_POINTER_MOVE;
         else if (!strcmp(what, "down")) ev.kind = IM_INPUT_POINTER_DOWN;
         else if (!strcmp(what, "up")) ev.kind = IM_INPUT_POINTER_UP;
         else if (!strcmp(what, "right")) ev.kind = IM_INPUT_SECONDARY_UP;
         else if (!strcmp(what, "cancel")) ev.kind = IM_INPUT_POINTER_CANCEL;
+        else if (!strcmp(what, "leave")) ev.kind = IM_INPUT_POINTER_LEAVE;
         else if (!strcmp(what, "wheel")) ev.kind = IM_INPUT_POINTER_WHEEL, ev.wheel_dy = (int32_t)c, ev.mods = 0;
         else if (!strcmp(what, "key")) ev.kind = IM_INPUT_KEY_DOWN, ev.key = (int32_t)a, ev.mods = (uint32_t)b;
         else if (!strcmp(what, "char")) ev.kind = IM_INPUT_TEXT, ev.codepoint = (uint32_t)a;
@@ -188,7 +227,7 @@ int main(int argc, char **argv) {
             im_text_box_set_font(&tb, &font, 0);
             im_text_box_set_fallback(&tb, &chain);
             tb.on_text = on_text, tb.on_selection = on_selection, tb.on_menu = on_menu;
-            end_it = false, scale = IM_ONE, clip_len = 0, texts = selections = 0;
+            end_it = false, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, texts = selections = 0;
             bounds = (im_rect){40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
             im_text_box_layout(&tb, bounds, scale, now);
             im_text_box_set_focus(&tb, true, now);
@@ -219,6 +258,97 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "end_it")) end_it = a;
         else if (!strcmp(word, "brief")) brief = a;
         else if (!strcmp(word, "clip")) memcpy(clip, text, n), clip_len = n;
+        else if (!strcmp(word, "trouble")) trouble = (int)a;
+        else if (!strcmp(word, "shows_menu")) {
+            shows_menu = a;
+            im_menu_init(&menu);
+            menu_options = (im_menu_options){.alloc = {take, again, drop, NULL}, .font = &font, .palette = palette, .max_width = 400 * IM_ONE,
+                                             .max_height = 400 * IM_ONE, .text_scale = 100, .winui_navigation = true};
+        } else if (!strcmp(word, "in_menu")) {
+            /* A key to the open menu, or with none a click on its entry `b`. Then: whether it is open, and its number of entries. */
+            im_input_event to = {.kind = IM_INPUT_KEY_DOWN, .key = (int32_t)a, .timestamp_ms = now};
+            if (a) {
+                (void)im_menu_input(&menu, &to, IM_ONE);
+                to.kind = IM_INPUT_KEY_UP;
+                (void)im_menu_input(&menu, &to, IM_ONE);
+            } else {
+                const im_rect at = menu_rows[b].bounds;
+                to = (im_input_event){.kind = IM_INPUT_POINTER_MOVE, .dev_x = menu.layout.viewport.left + (at.left + at.right) / 2,
+                                      .dev_y = menu.layout.viewport.top + (at.top + at.bottom) / 2, .timestamp_ms = now};
+                (void)im_menu_input(&menu, &to, IM_ONE);
+                to.kind = IM_INPUT_POINTER_DOWN;
+                (void)im_menu_input(&menu, &to, IM_ONE);
+                to.kind = IM_INPUT_POINTER_UP;
+                (void)im_menu_input(&menu, &to, IM_ONE);
+            }
+        } else if (!strcmp(word, "shown")) {
+            /* Whether the menu is open and its entries; then the visual states of the box, its button, its caret, its text and its edge. */
+            printf("%d ", menu.open);
+            for (size_t i = 0; menu.open && i < menu.count; i++) printf("%s%s", i ? "|" : "", menu.items[i].label);
+            printf("\t%s %d %d %.2f %.2f %.2f %.2f %d\n", im_states_current((const im_state_machine *)(const void *)&tb.sm, 0), tb.clear_visible, tb.focused && tb.blink.visible,
+                   tb.parts.content.left / 65536.0, tb.parts.content.right / 65536.0, tb.parts.box.top / 65536.0, tb.parts.box.bottom / 65536.0, tb.focused);
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "reach")) {
+            /* From another control to the box: by Tab, Shift+Tab, or Alt with the key of its label. Whether the focus is there. */
+            im_tree nodes;
+            im_focus_manager focus;
+            im_node *all, *button, *own;
+            const im_allocator plain = {take, again, drop, NULL};
+            if (!im_tree_init(&nodes, plain) || !(all = im_tree_create_node(&nodes, IM_ELEM_STACK_PANEL, "all")) ||
+                !(button = im_tree_create_node(&nodes, IM_ELEM_BUTTON, "button")) || !(own = im_tree_create_node(&nodes, IM_ELEM_BORDER, "box"))) return 1;
+            nodes.root = all;
+            if (!im_tree_append_child(&nodes, all, button) || !im_tree_append_child(&nodes, all, own) || !im_focus_init(&focus, &nodes)) return 1;
+            im_engine_node_configure_focusable(button, true, true);
+            im_text_box_attach_node(&tb, own, &palette);
+            im_node_set_access_key(own, "N");
+            (void)im_focus_set(&focus, button, IM_FOCUS_KEYBOARD);
+            const im_node *reached = a == 2 ? im_focus_activate_access_key_cp(&focus, 'n') : im_focus_move_tab(&focus, a == 0);
+            printf("%d\n", reached == own && im_focus_current(&focus) == own);
+            fflush(stdout);
+            im_text_box_attach_node(&tb, NULL, &palette);
+            im_focus_destroy(&focus);
+            im_tree_destroy(&nodes);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "where")) {
+            /* The left edge, the top and the height of the caret at a byte, from the start of the text, whatever is seen of it. */
+            im_caret_rect at = {0};
+            (void)im_caret_rect_for_pos(&tb.para, (im_caret_pos){(uint32_t)a, b ? IM_CARET_TRAILING : IM_CARET_LEADING}, IM_ONE, &at);
+            printf("%.4f %.4f %.4f\n", (double)at.x / tb.para_scale, (double)at.y / tb.para_scale, (double)at.height / tb.para_scale);
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "cost")) {
+            /* `a` times a character and a step of the wheel, each with the frame after it: the middle and the worst time of the processor. */
+            const int width = 500, height = 300;
+            uint32_t *pixels = malloc((size_t)width * height * 4u);
+            im_surface surface;
+            memset(&surface, 0, sizeof surface);
+            surface.pixels = pixels, surface.width = width, surface.height = height, surface.stride = width, surface.scale = IM_ONE;
+            im_accent_fill_palette(&surface.palette, 0xff0078d4u);
+            static long took[2][512];
+            for (long i = 0; i < 2 * a && i < 1024; i++) {
+                const clock_t from = clock();
+                ev.kind = i & 1 ? IM_INPUT_POINTER_WHEEL : IM_INPUT_TEXT;
+                ev.codepoint = 'a' + (uint32_t)(i / 2 % 26), ev.wheel_dy = i & 2 ? 120 : -120, ev.mods = 0;
+                ev.dev_x = bounds.left + 20 * IM_ONE, ev.dev_y = bounds.top + 20 * IM_ONE;
+                now += 16, ev.timestamp_ms = now;
+                (void)im_text_box_on_event(&tb, &ev, bounds, scale, NULL, now, &paint);
+                (void)im_text_box_step(&tb, now);
+                im_text_box_draw(&tb, &surface, now);
+                const long us = (long)((double)(clock() - from) * 1e6 / CLOCKS_PER_SEC);
+                long *in = took[i & 1], at = i / 2;
+                while (at && in[at - 1] > us) in[at] = in[at - 1], at--;
+                in[at] = us;
+            }
+            free(pixels);
+            printf("%ld %ld %ld %ld\n", took[0][a / 2], took[0][a - 1], took[1][a / 2], took[1][a - 1]);
+            fflush(stdout);
+            free(text);
+            continue;
+        }
         else if (!strcmp(word, "peer")) {
             /* Everything a client asks at once: role, name, whether it is off or read-only, value and selection, and what it heard. */
             static char value[1 << 21];
