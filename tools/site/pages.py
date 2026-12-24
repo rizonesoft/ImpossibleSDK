@@ -82,7 +82,10 @@ def changed_since(git, page, sources, at=None):
     if DAY.fullmatch(day):
         read = [git("log", "-1", "--format=%H", *how, *to, "--", page) for how in (["--pickaxe-regex", "-S", f'reviewed="?{day}'], [f"--before={day}T23:59:59"])]
         there = git("log", "-1", "--topo-order", "--format=%H", *filter(None, read), "--", page) if any(read) else ""
-    return [s for s in sources if git("diff", "--name-only", there, *to, "--", s)] if there else []
+    if not there or not sources:
+        return []
+    names = git("diff", "--name-only", "-z", "--no-renames", there, *to, "--", *sources).split("\0")
+    return [s for s in sources if any(name == s or name.startswith(f"{s.rstrip('/')}/") for name in names)]
 
 
 def options_of(source):

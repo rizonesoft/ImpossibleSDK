@@ -196,8 +196,8 @@ def _is_mingw_non_freestanding(norm_file, mingw_dirs):
 
 
 def _resolve_include_like_clang(cur, kind, inc, inc_dirs, root, *, is_next=False):
-    """Resolve an #include or #include_next directive using Clang's exact search path."""
-    resolved_dirs = [Path(d).resolve() for d in inc_dirs]
+    """Resolve an #include or #include_next directive using Clang's exact search path. The folders are given resolved."""
+    resolved_dirs = inc_dirs
     if is_next:
         cur_res = cur.resolve()
         start = 0
@@ -209,8 +209,11 @@ def _resolve_include_like_clang(cur, kind, inc, inc_dirs, root, *, is_next=False
     else:
         search = ([cur.parent.resolve()] if kind == '"' else []) + resolved_dirs
     for d in search:
-        cand = (d / inc).resolve()
-        if cand.is_file() and check_parts.is_within(cand, root):
+        cand = d / inc
+        if not cand.is_file():
+            continue
+        cand = cand.resolve()
+        if check_parts.is_within(cand, root):
             if is_next and cand == cur.resolve():
                 continue
             return cand
@@ -230,6 +233,7 @@ def _directives(path, rel, _held):
 def _check_header_includes(header_path, root, inc_dirs):
     """Reject any non-freestanding external header included directly or transitively by an exported header."""
     root = Path(root).resolve()
+    inc_dirs = [Path(d).resolve() for d in inc_dirs]
     seen = set()
     stack = [Path(header_path).resolve()]
     while stack:
