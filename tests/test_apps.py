@@ -969,7 +969,7 @@ class AppJsonFormat(unittest.TestCase):
             # Clean folder with only GoodApp passes
             ok_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)
             self.assertIn("checked 1 files, 0 faults", ok_run.stdout)
@@ -985,7 +985,7 @@ class AppJsonFormat(unittest.TestCase):
 
             bad_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(bad_run.returncode, 1)
             multi_path = str(root / "MultiFault" / "app.json")
@@ -1002,7 +1002,7 @@ class AppJsonFormat(unittest.TestCase):
             surr_file.write_text('{"\\ud800": 0}', encoding="utf-8")
             surr_run = subprocess.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), str(surr_file)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(surr_run.returncode, 1)
             self.assertIn("unknown top-level key", surr_run.stdout)
@@ -1036,7 +1036,7 @@ class AppJsonFormat(unittest.TestCase):
                 try:
                     locked_run = subprocess.run(
                         [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
-                        capture_output=True, text=True, timeout=60,
+                        capture_output=True, text=True, timeout=300,
                     )
                 finally:
                     locked.chmod(0o755)

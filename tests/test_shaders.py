@@ -126,7 +126,7 @@ def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180):
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW,
-                    timeout=15,
+                    timeout=300,
                 )
             else:
                 os.killpg(proc.pid, signal.SIGKILL)

@@ -53,7 +53,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 17 | §17 | Reference program for any control | -- | [x] |
 | 18 | §18 | Drawing speed budgets | §9, §10, §12 | [x] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
-| 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
+| 20 | §20 | Native 150% DPI fractional layout | §17 | [x] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [x] |
 | 23 | §23 | Time from input to picture | §18, §22 | [x] |
@@ -599,7 +599,7 @@ Canvas, WrapPanel, RelativePanel, VariableSizedWrapGrid, Viewbox, UniformGrid an
 - [x] Read cases from `reference/cases/*.json`: control, properties, state, theme, scale, flow direction. Done when: the present 16 cases come from a file with equal pixels. Cheaper substitute: C# per control.
 - [x] Force a visual state by name and wait for its storyboard in `reference/App.xaml.cs`. Done when: a state that does not exist stops the run with its name. Cheaper substitute: timed delays.
 - [x] Draw at 100, 150, 200 and 300 percent in `reference/App.xaml.cs`. Done when: frames and `cases.json` record the scale. Cheaper substitute: scaling one picture.
-> **Deferred:** Live native-DPI 150% OS-scaling fractional-DIP layout-rounding capture (WinUI 3 `XamlRoot.RasterizationScale` is read-only and bound to the Windows monitor DPI = 1.0 on this unattended host; `reference/App.xaml.cs` already implements the `native-dpi` path when host DPI matches case scale and truthfully labels 100%-host vector captures as `viewbox-vector` with `effective_rasterization_scale=1.0`) -> XREF: D01 T01 §20
+> **Resolved:** The live 150% capture with fractional DIPs stands in `tests/fixtures/native_dpi.json`, taken by `reference/native_dpi.py` on a display of a person at 150% -> XREF: D01 T01 §20
 - [x] Dump element rectangles and the automation tree per case in `reference/Dump.cs`. Done when: `tests/test_ui.py` reads both for the button. Cheaper substitute: pixels only.
 - [x] Play a recorded pointer, key and touch script and write the events and focus that follow, in `reference/Script.cs`. Done when: the script of a button gives the same log twice. Cheaper substitute: a person.
 - [x] Mask text and icon pixels by rectangle in `tests/test_ui.py`. Done when: text differences do not fail and a moved rectangle does. Cheaper substitute: a loose limit for everything.
@@ -691,6 +691,9 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 - [x] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_native_dpi` exits 0 with each refusal of the capture, and `layout-dump.exe` equals the capture; an enlarged 100% rectangle fails the new test, and so does a layout that rounds to whole DIPs.
+
+> **Verified:** 2026-12-24 | §20 | 1b9faa245bd77faa8b4457df67b8c1abc6b8ced1
+> **Review:** `docs/reviews/d01-t01-s20.json`
 
 ## 21. Transition and bench P3 polish
 

@@ -1,0 +1,103 @@
+{
+  "ref": "D01 T01 \u00a720",
+  "title": "Native 150% DPI fractional layout",
+  "implementation_sha": "1b9faa245bd77faa8b4457df67b8c1abc6b8ced1",
+  "date": "2026-12-24",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-interface/D01-T01-s20.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "python3 -m unittest tests.test_native_dpi -> 10 passed",
+    "Build 51627998850 (GitHub), all four Windows parts -> tests.test_ui green but for one unrelated time limit, live green"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-interface/D01-T01-s20.md",
+    "verdict": "completed",
+    "candidate": "a6dcfee800c16b8cfefed8a13fbbc94df7c34a13",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-interface/D01-T01-s20.md",
+    "candidate": "60a33d21ffefbfb3c302c194e4ceb8a910104767",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "60a33d21ffefbfb3c302c194e4ceb8a910104767",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-23T09:34:26Z",
+      "candidate": "a6dcfee800c16b8cfefed8a13fbbc94df7c34a13",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

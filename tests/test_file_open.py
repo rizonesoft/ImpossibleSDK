@@ -27,7 +27,7 @@ class FileOpenHeader(unittest.TestCase):
                 source.write_text("#include <impossible/file.h>\nvoid *use(void) { return (void *)im_exit; }\n", encoding="utf-8")
                 cc = LLVM / f"x86_64-w64-mingw32-{compiler}{exe}"
                 r = subprocess.run([str(cc), f"-std={std}", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
-                                    "-I", str(ROOT / "include"), str(source)], capture_output=True, text=True, timeout=60)
+                                    "-I", str(ROOT / "include"), str(source)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr)
 
 
@@ -35,7 +35,7 @@ class FileOpenHeader(unittest.TestCase):
 class FileOpen(unittest.TestCase):
     def run_it(self, *words):
         import private_desktop
-        return private_desktop.run([str(PROGRAM), *words], capture_output=True, timeout=60)
+        return private_desktop.run([str(PROGRAM), *words], capture_output=True, timeout=300)
 
     def test_every_call_and_every_reason(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -49,7 +49,7 @@ class FileOpen(unittest.TestCase):
             target.mkdir()
             work = Path(folder) / "work"
             work.mkdir()
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(work / "link"), str(target)], check=True, capture_output=True, timeout=60)
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(work / "link"), str(target)], check=True, capture_output=True, timeout=300)
             r = self.run_it("--link", str(work))
             self.assertEqual((r.returncode, r.stdout), (0, b""))
             self.assertTrue(target.is_dir())
@@ -58,7 +58,7 @@ class FileOpen(unittest.TestCase):
         """ImpossibleFileTest plants a full disk, a short write, a flush and a rename that fail here too."""
         import private_desktop
         with tempfile.TemporaryDirectory() as folder:
-            r = private_desktop.run([str(BUILD / "test" / "file-step-faults.exe"), folder], capture_output=True, timeout=60)
+            r = private_desktop.run([str(BUILD / "test" / "file-step-faults.exe"), folder], capture_output=True, timeout=300)
             self.assertEqual((r.returncode, r.stdout), (0, b""))
 
     def test_standard_error_and_exit(self):

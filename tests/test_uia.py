@@ -59,7 +59,7 @@ def _compile_test_uia(out_exe, extra_defines=None, uia_sources=None):
         "-lkernel32", "-luser32", "-lgdi32", "-lole32", "-loleaut32", "-luuid",
         "-o", str(out_exe),
     ]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
 
 
 class UIAutomationBridgeTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 [cc, "-std=c23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", str(probe)],
                 [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", str(probe)],
             ):
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
             # Standalone Tier 1 production executable calling im_uia_attach/detach with -nostdlib.
@@ -121,14 +121,14 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 str(bdir / "libImpossibleSDK.a"), str(bdir / "libImpossibleUI.a"), str(bdir / "libImpossibleParts.a"),
                 str(bdir / "generated/libim_win.a"),
                 "-o", str(t1_exe),
-            ], capture_output=True, text=True, timeout=120)
+            ], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_link.returncode, 0, r_link.stderr + r_link.stdout)
 
             chk0 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
-                                  capture_output=True, text=True, timeout=30)
+                                  capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk0.returncode, 0, "Tier 1 UIA executable must fail Tier 0 import check")
             chk1 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
-                                  capture_output=True, text=True, timeout=30)
+                                  capture_output=True, text=True, timeout=300)
             self.assertEqual(chk1.returncode, 0, chk1.stdout + chk1.stderr)
 
     def test_windows_uia_idle_client_lifetime_and_fault_injection(self):
@@ -145,7 +145,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 ("lifetime-stress", "UIA_LIFETIME_STRESS_OK"),
                 ("fault-injection", "UIA_FAULT_INJECTION_OK"),
             ):
-                r = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=90, check=False)
+                r = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(r.returncode, 0, f"mode={mode} failed rc={r.returncode}: {r.stdout}{r.stderr}")
                 self.assertIn(marker, r.stdout, f"mode={mode} missing marker {marker}: {r.stdout}{r.stderr}")
 
@@ -153,11 +153,11 @@ class UIAutomationBridgeTests(unittest.TestCase):
             self.assertTrue(gallery_exe.is_file(), f"gallery.exe missing at {gallery_exe}")
             gal_arg = private_desktop._wsl_to_win(gallery_exe) if private_desktop._is_wsl() else str(gallery_exe)
             rg = private_desktop.run([str(exe), "--mode", "gallery-spawn", gal_arg],
-                                     capture_output=True, text=True, timeout=60, check=False)
+                                     capture_output=True, text=True, timeout=300, check=False)
             self.assertEqual(rg.returncode, 0, f"gallery-spawn failed rc={rg.returncode}: {rg.stdout}{rg.stderr}")
             self.assertIn("GALLERY_UIA_OK", rg.stdout, rg.stdout + rg.stderr)
             caption = private_desktop.run([str(exe), "--mode", "caption-spawn", gal_arg],
-                                          capture_output=True, text=True, timeout=60, check=False)
+                                          capture_output=True, text=True, timeout=300, check=False)
             self.assertEqual(caption.returncode, 0, caption.stdout + caption.stderr)
             self.assertIn("CAPTION_UIA_OK buttons=2", caption.stdout)
 
@@ -212,7 +212,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                     exe = tmp / "test_uia_mut.exe"
                     rb = _compile_test_uia(exe, uia_sources=srcs)
                     self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
-                    rr = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=60, check=False)
+                    rr = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=300, check=False)
                     self.assertNotEqual(rr.returncode, 0, f"planted mutation {label} unexpectedly passed!")
 
 

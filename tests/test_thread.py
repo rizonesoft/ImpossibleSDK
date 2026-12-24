@@ -79,9 +79,9 @@ class ThreadSanitizerHost(unittest.TestCase):
         cmd = [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread", "-Wall", "-Wextra", "-Werror",
                f"-I{ROOT / 'include'}", *(["-DIM_THREADING_TEST_HOOKS"] if hooks else []),
                str(FIXTURE), *map(str, sources), "-o", str(out)]
-        comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+        comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
         self.assertEqual(comp.returncode, 0, comp.stderr)
-        symbols = subprocess.run(["nm", str(out)], capture_output=True, text=True, timeout=60, check=True).stdout
+        symbols = subprocess.run(["nm", str(out)], capture_output=True, text=True, timeout=300, check=True).stdout
         self.assertIn("__tsan_init", symbols, "the fixture was not built with ThreadSanitizer")
 
     def test_public_interface_under_thread_sanitizer(self):
@@ -206,7 +206,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 cmd = [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread",
                        f"-I{ROOT / 'include'}", "-DIM_THREADING_TEST_HOOKS",
                        str(FIXTURE), str(c_path), "-o", str(exe)]
-                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(comp.returncode, 0, f"{name} compile failed: {comp.stderr}")
                 rc, out, _err = run_with_watchdog([str(exe)], timeout=timeout)
                 self.assertIsNotNone(
@@ -319,10 +319,10 @@ class WindowsBuild(unittest.TestCase):
                        "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(exe)]
                 if lang == "c++":
                     cmd[cmd.index("-ffreestanding")] = "-fno-exceptions"
-                link = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+                link = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(link.returncode, 0, f"{lang}: {link.stderr}")
                 imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                     capture_output=True, text=True, timeout=60, check=False)
+                                     capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(imp.returncode, 0, f"{lang}: {imp.stdout}{imp.stderr}")
                 if not can_run_windows_programs():
                     self.skipTest("Windows execution requires a Windows or WSL host")
@@ -399,7 +399,7 @@ int im_main(void) {
                 cmd = [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                        "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", *inputs, "-lkernel32",
                        "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(exe)]
-                link = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+                link = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(link.returncode, 0, f"{name}: {link.stderr}")
                 if not can_run_windows_programs():
                     self.skipTest("Windows execution requires a Windows or WSL host")

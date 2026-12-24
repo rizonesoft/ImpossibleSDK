@@ -426,17 +426,24 @@ public partial class App : Application
         finally
         {
             origHc.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>();
-            restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
             canvas.Children.Clear();
             canvas.Children.Add(frame);
-            window.Activate();
             // SPI can return while the window is still using the outgoing theme.
             // Wait for the system change and foreground activation before sampling the title.
             bool Ready() => new AccessibilitySettings().HighContrast == initialContrast &&
                 GetSysColor(5) == initialWindow && GetSysColor(8) == initialText &&
                 GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window);
-            for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
-            if (!restored || !Ready()) throw new InvalidOperationException("Caption contrast or activation did not restore");
+            // Windows sets a contrast theme in the background, the first one of a session slowly, and it can arrive after it was taken back.
+            for (int asked = 0; asked < 8 && !(restored && Ready()); ++asked)
+            {
+                restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
+                window.Activate();
+                for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
+            }
+            if (!restored || !Ready())
+                throw new InvalidOperationException($"Caption contrast or activation did not restore: contrast {new AccessibilitySettings().HighContrast}, " +
+                    $"window {GetSysColor(5):X6} for {initialWindow:X6}, text {GetSysColor(8):X6} for {initialText:X6}, " +
+                    $"in front {GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window)}, set {restored}");
             results["restored"] = restored;
             await SaveTitle("restored", ElementTheme.Light, light);
             results["initial_contrast"] = initialContrast;

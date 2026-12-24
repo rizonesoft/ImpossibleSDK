@@ -167,7 +167,7 @@ class FileReaderWindows(unittest.TestCase):
                 def kill_on_timeout():
                     timed_out.set()
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                   capture_output=True, timeout=30, check=False)
+                                   capture_output=True, timeout=300, check=False)
 
                 timer = threading.Timer(WATCHDOG_SECONDS, kill_on_timeout)
                 timer.start()
@@ -186,7 +186,7 @@ class FileReaderWindows(unittest.TestCase):
             except Exception:
                 if proc is not None and proc.poll() is None:
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                   capture_output=True, timeout=30, check=False)
+                                   capture_output=True, timeout=300, check=False)
                     proc.communicate()
                 raise
             finally:

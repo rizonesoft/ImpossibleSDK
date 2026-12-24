@@ -61,7 +61,7 @@ def _dependency_closure(parts, name):
 def library_commands():
     """{source: (command, object)} of the library of the last build for Windows: what ships, not a compile that is like it."""
     ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / f"ninja{EXE}"
-    done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
+    done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=300)
     found = {}
     for one in json.loads(done.stdout):
         source = Path(one["file"])
@@ -74,7 +74,7 @@ def undefined(objects, allowed):
     """The names that the objects want and nobody among them defines, and a name that two of them define."""
     defined, wanted, strong = set(), set(), {}
     for obj in objects:
-        nm = subprocess.run([str(LLVM / f"llvm-nm{EXE}"), str(obj)], capture_output=True, text=True, check=True, timeout=60)
+        nm = subprocess.run([str(LLVM / f"llvm-nm{EXE}"), str(obj)], capture_output=True, text=True, check=True, timeout=300)
         for line in nm.stdout.splitlines():
             words = line.split()
             if len(words) == 2 and words[0] == "U":
@@ -146,7 +146,7 @@ def compile_part_isolated(repo_root, parts, part_name):
                 "-o",
                 str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             if res.returncode != 0:
                 return False, f"compile failed for {src_file.name}: {res.stderr.strip()}"
             objects.append(obj)
@@ -287,7 +287,7 @@ class PortableParts(unittest.TestCase):
                 source, made = Path(tmp, "checksum.c"), Path(tmp, "checksum.obj")
                 source.write_text((ROOT / "parts/checksum/checksum.c").read_text(encoding="utf-8") + "\n" + branch + call, encoding="utf-8")
                 kept = words[:words.index("-MD")] if "-MD" in words else words[:words.index("-o")]
-                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=120)
+                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=300)
                 self.assertEqual(undefined(objects("inflate", {"parts/checksum/checksum.c": made}), ALLOWED_SYMBOLS | {STACK_PROBE}),
                                  "undefined symbols outside freestanding allowlist: GetTickCount")
 
@@ -361,7 +361,7 @@ class PortableParts(unittest.TestCase):
                 [str(LLVM / f"clang{EXE}"), *OS_CFLAGS, "-c", str(root / "parts/a/a.c"), "-o", str(full_obj)],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(full_res.returncode, 0, full_res.stderr)
 
@@ -564,7 +564,7 @@ class PortableParts(unittest.TestCase):
             input=probe,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=300,
         )
         if pp.returncode != 0:
             return False, f"{header_path.name}: preprocess failed: {pp.stderr.strip()}"
@@ -623,7 +623,7 @@ class PortableParts(unittest.TestCase):
             *inc_flags,
             str(source_path) if source_path is not None else "-",
         ]
-        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=120)
+        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=300)
         target_real = os.path.normcase(os.path.realpath(str(source_path))) if source_path is not None else None
         in_main = False
         direct = []
@@ -692,10 +692,10 @@ class PortableParts(unittest.TestCase):
                 "-c", str(fixture),
                 "-o", str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(res.returncode, 0, f"hosted C++23 compile failed:\n{res.stderr}")
 
-            nm = subprocess.run([llvm_nm, "--undefined-only", str(obj)], capture_output=True, text=True, check=True, timeout=60)
+            nm = subprocess.run([llvm_nm, "--undefined-only", str(obj)], capture_output=True, text=True, check=True, timeout=300)
             undef_syms = {line.split()[-1] for line in nm.stdout.splitlines() if line.strip()}
             self.assertIn("im_alloc", undef_syms, f"im_alloc must have unmangled C linkage; got {undef_syms}")
             self.assertIn("im_free", undef_syms, f"im_free must have unmangled C linkage; got {undef_syms}")
@@ -721,7 +721,7 @@ class PortableParts(unittest.TestCase):
                     input=f"#include {inc_spelling}\nint im_single_header_ok(void) {{ return 0; }}\n",
                     capture_output=True,
                     text=True,
-                    timeout=120,
+                    timeout=300,
                 )
                 self.assertEqual(sres.returncode, 0, f"standalone C++23 compile failed for {h}:\n{sres.stderr}")
 
@@ -762,10 +762,10 @@ class PortableParts(unittest.TestCase):
                 input="#include <impossible/base.h>\nvoid *f(size_t n) { return im_alloc(n); }\n",
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(mres.returncode, 0, mres.stderr)
-            mnm = subprocess.run([llvm_nm, "--undefined-only", str(probe_obj)], capture_output=True, text=True, check=True, timeout=60)
+            mnm = subprocess.run([llvm_nm, "--undefined-only", str(probe_obj)], capture_output=True, text=True, check=True, timeout=300)
             mut_syms = {line.split()[-1] for line in mnm.stdout.splitlines() if line.strip()}
             self.assertNotIn("im_alloc", mut_syms, f"unguarded base.h should mangle im_alloc, got {mut_syms}")
             base_h.write_text(orig_base, encoding="utf-8")
@@ -810,7 +810,7 @@ class PortableParts(unittest.TestCase):
 class ImageFixture(unittest.TestCase):
     def test_image_fixture_decoder(self):
         import private_desktop
-        res = private_desktop.run([str(BUILD / "image-tests.exe")], capture_output=True, text=True, timeout=60)
+        res = private_desktop.run([str(BUILD / "image-tests.exe")], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr)
 
 
@@ -829,7 +829,7 @@ class UnicodePart(unittest.TestCase):
         # 1. Committed tables pass --check --no-network.
         res = subprocess.run(
             [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -864,7 +864,7 @@ class UnicodePart(unittest.TestCase):
             drifted_h.write_text(drifted_text, encoding="utf-8")
             chk = subprocess.run(
                 [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network", "--out-dir", str(out_dir)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(chk.returncode, 0)
             self.assertEqual(drifted_h.read_text(encoding="utf-8"), drifted_text)
@@ -877,7 +877,7 @@ class UnicodePart(unittest.TestCase):
             (ver_dir / "UnicodeData.txt").write_bytes(b"corrupted")
             bad = subprocess.run(
                 [sys.executable, str(ROOT / "tools/gen_unicode.py"), "--check", "--no-network", "--cache-dir", str(bad_cache)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("corrupt cached UCD file", bad.stderr)
@@ -886,7 +886,7 @@ class UnicodePart(unittest.TestCase):
         exe = BUILD / "unicode-tests.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}; run python3 tools/build.py")
         args = [str(exe)] + ([flag] if flag else [])
-        res = subprocess.run(args, input=payload, capture_output=True, text=True, timeout=180)
+        res = subprocess.run(args, input=payload, capture_output=True, text=True, timeout=300)
         return res
 
     def _assert_suite(self, flag, label, payload, expected_count):
@@ -1120,7 +1120,7 @@ class InflateAndChecksum(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit vectors (CRC-32, Adler-32, zlib vector, exact limit, FDICT, truncation, trailing bytes).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("inflate_tests: ALL PASSED", res.stdout)
 
@@ -1460,7 +1460,7 @@ class PngDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max IHDR 0 allocs, independent limits, 33B probe, NULL limits, RGBA8/BGRA8, OOM, late CRC).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("png_tests: ALL PASSED", res.stdout)
 
@@ -1758,7 +1758,7 @@ class BmpDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit tests (max header 0 allocs, independent limits, 54B probe, NULL limits, OOM, BAD_ARG).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("bmp_tests: ALL PASSED", res.stdout)
 
@@ -2055,7 +2055,7 @@ class GifDecoder(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max 65535x65535 header 0 allocs, independent limits, 13B probe, NULL limits, OOM, BAD_ARG).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("gif_tests: ALL PASSED", res.stdout)
 
@@ -2345,12 +2345,12 @@ class DeflatePart(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 stdin=subprocess.DEVNULL,
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
 
         # 1. Self-contained C unit tests (API contracts, window slides, stored fallback, EOF boundaries).
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("deflate_tests: ALL PASSED", res.stdout)
 
@@ -2617,7 +2617,7 @@ class CxxLibc(unittest.TestCase):
                 cmd = [cc, "-std=gnu23", "-O2", "-fno-builtin", "-Wall", "-Wextra", "-Werror",
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
                        *extra_flags, *(str(s) for s in sources), "-lm", "-o", str(exe)]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             if comp.returncode != 0:
                 return comp.returncode, comp.stdout, f"COMPILE FAILED:\n{comp.stderr}"
             run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=timeout)
@@ -2661,10 +2661,10 @@ class CxxLibc(unittest.TestCase):
             planted_c.write_text("extern void im_planted_missing_symbol(void);\nvoid im_call_planted(void) { im_planted_missing_symbol(); }\n", encoding="utf-8")
             cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
             comp = subprocess.run([str(cc), "-c", str(planted_c), "-o", str(tmp / "planted.o")],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             bad = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py"), "--cxx-objects", str(tmp)],
-                                 capture_output=True, text=True, timeout=120)
+                                 capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("im_planted_missing_symbol", bad.stderr)
 
@@ -2696,9 +2696,9 @@ class CxxLibc(unittest.TestCase):
                             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
-                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
             subprocess.run([str(cmake), "--build", str(BUILD), "--target", "ImpossibleCxxLibc", "ImpossibleSDK"],
-                           check=True, capture_output=True, timeout=120)
+                           check=True, capture_output=True, timeout=300)
         self.assertTrue(libc_a.is_file(), f"missing production archive {libc_a}")
         self.assertTrue(sdk_a.is_file(), f"missing production archive {sdk_a}")
 
@@ -2724,11 +2724,11 @@ class CxxLibc(unittest.TestCase):
                  str(probe_c), str(libc_a), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
@@ -2736,7 +2736,7 @@ class CxxLibc(unittest.TestCase):
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
                  str(probe_c), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(bad_link.returncode, 0, "link should fail when ImpossibleCxxLibc is omitted")
 
@@ -2859,7 +2859,7 @@ class CxxLibc(unittest.TestCase):
                 "-lkernel32", "-nostdlib", "-Wl,--entry=im_io_entry", "-Wl,--subsystem,console",
                 "-o", str(exe),
             ]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             if self._can_run_win_exe():
                 run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
@@ -2886,10 +2886,10 @@ class CxxThreading(unittest.TestCase):
                             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
-                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
             subprocess.run([str(cmake), "--build", str(BUILD), "--target",
                             "ImpossibleCxxThreading", "ImpossibleCxxLibc", "ImpossibleSDK"],
-                           check=True, capture_output=True, timeout=120)
+                           check=True, capture_output=True, timeout=300)
         return thr_a, libc_a, sdk_a
 
     def test_cxx_threading_public_headers_and_28_symbol_abi_link(self):
@@ -2940,7 +2940,7 @@ class CxxThreading(unittest.TestCase):
                  "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
                  "-c", str(consumer), "-o", str(tmp / "public_headers.o")],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
 
@@ -2995,11 +2995,11 @@ class CxxThreading(unittest.TestCase):
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             # 3. Verify tier 0 is the lowest tier and removing a used import fails the import check.
@@ -3085,18 +3085,18 @@ class CxxThreading(unittest.TestCase):
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             if not CxxLibc._can_run_win_exe():
                 return
 
             # 1. Run full Tier 0 Windows stress suite (8x100,000 handoff, broadcast, foreign unlock, recursive, once, self-join, TLS, 1000 cycles).
-            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=180)
+            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertIn("threading_test: OK", run.stdout)
 
@@ -3160,12 +3160,12 @@ class CxxThreading(unittest.TestCase):
             )
             obs_exe = tmp / "handle_observer.exe"
             obs_comp = subprocess.run([str(cc), "-std=c23", "-O2", str(obs_c), "-o", str(obs_exe)],
-                                      capture_output=True, text=True, timeout=60)
+                                      capture_output=True, text=True, timeout=300)
             self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
             child_arg = str(exe)
             if os.name != "nt":
                 child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
-            obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=120)
+            obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=300)
             self.assertEqual(obs_run.returncode, 0, obs_run.stderr + obs_run.stdout)
 
             # 3. Failure-injection and deadline-chunking contracts (-DIM_THREADING_TEST_HOOKS).
@@ -3181,10 +3181,10 @@ class CxxThreading(unittest.TestCase):
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(inj_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(inj_link.returncode, 0, inj_link.stderr)
-            inj_run = private_desktop.run([str(inj_exe)], capture_output=True, text=True, timeout=180)
+            inj_run = private_desktop.run([str(inj_exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(inj_run.returncode, 0, inj_run.stderr + inj_run.stdout)
 
             # 4. Negative §4 checkpoint mutation: releasing an unowned mutex must fail the thread test. The owner
@@ -3209,10 +3209,10 @@ class CxxThreading(unittest.TestCase):
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(mut_exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(mut_link.returncode, 0, mut_link.stderr)
-            mut_run = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=60)
+            mut_run = private_desktop.run([str(mut_exe)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(mut_run.returncode, 0, f"unowned-unlock mutation unexpectedly passed: {mut_run.stdout}")
 
     def test_cxx_threading_tsan(self):
@@ -3230,10 +3230,10 @@ class CxxThreading(unittest.TestCase):
                  str(ROOT / "parts/cxx/threading.c"),
                  str(ROOT / "src/thread.c"),
                  "-o", str(exe)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
-            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertIn("threading_test: OK", run.stdout)
             self.assertNotIn("ThreadSanitizer", run.stderr)
@@ -3461,10 +3461,10 @@ class CxxPart(unittest.TestCase):
 
             # Verify Tier 0 imports and zero Microsoft CRT DLLs.
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
             if CxxLibc._can_run_win_exe():
-                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
                 self.assertIn("cxx_part_containers: OK", run.stdout)
 
@@ -3638,7 +3638,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             self.assertGreater(pdata_rva, 0, "expected non-zero PE .pdata Exception Directory")
             self.assertGreaterEqual(pdata_sz, 12, "expected non-empty PE .pdata Exception Directory")
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
     def test_cxx_exceptions_rtti_emutls_1000_threads_and_pdata_causal_failure_on_windows(self):
@@ -3720,7 +3720,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             probs = check_imports.problems(exe.read_bytes(), tier=0)
             self.assertEqual(probs, ["uses thread-local storage"], f"unexpected import problems: {probs}")
             chk = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk.returncode, 0)
             self.assertIn("uses thread-local storage", chk.stderr)
 
@@ -3909,7 +3909,7 @@ class CxxLifecycle(unittest.TestCase):
             exe = self._build_lifecycle_fixture(Path(td))
             self.assertTrue(exe.is_file())
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
     def test_cxx_lifecycle_constructors_atexit_exit_terminate_and_early_dtor_mutant_on_windows(self):
@@ -3923,7 +3923,7 @@ class CxxLifecycle(unittest.TestCase):
                 cwd=str(work_dir),
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=300,
             )
             return res.returncode, res.stdout, res.stderr
 

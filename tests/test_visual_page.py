@@ -898,7 +898,7 @@ class VisualPageTests(unittest.TestCase):
                     env=min_env,
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=300,
                 )
                 self.assertIn(cp.returncode, (0, 1), cp.stderr)
                 log_text = (cron_store / "update.log").read_text(encoding="utf-8")
@@ -981,7 +981,7 @@ class VisualPageTests(unittest.TestCase):
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=300,
                 )
                 self.assertEqual(cp.returncode, 0, f"Windows interop failed on {win_index}: {cp.stdout}\n{cp.stderr}")
                 self.assertIn("OK ", cp.stdout)

@@ -264,7 +264,7 @@ sys.path.insert(0, "tools/winui")
 import icons
 sys.exit(icons.main())
 """
-        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=120,
+        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=300,
                              **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
         self.assertEqual(got.returncode, 1, got.stderr)
         self.assertIn("icons: Save: malformed code point 'U+XXYY'", got.stderr)

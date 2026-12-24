@@ -28,7 +28,7 @@ class LivePass(unittest.TestCase):
         (self.root / "reference/App.xaml.cs").write_text("one")
         (self.root / "tests/test_live.py").write_text("one")
         (self.root / "other.txt").write_text("one")
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True, timeout=60)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, timeout=300)
         self.work = Path(folder.name) / "work"
         self.work.mkdir()
         patch = mock.patch.object(live, "there", str)

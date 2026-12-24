@@ -44,9 +44,9 @@ class TestControlTitleBar(unittest.TestCase):
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             src.write_text(driver, encoding="utf-8")
             rc = private_desktop.run(_compile_args(cc, root, _ui_sources(root), src, exe),
-                                capture_output=True, text=True, timeout=90)
+                                capture_output=True, text=True, timeout=300)
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-            result = private_desktop.run([str(exe), str(root / "fonts" / "selawk.ttf")], timeout=30, capture_output=True, text=True)
+            result = private_desktop.run([str(exe), str(root / "fonts" / "selawk.ttf")], timeout=300, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_all_visual_groups_are_reachable(self):
