@@ -325,7 +325,7 @@ Sections: 13 | Checklist items: 69
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 26 | Checklist items: 136
+Sections: 27 | Checklist items: 140
 
 | Status | Reference   | Deliverable                                     | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------- | ----------------------------- | ----- |
@@ -343,6 +343,7 @@ Sections: 26 | Checklist items: 136
 | [ ]    | D09 T02 §15 | Boundary checks on the site                     | none                          | 4     |
 | [x]    | D09 T02 §16 | Header-check walk order regression              | none                          | 4     |
 | [x]    | D09 T02 §17 | Skip foreign-repo bosun jobs in heartbeat-still | none                          | 4     |
+| [ ]    | D09 T02 §18 | A refusal leads to the line to change           | windows-host                  | 4     |
 | [ ]    | D09 T04 §1  | arm64 compiler selection                        | none                          | 5     |
 | [ ]    | D09 T04 §2  | arm64 start, stack probe and compile flags      | windows-host                  | 5     |
 | [ ]    | D09 T04 §3  | The arm64 machine type in the import check      | none                          | 5     |
@@ -367,6 +368,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 127/305 verified sections, 72 ready to run now.
+Progress: 127/306 verified sections, 72 ready to run now.
 
-Checklist: 798/2181 items completed (includes Commit items).
+Checklist: 798/2185 items completed (includes Commit items).
