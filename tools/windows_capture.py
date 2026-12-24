@@ -98,7 +98,11 @@ def find_windows_python(env: Mapping[str, str] | None = None) -> list[str]:
     return private_desktop.find_windows_python(env_dict)
 
 
-def _is_local_windows_drive_dir(cand: Path) -> bool:
+SCRATCH = (Path("/mnt/r/scratch"), Path("/mnt/c/Windows/Temp"))    # where WSL finds a drive of Windows, the first that is there
+
+
+def is_local_windows_drive_dir(cand: Path) -> bool:
+    """Whether a folder is on a drive of Windows: /mnt/r is a plain folder of Linux while Windows has no R:."""
     if not cand.is_dir() or not os.access(cand, os.W_OK):
         return False
     if os.name == "nt" or not is_wsl():
@@ -138,10 +142,10 @@ def _scratch_base_dir() -> Path | None:
                 )
                 scratch = done.stdout.strip()
             cand = Path(scratch)
-            if _is_local_windows_drive_dir(cand):
+            if is_local_windows_drive_dir(cand):
                 return cand
-    for candidate in (Path("/mnt/r/scratch"), Path("/mnt/c/Windows/Temp")):
-        if _is_local_windows_drive_dir(candidate):
+    for candidate in SCRATCH:
+        if is_local_windows_drive_dir(candidate):
             return candidate
     return None
 

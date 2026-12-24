@@ -247,18 +247,35 @@ class Readme(Program):
     def test_readme_of_a_new_program_is_right_at_once_when_the_list_of_the_family_has_a_change_that_is_not_committed(self):
         sdk, _ = self.own_sdk()
         listed = sdk / "site/family.json"
-        listed.write_text(listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"'), encoding="utf-8")
+        renamed = listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"')
         who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
         env = {**who, **os.environ, "IMPOSSIBLE_TOOLS": str(self.root.parent / "cache")}
         (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
-        for name, more in (("Console", ()), ("Window", ("--window",))):
+        for name, more, text in (("Console", (), renamed), ("Window", ("--window",), renamed), ("Malformed", (), "{"), ("Missing", (), None)):
             with self.subTest(name):
+                listed.write_text(text, encoding="utf-8") if text else listed.unlink()
                 program = self.root.parent / name
                 made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
                                       capture_output=True, text=True, timeout=120, env=env)
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
                 self.assertNotIn("Renamed Here", (program / "README.md").read_text(encoding="utf-8"))
                 self.checked(sdk, program, env=env)
+
+    def test_a_new_program_is_refused_before_its_first_file_when_the_pinned_list_of_the_family_is_no_good(self):
+        sdk, git = self.own_sdk()
+        (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
+        program, listed = self.root.parent / "Never", sdk / "site/family.json"
+        damaged = listed.read_bytes().replace(b"Sudoku with", b"\xffudoku with")  # a list like any other, but for one byte that is no text
+        self.assertIn(b"\xff", damaged)
+        for case, data, says in (("no list", b"{", "family.json: "), ("one byte", damaged, "the list of the family cannot be read"), ("missing", None, "the list of the family cannot be read")):
+            with self.subTest(case):
+                listed.write_bytes(data) if data else listed.unlink()
+                git("commit", "-qam", "a list that is none")
+                made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", "Never", "--tier", "0", "--license", str(self.root.parent / "LICENSE")],
+                                      capture_output=True, text=True, timeout=120)
+                self.assertEqual(made.returncode, 2, made.stdout + made.stderr)
+                self.assertIn(says, made.stderr)
+                self.assertFalse(program.exists())
 
     def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
         import app_build
@@ -1146,7 +1163,6 @@ class Family(unittest.TestCase):
 
     def test_readme_list_that_cannot_be_read_ends_each_command_with_its_reason(self):
         import app_build
-        import new_app
         site_build, real = site_tool(), program_pages.family
         with tempfile.TemporaryDirectory() as folder:
             root, broken = Path(folder), Path(folder) / "broken.json"
@@ -1159,13 +1175,11 @@ class Family(unittest.TestCase):
             for path in (root / "none.json", broken, root):  # not there, no text, and an error of the file system
                 for name, run, error in (("site", lambda: site_build.Site(ROOT, ROOT / "build/none", run=False), site_build.Drift),
                                          ("readme", lambda: command(program_pages, "readme", str(root / "program")), SystemExit),
-                                         ("build", lambda: app_build.hold_pages(root / "program", root, pictures=False), SystemExit),
-                                         ("new", lambda: command(new_app, str(root / "Fresh"), "--label", "Fresh", "--tier", "0", "--license", str(ROOT / "LICENSE")), SystemExit)):
+                                         ("build", lambda: app_build.hold_pages(root / "program", root, pictures=False), SystemExit)):
                     with self.subTest(name, path=path.name), mock.patch.object(program_pages, "family", lambda *_, path=path: real(path)), \
                             contextlib.redirect_stderr(io.StringIO()) as told, self.assertRaises(error) as ended:
                         run()
                     self.assertIn("the list of the family cannot be read", str(ended.exception) + told.getvalue())
-            self.assertFalse((root / "Fresh").exists())
 
     def test_readme_header_and_home_page_have_the_members_of_the_list_and_no_other(self):
         site_build = site_tool()

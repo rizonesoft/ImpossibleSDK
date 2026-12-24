@@ -59,12 +59,12 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 23 | §23 | Time from input to picture | §18, §22 | [x] |
 | 24 | §24 | Resource use of a running program | §23 | [x] |
 | 25 | §25 | Speed and resource limits in every program | §23, §24 | [x] |
-| 26 | §26 | Facts, family list and README of a program | -- | [ ] |
-| 27 | §27 | Real screenshots of a program | §26 | [ ] |
-| 28 | §28 | Website of a program | §26, §27 | [ ] |
+| 26 | §26 | Facts, family list and README of a program | -- | [x] |
+| 27 | §27 | Real screenshots of a program | §26 | [x] |
+| 28 | §28 | Website of a program | §26, §27 | [x] |
 | 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
-| 30 | §30 | One map of what repositories take from each other | §26 | [ ] |
-| 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
+| 30 | §30 | One map of what repositories take from each other | §26 | [x] |
+| 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
 | 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
 | 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
@@ -867,9 +867,12 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 - [x] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
 - [x] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
 - [x] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
-- [ ] Commit: `tools: facts, family list and README parts of a program`
+- [x] Commit: `tools: facts, family list and README parts of a program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages tests.test_new_app` exits 0, and each unsafe value fails.
+
+> **Verified:** 2026-12-24 | §26 | 14b2db9a7218818756a39e5350f8bb83c15f649a
+> **Review:** `docs/reviews/d01-t01-s26.json`
 
 ## 27. Real screenshots of a program
 
@@ -896,6 +899,9 @@ A page shows the real program. The pictures come from the program that was built
 - [x] Commit: `tools: screenshots of a program from the program itself`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k screenshot` exits 0 on Windows, and each planted picture fails.
+
+> **Verified:** 2026-12-24 | §27 | 8421cc89ebf042f0fe20113c5b666746f1486b94
+> **Review:** `docs/reviews/d01-t01-s27.json`
 
 ## 28. Website of a program
 
@@ -927,9 +933,12 @@ A program gets a home page and its documentation at its own address, from one te
 - [x] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
 - [x] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
 - [x] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
-- [ ] Commit: `tools: the website of a program from one template`
+- [x] Commit: `tools: the website of a program from one template`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k site` exits 0, and a dead link, a missing picture and a script in a page each fail.
+
+> **Verified:** 2026-12-24 | §28 | 90b4734511b32601e36ca7ea180a7e0b165418e0
+> **Review:** `docs/reviews/d01-t01-s28.json`
 
 ## 29. Drift check and repair of program pages
 
@@ -984,6 +993,9 @@ Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consu
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k rows` exits 0, and each planted difference is named.
 
+> **Verified:** 2026-12-24 | §30 | 58f859a745e743b7c21359857d0c784ab8d19ff5
+> **Review:** `docs/reviews/d01-t01-s30.json`
+
 ## 31. Docs that name their sources and go stale
 
 A page of this site names the files it speaks of and the day it was read against them. Other repositories have no such rule, so a guide goes on naming a command that has changed.
@@ -1007,6 +1019,9 @@ A page of this site names the files it speaks of and the day it was read against
 - [x] Commit: `tools: a guide that no longer fits its sources is found in every repository`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k docs` exits 0, and each planted stale fact is named.
+
+> **Verified:** 2026-12-24 | §31 | fbdbda6c718794416602e756bb994004c4232a61
+> **Review:** `docs/reviews/d01-t01-s31.json`
 
 ## 32. Repair of what is behind, and one status page
 

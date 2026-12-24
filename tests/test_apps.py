@@ -136,6 +136,7 @@ class Pin(unittest.TestCase):
             if cmd and _pd._is_windows_exe(cmd[0]):
                 res = _pd.run(cmd, timeout=timeout, capture_output=True, text=True)
                 return res.returncode, res.stdout or "", res.stderr or ""
+            cmd, timeout = workers.limited(cmd, timeout)
             kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
             if os.name == "nt":
                 kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -192,6 +193,7 @@ class CxxProgramBuild(unittest.TestCase):
         if cmd and _pd._is_windows_exe(cmd[0]):
             res = _pd.run(cmd, cwd=cwd, env=env, timeout=timeout, capture_output=True, text=True)
             return res.returncode, res.stdout or "", res.stderr or ""
+        cmd, timeout = workers.limited(cmd, timeout)
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env, "cwd": cwd}
         if os.name == "nt":
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)

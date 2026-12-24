@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build as sdk_build
 import private_desktop
 import prove
+import windows_capture
 
 
 @unittest.skipIf(os.name == "nt", "process groups are POSIX")
@@ -186,6 +187,23 @@ class WindowsLocalStage(unittest.TestCase):
             resolved = prove.windows_scratch_root(repo)
             self.assertEqual(resolved, custom_scratch)
             self.assertTrue(resolved.is_dir())
+
+    @unittest.skipIf(os.name == "nt", "the folder is chosen in WSL")
+    def test_windows_scratch_root_passes_over_a_linux_folder_under_mnt(self):
+        """On 2026-12-24 Windows had no R:, /mnt/r was a folder of Linux, and every proof ran over the network path of WSL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            linux, windows = Path(tmp) / "r", Path(tmp) / "c"
+            linux.mkdir()
+            windows.mkdir()
+            spelled = {str(linux): r"\\wsl.localhost\Ubuntu\mnt\r\scratch", str(windows): r"C:\Windows\Temp"}
+            with mock.patch.object(prove, "_read_scratch_setting", return_value=None), \
+                    mock.patch.object(windows_capture, "SCRATCH", (linux, windows)), \
+                    mock.patch.object(windows_capture, "is_wsl", return_value=True), \
+                    mock.patch.object(private_desktop, "_wsl_to_win", side_effect=spelled.__getitem__):
+                self.assertEqual(prove.windows_scratch_root(tmp), windows)
+                windows.rmdir()
+                with self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
+                    prove.windows_scratch_root(tmp)
 
     def test_from_windows_path_skips_wslpath_on_native_windows(self):
         with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(

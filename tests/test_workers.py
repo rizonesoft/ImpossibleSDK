@@ -73,6 +73,26 @@ class Queue(unittest.TestCase):
         done, asked = self.run_it(script, GO_ON="1", GITHUB_ACTIONS="true")
         self.assertEqual((done.returncode, asked, json.loads(done.stdout)), (5, [], [None, ["inner"]]))
 
+    def test_a_limit_counts_from_the_place_and_not_from_the_queue(self):
+        """A wait longer than the limit is no hang, and a hang in the place is ended with everything it started."""
+        self.queue.write_text(self.queue.read_text(encoding="utf-8").replace("BOSUN_SLOT=1", "sleep 3\nBOSUN_SLOT=1"), encoding="utf-8")
+        build, child = self.queue.parent / "app_build.py", self.queue.parent / "child"
+        build.write_text(f"import subprocess, sys, time\nif sys.argv[1] == 'quick':\n    print('built')\n    sys.exit(5)\n"
+                         f"held = subprocess.Popen(['sleep', '60'])\nopen({str(child)!r}, 'w').write(str(held.pid))\ntime.sleep(60)\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, BOSUN_SLOT="", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value="bosun"):
+            quick, slow = (workers.limited([sys.executable, str(build), how], 2) for how in ("quick", "slow"))
+            self.assertEqual(workers.limited([sys.executable, str(build), "--only-limits"], 2), ([sys.executable, str(build), "--only-limits"], 2))
+            self.assertEqual(workers.limited(["cmake", "--build", "x"], 2), (["cmake", "--build", "x"], 2))
+        with mock.patch.dict(os.environ, BOSUN_SLOT="1"):
+            self.assertEqual(workers.limited([sys.executable, str(build)], 2), ([sys.executable, str(build)], 2))
+        self.assertEqual((quick[1], slow[1]), (None, None))
+        done, asked = self.run_it(*quick[0][1:], GO_ON="1")
+        self.assertEqual((done.returncode, done.stdout, len(asked)), (5, "built\n", 1), done.stderr)
+        done, _ = self.run_it(*slow[0][1:], GO_ON="1")
+        self.assertEqual(done.returncode, 124, done.stderr)
+        self.assertIn("ended after 2 seconds in its place", done.stderr)
+        self.assertFalse(Path("/proc", child.read_text(encoding="utf-8")).exists())
+
     def test_the_end_of_a_command_takes_its_request_back(self):
         """As the real queue has it: the request waits in a session of its own, and the command that made it takes it back."""
         self.queue.write_text('#!/bin/bash\nsetsid sleep 60 >/dev/null 2>&1 &\nasked=$!\necho $asked > "$LOG"\ntrap \'kill $asked; exit 143\' TERM\nwhile :; do read -t 1 < <(sleep 1); done\n', encoding="utf-8")
