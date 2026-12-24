@@ -167,7 +167,7 @@ def identity(checkout):
     home, build = checkout / "identity/sdk", checkout / "build"
     told = [subprocess.run(["git", "-C", checkout, *words], capture_output=True, text=True).stdout.strip() if checkout.is_dir() else "" for words in
             (["rev-parse", "--show-toplevel"], ["remote", "get-url", "origin"], ["ls-files", "identity/sdk/icon/icon.svg"])]
-    if not told[0] or Path(told[0]).resolve() != checkout or not re.search(r"[/:]ImpossibleBrand(\.git)?/?$", told[1]) or not told[2] or not (home / "icon/icon.svg").is_file():
+    if not told[0] or Path(told[0]).resolve() != checkout or not re.search(r"[/:]rizonesoft/ImpossibleBrand(\.git)?/?$", told[1]) or not told[2] or not (home / "icon/icon.svg").is_file():
         raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
     if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
         raise ValueError(f"{checkout} has a link in identity/sdk or for build")
@@ -205,10 +205,10 @@ def main():
     images.mkdir(exist_ok=True)
     build = home.parents[1] / "build"  # on the disk of the art, and outside of it: neither Git nor the pack looks there
     build.mkdir(exist_ok=True)
-    buttons = images / "buttons.new.png"
+    aside = Path(tempfile.mkdtemp(dir=build, prefix="sdk-identity-"))
     try:
-        with tempfile.TemporaryDirectory(dir=build, prefix="sdk-identity-") as aside:
-            BRAND = Path(aside, "sdk")
+        with tempfile.TemporaryDirectory(dir=images, prefix="buttons-") as folder:
+            BRAND, buttons = aside / "sdk", Path(folder, "buttons.png")
             shutil.copytree(home, BRAND)
             before = files(BRAND)
             draw(resources)
@@ -219,10 +219,17 @@ def main():
                     raise SystemExit(f"brand: {home} was changed while this drew, and stays as it is")
                 os.replace(buttons, images / "buttons.png")
             except BaseException:
+                kept, aside = aside, None  # until it is back, the old folder is nowhere else
                 exchange(BRAND, home)
+                aside = kept
                 raise
+    except OSError:
+        if not aside:
+            print(f"brand: the folder from before is {BRAND}, and could not be put back at {home}", file=sys.stderr)
+        raise
     finally:
-        buttons.unlink(missing_ok=True)
+        if aside:
+            shutil.rmtree(aside)
 
 
 def draw(resources):
@@ -236,6 +243,7 @@ def draw(resources):
         def shot(name, html, width, height, scale, trim):
             source, out = Path(folder, "page.html"), BRAND / f"{name}.png"
             source.write_text(html, encoding="utf-8")
+            out.unlink(missing_ok=True)  # a Chromium that saves nothing ends well too, and the picture from before is no new one
             subprocess.run([chrome, "--headless=new", "--no-sandbox", "--hide-scrollbars", "--allow-file-access-from-files", "--virtual-time-budget=6000", "--default-background-color=00000000",
                             f"--force-device-scale-factor={scale}", f"--window-size={width},{height}", f"--screenshot={out}", source.as_uri()], check=True, capture_output=True, timeout=120)
             subprocess.run(["convert", out, *(["-trim", "+repage", "-bordercolor", "none", "-border", "8"] if trim else []), "-strip", out], check=True, timeout=60)

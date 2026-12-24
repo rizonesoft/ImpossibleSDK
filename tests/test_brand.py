@@ -104,13 +104,24 @@ class Redraw(unittest.TestCase):
 
     @staticmethod
     def drawn(command, **_):
-        """What each program would write, as a word."""
+        """What each program would write: a word, and what it read."""
         out = next((a.split("=", 1)[1] for a in map(str, command) if a.startswith("--screenshot=")), command[-1])
-        Path(out).write_bytes(b"drawn")
+        if command[0] == "rsvg-convert":
+            read = command[3].read_bytes()
+        elif command[0] == "chrome":
+            read = Path(command[-1].removeprefix("file://")).read_bytes()
+        else:
+            read = b"".join(Path(name).read_bytes() for name in command[1:-1] if isinstance(name, Path))
+        Path(out).write_bytes(b"drawn " + read)
 
     def test_a_redraw_goes_to_impossible_brand_whole(self):
         with tempfile.TemporaryDirectory() as folder:
-            ended, changed = self.redraw(folder, self.drawn)
+            def change(home):
+                path = home / "icon/icon.svg"
+                path.write_text(path.read_text(encoding="utf-8").replace("<defs>", '<defs id="edited-in-brand">'), encoding="utf-8")
+            ended, changed = self.redraw(folder, self.drawn, change=change)
+            for name in ("png/icon-48.png", "icon.ico", "banner-dark.png", "wordmark-light.png", "social-preview.png"):
+                self.assertIn(b"edited-in-brand", Path(folder, "Brand/identity/sdk", name).read_bytes(), name)
         self.assertIsNone(ended)
         self.assertEqual(changed, {"SDK/docs/images/buttons.png", *("Brand/identity/sdk/" + name for name in (
             "icon.ico", "social-preview.png", *(f"png/icon-{size}.png" for size in brand.SMALL + brand.LARGE), *(f"{name}-{ground}.png" for name in ("badge", "banner", "wordmark") for ground in ("dark", "light"))))})
@@ -141,6 +152,41 @@ class Redraw(unittest.TestCase):
                 self.assertIsInstance(ended, OSError)
                 self.assertEqual(changed, set())
 
+    def test_a_browser_that_saves_no_picture_leaves_the_old_ones(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ended, changed = self.redraw(folder, lambda command, **_: None if command[0] == "chrome" else self.drawn(command))
+        self.assertIsInstance(ended, OSError)
+        self.assertEqual(changed, set())
+
+    def test_the_folder_from_before_is_kept_when_it_cannot_be_put_back(self):
+        calls, real = [], brand.exchange
+
+        def once(one, other):
+            calls.append(one)
+            if len(calls) > 1:
+                raise OSError("Input/output error")
+            real(one, other)
+
+        def compare(out):
+            out.write_bytes(b"compared")
+            (home / "icon/icon.svg").write_text("edited", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(brand, "exchange", once):
+            home = Path(folder, "Brand/identity/sdk")
+            with self.assertRaises(AssertionError):  # redraw() finds what is left in build/
+                self.redraw(folder, self.drawn, compare=compare)
+            kept = list(Path(folder, "Brand/build").glob("*/sdk/icon/icon.svg"))
+            self.assertEqual([path.read_text(encoding="utf-8") for path in kept], ["edited"])
+
+    def test_a_draft_beside_the_buttons_is_not_touched(self):
+        def run(command, **_):
+            raise subprocess.CalledProcessError(1, command)
+        with tempfile.TemporaryDirectory() as folder:
+            draft = Path(folder, "SDK/docs/images/buttons.new.png")
+            draft.parent.mkdir(parents=True)
+            draft.write_bytes(b"mine")
+            self.redraw(folder, run)
+            self.assertEqual(draft.read_bytes(), b"mine")
+
     def test_the_two_folders_change_places_in_one_step(self):
         with tempfile.TemporaryDirectory() as folder:
             one, other = Path(folder, "one"), Path(folder, "other")
@@ -164,7 +210,7 @@ class Redraw(unittest.TestCase):
             self.assertEqual(Path(folder, "Brand/identity/sdk/icon/icon.svg").read_text(encoding="utf-8"), "edited")
 
     def test_a_folder_that_is_not_impossible_brand_is_refused(self):
-        for options in ({"name": "os"}, {"name": "nowhere"}, {"name": "Brand/identity"}, {"origin": None}, {"origin": "https://github.com/rizonesoft/ImpossibleSDK.git"},
+        for options in ({"name": "os"}, {"name": "nowhere"}, {"name": "Brand/identity"}, {"origin": None}, {"origin": "https://github.com/rizonesoft/ImpossibleSDK.git"}, {"origin": "https://github.com/another-owner/ImpossibleBrand.git"},
                         {"linked": "identity/sdk"}, {"linked": "identity/sdk/png"}, {"linked": "identity/sdk/icon"}, {"linked": "build"}):
             with self.subTest(**options), tempfile.TemporaryDirectory() as folder:
                 ended, changed = self.redraw(folder, self.fail, **options)
