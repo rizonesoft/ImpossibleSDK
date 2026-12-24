@@ -25,16 +25,15 @@ def state_matrix(specs):
 
 
 def real(spec):
-    """What the released WinUI is asked for, to show what this case shows. Its ScrollView always clips, so without a state it shows
-    ContentClipped. ContentNotClipped shows the content as if no view were around it, and so the content alone is asked for, at its place."""
+    """What the released WinUI is asked for, to show what this case shows: always the same ScrollView. It clips without being told, so for
+    ContentClipped nothing is asked. For ContentNotClipped reference/App.xaml.cs takes the clip of its presenter away, which is all that
+    the property does that the package lacks."""
     if spec.get("state") not in NOT_IN_PACKAGE:
         return spec
     alone = {key: value for key, value in spec.items() if key != "state"}
     if spec["state"] == "ContentNotClipped":
-        size, view, content = spec["frame"], spec["properties"], spec["children"][0]
-        left, top = (size["width"] - view["Width"]) / 2, (size["height"] - view["Height"]) / 2
-        alone = {key: value for key, value in alone.items() if key != "children"}
-        alone |= {"control": content["control"], "properties": {**content["properties"], "HorizontalAlignment": "Left", "VerticalAlignment": "Top", "Margin": [left, top, 0, 0]}}
+        asked = {key: value for key, value in spec["properties"].items() if key != "CanContentRenderOutsideBounds"}
+        alone["properties"] = {**asked, "PresenterClip": False}
     return alone
 
 
@@ -66,8 +65,6 @@ def check_scroll_dump(spec, data, record):
     size = spec["children"][0]["properties"]
     if abs(board["Width"] - size["Width"] * zoom) > 0.51:
         raise AssertionError(f"{cid}: zoom {zoom}, WinUI's content is {board['Width']} wide")
-    if spec.get("state") == "ContentNotClipped":
-        return  # WinUI's picture has no view in it
     outer = layout["PART_ScrollPresenter"]
     want = [outer["X"], outer["Y"], outer["X"] + outer["Width"], outer["Y"] + outer["Height"]]
     if any(abs(a - b) > 0.01 for a, b in zip(place, want)):
