@@ -49,6 +49,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
+| 17 | §17 | A full Build in 25 minutes | -- | [ ] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -422,6 +423,35 @@ Contributions that have to do with each other overtake each other in `tools/cont
 
 > **Verified:** 2026-12-24 | §16 | 09255d2a0a56d4abf48737e05f347d801160aa32
 > **Review:** `docs/reviews/d08-t01-s16.json`
+
+## 17. A full Build in 25 minutes
+
+A full `Build` takes 40 to 100 minutes on each of seven machines, and all repositories of the family share one limit on machines. On 2026-12-24 about 60 of them started in 19 hours, 11 told of a failure only after 67 to 151 minutes, and Calculator, Heliograph, Sounds, Minesweeper and Screensavers waited for a machine.
+
+**Requested-by:** cadence/oliver-grant 1798119206713281-18af3d, blocked since 2026-12-24
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The Build is what proves a contribution before it reaches main, so a faster one that proves less is worse than a slow one. Tests that run beside each other share the machine, the build folder, the desktop and the clock: one that measures time or needs the real window must never see another. A Build of `main` is never cancelled by a newer one, since the next commit is not proof of this one.
+
+**Build order:**
+
+1. Measure where the time goes for each step, module and test on both systems. Done when: the numbers of before are in the review file.
+2. Take out what is built again and gives the same files. Done when: every planted fault is still refused by the same words.
+3. Run modules beside each other where they share nothing, and deal the shards by measured seconds. Done when: each shard ends in 25 minutes.
+
+- [ ] Cancel the older Build of a `contribute/` branch or a pull request in `.github/workflows/build.yml` when a newer commit comes, and never one of `main`. Done when: a test reads the workflow and fails for a rule that cancels `main`, and one run of a branch is seen cancelled. Cheaper substitute: cancelling by hand.
+- [ ] Reuse on `main` the proof of a contribution whose tree is the same, in `scripts/build_scope.py`. Done when: `tests/test_build_scope.py` accepts an equal tree with a green full Build and refuses one with another tree, a red Build or a Build that left something out. Cheaper substitute: comparing the commit's title.
+- [ ] Build once for each module what its tests share, in the modules that measuring names (`tests/test_apps.py`, `tests/test_site.py`, `tests/test_new_app.py`, `tests/test_seed.py`, `tests/test_windows_host.py`). Done when: each planted fault builds again only what it touches, every fault is still refused, and the seconds of before and after stand beside each other. Cheaper substitute: leaving out a planted fault.
+- [ ] Shorten `test_time_from_input_to_picture` in `tests/test_program_limits.py` without a weaker rule. Done when: it still fails for each planted delay, with fewer seconds. Cheaper substitute: a wider limit.
+- [ ] Run the test modules of a shard beside each other in `tools/build.py`, and alone, after them, those that measure time or need the desktop, the clipboard or the build folder. Done when: a test starts modules that write when they ran, and the alone ones overlap nothing; a failing module fails the shard and its output is whole; one that is stopped leaves no child. Cheaper substitute: more shards.
+- [ ] Deal the modules to the shards by the seconds of a real Build, and start the quick ones first. Done when: the longest shard of each system is at most a quarter longer than the shortest, and the weights name the run that they come from. Cheaper substitute: a count of tests.
+- [ ] Prove it on GitHub. Done when: a full Build ends in 25 minutes or less on every shard, with its run number and the numbers of before in the review file. Cheaper substitute: a time of this machine.
+- [ ] Commit: `tools: a full Build in 25 minutes`
+
+**Test checkpoint:** `python3 -m unittest tests.test_prove tests.test_build_scope` and the modules that changed exit 0 on Linux and on Windows, and a full Build on GitHub is green in 25 minutes or less.
 
 ## Verification
 
