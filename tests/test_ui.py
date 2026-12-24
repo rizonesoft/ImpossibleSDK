@@ -9438,6 +9438,10 @@ class IconSet(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, f"{lang} add={add}")
                     size[lang, add], maps[lang, add] = exe.stat().st_size, link_map.read_text(encoding="utf-8", errors="replace")
         for lang in ("c", "cpp"):
+            # What ui/icon.c put in such a program before the second part came (3026b6c05, the flags of the library): 9,302 bytes.
+            code = sum(int(m[1], 16) for m in re.finditer(r"^\s*[0-9a-f]{8} ([0-9a-f]{8})\s+\d+\s+[^\n]*\bicon\.c\.obj\)?:\(", maps[lang, False], re.M))
+            self.assertGreater(code, 5000, lang)
+            self.assertLessEqual(code, 9302, f"{lang}: a program without the second part pays for it")
             self.assertNotIn("icon_more_data", maps[lang, False])
             self.assertIn("icon_more_data", maps[lang, True])
         cost = size["c", True] - size["c", False]

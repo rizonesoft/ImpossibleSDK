@@ -78,20 +78,21 @@ def write_counts(root, symbols, files, kb):
     publish({root / path: text for path, text in texts.items()})
 
 
-def stopped(why, written):
-    """What a landing that ends early says: the reason, what is new in the tree, what is not, and what to do."""
-    if not written:
+def stopped(why, written, begun=()):
+    """What a landing that ends early says: the reason, what is new in the tree, what is not or in part, and what to do."""
+    if not begun and not written:
         return f"land: {why}\nnothing was written"
     left = [step for step in WRITERS if step not in written]
-    return (f"land: {why}\nwritten: {', '.join(written)}" + (f"\nnot written, or in part: {', '.join(left)}" if left else "")
+    return (f"land: {why}" + (f"\nwritten: {', '.join(written)}" if written else "") + (f"\nnot written, or in part: {', '.join(left)}" if left else "")
             + "\nnot committed: repair the reason and run the landing again, which makes all of them anew")
 
 
-def main(written=None):
+def main(written=None, begun=None):
     import json
-    written = [] if written is None else written
+    written, begun = [] if written is None else written, [] if begun is None else begun
 
     def write(*command):
+        begun.append(" ".join(command))                         # before it runs: a writer that fails may have replaced some files
         run(*command)
         written.append(" ".join(command))
     from glyphs2 import GLYPHS
@@ -114,8 +115,8 @@ def main(written=None):
 
 
 if __name__ == "__main__":
-    done = []
+    done, started = [], []
     try:
-        main(done)
+        main(done, started)
     except (LandError, PublishError, OSError, subprocess.SubprocessError) as e:
-        raise SystemExit(stopped(e, done)) from None
+        raise SystemExit(stopped(e, done, started)) from None
