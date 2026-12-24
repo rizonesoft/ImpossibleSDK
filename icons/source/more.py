@@ -633,3 +633,4 @@ import more_simplest  # noqa: E402,F401
 import more_fresh  # noqa: E402,F401
 import more_dark  # noqa: E402,F401
 import more_spare  # noqa: E402,F401
+import more_fair  # noqa: E402,F401

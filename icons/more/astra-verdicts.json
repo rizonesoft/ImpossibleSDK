@@ -11543,5 +11543,317 @@
   "defects": [],
   "drawing": "b297ebc3cfd65f21",
   "reviewed": "2026-12-24"
+ },
+ "KeyboardShiftUppercase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1272c2c6688a168f",
+  "reviewed": "2026-12-24"
+ },
+ "Teddy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c59b234ce152ebc8",
+  "reviewed": "2026-12-24"
+ },
+ "MountainLocationTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7eb0db6525f53723",
+  "reviewed": "2026-12-24"
+ },
+ "Quiz": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e809e836a7d57748",
+  "reviewed": "2026-12-24"
+ },
+ "HeadphonesMonoaural": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2efc077dc4a3a0b",
+  "reviewed": "2026-12-24"
+ },
+ "BookTheta": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1505ef8b7a5f1329",
+  "reviewed": "2026-12-24"
+ },
+ "CallMissed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0fed49dd3afd7632",
+  "reviewed": "2026-12-24"
+ },
+ "CloudWords": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "965c739604012905",
+  "reviewed": "2026-12-24"
+ },
+ "AlertOn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "101084fa105206d8",
+  "reviewed": "2026-12-24"
+ },
+ "CameraDome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b1cb5590aa57bb3",
+  "reviewed": "2026-12-24"
+ },
+ "EraserMedium": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a91b0b8e206dc630",
+  "reviewed": "2026-12-24"
+ },
+ "EmojiMeme": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "047cd32cf2dfbada",
+  "reviewed": "2026-12-24"
+ },
+ "Reward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f2ed28e3ac26268",
+  "reviewed": "2026-12-24"
+ },
+ "Savings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d9e088564d7c57af",
+  "reviewed": "2026-12-24"
+ },
+ "FormNew": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fef8d71d8784a1ce",
+  "reviewed": "2026-12-24"
+ },
+ "MegaphoneLoud": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8ace392263c7863",
+  "reviewed": "2026-12-24"
+ },
+ "MobileOptimized": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f01328bec988423",
+  "reviewed": "2026-12-24"
+ },
+ "OpenDialog": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5eff00c503af1ed6",
+  "reviewed": "2026-12-24"
+ },
+ "TextDirection90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "612c63439c0be8a9",
+  "reviewed": "2026-12-24"
+ },
+ "TagCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8ad88787c9e9a7e2",
+  "reviewed": "2026-12-24"
+ },
+ "CallSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f598047175b16a75",
+  "reviewed": "2026-12-24"
+ },
+ "HexagonThree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f213fbc296348641",
+  "reviewed": "2026-12-24"
+ },
+ "LocationLive": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d72aa4ef769b3ba4",
+  "reviewed": "2026-12-24"
+ },
+ "CheckmarkCircleSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c9ae77bfe3f457c8",
+  "reviewed": "2026-12-24"
+ },
+ "MailInboxAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb97a44bfa6bc7ec",
+  "reviewed": "2026-12-24"
+ },
+ "PersonRunning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ec48dec1387c200",
+  "reviewed": "2026-12-24"
+ },
+ "NavigationLocationTarget": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "103792d54c05f303",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "365bf7a92f2f341c",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenVerticalScroll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65694d6ba733a9d4",
+  "reviewed": "2026-12-24"
+ },
+ "DualScreenSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65cb337eadb8690e",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "47aea93a48db4e0e",
+  "reviewed": "2026-12-24"
+ },
+ "ChatMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83a1fc7ec58d9369",
+  "reviewed": "2026-12-24"
+ },
+ "CallRectangleLandscape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f7453cee19cae791",
+  "reviewed": "2026-12-24"
+ },
+ "Sport": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37e693e12b4e7513",
+  "reviewed": "2026-12-24"
+ },
+ "LinkMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2246ea98000db78",
+  "reviewed": "2026-12-24"
+ },
+ "LearningApp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "146efa9ed4bb07ea",
+  "reviewed": "2026-12-24"
+ },
+ "ComposePage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b89a3f8196fa331a",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBorderPrint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b1084b6ce5fa7cb",
+  "reviewed": "2026-12-24"
+ },
+ "ClockBill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "af0963c1e4383f35",
+  "reviewed": "2026-12-24"
+ },
+ "SlideTextCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe0b6ae61ff1b819",
+  "reviewed": "2026-12-24"
+ },
+ "CallPark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddad8a7835885bee",
+  "reviewed": "2026-12-24"
+ },
+ "PersonTentative": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34d99c69c317e063",
+  "reviewed": "2026-12-24"
+ },
+ "CropInterim": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "469975c2cf924734",
+  "reviewed": "2026-12-24"
+ },
+ "MathFormula": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "693950f1b7335173",
+  "reviewed": "2026-12-24"
+ },
+ "ProductionCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "26fa5be1fa784a9b",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentMultiplePercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e58f1b8abb44b6a",
+  "reviewed": "2026-12-24"
+ },
+ "NotePin": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4d4524f8c8bd1b9",
+  "reviewed": "2026-12-24"
+ },
+ "TextAddT": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "85d0536241c34e5e",
+  "reviewed": "2026-12-24"
+ },
+ "Icons": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bc307a95719368a9",
+  "reviewed": "2026-12-24"
+ },
+ "ChatHistory": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1968a86b1cf3b9d",
+  "reviewed": "2026-12-24"
+ },
+ "ImageAltText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96a50d89c1de1f90",
+  "reviewed": "2026-12-24"
+ },
+ "CursorHover": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a8404278a7d6027c",
+  "reviewed": "2026-12-24"
  }
 }
