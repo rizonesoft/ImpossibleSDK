@@ -2,6 +2,7 @@
 
 It has a name of its own: tests import tools of several folders at once, and tools/winvm has a live.py too."""
 import http.client
+import re
 import ssl
 import threading
 import time
@@ -43,6 +44,11 @@ def _ask(request):
     asking.join(LONGEST)
     late.set()
     return answer[0] if answer else (0, b"")
+
+
+def address_of(name):
+    """The address of a file of a site: a folder is asked for by its name, and reindex.html is no folder."""
+    return re.sub(r"(^|/)index\.html\Z", r"\1", name)
 
 
 def get(url, method="GET", token=None):

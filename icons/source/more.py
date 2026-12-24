@@ -3,6 +3,7 @@
 One definition per symbol and grid, built from the same parts and held to the same gates as glyphs2.py."""
 import functools
 import math
+import re
 import sys
 from pathlib import Path as FilePath
 
@@ -615,3 +616,84 @@ import more_day  # noqa: E402,F401
 import more_wild  # noqa: E402,F401
 import more_sorts  # noqa: E402,F401
 import more_signs  # noqa: E402,F401
+import more_turns  # noqa: E402,F401
+import more_plain  # noqa: E402,F401
+import more_kinds  # noqa: E402,F401
+import more_crafts  # noqa: E402,F401
+import more_desk  # noqa: E402,F401
+import more_teams  # noqa: E402,F401
+import more_twins  # noqa: E402,F401
+import more_roads  # noqa: E402,F401
+import more_goods  # noqa: E402,F401
+import more_mute  # noqa: E402,F401
+import more_simple  # noqa: E402,F401
+import more_mixed  # noqa: E402,F401
+import more_joined  # noqa: E402,F401
+import more_simpler  # noqa: E402,F401
+import more_simplest  # noqa: E402,F401
+import more_fresh  # noqa: E402,F401
+import more_dark  # noqa: E402,F401
+import more_spare  # noqa: E402,F401
+import more_fair  # noqa: E402,F401
+import more_clear  # noqa: E402,F401
+import more_sparks  # noqa: E402,F401
+import more_cards  # noqa: E402,F401
+import more_dials  # noqa: E402,F401
+import more_backs  # noqa: E402,F401
+import more_silent  # noqa: E402,F401
+import more_loads  # noqa: E402,F401
+import more_halves  # noqa: E402,F401
+import more_rests  # noqa: E402,F401
+import more_pairings  # noqa: E402,F401
+import more_grounded  # noqa: E402,F401
+import more_scenes  # noqa: E402,F401
+import more_muted  # noqa: E402,F401
+import more_kept  # noqa: E402,F401
+import more_marked  # noqa: E402,F401
+import more_footed  # noqa: E402,F401
+import more_worded  # noqa: E402,F401
+import more_plained  # noqa: E402,F401
+import more_topped  # noqa: E402,F401
+import more_whole  # noqa: E402,F401
+import more_handy  # noqa: E402,F401
+import more_opened  # noqa: E402,F401
+import more_driven  # noqa: E402,F401
+import more_twofold  # noqa: E402,F401
+import more_thirds  # noqa: E402,F401
+import more_ninths  # noqa: E402,F401
+import more_fourths  # noqa: E402,F401
+import more_fifthsets  # noqa: E402,F401
+import more_openings  # noqa: E402,F401
+import more_sixfold  # noqa: E402,F401
+import more_sevenfold  # noqa: E402,F401
+import more_eightfold  # noqa: E402,F401
+import more_ninefold  # noqa: E402,F401
+import more_tenfold  # noqa: E402,F401
+import more_elevenfold  # noqa: E402,F401
+import more_twelvefold  # noqa: E402,F401
+import more_thirteenfold  # noqa: E402,F401
+import more_fourteenfold  # noqa: E402,F401
+import more_fifteenfold  # noqa: E402,F401
+import more_sixteenfold  # noqa: E402,F401
+import more_raised  # noqa: E402,F401
+import more_ending  # noqa: E402,F401
+import more_lasting  # noqa: E402,F401
+import more_worldly  # noqa: E402,F401
+import more_remaining  # noqa: E402,F401
+import more_hundredth  # noqa: E402,F401
+import more_secondround  # noqa: E402,F401
+import more_lastones  # noqa: E402,F401
+import more_finalround  # noqa: E402,F401
+import more_wayhome  # noqa: E402,F401
+import more_atlast  # noqa: E402,F401
+
+
+# ---------------------------------------------------------------- direction
+# A family flips as one, as in the first part (export.py): lists, the parts of a page or a window at its left or right side,
+# answers, what is sent, and a mark on a symbol that flips. A symbol drawn with mirror=True says so itself. What is turned on
+# its side (90, 270) runs from top to bottom, so it stays, and so does a symbol with a mark that reads one way only: a tick, a
+# clock, a pencil, a lens or the arrows of a sync would be wrong in the mirror, and a list is a list from either side.
+READING_ORDER = re.compile(r"(?!.*(90|270)|.*(Checkmark|Clock|Edit|Search|Sync)$)(.*List(?!en)|Panel(Left|Right|SquareRight)|WindowColumnOneFourth|TableFreezeColumn|LocationAdd(Left|Right)|"
+                           r"Send|(Mail|Chat)ArrowDoubleBack|DocumentQueue|SeatAdd|OpenOff)")
+for _name, _entry in MORE.items():
+    _entry["mirror"] = _entry["mirror"] or bool(READING_ORDER.match(_name))

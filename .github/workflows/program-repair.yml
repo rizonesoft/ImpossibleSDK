@@ -119,9 +119,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # An SDK from before the proof writes the pages as the newest one does, and its tool does not know the option. The
-          # proof builds the program with the SDK that it names, so what does not fit that one is refused there.
-          $tool = if ((Test-Path pinned/tools/program_repair.py) -and (Select-String -Quiet -SimpleMatch '"--proof"' pinned/tools/program_repair.py)) { "pinned" } else { "SDK" }
+          # An older tool does not know the proof, or ends well when it could not read the list of the family (NotLooked). The newest one
+          # stands in for it, and the proof builds the program with the SDK that it names, so what does not fit that one is refused there.
+          $tool = if ((Test-Path pinned/tools/program_repair.py) -and (Select-String -Quiet -SimpleMatch 'program_pages.NotLooked' pinned/tools/program_repair.py)) { "pinned" } else { "SDK" }
           python "$tool/tools/program_repair.py" program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
         if: ${{ !cancelled() && steps.needs.outcome == 'success' }}  # each of these has its own issue, and one that failed says nothing about the next

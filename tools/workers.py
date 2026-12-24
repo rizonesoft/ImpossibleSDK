@@ -30,6 +30,33 @@ def take_a_place():
     os.execv(bosun, command)
 
 
+def limited(command, seconds):
+    """A command that takes a place for itself, and its limit in seconds, as (command, timeout) for whoever starts it. The limit
+    is against a hang, so it counts from the moment the place is there: a wait of an hour in a full queue is no hang."""
+    waits = any(os.path.basename(str(part)) == "app_build.py" for part in command[1:2]) and "--only-limits" not in command
+    if not waits or os.environ.get("BOSUN_SLOT") or not _queue():
+        return command, seconds
+    return [sys.executable, os.path.abspath(__file__), str(seconds), *map(str, command)], None
+
+
+def _within(seconds, command):
+    """Take a place, run the command there, and end it with everything it started when its time is over (124) or this is ended."""
+    take_a_place()
+
+    def stop(*_):
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, stop)
+    process = subprocess.Popen(command, start_new_session=os.name != "nt")
+    try:
+        return process.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        print(f"ended after {seconds:g} seconds in its place of the queue: {' '.join(command)}", file=sys.stderr)
+        return 124
+    finally:
+        if process.poll() is None:
+            end(process, patience=5)
+
+
 def end(process, patience=10):
     """Stop a command that leads a process group of its own, and everything it started. Asked first, because a command that waits in
     the queue has its request in another session, which only the command itself takes back."""
@@ -47,3 +74,7 @@ def end(process, patience=10):
                 except subprocess.TimeoutExpired:
                     pass
     process.wait(timeout=patience)
+
+
+if __name__ == "__main__":  # what limited() starts
+    raise SystemExit(_within(float(sys.argv[1]), sys.argv[2:]))

@@ -48,6 +48,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 13 | §13 | First public release | §12 | [ ] |
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
+| 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -390,6 +391,37 @@ Follow-up P3 from `D08 T01 §14` (`docs/reviews/08-release/D08-T01-s14.md`): bou
 - [ ] Commit: `tools: bound supervisor JSON status payload bytes`
 
 **Test checkpoint:** `python3 -m unittest tests.test_windows_capture -v` exits 0.
+
+## 16. Contributions land in a line, one proof each
+
+Contributions that have to do with each other overtake each other in `tools/contribute.py finish`: whoever lands first sends all the others back to a new proof of about 80 minutes. On 2026-12-24 three of them waited 5 to 13 hours, one with three green proofs behind it. A second cause makes it worse: `related()` compares bare file names, so a document that says `README.md` or `index.json` has to do with every file of that name.
+
+**Requested-by:** impossible/watcher 1798106552311997-9fd09b, blocked since 2026-12-24
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The finishes of several programs run at the same time on one Linux machine, each as a process of its own that can be stopped at any moment and started again; they share the git folder of the SDK and one short lock. Main also gets commits that no finish makes. A contribution must never bring another one to main that was not proven and landed by its own finish, never wait without end for one that is gone, and never be told of a failure that the other one brought. GitHub may not answer; no answer is no proof.
+
+**Build order:**
+
+1. Give each finish a place in the line, kept in its own git folder. Done when: a finish that is started again finds its place and the same proof.
+2. Put a contribution on top of the last one in the line that it has to do with, wait until that one landed, and prove it again without it only when that one failed or is gone. Done when: two related ones land from one proof each.
+3. Compare paths, and bare names only where one file has the name. Done when: a shared general name relates nothing.
+
+- [x] Keep the line in `tools/contribute.py`: each finish writes what it is proving, on what it stands and since when, and holds a lock while it runs. Done when: `tests/test_contribute.py` stops a finish, starts it again, and it waits for the same proof on the same base; and one whose place cannot be read never goes on with a proof that stands on another contribution. Cheaper substitute: a list in memory.
+- [x] Place a contribution on the last related one in the line in `tools/contribute.py`, looking again under the lock before it takes its place. Done when: a test with two related contributions at once ends in one proof each and both on main, in order. Cheaper substitute: a wait until the first has landed.
+- [x] Wait for the one below, and take the contribution off it when it failed, was placed again or stopped for ten minutes. Done when: tests show that nothing of a failed one reaches main, that the second lands after a proof without it, that a failure together is told, in what is printed too, only once the one below has landed; that the ten minutes count on when the one that waits is started again; and that three in a line, as processes of their own with the first one killed, end with the other two on main and nothing of the first. No fetch holds the lock. Cheaper substitute: an endless wait.
+- [x] Compare whole paths in `related()`, and bare names only where the repository has one file of that name. Done when: a test with a shared `README.md` or `index.json` relates nothing, and one with a unique name still does. Cheaper substitute: a list of names to leave out.
+- [x] Print the line with `python3 tools/contribute.py waiting`, and end with 1 when the commits here that main lacks have to do with one in it, so that a run holds its push back. It ends with 2 when it cannot tell. Done when: a test of the command sees all three answers. Cheaper substitute: a message to a person.
+- [x] Say it in `docs/guide/adding.md` and the help of the tool. Done when: both say how the line works, and the guide how to see that a push would send one back. The rule of when the SDK's own run pushes stays the operator's (`docs/unattended-prompt.md`), and a line for it is proposed in the run file. Cheaper substitute: the help text alone.
+- [x] Commit: `tools: contributions land in a line, one proof each`
+
+**Test checkpoint:** `python3 -m unittest tests.test_contribute` exits 0 on Linux, and each new test fails without the line.
+
+> **Verified:** 2026-12-24 | §16 | 09255d2a0a56d4abf48737e05f347d801160aa32
+> **Review:** `docs/reviews/d08-t01-s16.json`
 
 ## Verification
 

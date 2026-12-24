@@ -383,8 +383,8 @@ class Family:
                     return "changed", f"{row['names'][0]} prints no list of names"
                 if not names or names != set(files):
                     return "changed", "; ".join(f"its site.json {has} {', '.join(sorted(some)[:3])}" for has, some in (("leaves out", names - set(files)), ("has what is not of the site:", set(files) - names)) if some) or "a site without a file"
-            elif not files:
-                return "changed", "its site.json names no file"
+            elif "index.html" not in files:
+                return "changed", "its site.json leaves out index.html, the page that everybody opens"
             look, bodies = self._turn(files, row.get("turns")), {}
             old, unknown = program_pages.published(look, row["to"], self.get, digests=True, bodies=bodies)
             pages = {"index.html": text} | {name: data.decode("utf-8", "replace") for name, data in bodies.items() if name.endswith(".html")}

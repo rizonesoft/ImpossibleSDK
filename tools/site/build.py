@@ -36,6 +36,7 @@ import headers  # noqa: E402
 import program_pages  # noqa: E402
 import family_sync  # noqa: E402
 from pages import DIRECTIVE, changed_since, check_links, clean, code_block, coloured, facts_of, found_by, render, slug, wrong_commands  # noqa: E402
+from web import address_of  # noqa: E402
 
 FIRST = ["base", "text", "file", "window", "theme", "draw", "button", "image"]  # the order to read them in; any other header follows
 COMMANDS = ["bootstrap", "build", "check_imports", "check_parts", "new_app", "app_build", "program_pages", "prove", "contribute"]
@@ -577,7 +578,7 @@ class Site:
         self.files["family.json"] = self.read("site/family.json")
         self.files["CNAME"] = self.project["site_url"].split("//")[1] + "\n"
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.project['site_url']}/sitemap.xml\n"
-        urls = "".join(f"<url><loc>{self.project['site_url']}/{'' if f == 'index.html' else f.removesuffix('index.html')}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
+        urls = "".join(f"<url><loc>{self.project['site_url']}/{address_of(f)}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
         self.files["site.json"] = json.dumps({"commit": self.commit, "files": {name: hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest() for name, data in sorted(self.files.items())}}, indent=1) + "\n"
         self.readme()

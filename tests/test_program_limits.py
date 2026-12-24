@@ -20,6 +20,7 @@ import private_desktop  # noqa: E402
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" if os.name == "nt" else "linux"))
 FIXTURE = BUILD / "test" / "test-input-time.exe"
 RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
+CMD = Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe")
 TIMES = ("hover_ms", "press_ms", "key_ms", "first_picture_ms")
 
 
@@ -111,6 +112,38 @@ class Verdict(unittest.TestCase):
                     self.assertRaisesRegex(limits.NotMeasured, "no start: .*wslpath"):  # the private desktop has paths of its own
                 limits.measure(FIXTURE)
 
+    def test_a_program_that_says_it_opens_no_window_opens_none_and_ends_well(self):
+        own = {"no_window": "Windows starts it with arguments", "file_kb": 110}
+        for numbers, said in (({"file_kb": 100, "opened": False, "ended": 0}, []),
+                              ({"file_kb": 111, "opened": False, "ended": 0}, ["the limit is 110 KB"]),
+                              ({"file_kb": 100, "opened": False, "ended": 3}, ["ends with 3"]),
+                              ({"file_kb": 100, "opened": True, "ended": None}, ["a plain start opens a window"])):
+            with mock.patch.object(limits, "measure", return_value=numbers):
+                faults, _ = limits.hold("Demo.exe", own)
+            self.assertEqual(len(faults), len(said))
+            self.assertTrue(all(part in fault for part, fault in zip(said, faults)), faults)
+
+    @unittest.skipUnless(RUNS_WINDOWS, "needs Windows")
+    def test_what_the_program_writes_does_not_reach_the_result(self):
+        found = limits.measure(CMD, ["/c", "echo|set /p=ready& exit 0"], only="start")
+        self.assertEqual((found["opened"], found["ended"]), (False, 0))
+
+    def test_only_a_build_asks_about_the_start(self):
+        with mock.patch.object(limits, "measure") as measure, mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stop:
+            limits.main(["Demo.exe", "--only", "start", "--suggest"])
+        self.assertEqual((stop.exception.code, measure.called), (2, False))
+
+    @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
+    def test_a_real_start_with_and_without_a_window(self):
+        own = {"no_window": "it ends at once", "file_kb": 1000}
+        self.assertTrue(limits.hold(FIXTURE, own)[1]["opened"])
+        # Its windows are gone again after a moment and it ends with 0.
+        self.assertTrue(limits.hold(BUILD / "reopen.exe", own)[1]["opened"])
+        # Another program that it starts shows them.
+        name = str if os.name == "nt" else private_desktop._wsl_to_win
+        self.assertTrue(limits.hold(CMD, own, ["/c", name(BUILD / "reopen.exe")])[1]["opened"])
+        self.assertEqual(limits.hold(FIXTURE.with_name("test-transform.exe"), own)[1] | {"file_kb": 0}, {"file_kb": 0, "opened": False, "ended": 0})
+
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
         with mock.patch.object(limits.Program, "uses", return_value=(1, 2, 3, 4)), \
@@ -151,7 +184,7 @@ class Verdict(unittest.TestCase):
         rounds = iter([[80, 90, 100], [10, 20, 90], [1, 1, 1]])
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10, 20, 90])
         rounds = iter([[80, 90, 100], [60, 70, 90], [75, 80, 90]])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [60, 70, 90])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50, each=3), [60, 70, 90])
         self.assertEqual(limits.best_round(lambda: [], 50), [])
         rounds = iter([[205] * 5, [10] * 40])  # a busy moment at the start, however bad, is no verdict
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 40)
@@ -172,6 +205,22 @@ class Verdict(unittest.TestCase):
                 self.assertEqual(round_of(([205] * 15 + [10] * 25) * 3, kind), (1, 10))
                 self.assertEqual(round_of([60] * 63 + [10] * 57, kind), (3, 10))  # a busy moment of 63 answers, which leaves the third round whole
                 self.assertEqual(round_of([60] * 120, kind), (3, 60))
+
+    def test_too_few_answers_never_make_a_program_too_slow(self):
+        def judged(answers):
+            program = limits.Program.__new__(limits.Program)
+            program.turn, said = 0, iter(answers)
+            with mock.patch.multiple(limits.Program, spot=mock.Mock(return_value=0), settle=mock.Mock(), send=mock.Mock(), release=mock.Mock(),
+                                     late=lambda _: None, answer=lambda *_: (lambda ms: ms and (ms, 0.1))(next(said))):
+                return limits.best_round(lambda: program.times("hover")[0], 50)
+        silent = [None] * 119
+        for name, answers, whole in (("one slow answer a round", ([60] + silent) * 3, 0), ("a slow round, then silence", [60] * 40 + [None] * 240, 1),
+                                     ("two slow rounds, and 39 answers", [60] * 80 + [60] * 39 + [None] * 81, 2)):
+            with self.subTest(name), self.assertRaisesRegex(limits.NotMeasured, rf"60.0 ms.* {whole} of 3 rounds have 40 answers"):
+                judged(answers)
+        self.assertEqual(judged([10] + silent), [10])  # what it answers it answers in time
+        self.assertEqual(judged([60] * 40 + [None] * 120 + [10] + silent), [10])
+        self.assertEqual(judged([None] * 120), [])
 
     def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
         limits.too_busy([])

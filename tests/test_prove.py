@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build as sdk_build
 import private_desktop
 import prove
+import windows_capture
 
 
 @unittest.skipIf(os.name == "nt", "process groups are POSIX")
@@ -180,12 +181,29 @@ class WindowsLocalStage(unittest.TestCase):
             (repo / ".conclave").mkdir(parents=True)
             (repo / ".conclave/local.toml").write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
             self.enterContext(mock.patch("windows_capture.is_wsl", return_value=True))  # a hosted Linux runs this test too
-            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
+            with mock.patch("windows_capture.is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
                 prove.windows_scratch_root(repo)
             self.assertFalse(custom.exists())
-            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=True):
+            with mock.patch("windows_capture.is_local_windows_drive_dir", return_value=True):
                 self.assertEqual(prove.windows_scratch_root(repo), custom)
             self.assertTrue(custom.is_dir())
+
+    @unittest.skipIf(os.name == "nt", "the folder is chosen in WSL")
+    def test_windows_scratch_root_passes_over_a_linux_folder_under_mnt(self):
+        """On 2026-12-24 Windows had no R:, /mnt/r was a folder of Linux, and every proof ran over the network path of WSL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            linux, windows = Path(tmp) / "r", Path(tmp) / "c"
+            linux.mkdir()
+            windows.mkdir()
+            spelled = {str(Path(tmp)): r"\\wsl.localhost\Ubuntu\tmp", str(linux): r"\\wsl.localhost\Ubuntu\mnt\r\scratch", str(windows): r"C:\Windows\Temp"}
+            with mock.patch.object(windows_capture, "_read_local_toml_scratch", return_value=None), \
+                    mock.patch.object(windows_capture, "SCRATCH", (linux, windows)), \
+                    mock.patch.object(windows_capture, "is_wsl", return_value=True), \
+                    mock.patch.object(private_desktop, "_wsl_to_win", side_effect=spelled.__getitem__):
+                self.assertEqual(prove.windows_scratch_root(tmp), windows)
+                windows.rmdir()
+                with self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
+                    prove.windows_scratch_root(tmp)
 
     def test_git_safe_dir_prefixes_only_unc_paths(self):
         self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")

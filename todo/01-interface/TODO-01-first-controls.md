@@ -56,15 +56,15 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [x] |
-| 23 | §23 | Time from input to picture | §18, §22 | [ ] |
-| 24 | §24 | Resource use of a running program | §23 | [ ] |
-| 25 | §25 | Speed and resource limits in every program | §23, §24 | [ ] |
-| 26 | §26 | Facts, family list and README of a program | -- | [ ] |
-| 27 | §27 | Real screenshots of a program | §26 | [ ] |
-| 28 | §28 | Website of a program | §26, §27 | [ ] |
+| 23 | §23 | Time from input to picture | §18, §22 | [x] |
+| 24 | §24 | Resource use of a running program | §23 | [x] |
+| 25 | §25 | Speed and resource limits in every program | §23, §24 | [x] |
+| 26 | §26 | Facts, family list and README of a program | -- | [x] |
+| 27 | §27 | Real screenshots of a program | §26 | [x] |
+| 28 | §28 | Website of a program | §26, §27 | [x] |
 | 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
-| 30 | §30 | One map of what repositories take from each other | §26 | [ ] |
-| 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
+| 30 | §30 | One map of what repositories take from each other | §26 | [x] |
+| 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
 | 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
 | 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
@@ -773,6 +773,9 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k time` exits 0 on Windows, and each planted wait fails.
 
+> **Verified:** 2026-12-23 | §23 | 6cc8ae3c8f7bca7464ceae040a63c548731d7c2a
+> **Review:** `docs/reviews/d01-t01-s23.json`
+
 ## 24. Resource use of a running program
 
 A program that leaks or works while nothing happens is not seen by any test of its own. This section measures it with the same driver as `§23`.
@@ -798,6 +801,9 @@ A program that leaks or works while nothing happens is not seen by any test of i
 - [x] Commit: `tools: idle processor time, memory, handles and size of a running program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k resources` exits 0 on Windows, and each planted fault fails.
+
+> **Verified:** 2026-12-23 | §24 | bc7bf0a9c939d6b7cf75aba51270acd77255a677
+> **Review:** `docs/reviews/d01-t01-s24.json`
 
 ## 25. Speed and resource limits in every program
 
@@ -828,6 +834,9 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 
 **Test checkpoint:** `python3 -m unittest tests.test_apps tests.test_program_limits` exits 0 on Windows, and each planted fault fails the build.
 
+> **Verified:** 2026-12-23 | §25 | ef77fa2856b1780f78146fcef7b83502f056468a
+> **Review:** `docs/reviews/d01-t01-s25.json`
+
 ## 26. Facts, family list and README of a program
 
 Each program's page starts from one source of facts. `app.json` holds what a page needs, one published list names the family, and one tool writes the generated parts of the README; the prose stays the program's own.
@@ -842,9 +851,11 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 **Treatment:** the README of the SDK, part by part, in both themes of GitHub.
 **Chrome:** the page of GitHub; no control of our own.
 
-> **Started:** 2026-12-23T01:06Z
+> **Started:** 2026-12-23T20:46Z
 
-**Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list comes over the network and may be missing, cut short or changed: the last good copy stays. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T01:06Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s26-chain1.md`.
+
+**Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list is `site/family.json` of the SDK that the program is pinned to, so its commit is the copy that stands; it may be missing or damaged there. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
 
 **Build order:**
 
@@ -858,7 +869,10 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 - [x] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
 - [x] Commit: `tools: facts, family list and README parts of a program`
 
-**Test checkpoint:** `python3 -m unittest tests.test_program_pages -k readme` exits 0, and each unsafe value fails.
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages tests.test_new_app` exits 0, and each unsafe value fails.
+
+> **Verified:** 2026-12-24 | §26 | 14b2db9a7218818756a39e5350f8bb83c15f649a
+> **Review:** `docs/reviews/d01-t01-s26.json`
 
 ## 27. Real screenshots of a program
 
@@ -886,6 +900,9 @@ A page shows the real program. The pictures come from the program that was built
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k screenshot` exits 0 on Windows, and each planted picture fails.
 
+> **Verified:** 2026-12-24 | §27 | 8421cc89ebf042f0fe20113c5b666746f1486b94
+> **Review:** `docs/reviews/d01-t01-s27.json`
+
 ## 28. Website of a program
 
 A program gets a home page and its documentation at its own address, from one template with the look of the family and a hero of its own.
@@ -900,6 +917,10 @@ A program gets a home page and its documentation at its own address, from one te
 **Treatment:** the site of the SDK, with colour, picture and words of the program in the hero.
 **Chrome:** the header and footer of the family with its links and the choice of theme.
 
+> **Started:** 2026-12-23T20:47Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T01:06Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s28-chain1.md`.
+
 **Threat model:** The docs of a program are text from another repository: they may hold HTML, scripts and links out of the folder, which are shown as text or refused. The pages load nothing from another host. GitHub Pages serves them, so response headers cannot be set. The workflow may write to Pages and to nothing else.
 
 **Build order:**
@@ -912,9 +933,12 @@ A program gets a home page and its documentation at its own address, from one te
 - [x] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
 - [x] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
 - [x] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
-- [ ] Commit: `tools: the website of a program from one template`
+- [x] Commit: `tools: the website of a program from one template`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k site` exits 0, and a dead link, a missing picture and a script in a page each fail.
+
+> **Verified:** 2026-12-24 | §28 | 90b4734511b32601e36ca7ea180a7e0b165418e0
+> **Review:** `docs/reviews/d01-t01-s28.json`
 
 ## 29. Drift check and repair of program pages
 
@@ -938,7 +962,7 @@ What the pages say and what the program is may part ways. A check in every build
 - [x] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
 - [x] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
 - [x] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
-- [x] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
+- [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
 
@@ -969,6 +993,9 @@ Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consu
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k rows` exits 0, and each planted difference is named.
 
+> **Verified:** 2026-12-24 | §30 | 58f859a745e743b7c21359857d0c784ab8d19ff5
+> **Review:** `docs/reviews/d01-t01-s30.json`
+
 ## 31. Docs that name their sources and go stale
 
 A page of this site names the files it speaks of and the day it was read against them. Other repositories have no such rule, so a guide goes on naming a command that has changed.
@@ -993,6 +1020,9 @@ A page of this site names the files it speaks of and the day it was read against
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync -k docs` exits 0, and each planted stale fact is named.
 
+> **Verified:** 2026-12-24 | §31 | fbdbda6c718794416602e756bb994004c4232a61
+> **Review:** `docs/reviews/d01-t01-s31.json`
+
 ## 32. Repair of what is behind, and one status page
 
 What a machine can put right is put right by the repository that is behind, and one page shows the whole family.
@@ -1012,10 +1042,10 @@ What a machine can put right is put right by the repository that is behind, and 
 3. Ask the owners and the programs to adopt it. Done when: the requests are sent.
 
 - [x] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
-- [ ] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
+- [x] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
 - [x] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
 - [x] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
-- [x] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
+- [ ] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
 

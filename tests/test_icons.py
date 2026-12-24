@@ -326,6 +326,29 @@ class LandTests(unittest.TestCase):
             with self.assertRaises(land.LandError):
                 land.counted(text, r"[\d,]+ symbols", "3 symbols")
 
+    def test_a_landing_that_stops_names_every_output_that_is_written_and_those_that_are_not(self):
+        steps = list(land.WRITERS)
+        for at in range(len(steps)):
+            ran = []
+
+            def step(*command):
+                name = " ".join(command)
+                if name == steps[at]:
+                    raise land.LandError("the disk is full")
+                ran.append(name)
+            written = []
+            with self.subTest(steps[at]), mock.patch.object(land, "run", step), mock.patch.object(land, "data_kb", lambda: 1), \
+                    mock.patch.object(land, "new_names", lambda *_: ["New"]), \
+                    mock.patch.object(land, "write_counts", lambda *_: step("write_counts")), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(land.LandError) as why:
+                    land.main(written)
+                self.assertEqual(written, steps[:at])
+                said = land.stopped(why.exception, written)
+                self.assertIn("the disk is full", said)
+                self.assertIn("run the landing again" if at else "nothing was written", said)
+                for i, name in enumerate(steps) if at else ():
+                    self.assertIn(name, said.split("not written, or in part: ")[i >= at])
+
     def test_a_landing_that_stops_leaves_whole_documents_and_the_next_one_finishes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -748,6 +771,26 @@ class SecondPartTests(unittest.TestCase):
         self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
 
 
+class AccentGateTests(unittest.TestCase):
+    def test_an_accent_style_without_a_part_in_the_accent_colour_is_refused(self):
+        # Comma and BeakerEmpty had one that was the Regular drawing again, and only the renderer test on GitHub saw it.
+        plain = Part("M1.5 8.5H14.5", name="line")
+        for part, wanted in ((plain, 2), (Part("M1.5 8.5H14.5", name="line", acc=True), 0)):
+            for styles in (("regular", "accent"), ("regular",)):
+                said = checks.gate("X", {"X": {"fn": lambda n: [part], "styles": styles, "small": True, "offcentre": True}})
+                self.assertEqual(sum("no part in the accent colour" in d for d in said), wanted if "accent" in styles else 0)
+
+
+class MarkKindTests(unittest.TestCase):
+    def test_a_second_mark_of_one_name_is_refused(self):
+        # The symbols that carry the first one would change without a word: SlideTextCall did, by a second handset.
+        said = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'icons/source'); import more, more_marks\n"
+                               "for kind, tail in (('handset', 'Unheard'), ('unheard', 'Phone')):\n"
+                               "    try:\n        more_marks.mark_kind(kind, tail, '{}')(lambda n: [])\n"
+                               "    except ValueError as fault:\n        print(fault)"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(said.stdout.count("is there already"), 2, said.stdout + said.stderr[-500:])
+
+
 class TidyCutTests(unittest.TestCase):
     """cut_back(tidy=True): a mark is cut along its outline, and nothing of the ground stays in the corner beyond it."""
 
@@ -885,6 +928,37 @@ class DirectionTests(unittest.TestCase):
         self.assertGreaterEqual(len(ways), 20)
         lists = [n for n in GLYPHS if re.search(r"List(?!ening)", n) and not n.endswith("Mirrored")]
         self.assertEqual([n for n in speakers + ways + lists if not flags[n]], [])
+
+    def test_a_family_flips_as_one_in_the_second_part(self):
+        """Lists, ways along the line, answers, panels at a side, and every symbol drawn on one that flips by its meaning."""
+        flips = {n: e["mirror"] for n, e in MORE.items()}
+        turned = re.compile(r".*(90|270)|.*(Checkmark|Clock|Edit|Search|Sync)$")  # on its side a line runs from top to bottom, and these marks read one way only
+        groups = {
+            "lists": [n for n in flips if re.search(r"List(?!en)", n)],
+            "ways": [n for n in flips if re.search(r"Arrow(Left|Right|Forward|Back|Reply|DoubleBack)(?![a-z])|^Chevron.*(Left|Right)", n) and "Decimal" not in n],
+            "panels": [n for n in flips if re.match(r"Panel(Left|Right)", n)],
+            "sent": [n for n in flips if n.startswith("Send")]}
+        for what, names in groups.items():
+            names = [n for n in names if not turned.match(n)]
+            self.assertGreaterEqual(len(names), 3, what)
+            self.assertEqual([n for n in names if not flips[n]], [], what)
+        used = []
+
+        def spied(book):
+            return {n: {**e, "raw": lambda grid, n=n, raw=e["raw"]: used.append(n) or raw(grid)} for n, e in book.items()}
+        by_meaning = {n for n, flag in flips.items() if flag} | export.MIRROR_GLYPHS | {"Send"}
+        left, on_one = [], 0
+        with mock.patch.dict(GLYPHS, spied(GLYPHS)), mock.patch.dict(MORE, spied(MORE)):
+            for name in flips:
+                used.clear()
+                MORE[name]["raw"](16)
+                if by_meaning & set(used[1:]) and not turned.match(name):  # the first is the symbol itself
+                    on_one += 1
+                    left += [] if flips[name] else [name]
+        self.assertGreaterEqual(on_one, 10)
+        self.assertEqual(left, [])
+        for name in ("BorderLeft", "SkipForward10", "DecimalArrowLeft", "TextBulletList90", "HandRight", "PeopleQueue", "TextBulletListCheckmark"):
+            self.assertFalse(flips[name], f"{name} is a side, a medium, a turned line or a mark that reads one way, not the reading order")
 
     def test_an_unflipped_partner_fails_the_gate(self):
         with mock.patch.dict(GLYPHS):

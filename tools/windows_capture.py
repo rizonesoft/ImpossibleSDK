@@ -100,7 +100,11 @@ def find_windows_python(env: Mapping[str, str] | None = None) -> list[str]:
     return private_desktop.find_windows_python(env_dict)
 
 
-def _is_local_windows_drive_dir(cand: Path) -> bool:
+SCRATCH = (Path("/mnt/r/scratch"), Path("/mnt/c/Windows/Temp"))    # where WSL finds a drive of Windows, the first that is there
+
+
+def is_local_windows_drive_dir(cand: Path) -> bool:
+    """Whether a folder is on a drive of Windows: /mnt/r is a plain folder of Linux while Windows has no R:."""
     if not cand.is_dir() or not os.access(cand, os.W_OK):
         return False
     if os.name == "nt" or not is_wsl():
@@ -122,9 +126,6 @@ def _read_local_toml_scratch(local_toml: Path) -> str | None:
         return m.group(1).strip() if m and m.group(1).strip() else None
 
 
-SCRATCH = ("/mnt/r/scratch", "/mnt/c/Windows/Temp")  # where no setting says it
-
-
 def _scratch_base_dir(repository: Path | None = None) -> Path | None:
     """Return a Windows-local drive scratch directory accessible from WSL or Windows, or None. The setting of a repository goes first."""
     if os.name == "nt":
@@ -143,7 +144,7 @@ def _scratch_base_dir(repository: Path | None = None) -> Path | None:
             if not place:
                 continue
             there = next(each for each in (Path(place), *Path(place).parents) if each.exists())
-            if _is_local_windows_drive_dir(there):
+            if is_local_windows_drive_dir(there):
                 Path(place).mkdir(parents=True, exist_ok=True)
                 return Path(place)
     return None

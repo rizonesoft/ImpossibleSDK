@@ -136,6 +136,7 @@ class Pin(unittest.TestCase):
             if cmd and _pd._is_windows_exe(cmd[0]):
                 res = _pd.run(cmd, timeout=timeout, capture_output=True, text=True)
                 return res.returncode, res.stdout or "", res.stderr or ""
+            cmd, timeout = workers.limited(cmd, timeout)
             kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
             if os.name == "nt":
                 kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -183,8 +184,12 @@ class Pin(unittest.TestCase):
 class CxxProgramBuild(unittest.TestCase):
     """D09 T01 §8: impossible_add_program(... CXX ...), pinned compiler enforcement, tier checks, and app_build isolation."""
 
+    # How long a child may take before it counts as hung. These are no measure of speed: on a machine with a load of 28 a build
+    # of the C++ runtime took more than 300 seconds and a build of two files more than 60, and both were sound.
+    RUN, STEP, BUILD = 120, 600, 1800
+
     @staticmethod
-    def _run_kill_tree(cmd, timeout=180, env=None, cwd=None):
+    def _run_kill_tree(cmd, timeout=600, env=None, cwd=None):
         tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
         if tools_dir not in sys.path:
             sys.path.insert(0, tools_dir)
@@ -192,6 +197,7 @@ class CxxProgramBuild(unittest.TestCase):
         if cmd and _pd._is_windows_exe(cmd[0]):
             res = _pd.run(cmd, cwd=cwd, env=env, timeout=timeout, capture_output=True, text=True)
             return res.returncode, res.stdout or "", res.stderr or ""
+        cmd, timeout = workers.limited(cmd, timeout)
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env, "cwd": cwd}
         if os.name == "nt":
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -306,7 +312,7 @@ class CxxProgramBuild(unittest.TestCase):
             }
             rc, out_s, err_s = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out_dir)],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
                 env=hostile_env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
@@ -360,12 +366,12 @@ class CxxProgramBuild(unittest.TestCase):
             # Verify import check explicitly and execute on Windows when on a Windows host.
             rc_imp, out_imp, err_imp = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe_path), "--tier", "0"],
-                timeout=30,
+                timeout=CxxProgramBuild.RUN,
             )
             self.assertEqual(rc_imp, 0, err_imp + out_imp)
             if self._can_run_windows_pe():
                 os.chmod(exe_path, 0o755)
-                rc_run, out_run, err_run = self._run_kill_tree([str(exe_path)], timeout=30)
+                rc_run, out_run, err_run = self._run_kill_tree([str(exe_path)], timeout=CxxProgramBuild.RUN)
                 self.assertEqual(rc_run, 0, err_run + out_run)
                 self.assertIn("CXX_CMAKE_OK", out_run)
 
@@ -395,7 +401,7 @@ class CxxProgramBuild(unittest.TestCase):
             out1 = Path(td) / "out_t1"
             rc1, o1, e1 = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out1)],
-                timeout=600,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertEqual(rc1, 0, e1 + o1)
             self.assertTrue((out1 / "TierApp.exe").is_file())
@@ -405,7 +411,7 @@ class CxxProgramBuild(unittest.TestCase):
             out0 = Path(td) / "out_t0"
             rc0, o0, e0 = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out0)],
-                timeout=600,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertNotEqual(rc0, 0, "expected Tier 0 build with im_window_run to fail")
             self.assertIn("user32.dll: CreateWindowExW is not in tier 0", o0 + e0)
@@ -424,7 +430,7 @@ class CxxProgramBuild(unittest.TestCase):
             out_raw = Path(td) / "out_raw"
             rc_raw, o_raw, e_raw = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(raw_dir), "--any-sdk", "--no-test", "--out", str(out_raw)],
-                timeout=600,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertNotEqual(rc_raw, 0, "shipping target calling plain GetSystemMetrics must fail to link")
             self.assertIn("GetSystemMetrics", o_raw + e_raw)
@@ -447,7 +453,7 @@ class CxxProgramBuild(unittest.TestCase):
             if runtimes_dir is not None:
                 cmd.append(f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}")
             cmd.extend(extra_args)
-            return self._run_kill_tree(cmd, timeout=60)
+            return self._run_kill_tree(cmd, timeout=CxxProgramBuild.STEP)
 
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
@@ -472,7 +478,7 @@ class CxxProgramBuild(unittest.TestCase):
                 marker_bin = td_path / "marker_drv.exe"
                 rc_m, om, em = self._run_kill_tree(
                     [str(t["llvm"] / "bin/x86_64-w64-mingw32-clang.exe"), str(marker_src), "-o", str(marker_bin)],
-                    timeout=60,
+                    timeout=CxxProgramBuild.STEP,
                 )
                 self.assertEqual(rc_m, 0, em + om)
                 for name in ("clang", "x86_64-w64-mingw32-clang", "x86_64-w64-mingw32-clang++"):
@@ -483,7 +489,7 @@ class CxxProgramBuild(unittest.TestCase):
                     drv.write_text(f"#!/bin/sh\necho RAN > '{marker}'\nexit 0\n", encoding="utf-8", newline="\n")
                     os.chmod(drv, 0o755)
             probe_drv = fake_llvm / "bin" / f"x86_64-w64-mingw32-clang{t['exe']}"
-            rc_p, op, ep = self._run_kill_tree([str(probe_drv)], timeout=30)
+            rc_p, op, ep = self._run_kill_tree([str(probe_drv)], timeout=CxxProgramBuild.RUN)
             self.assertEqual(rc_p, 0, ep + op)
             self.assertTrue(marker.is_file(), "marker driver self-check failed to create marker")
             marker.unlink()
@@ -526,7 +532,7 @@ class CxxProgramBuild(unittest.TestCase):
                         os.symlink(t["llvm"] / rel, dst) if os.name != "nt" else shutil.copy2(t["llvm"] / rel, dst)
                 rc_v, o_v, e_v = self._run_kill_tree(
                     [sys.executable, str(ROOT / "tools/bootstrap.py"), "--verify-llvm", str(tamper_llvm)],
-                    timeout=30,
+                    timeout=CxxProgramBuild.RUN,
                 )
                 self.assertNotEqual(rc_v, 0, f"expected --verify-llvm to reject tampered {payload_rel}")
                 self.assertIn(payload_rel.split("/")[-1], o_v + e_v)
@@ -621,7 +627,7 @@ class CxxProgramBuild(unittest.TestCase):
             b_late = td_path / "b_late_cxx"
             rc_lc, o_lc, e_lc = configure(p_late, b_late, [], runtimes_dir=t["runtimes"])
             self.assertEqual(rc_lc, 0, e_lc + o_lc)
-            rc_lb, o_lb, e_lb = self._run_kill_tree([str(t["cmake"]), "--build", str(b_late)], timeout=60)
+            rc_lb, o_lb, e_lb = self._run_kill_tree([str(t["cmake"]), "--build", str(b_late)], timeout=CxxProgramBuild.STEP)
             self.assertNotEqual(rc_lb, 0, "late target_sources() .cpp without CXX must fail build")
             self.assertIn("C++ sources require the CXX keyword in impossible_add_program", o_lb + e_lb)
 
@@ -648,7 +654,7 @@ class CxxProgramBuild(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM={t['llvm']}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=60,
+                timeout=CxxProgramBuild.STEP,
             )
             self.assertNotEqual(rc_no_rt, 0)
             self.assertIn("CXX requires ImpossibleCxx", o_nr + e_nr)
@@ -661,7 +667,7 @@ class CxxProgramBuild(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={t['runtimes']}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=60,
+                timeout=CxxProgramBuild.STEP,
             )
             self.assertEqual(rc_ok_rt, 0, e_or + o_or)
 
@@ -699,7 +705,7 @@ class CxxProofSample(unittest.TestCase):
         import check_imports
         rc, out_s, err_s = CxxProgramBuild._run_kill_tree(
             [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe_path), "--tier", "0"],
-            timeout=30,
+            timeout=CxxProgramBuild.RUN,
         )
         if rc != 0:
             raise AssertionError(f"check_imports --tier 0 failed on {exe_path}: {err_s}{out_s}")
@@ -721,7 +727,7 @@ class CxxProofSample(unittest.TestCase):
         self._assert_tier0_and_no_ms_crt(sdk_exe)
         if CxxProgramBuild._can_run_windows_pe():
             os.chmod(sdk_exe, 0o755)
-            rc, out_s, err_s = CxxProgramBuild._run_kill_tree([str(sdk_exe)], timeout=30)
+            rc, out_s, err_s = CxxProgramBuild._run_kill_tree([str(sdk_exe)], timeout=CxxProgramBuild.RUN)
             self.assertEqual(rc, 0, f"SDK hello-cxx.exe failed (rc={rc}): {err_s}{out_s}")
             self.assertEqual(out_s.splitlines(), self.EXPECTED_LINES)
 
@@ -762,7 +768,7 @@ class CxxProofSample(unittest.TestCase):
             app_out = td_path / "app_out"
             rc, o, e = CxxProgramBuild._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(app_out)],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertEqual(rc, 0, e + o)
             app_exe = app_out / "hello-cxx.exe"
@@ -774,7 +780,7 @@ class CxxProofSample(unittest.TestCase):
             self.assertNotIn("x86_64-w64-mingw32-clang-scan-deps", rules_text)
             if CxxProgramBuild._can_run_windows_pe():
                 os.chmod(app_exe, 0o755)
-                rc_r, out_r, err_r = CxxProgramBuild._run_kill_tree([str(app_exe)], timeout=30)
+                rc_r, out_r, err_r = CxxProgramBuild._run_kill_tree([str(app_exe)], timeout=CxxProgramBuild.RUN)
                 self.assertEqual(rc_r, 0, f"app hello-cxx.exe failed (rc={rc_r}): {err_r}{out_r}")
                 self.assertEqual(out_r.splitlines(), self.EXPECTED_LINES)
 
@@ -789,7 +795,7 @@ class CxxProofSample(unittest.TestCase):
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  f"-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS={t['llvm'] / 'bin' / ('x86_64-w64-mingw32-clang-scan-deps' + t['exe'])}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=60,
+                timeout=CxxProgramBuild.STEP,
             )
             self.assertNotEqual(rc_so, 0, "overriding CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS must be refused")
             self.assertIn("shipping targets require the pinned llvm-mingw compiler", o_so + e_so)
@@ -818,13 +824,13 @@ class CxxProofSample(unittest.TestCase):
             mut_catch_out = td_path / "mut_nocatch_out"
             rc_mc, o_mc, e_mc = CxxProgramBuild._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(mut_catch_dir), "--any-sdk", "--no-test", "--out", str(mut_catch_out)],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertEqual(rc_mc, 0, e_mc + o_mc)
             if CxxProgramBuild._can_run_windows_pe():
                 mut_exe = mut_catch_out / "mut-nocatch.exe"
                 os.chmod(mut_exe, 0o755)
-                rc_mr, out_mr, _err_mr = CxxProgramBuild._run_kill_tree([str(mut_exe)], timeout=90)
+                rc_mr, out_mr, _err_mr = CxxProgramBuild._run_kill_tree([str(mut_exe)], timeout=CxxProgramBuild.RUN)
                 self.assertNotEqual(rc_mr, 0, "uncaught exception mutant must exit non-zero")
                 lines_mr = out_mr.splitlines()
                 self.assertIn("STATIC_CTOR_BEFORE_MAIN", lines_mr)
@@ -855,7 +861,7 @@ class CxxProofSample(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={t['runtimes']}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=CxxProgramBuild.STEP,
             )
             self.assertEqual(rc_tc, 0, e_tc + o_tc)
             ninja_tls = (mut_tls_out / "build.ninja").read_text(encoding="utf-8")
@@ -870,7 +876,7 @@ class CxxProofSample(unittest.TestCase):
 
             rc_tb, o_tb, e_tb = CxxProgramBuild._run_kill_tree(
                 [str(t["cmake"]), "--build", str(mut_tls_out), "--target", "hello-cxx"],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertNotEqual(rc_tb, 0, "dropping -femulated-tls must fail the sample build")
             combined_tb = o_tb + e_tb
@@ -1061,7 +1067,7 @@ class AppBuildTierMeasurement(unittest.TestCase):
         cmd = [sys.executable, str(sdk_root / "tools/app_build.py"), str(app_dir), "--no-test", "--out", str(out_dir)]
         if any_sdk:
             cmd.append("--any-sdk")
-        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
+        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=CxxProgramBuild.BUILD)
         return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
 
     def test_norm_graph_path_preserves_case_across_separators(self):
@@ -1461,7 +1467,7 @@ class SourceCheck(unittest.TestCase):
             "vendor/include/kind.h": "typedef void *kind;\n"})
 
         def build():
-            code, out, err = CxxProgramBuild._run_kill_tree([sys.executable, str(ROOT / "tools/app_build.py"), str(self.root / "app"), "--no-test", "--any-sdk", "--out", str(self.root / "out")], timeout=600)
+            code, out, err = CxxProgramBuild._run_kill_tree([sys.executable, str(ROOT / "tools/app_build.py"), str(self.root / "app"), "--no-test", "--any-sdk", "--out", str(self.root / "out")], timeout=CxxProgramBuild.BUILD)
             return code, out + err
         code, said = build()
         self.assertEqual(code, 0, said[-3000:])  # the program for tests may name one, and data is no code
@@ -1664,6 +1670,13 @@ class ProgramLimits(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "missing hover_ms"):  # the number before the name of an import may be anything
             self.hold(None, data=WINDOW.replace(b"\0CreateWindowExW", b"\1CreateWindowExW"))
 
+    def test_a_program_that_says_no_window_is_started_whatever_its_file_looks_like(self):
+        for data in (WINDOW, WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")):
+            with mock.patch("program_limits.measure", return_value={"file_kb": 100, "opened": False, "ended": 3}), \
+                    mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Demo: a plain start opens no window and ends with 3"):
+                app_build.hold_limits([({"name": "Demo", "limits": {"no_window": "Windows starts it", "file_kb": 110}}, Path("Demo.exe"), data)], out)
+
     def test_a_window_without_limits_beside_others_is_refused_unless_it_is_marked_as_not_shipped(self):
         with tempfile.TemporaryDirectory() as out:
             app_build.hold_limits([], out)
@@ -1766,7 +1779,7 @@ class EffectiveTier(unittest.TestCase):
         cmd = [sys.executable, str(sdk_root / "tools/app_build.py"), str(app_dir), "--no-test", "--out", str(out_dir)]
         if any_sdk:
             cmd.append("--any-sdk")
-        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
+        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=CxxProgramBuild.BUILD)
         return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
 
     def test_effective_tier_20_case_table_and_errors(self):
@@ -2203,7 +2216,7 @@ class EffectiveTier(unittest.TestCase):
                 if part["name"] == "png":
                     part["tier"] = 3
             p_path.write_text(json.dumps(p_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
-            inc_rc, inc_out, inc_err = CxxProgramBuild._run_kill_tree([cmake_bin, "--build", str(mut_out)], timeout=120)
+            inc_rc, inc_out, inc_err = CxxProgramBuild._run_kill_tree([cmake_bin, "--build", str(mut_out)], timeout=CxxProgramBuild.STEP)
             self.assertNotEqual(inc_rc, 0, "raising png.tier must invalidate LINK_DEPENDS and fail TIER 0 build")
             self.assertIn("part 'png' requires tier 3, which is above tier 0", inc_err + inc_out)
 

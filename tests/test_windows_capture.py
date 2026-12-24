@@ -145,9 +145,9 @@ class WindowsCaptureUnitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as place, mock.patch.object(windows_capture, "is_wsl", return_value=True):
             for told, right in (("C:\\scratch", True), ("\\\\wsl.localhost\\Linux\\mnt\\r\\scratch", False), ("\\\\server\\share", False)):
                 with self.subTest(told), mock.patch.object(private_desktop, "_wsl_to_win", return_value=told):
-                    self.assertEqual(windows_capture._is_local_windows_drive_dir(Path(place)), right)
+                    self.assertEqual(windows_capture.is_local_windows_drive_dir(Path(place)), right)
             with mock.patch.object(private_desktop, "_wsl_to_win", return_value="C:\\scratch"):
-                self.assertFalse(windows_capture._is_local_windows_drive_dir(Path(place, "gone")))
+                self.assertFalse(windows_capture.is_local_windows_drive_dir(Path(place, "gone")))
 
     @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
     def test_the_first_scratch_place_on_a_disk_of_windows_is_taken_and_nothing_is_made_on_another(self):
@@ -171,7 +171,7 @@ class WindowsCaptureUnitTests(unittest.TestCase):
                 with mock.patch.object(windows_capture, "SDK_ROOT", sdk), mock.patch.object(windows_capture, "is_wsl", return_value=wsl), \
                         mock.patch.object(windows_capture, "SCRATCH", (str(r / "scratch"), str(c / "Temp"))), \
                         mock.patch.object(windows_capture.subprocess, "run", side_effect=answer or stalled), \
-                        mock.patch.object(windows_capture, "_is_local_windows_drive_dir", side_effect=drive):
+                        mock.patch.object(windows_capture, "is_local_windows_drive_dir", side_effect=drive):
                     return windows_capture._scratch_base_dir(app)
 
             def setting(place):

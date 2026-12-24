@@ -2,9 +2,9 @@
 """Prove a repository on Windows, from WSL: python3 tools/prove.py <repository folder>
 
 Builds the committed work in WSL, copies the committed tree and built programs
-to a Windows-local scratch folder (under paths.scratch in .conclave/local.toml
-or on another disk of Windows), runs Windows' own Python tests there, and cleans up the copy
-afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
+to a Windows-local scratch folder (under paths.scratch in .conclave/local.toml,
+else R:\\scratch, else C:\\Windows\\Temp), runs Windows' own Python tests there,
+and cleans up the copy afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
 """
 import argparse
 import errno
@@ -49,7 +49,7 @@ def windows_scratch_root(folder):
     """The folder for the copies, on a disk of Windows: a drive that is not mounted is a folder of WSL, and Windows would run over the network."""
     root = windows_capture._scratch_base_dir(Path(folder))
     if root is None:
-        raise SystemExit("error: no folder on a disk of Windows can be written")
+        raise SystemExit("error: no folder on a drive of Windows can be written: set paths.scratch in .conclave/local.toml")
     return root
 
 
