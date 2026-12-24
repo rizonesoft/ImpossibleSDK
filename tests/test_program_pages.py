@@ -265,9 +265,11 @@ class Readme(Program):
         sdk, git = self.own_sdk()
         (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
         program, listed = self.root.parent / "Never", sdk / "site/family.json"
-        for text, says in (("{", "family.json: "), (None, "the list of the family cannot be read")):
-            with self.subTest(says):
-                listed.write_text(text, encoding="utf-8") if text else listed.unlink()
+        damaged = listed.read_bytes().replace(b"Sudoku with", b"\xffudoku with")  # a list like any other, but for one byte that is no text
+        self.assertIn(b"\xff", damaged)
+        for case, data, says in (("no list", b"{", "family.json: "), ("one byte", damaged, "the list of the family cannot be read"), ("missing", None, "the list of the family cannot be read")):
+            with self.subTest(case):
+                listed.write_bytes(data) if data else listed.unlink()
                 git("commit", "-qam", "a list that is none")
                 made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", "Never", "--tier", "0", "--license", str(self.root.parent / "LICENSE")],
                                       capture_output=True, text=True, timeout=120)
