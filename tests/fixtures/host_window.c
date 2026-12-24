@@ -73,10 +73,49 @@ static int host_process(bool parent, bool preview) {
     return 0;
 }
 
+static WNDPROC shown;
+static int asked;
+static LRESULT CALLBACK count_asked(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
+    im_window *window = (im_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
+    if (message == WM_NCHITTEST && window && window->state && window->state->closing) asked++;
+    return shown(handle, message, wide, longer);
+}
+
+static bool close_on_key(im_window *window, const im_event *event) {
+    if (event->kind == IM_KEY_DOWN) im_window_close(window);
+    return true;
+}
+
+/* A fullscreen window with a hidden cursor closes from its own event while the pointer is over it, as a screensaver
+   does at a key. Giving the cursor back asks what is under the pointer, and that comes back to the window.
+   A state freed twice ends the program. */
+static int closes_once_under_the_pointer(void) {
+    im_monitor monitor;
+    if (!im_window_monitor(0, &monitor)) return 60;
+    im_window window = {.paint = draw, .event = close_on_key};
+    im_win_test_activation_result(1);
+    if (!im_window_open_fullscreen(&window, 0)) return 61;
+    HWND handle = window.state->native;
+    POINT middle = {monitor.x + monitor.width / 2, monitor.y + monitor.height / 2};
+    im_win_test_pointer_sample(&middle);
+    bool under = WindowFromPoint(middle) == handle && im_window_hide_cursor(&window, true);
+    shown = (WNDPROC)SetWindowLongPtrW(handle, GWLP_WNDPROC, (LONG_PTR)count_asked);
+    asked = 0;
+    SendMessageW(handle, WM_KEYDOWN, VK_SPACE, 1);
+    im_win_test_pointer_sample(NULL);
+    im_win_test_activation_result(-1);
+    if (!under) return 62;
+    if (!asked) return 64; /* Nothing came back while it closed, so this proves nothing. */
+    return window.state || window.failed || im_window_open_count() || IsWindow(handle) ? 63 : 0;
+}
+
 int im_main(void) {
     if (im_has_argument(L"--parent")) return host_process(true, false);
     if (im_has_argument(L"--preview")) return host_process(false, true);
     if (im_has_argument(L"--owned")) return host_process(false, false);
+    int once = closes_once_under_the_pointer();
+    if (once) return once;
+    paints = 0;
     im_monitor monitor;
     if (!im_window_monitor(0, &monitor) || !monitor.primary || monitor.width <= 0 || monitor.height <= 0) return 1;
     im_window w = {.paint=draw, .event=receive};
