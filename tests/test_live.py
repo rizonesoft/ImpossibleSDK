@@ -194,7 +194,7 @@ class ScrollBarComparison(unittest.TestCase):
         spec = {**self.specs["scroll_bar-disabled"], "scale": 1.0}
         part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
         parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Vertical {part}",
-                  "IsEnabled": False, "Patterns": [] if part == "Thumb" else ["Invoke"]}
+                  "IsEnabled": part == "Thumb", "Patterns": [] if part == "Thumb" else ["Invoke"]}
                  for part in part_labels]
         record = {
             "scale_mode": "native-1x",
@@ -226,6 +226,14 @@ class ScrollBarComparison(unittest.TestCase):
         scroll_bar_window.check_dump(spec, make_dump(), record)
         with self.assertRaises(AssertionError):
             scroll_bar_window.check_dump(spec, make_dump(thumb_flags=(1 | (1 << 10))), record)
+        bad_btn_parts = [{**p, "IsEnabled": True} if p["ControlType"] == "Button" and p["Name"].endswith("Small Decrease") else p for p in parts]
+        bad_btn_rec = {**record, "automation": {**record["automation"], "Children": bad_btn_parts}}
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(), bad_btn_rec)
+        bad_thumb_parts = [{**p, "IsEnabled": False} if p["ControlType"] == "Thumb" else p for p in parts]
+        bad_thumb_rec = {**record, "automation": {**record["automation"], "Children": bad_thumb_parts}}
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(), bad_thumb_rec)
 
     def test_a_frame_of_another_place_or_colour_is_refused(self):
         spec = self.specs["scroll_bar-grown"]

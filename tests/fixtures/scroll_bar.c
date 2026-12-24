@@ -411,6 +411,62 @@ static int arrows(void) {
     return 0;
 }
 
+static int contrast_track_and_thumb(void) {
+    static uint32_t square[200 * 200];
+    im_palette hc = {.theme = IM_CONTRAST};
+    for (int i = 0; i < IM_SLOT_COUNT; ++i) hc.slot[i] = 0xFF000000u;
+    hc.slot[IM_SLOT_COLOR_BUTTON_TEXT] = 0xFFFFFFFFu;
+    hc.slot[IM_SLOT_COLOR_WINDOW] = 0xFF000000u;
+    /* HighContrast Expanded track draws a 1 px border; Light Expanded does not. */
+    {
+        im_scroll_bar b;
+        im_scroll_bar_init(&b, &hc, false);
+        im_scroll_bar_set_range(&b, 0, D(300), D(100));
+        im_scroll_bar_set_value(&b, D(100));
+        im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_MOUSE_INDICATOR, 0);
+        im_scroll_bar_layout(&b, (im_rect){0, 0, D(12), D(160)}, IM_ONE);
+        im_scroll_bar_set_always_show(&b, true, 0);
+        for (size_t i = 0; i < 200 * 200; ++i) square[i] = 0xFF202020u;
+        im_surface s = {.pixels = square, .width = 200, .height = 200, .stride = 200, .scale = IM_ONE, .palette = hc};
+        CHECK(im_scroll_bar_draw(&b, &s, heap, 2000));
+        CHECK((square[80 * 200 + 0] & 0xFFu) > 0x80u && (square[80 * 200 + 11] & 0xFFu) > 0x80u);
+        im_scroll_bar_destroy(&b);
+
+        im_palette lt = light;
+        for (int i = 0; i < IM_SLOT_COUNT; ++i) lt.slot[i] = 0xFF404040u;
+        im_scroll_bar_init(&b, &lt, false);
+        im_scroll_bar_set_range(&b, 0, D(300), D(100));
+        im_scroll_bar_set_value(&b, D(100));
+        im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_MOUSE_INDICATOR, 0);
+        im_scroll_bar_layout(&b, (im_rect){0, 0, D(12), D(160)}, IM_ONE);
+        im_scroll_bar_set_always_show(&b, true, 0);
+        for (size_t i = 0; i < 200 * 200; ++i) square[i] = 0xFFFFFFFFu;
+        s.palette = lt;
+        CHECK(im_scroll_bar_draw(&b, &s, heap, 2000));
+        CHECK(square[80 * 200 + 0] == square[80 * 200 + 1] && square[80 * 200 + 11] == square[80 * 200 + 10]);
+        im_scroll_bar_destroy(&b);
+    }
+    /* HighContrast Collapsed thumb (2 px wide) uses elliptical rx=1, ry=3 corners. */
+    {
+        im_scroll_bar b;
+        im_scroll_bar_init(&b, &hc, false);
+        im_scroll_bar_set_range(&b, 0, D(300), D(100));
+        im_scroll_bar_set_value(&b, D(100));
+        im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_MOUSE_INDICATOR, 0);
+        im_scroll_bar_layout(&b, (im_rect){0, 0, D(12), D(200)}, IM_ONE);
+        im_rect r;
+        CHECK(im_scroll_bar_thumb_ink(&b, 0, &r));
+        int top = r.top >> 16, left = r.left >> 16;
+        for (size_t i = 0; i < 200 * 200; ++i) square[i] = 0xFF000000u;
+        im_surface s = {.pixels = square, .width = 200, .height = 200, .stride = 200, .scale = IM_ONE, .palette = hc};
+        CHECK(im_scroll_bar_draw(&b, &s, heap, 0));
+        unsigned row1 = square[(top + 1) * 200 + left] & 0xFFu;
+        CHECK(row1 > 0u && row1 < 255u);
+        im_scroll_bar_destroy(&b);
+    }
+    return 0;
+}
+
 static int page(void) {
     for (int theme = 0; theme < 3; ++theme) {
         for (int rtl = 0; rtl < 2; ++rtl) {
@@ -431,5 +487,6 @@ int main(void) {
     im_scroll_bar_init(NULL, NULL, false);
     im_scroll_bar_destroy(NULL);
     CHECK(!strcmp(im_template_scroll_bar(), im_templates[IM_TEMPLATE_SCROLL_BAR].key));
-    return ratios() || places() || growing() || pressing() || dragging() || automation() || arrows() || page();
+    return ratios() || places() || growing() || pressing() || dragging() || automation() || arrows() ||
+           contrast_track_and_thumb() || page();
 }

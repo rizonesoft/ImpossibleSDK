@@ -172,7 +172,8 @@ def check_dump(spec, data, record):
     if ref_children != want_visible or got_visible != want_visible:
         raise AssertionError(f"{spec['id']}: children SDK {got_visible}, WinUI {ref_children}, want {want_visible}")
     for child in raw_children:
-        if child.get("IsEnabled") is not enabled:
+        want_child_enabled = enabled or child["ControlType"] == "Thumb"
+        if child.get("IsEnabled") is not want_child_enabled:
             raise AssertionError(f"{spec['id']}: WinUI child {child.get('Name')!r} IsEnabled={child.get('IsEnabled')!r}")
         if ("Invoke" in (child.get("Patterns") or ())) != (child["ControlType"] != "Thumb"):
             raise AssertionError(f"{spec['id']}: WinUI child {child.get('Name')!r} Patterns={child.get('Patterns')!r}")

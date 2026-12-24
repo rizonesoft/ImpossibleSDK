@@ -345,6 +345,37 @@ static void fill_round(im_surface *s, im_rect dips, uint32_t argb) {
     im_fill_argb(s, r, (im_radii){radius, radius, radius, radius}, argb);
 }
 
+/* WinUI CreateRoundedRect clamps rx and ry independently against half width and half height,
+   so a narrow collapsed thumb (e.g. 2x28 with CornerRadius=3) gets elliptical (1,3) corners. */
+static bool fill_thumb(im_surface *s, im_allocator alloc, im_rect dips, im_fixed corner_dip, uint32_t argb) {
+    if (!(argb >> 24)) return true;
+    im_rect r = in_pixels(dips, s->scale);
+    im_fixed w = r.right - r.left, h = r.bottom - r.top;
+    im_fixed rad = pixels(corner_dip, s->scale);
+    im_fixed rx = rad < w / 2 ? rad : w / 2;
+    im_fixed ry = rad < h / 2 ? rad : h / 2;
+    if (rx == ry) {
+        im_fill_argb(s, r, (im_radii){rx, rx, rx, rx}, argb);
+        return true;
+    }
+    /* (1 - ARC_AS_BEZIER) = 0.4477152502 -> 29341 in Q16.16. */
+    im_fixed bx = (im_fixed)(((int64_t)rx * 29341 + 32768) >> 16);
+    im_fixed by = (im_fixed)(((int64_t)ry * 29341 + 32768) >> 16);
+    im_path_seg segs[10] = {
+        {.cmd = IM_PATH_MOVE, .x1 = r.left, .y1 = r.top + ry},
+        {.cmd = IM_PATH_CUBIC, .x1 = r.left, .y1 = r.top + by, .x2 = r.left + bx, .y2 = r.top, .x3 = r.left + rx, .y3 = r.top},
+        {.cmd = IM_PATH_LINE, .x1 = r.right - rx, .y1 = r.top},
+        {.cmd = IM_PATH_CUBIC, .x1 = r.right - bx, .y1 = r.top, .x2 = r.right, .y2 = r.top + by, .x3 = r.right, .y3 = r.top + ry},
+        {.cmd = IM_PATH_LINE, .x1 = r.right, .y1 = r.bottom - ry},
+        {.cmd = IM_PATH_CUBIC, .x1 = r.right, .y1 = r.bottom - by, .x2 = r.right - bx, .y2 = r.bottom, .x3 = r.right - rx, .y3 = r.bottom},
+        {.cmd = IM_PATH_LINE, .x1 = r.left + rx, .y1 = r.bottom},
+        {.cmd = IM_PATH_CUBIC, .x1 = r.left + bx, .y1 = r.bottom, .x2 = r.left, .y2 = r.bottom - by, .x3 = r.left, .y3 = r.bottom - ry},
+        {.cmd = IM_PATH_LINE, .x1 = r.left, .y1 = r.top + ry},
+        {.cmd = IM_PATH_CLOSE},
+    };
+    return im_path_fill_argb(s, alloc, &(im_path_data){segs, 10, IM_FILL_NON_ZERO}, argb);
+}
+
 /* Each brush has its own colour in the contrast theme, so no part needs a rule of its own there. */
 _Static_assert(IM_THEME_HIGH_CONTRAST == IM_CONTRAST, "the contrast theme moved");
 
@@ -423,8 +454,23 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
     }
     if (shown(ctl) == IM_SCROLL_BAR_TOUCH_INDICATOR) return true;
     im_fixed track = im_engine_states_sample_fixed(&ctl->sm, n->track, "Opacity", now_ms, 0);
+    im_fixed track_op = (im_fixed)((int64_t)track * all / IM_ONE);
     uint32_t back = im_engine_states_sample_color(&ctl->sm, n->track, "Fill", now_ms, ink_of(&p, IM_BRUSH_ScrollBarTrackFill));
-    fill_round(surface, ctl->bounds, faded(back, (im_fixed)((int64_t)track * all / IM_ONE)));
+    fill_round(surface, ctl->bounds, faded(back, track_op));
+    im_fixed border = value_of(ctl, IM_VALUE_ScrollBarTrackBorderThemeThickness);
+    if (border > 0 && track_op > 0) {
+        uint32_t stroke = im_engine_states_sample_color(&ctl->sm, n->track, "Stroke", now_ms,
+                                                        ink_of(&p, IM_BRUSH_ScrollBarTrackStroke));
+        uint32_t edge = faded(stroke, track_op);
+        if (edge >> 24) {
+            im_rect pr = in_pixels(ctl->bounds, surface->scale);
+            im_fixed t = pixels(border, surface->scale);
+            im_fixed w = pr.right - pr.left, h = pr.bottom - pr.top;
+            im_fixed rad = (w < h ? w : h) / 2 - t / 2;
+            if (rad < 0) rad = 0;
+            im_stroke_argb(surface, pr, (im_radii){rad, rad, rad, rad}, t, edge);
+        }
+    }
     bool ok = true;
     for (int more = 0; more < 2; ++more) {
         im_fixed o = im_engine_states_sample_fixed(&ctl->sm, more ? n->small_increase : n->small_decrease, "Opacity", now_ms, 0);
@@ -435,7 +481,8 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
     im_fixed o = im_engine_states_sample_fixed(&ctl->sm, n->thumb, "Opacity", now_ms, 0);
     uint32_t ink = im_engine_states_sample_color(&ctl->sm, n->thumb, "Background", now_ms,
                                                  ink_of(&p, IM_BRUSH_ScrollBarPanningThumbBackground));
-    fill_round(surface, r, faded(ink, (im_fixed)((int64_t)o * all / IM_ONE)));
+    ok &= fill_thumb(surface, alloc, r, value_of(ctl, IM_VALUE_ScrollBarCornerRadius),
+                     faded(ink, (im_fixed)((int64_t)o * all / IM_ONE)));
     return ok;
 }
 
