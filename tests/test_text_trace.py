@@ -295,6 +295,9 @@ class TextTraceTest(unittest.TestCase):
                     if replay.state()[0] == want[0]:
                         replay.select(step["at"], step["length"]).ask("told")  # so that the steps after it say something of their own
                 replay.real = step
+            # What the program itself does at the very end is told after the recording has ended.
+            if late and there and not same_order(heard, there, step["what"], same, False):
+                wrong.append(f"at the end: told {heard!r}, there {there!r}")
             return wrong
 
     def test_it_does_what_the_real_one_did(self):

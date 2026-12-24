@@ -322,6 +322,9 @@ class TestControlTextBox(unittest.TestCase):
                 box.key("V", CTRL)
                 self.assertEqual(box.stands, before, trouble)
                 self.assertEqual(bool(box("key", KEYS["F10"], SHIFT).menu & 4), trouble in (3, 4), trouble)  # Paste is in the menu
+            before = box("trouble", 6).stands  # more than it takes: not in the menu, as nothing would come
+            self.assertFalse(box("key", KEYS["F10"], SHIFT).menu & 4)
+            self.assertEqual(box.key("V", CTRL).stands, before)
             box("trouble").key("V", CTRL)
             self.assertEqual(box.text, "one old three four")
             box.key("Z", CTRL)
@@ -552,6 +555,32 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual((box.anchor, box.active), (0, 0))
             self.assertTrue(box.at("@up", box.x_of(16), 16).menu)
 
+    def test_a_finger_that_held_leaves_nothing_behind(self):
+        """After it, and after another one that came while it held, a finger scrolls as the first one of all does."""
+        def drag(box):
+            box("time", 700)("wheel", 640 * 5, 640 * 5, 1200)("time", 700).at("#down", 60, 80)
+            for step in range(1, 11):
+                box("time", 16).at("#move", 60, 80 - 5 * step)
+            down = box.down
+            box("time", 300).at("#up", 60, 30)
+            return down
+        with self.box(LINES, 200, 100, lines=0) as box:
+            first = drag(box)
+            self.assertGreater(first, 30)
+            box.at("@down", 60, 40)("time", 1200)
+            self.assertTrue(box.at("@up", 60, 40).menu)
+            self.assertEqual(drag(box), first)
+            box.at("@down", 60, 40)("time", 1200).at("#down", 90, 40).at("#up", 90, 40).at("@up", 60, 40)
+            self.assertEqual(drag(box), first)
+
+    def test_a_pointer_that_is_far_away(self):
+        least, most = -2 ** 31, 2 ** 31 - 1
+        with self.box(LINES, 200, 100, lines=0) as box:
+            for x in (least, 0, most):
+                for y in (least, 0, most):
+                    box("select", 0, 0).at("down", 20, 20)("far", x, y)("time", 200)("far", y, x)("time", 200).at("up", 20, 20)
+                    box.at("@down", 20, 20)("time", 16)("@far", x, y)("time", 200)("@far", y, x)("time", 16).at("@up", 20, 20)("time", 1200)
+
     def test_a_finger_scrolls(self):
         with self.box(LINES, 200, 100, lines=0) as box:
             told = box.selections
@@ -597,6 +626,23 @@ class TestControlTextBox(unittest.TestCase):
             box("focus", 1)("read_only", 1)
             self.assertEqual(box("compose", 1, 0, 1, "y").done, 0)
             self.assertEqual(box("read_only", 0)("compose", 1, 0, 1, b"\xff").done, 0)
+
+    def test_what_is_composed_goes_in_before_anything_else(self):
+        """Whatever the user, the program or a client does meanwhile: what was shown stands in the text first."""
+        what = {"undo": lambda box: box("do", 3), "redo": lambda box: box("do", 3)("do", 4), "cut": lambda box: box("compose")("select", 1, 3)("compose", 1, 0, 1, "xy")("do", 0),
+                "paste": lambda box: box("clip", text="P")("do", 2), "all": lambda box: box("do", 5), "select": lambda box: box("select", 1, 2),
+                "client": lambda box: box.peer(2, 1, 2) and box("time", 0), "menu": lambda box: box.at("right", 30, 16),
+                "held": lambda box: box.at("@down", 30, 16)("time", 1200).at("@up", 30, 16)}
+        wants = {"undo": ("", ""), "redo": ("abcxy", ""), "cut": ("axy", ""), "paste": ("abcxyP", ""), "all": ("abcxy", "abcxy"),
+                 "select": ("abcxy", "b"), "client": ("abcxy", "b"), "menu": ("abcxy", ""), "held": ("abcxy", "")}
+        for name, do in what.items():
+            with self.subTest(name), self.box() as box:
+                box.type("abc")("compose", 1, 0, 1, "xy")
+                self.assertEqual(box.text, "abc")
+                do(box)
+                self.assertEqual((box.text, box.chosen), wants[name])
+                box.type("z")
+                self.assertIn("z", box.text)
 
     def test_the_host_knows_what_is_wanted_and_where(self):
         """The keyboard on the screen and the window of an input method: only for a box with the focus that can be written in."""
@@ -671,6 +717,27 @@ class TestControlTextBox(unittest.TestCase):
             box("lines", 1, 0)("most", 0)
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
+    def test_what_a_client_hears_later(self):
+        """Another description, a rule that refuses, and a part of the window that is switched off with the box in it."""
+        with self.box() as box:
+            box("labels", 1, 1, 0).peer()
+            self.assertEqual(box.ask("help"), "[]")
+            box("labels", 1, 1, 1)
+            self.assertEqual(box.ask("help"), "[Description]")
+            box("labels", 1, 1, 0)
+            self.assertEqual(box.ask("help"), "[]")
+            self.assertEqual(box.ask("above"), "101")
+            box("set", text="one")("no_digit", 1)
+            seen = box.peer(1, text="1")
+            self.assertEqual((seen["result"] != 0, seen["value"], box("set", text="2").done), (True, "one", 0))
+            self.assertEqual(box.peer(1, text="two")["result"], 0)
+
+    def test_more_than_a_text_can_be(self):
+        with self.box("one") as box:
+            box.peer()
+            for client in (0, 1):
+                self.assertEqual((box("huge", client).done, box.text), (0, "one"))
+
     def test_from_right_to_left(self):
         with self.box("\u05d0\u05d1\u05d2") as box:
             box("rtl", 1)("place", 420, 0, 100)
@@ -727,6 +794,7 @@ class TestControlTextBox(unittest.TestCase):
                         box("clip", text="PP")("select", 3, 3)("char", 49)("select", 0, 3).ask("told")
                         box("answers", ord(where), what)
                         box.left = None
+                        had = box.text
                         change(box)
                         told = box.ask("told")
                         if where not in told:
@@ -736,6 +804,8 @@ class TestControlTextBox(unittest.TestCase):
                         if where == "a" and what == SET:
                             self.assertEqual((box.text, box.anchor, box.active, box.undo), ("nested", 0, 0, 0))
                             self.assertEqual(told.count("t"), 1)
+                        if where == "a" and what == SELECT:
+                            self.assertEqual((box.text, box.anchor, box.active, told), (had, 0, 0, "[sas]" if name == "over" else "[as]"))
                         if where == "a" and what == UNDO:
                             self.assertEqual((box.text, box.redo), (WORDS, 1))
                         if where == "a" and what == COMMIT:

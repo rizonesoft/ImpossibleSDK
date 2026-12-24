@@ -4,14 +4,16 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import private_desktop
 
 
 def built(name, folder, *options):
-    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time with these options as well.
+    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled two files at a time with these options as well.
     A folder in IMPOSSIBLE_OBJECTS keeps what was compiled: tools/check_control.py builds a control four times with one file changed."""
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
@@ -19,7 +21,7 @@ def built(name, folder, *options):
     folder, parts = pathlib.Path(folder), ROOT / "parts" / "unicode"
     # Arithmetic that C leaves open ends the program, where the compiler can see to that without a library.
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
-    if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
+    if private_desktop.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
         watch = []
     watch += options
     sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
@@ -28,7 +30,7 @@ def built(name, folder, *options):
         sources.append(ROOT / "samples" / "gallery" / "scroll_view.c")  # the page that the live comparison paints
 
     def run(*command):
-        done = subprocess.run([cc, *watch, *command], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([cc, *watch, *command], capture_output=True, text=True, timeout=300)  # and ends all that it started
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
 
@@ -51,7 +53,7 @@ def built(name, folder, *options):
             shutil.copyfile(made, copy)
 
     objects = [folder / "_".join(source.relative_to(ROOT).with_suffix(".o").parts) for source in sources]
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(2) as pool:
         list(pool.map(compiled, sources, objects))
     exe = folder / (name + (".exe" if os.name == "nt" else ""))
     run(*objects, "-o", exe)

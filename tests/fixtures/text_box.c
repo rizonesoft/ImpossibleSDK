@@ -42,7 +42,7 @@ static char clip[1 << 19];
 static size_t clip_len;
 
 /* What goes wrong with the clipboard: 1 it cannot be read, 2 it cannot be written, 3 it is taken away between its length and its text,
-   4 a longer text comes there in between, 5 it is not there at all. */
+   4 a longer text comes there in between, 5 it is not there at all, 6 it has 17 MiB. */
 static int trouble;
 
 static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
@@ -55,7 +55,7 @@ static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len
         if (cap) buf[cap - 1u] = 0;
         return IM_HOST_OK;
     }
-    *out_len = clip_len;
+    *out_len = trouble == 6 ? (size_t)17 << 20 : clip_len;
     if (buf && cap) {
         const size_t n = clip_len < cap - 1u ? clip_len : cap - 1u;
         memcpy(buf, clip, n);
@@ -247,9 +247,9 @@ int main(int argc, char **argv) {
         memcpy(text, bytes, n);
         im_input_event ev = {.timestamp_ms = now, .mods = (uint32_t)c, .dev_x = (im_fixed)(((int64_t)a * IM_ONE / 64 * scale) >> 16),
                              .dev_y = (im_fixed)(((int64_t)b * IM_ONE / 64 * scale) >> 16)};
-        const bool finger = word[0] == '@', pen = word[0] == '!'; /* instead of the mouse */
+        const bool finger = word[0] == '@' || word[0] == '#', pen = word[0] == '!'; /* instead of the mouse */
         const char *what = word + (finger || pen);
-        if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 7;
+        if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = word[0] == '@' ? 7 : 8; /* and another finger */
         if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 9, ev.mods = 0, ev.pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, ev.pen_flags = (uint32_t)c;
         clock_ms = now;
         bool event = true;
@@ -260,6 +260,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(what, "cancel")) ev.kind = IM_INPUT_POINTER_CANCEL;
         else if (!strcmp(what, "leave")) ev.kind = IM_INPUT_POINTER_LEAVE;
         else if (!strcmp(what, "wheel")) ev.kind = IM_INPUT_POINTER_WHEEL, ev.wheel_dy = (int32_t)c, ev.mods = 0;
+        else if (!strcmp(what, "far")) ev.kind = IM_INPUT_POINTER_MOVE, ev.dev_x = (int32_t)a, ev.dev_y = (int32_t)b;
         else if (!strcmp(what, "key")) ev.kind = IM_INPUT_KEY_DOWN, ev.key = (int32_t)a, ev.mods = (uint32_t)b;
         else if (!strcmp(what, "char")) ev.kind = IM_INPUT_TEXT, ev.codepoint = (uint32_t)a;
         else event = false;
@@ -310,6 +311,44 @@ int main(int argc, char **argv) {
             printf("[%s]\n", told);
             fflush(stdout);
             told_len = 0;
+            free(text);
+            continue;
+        }
+        else if (!strcmp(word, "huge")) {
+            /* More than any text can be, by the program or by a client; nothing of it is there to be read. */
+            const size_t much = SIZE_MAX > UINT32_MAX ? (size_t)((uint64_t)UINT32_MAX + 2u) : SIZE_MAX;
+            done = a ? im_peer_set_value(&tree, peer, "a", much) == IM_PEER_OK : im_text_box_set_text(&tb, "a", much, now);
+            done = done || im_edit_paste(&tb.edit, "a", much) != IM_EDIT_NO_MEMORY || im_edit_put(&tb.edit, "a", much) != IM_EDIT_NO_MEMORY;
+        }
+        else if (!strcmp(word, "help")) {
+            im_peer_info info;
+            memset(&info, 0, sizeof info);
+            (void)im_peer_get_info(&tree, peer, &info);
+            printf("[%s]\n", info.help_text ? info.help_text : "");
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "above")) {
+            /* What a client hears of a box whose own switch stays on: with what holds it on, off, and on again. */
+            im_tree nodes;
+            im_node *all, *own;
+            const im_allocator plain = {take, again, drop, NULL};
+            if (!im_tree_init(&nodes, plain) || !(all = im_tree_create_node(&nodes, IM_ELEM_STACK_PANEL, "all")) ||
+                !(own = im_tree_create_node(&nodes, IM_ELEM_BORDER, "box")) || !im_tree_append_child(&nodes, all, own)) return 1;
+            nodes.root = all;
+            im_text_box_attach_node(&tb, own, &palette);
+            for (int i = 0; i < 3; i++) {
+                im_peer_info info;
+                memset(&info, 0, sizeof info);
+                im_engine_node_set_enabled(all, i != 1);
+                im_text_box_layout(&tb, bounds, scale, now);
+                (void)im_peer_get_info(&tree, peer, &info);
+                printf("%d", (info.state_flags & IM_PEER_STATE_ENABLED) != 0u);
+            }
+            printf("\n");
+            fflush(stdout);
+            im_text_box_attach_node(&tb, NULL, &palette);
+            im_tree_destroy(&nodes);
             free(text);
             continue;
         }
@@ -386,7 +425,10 @@ int main(int argc, char **argv) {
             surface.pixels = pixels, surface.width = width, surface.height = height, surface.stride = width, surface.scale = IM_ONE;
             im_accent_fill_palette(&surface.palette, 0xff0078d4u);
             static long took[2][512];
+            const uint32_t len = tb.edit.len;
+            long moved = 0;
             for (long i = 0; i < 2 * a && i < 1024; i++) {
+                const im_fixed down = tb.view.scroller.axis[1].offset;
                 const clock_t from = clock();
                 ev.kind = i & 1 ? IM_INPUT_POINTER_WHEEL : IM_INPUT_TEXT;
                 ev.codepoint = 'a' + (uint32_t)(i / 2 % 26), ev.wheel_dy = i & 2 ? 120 : -120, ev.mods = 0;
@@ -396,12 +438,13 @@ int main(int argc, char **argv) {
                 (void)im_text_box_step(&tb, now);
                 im_text_box_draw(&tb, &surface, now);
                 const long us = (long)((double)(clock() - from) * 1e6 / CLOCKS_PER_SEC);
+                moved += (i & 1) && tb.view.scroller.axis[1].offset != down;
                 long *in = took[i & 1], at = i / 2;
                 while (at && in[at - 1] > us) in[at] = in[at - 1], at--;
                 in[at] = us;
             }
             free(pixels);
-            printf("%ld %ld %ld %ld\n", took[0][a / 2], took[0][a - 1], took[1][a / 2], took[1][a - 1]);
+            printf("%ld %ld %u %ld\n", took[0][a / 2], took[1][a / 2], tb.edit.len - len, moved);
             fflush(stdout);
             free(text);
             continue;

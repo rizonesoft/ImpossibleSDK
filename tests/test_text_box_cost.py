@@ -28,8 +28,10 @@ class TextBoxCostTest(unittest.TestCase):
         60 edits and of 60 steps, in time of the processor, of the optimized program, in the best of ten tries, because other programs on
         the same cores take their caches away. Something that costs more by itself has no such try."""
         def took(box):
-            edit, _, wheel, _ = map(int, box.ask("cost", 60).split())
+            edit, wheel, more, moved = map(int, box.ask("cost", 60).split())
             self.assertTrue(edit > 0 and wheel > 0)
+            self.assertEqual(more, 60)  # every letter came in
+            self.assertGreaterEqual(moved, 30)  # and the wheel scrolled: every turn, or every other one where the text ends
             return edit, wheel
 
         with tempfile.TemporaryDirectory() as folder:

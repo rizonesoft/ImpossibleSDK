@@ -169,9 +169,10 @@ void im_edit_forget(im_edit *e) {
 
 /* Put `in` where [start, end) stands. Everything that can fail comes before the first change. */
 static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving in, bool join, uint32_t anchor, uint32_t active) {
+    if (in.len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY; /* before it is counted: a letter in another case is up to 3 bytes for 2 */
     uint32_t old_len = end - start, new_len = length(in), len = e->len - old_len + new_len;
     if (!old_len && !new_len) return IM_EDIT_SAME;
-    if ((uint64_t)e->len + new_len > INT32_MAX - 1u) return IM_EDIT_NO_MEMORY;
+    if ((uint64_t)e->len + new_len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     if (e->allow) {
         const im_allocator alloc = e->alloc;
         bool overtaken = false, *outer = e->overtaken;
@@ -236,6 +237,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
 /* What the user brings in: within the limit, in the case that is asked for. A line end at the end of the selection stays. */
 static im_edit_result bring(im_edit *e, uint32_t anchor, uint32_t active, const char *utf8, size_t len, bool join) {
     if (e->read_only) return IM_EDIT_SAME;
+    if (len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     uint32_t start = anchor < active ? anchor : active, end = anchor < active ? active : anchor;
     arriving in = {.from = utf8, .len = len, .many_lines = e->many_lines, .casing = e->casing, .units = UINT32_MAX};
     bool only_line_end = len == 1u && (utf8[0] == '\n' || utf8[0] == '\r');
@@ -375,8 +377,11 @@ static uint32_t between(const im_edit *e, uint32_t at) {
 }
 
 void im_edit_select(im_edit *e, uint32_t anchor, uint32_t active) {
-    e->anchor = between(e, anchor);
-    e->active = between(e, active);
+    anchor = between(e, anchor);
+    active = between(e, active);
+    if (anchor != e->anchor || active != e->active) overtake(e);
+    e->anchor = anchor;
+    e->active = active;
 }
 
 void im_edit_move(im_edit *e, uint32_t anchor, uint32_t active) {
