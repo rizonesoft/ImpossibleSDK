@@ -356,6 +356,53 @@ static int page(void) {
     return 0;
 }
 
+static int contrast_backplate(void) {
+    im_palette p = {IM_CONTRAST, {0}};
+    p.slot[IM_SLOT_COLOR_WINDOW] = 0xFF102030u;
+    p.slot[IM_SLOT_COLOR_WINDOW_TEXT] = 0xFFF0F0F0u;
+    p.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xFF00C0FFu;
+    p.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xFF000000u;
+    im_info_badge_options cases[2];
+    cases[0] = plain();
+    cases[0].palette = p;
+    cases[0].value = 42;
+    cases[1] = plain();
+    cases[1].palette = p;
+    cases[1].kind = IM_INFO_BADGE_CRITICAL;
+    cases[1].symbol = true;
+    for (int i = 0; i < 2; ++i) {
+        im_info_badge b;
+        im_info_badge_init(&b);
+        CHECK(im_info_badge_update(&b, &cases[i], 0));
+        im_rect owner = {D(8), D(8), D(8) + b.width, D(8) + b.height};
+        CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+        im_surface s = {pixels, 64, 64, 64, p, IM_ONE, NULL, NULL, NULL, false};
+        for (size_t k = 0; k < 64u * 64u; ++k) pixels[k] = 0xFF123456u;
+        CHECK(im_info_badge_draw(&b, &s));
+        bool saw_plate = false, saw_ink = false;
+        int x0 = (b.bounds.left + b.content.left) / IM_ONE;
+        int y0 = (b.bounds.top + b.content.top) / IM_ONE;
+        int x1 = (b.bounds.left + b.content.right + IM_ONE - 1) / IM_ONE;
+        int y1 = (b.bounds.top + b.content.bottom + IM_ONE - 1) / IM_ONE;
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                uint32_t rgb = pixels[y * 64 + x] & 0xFFFFFFu;
+                if (rgb == 0x102030u) saw_plate = true;
+                if (rgb != 0x102030u && rgb != 0x123456u) {
+                    /* Anti-aliased foreground blended from COLOR_WINDOW toward COLOR_WINDOW_TEXT. */
+                    int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, bl = rgb & 0xFF;
+                    if (r > 0x80 && g > 0x80 && bl > 0x80) saw_ink = true;
+                }
+            }
+        }
+        if (!saw_plate || !saw_ink) fprintf(stderr, "case %d: saw_plate=%d saw_ink=%d box=%d,%d..%d,%d\n", i, saw_plate, saw_ink, x0, y0, x1, y1);
+        CHECK(saw_plate && saw_ink);
+        im_info_badge_destroy(&b);
+    }
+    CHECK(!heap.live);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     static unsigned char data[1536 * 1024];
     FILE *f = argc == 2 ? fopen(argv[1], "rb") : NULL;
@@ -365,5 +412,5 @@ int main(int argc, char **argv) {
     CHECK(im_font_init(&font, data, n));
     CHECK(!strcmp(im_template_info_badge(), IM_INFO_BADGE_TEMPLATE_KEY));
     CHECK(!strcmp(im_template_info_badge(), im_templates[IM_TEMPLATE_INFO_BADGE].key));
-    return sizes() || refusals() || corners() || input() || automation() || page();
+    return sizes() || refusals() || corners() || input() || automation() || page() || contrast_backplate();
 }

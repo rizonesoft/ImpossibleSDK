@@ -212,6 +212,14 @@ static im_fixed pixels(im_fixed dip, im_fixed scale) {
 /* Each brush has its own colour in the contrast theme, so no kind needs a rule of its own there. */
 _Static_assert(IM_THEME_HIGH_CONTRAST == IM_CONTRAST, "the contrast theme moved");
 
+static void draw_plate(im_surface *s, im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, uint32_t bg) {
+    im_fixed pl = left & ~(IM_ONE - 1);
+    im_fixed pt = top & ~(IM_ONE - 1);
+    im_fixed pr = (right + IM_ONE - 1) & ~(IM_ONE - 1);
+    im_fixed pb = (bottom + IM_ONE - 1) & ~(IM_ONE - 1);
+    if (pr > pl && pb > pt) im_fill_argb(s, (im_rect){pl, pt, pr, pb}, (im_radii){0}, bg);
+}
+
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     if (!badge || !surface || !surface->pixels || surface->scale <= 0) return false;
     if (badge->width <= 0) return true;
@@ -227,7 +235,14 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
                  b.left + badge->content.right, b.top + badge->content.bottom};
     if (!badge->text_len) {
         im_icon_id icon = icon_of(o);
-        return icon == IM_ICON_NONE || im_icon_draw(&s, o->alloc, icon, IM_ICON_REGULAR, c, ink, ink, o->flow_rtl);
+        if (icon == IM_ICON_NONE) return true;
+        if (o->palette.theme == IM_CONTRAST && o->symbol) {
+            draw_plate(&s, pixels(c.left, s.scale), pixels(c.top, s.scale),
+                       pixels(c.right, s.scale), pixels(c.bottom, s.scale),
+                       o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+            ink = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
+        }
+        return im_icon_draw(&s, o->alloc, icon, IM_ICON_REGULAR, c, ink, ink, o->flow_rtl);
     }
     im_fixed size = number_size(o);
     if (o->value < 0) {
@@ -238,7 +253,12 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     t.color = ink;
     im_text_layout text;
     if (!im_text_layout_build(&text, o->alloc, badge->text, badge->text_len, &t)) return false;
-    bool ok = im_text_layout_draw(&s, o->alloc, &text, &t, pixels(c.left, s.scale), pixels(c.top, s.scale));
+    im_fixed tx = pixels(c.left, s.scale), ty = pixels(c.top, s.scale);
+    if (o->palette.theme == IM_CONTRAST) {
+        draw_plate(&s, tx, ty, tx + text.width, ty + text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+        t.color = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
+    }
+    bool ok = im_text_layout_draw(&s, o->alloc, &text, &t, tx, ty);
     im_text_layout_destroy(&text);
     return ok;
 }
