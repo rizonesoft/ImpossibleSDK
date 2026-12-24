@@ -12965,5 +12965,305 @@
   "defects": [],
   "drawing": "df97d0a1d14acd24",
   "reviewed": "2026-12-24"
+ },
+ "AccessibilityMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3603d4f67f32ef0b",
+  "reviewed": "2026-12-24"
+ },
+ "AccessibilityQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1acb81aa36dccf8",
+  "reviewed": "2026-12-24"
+ },
+ "FlashSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a303801a57788fe7",
+  "reviewed": "2026-12-24"
+ },
+ "CircleMultipleHintCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd3fb95064ba7391",
+  "reviewed": "2026-12-24"
+ },
+ "CircleMultipleSubtractCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "55b4ebb6e917e55d",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3e833d6d7ed318ef",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCenterLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb8326b4270893ac",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e9c0e29c0dc4efa",
+  "reviewed": "2026-12-24"
+ },
+ "CreditCardToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ce6a69a97bbaf48c",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingBankToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b513afb075279dd",
+  "reviewed": "2026-12-24"
+ },
+ "ShiftsDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "addc717ac43cd80c",
+  "reviewed": "2026-12-24"
+ },
+ "TextProofingToolsAbc": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b8c818db38fc10f",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCrossBrush": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4581c36c4e1c2813",
+  "reviewed": "2026-12-24"
+ },
+ "ColorLineAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5614a810993506f7",
+  "reviewed": "2026-12-24"
+ },
+ "ColorBackgroundAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f048796cb730863b",
+  "reviewed": "2026-12-24"
+ },
+ "LiveOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "880a1f84232edea3",
+  "reviewed": "2026-12-24"
+ },
+ "WindowAdOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "057a0cb12669ab0f",
+  "reviewed": "2026-12-24"
+ },
+ "TranslateOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a9997d3c87cf0629",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleCommunication": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "219f6773e63bcb10",
+  "reviewed": "2026-12-24"
+ },
+ "VideoClipOptimize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "94898d9167d19712",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleCarProfileClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a88a9542a6a58e2b",
+  "reviewed": "2026-12-24"
+ },
+ "ImageStyleGuide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b29426c6e003e32",
+  "reviewed": "2026-12-24"
+ },
+ "GavelProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e6756aaf22b5eba",
+  "reviewed": "2026-12-24"
+ },
+ "BugProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2198719f07c73681",
+  "reviewed": "2026-12-24"
+ },
+ "CalligraphyPenCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3f19325240004b9e",
+  "reviewed": "2026-12-24"
+ },
+ "TextWrapOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c5b62ba5e935e43",
+  "reviewed": "2026-12-24"
+ },
+ "CertificateOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "07952af78b87f4f1",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowWrapOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2bf262faf62ed535",
+  "reviewed": "2026-12-24"
+ },
+ "FlashFlow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62366ca3ac1b787f",
+  "reviewed": "2026-12-24"
+ },
+ "MeetNow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "19a17899bbc9c3bf",
+  "reviewed": "2026-12-24"
+ },
+ "TextFontSizeOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c74bd1d745d102d",
+  "reviewed": "2026-12-24"
+ },
+ "OptionsSpeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a003c664e9b46ed",
+  "reviewed": "2026-12-24"
+ },
+ "DatabaseStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "597e9b58d327f38e",
+  "reviewed": "2026-12-24"
+ },
+ "TableArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e9d51dd310faf64",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCenterArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0cfabd3de64cc38a",
+  "reviewed": "2026-12-24"
+ },
+ "TableColumnTopBottomArrowRepeatAll": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "623f99cd7d69d6e8",
+  "reviewed": "2026-12-24"
+ },
+ "NotebookArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4a9893238881c31",
+  "reviewed": "2026-12-24"
+ },
+ "TagLockAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc55ad3af7432cd6",
+  "reviewed": "2026-12-24"
+ },
+ "ChatBubblesQuestion": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8c5da195aeaa760",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "889d694eb12cf96d",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae2e709864d36f6e",
+  "reviewed": "2026-12-24"
+ },
+ "XboxController": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f75f83f6ff0546cf",
+  "reviewed": "2026-12-24"
+ },
+ "PhoneDesktopAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff91149b25350e49",
+  "reviewed": "2026-12-24"
+ },
+ "CoinStack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3cc83172201d3234",
+  "reviewed": "2026-12-24"
+ },
+ "BinFull": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b8e0fa841922078",
+  "reviewed": "2026-12-24"
+ },
+ "SquareHintHexagon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "519636cff2c918cd",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentCatchUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d21903899564c1fe",
+  "reviewed": "2026-12-24"
+ },
+ "Counter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68fb09cd5f1ebf2e",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTruckProfile": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ca440682442ff29",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowSyncHorizontalDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d10fef13f62b5606",
+  "reviewed": "2026-12-24"
  }
 }
