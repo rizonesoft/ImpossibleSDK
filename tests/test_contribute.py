@@ -52,7 +52,7 @@ class Contribute(unittest.TestCase):
             (self.root / name / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": "0" * 40}))
 
     def git(self, folder, *arguments):
-        return subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+        return subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
 
     def started(self, name, text):
         with mock.patch("builtins.print") as said:
@@ -192,13 +192,13 @@ class Contribute(unittest.TestCase):
         folder = self.started("one", "mine")
         self.moved("one", "theirs")
         self.git(folder, "fetch", "-q", "origin")
-        subprocess.run(["git", "-C", str(folder), "rebase", "-q", "origin/main"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "rebase", "-q", "origin/main"], capture_output=True, timeout=300)
         self.git(folder, "checkout", "-q", "--ours", "one")
         self.git(folder, "add", "one")
         self.assertEqual(self.git(folder, "rev-parse", "HEAD"), self.main())  # clean, and on main's own commit
         self.assertEqual(self.git(folder, "status", "--porcelain"), "")
         self.refused(folder, PASS, "is not over")
-        subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=300)
         self.refused(folder, PASS, "main holds all of it already")  # nothing of its own is left: no pin to another's commit
 
     def test_a_merge_of_the_author_keeps_what_it_holds(self):
@@ -208,7 +208,7 @@ class Contribute(unittest.TestCase):
         self.moved("one", "theirs")
         self.refused(folder, PASS, "git merge origin/main")
         self.git(folder, "fetch", "-q", "origin")
-        subprocess.run(["git", "-C", str(folder), "merge", "-q", "origin/main"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(folder), "merge", "-q", "origin/main"], capture_output=True, timeout=300)
         (folder / "one").write_text("both")
         self.git(folder, "add", "one")
         self.git(folder, "commit", "-qm", "solved")
@@ -249,7 +249,7 @@ elif plan.read_text() != "Progress\\n" + made:
 
         def planned(where, name, text):
             (where / "todo" / name).write_text(text)
-            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=60)
+            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=300)
             self.git(where, "add", "-A")
             self.git(where, "commit", "-qm", f"todo: {name}")
         planned(folder, "T2.md", f"[x] stamp {built}")
@@ -272,7 +272,7 @@ elif plan.read_text() != "Progress\\n" + made:
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 self.git(self.root, "clone", "-q", "remote.git", temp)
                 self.git(temp, "checkout", "-q", commit)
-                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=60)
+                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=300)
 
     def test_a_finish_that_stopped_while_it_waited_goes_on_with_the_same_build(self):
         folder, seen = self.started("a", "a"), []
@@ -384,7 +384,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
             self.git(self.root, "clone", "-q", "remote.git", temp)
             self.git(temp, "checkout", "-q", commit)
             for command in (["tools/build.py"], ["tools/site/build.py", "--check"]):
-                subprocess.run([sys.executable, *command], cwd=temp, check=True, timeout=60)
+                subprocess.run([sys.executable, *command], cwd=temp, check=True, timeout=300)
             return Path(temp, "README.md").read_text()
 
     def test_two_that_both_change_the_size_land_one_after_the_other(self):
@@ -490,7 +490,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         paths = [self.root / name for name in ("base", "ours", "theirs")]
         for path, text in zip(paths, (page.format(1, "old", "old"), page.format(2, "old", "old"), page.format(3, "new", "newer"))):
             path.write_text(text)
-        done = subprocess.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=60)
+        done = subprocess.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=300)
         self.assertEqual((done.returncode, paths[1].read_text()), (0, page.format(2, "new", "newer")))
 
     def test_the_lock_is_free_while_github_proves(self):
@@ -732,7 +732,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         for told in (True, False):
             with self.subTest(told=told):
                 code = f"import sys; sys.path.insert(0, 'tools'); import contribute\ntry:\n    contribute.stage(sys.argv[1], 'sh', '-c', 'echo SEEN; echo SEEN >&2; exit 3', told={told})\nexcept contribute.subprocess.CalledProcessError as error:\n    print(error.returncode)"
-                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=60)
+                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=300)
                 self.assertEqual(((done.stdout + done.stderr).count("SEEN"), done.stdout.split()[-1:]), (2 if told else 0, ["3"]), done.stderr)
 
     def test_a_failure_together_is_no_answer_once_the_one_below_landed_on_another_base(self):

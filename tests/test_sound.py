@@ -31,7 +31,7 @@ RENAMED = ["CreateEventW", "CloseHandle", "SetEvent", "WaitForSingleObject", "wa
 
 
 def run(command, **more):
-    return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=180, check=False, **more)
+    return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=300, check=False, **more)
 
 
 def planted(source, old, new):

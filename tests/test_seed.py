@@ -102,7 +102,7 @@ class ImportCheck(unittest.TestCase):
             planted = Path(tempfile.mkdtemp(), "planted.exe")
             self.addCleanup(shutil.rmtree, planted.parent)
             planted.write_bytes(data)  # a second mistake does not hide what to write for the first
-            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=120)
+            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=300)
             self.assertEqual(said.returncode, 1)
             self.assertIn(words, said.stderr)
             self.assertIn("write TIER 6 for planted in its CMakeLists.txt", said.stderr)
@@ -118,7 +118,7 @@ class FileWait(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.txt"
             import private_desktop
-            r = private_desktop.run([str(BUILD / "test" / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
+            r = private_desktop.run([str(BUILD / "test" / "file-wait.exe"), name, str(path)], capture_output=True, timeout=300)
             self.assertEqual(r.returncode, 0, r)
             result, opens, sleeps, refused_reads, odd_sleeps = map(int, r.stdout.split())
             self.assertEqual(odd_sleeps, 0, "every sleep of a wait is 4 ms")
@@ -176,7 +176,7 @@ class HeldFiles(unittest.TestCase):
     def held(self, op, hold_ms, payload=None, path=None):
         import private_desktop
         r = private_desktop.run([str(BUILD / "test" / "held-file.exe"), op, str(path or self.file), str(hold_ms), *([payload] if payload is not None else [])],
-                                capture_output=True, timeout=60)
+                                capture_output=True, timeout=300)
         self.assertEqual(r.returncode, 0, r)
         result, ms, released, digest = map(int, r.stdout.split())
         return result, ms, released, digest
@@ -287,7 +287,7 @@ class Samples(unittest.TestCase):
     def run_sample(self, name, *arguments):
         import private_desktop
         with tempfile.TemporaryDirectory() as folder:
-            return private_desktop.run([str(BUILD / f"{name}.exe"), *arguments], capture_output=True, timeout=60, cwd=folder)
+            return private_desktop.run([str(BUILD / f"{name}.exe"), *arguments], capture_output=True, timeout=300, cwd=folder)
 
     def test_console(self):
         result = self.run_sample("hello-console")

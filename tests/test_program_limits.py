@@ -43,7 +43,7 @@ def together(arguments, only="resources", **more):
 def windows(code, *arguments):
     """What this code prints in Windows' own Python."""
     python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
-    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=True).stdout.strip()
 
 
 def words(result, names):
@@ -141,7 +141,7 @@ class Verdict(unittest.TestCase):
         name = str if os.name == "nt" else private_desktop._wsl_to_win
         clean = {key: value for key, value in os.environ.items() if not key.startswith("IMPOSSIBLE_PRIVATE_DESKTOP")}
         done = subprocess.run([*python, "-B", name(ROOT / "tools/program_limits.py"), "--inside", "no-such-program.exe", "--limits", "{}"],
-                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                              env=clean, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("a verified private Windows desktop is required", done.stderr)
 
@@ -604,7 +604,7 @@ class Refusals(unittest.TestCase):
         for _ in range(20):  # PowerShell reads the same numbers its own way; the program is asleep
             private, handles = program.uses()[:2]
             seen = subprocess.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
-                                  capture_output=True, text=True, timeout=60).stdout.split()
+                                  capture_output=True, text=True, timeout=300).stdout.split()
             if [str(private), str(handles)] == seen:
                 break
         self.assertEqual([str(private), str(handles)], seen)

@@ -98,7 +98,7 @@ class TextBreaksTest(unittest.TestCase):
         exe = BUILD / "test" / "test-breaks.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         import private_desktop
-        res = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+        res = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_breaks: ALL PASSED", res.stdout)
 
@@ -188,7 +188,7 @@ class TextBreaksTest(unittest.TestCase):
             )
             g_res = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(g_ps)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(g_res.returncode, 0, g_res.stdout + g_res.stderr)
             win_g_bounds = []
@@ -673,7 +673,7 @@ class ParagraphLayoutTest(unittest.TestCase):
             spec_p.write_text("\n".join(lines_in) + "\n", encoding="utf-8")
             res = private_desktop.run(
                 [str(exe), "--probe", _win_path(spec_p), _win_path(selawk), _win_path(cascadia)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
@@ -833,7 +833,7 @@ class CaretTest(unittest.TestCase):
 
         res = private_desktop.run(
             [str(exe), "--self-test", _win_path(selawk), _win_path(cascadia)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("PASS", res.stdout)
@@ -850,7 +850,7 @@ class CaretTest(unittest.TestCase):
             sp.write_text("\n".join(spec_lines) + "\n", encoding="utf-8")
             pr = private_desktop.run(
                 [str(exe), "--probe", _win_path(sp), _win_path(selawk), _win_path(cascadia)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(pr.returncode, 0, pr.stdout + pr.stderr)
         out = pr.stdout.splitlines()
@@ -886,7 +886,7 @@ class GsubShapingTest(unittest.TestCase):
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = private_desktop.run(
             [str(exe), _win_path(ROOT / "fonts")],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_gsub: OK", res.stdout)
@@ -1236,7 +1236,7 @@ public static class DWriteProbe {
 
                 sdk_res = private_desktop.run(
                     [str(exe), "--shape-batch", _win_path(font_p), _win_path(batch_p)],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                 )
                 self.assertEqual(sdk_res.returncode, 0, sdk_res.stdout + sdk_res.stderr)
                 s_lines = [ln for ln in sdk_res.stdout.splitlines() if ln.startswith("G ")]
@@ -1245,7 +1245,7 @@ public static class DWriteProbe {
                 dw_res = subprocess.run(
                     ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                      "-File", _win_path(ps_path), _win_path(font_p), _win_path(batch_p)],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                 )
                 self.assertEqual(dw_res.returncode, 0, dw_res.stdout + dw_res.stderr)
                 d_lines = [ln for ln in dw_res.stdout.splitlines() if ln.startswith("G ")]
@@ -1304,7 +1304,7 @@ public static class DWriteProbe {
                 for bp in blob_paths:
                     res = private_desktop.run(
                         [str(exe), "--fuzz-file", _win_path(bp)],
-                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
                     )
                     self.assertEqual(res.returncode, 0, f"hostile blob {bp.name} failed: {res.stdout}{res.stderr}")
 
@@ -1364,7 +1364,7 @@ public static class DWriteProbe {
                     str(ROOT / "fonts" / fn)
                     for fn in ("CascadiaCode-Regular.ttf", "Lato-Regular.ttf", "selawk.ttf", "LiberationSans-Bold.ttf")
                 ] + [str(t8_seed)] + [str(bp) for bp in blob_paths]
-                run_san = subprocess.run([str(san_bin), *seed_files], capture_output=True, text=True, timeout=60)
+                run_san = subprocess.run([str(san_bin), *seed_files], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run_san.returncode, 0, f"ASan/UBSan failure:\n{run_san.stdout}{run_san.stderr}")
 
                 # Prove parser sanitizer failure propagation with a planted out-of-bounds read inside ui/gsub.c itself.
@@ -1392,7 +1392,7 @@ public static class DWriteProbe {
                 self.assertEqual(p_comp.returncode, 0, p_comp.stderr)
                 p_run = subprocess.run(
                     [str(planted_bin), str(ROOT / "fonts" / "Lato-Regular.ttf")],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertNotEqual(p_run.returncode, 0, "planted parser OOB fault in ui/gsub.c must fail ASan check")
 
@@ -1440,7 +1440,7 @@ class GposPositioningTest(unittest.TestCase):
             ]
             comp = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             self.assertEqual(comp.returncode, 0, f"test_gpos compile failed:\n{comp.stderr}")
-            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=60)
+            run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, f"test_gpos failed:\n{run.stdout}\n{run.stderr}")
             self.assertIn("TEST_GPOS_ALL_OK", run.stdout)
 
@@ -1830,7 +1830,7 @@ int main(int argc, char **argv) {
 
             sdk_res = private_desktop.run(
                 [str(probe_exe), str(font_path), str(gid_file)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(sdk_res.returncode, 0, sdk_res.stderr)
             sdk_lines = [ln.strip() for ln in sdk_res.stdout.splitlines() if ln.strip()]
@@ -1877,7 +1877,7 @@ int main(int argc, char **argv) {
             lgid_file.write_text("\n".join(",".join(str(it[0]) for it in items) for items in ldw_parsed) + "\n", encoding="utf-8")
             lsdk_res = private_desktop.run(
                 [str(probe_exe), str(lato_path), str(lgid_file)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(lsdk_res.returncode, 0, lsdk_res.stderr)
             lsdk_lines = [ln.strip() for ln in lsdk_res.stdout.splitlines() if ln.strip()]
@@ -1914,7 +1914,7 @@ int main(int argc, char **argv) {
             kgid_file.write_text("\n".join(",".join(str(it[0]) for it in items) for items in kdw_parsed) + "\n", encoding="utf-8")
             ksdk_res = private_desktop.run(
                 [str(probe_exe), str(kern_font_path), str(kgid_file)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(ksdk_res.returncode, 0, ksdk_res.stderr)
             ksdk_lines = [ln.strip() for ln in ksdk_res.stdout.splitlines() if ln.strip()]
@@ -1946,7 +1946,7 @@ int main(int argc, char **argv) {
                     capture_output=True, text=True, timeout=600,
                 )
                 self.assertEqual(mc.returncode, 0, mc.stderr)
-                mr = private_desktop.run([str(mut_exe), str(fpath), str(gfile)], capture_output=True, text=True, timeout=60)
+                mr = private_desktop.run([str(mut_exe), str(fpath), str(gfile)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(mr.returncode, 0, mr.stderr)
                 self.assertNotEqual(mr.stdout, orig_out, f"planted fault {label} must change positioning output")
 
@@ -2059,7 +2059,7 @@ int main(int argc, char **argv) {
                 bp = td_p / f"hostile_{i}.bin"
                 bp.write_bytes(bytes(rng.getrandbits(8) for _ in range(rng.randint(8, 256))))
                 blobs.append(str(bp))
-            run_san = subprocess.run([str(san_bin), *blobs], capture_output=True, text=True, timeout=60)
+            run_san = subprocess.run([str(san_bin), *blobs], capture_output=True, text=True, timeout=300)
             self.assertEqual(run_san.returncode, 0, f"ASan/UBSan failure:\n{run_san.stdout}{run_san.stderr}")
 
             # Planted OOB read INSIDE lookup execution (apply_single_pos) must fail ASan check!
@@ -2081,7 +2081,7 @@ int main(int argc, char **argv) {
                 capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(pc.returncode, 0, pc.stderr)
-            pr = subprocess.run([str(p_bin), str(t1_seed_path)], capture_output=True, text=True, timeout=30)
+            pr = subprocess.run([str(p_bin), str(t1_seed_path)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(pr.returncode, 0, "planted OOB fault inside apply_single_pos must fail ASan check")
 
 

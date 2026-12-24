@@ -1,4 +1,5 @@
 """tools/run_tests.py runs every test once, side by side where it may, and says so when one did not run."""
+import ast
 import contextlib
 import io
 import json
@@ -18,6 +19,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build as sdk_build  # noqa: E402
 import run_tests  # noqa: E402
 
+HANG = 300  # seconds for a tool or a program that answers a test
+
 NOTE = """
 import json, os, sys, time, unittest
 from pathlib import Path
@@ -26,6 +29,33 @@ def note(name, seconds):
     time.sleep(seconds)
     Path(name + ".note").write_text(json.dumps([began, time.time()]))
 """
+
+
+def short_limits(source):
+    """Lines that give a tool or a program less than HANG seconds, where to run out of time is not what is tested."""
+    tree, expected = ast.parse(source), set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.With) and any("Raises" in ast.unparse(item) for item in node.items) or
+                isinstance(node, ast.Try) and any(h.type and "TimeoutExpired" in ast.unparse(h.type) for h in node.handlers)):
+            expected |= {id(inner) for inner in ast.walk(node)}
+    return [word.value.lineno for call in ast.walk(tree)
+            if isinstance(call, ast.Call) and id(call) not in expected and ast.unparse(call.func) in ("subprocess.run", "private_desktop.run")
+            for word in call.keywords if word.arg == "timeout" and isinstance(word.value, ast.Constant) and word.value.value < HANG]
+
+
+class Limits(unittest.TestCase):
+    ALONE = {"test_live.py", "test_ci_input.py"}  # nothing runs beside them
+
+    def test_a_limit_that_is_meant_for_a_hang_does_not_meet_a_busy_machine(self):
+        # 30 and 60 s ended good tests in three Builds, each time somewhere else.
+        found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
+                 for line in short_limits(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
+
+    def test_a_limit_that_is_the_subject_of_a_test_may_be_short(self):
+        self.assertEqual(short_limits("subprocess.run(x, timeout=30)\nprivate_desktop.run(x, timeout=300)\n"), [1])
+        self.assertEqual(short_limits("with self.assertRaises(subprocess.TimeoutExpired):\n    subprocess.run(x, timeout=3)\n"), [])
+        self.assertEqual(short_limits("try:\n    subprocess.run(x, timeout=3)\nexcept subprocess.TimeoutExpired:\n    pass\n"), [])
 
 
 class Runner(unittest.TestCase):
@@ -158,7 +188,7 @@ class Runner(unittest.TestCase):
     def gone(self, pid):
         for _ in range(100):
             if os.name == "nt":
-                listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=30).stdout
+                listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=300).stdout
                 if str(pid) not in listed:
                     return
             else:

@@ -133,7 +133,7 @@ class Committed(unittest.TestCase):
         with mock.patch.dict(os.environ, clean, clear=True), tempfile.TemporaryDirectory() as folder:
             def git(*arguments):
                 subprocess.run(["git", "-C", folder, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=", *arguments],
-                               check=True, capture_output=True, timeout=60)
+                               check=True, capture_output=True, timeout=300)
             git("init", "-q")
             Path(folder, "file").write_text("one")
             self.assertRaisesRegex(SystemExit, "uncommitted", prove.committed, folder)
