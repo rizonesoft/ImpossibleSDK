@@ -53,7 +53,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 17 | §17 | Reference program for any control | -- | [x] |
 | 18 | §18 | Drawing speed budgets | §9, §10, §12 | [x] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
-| 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
+| 20 | §20 | Native 150% DPI fractional layout | §17 | [x] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [x] |
 | 23 | §23 | Time from input to picture | §18, §22 | [x] |
@@ -691,6 +691,9 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 - [x] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_native_dpi` exits 0 with each refusal of the capture, and `layout-dump.exe` equals the capture; an enlarged 100% rectangle fails the new test, and so does a layout that rounds to whole DIPs.
+
+> **Verified:** 2026-12-24 | §20 | 1b9faa245bd77faa8b4457df67b8c1abc6b8ced1
+> **Review:** `docs/reviews/d01-t01-s20.json`
 
 ## 21. Transition and bench P3 polish
 
