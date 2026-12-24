@@ -3338,7 +3338,8 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer",
+                               "RepeatButton", "ToggleButton", "HyperlinkButton")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4358,6 +4359,34 @@ class Drawing(unittest.TestCase):
         for name, other in (("moved 3 pixels", real[-12:] + real[:-12]), ("no text", empty)):
             with self.subTest(name), self.assertRaises(AssertionError):
                 bw.check_pixels(by_id["repeat_button-Normal-Dark-200"], real, other, record)
+
+    def test_button_beside_stored_winui_at_every_scale(self):
+        """What the live comparison asks of the pixels around the content, on real pictures: a button of the kit passes at every scale, and one
+        that is hovered, or a pixel away, does not."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from button_window import check_around
+        folder = ROOT / "tests/reference"
+        names = [f"button-Normal-{theme}{scale}" for theme in ("Dark", "Light") for scale in ("", "-s150", "-s200", "-s300")]
+        rows = {c["id"]: c for c in ref_run.open_reference_manifest(folder)["cases"]}
+        manifest, frames = ref_run.read_reference_snapshot(folder, filenames=[rows[n]["file"] for n in names])
+        accents = [manifest["accents"][k] for k in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3", "AccentDark1", "AccentDark2", "AccentDark3")]
+        specs = ref_run.load_case_specs(ROOT / "reference/cases/button.json")
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            for name in names:
+                spec, row = specs[name], rows[name]
+                shots = []
+                for state in ("Normal", "PointerOver"):
+                    path = Path(tmp) / "one.txt"
+                    path.write_text("\n".join([*self._spec_to_control_file_kv({**spec, "state": state}, row["width"], row["height"], accents, []), ""]), encoding="utf-8")
+                    done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)], capture_output=True, timeout=300)
+                    self.assertEqual(done.returncode, 0, name)
+                    shots.append(done.stdout[-row["width"] * row["height"] * 4:])
+                real = frames[row["file"]]
+                check_around(spec, real, shots[0])
+                for other in (shots[1], shots[0][row["width"] * 4:] + shots[0][:row["width"] * 4]):
+                    with self.subTest(name), self.assertRaises(AssertionError):
+                        check_around(spec, real, other)
 
     def test_button_input_is_told_as_the_script_goes(self):
         """The four scripts of the live comparison on the kit's buttons, with what the pinned source says of each step."""
@@ -10419,6 +10448,10 @@ class FirstFourControls(unittest.TestCase):
         )
         self.assertEqual(gof.returncode, 0, gof.stdout + gof.stderr)
 
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--buttons", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --buttons: ok", page.stdout)
+
         caption = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--title-bar", "--walk-caption", "--one-frame"],
             capture_output=True, text=True, timeout=300,
@@ -11712,7 +11745,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 71 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -11730,6 +11763,7 @@ class ControlsContractTests(unittest.TestCase):
                 "tests/test_control_title_bar.py", "tests/test_live.py", "tests/fixtures/test_windows.c",
                 "tests/fixtures/menu.c", "tests/test_control_menu.py",
                 "ui/controls/content_dialog.c", "tests/fixtures/content_dialog.c", "tests/test_control_content_dialog.py",
+                "ui/controls/button.h", "tests/fixtures/button_kinds.c", "tests/test_control_button.py",
             ):
                 dst = tr / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -11769,6 +11803,17 @@ class ControlsContractTests(unittest.TestCase):
             )
             self.assertNotEqual(r3.returncode, 0, "missing required S3 answer must fail check_roadmap.py")
             self.assertIn("missing detailed answer", r3.stderr)
+
+            # An answer whose text is taken out, in the button family -> fails.
+            emptied = re.sub(r"(?m)^(- `[^`]*-19-fluent-component-library\.md::S2::4::[^`]*` -> `[^`]*` \[test\]:) .*$", r"\1 ", orig_ans)
+            self.assertNotEqual(emptied, orig_ans)
+            ans_path.write_text(emptied, encoding="utf-8")
+            r_empty = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
+                capture_output=True, text=True, timeout=300,
+            )
+            self.assertNotEqual(r_empty.returncode, 0, "an emptied answer must fail check_roadmap.py")
+            self.assertIn("::S2::4::", r_empty.stderr)
 
             # Fault 4: swap two detailed answer bodies while keeping keys -> fails.
             lines_orig = orig_ans.splitlines()

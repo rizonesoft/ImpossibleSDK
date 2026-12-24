@@ -157,8 +157,26 @@ def check_pixels(spec, real, own, record):
             raise AssertionError(f"{cid}: the ink of the {name} is {tuple(ours[1])}, WinUI's {tuple(theirs[1])}")
         if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(1, scale):
             raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]}")
+    check_around(spec, real, own, inside)
+
+
+def check_around(spec, real, own, inside=frozenset()):
+    """All but the content. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus visual
+    ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json): the pixel of the border
+    that is half covered is not compared, nor is a focus visual, which the other scales show."""
+    cid, scale = spec["id"], spec["scale"]
+    width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
+    limits = [3] * (width * height)
+    if scale != int(scale):
+        left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
+        reach = 7 if spec["properties"].get("IsTabStop", True) else 0
+        for y in range(top - reach, height - top + reach):
+            for x in range(left - reach, width - left + reach):
+                edge = min(x - left, width - left - 1 - x, y - top, height - top - 1 - y)
+                if edge < 2:
+                    limits[y * width + x] = 24 if edge == 0 else 255
     wrong = [(x, y) for y in range(height) for x in range(width) if (x, y) not in inside and
-             _far(real[(y * width + x) * 4:(y * width + x) * 4 + 3], own[(y * width + x) * 4:(y * width + x) * 4 + 3]) > 3]
+             _far(real[(y * width + x) * 4:(y * width + x) * 4 + 3], own[(y * width + x) * 4:(y * width + x) * 4 + 3]) > limits[y * width + x]]
     # Each of the four corners, of the button and of a focus visual, is an arc of a few pixels that two rasterizers smooth differently.
     if len(wrong) > (80 if spec.get("script") else 40) * scale:
         raise AssertionError(f"{cid}: {len(wrong)} pixels around the content differ from WinUI, from {wrong[0]} on")

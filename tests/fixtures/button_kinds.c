@@ -618,6 +618,54 @@ static ink content_ink(im_button *b, im_fixed scale) {
 }
 static bool near(int a, int b, int by) { return a - b <= by && b - a <= by; }
 
+/* The pixels of one colour in what was drawn last, left of a column and from it on. */
+static void count(uint32_t color, int column, int *left, int *right) {
+    *left = *right = 0;
+    for (int i = 0; i < WIDE * HIGH; i++) {
+        if ((shown[i] ^ color) & 0xFFFFFFu) continue;
+        if (i % WIDE < column) ++*left; else ++*right;
+    }
+}
+
+/* In a contrast theme the text stands on a plate of the window's colour, in the colour of text or of links, whatever the state. A
+   symbol keeps the colour of the state, and what is disabled the one of disabled text. */
+static void test_plate(void) {
+    static const im_button_kind kinds[] = {IM_BUTTON_KIND_STANDARD, IM_BUTTON_KIND_REPEAT, IM_BUTTON_KIND_TOGGLE, IM_BUTTON_KIND_HYPERLINK};
+    const uint32_t window = 0xFF102030u, text = 0xFFF0E0D0u, link = 0xFFF0F000u, high = 0xFF10E0F0u, gray = 0xFF30F030u;
+    const im_palette before = palette;
+    palette.theme = IM_CONTRAST;
+    palette.slot[IM_SLOT_COLOR_WINDOW] = window;
+    palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = text;
+    palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xFF402040u;
+    palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = 0xFFFFFFFFu;
+    palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = high;
+    palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xFF500050u;
+    palette.slot[IM_SLOT_COLOR_HOTLIGHT] = link;
+    palette.slot[IM_SLOT_COLOR_GRAY_TEXT] = palette.slot[IM_SLOT_COLOR_DISABLED_TEXT] = gray;
+    for (int i = 0; i < 4; i++) {
+        for (int state = 0; state < 4; state++) { /* at rest, hovered, pressed, disabled */
+            im_rect box;
+            int symbol, words, none;
+            im_button *b = fresh(kinds[i]);
+            CHECK(im_button_set_name(b, "Lift") && im_button_set_icon(b, IM_ICON_CARET_SOLID_LEFT) && im_button_set_label(b, &font, "HILL", 4u));
+            im_button_set_reduced_motion(b, true, 0u);
+            if (state == 3) im_button_set_enabled(b, false, 0u);
+            else if (state) (void)mouse(b, MOVE, 50, 0u);
+            if (state == 2) (void)mouse(b, DOWN, 50, 1u);
+            paint(b, shown, U(2), &box, 5000u);
+            const uint32_t own = state == 3 ? gray : i == 3 ? link : text;
+            count(own, 180, &none, &words); /* the symbol ends left of the text, which begins about here */
+            if (words < 60) { printf("kind %d, state %d: %d pixels in the colour of its text\n", i, state, words); bad++; }
+            count(window, 180, &none, &words);
+            if (words < 400) { printf("kind %d, state %d: %d pixels of the plate\n", i, state, words); bad++; }
+            count(own, 180, &symbol, &none);
+            if (state == 1 && i < 3 && symbol) { printf("kind %d: a symbol in the colour of text\n", i); bad++; }
+            im_button_destroy(b);
+        }
+    }
+    palette = before;
+}
+
 static void test_drawing(void) {
     static const im_fixed scales[] = {IM_ONE, IM_ONE * 5 / 4, IM_ONE * 3 / 2, IM_ONE * 2};
     im_tree tree;
@@ -627,14 +675,14 @@ static void test_drawing(void) {
     tree.root = node;
     for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
         const im_fixed scale = scales[i];
-        const int middle_x = at(U(100), scale) / IM_ONE, middle_y = at(U(32), scale) / IM_ONE, half = at(U(8), scale) / IM_ONE;
+        const int middle_x = at(U(100), scale) / IM_ONE, middle_y = at(U(63) / 2, scale) / IM_ONE, half = at(U(8), scale) / IM_ONE;
         im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
         im_button_attach_node(b, node, NULL);
         CHECK(im_button_set_name(b, "Back") && im_button_set_icon(b, IM_ICON_CARET_SOLID_LEFT));
         /* A symbol alone stands within its 16 units in the middle, at every scale. */
         const ink alone = content_ink(b, scale);
         CHECK(alone.right > alone.left && alone.left >= middle_x - half - 1 && alone.right <= middle_x + half + 1);
-        CHECK(near((alone.top + alone.bottom) / 2, middle_y, 1));
+        CHECK(near((alone.top + alone.bottom) / 2, middle_y, 1)); /* of the room within the padding */
         /* From right to left it is its own mirror image. */
         im_node_set_flow_direction(node, IM_FLOW_RTL);
         const ink other = content_ink(b, scale);
@@ -661,13 +709,25 @@ static void test_drawing(void) {
     const ink without = content_ink(b, U(2));
     b->underline = true;
     const ink with = content_ink(b, U(2));
-    int line = 0; /* the link of a dark theme is the only thing here with less red than blue */
-    for (int x = 0; x < WIDE; x++) {
-        const uint32_t p = shown[with.bottom * WIDE + x];
-        line += ((p >> 16) & 0xFFu) + 0x20u < (p & 0xFFu);
+    int line = 0; /* the fullest row below the letters: the link of a dark theme is the only thing here with less red than blue */
+    for (int y = without.bottom + 1; y <= with.bottom; y++) {
+        int row = 0;
+        for (int x = 0; x < WIDE; x++) {
+            const uint32_t p = shown[y * WIDE + x];
+            row += ((p >> 16) & 0xFFu) + 0x20u < (p & 0xFFu);
+        }
+        if (row > line) line = row;
     }
     CHECK(with.bottom > without.bottom && near(line, without.right - without.left, 6));
     im_button_destroy(b);
+    /* The text is in the middle of the room within the padding, 5 units above and 6 below. Its letters stand on a line that is
+       rounded to a pixel: 16 + 1 + 5 units, and the 15.1 of the part above that line. */
+    b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_set_label(b, &font, "HILL", 4u));
+    const int one_time = content_ink(b, IM_ONE).bottom, two_times = content_ink(b, U(2)).bottom;
+    if (one_time != 36 || two_times != 73) { printf("the letters end at %d and %d\n", one_time, two_times); bad++; }
+    im_button_destroy(b);
+    test_plate();
     /* The fill goes over in time, and at once where motion is off. */
     for (int still = 0; still < 2; still++) {
         im_rect box;

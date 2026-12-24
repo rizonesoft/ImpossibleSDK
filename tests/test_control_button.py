@@ -39,13 +39,21 @@ class ButtonTemplates(unittest.TestCase):
 
 
 class TestControlButton(unittest.TestCase):
-    def works(self, program, *arguments):
+    def works(self, program, *arguments, language=()):
         with tempfile.TemporaryDirectory() as folder:
-            ran = private_desktop.run([str(built(program, folder)), *arguments], capture_output=True, text=True, timeout=300)
+            ran = private_desktop.run([str(built(program, folder, *language)), *arguments], capture_output=True, text=True, timeout=300)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
     def test_kinds(self):
         self.works("button_kinds", str(ROOT / "fonts/selawk.ttf"))
+
+    def test_callers_in_c23_and_cxx23(self):
+        for language in (("-std=c23",), ("-x", "c++", "-std=c++23")):
+            with self.subTest(language=language[-1]):
+                self.works("button_callers", language=(*language, "-Wall", "-Wextra", "-Werror"))
+
+    def test_page_of_the_gallery(self):
+        self.works("gallery_buttons", str(ROOT / "fonts/selawk.ttf"))
 
     def test_keyboard_pointer_touch_and_pen_of_the_first_four_controls(self):
         self.works("input_points", str(ROOT / "fonts/selawk.ttf"))

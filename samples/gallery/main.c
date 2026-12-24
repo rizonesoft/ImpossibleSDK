@@ -8,6 +8,7 @@
 #include <impossible/win_host.h>
 #include <impossible/window.h>
 #include "controls/button.h"
+#include "buttons.h"
 #include "controls/listview.h"
 #include "controls/textbox.h"
 #include "controls/toggle.h"
@@ -1438,6 +1439,82 @@ static int run_textbox_native_probe(void) {
     return 0;
 }
 
+/* The page of samples/gallery/buttons.c in a window of its own. */
+typedef struct buttons_window {
+    gallery_buttons page;
+    im_host host;
+    im_win_font_buffer font_bytes;
+    im_font font;
+    im_appearance look;
+    bool open, has_font;
+} buttons_window;
+
+static bool buttons_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
+    gallery_buttons *page = context;
+    (void)tree;
+    for (int i = 0; i < GALLERY_BUTTONS; i++) {
+        if (page->ids[i] == peer && im_focus_set(&page->focus, page->nodes[i], IM_FOCUS_PROGRAMMATIC))
+            return im_window_invalidate(window, 0, 0, 4096, 4096);
+    }
+    return false;
+}
+
+static void buttons_paint(im_window *window, im_canvas *canvas) {
+    buttons_window *w = window->user;
+    if (!w->open) return;
+    const uint32_t now = im_host_now_ms(&w->host);
+    im_appearance look;
+    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+        w->look = look;
+        gallery_buttons_theme(&w->page, &look.palette, now);
+        im_input_router_apply_appearance(&w->page.router, &look);
+    }
+    im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width,
+                          .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f), .palette = w->look.palette, .premul_alpha = window->backdrop_active};
+    w->page.router.scale = surface.scale;
+    const uint32_t ground = window->backdrop_active ? 0u : im_brush_over(&surface.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, surface.scale);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
+    gallery_buttons_draw(&w->page, &surface, now);
+    uint32_t delay = 0u;
+    if (gallery_buttons_next(&w->page, now, &delay)) (void)im_window_request_frame(window, delay ? delay : 1u);
+}
+
+static bool buttons_event(im_window *window, const im_event *event) {
+    buttons_window *w = window->user;
+    im_input_event input;
+    if (!w->open || !im_win_event_to_input(event, &input)) return false;
+    const bool paint = gallery_buttons_input(&w->page, &input);
+    if (paint) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    return paint;
+}
+
+static void buttons_tick(im_window *window) {
+    buttons_window *w = window->user;
+    if (!w->open) return;
+    const uint32_t now = im_host_now_ms(&w->host);
+    uint32_t delay = 0u;
+    if (gallery_buttons_tick(&w->page, now)) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    if (gallery_buttons_next(&w->page, now, &delay)) (void)im_window_request_frame(window, delay ? delay : 1u);
+}
+
+static int run_buttons(bool one_frame) {
+    static buttons_window w;
+    im_window window = {.title = L"Impossible UI Gallery: buttons", .width = GALLERY_BUTTONS_WIDTH, .height = GALLERY_BUTTONS_HEIGHT,
+                        .user = &w, .paint = buttons_paint, .event = buttons_event, .tick = buttons_tick};
+    im_win_host_init(&w.host, &window);
+    (void)im_host_appearance(&w.host, &w.look);
+    w.has_font = (im_win_fonts_find_family("Segoe UI", &w.font_bytes) || im_win_fonts_find_family("Consolas", &w.font_bytes)) &&
+                 im_font_init_face(&w.font, w.font_bytes.data, w.font_bytes.size, w.font_bytes.face_index);
+    w.open = gallery_buttons_open(&w.page, im_host_allocator(&w.host), &w.look.palette, w.has_font ? &w.font : NULL);
+    if (w.open && im_uia_attach(&window, &w.page.peers)) im_uia_set_focus_callback(&window, buttons_uia_focus, &w.page);
+    const bool ran = w.open && im_window_run(&window, one_frame);
+    im_uia_detach(&window);
+    gallery_buttons_close(&w.page);
+    im_win_font_buffer_free(&w.font_bytes);
+    if (ran && one_frame) (void)im_print("gallery --buttons: ok\n");
+    return ran ? 0 : 1;
+}
+
 int im_main(void) {
     bool one_frame = im_has_argument(L"--one-frame");
     bool walk = im_has_argument(L"--walk");
@@ -1451,6 +1528,7 @@ int im_main(void) {
     if (walk || native_clip) {
         return run_gallery_walk(native_clip);
     }
+    if (im_has_argument(L"--buttons")) return run_buttons(one_frame);
     gallery_state st = {0};
     im_window window = {
         .title = L"Impossible UI Gallery", .width = 480, .height = 420,

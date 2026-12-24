@@ -15,7 +15,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up",
@@ -37,7 +37,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up",
@@ -59,7 +59,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up",
@@ -81,7 +81,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up",
@@ -104,7 +104,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -126,7 +126,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -148,7 +148,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -170,7 +170,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -193,7 +193,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -216,7 +216,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -239,7 +239,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -262,7 +262,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -286,7 +286,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -310,7 +310,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -334,7 +334,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -358,7 +358,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -383,7 +383,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more",
@@ -405,7 +405,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more",
@@ -427,7 +427,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more",
@@ -449,7 +449,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more",
@@ -472,7 +472,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "AutomationProperties.Name": "Back",
@@ -513,7 +513,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "AutomationProperties.Name": "Back",
@@ -570,7 +570,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "AutomationProperties.Name": "Back",
@@ -627,7 +627,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up"
@@ -652,7 +652,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite"
@@ -677,7 +677,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more"
@@ -702,7 +702,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Save",
@@ -812,7 +812,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Step up",
@@ -922,7 +922,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Favourite",
@@ -1033,7 +1033,7 @@
       "properties": {
         "Width": 140,
         "Height": 32,
-        "FontFamily": "Selawik",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "HorizontalAlignment": "Center",
         "VerticalAlignment": "Center",
         "Content": "Read more",

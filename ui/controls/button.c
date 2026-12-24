@@ -792,6 +792,16 @@ bool im_button_next_delay_ms(const im_button *btn, uint32_t now_ms, uint32_t *ou
     return has;
 }
 
+/* In a contrast theme Windows draws text on a plate of the window's colour, in the colour of text or of links, so that
+   it can be read on any ground. It snaps the plate outwards to whole pixels. */
+static void draw_plate(im_surface *surface, im_rect text) {
+    text.left &= ~(IM_ONE - 1);
+    text.top &= ~(IM_ONE - 1);
+    text.right = (text.right + IM_ONE - 1) & ~(IM_ONE - 1);
+    text.bottom = (text.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
+    im_fill_argb(surface, text, (im_radii){ 0, 0, 0, 0 }, surface->palette.slot[IM_SLOT_COLOR_WINDOW]);
+}
+
 /* The symbol and the label in the middle of the button, the symbol first in reading order. */
 static void draw_content(const im_button *btn, im_surface *surface, im_rect bounds, im_allocator alloc, uint32_t now_ms) {
     size_t len = 0u;
@@ -804,6 +814,15 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
     uint32_t fg = im_engine_states_sample_color(&btn->sm, NULL, "Foreground", now_ms,
                                          im_brush_over(&surface->palette, IM_BRUSH_ButtonForeground, 0, IM_ONE, surface->scale));
     fg = im_engine_states_sample_color(&btn->sm, "ContentPresenter", "Foreground", now_ms, fg);
+    const bool contrast = surface->palette.theme == IM_CONTRAST;
+    uint32_t text_color = fg;
+    if (contrast && im_button_is_enabled(btn)) {
+        text_color = surface->palette.slot[btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_SLOT_COLOR_HOTLIGHT : IM_SLOT_COLOR_WINDOW_TEXT];
+    }
+    /* The middle is the one of the room within the padding, which is a unit more below than above. */
+    const im_fixed *padding = im_value(&surface->palette, IM_VALUE_ButtonPadding);
+    bounds.top += btn_scaled(padding[1], surface->scale);
+    bounds.bottom -= btn_scaled(padding[3], surface->scale);
     im_fixed side = has_icon ? btn_whole(btn_scaled(16 * IM_ONE, surface->scale)) : 0;
     im_fixed gap = has_icon && has_text ? btn_whole(btn_scaled(8 * IM_ONE, surface->scale)) : 0;
     im_fixed room = bounds.right - bounds.left - side - gap;
@@ -815,7 +834,7 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
         .max_width = room,
         .align = has_icon ? IM_TEXT_ALIGN_LEFT : IM_TEXT_ALIGN_CENTER,
         .wrap = IM_TEXT_NO_WRAP,
-        .color = fg,
+        .color = text_color,
         .kerning = true,
         .base_dir = rtl ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR
     };
@@ -827,27 +846,31 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
         /* im_icon_draw takes units, and this place is whole pixels. */
         im_rect box;
         box.left = dev_to_logical(rtl ? left + text_width + gap : left, surface->scale);
-        box.top = dev_to_logical(bounds.top + btn_whole((bounds.bottom - bounds.top - side) / 2), surface->scale);
+        box.top = dev_to_logical(btn_whole(bounds.top + (bounds.bottom - bounds.top - side) / 2), surface->scale);
         box.right = box.left + dev_to_logical(side, surface->scale);
         box.bottom = box.top + dev_to_logical(side, surface->scale);
         (void)im_icon_draw(surface, alloc, icon, IM_ICON_REGULAR, box, fg, fg, rtl);
         if (!rtl) left += side + gap;
     }
     if (!has_text) return;
-    im_fixed y = bounds.top + ((bounds.bottom - bounds.top) - layout.height) / 2;
+    im_fixed y = btn_whole(bounds.top + (bounds.bottom - bounds.top - layout.height) / 2);
+    if (contrast && layout.line_count > 0u) {
+        const im_fixed from = left + layout.lines[0].x;
+        draw_plate(surface, (im_rect){ from, y, from + layout.lines[0].width, y + layout.height });
+    }
     (void)im_text_layout_draw(surface, alloc, &layout, &style, left, y);
     if (btn->kind == IM_BUTTON_KIND_HYPERLINK && layout.line_count > 0u &&
-        (btn->underline || surface->palette.theme == IM_CONTRAST)) {
+        (btn->underline || contrast)) {
         const im_text_line *line = &layout.lines[0];
         im_fixed thick = im_font_scale_units(btn->font, btn->font->metrics.underline_thickness, style.font_size);
         if (thick < IM_ONE) thick = IM_ONE; /* a line under text is never thinner than a pixel */
         im_rect under;
         under.left = left + line->x;
         under.right = under.left + line->width;
-        under.top = y + line->y + line->baseline -
-                    im_font_scale_units(btn->font, btn->font->metrics.underline_position, style.font_size);
+        under.top = btn_whole(y + line->y + line->baseline -
+                              im_font_scale_units(btn->font, btn->font->metrics.underline_position, style.font_size));
         under.bottom = under.top + thick;
-        im_fill_argb(surface, under, (im_radii){ 0, 0, 0, 0 }, fg);
+        im_fill_argb(surface, under, (im_radii){ 0, 0, 0, 0 }, text_color);
     }
     im_text_layout_destroy(&layout);
 }

@@ -20,7 +20,6 @@ extern "C" {
 
 /* The command of ui/command.h that a button can stand for. */
 struct im_command;
-struct im_button_scope;
 
 /* Source-qualified inventory identifiers of the four kinds (inventory.json). */
 #define IM_BUTTON_INVENTORY_ID           "controls:Button"
@@ -197,8 +196,10 @@ bool im_button_set_command(im_button *btn, struct im_command *command, IM_CONTEX
 /* Click the button as WinUI's ProgrammaticClick does. Returns false for a button that is not enabled. */
 bool im_button_click(im_button *btn, uint32_t now_ms);
 
-/* Give a scope its default or its cancel button, or none with NULL. The one before it gets its own style back. */
+/* Give a scope its default button, or none with NULL. The one before it gets its own style back. */
 void im_button_scope_set_default(im_button_scope *scope, im_button *btn);
+
+/* Give a scope its cancel button, or none with NULL. */
 void im_button_scope_set_cancel(im_button_scope *scope, im_button *btn);
 
 /* Say which button of the scope has the focus, or NULL while it is elsewhere in the scope or outside. */
