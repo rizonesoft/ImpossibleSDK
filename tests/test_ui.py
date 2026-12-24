@@ -11583,7 +11583,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 70 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

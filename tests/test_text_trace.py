@@ -104,6 +104,18 @@ class Replay:
             self.last = self.x(self.begun + float(words[-1]))
             box.at("move", self.last, 16)("time", 48)
             return True
+        elif words[0] == "beside":
+            if words[1] in ("press", "drag"):
+                self.beside = float(words[2]) if words[1] == "drag" else 36
+                box.at("move", 6, self.beside)
+                if words[1] == "press":
+                    box.at("down", 6, 36)
+                box("time", 48)
+                return True
+            if words[1] == "up":
+                box.at("up", 6, self.beside)
+            else:
+                box.click(6, float(words[2]), int(words[1]))
         elif what == "let go":
             box.at("up", self.last, 16)
             self.begun = None
@@ -124,6 +136,15 @@ class Replay:
                 box("read_only", 1)
             box("key", KEYS["F10"], SHIFT)
             self.menu = [name for bit, name in enumerate(MENU) if box.menu >> bit & 1]
+        elif word == "choose":
+            box("shows_menu", 1).key("F10", SHIFT)
+            there = box.seen()["menu"] or []
+            if rest in there:
+                box("in_menu", 0, there.index(rest))
+            shown = box.seen()
+            self.told = {"there": rest in there, "open": shown["menu"] is not None, "focused": shown["focused"]}
+            if shown["menu"] is not None:
+                box("in_menu", KEYS["Escape"])
         elif word == "paste":
             box("clip", text=rest).key("V", CTRL)
         elif what.startswith("Text = "):
@@ -165,6 +186,15 @@ class TextTraceTest(unittest.TestCase):
                     there = [entry.split(" [")[0] for entry in step["more"]["primary"] + step["more"]["secondary"]]
                     if replay.menu != there:
                         wrong.append(f"{number} {step['what']!r}: {replay.menu} instead of {there}")
+                if step["what"].startswith("choose ") and replay.told != step["more"]:
+                    wrong.append(f"{number} {step['what']!r}: {replay.told} instead of {step['more']}")
+                if step["what"].startswith("right ") and bool(box.menu) != step["more"]["open"]:
+                    wrong.append(f"{number} {step['what']!r}: menu {box.menu}, there {step['more']}")
+                heard = (box.texts > texts, box.selections > selections)
+                if heard != tuple(one in step["events"] for one in ("text", "selection")):
+                    wrong.append(f"{number} {step['what']!r}: told {heard} of text and selection, there {step['events']}")
+                if step["off"] and max(abs(a - b) for a, b in zip((box.across, box.down), step["off"])) > 1:
+                    wrong.append(f"{number} {step['what']!r}: scrolled to {(box.across, box.down)} instead of {step['off']}")
                 if replay.state() != want:
                     wrong.append(f"{number} {step['what']!r}: {replay.state()} instead of {want}")
                     if replay.state()[0] == want[0]:

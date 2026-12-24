@@ -74,7 +74,7 @@ typedef struct arriving {
 } arriving;
 
 static bool line_end(uint32_t cp) {
-    return (cp >= '\n' && cp <= '\r') || cp == 0x2028u || cp == 0x2029u;
+    return (cp >= '\n' && cp <= '\r') || im_unicode_general_category(cp) == IM_GC_ZL || im_unicode_general_category(cp) == IM_GC_ZP;
 }
 
 static bool next(arriving *in, uint32_t *cp) {
@@ -91,9 +91,9 @@ static bool next(arriving *in, uint32_t *cp) {
             }
             if (left > 1u && s[1] == '\n') in->at++;
             *cp = '\n';
-        } else if (*cp == 0x2029u) {
+        } else if (im_unicode_general_category(*cp) == IM_GC_ZP) {
             *cp = '\n';
-        } else if (*cp == 0x2028u) {
+        } else if (im_unicode_general_category(*cp) == IM_GC_ZL) {
             *cp = '\v';
         } else if (in->casing == IM_EDIT_CASE_UPPER) {
             *cp = im_unicode_upper(*cp);
@@ -274,10 +274,12 @@ static im_edit_result take_out(im_edit *e, uint32_t start, uint32_t end, bool jo
 /* Where Backspace erases from. A mark over a letter goes alone and leaves the letter; an emoji of several parts goes whole, but for a flag,
    which Windows shows as its two letters. */
 static uint32_t before(const im_edit *e, uint32_t at) {
-    uint32_t cluster = (uint32_t)im_breaks_prev_grapheme(e->text, e->len, at), last = at - 1u, cp;
+    uint32_t cluster = (uint32_t)im_breaks_prev_grapheme(e->text, e->len, at), last = at - 1u, cp, end;
     while (last > cluster && ((uint8_t)e->text[last] & 0xC0u) == 0x80u) last--;
-    (void)im_utf8_decode(e->text + cluster, at - cluster, &cp);
-    const bool flag = cp >= 0x1F1E6u && cp <= 0x1F1FFu;
+    const uint32_t second = cluster + (uint32_t)im_utf8_decode(e->text + cluster, at - cluster, &cp);
+    (void)im_utf8_decode(e->text + last, at - last, &end);
+    /* Two signs side by side in one cluster are a flag: every other one has a joiner, a colour or a mark after the first. */
+    const bool flag = second == last && im_unicode_general_category(end) == IM_GC_SO;
     return im_unicode_general_category(cp) == IM_GC_SO && !flag ? cluster : last;
 }
 
