@@ -86,7 +86,7 @@ title: "TODO-01 -- Controls"
 | 52 | §52 | Two-pane view and splitter | §23 | [ ] |
 | 53 | §53 | Date and time pickers | §3, §11, §24 | [ ] |
 | 54 | §54 | Status bar | §1, §5 | [ ] |
-| 55 | §55 | State matrix | §4, §5 | [ ] |
+| 55 | §55 | State matrix | §4, §5, §9 | [ ] |
 
 ## 1. Inventory, coverage and authoring contract
 
@@ -378,6 +378,8 @@ A value chosen along a track.
 
 ## 9. Text box fields and multi-line text
 
+> **Started:** 2026-12-24T05:04Z
+
 The text box of the first controls, completed.
 
 **Phase:** 3
@@ -387,32 +389,35 @@ The text box of the first controls, completed.
 **Job:** the user enters and edits text.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
+**Threat model:** Platforms: `ui/` is portable C11, C23 and C++23 with no OS call, floating point or C library, run on Windows 11 x64 and in WSL; Python 3.12 or newer runs the tests, and real WinUI runs in the Windows guest or on a hosted GitHub runner, never on the user's desktop. Concurrent writers: none, one thread owns a text box and its peer tree; a callback of the program (a change, a refusal) may call back into the box and may not end it. Hostile or special filesystem objects: none, no file is opened by the control. Input origin: keys, pointer, touch, clipboard, an input method and automation of any process of the user, so a text may be any bytes, of any length up to what memory gives, and any position, coordinate and clock value may come; memory may run out at every step and the text stays as it was before it.
+
+**Corrected 2026-12-24:** the items below were written before real WinUI had been recorded. The state matrix is the case file `reference/cases/text_box.json`, 13 cases in 3 themes and 4 scales, 156 frames; `tests/state_matrix.json` and `reference/scripts/text_box.json` do not exist. What a real TextBox does with keys, pointer, clipboard and calls is recorded by `reference/TextTrace.cs` in the Windows guest (`python3 tools/winvm/live.py --text-trace <file>`) and stands in `reference/text_trace.json`. The older `ui/controls/textbox.c` stays as it is for its callers, and §55 takes it out.
 
 **Build order:**
 
 1. Compile the template and lay it out in `ui/controls/text_box.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/text_box.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/text_box.c`. Done when: the state matrix row passes.
+2. Add states, behaviour and the peer in `ui/controls/text_box.c`. Done when: the recording `reference/text_trace.json` and the automation dump are equal.
+3. Show it in `samples/gallery/text_box.c`. Done when: the 156 frames of `reference/cases/text_box.json` pass.
 
 - [ ] Compile into `ui/template_data.c` the template `TextBox` of `controls/dev/CommonStyles/TextBox_themeresources.xaml` (states Normal, Disabled, PointerOver, Focused, ButtonVisible, ButtonCollapsed). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
 - [ ] Draw every state from the theme data in `ui/controls/text_box.c`, with its cases in `reference/cases/text_box.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
 - [ ] Add header, description, placeholder and clear button in `ui/controls/text_box.c`. Done when: every state of the template matches. Cheaper substitute: text only.
-- [ ] Wrap lines and scroll both ways in `ui/controls/text_box.c`. Done when: a 10,000 line text scrolls and edits within the frame budget. Cheaper substitute: one line.
+- [ ] Wrap lines and scroll both ways in `ui/controls/text_box.c`. Done when: a 10,000 line text scrolls and edits within the frame budget. Cheaper substitute: one line. **Corrected 2026-12-24:** the budget is 16 ms for one edit and one step of the wheel in a text of 10,000 lines; `test_a_long_text` measures the work that is done and not the clock of a loaded computer.
 - [ ] Limit length, casing and allowed characters, and refuse in one step in `ui/controls/text_box.c`. Done when: pasted text is cut as real WinUI cuts it. Cheaper substitute: typing only.
 - [ ] Select by word, line and drag, with touch handles in `ui/controls/text_box.c`. Done when: recorded scripts give equal selections. Cheaper substitute: single clicks.
 - [ ] Undo and redo in the steps real WinUI makes in `ui/controls/text_box.c`. Done when: a script of 200 edits agrees at every step. Cheaper substitute: each key.
-- [ ] Move selected text by drag and take dropped text in `ui/controls/text_box.c`. Done when: the ends equal real WinUI's. Cheaper substitute: refusing.
-- [ ] Show composition from the input method through `ui/host.h`. Done when: a composition played by the recording host draws, changes and commits as recorded. Cheaper substitute: committed text.
-- [ ] Open its own menu with cut, copy, paste, undo, redo and select all in `ui/controls/text_box.c`. Done when: each entry is enabled exactly when real WinUI enables it. Cheaper substitute: keys only.
-- [ ] Be read-only, and tell the keyboard what kind of text is wanted in `ui/controls/text_box.c`. Done when: the recording host sees the scope. Cheaper substitute: text always.
-- [ ] Handle the whole editing key table of the inventory in `ui/controls/text_box.c`. Done when: the script `reference/scripts/text_box.json` gives the events and focus real WinUI gives. Cheaper substitute: pointer only.
+- [ ] Move selected text by drag and take dropped text in `ui/controls/text_box.c`. Done when: the ends equal real WinUI's. Cheaper substitute: refusing. **Corrected 2026-12-24:** a real TextBox does not drag its selected text: it switches that off (`TXTBIT_DISABLEDRAG`, `TextBoxBase.cpp:575`), so a drag that begins in the selection selects anew, and ours does the same. Its core registers no drop target either, so text of another program reaches it only through a window that takes drops: D07 T01 §6 builds that and gives the text to the box under the pointer. Done when: a drag from inside of a selection ends as recorded.
+- [ ] Show composition from the input method through `ui/host.h`. Done when: a composition played by the recording host draws, changes and commits as recorded. Cheaper substitute: committed text. **Corrected 2026-12-24:** the control takes it through `im_text_box_compose` and `im_text_box_commit` and tells the host by `text_input` and `ime_set_rect` of `ui/host.h`; what Windows says of its input method comes to them in D07 T01 §5. Done when: a composition that the fixture plays draws, changes, commits and is given up, and the host is told the place of the caret each time.
+- [ ] Open its own menu with cut, copy, paste, undo, redo and select all in `ui/controls/text_box.c`. Done when: each entry is enabled exactly when real WinUI enables it. Cheaper substitute: keys only. **Corrected 2026-12-24:** real WinUI leaves out an entry that can do nothing and does not grey it (`TextCommandBarFlyout.cpp:360-396`). Done when: the menu has the same entries as the recorded one in each state.
+- [ ] Be read-only, and tell the keyboard what kind of text is wanted in `ui/controls/text_box.c`. Done when: the host of the fixture sees the scope. Cheaper substitute: text always.
+- [ ] Handle the whole editing key table of the inventory in `ui/controls/text_box.c`. Done when: the keys of `reference/text_trace.json` give the text, selection and events that real WinUI gave. Cheaper substitute: pointer only.
 - [ ] Give the automation peer in `ui/controls/text_box.c`: Edit with Value and Text, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
 - [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/text_box.c`. Done when: `tools/check_control.py text_box` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/text_box.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
+- [ ] Add the page `samples/gallery/text_box.c` and its rows in `reference/cases/text_box.json`. Done when: the page shows each state and `test_live_text_box` passes. Cheaper substitute: a screenshot.
 - [ ] Answer each item of §4 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: text box fields and multi-line text`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 tools/build.py` exits 0, the job of `.github/workflows/build.yml` that runs real WinUI passes `test_live_text_box`, and the new tests fail when their production change is reverted: `tests.test_edit`, `tests.test_paragraph_edits`, `tests.test_control_text_box` and `test_every_text_box_frame_is_drawn`.
 
 ## 10. Number box
 
@@ -1997,6 +2002,7 @@ Every control, state, theme and scale compared as rows of one table; each contro
 2. Cover it in `tests/test_state_matrix.py`. Done when: the checks fail on a planted fault.
 
 - [ ] Read rows of control, state, theme, scale and direction in `tests/test_state_matrix.py` and retrofit the remaining Phase-1 control points (`states`, `mirroring`, `density`, `themes`, `text_size`, `matrix_row`, `test_file`) on `button`, `listview`, `textbox`, and `toggle`, retiring `PHASE1_DEFERRED_OBLIGATIONS` in `tools/check_control.py` so `--all --strict` exits 0. Done when: a missing cell of a listed control fails and zero Phase-1 exemptions remain. Cheaper substitute: a list of frames.
+- [ ] Leave one text box: move the callers of `ui/controls/textbox.c` (`samples/gallery/main.c`, `ui/controls/title_bar.c`, `ui/controls/listview.c`, `tests/fixtures/control_shots.c`, `test_bidi.c`, `test_engine_controls.c` and `test_controls.c`) to `ui/controls/text_box.c` of §9 and take the old one out. Done when: the live frames of the title bar still equal real WinUI, no check of the old one is lost without one of the new one that holds the same, and `im_textbox` stands in no source. **Added 2026-12-24** when §9 was built beside it; the retrofit of `textbox` above falls away with it. Cheaper substitute: a second name for the old one.
 - [ ] Compare frames, rectangles and automation dumps with `tests/reference/`. Done when: a planted one pixel shift fails with its cell named. Cheaper substitute: by eye.
 - [ ] Measure text contrast of 4.5 to 1, and 3 to 1 for large text and marks, in `tests/test_state_matrix.py`. Done when: a planted weak colour fails. Cheaper substitute: trusting the theme.
 - [ ] Check colour is never the only sign in `tests/test_state_matrix.py`. Done when: a planted colour-only error state fails. Cheaper substitute: review.

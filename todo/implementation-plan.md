@@ -100,7 +100,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1209
+Sections: 126 | Checklist items: 1211
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -163,7 +163,7 @@ Sections: 126 | Checklist items: 1209
 | [ ]    | D05 T01 §52 | Two-pane view and splitter                            | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §54 | Status bar                                            | windows-host, display-session | 8     |
-| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 8     |
+| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 9     |
 | [ ]    | D05 T01 §30 | Controls gallery                                      | windows-host, display-session | 8     |
 | [ ]    | D05 T02 §1  | Text block, rich text block and links                 | windows-host, display-session | 15    |
 | [ ]    | D05 T02 §2  | Image and icon elements                               | windows-host, display-session | 11    |
@@ -194,7 +194,7 @@ Sections: 126 | Checklist items: 1209
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
 | [ ]    | D05 T03 §8  | Font dialog                                           | windows-host, display-session | 7     |
 | [ ]    | D07 T01 §5  | Input methods                                         | windows-host, display-session | 8     |
-| [ ]    | D07 T01 §6  | Dropping into a window                                | windows-host, display-session | 7     |
+| [ ]    | D07 T01 §6  | Dropping into a window                                | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §7  | Dragging out of a window                              | windows-host, display-session | 7     |
 | [ ]    | D05 T01 §17 | Tab view                                              | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §21 | Tree view                                             | windows-host, display-session | 13    |
@@ -364,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 118/302 verified sections, 64 ready to run now.
+Progress: 118/302 verified sections, 63 ready to run now.
 
-Checklist: 775/2157 items completed (includes Commit items).
+Checklist: 775/2159 items completed (includes Commit items).
