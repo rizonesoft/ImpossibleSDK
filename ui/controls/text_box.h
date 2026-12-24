@@ -38,16 +38,6 @@ extern "C" {
 #define IM_VK_INSERT 0x2D
 #define IM_VK_DELETE 0x2E
 
-/* What kind of text is wanted, for a keyboard on the screen (WinUI's InputScope). */
-typedef enum im_text_scope {
-    IM_TEXT_SCOPE_DEFAULT = 0,
-    IM_TEXT_SCOPE_URL,
-    IM_TEXT_SCOPE_EMAIL,
-    IM_TEXT_SCOPE_NUMBER,
-    IM_TEXT_SCOPE_TELEPHONE,
-    IM_TEXT_SCOPE_SEARCH
-} im_text_scope;
-
 /* The commands of the menu, in its order. */
 typedef enum im_text_box_command {
     IM_TEXT_BOX_CUT = 0,
@@ -92,7 +82,7 @@ typedef struct im_text_box {
     bool wrap;                 /* lines too long for the box go on in the next one */
     bool is_enabled;
     bool flow_rtl;
-    im_text_scope scope;
+    im_text_scope scope;       /* the host hears it when the box has the focus and can be written in */
     const char *header, *placeholder, *description; /* the program's own strings, ended by a NUL, or NULL */
 
     im_rect bounds;            /* where it was laid out last */
@@ -139,6 +129,9 @@ typedef struct im_text_box {
     bool *destroyed;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
+    bool told;                 /* the host knows that the box takes text, and these two */
+    im_text_scope told_scope;
+    im_rect told_caret;
     bool quiet;                /* a client of automation is told by the tree itself */
 } im_text_box;
 
@@ -146,7 +139,7 @@ typedef struct im_text_box {
 const char *im_template_text_box(void);
 
 /* Initialize an empty TextBox of one line. host may be NULL: then it has no clipboard. False without memory. */
-bool im_text_box_init(im_text_box *tb, im_allocator alloc, const im_host *host, const im_palette *palette);
+bool im_text_box_init(im_text_box *ctl, im_allocator alloc, const im_host *host, const im_palette *palette);
 
 /* Free all that it holds and remove its peer. */
 void im_text_box_destroy(im_text_box *tb);
@@ -242,7 +235,7 @@ void im_text_box_draw(im_text_box *tb, im_surface *surface, uint32_t now_ms);
 im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id);
 
 /* Give it the focus, as a client of automation does. Returns 1 when it has it. */
-int im_text_box_activate(im_text_box *tb);
+int im_text_box_activate(im_text_box *ctl);
 
 #ifdef __cplusplus
 }

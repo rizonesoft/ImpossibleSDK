@@ -59,6 +59,7 @@ static void copy(char *to, const char *from, size_t n) {
 }
 
 static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
+static void tell_host(im_text_box *tb);
 
 static bool usable(const im_text_box *tb) {
     return tb->is_enabled && (!tb->node || im_engine_node_is_effectively_enabled(tb->node));
@@ -262,6 +263,7 @@ static void place_text(im_text_box *tb, uint32_t now_ms) {
     }
     s->axis[IM_SCROLLER_X].enabled = !tb->wrap;
     im_scroll_view_layout(&tb->view, tb->parts.content, extent[0], extent[1], now_ms);
+    tell_host(tb);
 }
 
 static void place_all(im_text_box *tb, uint32_t now_ms) {
@@ -378,6 +380,23 @@ static bool call(im_text_box *tb, im_text_box_fn fn) {
 typedef struct before { uint32_t anchor, active; im_caret_affinity affinity; } before;
 static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity}; }
 
+/* The keyboard on the screen and the window of an input method follow the box that can be written in. */
+static void tell_host(im_text_box *tb) {
+    if (!tb->host) return;
+    if (!tb->focused || !usable(tb) || tb->edit.read_only) {
+        if (tb->told) (void)im_engine_host_text_input(tb->host, IM_TEXT_SCOPE_NONE, (im_rect){0});
+        tb->told = false;
+        return;
+    }
+    if (tb->para_scale <= 0) return; /* it has no place yet */
+    const im_rect caret = im_text_box_caret(tb);
+    if (tb->told && tb->told_scope == tb->scope && same_rect(tb->told_caret, caret)) return;
+    tb->told = true;
+    tb->told_scope = tb->scope;
+    tb->told_caret = caret;
+    (void)im_engine_host_text_input(tb->host, tb->scope, caret);
+}
+
 /* After every change of the text or the selection. True when something changed; *alive is false when the box is gone. */
 static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t now_ms, bool *alive) {
     const bool selection = was.anchor != tb->edit.anchor || was.active != tb->edit.active;
@@ -390,6 +409,7 @@ static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t
     }
     im_caret_blink_notify_activity(&tb->blink, now_ms);
     if (follow) reveal(tb, now_ms);
+    tell_host(tb);
     if (text) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
     if (text) raise(tb, IM_PEER_EVENT_TEXT_CHANGED, IM_PEER_PROP_NONE);
     if (selection) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
@@ -1104,6 +1124,7 @@ bool im_text_box_compose(im_text_box *tb, const char *utf8, size_t len, uint32_t
     place_all(tb, now_ms);
     im_caret_blink_notify_activity(&tb->blink, now_ms);
     reveal(tb, now_ms);
+    tell_host(tb);
     return true;
 }
 
@@ -1153,27 +1174,29 @@ im_rect im_text_box_ink(im_text_box *tb) {
 
 /* ---- Life and settings. ---- */
 
-bool im_text_box_init(im_text_box *tb, im_allocator alloc, const im_host *host, const im_palette *palette) {
-    if (!tb || !alloc.alloc || !alloc.free) return false;
-    *tb = (im_text_box){.alloc = alloc, .host = host, .font_size = 14 * IM_ONE, .text_scale = IM_ONE, .is_enabled = true,
+bool im_text_box_init(im_text_box *ctl, im_allocator alloc, const im_host *host, const im_palette *palette) {
+    if (!ctl || !alloc.alloc || !alloc.free) return false;
+    *ctl = (im_text_box){.alloc = alloc, .host = host, .font_size = 14 * IM_ONE, .text_scale = IM_ONE, .is_enabled = true,
         .command_labels = {"Cut", "Copy", "Paste", "Undo", "Redo", "Select All"},
         .full_notice = "not added because the maximum character count was reached.", .peer_id = IM_PEER_NONE};
-    if (!im_edit_init(&tb->edit, alloc)) return false;
-    im_engine_states_init(&tb->sm, IM_ENGINE_TEMPLATE_TEXT_BOX, palette);
+    if (!im_edit_init(&ctl->edit, alloc)) return false;
+    im_engine_states_init(&ctl->sm, IM_ENGINE_TEMPLATE_TEXT_BOX, palette);
     im_engine_template_id clear = IM_ENGINE_TEMPLATE_BUTTON;
     (void)im_engine_template_resolve_nested(IM_ENGINE_TEMPLATE_TEXT_BOX, "DeleteButton", "Style", &clear);
-    im_engine_states_init(&tb->clear_sm, clear, palette);
-    im_scroll_view_init(&tb->view, palette);
-    tb->view.bar_visibility[0] = tb->view.bar_visibility[1] = IM_SCROLL_BAR_HIDDEN;
-    tb->view.scroller.zoom_enabled = false;
-    im_caret_blink_init(&tb->blink, host, 0u);
-    (void)im_state_common(tb, 0u);
+    im_engine_states_init(&ctl->clear_sm, clear, palette);
+    im_scroll_view_init(&ctl->view, palette);
+    ctl->view.bar_visibility[0] = ctl->view.bar_visibility[1] = IM_SCROLL_BAR_HIDDEN;
+    ctl->view.scroller.zoom_enabled = false;
+    im_caret_blink_init(&ctl->blink, host, 0u);
+    (void)im_state_common(ctl, 0u);
     return true;
 }
 
 void im_text_box_destroy(im_text_box *tb) {
     if (!tb || !tb->alloc.free) return;
     if (tb->destroyed) *tb->destroyed = true;
+    tb->focused = false;
+    tell_host(tb);
     no_composition(tb);
     if (tb->para_valid) im_paragraph_destroy(&tb->para);
     im_edit_destroy(&tb->edit);
@@ -1323,6 +1346,7 @@ static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
     }
     im_caret_blink_set_focus(&tb->blink, tb->host, tb->focused, now_ms);
     (void)im_state_common(tb, now_ms);
+    tell_host(tb);
     tell_peer(tb);
     return true;
 }
@@ -1682,8 +1706,8 @@ im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_p
     return IM_PEER_OK;
 }
 
-int im_text_box_activate(im_text_box *tb) {
-    if (!tb || !usable(tb)) return 0;
-    if (!tb->focused) im_text_box_set_focus(tb, true, tb->blink.last_activity_ms);
-    return tb->focused;
+int im_text_box_activate(im_text_box *ctl) {
+    if (!ctl || !usable(ctl)) return 0;
+    if (!ctl->focused) im_text_box_set_focus(ctl, true, ctl->blink.last_activity_ms);
+    return ctl->focused;
 }

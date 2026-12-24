@@ -219,6 +219,7 @@ Japanese, Chinese, Korean and other text that is composed before it is entered.
 - [ ] Draw composition underlines inline in `ui/controls/textbox.c`. Done when: frames match real WinUI for each clause kind. Cheaper substitute: a separate box.
 - [ ] Place the candidate window at the caret in `src/ime.c`. Done when: it follows scrolling, scaling and moving. Cheaper substitute: a corner.
 - [ ] Reconvert a selection and cancel a composition in `src/ime.c`. Done when: the text returns exactly. Cheaper substitute: losing it.
+- [ ] Fill `text_input` of the host table in `src/host.c` through `src/ime.c`. Done when: a window asks Windows for the input scope that its text box gives, and for none when nothing takes text. Cheaper substitute: one keyboard for every text.
 - [ ] Turn it off for password boxes in `src/ime.c`. Done when: no composition starts there. Cheaper substitute: on always.
 - [ ] Add the functions to `abi/tiers.json` with what the OS must give. Done when: the import check passes at tier 1. Cheaper substitute: an unchecked call.
 - [ ] Commit: `windows: input methods`

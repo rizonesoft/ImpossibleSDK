@@ -100,7 +100,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1208
+Sections: 126 | Checklist items: 1209
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -193,7 +193,7 @@ Sections: 126 | Checklist items: 1208
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
 | [ ]    | D05 T03 §8  | Font dialog                                           | windows-host, display-session | 7     |
-| [ ]    | D07 T01 §5  | Input methods                                         | windows-host, display-session | 7     |
+| [ ]    | D07 T01 §5  | Input methods                                         | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §6  | Dropping into a window                                | windows-host, display-session | 7     |
 | [ ]    | D07 T01 §7  | Dragging out of a window                              | windows-host, display-session | 7     |
 | [ ]    | D05 T01 §17 | Tab view                                              | windows-host, display-session | 15    |
@@ -366,4 +366,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 118/302 verified sections, 64 ready to run now.
 
-Checklist: 776/2156 items completed (includes Commit items).
+Checklist: 776/2157 items completed (includes Commit items).

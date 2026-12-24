@@ -1,5 +1,6 @@
 /* A text box with its header and description, in each state of its template. */
 #include "samples/gallery/text_box.h"
+#include "ui/controls/text_box.h"
 
 static bool is(const char *a, const char *b) {
     while (*a && *a == *b) ++a, ++b;

@@ -2,12 +2,14 @@
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from tests.test_control_scroll_view import built
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from native_fixture import built
+
 SHIFT, CTRL, ALT = 1, 2, 4
 KEYS = {"Back": 8, "Tab": 9, "Enter": 13, "Escape": 27, "Space": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
         "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46}
@@ -39,9 +41,12 @@ class Box:
             raise AssertionError(f"the driver ended with {code}")  # 2: memory was not given back
 
     def ask(self, word, a=0, b=0, c=0, text=""):
-        self.pipe.stdin.write(f"{word} {int(a)} {int(b)} {int(c)} {hexed(text)}\n")
-        self.pipe.stdin.flush()
-        line = self.pipe.stdout.readline()
+        try:
+            self.pipe.stdin.write(f"{word} {int(a)} {int(b)} {int(c)} {hexed(text)}\n")
+            self.pipe.stdin.flush()
+            line = self.pipe.stdout.readline()
+        except BrokenPipeError:
+            line = ""
         if not line:
             raise AssertionError(f"the driver ended with {self.pipe.wait(60)} at {word} {a} {b} {c}")
         return line.rstrip("\n")
@@ -267,6 +272,20 @@ class TestControlTextBox(unittest.TestCase):
             box("time", 1500)
             self.assertAlmostEqual(box.down, 42, delta=9)
 
+    def test_the_states_are_of_the_compiled_template(self):
+        with self.box() as box:
+            there, states = box.ask("template").split(" ")
+            self.assertEqual(there, "1", "IM_TEXT_BOX_TEMPLATE_KEY is no key of im_templates")
+            self.assertCountEqual(states.strip(",").split(","), ["Disabled", "Normal", "PointerOver", "Focused", "ButtonVisible", "ButtonCollapsed"])
+
+    def test_a_client_can_give_it_the_focus(self):
+        with self.box() as box:
+            box("focus", 0)
+            self.assertEqual(box("activate").done, 1)
+            self.assertEqual(box.ask("host").split()[0], "0")
+            box("on", 0)
+            self.assertEqual(box("activate").done, 0)
+
     def test_an_input_method(self):
         with self.box(WORDS) as box:
             box("select", 4, 7)
@@ -286,6 +305,34 @@ class TestControlTextBox(unittest.TestCase):
             box("focus", 1)("read_only", 1)
             self.assertEqual(box("compose", 1, 0, 1, "y").done, 0)
             self.assertEqual(box("read_only", 0)("compose", 1, 0, 1, b"\xff").done, 0)
+
+    def test_the_host_knows_what_is_wanted_and_where(self):
+        """The keyboard on the screen and the window of an input method: only for a box with the focus that can be written in."""
+        def told(box):
+            scope, times, *caret = box.ask("host").split()
+            return int(scope), int(times), tuple(map(float, caret))
+
+        with self.box() as box:
+            scope, times, caret = told(box)
+            self.assertEqual((scope, caret), (0, (box.x, box.top, box.bottom)))
+            box("time", 2000)
+            self.assertEqual(told(box)[1], times)  # nothing moved, so nothing is said
+            box.type("ab")
+            self.assertEqual(told(box)[2], (box.x, box.top, box.bottom))
+            self.assertGreater(box.x, caret[0])
+            before = told(box)[2][0]
+            box("compose", 3, 0, 3, "\u306b")
+            self.assertGreater(told(box)[2][0], before)  # at the caret of what is composed
+            box("compose")("scope", 2).type("c")
+            self.assertEqual(told(box)[0], 2)
+            for word in ("read_only", "on", "focus"):
+                off = word == "read_only"
+                box(word, off)
+                self.assertEqual(told(box)[0], -1, word)
+                box(word, not off)("focus", 1)
+                self.assertEqual(told(box)[0], 2, word)
+            box("end_it", 1).type("d")
+            self.assertEqual(told(box)[0], -1)  # a box that is destroyed takes its wish back
 
     def test_the_limit_and_the_letters(self):
         with self.box() as box:

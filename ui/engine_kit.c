@@ -257,6 +257,12 @@ im_host_result im_engine_host_caret_blink_ms(const im_host *host, uint32_t *out_
     return im_host_caret_blink_ms(host, out_ms);
 }
 
+im_host_result im_engine_host_text_input(const im_host *host, im_text_scope scope, im_rect caret) {
+    const im_host_result kind = im_host_text_input(host, scope);
+    const im_host_result place = scope == IM_TEXT_SCOPE_NONE ? kind : im_host_ime_set_rect(host, caret);
+    return kind == IM_HOST_UNSUPPORTED ? place : kind;
+}
+
 /* Kit tree-binding helpers kept out of ui/text.c and ui/path.c so those portable
    rendering translation units link cleanly against any replacement host engine. */
 im_text_style im_text_style_for_node(const im_text_style *base, const struct im_node *node) {

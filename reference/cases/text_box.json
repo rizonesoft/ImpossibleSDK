@@ -33,8 +33,8 @@
       "id": "text_box-Disabled",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Light",
+      "scale": 1.5,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -61,8 +61,8 @@
       "id": "text_box-PointerOver",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Default",
+      "scale": 2.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -90,7 +90,7 @@
       "case_group": "text_box",
       "control": "TextBox",
       "theme": "Dark",
-      "scale": 1.0,
+      "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -117,7 +117,7 @@
       "id": "text_box-ButtonVisible",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
+      "theme": "Light",
       "scale": 1.0,
       "flow_direction": "LeftToRight",
       "frame": {
@@ -145,8 +145,8 @@
       "id": "text_box-ButtonCollapsed",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Default",
+      "scale": 1.5,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -174,7 +174,7 @@
       "case_group": "text_box",
       "control": "TextBox",
       "theme": "Dark",
-      "scale": 1.0,
+      "scale": 2.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -199,8 +199,8 @@
       "id": "text_box-placeholder-Disabled",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Light",
+      "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -225,7 +225,7 @@
       "id": "text_box-placeholder-PointerOver",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
+      "theme": "Default",
       "scale": 1.0,
       "flow_direction": "LeftToRight",
       "frame": {
@@ -252,7 +252,7 @@
       "case_group": "text_box",
       "control": "TextBox",
       "theme": "Dark",
-      "scale": 1.0,
+      "scale": 1.5,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -277,8 +277,8 @@
       "id": "text_box-wrap",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Light",
+      "scale": 2.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,
@@ -303,8 +303,8 @@
       "id": "text_box-lines",
       "case_group": "text_box",
       "control": "TextBox",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Default",
+      "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 240,

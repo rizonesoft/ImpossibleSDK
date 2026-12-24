@@ -4,12 +4,14 @@ import os
 import pathlib
 import random
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from tests.test_control_scroll_view import built
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from native_fixture import built
+
 SAME, CHANGED, REFUSED, NO_MEMORY = range(4)
 PASTED = "clip board"  # what stood on the clipboard for the Ctrl+V of the three long runs
 

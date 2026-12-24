@@ -1,13 +1,15 @@
 """ui/paragraph.c: an edit leaves what a layout from nothing would, measures only the paragraphs it touched, and changes nothing without memory."""
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from tests.test_control_scroll_view import built
-
-FONTS = pathlib.Path(__file__).resolve().parent.parent / "fonts"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FONTS = ROOT / "fonts"
+sys.path.insert(0, str(ROOT / "tests"))
+from native_fixture import built
 
 
 class TestParagraphEdits(unittest.TestCase):

@@ -184,6 +184,12 @@
       "category": "host",
       "return_type": "im_host_result",
       "params": ["const im_host *", "uint32_t *"]
+    },
+    {
+      "name": "im_engine_host_text_input",
+      "category": "host",
+      "return_type": "im_host_result",
+      "params": ["const im_host *", "im_text_scope", "im_rect"]
     }
   ],
   "os_beyond": [

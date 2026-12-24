@@ -95,6 +95,20 @@ static bool no_digit(void *ctx, const char *utf8, size_t len) {
     return true;
 }
 
+/* What the host was told last: the kind of text and the caret, and how often. */
+static int scope = IM_TEXT_SCOPE_NONE, scopes, carets;
+static im_rect caret;
+static im_host_result on_scope(void *ctx, im_text_scope kind) {
+    (void)ctx;
+    scope = kind, scopes++;
+    return IM_HOST_OK;
+}
+static im_host_result on_caret(void *ctx, im_rect at) {
+    (void)ctx;
+    caret = at, carets++;
+    return IM_HOST_OK;
+}
+
 int main(int argc, char **argv) {
     static char line[1 << 22], word[16], hex[1 << 22], bytes[1 << 21];
     static uint8_t file[8 << 20];
@@ -111,6 +125,8 @@ int main(int argc, char **argv) {
     host.version = IM_HOST_VERSION, host.size = sizeof host;
     host.clipboard_get_utf8 = clip_get;
     host.clipboard_set_utf8 = clip_set;
+    host.text_input = on_scope;
+    host.ime_set_rect = on_caret;
     FILE *in = argc > 1 ? fopen(argv[1], "rb") : NULL;
     const size_t size = in ? fread(file, 1, sizeof file, in) : 0;
     if (in) fclose(in);
@@ -189,7 +205,8 @@ int main(int argc, char **argv) {
             static char header[64], placeholder[64], description[64];
             strcpy(header, a ? "Header" : ""), strcpy(placeholder, b ? "Placeholder" : ""), strcpy(description, c ? "Description" : "");
             im_text_box_set_labels(&tb, header, placeholder, description);
-        } else if (!strcmp(word, "most")) tb.edit.max_length = (uint32_t)a;
+        } else if (!strcmp(word, "scope")) tb.scope = (im_text_scope)a;
+        else if (!strcmp(word, "most")) tb.edit.max_length = (uint32_t)a;
         else if (!strcmp(word, "case")) tb.edit.casing = (im_edit_casing)a;
         else if (!strcmp(word, "read_only")) im_text_box_set_read_only(&tb, a, now);
         else if (!strcmp(word, "on")) im_text_box_set_enabled(&tb, a, now);
@@ -228,6 +245,27 @@ int main(int argc, char **argv) {
             printf("\n");
             fflush(stdout);
             heard_len = 0;
+            free(text);
+            continue;
+        } else if (!strcmp(word, "template")) {
+            /* Whether the control names a compiled template, and which of its states that template has. */
+            bool there = false;
+            for (int i = 0; i < IM_TEMPLATE_COUNT; i++)
+                there = there || (im_templates[i].key && !strcmp(im_templates[i].key, im_template_text_box()) && !strcmp(im_templates[i].key, IM_TEXT_BOX_TEMPLATE_KEY));
+            printf("%d ", there);
+            im_text_box_set_enabled(&tb, false, now);
+            char names[] = IM_TEXT_BOX_STATES ",PointerOverFull"; /* the last is of no template */
+            for (char *name = strtok(names, ","); name; name = strtok(NULL, ","))
+                if (!strcmp(name, "Disabled") || im_engine_states_go_to(&tb.sm, name, now)) printf("%s,", name);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "activate")) {
+            done = im_text_box_activate(&tb);
+        } else if (!strcmp(word, "host")) {
+            printf("%d %d %.2f %.2f %.2f\n", scope, carets, caret.left / 65536.0, caret.top / 65536.0, caret.bottom / 65536.0);
+            fflush(stdout);
             free(text);
             continue;
         } else if (!strcmp(word, "clipped")) {

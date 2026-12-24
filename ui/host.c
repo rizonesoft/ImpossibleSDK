@@ -25,6 +25,7 @@ static uint32_t host_effective_size(const im_host *host) {
     else if (host->version == 4u && cap > IM_HOST_V4_SIZE) cap = IM_HOST_V4_SIZE;
     else if (host->version == 5u && cap > IM_HOST_V5_SIZE) cap = IM_HOST_V5_SIZE;
     else if (host->version == 6u && cap > IM_HOST_V6_SIZE) cap = IM_HOST_V6_SIZE;
+    else if (host->version == 7u && cap > IM_HOST_V7_SIZE) cap = IM_HOST_V7_SIZE;
     return cap;
 }
 
@@ -116,6 +117,8 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
         ok = HOST_HAS(host, appearance);
     } else if (str_eq(callback_name, "number_format")) {
         ok = HOST_HAS(host, number_format);
+    } else if (str_eq(callback_name, "text_input")) {
+        ok = HOST_HAS(host, text_input);
     } else {
         if (out_missing_name) *out_missing_name = callback_name;
         return IM_HOST_INVALID;
@@ -213,6 +216,12 @@ im_host_result im_host_ime_set_rect(const im_host *host, im_rect rect) {
     if (!host_header_ok(host)) return IM_HOST_INVALID;
     if (!HOST_HAS(host, ime_set_rect)) return IM_HOST_UNSUPPORTED;
     return host->ime_set_rect(host->ctx, rect);
+}
+
+im_host_result im_host_text_input(const im_host *host, im_text_scope scope) {
+    if (!host_header_ok(host)) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, text_input)) return IM_HOST_UNSUPPORTED;
+    return host->text_input(host->ctx, scope);
 }
 
 im_host_result im_host_open_url(const im_host *host, const char *utf8_url) {

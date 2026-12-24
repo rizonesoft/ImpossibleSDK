@@ -348,6 +348,7 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
         "ui/template_data.c",
         f"tests/test_control_{name}.py",
         f"tests/fixtures/{name}.c",
+        "tests/native_fixture.py",
         f"samples/gallery/{name}.c",
         "reference/package.json",
         f"reference/cases/{name}.json",
