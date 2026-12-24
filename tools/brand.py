@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Render the SDK's images from their sources: python3 tools/brand.py --os <Impossible OS checkout>
+"""Render the SDK's images: python3 tools/brand.py --os <Impossible OS checkout> --brand <Impossible Brand checkout>
 
-brand/icon/ holds the sources: icon.svg for 48 pixels and up, and a drawing of
-its own for 16, 20, 24 and 32. This writes the PNGs and icon.ico, the wordmarks,
-the README banners, the social preview and the badge, and the picture of our buttons
-beside real WinUI's. The window in the banners is a preview of Impossible UI.
+identity/sdk/ of Impossible Brand holds the identity, and brand/ here is a copy of it that
+tools/family_sync.py keeps in step. Its icon/ has the sources: icon.svg for 48 pixels and up,
+and a drawing of its own for 16, 20, 24 and 32. This writes the PNGs and icon.ico, the wordmarks,
+the README banners, the social preview and the badge there, once all of them are drawn, and here
+the picture of our buttons beside real WinUI's. The window in the banners is a preview of Impossible UI.
 
 Needs rsvg-convert, ImageMagick and a Chromium (CHROME, or Playwright's). The
 interface and code fonts and the wallpaper are read from the checkout's resources, the
@@ -13,9 +14,12 @@ wordmark's font (Plus Jakarta Sans, OFL) from Google Fonts while rendering.
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 
@@ -23,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "brand"
 SMALL = (16, 20, 24, 32)
 LARGE = (48, 64, 128, 256)
+SHAPES = {"{http://www.w3.org/2000/svg}" + name for name in ("svg", "defs", "linearGradient", "stop", "path", "rect", "circle")}
+ASIDE = "build/sdk-identity"  # in the checkout of Impossible Brand, outside its art, where Git and its pack do not look
 TAG = "One small C kit for Windows programs that Impossible&nbsp;OS will run&nbsp;too."
 
 def icon(size):
@@ -143,12 +149,71 @@ def chromium():
     return given
 
 
+def still(path):
+    """A drawing is put into a page that Chromium opens, so it may hold shapes and gradients of its own and nothing else."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        parts = [] if re.search(r"<[!?]", text) else list(ET.fromstring(text).iter())
+    except ET.ParseError:
+        parts = []
+    if not parts or any(part.tag not in SHAPES or any(not re.fullmatch(r"[a-z][A-Za-z0-9-]*", name) or name == "style" or name.startswith("on") or
+                                                     "url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value) for name, value in part.attrib.items()) for part in parts):
+        raise ValueError(f"{path} holds more than shapes and gradients of its own")
+
+
+def identity(checkout):
+    """identity/sdk/ of a checkout of Impossible Brand, or why it is none."""
+    home, aside = checkout.resolve() / "identity/sdk", checkout.resolve() / ASIDE
+    if (checkout / "pack/manifest.json").is_file() and aside.resolve() == aside and (aside / "old").is_dir() and not home.exists():
+        os.rename(aside / "old", home)  # a run that was stopped between the two moves of install()
+    if not (checkout / "pack/manifest.json").is_file() or not (home / "icon/icon.svg").is_file():
+        raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
+    if home.resolve() != home or any(path.is_symlink() for path in home.rglob("*")):
+        raise ValueError(f"{home} has a link in it")
+    if aside.resolve() != aside:
+        raise ValueError(f"{aside} has a link in it")
+    for path in sorted((home / "icon").glob("*.svg")):
+        still(path)
+    return home
+
+
+def install(fresh, home):
+    """Put the drawn folder in the place of the old one, whole: whoever is stopped leaves the old one or the new one."""
+    aside = home.parents[1] / ASIDE
+    shutil.rmtree(aside, ignore_errors=True)
+    shutil.copytree(fresh, aside / "new")
+    os.rename(home, aside / "old")
+    try:
+        os.rename(aside / "new", home)
+    except BaseException:
+        os.rename(aside / "old", home)
+        raise
+    shutil.rmtree(aside)
+
+
 def main():
+    global BRAND  # everything below reads and writes a folder of its own until all is drawn
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--os", type=Path, required=True, help="a checkout of Impossible OS, for its fonts and wallpaper")
-    resources = (parser.parse_args().os / "resources").resolve()
+    parser.add_argument("--brand", type=Path, required=True, help="a checkout of Impossible Brand, whose identity/sdk/ is drawn again")
+    options = parser.parse_args()
+    resources = (options.os / "resources").resolve()
     if not (resources / "fonts/selawk.ttf").is_file():
         parser.error(f"{resources} does not have the fonts")
+    try:
+        home = identity(options.brand)
+    except ValueError as error:
+        parser.error(str(error))
+    with tempfile.TemporaryDirectory() as fresh:
+        BRAND = Path(fresh, "sdk")
+        shutil.copytree(home, BRAND)
+        draw(resources)
+        (ROOT / "docs/images").mkdir(exist_ok=True)
+        comparison(ROOT / "docs/images/buttons.png")
+        install(BRAND, home)
+
+
+def draw(resources):
     chrome, png = chromium(), BRAND / "png"
     png.mkdir(exist_ok=True)
     for size in SMALL + LARGE:
@@ -168,8 +233,6 @@ def main():
             shot(f"wordmark-{on}", page(resources, icon(128) + word(76, light), light), 1000, 240, 2, True)
             shot(f"badge-{on}", page(resources, badge(light), light), 400, 120, 2, True)
         shot("social-preview", page(resources, banner(1280, 640, False), False, 1280, 640), 1280, 640, 1, False)
-    (ROOT / "docs/images").mkdir(exist_ok=True)
-    comparison(ROOT / "docs/images/buttons.png")
 
 
 if __name__ == "__main__":
