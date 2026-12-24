@@ -216,6 +216,18 @@ static int pressing(void) {
     im_scroll_bar_set_enabled(&b, false, 7201);
     CHECK(!b.pressed && in_state(&b, 0, "Disabled") && !send(&b, IM_INPUT_POINTER_DOWN, 106, 52, 7300));
     CHECK(im_scroll_bar_activate(&b, IM_SCROLL_BAR_SMALL_DECREASE) == 0);
+    /* Touch press inside the 40-DIP expanded target (above Y=238) must keep repeating until leaving that target. */
+    made(&b, false);
+    im_input_event t_ev = {.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(106), .dev_y = D(230), .pointer_id = 9};
+    CHECK(im_scroll_bar_on_event(&b, &t_ev, IM_ONE, 1000) && b.value == D(10));
+    CHECK(im_scroll_bar_step(&b, 1499) && b.value == D(10));
+    CHECK(im_scroll_bar_step(&b, 1500) && b.value == D(20) && im_scroll_bar_step(&b, 1550) && b.value == D(30));
+    t_ev.kind = IM_INPUT_POINTER_MOVE;
+    t_ev.dev_y = D(210);
+    CHECK(im_scroll_bar_on_event(&b, &t_ev, IM_ONE, 1560));
+    CHECK(im_scroll_bar_step(&b, 2200) && b.value == D(30));
+    t_ev.kind = IM_INPUT_POINTER_UP;
+    CHECK(im_scroll_bar_on_event(&b, &t_ev, IM_ONE, 2210));
     /* The ends of the numbers: a page past the last one stops there. */
     im_scroll_bar_set_enabled(&b, true, 0);
     CHECK(im_scroll_bar_set_range(&b, 0, INT32_MAX, D(100)) && im_scroll_bar_set_changes(&b, INT32_MAX, INT32_MAX));
@@ -234,8 +246,16 @@ static int dragging(void) {
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 900, 124, 1020) && b.value == D(100)); /* beside the bar it holds on, as WinUI does */
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 5000, 1030) && b.value == D(300));
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 91, 1040) && b.value == D(25)); /* the way back begins where the pointer is */
+    /* Resizing or changing viewport mid-drag rebases the drag anchor so a stationary move never jumps. */
+    CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 124, 1045) && b.value == D(100));
+    im_scroll_bar_layout(&b, (im_rect){D(100), D(50), D(112), D(450)}, IM_ONE);
+    CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 124, 1046) && b.value == D(100));
+    CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 150, 1047) && b.value > D(100));
+    im_fixed held_val = b.value;
+    CHECK(im_scroll_bar_set_range(&b, 0, D(300), D(200)));
+    CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 150, 1048) && b.value == held_val);
     im_input_event other = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = D(106), .dev_y = D(200), .pointer_id = 8};
-    CHECK(!im_scroll_bar_on_event(&b, &other, IM_ONE, 1050) && b.value == D(25));
+    CHECK(!im_scroll_bar_on_event(&b, &other, IM_ONE, 1050) && b.value == held_val);
     CHECK(send(&b, IM_INPUT_POINTER_UP, 106, 91, 1060) && !im_scroll_bar_is_dragging(&b));
     made(&b, true);
     im_scroll_bar_set_rtl(&b, true);

@@ -1025,7 +1025,7 @@ static bool render_dialog(im_surface *surface, im_dialog_options *options, im_di
 
 /* A scroll bar in the middle of the frame, at shot->time_ms (default 10000 ms). Before its pixels come the places of its five
    parts and of the line of touch in 16.16 DIPs (nothing: all 0), root peer metadata/RangeValue, and five child peer slots (416 bytes). */
-typedef struct bar_shot { int lying, most, view, value, mode, width, height, enabled, time_ms; } bar_shot;
+typedef struct bar_shot { int lying, most, view, value, small_change, large_change, mode, width, height, enabled, time_ms; } bar_shot;
 
 static void copy_nul_pad(char dst[32], const char *src) {
     for (size_t i = 0; i < 32; ++i) dst[i] = 0;
@@ -1037,6 +1037,7 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
     if (!shot || shot->lying < 0 || shot->lying > 1 || shot->enabled < 0 || shot->enabled > 1 || shot->mode < 0 || shot->mode > 2 ||
         shot->width < 1 || shot->width > 16384 || shot->height < 1 || shot->height > 16384 ||
         shot->most < 0 || shot->most > 16384 || shot->view < 0 || shot->view > 16384 || shot->value < 0 || shot->value > 16384 ||
+        shot->small_change < 0 || shot->small_change > 16384 || shot->large_change < 0 || shot->large_change > 16384 ||
         shot->time_ms < 0 || shot->time_ms > 1000000) return false;
     im_scroll_bar bar;
     im_scroll_bar_init(&bar, &s->palette, shot->lying != 0);
@@ -1045,6 +1046,7 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
     im_scroll_bar_layout(&bar, (im_rect){left, top, left + shot->width * IM_ONE, top + shot->height * IM_ONE}, s->scale);
     im_scroll_bar_set_rtl(&bar, rtl);
     if (!im_scroll_bar_set_range(&bar, 0, shot->most * IM_ONE, shot->view * IM_ONE)) return false;
+    if (!im_scroll_bar_set_changes(&bar, shot->small_change * IM_ONE, shot->large_change * IM_ONE)) return false;
     (void)im_scroll_bar_set_value(&bar, shot->value * IM_ONE);
     im_scroll_bar_set_mode(&bar, (im_scroll_bar_mode)shot->mode, 0);
     im_scroll_bar_set_reduced_motion(&bar, str_eq_c(state, "ExpandedWithoutAnimation") || str_eq_c(state, "CollapsedWithoutAnimation"), 0);
@@ -1150,7 +1152,7 @@ static int emit_control_file(HANDLE out) {
     char font_path[512] = "", semibold_path[512]="", dialog_name[256]="";
     dialog_shot dialog={.out=out};
     int dialog_default=0, dialog_full=0, dialog_secondary=1;
-    bar_shot bar_case = {.enabled = 1, .time_ms = 10000};
+    bar_shot bar_case = {.small_change = 10, .large_change = 100, .enabled = 1, .time_ms = 10000};
     im_menu_item menu[16] = {0}, child[] = {{.label="Child"},{.label="Other"}};
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
@@ -1215,6 +1217,8 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most) || bar_case.most < 0 || bar_case.most > 16384) return 3; }
         else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view) || bar_case.view < 0 || bar_case.view > 16384) return 3; }
         else if (str_eq_c(k, "bar_value")) { if (!parse_int_c(v, &bar_case.value) || bar_case.value < 0 || bar_case.value > 16384) return 3; }
+        else if (str_eq_c(k, "bar_small")) { if (!parse_int_c(v, &bar_case.small_change) || bar_case.small_change < 0 || bar_case.small_change > 16384) return 3; }
+        else if (str_eq_c(k, "bar_large")) { if (!parse_int_c(v, &bar_case.large_change) || bar_case.large_change < 0 || bar_case.large_change > 16384) return 3; }
         else if (str_eq_c(k, "bar_mode")) { if (!parse_int_c(v, &bar_case.mode) || bar_case.mode < 0 || bar_case.mode > 2) return 3; }
         else if (str_eq_c(k, "bar_width")) { if (!parse_int_c(v, &bar_case.width) || bar_case.width < 1 || bar_case.width > 16384) return 3; }
         else if (str_eq_c(k, "bar_height")) { if (!parse_int_c(v, &bar_case.height) || bar_case.height < 1 || bar_case.height > 16384) return 3; }

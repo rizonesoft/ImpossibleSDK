@@ -92,30 +92,34 @@ class ScrollBarComparison(unittest.TestCase):
     def test_a_moved_part_and_another_tree_are_refused(self):
         spec = {**self.specs["scroll_bar-lying-0"], "scale": 1.0}
         part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
-        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}"}
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}", "IsEnabled": True}
                  for part in part_labels]
 
         def record(left=28, y=10, parts=parts, mode="native-1x", empty=False, root_type="ScrollBar", root_name="Horizontal",
-                   enabled=True, rtl=False):
+                   enabled=True, rtl=False, patterns=("RangeValue",), drop_root=None):
             sd_x, si_x = (164, 0) if rtl else (0, 164)
             children = [] if empty else [
                 {"Name": "HorizontalSmallDecrease", "Rect": {"X": sd_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
                 {"Name": "HorizontalThumb", "Rect": {"X": left, "Y": y + 3, "Width": 30, "Height": 6}, "Children": []},
                 {"Name": "HorizontalSmallIncrease", "Rect": {"X": si_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
             ]
+            auto = {"ControlType": root_type, "Name": root_name, "IsEnabled": enabled, "Patterns": list(patterns),
+                    "Children": parts}
+            if drop_root:
+                auto.pop(drop_root, None)
             return {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": children},
-                    "automation": {"ControlType": root_type, "Name": root_name, "IsEnabled": enabled, "Children": parts}}
+                    "automation": auto}
 
         def dump(left=28.0, zero_thumb=False, name=b"Horizontal", role=15, flags=(1 | (1 << 10)),
-                 inv=b"classic-controls:ScrollBar", val=0, most=300, ro=0, child_role=None, child_pat=None,
-                 child_name=None, child_flags=None):
+                 inv=b"classic-controls:ScrollBar", val=0, most=300, small=10, large=100, ro=0, child_role=None,
+                 child_pat=None, child_name=None, child_flags=None):
             places = [0.0] * 24
             places[0:4] = (0, 10, 12, 22)
             places[8:12] = (0, 0, 0, 0) if zero_thumb else (left, 10, left + 30, 22)
             places[16:20] = (164, 10, 176, 22)
             buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), role, flags))
             buf += name.ljust(32, b"\0") + inv.ljust(32, b"\0")
-            buf += struct.pack("<6ii", val * 65536, 0, most * 65536, 10 * 65536, 100 * 65536, ro, 5)
+            buf += struct.pack("<6ii", val * 65536, 0, most * 65536, small * 65536, large * 65536, ro, 5)
             for i, p in enumerate(part_labels):
                 cr = (28 if p == "Thumb" else 1) if child_role is None else child_role
                 cp = (0 if p == "Thumb" else 1) if child_pat is None else child_pat
@@ -127,6 +131,7 @@ class ScrollBarComparison(unittest.TestCase):
         scroll_bar_window.check_dump(spec, dump(), record())
         scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58, rtl=True))
         scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record(mode="viewbox-vector"))
+        disabled_parts = [{**p, "IsEnabled": False} for p in parts]
         for bad in (
             (dump(29), record()),
             (dump(zero_thumb=True), record()),
@@ -135,6 +140,12 @@ class ScrollBarComparison(unittest.TestCase):
             (dump(), record(root_type="Button")),
             (dump(), record(root_name="Vertical")),
             (dump(), record(enabled=False)),
+            (dump(), record(patterns=())),
+            (dump(), record(drop_root="ControlType")),
+            (dump(), record(drop_root="Name")),
+            (dump(), record(drop_root="IsEnabled")),
+            (dump(), record(drop_root="Patterns")),
+            (dump(), record(parts=disabled_parts)),
             (dump(name=b"Vertical"), record()),
             (dump(role=999), record()),
             (dump(role=0), record()),
@@ -142,11 +153,14 @@ class ScrollBarComparison(unittest.TestCase):
             (dump(inv=b"other:Control"), record()),
             (dump(val=10), record()),
             (dump(most=200), record()),
+            (dump(small=1), record()),
+            (dump(large=50), record()),
             (dump(ro=1), record()),
             (dump(child_role=1), record()),
             (dump(child_pat=0), record()),
             (dump(child_name=b"Wrong"), record()),
             (dump(child_flags=1), record()),
+            (dump(child_flags=(1 << 10)), record()),
             (dump()[:-1], record()),
             (dump(), record(parts=parts[:4])),
             (dump(), record(parts=[])),

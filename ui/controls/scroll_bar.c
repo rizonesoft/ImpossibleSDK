@@ -77,6 +77,7 @@ void im_scroll_bar_init(im_scroll_bar *ctl, const im_palette *palette, bool hori
 static void let_go(im_scroll_bar *c) {
     c->pressed = IM_SCROLL_BAR_NOTHING;
     c->hot = IM_SCROLL_BAR_NOTHING;
+    c->pressed_touch = false;
 }
 
 void im_scroll_bar_destroy(im_scroll_bar *ctl) {
@@ -156,9 +157,12 @@ bool im_scroll_bar_set_density(im_scroll_bar *ctl, int density) {
     return true;
 }
 
+static void rebase_drag(im_scroll_bar *c);
+
 void im_scroll_bar_set_rtl(im_scroll_bar *ctl, bool rtl) {
     if (!ctl) return;
     ctl->flow_rtl = rtl;
+    rebase_drag(ctl);
     tell_parts(ctl);
 }
 
@@ -183,6 +187,7 @@ bool im_scroll_bar_set_range(im_scroll_bar *ctl, im_fixed minimum, im_fixed maxi
     ctl->maximum = maximum;
     ctl->viewport = viewport;
     if (!move_to(ctl, ctl->value, false)) tell_parts(ctl);
+    rebase_drag(ctl);
     return true;
 }
 
@@ -201,6 +206,7 @@ void im_scroll_bar_layout(im_scroll_bar *ctl, im_rect bounds, im_fixed scale) {
     if (!ctl || scale <= 0 || bounds.right < bounds.left || bounds.bottom < bounds.top) return;
     ctl->bounds = bounds;
     ctl->scale = scale;
+    rebase_drag(ctl);
     if (ctl->peer_tree) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, bounds);
     tell_parts(ctl);
 }
@@ -469,9 +475,18 @@ static im_scroll_bar_part part_at(const im_scroll_bar *c, int64_t x, int64_t y, 
     return IM_SCROLL_BAR_NOTHING;
 }
 
+static im_fixed clamp_i64(int64_t v) {
+    return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (im_fixed)v;
+}
+
 static im_fixed along(const im_scroll_bar *c, int64_t x, int64_t y) {
-    int64_t at = !c->horizontal ? y - c->bounds.top : c->flow_rtl ? c->bounds.right - x : x - c->bounds.left;
-    return at < INT32_MIN ? INT32_MIN : at > INT32_MAX ? INT32_MAX : (im_fixed)at;
+    return clamp_i64(!c->horizontal ? y - c->bounds.top : c->flow_rtl ? c->bounds.right - x : x - c->bounds.left);
+}
+
+static void rebase_drag(im_scroll_bar *c) {
+    if (c->pressed != IM_SCROLL_BAR_THUMB) return;
+    c->at = c->drag_from = along(c, c->at_x, c->at_y);
+    c->drag_value = c->value;
 }
 
 /* ScrollBar::OnThumbDragDelta: the value goes as far along its range as the thumb goes along its room. */
@@ -489,15 +504,18 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
     bool touch = e->device == IM_DEVICE_TOUCH;
     if (c->pressed && e->pointer_id != c->pointer) return false;
-    im_scroll_bar_part hit = part_at(c, x, y, touch);
-    bool over = hit != IM_SCROLL_BAR_NOTHING || inside(c->bounds, x, y);
     bool held = c->pressed != IM_SCROLL_BAR_NOTHING, used = held;
+    im_scroll_bar_part hit = part_at(c, x, y, held ? c->pressed_touch : touch);
+    bool over = hit != IM_SCROLL_BAR_NOTHING || inside(c->bounds, x, y);
     switch (e->kind) {
     case IM_INPUT_POINTER_DOWN:
         if (held || hit == IM_SCROLL_BAR_NOTHING || (e->device == IM_DEVICE_PEN && !on_pen(e))) return held;
         c->pressed = hit;
         c->hot = hit;
+        c->pressed_touch = touch;
         c->pointer = e->pointer_id;
+        c->at_x = clamp_i64(x);
+        c->at_y = clamp_i64(y);
         c->at = c->drag_from = along(c, x, y);
         c->drag_value = c->value;
         c->over = true;
@@ -507,6 +525,8 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         if (hit != IM_SCROLL_BAR_THUMB) (void)im_scroll_bar_activate(c, hit);
         return true;
     case IM_INPUT_POINTER_MOVE:
+        c->at_x = clamp_i64(x);
+        c->at_y = clamp_i64(y);
         c->at = along(c, x, y);
         if (held && c->pressed != IM_SCROLL_BAR_THUMB && hit == c->pressed && c->hot != hit) {
             c->press_ms = now_ms;
@@ -521,6 +541,7 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         break;
     case IM_INPUT_POINTER_UP:
         c->pressed = IM_SCROLL_BAR_NOTHING;
+        c->pressed_touch = false;
         c->hot = touch ? IM_SCROLL_BAR_NOTHING : hit;
         c->over = over && !touch;
         break;
@@ -581,14 +602,7 @@ bool im_scroll_bar_step(im_scroll_bar *ctl, uint32_t now_ms) {
     bool button = ctl->pressed != IM_SCROLL_BAR_NOTHING && ctl->pressed != IM_SCROLL_BAR_THUMB;
     /* RepeatButton::TickCallback: only while the pointer is over the button, and the thumb comes to it at last. */
     if (button && (int32_t)(now_ms - ctl->next_ms) >= 0) {
-        im_rect r;
-        im_fixed at = ctl->at;
-        bool there = im_scroll_bar_part_rect(ctl, ctl->pressed, &r) && ctl->hot == ctl->pressed;
-        if (there) {
-            im_fixed from = along(ctl, r.left, r.top), to = along(ctl, r.right, r.bottom);
-            if (from > to) { im_fixed swap = from; from = to; to = swap; }
-            there = ctl->horizontal && ctl->flow_rtl ? at > from && at <= to : at >= from && at < to;
-        }
+        bool there = ctl->hot == ctl->pressed && part_at(ctl, ctl->at_x, ctl->at_y, ctl->pressed_touch) == ctl->pressed;
         if (there) (void)im_scroll_bar_activate(ctl, ctl->pressed);
         ctl->next_ms = now_ms + (there ? IM_SCROLL_BAR_INTERVAL_MS : IM_SCROLL_BAR_DELAY_MS);
     }

@@ -70,8 +70,10 @@ typedef struct im_scroll_bar {
     im_scroll_bar_mode mode;
     bool over;
     im_scroll_bar_part hot, pressed;
+    bool pressed_touch;        /* whether the held press started with touch */
     uint32_t pointer;
     im_fixed at;               /* where the pointer is along the bar */
+    im_fixed at_x, at_y;       /* last pointer coordinates in DIPs for hit testing and drag rebasing */
     im_fixed drag_from, drag_value;
     uint32_t press_ms;         /* when the held button was pressed (or re-entered) */
     uint32_t next_ms;          /* when a held button goes on */

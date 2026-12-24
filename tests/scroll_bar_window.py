@@ -52,7 +52,8 @@ def control_file(spec, width, height, colors):
     lines = {"kind": "ScrollBar", "theme": spec["theme"], "scale_pct": round(spec["scale"] * 100), "flow": spec["flow_direction"],
              "state": spec["state"], "frame_w": width, "frame_h": height, "accents": ",".join(colors),
              "bar_lying": int(props["Orientation"] == "Horizontal"), "bar_most": props["Maximum"], "bar_view": props["ViewportSize"],
-             "bar_value": props["Value"], "bar_mode": MODES.index(props["IndicatorMode"]), "bar_width": props["Width"],
+             "bar_value": props["Value"], "bar_small": props.get("SmallChange", 10), "bar_large": props.get("LargeChange", 100),
+             "bar_mode": MODES.index(props["IndicatorMode"]), "bar_width": props["Width"],
              "bar_height": props["Height"], "bar_enabled": int(props.get("IsEnabled", True))}
     return "".join(f"{key}={value}\n" for key, value in lines.items())
 
@@ -128,18 +129,24 @@ def check_dump(spec, data, record):
     want_root_flags = STATE_CONTROL | (STATE_ENABLED if enabled else 0)
     if name != way or role != ROLE_SCROLLBAR or state_flags != want_root_flags or inventory_id != "classic-controls:ScrollBar":
         raise AssertionError(f"{spec['id']}: root peer ({name!r}, role={role}, flags={state_flags:#x}, inv={inventory_id!r})")
-    if (range_vals[0], range_vals[1], range_vals[2], range_vals[5]) != (
-            props["Value"] * 65536, 0, props["Maximum"] * 65536, int(not enabled)):
-        raise AssertionError(f"{spec['id']}: RangeValue {range_vals} mismatches props")
+    want_range = (
+        props["Value"] * 65536, 0, props["Maximum"] * 65536,
+        props.get("SmallChange", 10) * 65536, props.get("LargeChange", 100) * 65536,
+        int(not enabled),
+    )
+    if range_vals != want_range:
+        raise AssertionError(f"{spec['id']}: RangeValue {range_vals}, want {want_range}")
     auto = record["automation"]
-    if "ControlType" in auto and auto["ControlType"] != "ScrollBar":
-        raise AssertionError(f"{spec['id']}: WinUI root ControlType is {auto['ControlType']!r}")
-    if "Name" in auto and auto["Name"] != way:
-        raise AssertionError(f"{spec['id']}: WinUI root Name is {auto['Name']!r}")
-    if "IsEnabled" in auto and auto["IsEnabled"] != enabled:
-        raise AssertionError(f"{spec['id']}: WinUI root IsEnabled is {auto['IsEnabled']!r}")
+    if auto.get("ControlType") != "ScrollBar":
+        raise AssertionError(f"{spec['id']}: WinUI root ControlType is {auto.get('ControlType')!r}")
+    if auto.get("Name") != way:
+        raise AssertionError(f"{spec['id']}: WinUI root Name is {auto.get('Name')!r}")
+    if auto.get("IsEnabled") is not enabled:
+        raise AssertionError(f"{spec['id']}: WinUI root IsEnabled is {auto.get('IsEnabled')!r}")
+    if "RangeValue" not in (auto.get("Patterns") or ()):
+        raise AssertionError(f"{spec['id']}: WinUI root missing RangeValue pattern: {auto.get('Patterns')!r}")
 
-    # Child peer checks: SDK exposes all 5 child slots with control-element flags matching WinUI's visible children.
+    # Child peer checks: SDK exposes all 5 child slots with control-element and enabled flags matching WinUI.
     if child_count != 5:
         raise AssertionError(f"{spec['id']}: SDK child_count={child_count}, want 5")
     want_visible = [(f"{way} {p}", "Thumb" if p == "Thumb" else "Button")
@@ -154,13 +161,17 @@ def check_dump(spec, data, record):
         want_name = f"{way} {part_label}"
         want_role = ROLE_THUMB if part_label == "Thumb" else ROLE_BUTTON
         want_pat = 0 if part_label == "Thumb" else PAT_INVOKE
-        if c_name != want_name or c_role != want_role or c_pat != want_pat:
-            raise AssertionError(f"{spec['id']}: SDK child[{i}] ({c_name!r}, role={c_role}, pat={c_pat})")
+        if c_name != want_name or c_role != want_role or c_pat != want_pat or bool(c_flags & STATE_ENABLED) != enabled:
+            raise AssertionError(f"{spec['id']}: SDK child[{i}] ({c_name!r}, role={c_role}, pat={c_pat}, flags={c_flags:#x})")
         if c_flags & STATE_CONTROL:
             got_visible.append((c_name, "Thumb" if c_role == ROLE_THUMB else "Button"))
-    ref_children = [(n["Name"], n["ControlType"]) for n in auto.get("Children") or ()]
+    raw_children = auto.get("Children") or ()
+    ref_children = [(n["Name"], n["ControlType"]) for n in raw_children]
     if ref_children != want_visible or got_visible != want_visible:
         raise AssertionError(f"{spec['id']}: children SDK {got_visible}, WinUI {ref_children}, want {want_visible}")
+    for child in raw_children:
+        if child.get("IsEnabled") is not enabled:
+            raise AssertionError(f"{spec['id']}: WinUI child {child.get('Name')!r} IsEnabled={child.get('IsEnabled')!r}")
 
 
 def check_frame(spec, windows, sdk, width, height):

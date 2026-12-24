@@ -127,7 +127,7 @@ Put an `im_scroll_bar` from `ui/controls/scroll_bar.h` over your content. Initia
 
 The bar is a thin line until the pointer is over it. It then grows, and it shrinks again after the pointer has left. Call `im_scroll_bar_set_mode` with the mouse indicator when a mouse moves over the content, and with the touch indicator while a finger scrolls. Pass the Windows setting that always shows scroll bars to `im_scroll_bar_set_always_show`.
 
-Give each pointer event to `im_scroll_bar_on_event`. Set `scrolled` to hear about a new value that the user chose. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. Paint with `im_scroll_bar_draw` after the content. People who use a screen reader get the value and each button through `im_scroll_bar_create_peer`. `samples/gallery/scroll_bar.c` shows every state.
+Give each pointer event to `im_scroll_bar_on_event`. Set `scrolled` to hear about a new value that the user chose. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. Paint with `im_scroll_bar_draw` after the content. People who use a screen reader get the value and each button through `im_scroll_bar_create_peer`. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
 
 ## Can Impossible OS take it?
 
