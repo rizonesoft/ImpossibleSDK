@@ -68,6 +68,17 @@ def git(folder, *arguments, config=()):
     return done.stdout.strip("\n")
 
 
+def newest():
+    """Bring what this SDK knows of main up to date. Of two finishes that do so in the same moment git refuses one: it looks again."""
+    for left in (4, 3, 2, 1, 0):
+        try:
+            return git(SDK, "fetch", "-q", "origin", "main")
+        except SystemExit as error:
+            if not left or not re.search("incorrect old value|cannot lock ref", str(error)):
+                raise
+        time.sleep(0.1)
+
+
 def common(folder):
     return Path(folder, git(folder, "rev-parse", "--git-common-dir")).resolve()
 
@@ -110,14 +121,18 @@ def runs_now(place):
     return False
 
 
-def line():
-    """Every place that a finish has taken, the oldest first: {file, head, commit, on, below, since}. A folder that is removed takes its place with it."""
+def line(whole=False):
+    """Every place that a finish has taken, the oldest first: {file, head, commit, on, below, since}. A folder that is removed takes its place
+    with it. A place that cannot be read is left out: a finish then has its own proof, and waits for nobody. With whole that is an error."""
     found = []
     for file in common(SDK).glob(f"worktrees/*/{PLACE}"):
         try:
             found.append({**json.loads(file.read_text(encoding="utf-8")), "file": str(file)})
-        except (OSError, ValueError):
+        except FileNotFoundError:
             pass  # it is being removed
+        except (OSError, ValueError) as error:
+            if whole and runs_now(file):
+                raise SystemExit(f"contribute: {file} cannot be read: {error}")
     return sorted(found, key=lambda place: place["since"])
 
 
@@ -170,7 +185,7 @@ def below(place):
     if not under:
         return True
     same = next((other for other in line() if other["file"] == under["file"] and other["commit"] == under["commit"]), None)
-    git(SDK, "fetch", "-q", "origin", "main")  # after the look at the line: it leaves the line once it is on main
+    newest()  # after the look at the line: it leaves the line once it is on main
     if on_main(under["head"]):
         return True
     if not same or same.get("failed"):
@@ -181,7 +196,7 @@ def below(place):
 
 
 def start():
-    git(SDK, "fetch", "-q", "origin", "main")
+    newest()
     WORK.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=WORK, prefix="sdk-"))
     git(SDK, "worktree", "add", "-q", "--detach", str(folder), "origin/main")
@@ -240,14 +255,14 @@ def proven(commit, branch, every=60, place=None):
         time.sleep(every)
 
 
-def stage(folder, *command, cwd=None):
+def stage(folder, *command, cwd=None, told=True):
     """One step of a check of this folder and its own build, whatever build the caller works with. It is stopped with all that it
-    started when it takes too long."""
+    started when it takes too long. What it says is shown, unless it may be about another contribution."""
     import bootstrap
     import prove
     env = clean()
     env.update(IMPOSSIBLE_BUILD=str(Path(folder, "build", bootstrap.host())), IMPOSSIBLE_SDK_DIR=str(folder))
-    prove._run_tree(list(command), cwd=cwd or folder, env=env, check=True, timeout=STEP_LIMIT)
+    prove._run_tree([*(() if told else ("sh", "-c", 'exec "$@" > /dev/null 2>&1', "sh")), *command], cwd=cwd or folder, env=env, check=True, timeout=STEP_LIMIT)
 
 
 def keep(folder, name, message, merged):
@@ -257,15 +272,15 @@ def keep(folder, name, message, merged):
         git(folder, "commit", "-q", *(("--amend", "--no-edit") if merged else ("-m", message)))
 
 
-def refreshed(folder, main, merged):
+def refreshed(folder, main, merged, told=True):
     """Build the commit in folder, make the generated parts of README.md again, and run the checks that take a moment.
 
     The samples' size stands in README.md, so nearly every change of the library changes it: whoever adds one need not know."""
-    stage(folder, sys.executable, "tools/build.py", "--no-test")
-    stage(folder, sys.executable, "tools/site/build.py", "--sync")
+    stage(folder, sys.executable, "tools/build.py", "--no-test", told=told)
+    stage(folder, sys.executable, "tools/site/build.py", "--sync", told=told)
     keep(folder, "README.md", "site: the generated parts of README.md", merged)
-    stage(folder, sys.executable, "tools/site/build.py", "--check", "--no-run", "--no-examples")
-    stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD")
+    stage(folder, sys.executable, "tools/site/build.py", "--check", "--no-run", "--no-examples", told=told)
+    stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD", told=told)
 
 
 def changed(base, side):
@@ -326,7 +341,7 @@ def plan_of(folder):
     return layout.get("plan", "todo/implementation-plan.md")
 
 
-def placed(head, main, proven=None):
+def placed(head, main, proven=None, told=True):
     """The author's head together with main, in a folder of its own: the program's folder stays as it is. Where main has moved it
     is a merge, never a rebase: a stamp and a review name commits by their hash, and each commit was checked as it is. What is
     generated is no conflict, main's stays and is made again. With proven, which GitHub proved with an older main, main has only
@@ -353,9 +368,9 @@ def placed(head, main, proven=None):
                     keep(tested, "README.md", "site: the generated parts of README.md", merged)
             else:
                 if (tested / plan).is_file():
-                    stage(tested, sys.executable, "scripts/todo-graph.py", "plan", "--sync")
+                    stage(tested, sys.executable, "scripts/todo-graph.py", "plan", "--sync", told=told)
                     keep(tested, plan, "todo: the plan, made again", merged)
-                refreshed(tested, main, merged)
+                refreshed(tested, main, merged, told)
             return git(tested, "rev-parse", "HEAD")
         finally:
             git(SDK, "worktree", "remove", "--force", str(tested))
@@ -365,8 +380,12 @@ def land(folder, head, commit, on=None):
     """Put a proven commit on main, together with what reached main meanwhile, and return what main then holds; or None if GitHub
     has to prove the two together first."""
     result, under = commit, on
+    refused = None
     for builds in range(6):
-        git(SDK, "fetch", "-q", "origin", "main")  # GitHub may be slow: only the push holds the others up
+        newest()  # GitHub may be slow: of all that asks it, only the push holds the others up
+        if refused and git(SDK, "rev-parse", "origin/main") == main:
+            raise refused  # it was not a newer main that refused it
+        refused = None
         with alone():
             main = git(SDK, "rev-parse", "origin/main")
             on_it = git(SDK, "merge-base", result, main) == main
@@ -379,10 +398,8 @@ def land(folder, head, commit, on=None):
                 try:
                     git(SDK, "push", "-q", "origin", f"{result}:refs/heads/main")
                     return result
-                except SystemExit:
-                    git(SDK, "fetch", "-q", "origin", "main")
-                    if git(SDK, "rev-parse", "origin/main") == main:
-                        raise  # it was not a newer main that refused it
+                except SystemExit as error:
+                    refused = error
                     continue
         if related(commit, main, on):
             return None
@@ -407,23 +424,23 @@ def in_line(folder, head):
     """Build this head on the last one in line that it has to do with, or on main, and take the next place."""
     apart = None  # one that it did not fit on
     for _ in range(6):
-        git(SDK, "fetch", "-q", "origin", "main")
+        newest()
         other = last_before(folder, head)
         if other and apart == other["commit"]:
             wait_for({"below": other})
             continue
         on = other["commit"] if other else git(SDK, "rev-parse", "origin/main")
         try:
-            tested = placed(head, on)
-        except (SystemExit, subprocess.CalledProcessError) as error:
+            tested = placed(head, on, told=not other)
+        except (SystemExit, subprocess.SubprocessError):
             if not other:
                 raise
-            print(f"contribute: it does not fit on {on[:12]}, which is in line before it: {error}\ncontribute: waiting until that one is on main or gone", flush=True)
+            print(f"contribute: it does not go together with {on[:12]}, which is in line before it. Whose fault that is shows when that one is on main or gone: waiting", flush=True)
             apart = on
             continue
         if tested == on:
             raise SystemExit("contribute: main holds all of it already" if not other else f"contribute: {on[:12]}, which is in line before it, holds all of it already")
-        git(SDK, "fetch", "-q", "origin", "main")
+        newest()
         with alone():
             now = last_before(folder, head)
             if (now and now["commit"]) == (other and other["commit"]):
@@ -443,10 +460,10 @@ def wait_for(place, every=60):
 
 def waiting():
     """Print the line. 1 when the commits here that main lacks have to do with one in it: their push would send that one back."""
-    git(SDK, "fetch", "-q", "origin", "main")
+    newest()
     head = git(SDK, "rev-parse", "HEAD")
     mine, back = changed(git(SDK, "merge-base", head, "origin/main"), head), 0
-    for place in line():
+    for place in line(whole=True):
         if on_main(place["head"]):
             continue
         near, runs = touching(head, mine, place["commit"], changed(place["on"], place["commit"])), runs_now(place["file"])
@@ -502,6 +519,9 @@ def through(folder, head, prove):
             if place["below"] and not on_main(place["below"]["head"]):
                 print(f"contribute: {tested[:12]} did not pass on top of {place['on'][:12]}. Whose fault that is shows when that one is on main or gone: waiting", flush=True)
             if wait_for(place):
+                if not on_main(place["on"]):  # its author's commits are there, but not what failed together with these
+                    print("contribute: the one before it is on main, but not as this one stood on it: GitHub proves the two together", flush=True)
+                    continue
                 if isinstance(error, Failed):
                     write(folder, {**place, "failed": True})  # those on top of it need not wait; a run started again on GitHub still counts
                 raise
@@ -531,14 +551,19 @@ def finish(folder, program, prove=proven):
         raise SystemExit(f"contribute: a rebase or merge in {folder} is not over: end it with --continue or --abort")
     if git(folder, "status", "--porcelain"):
         raise SystemExit(f"contribute: {folder} has changes that are not committed")
-    git(SDK, "fetch", "-q", "origin", "main")
+    newest()
     head = git(folder, "rev-parse", "HEAD")
     if head == ref(folder, STARTED):
         raise SystemExit("contribute: there is nothing to add")
     with running(folder):
         commit = landed(folder, head) or through(folder, head, prove)
         inside(folder, PLACE).unlink(missing_ok=True)
-    git(SDK, "fetch", "-q", "origin", "main")
+        pinned(folder, program, pin, head, commit)  # held to the end: a second finish of this folder would take its branches and the folder away
+
+
+def pinned(folder, program, pin, head, commit):
+    """Pin the program to what landed, and clear away what the finish needed."""
+    newest()
     wanted = json.loads(pin.read_text(encoding="utf-8"))
     wanted["commit"] = commit
     with tempfile.TemporaryDirectory(dir=program, prefix=".pin-") as temp:

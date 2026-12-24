@@ -18,7 +18,7 @@ Is another contribution being proven that has to do with yours? Then they stand 
 
 Do you push to main yourself? `python3 tools/contribute.py waiting` prints the line, and ends with 1 when your unpushed commits have to do with a contribution in it: your push would send that one back to a second proof. It ends with 2 when it cannot tell, because GitHub does not answer for example: try again before you push.
 
-If other code reached main in the meantime that has to do with yours, GitHub proves the two together first. With any other code, both are built together on your machine and the sizes are brought up to date once more. Only the push itself is one at a time. Your commits reach main as they are: where main has moved, a merge puts the two together, so a review record that names a commit still leads to it. Where they do not fit, `finish` says so, and you merge `origin/main` in your folder. Your folder stays as you left it. A `finish` that was stopped goes on where it was when you run it again.
+If other code reached main in the meantime that has to do with yours, GitHub proves the two together first. With any other code, both are built together on your machine and the sizes are brought up to date once more. The push is one at a time, and so is what a moment before it decides whether the push fits; nobody waits while another one builds or asks GitHub for the newest `main`. Your commits reach main as they are: where main has moved, a merge puts the two together, so a review record that names a commit still leads to it. Where they do not fit, `finish` says so, and you merge `origin/main` in your folder. Your folder stays as you left it. A `finish` that was stopped goes on where it was when you run it again.
 
 ## What does a change need?
 

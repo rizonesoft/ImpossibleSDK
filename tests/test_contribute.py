@@ -659,7 +659,9 @@ elif text != want or pathlib.Path("drifted.c").exists():
                     self.assertEqual(stopped[0], stopped[1])  # it went on with the same proof
 
     def test_one_that_does_not_fit_on_the_one_before_it_waits_for_it(self):
-        ended, seen = self.two(lambda n, seen: time.sleep(1), lambda n, seen: None, texts=(("one", "first"), ("one", "second")))
+        said = []
+        ended, seen = self.two(lambda n, seen: self.until(lambda: any("does not go together" in line for line in said)), lambda n, seen: None, texts=(("one", "first"), ("one", "second")), said=said)
+        self.assertFalse([line for line in said if "does not fit" in line or "git merge" in line], said)  # not before it is known whose fault it is
         self.assertEqual(list(ended), ["B"])
         self.assertRegex(str(ended["B"]), "does not fit on the newest main")
         self.assertEqual((len(seen["A"]), seen["B"], self.git(self.root / "remote.git", "show", "main:one")), (1, [], "first"))
@@ -712,10 +714,10 @@ elif text != want or pathlib.Path("drifted.c").exists():
 
         def stops(commit, branch):
             seen.append(self.git(self.root / "remote.git", "ls-tree", "--name-only", branch).split())
-            raise SystemExit("contribute: stopped")
+            raise KeyboardInterrupt
 
         def proves(commit, branch):
-            with mock.patch.object(contribute, "wait_for", lambda place: True), self.assertRaisesRegex(SystemExit, "stopped"):
+            with self.assertRaises(KeyboardInterrupt):
                 contribute.finish(second, self.root / "B", stops)
             contribute.inside(second, contribute.PLACE).write_text("{")  # a disk that was full
             raise contribute.Failed("contribute: Build failed")
@@ -726,6 +728,87 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.assertEqual(seen, [["a.c", "one", "user.py"], ["one", "user.py"]])
         self.assertEqual(self.holds(), ["one", "user.py"])
 
+    def test_what_a_step_says_about_two_together_is_not_shown(self):
+        for told in (True, False):
+            with self.subTest(told=told):
+                code = f"import sys; sys.path.insert(0, 'tools'); import contribute\ntry:\n    contribute.stage(sys.argv[1], 'sh', '-c', 'echo SEEN; echo SEEN >&2; exit 3', told={told})\nexcept contribute.subprocess.CalledProcessError as error:\n    print(error.returncode)"
+                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=60)
+                self.assertEqual(((done.stdout + done.stderr).count("SEEN"), done.stdout.split()[-1:]), (2 if told else 0, ["3"]), done.stderr)
+
+    def test_a_failure_together_is_no_answer_once_the_one_below_landed_on_another_base(self):
+        """A, B and C stand in line. All three fail together, and C is stopped. A does not come, B lands without it, and C goes on: it is proven again."""
+        tree = lambda branch: self.git(self.root / "remote.git", "ls-tree", "--name-only", branch).split()
+        folders, seen = [self.started("a.c", "1"), self.started("b.py", "reads a.c"), self.started("c.py", "reads b.py")], []
+
+        def fails(commit, branch):
+            raise contribute.Failed("contribute: Build failed")
+
+        def third(commit, branch):
+            seen.append(tree(branch))
+            if len(seen) == 1:
+                raise KeyboardInterrupt
+
+        def third_again(commit, branch):
+            seen.append(tree(branch))
+            if "a.c" in seen[-1]:
+                fails(commit, branch)
+
+        def second(commit, branch):
+            contribute.finish(folders[2], self.root / "A", third)
+
+        def second_again(commit, branch):
+            if "a.c" in tree(branch):
+                raise contribute.Gone
+
+        def first(commit, branch):
+            with self.assertRaises(KeyboardInterrupt):
+                contribute.finish(folders[1], self.root / "B", second)
+            fails(commit, branch)
+        with mock.patch("builtins.print"), mock.patch.object(contribute, "wait_for", lambda place, every=0: False if place["below"] and not contribute.on_main(place["below"]["head"]) else True):
+            with self.assertRaisesRegex(SystemExit, "Build failed"):
+                contribute.finish(folders[0], self.root / "A", first)
+            contribute.finish(folders[1], self.root / "B", second_again)
+            self.assertEqual(self.holds(), ["b.py", "one"])
+            contribute.finish(folders[2], self.root / "A", third_again)
+        self.assertEqual(seen, [["a.c", "b.py", "c.py", "one"]] * 2 + [["b.py", "c.py", "one"]])
+        self.assertEqual(self.holds(), ["b.py", "c.py", "one"])
+
+    def test_a_place_that_cannot_be_read_is_no_clear_line(self):
+        folder, codes = self.started("a.c", "1"), []
+
+        def proves(commit, branch):
+            file = contribute.inside(folder, contribute.PLACE)
+            kept = file.read_text()
+            file.write_text("{")
+            with self.assertRaisesRegex(SystemExit, "cannot be read"):
+                contribute.waiting()
+            codes.append(1)
+            file.write_text(kept)
+        with mock.patch("builtins.print"):
+            contribute.finish(folder, self.root / "A", proves)
+        self.assertEqual(codes, [1])
+
+    def test_a_folder_is_held_until_its_program_is_pinned_and_all_is_cleared_away(self):
+        folder, real, held = self.started("a", "a"), contribute.git, []
+
+        def looks(where, *arguments, **more):
+            if arguments[:3] == ("push", "-q", "origin") and "--delete" in arguments or arguments[:2] == ("worktree", "remove") and arguments[2] == str(folder):
+                held.append(contribute.runs_now(contribute.inside(folder, contribute.PLACE)))
+            return real(where, *arguments, **more)
+        with mock.patch.object(contribute, "git", looks), mock.patch("builtins.print"):
+            contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(held, [True, True])
+
+    def test_two_fetches_in_one_moment_are_no_fault_and_any_other_refusal_is(self):
+        said = "contribute: git fetch: error: fetching ref refs/remotes/origin/main failed: incorrect old value provided"
+        for answers, asked, ends in (([SystemExit(said), SystemExit("error: cannot lock ref 'refs/remotes/origin/main'"), ""], 3, None), ([SystemExit(said)] * 5, 5, "incorrect"), ([SystemExit("no route")], 1, "no route")):
+            with self.subTest(ends=ends), mock.patch.object(contribute, "git", side_effect=answers) as git, mock.patch.object(contribute.time, "sleep"):
+                if ends:
+                    self.assertRaisesRegex(SystemExit, ends, contribute.newest)
+                else:
+                    contribute.newest()
+                self.assertEqual(git.call_count, asked)
+
     def test_no_fetch_holds_the_others_up(self):
         import fcntl
         real, fetched = contribute.git, []
@@ -735,10 +818,14 @@ elif text != want or pathlib.Path("drifted.c").exists():
                 with open(self.root / "sdk/.git/contribute.lock", "w") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 fetched.append(1)
+            if arguments[0] == "push" and arguments[-1].endswith(":refs/heads/main") and not moved:
+                moved.append(self.moved("theirs"))  # main moves in the last moment, so the push is refused
             return real(where, *arguments, **more)
-        with mock.patch.object(contribute, "git", looks):
-            contribute.finish(self.started("a", "a"), self.root / "A", PASS)
+        moved, folder = [], self.started("a", "a")
+        with mock.patch.object(contribute, "git", looks), mock.patch("builtins.print"):
+            contribute.finish(folder, self.root / "A", PASS)
         self.assertTrue(fetched)
+        self.assertEqual((moved, self.holds()), ([None], ["a", "one", "theirs"]))
 
     def test_three_processes_in_a_line_and_the_first_is_killed(self):
         """The second is placed again without the first, so the third is too; its ten minutes count on through a new start of the one that waits."""
