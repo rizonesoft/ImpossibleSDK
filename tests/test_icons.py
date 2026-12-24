@@ -353,7 +353,7 @@ class LandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             readme, guide = root / "icons/README.md", root / "docs/guide/drawing.md"
-            before = {readme: "It has 1,438 symbols, 6,000 SVGs, in the same shape.\n", guide: "A second part of the set, 1,438 symbols, grows a program by about 772 KB.\n"}
+            before = {readme: "It has 1,438 symbols, 6,000 SVGs, in the same shape, by about 772 KB.\n", guide: "A second part of the set, 1,438 symbols, grows a program by about 772 KB.\n"}
             for path, text in before.items():
                 path.parent.mkdir(parents=True)
                 path.write_text(text, encoding="utf-8")
@@ -366,7 +366,7 @@ class LandTests(unittest.TestCase):
                 real(a, b)
             with mock.patch("os.replace", stops), self.assertRaisesRegex(publish.PublishError, 'already replaced'):
                 land.write_counts(root, 1491, 6200, 800)
-            after = {readme: before[readme].replace("1,438", "1,491").replace("6,000", "6,200"), guide: before[guide].replace("1,438", "1,491").replace("772", "800")}
+            after = {readme: before[readme].replace("1,438", "1,491").replace("6,000", "6,200").replace("772", "800"), guide: before[guide].replace("1,438", "1,491").replace("772", "800")}
             for path in before:
                 self.assertIn(path.read_text(encoding="utf-8"), (before[path], after[path]), "half a document")
             land.write_counts(root, 1491, 6200, 800)

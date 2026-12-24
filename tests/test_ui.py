@@ -9299,9 +9299,11 @@ class IconSet(unittest.TestCase):
             self.assertNotIn("icon_more_data", maps[lang, False])
             self.assertIn("icon_more_data", maps[lang, True])
         cost = size["c", True] - size["c", False]
-        said = re.search(r"one that does grows by about ([\d,]+) KB", (ROOT / "docs" / "guide" / "drawing.md").read_text(encoding="utf-8"))
-        self.assertIsNotNone(said, f"docs/guide/drawing.md must name the cost, about {round(cost / 1024)} KB")
-        self.assertAlmostEqual(int(said[1].replace(",", "")), cost / 1024, delta=max(4, cost / 1024 / 20))
+        for page in ("docs/guide/drawing.md", "icons/README.md"):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            said = re.search(r"im_icon_add_more\(\).*\bgrows by about ([\d,]+) KB", text)
+            self.assertIsNotNone(said, f"{page} must name the call and its cost, about {round(cost / 1024)} KB")
+            self.assertAlmostEqual(int(said[1].replace(",", "")), cost / 1024, delta=max(4, cost / 1024 / 20), msg=page)
 
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
     def test_icon_optical_grid_selection(self):

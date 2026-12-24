@@ -72,6 +72,7 @@ def write_counts(root, symbols, files, kb):
     for path, pattern, text in (
             ("icons/README.md", r"[\d,]+ symbols, [\d,]+ SVGs, in the same", f"{symbols:,} symbols, {files:,} SVGs, in the same"),
             ("docs/guide/drawing.md", r"A second part of the set, [\d,]+ symbols", f"A second part of the set, {symbols:,} symbols"),
+            ("icons/README.md", r"by about \d+ KB", f"by about {kb} KB"),
             ("docs/guide/drawing.md", r"by about \d+ KB", f"by about {kb} KB")):
         texts[path] = counted(texts.get(path) or (root / path).read_text(encoding="utf-8"), pattern, text)
     publish({root / path: text for path, text in texts.items()})
