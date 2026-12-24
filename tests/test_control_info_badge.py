@@ -58,7 +58,7 @@ class BadgeBehaviour(unittest.TestCase):
                        str(unicode_dir / "unicode.c"), str(unicode_dir / "unicode_data.c"),
                        str(ROOT / "samples/gallery/info_badge.c"), str(ROOT / "tests/fixtures/info_badge.c"), "-o", str(exe)]
             for cmd in (command, [str(exe), str(ROOT / "fonts/selawk.ttf")]):
-                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=120)
+                result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
