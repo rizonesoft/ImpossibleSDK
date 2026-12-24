@@ -3,6 +3,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from tests.test_control_scroll_view import built
 
@@ -11,10 +12,16 @@ FONTS = pathlib.Path(__file__).resolve().parent.parent / "fonts"
 
 class TestParagraphEdits(unittest.TestCase):
     def test_edits_by_chance(self):
+        """Five parts that do not depend on each other, two at a time."""
         with tempfile.TemporaryDirectory() as folder:
-            exe = built("paragraph_edits", folder)
-            ran = subprocess.run([str(exe), str(FONTS / "selawk.ttf"), str(FONTS / "Lato-Regular.ttf")], capture_output=True, text=True, timeout=300)
-        self.assertEqual((ran.returncode, ran.stdout), (0, ""))
+            exe = built("paragraph_edits", folder, "-O1")
+
+            def ran(part):
+                done = subprocess.run([str(exe), str(FONTS / "selawk.ttf"), str(FONTS / "Lato-Regular.ttf"), str(part)], capture_output=True, text=True, timeout=300)
+                return part, done.returncode, done.stdout
+
+            with ThreadPoolExecutor(2) as pool:
+                self.assertEqual(list(pool.map(ran, range(5))), [(part, 0, "") for part in range(5)])
 
 
 if __name__ == "__main__":

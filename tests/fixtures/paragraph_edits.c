@@ -1,5 +1,6 @@
 /* Thousands of edits by chance in ui/paragraph.c: each has to leave what a layout from nothing makes of the same text, and one without
-   memory has to leave what was there. Then im_paragraph_draw_part. Arguments: two fonts, the second for what the first one lacks. */
+   memory has to leave what was there. Then im_paragraph_draw_part. Arguments: two fonts, the second for what the first one lacks, and
+   the part to run: 0 to 3 are the edits without and with a second font and wrapping, 4 the rest. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -173,8 +174,7 @@ int main(int argc, char **argv) {
         if (in) fclose(in);
         if (!size || !im_font_init(&font[i], file[i], size)) return 4;
     }
-    for (int fallback = 0; fallback < 2; fallback++)
-        for (int wrap = 0; wrap < 2; wrap++)
-            if (edits(fallback, wrap, 60)) return 1;
-    return growing() || part();
+    const int which = argc > 3 ? argv[3][0] - '0' : -1;
+    if (which < 0 || which > 4) return 5;
+    return which < 4 ? edits(which >> 1, which & 1, 60) : growing() || part();
 }

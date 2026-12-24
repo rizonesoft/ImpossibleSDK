@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import private_desktop
 
 
-def built(name, folder):
-    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time."""
+def built(name, folder, *options):
+    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time with these options as well."""
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         raise AssertionError("C compiler required to execute the scroll view control test")
@@ -24,6 +24,7 @@ def built(name, folder):
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
     if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
         watch = []
+    watch += options
     sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
     sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
     if name == "scroll_view":
