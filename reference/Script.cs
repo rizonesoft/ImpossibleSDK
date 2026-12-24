@@ -197,6 +197,28 @@ public static class Script
         }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder name, int size);
+
+    /// <summary>The window that is in front, by its class, for what an error says.</summary>
+    public static string InFront()
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetForegroundWindow() is var front && front != IntPtr.Zero && GetClassNameW(front, name, name.Capacity) > 0 ? name.ToString() : "no window";
+    }
+
+    /// <summary>Put the window in front. Windows refuses that to a program that did not get the last input, as after a change of
+    /// the contrast theme, which the shell answers: so the program first presses Alt, which is that input.</summary>
+    public static bool TakeFront(Window window)
+    {
+        var hwnd = WindowNative.GetWindowHandle(window);
+        window.Activate();
+        if (GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd) return true;
+        SendKey((ushort)VirtualKey.Menu, false);
+        SendKey((ushort)VirtualKey.Menu, true);
+        SetForegroundWindow(hwnd);
+        return GetForegroundWindow() == hwnd;
+    }
+
     private static void EnsureForeground(IntPtr hwnd, string step)
     {
         if (GetForegroundWindow() != hwnd)

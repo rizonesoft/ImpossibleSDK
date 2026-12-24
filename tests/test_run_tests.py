@@ -37,9 +37,14 @@ def short_limits(source):
         if (isinstance(node, ast.With) and any("Raises" in ast.unparse(item) for item in node.items) or
                 isinstance(node, ast.Try) and any(h.type and "TimeoutExpired" in ast.unparse(h.type) for h in node.handlers)):
             expected |= {id(inner) for inner in ast.walk(node)}
-    return [word.value.lineno for call in ast.walk(tree)
-            if isinstance(call, ast.Call) and id(call) not in expected and ast.unparse(call.func) in ("subprocess.run", "private_desktop.run")
-            for word in call.keywords if word.arg == "timeout" and isinstance(word.value, ast.Constant) and word.value.value < HANG]
+    given = [(word.value, word.arg) for call in ast.walk(tree) if isinstance(call, ast.Call) and id(call) not in expected and
+             (ast.unparse(call.func) in ("subprocess.run", "private_desktop.run", "_pd.run") or ast.unparse(call.func).endswith(("run_kill_tree", "_run_tree")))
+             for word in call.keywords]
+    for made in ast.walk(tree):                                     # and what such a helper takes where the call says nothing
+        if isinstance(made, ast.FunctionDef) and made.name.endswith("run_kill_tree"):
+            a = made.args
+            given += [(value, name.arg) for name, value in [*zip(a.args[::-1], a.defaults[::-1]), *zip(a.kwonlyargs, a.kw_defaults)]]
+    return sorted(value.lineno for value, name in given if name == "timeout" and isinstance(value, ast.Constant) and value.value is not None and value.value < HANG)
 
 
 class Limits(unittest.TestCase):
@@ -53,6 +58,7 @@ class Limits(unittest.TestCase):
 
     def test_a_limit_that_is_the_subject_of_a_test_may_be_short(self):
         self.assertEqual(short_limits("subprocess.run(x, timeout=30)\nprivate_desktop.run(x, timeout=300)\n"), [1])
+        self.assertEqual(short_limits("def _run_kill_tree(x, *, timeout=60): pass\nA._run_kill_tree(x, timeout=30)\nprove._run_tree(x, timeout=1800)\n"), [1, 2])
         self.assertEqual(short_limits("with self.assertRaises(subprocess.TimeoutExpired):\n    subprocess.run(x, timeout=3)\n"), [])
         self.assertEqual(short_limits("try:\n    subprocess.run(x, timeout=3)\nexcept subprocess.TimeoutExpired:\n    pass\n"), [])
 

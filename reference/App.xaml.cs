@@ -439,13 +439,13 @@ public partial class App : Application
             for (int asked = 0; asked < 8 && !(restored && Ready()); ++asked)
             {
                 restored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
-                window.Activate();
+                Script.TakeFront(window);
                 for (int n = 0; n < 100 && !Ready(); ++n) await Task.Delay(50);
             }
             if (!restored || !Ready())
                 throw new InvalidOperationException($"Caption contrast or activation did not restore: contrast {new AccessibilitySettings().HighContrast}, " +
                     $"window {GetSysColor(5):X6} for {initialWindow:X6}, text {GetSysColor(8):X6} for {initialText:X6}, " +
-                    $"in front {GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window)}, set {restored}");
+                    $"in front {Script.InFront()} ({GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(window)}), set {restored}");
             results["restored"] = restored;
             await SaveTitle("restored", ElementTheme.Light, light);
             results["initial_contrast"] = initialContrast;
@@ -1546,6 +1546,16 @@ public partial class App : Application
             else if (emptyFrom && emptyTo) fallback = t;
         }
         return exact ?? toOnly ?? fromOnly ?? fallback;
+    }
+
+    /// <summary>Whether a control is in a state now. A pointer or focus event can take it out of one that was set by name.</summary>
+    private static bool IsInState(Control control, string stateName)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(control); i++)
+            if (VisualTreeHelper.GetChild(control, i) is FrameworkElement root)
+                foreach (var g in VisualStateManager.GetVisualStateGroups(root))
+                    if (g.States.Any(s => s.Name == stateName)) return g.CurrentState?.Name == stateName;
+        return false;
     }
 
     private static async Task<bool> ApplyVisualStateAsync(string caseId, Control control, string stateName, bool useTransitions, int timeoutMs = 3000)

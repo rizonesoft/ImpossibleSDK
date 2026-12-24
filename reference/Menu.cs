@@ -210,7 +210,7 @@ public partial class App
             presenter.MaxHeight = spec.Frame.Height;
             presenter.UpdateLayout();
             await Task.Delay(100);
-            bool awaited = false;
+            bool awaited = false, named = false;
             if (spec.State == "SubMenuOpened")
             {
                 var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(menu.Items[0]);
@@ -221,8 +221,8 @@ public partial class App
                 if (provider.ExpandCollapseState != Microsoft.UI.Xaml.Automation.ExpandCollapseState.Expanded)
                     throw new InvalidOperationException(spec.Id + " did not expand");
             }
-            else if (!touch && !string.IsNullOrEmpty(spec.State))
-                awaited = await ApplyVisualStateAsync(spec.Id, menu.Items[0], spec.State, false, spec.StoryboardTimeoutMs);
+            else if (named = !touch && !string.IsNullOrEmpty(spec.State))
+                awaited = await ApplyVisualStateAsync(spec.Id, menu.Items[0], spec.State!, false, spec.StoryboardTimeoutMs);
             presenter.UpdateLayout();
             var bitmap = new RenderTargetBitmap();
             int w = (int)Math.Round(presenter.ActualWidth * spec.Scale);
@@ -231,11 +231,17 @@ public partial class App
             for (int same = 0, tries = 0; same < 3; ++tries)
             {
                 if (tries == 40) throw new InvalidOperationException(spec.Id + ": popup did not settle");
+                if (named && !IsInState((Control)menu.Items[0], spec.State!))
+                {
+                    awaited |= await ApplyVisualStateAsync(spec.Id, menu.Items[0], spec.State!, false, spec.StoryboardTimeoutMs);
+                    (same, pixels) = (0, []);
+                }
                 await bitmap.RenderAsync(presenter, w, h);
                 var next = (await bitmap.GetPixelsAsync()).ToArray();
                 same = next.AsSpan().SequenceEqual(pixels) ? same + 1 : 0;
                 pixels = next;
                 await Task.Delay(40);
+                if (named && !IsInState((Control)menu.Items[0], spec.State!)) same = 0;     // left while it was drawn
             }
             string file = spec.Id + ".bgra";
             File.WriteAllBytes(Path.Combine(folder, file), pixels);
