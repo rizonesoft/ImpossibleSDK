@@ -378,7 +378,9 @@ A value chosen along a track.
 
 ## 9. Text box fields and multi-line text
 
-> **Started:** 2026-12-24T05:04Z
+> **Started:** 2026-12-24T11:37Z
+
+**Corrected 2026-12-24:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T05:04Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s9-chain1.md`.
 
 The text box of the first controls, completed.
 
