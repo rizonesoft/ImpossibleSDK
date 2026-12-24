@@ -154,7 +154,7 @@ int im_main(void) {
             WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
             WriteFile(file, L"\n", sizeof *folder, &done, NULL);
             length = GetModuleFileNameW(NULL, folder, MAX_PATH);
-            WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
+            if (length && length < MAX_PATH) WriteFile(file, folder, length * (DWORD)sizeof *folder, &done, NULL);
             CloseHandle(file);
         }
     }

@@ -166,16 +166,17 @@ class Verdict(unittest.TestCase):
                 program.enlarge()
 
     def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
-        with tempfile.TemporaryDirectory() as folder:
-            home, built = Path(folder, "home"), Path(folder, "built", "x.exe")
-            home.mkdir()
-            built.parent.mkdir()
-            built.write_bytes(b"MZ")
-            self.assertEqual(limits.on_a_disk(str(built), home), str(built))
-            self.assertEqual(list(home.iterdir()), [])
-            with mock.patch.object(limits.shutil, "copy2", side_effect=lambda source, to: Path(to, Path(source.replace("\\", "/")).name)) as copied:
-                there = limits.on_a_disk(r"\\wsl.localhost\Ubuntu\home\x.exe", home)
-            self.assertEqual((Path(there), copied.call_count), (home / "program/x.exe", 1))
+        kernel = mock.Mock(**{"GetDriveTypeW.side_effect": {"C:\\": 3, "Z:\\": 4}.get})
+        with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
+                mock.patch.object(limits.shutil, "copy2", side_effect=lambda source, to: to + "\\" + source.rsplit("\\", 1)[1]) as copied:
+            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", r"C:\near"), r"C:\built\x.exe")
+            self.assertEqual(copied.call_count, 0)
+            for source in (r"\\wsl.localhost\Ubuntu\home\x.exe", r"Z:\built\x.exe"):
+                self.assertEqual(limits.on_a_disk(source, r"C:\near"), r"C:\near\x.exe")
+                for near in (r"\\server\temp\near", r"Z:\near"):
+                    with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
+                        limits.on_a_disk(source, near)
+            self.assertEqual(copied.call_count, 2)
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
@@ -232,7 +233,8 @@ class RealWindow(unittest.TestCase):
         self.addCleanup(written.unlink)
         settings, started = written.read_text(encoding="utf-16-le").splitlines()
         self.assertIn("impossible-limits-", settings)
-        self.assertFalse(started.startswith("\\\\"), started)  # in WSL the fixture stands on a share, and the time of that is not the program's
+        # In WSL the fixture stands on a share, and the time to load it from there is not the program's. The user folders stay empty.
+        self.assertRegex(started, r"^[A-Z]:\\.*\\test-input-time\.exe$" if os.name == "nt" else r"^[A-Z]:\\.*\\impossible-limits-program-[^\\]+\\test-input-time\.exe$")
 
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):

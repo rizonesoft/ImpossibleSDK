@@ -510,13 +510,20 @@ def growth(program, limits):
     return {**kept, "from_100_to_1000": began}
 
 
-def on_a_disk(program, home):
-    """The program as somebody starts it. A build in WSL stands on a network share for Windows, and to load it from there took 750 ms
-    where the same file took 110 ms from a disk (2026-12-24): that is the time of the share. A program of the SDK is one file."""
-    if not str(program).startswith("\\\\"):
+def on_a_share(path):
+    """Whether Windows reads it over the network: \\\\server\\share, which WSL's disk is too, or a letter that stands for one."""
+    import ctypes
+    path = str(path)
+    return path.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") == 4  # DRIVE_REMOTE
+
+
+def on_a_disk(program, folder):
+    """The program as somebody starts it. To load a build in WSL from its share took 750 ms where the same file took 110 ms from a
+    disk (2026-12-24): that is the time of the share. A program of the SDK is one file."""
+    if not on_a_share(program):
         return str(program)
-    folder = Path(home, "program")
-    folder.mkdir()
+    if on_a_share(folder):
+        raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
     return str(shutil.copy2(program, folder))
 
 
@@ -526,9 +533,9 @@ def inside(command, only, limits):
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, home, beside = None, tempfile.mkdtemp(prefix="impossible-limits-"), Path(command[0]).parent
+    program, home, near, beside = None, tempfile.mkdtemp(prefix="impossible-limits-"), tempfile.mkdtemp(prefix="impossible-limits-program-"), Path(command[0]).parent
     try:
-        command = [on_a_disk(command[0], home), *command[1:]]
+        command = [on_a_disk(command[0], near), *command[1:]]
         starts, waits = [], []
         while True:
             program = Program(command, home, beside)
@@ -582,6 +589,7 @@ def inside(command, only, limits):
         if program:
             program.close()
         shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(near, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0
 
