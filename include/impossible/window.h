@@ -131,7 +131,10 @@ typedef struct im_event {
     uint8_t keypad_digit;         /* 1..9 on IM_KEY_DOWN / IM_KEY_UP of that key of the numeric keypad, also when Num Lock or
                                      Shift makes `key` a navigation key; 0 for every other key, keypad 0 included */
     bool physical_shift;          /* true on IM_KEY_DOWN / IM_KEY_UP while a Shift key is held. With Num Lock on, Windows
-                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there */
+                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there. A keypad
+                                     digit that comes as a navigation key with Num Lock on is taken as proof of a held
+                                     Shift, also when this window never saw it go down. The keyboard sends that for no
+                                     other reason; a program that makes input up can, so trust it as you trust `key` */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */

@@ -6351,6 +6351,67 @@ static int test_keypad_and_shift(void) {
     return bad;
 }
 
+/* Shift and a digit are held while the keyboard goes from one window to another of the same thread and the first closes. */
+static int test_keypad_between_windows(void) {
+    enum { A = 0, B = 1, UP = 1, SHIFT = 4, REPEAT = 32, LEAVE = 64, CLOSE = 128, OPEN = 256 };
+    static const struct { uint8_t window, key, scan; uint16_t flags; uint8_t digit; bool shift; } steps[] = {
+        {A, VK_SHIFT, 0x2A, SHIFT, 0, true}, {A, VK_SHIFT, 0x2A, UP, 0, false}, {A, VK_END, 0x4F, 0, 1, true},
+        /* The keyboard goes to B while both are down: B learns of Shift from the digit, and A forgets it. */
+        {A, 0, 0, LEAVE, 0, false}, {B, VK_END, 0x4F, REPEAT, 1, true}, {A, VK_NUMPAD1, 0x4F, REPEAT, 1, false},
+        /* A closes before they are let go. */
+        {A, 0, 0, CLOSE, 0, false}, {B, VK_END, 0x4F, REPEAT, 1, true}, {B, VK_END, 0x4F, UP, 1, true},
+        {B, VK_SHIFT, 0x2A, SHIFT, 0, true}, {B, VK_SHIFT, 0x2A, UP, 0, false},
+        {B, VK_NUMPAD1, 0x4F, 0, 1, false}, {B, VK_NUMPAD1, 0x4F, UP, 1, false},
+        /* Back in A, opened again: nothing is left of the first time, and a new chord counts there and not in B. */
+        {B, 0, 0, LEAVE, 0, false}, {A, 0, 0, OPEN, 0, false}, {A, 'A', 0x1E, 0, 0, false},
+        {A, VK_SHIFT, 0x36, SHIFT, 0, true}, {A, VK_SHIFT, 0x36, UP, 0, false}, {A, VK_HOME, 0x47, 0, 7, true},
+        {B, 'A', 0x1E, 0, 0, false}, {A, VK_HOME, 0x47, UP, 7, true}, {A, VK_SHIFT, 0x36, SHIFT, 0, true},
+        {A, VK_SHIFT, 0x36, UP, 0, false}, {A, 'A', 0x1E, 0, 0, false}
+    };
+    kr_rec rec[2] = {0};
+    im_window w[2] = {
+        {.title = L"Keypad A", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec[0]},
+        {.title = L"Keypad B", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec[1]}
+    };
+    BYTE saved[256], state[256];
+    typedef BOOL (WINAPI *keys_fn)(PBYTE);
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    keys_fn get_keys = user ? (keys_fn)(void *)GetProcAddress(user, "GetKeyboardState") : NULL;
+    keys_fn set_keys = user ? (keys_fn)(void *)GetProcAddress(user, "SetKeyboardState") : NULL;
+    if (!get_keys || !set_keys || !get_keys(saved) || !im_window_open(&w[A], false) || !im_window_open(&w[B], false)) {
+        write_str("keypad: two windows did not open\n");
+        im_window_close(&w[A]);
+        return 1;
+    }
+    for (int i = 0; i < 256; ++i) state[i] = saved[i];
+    int bad = 0;
+    for (int i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])) && !bad; ++i) {
+        int at = steps[i].window, flags = steps[i].flags;
+        if (flags & CLOSE) { bad = !im_window_close(&w[at]); continue; }
+        if (flags & OPEN) { bad = !im_window_open(&w[at], false); continue; }
+        if (flags & LEAVE) { SendMessageW(w[at].state->native, WM_KILLFOCUS, 0, 0); continue; }
+        state[VK_SHIFT] = (flags & SHIFT) != 0 ? 0x80 : 0;
+        state[VK_CONTROL] = state[VK_MENU] = 0;
+        state[VK_NUMLOCK] = 1;
+        set_keys(state);
+        rec[at].count = 0;
+        SendMessageW(w[at].state->native, (flags & UP) ? WM_KEYUP : WM_KEYDOWN, steps[i].key,
+                     (LPARAM)(1u | (uint32_t)steps[i].scan << 16 | ((flags & (UP | REPEAT)) ? 1u << 30 : 0u) | ((flags & UP) ? 1u << 31 : 0u)));
+        const im_event *e = &rec[at].events[0];
+        bad = rec[at].count != 1 || e->keypad_digit != steps[i].digit || e->physical_shift != steps[i].shift;
+        if (bad) {
+            char line[] = "keypad: two windows, step 00 mismatch\n";
+            line[26] = (char)('0' + i / 10);
+            line[27] = (char)('0' + i % 10);
+            write_str(line);
+        }
+    }
+    set_keys(saved);
+    im_window_close(&w[A]);
+    im_window_close(&w[B]);
+    return bad;
+}
+
 typedef struct ms_rec {
     im_event events[64];
     int count;
@@ -7688,7 +7749,7 @@ int im_main(void) {
     if (wcs_contains(cmdline, L"--only-caption")) return test_frame_and_icons() != 0 ? 4 : 0;
     if (wcs_contains(cmdline, L"--only-mouse-buttons")) return test_mouse_buttons_and_double_click() != 0 ? 14 : 0;
     if (wcs_contains(cmdline, L"--only-key-repeat")) return test_key_repeat_delivery() != 0 ? 15 : 0;
-    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 ? 23 : 0;
+    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 || test_keypad_between_windows() != 0 ? 23 : 0;
     if (wcs_contains(cmdline, L"--only-minimize-session")) return test_minimize_and_session_lock_events() != 0 ? 16 : 0;
     if (wcs_contains(cmdline, L"--only-placement")) return test_window_placement_and_moved() != 0 ? 17 : 0;
     if (wcs_contains(cmdline, L"--only-paint-now")) return test_paint_now() != 0 ? 24 : 0;
@@ -7708,7 +7769,7 @@ int im_main(void) {
     if (test_native_frame_theme_mode() != 0) return 13;
     if (test_mouse_buttons_and_double_click() != 0) return 14;
     if (test_key_repeat_delivery() != 0) return 15;
-    if (test_keypad_and_shift() != 0) return 23;
+    if (test_keypad_and_shift() != 0 || test_keypad_between_windows() != 0) return 23;
     if (test_minimize_and_session_lock_events() != 0) return 16;
     if (test_window_placement_and_moved() != 0) return 17;
     if (test_paint_now() != 0) return 24;
