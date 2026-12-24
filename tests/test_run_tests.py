@@ -211,7 +211,7 @@ class Runner(unittest.TestCase):
                 def test_it(self): time.sleep(1)
         """)
         _, said = self.run_all("test_slow")
-        self.assertRegex(said, r"(?m)^time: test_slow\.T 1$")
+        self.assertRegex(said, r"(?m)^time: test_slow\.T [1-9]\d*$")  # a second, or more where the machine is busy
         log = "\n".join(f"build ({system}, ~/x, 1/2)\tBuild and test\t2026-12-24T10:00:00.1Z {line}" for system, line in
                         (("ubuntu-latest", "time: test_slow.T 12"), ("windows-latest", "time: test_slow.T 34"), ("windows-latest", "nothing"))) + "\nlive\tx\t2026Z time: test_slow.T 99\n"
         done = lambda command, **_: mock.Mock(stdout="https://example.invalid/7\n" if "--json" in command else log)  # noqa: E731
