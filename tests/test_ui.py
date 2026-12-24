@@ -4214,24 +4214,26 @@ class Drawing(unittest.TestCase):
         from number_window import PEER, check_peers
 
         def real(kind, name, pattern, on=True):
-            return {"ControlType": kind, "Name": name, "AutomationId": "", "IsEnabled": on, "Patterns": [pattern], "Value": {"RangeValue": "7.5", "Value": "7.5"}.get(pattern)}
+            return {"ControlType": kind, "Name": name, "AutomationId": "", "IsEnabled": on, "Patterns": [pattern], "Value": "7.5"}
         theirs = [real("Spinner", "Width", "RangeValue"), real("Edit", "Width", "Value"), real("Button", "Delete", "Invoke"),
                   real("Button", "Increase", "Invoke"), real("Button", "Decrease", "Invoke")]
         ours = [[17, 1 << 3, 1, -1, 75, b"Width", b"controls:NumberBox", b""], [5, 1 << 2 | 1 << 19, 1, 0, 0, b"Width", b"controls:TextBox", b"7.5"],
                 [1, 1, 1, 0, 0, b"Increase", b"controls:Button", b""], [1, 1, 1, 0, 0, b"Decrease", b"controls:Button", b""]]
         spec = {"id": "x", "state": "Normal", "properties": {"Header": "Width", "SpinButtonPlacementMode": "Inline"}}
 
-        def check(spec, ours, theirs=theirs):
-            check_peers(spec, b"".join(PEER.pack(*peer) for peer in ours), theirs)
+        def check(spec, ours, theirs=theirs, text="7.5"):
+            check_peers(spec, b"".join(PEER.pack(*peer) for peer in ours), theirs, text)
         check(spec, ours)
         nothing = [0, 0, 0, 0, 0, b"", b"", b""]
-        none = [{**theirs[0], "Value": "NaN"}, {**theirs[1], "Value": ""}, *theirs[2:]]
-        check(spec, [[17, 1 << 3, 1, 1000, 0, *ours[0][5:]], [*ours[1][:7], b""], *ours[2:]], none)
+        none = [{**theirs[0], "Value": "NaN"}, *theirs[1:]]
+        check(spec, [[17, 1 << 3, 1, 1000, 0, *ours[0][5:]], [*ours[1][:7], b""], *ours[2:]], none, "")
         for i, field, wrong in ((0, 3, 0), (0, 3, 1000), (0, 4, 76), (1, 7, b"7"), (2, 7, b"7.5")):
             with self.subTest(value=wrong, peer=i), self.assertRaises(AssertionError):
                 check(spec, [[*p[:field], wrong, *p[field + 1:]] if n == i else p for n, p in enumerate(ours)])
         with self.assertRaises(AssertionError):
             check(spec, ours, none)
+        with self.assertRaises(AssertionError):
+            check(spec, ours, text="8")
         check({**spec, "properties": {"Header": "Width"}}, [*ours[:2], nothing, nothing], theirs[:2])
         off, at_its_least = [*ours[:3], [1, 1, 0, *ours[3][3:]]], [*theirs[:4], real("Button", "Decrease", "Invoke", False)]
         check(spec, off, at_its_least)

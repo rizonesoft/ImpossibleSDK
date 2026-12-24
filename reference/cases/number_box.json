@@ -636,7 +636,7 @@
         "Description": "In pixels",
         "Value": 42,
         "SpinButtonPlacementMode": "Inline",
-        "FontSize": 28
+        "FontSize": 21
       },
       "state": "Normal"
     }

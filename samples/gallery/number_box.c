@@ -54,7 +54,8 @@ bool gallery_page_number_box(im_surface *s, im_allocator alloc, const gallery_nu
     im_text_box_layout(&nb.text, nb.text.bounds, s->scale, 0u);
     /* What the focus shows, on a text that looks as it does without it. */
     if (show->clear || show->popup) (void)im_engine_states_go_to(&nb.text.sm, "Normal", 0u);
-    nb.text.focused = false;
+    nb.text.focused = show->focused;
+    nb.text.blink.visible = false; /* the caret is between two blinks */
     ok = show_state(&nb, show->state) && ok;
     im_number_box_draw(&nb, s, 1000u);
     if (show->popup) im_number_box_draw_popup(&nb, s, 1000u);

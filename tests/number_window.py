@@ -31,8 +31,9 @@ def state_matrix(specs):
                 yield {**spec, "id": f'{spec["id"]}-{theme}-{pct}', "theme": theme, "scale": pct / 100}
 
 
-def check_peers(spec, said, theirs):
-    """The box, its text and, beside the text, its two buttons as a screen reader hears of them. Those of the pop-up are in no tree of WinUI."""
+def check_peers(spec, said, theirs, text):
+    """The box, its text and, beside the text, its two buttons as a screen reader hears of them. Those of the pop-up are in no tree of WinUI,
+    and its text box gives its text through Windows and not by its peer: `text` is the one that it drew."""
     cid, on, beside = spec["id"], spec["properties"].get("IsEnabled", True), spec["properties"].get("SpinButtonPlacementMode") == "Inline"
     told = [(kind, *PEERS[kind], on) for kind in ("Spinner", "Edit")] + [("Button", *PEERS["Button"], on)] * (2 * beside)
     # WinUI's own button to empty the text is in its tree while it is shown, and so is a cover without a name that takes the presses between
@@ -42,13 +43,13 @@ def check_peers(spec, said, theirs):
             any("Invoke" not in n["Patterns"] for n in theirs[2:]) or [n["Name"] for n in theirs[2:]] != ["Increase", "Decrease"][:len(theirs) - 2] or \
             theirs[0]["Name"] != spec["properties"].get("Header", ""):
         raise AssertionError(f"{cid}: WinUI's peers are {theirs}")
-    value = {"Spinner": lambda n: None if n["Value"] == "NaN" else Decimal(n["Value"]), "Edit": lambda n: n["Value"], "Button": lambda n: ""}
+    value = {"Spinner": lambda n: None if n["Value"] == "NaN" else Decimal(n["Value"]), "Edit": lambda n: text, "Button": lambda n: ""}
     want = [(role, actions, there["IsEnabled"], there["Name"], inventory, value[kind](there)) for (kind, role, actions, inventory, _), there in zip(told, theirs)]
     ours = []
     for role, actions, enabled, power, digits, *texts in PEER.iter_unpack(said):
-        name, inventory, text = (t.split(b"\0")[0].decode() for t in texts)
+        name, inventory, own = (t.split(b"\0")[0].decode() for t in texts)
         number = None if power == NONE else Decimal(digits).scaleb(power)
-        ours.append((role, actions, bool(enabled), name, inventory, number if role == PEERS["Spinner"][0] else text))
+        ours.append((role, actions, bool(enabled), name, inventory, number if role == PEERS["Spinner"][0] else own))
     if ours != want + [(0, 0, False, "", "", "")] * (4 - len(want)):
         raise AssertionError(f"{cid}: the peers are {ours}, WinUI's are {want}")
 
@@ -82,7 +83,8 @@ def check_number_dump(spec, data, record):
             if not all(same_place(a, b, spec["scale"]) for a, b in zip(own, want)):
                 raise AssertionError(f"{cid}: {part} is at {own}, WinUI's at {want}")
             places[part] = own, want
-    check_peers(spec, data[42 * 4:], [n for n in walk(record["automation"]) if n["ControlType"] in PEERS])
+    text = next((t["text"] for t in record["rendered_text"] if t["element"] == "TextBox:InputBox"), "")
+    check_peers(spec, data[42 * 4:], [n for n in walk(record["automation"]) if n["ControlType"] in PEERS], text)
     on = spec["properties"].get("IsEnabled", True)
     # Which button can be pressed is seen in the frame; here only that a disabled box has none.
     if not on and any(numbers[36:38]):
