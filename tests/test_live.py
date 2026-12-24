@@ -2,6 +2,7 @@
 run in the live job of build.yml (or, to reproduce one, python3 tools/winvm/live.py), and on a desktop only when its owner asks."""
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -5662,6 +5663,23 @@ int main(void) {{
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("LIVE_PEERS_PARITY_OK", res.stdout)
 
+    def check_flyouts(self, pf):
+        """Four sides, each flyout on its own, and the focus that goes in and comes back."""
+        by_mode = {p["mode"]: p for p in pf["placements"]}
+        self.assertEqual([p["mode"] for p in pf["placements"]], ["Top", "Bottom", "Left", "Right"])
+        self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8)
+        self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8)
+        self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8)
+        self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8)
+        self.assertEqual(pf["focus_events"], ["opened", "closed"])
+        self.assertEqual(pf["focus"], ["Anchor", "FocusItem", "Anchor"], pf["trace"])
+        return by_mode
+
+    @staticmethod
+    def flyout_steps(pf):
+        """The trace as (milliseconds, step), such as (512, "Opened Bottom")."""
+        return [(int(at), step) for at, step in (re.match(r"(\d+) ms (.+?), focus ", line).groups() for line in pf["trace"])]
+
     def test_live_popup_flyout_matches_winui(self):
         """D05 T01 s3: live WinUI 3 Flyout placement sides and open->focus->close->return match SDK."""
         sys.path.insert(0, str(ROOT / "reference"))
@@ -5671,35 +5689,61 @@ int main(void) {{
             sys.path.pop(0)
         import test_ui
 
+        # What a slow machine does and what a lost event does, planted: a late one is waited for, and one that never comes is named.
+        # The plain one is last: it runs in the window that the failed ones leave behind.
+        missing = {"no-opened": ("Bottom", "Opened", 15), "no-closed": ("Left", "Closed", 2), "no-focus-opened": ("Focus", "Opened", 2), "no-focus-closed": ("Focus", "Closed", 2)}
+        plants = {"late": ["late Closed Top", "late Opened Bottom", "late Opened Focus"], "throw": ["throw Right"],
+                  **{name: [f"no {event} {flyout}" + (" in 2" if seconds == 2 else "")] for name, (flyout, event, seconds) in missing.items()}, "plain": []}
         cases = [{
-            "id": "popup-flyout-live",
-            "control": "Button",
+            "id": "popup-flyout-" + name,
+            "items": events,
+            "control": "ListView",
             "theme": "Light",
             "scale": 1.0,
-            "state": "Normal",
             "case_group": "popup_flyout",
             "frame": {"width": 400, "height": 300, "background": "#FFF3F3F3"},
             "properties": {"Width": 80, "Height": 32},
-        }]
+        } for name, events in plants.items()]
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="im_live_popup_") as td:
             cf = Path(td) / "popup_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out = Path(td) / "out"
             ref_run.run_reference(self._ref_exe, out, cases_path=cf, work_dir=td)
             manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
-            pf = manifest["cases"][0]["popup_flyout"]
-            placements = pf["placements"]
-            self.assertEqual(len(placements), 4)
-            by_mode = {p["mode"]: p for p in placements}
-            for mode in ("Top", "Bottom", "Left", "Right"):
-                self.assertTrue(by_mode[mode]["opened"], f"WinUI Flyout {mode} failed to open")
-            self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8)
-            self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8)
-            self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8)
-            self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8)
-            self.assertEqual(pf["focus_events"], ["opened", "closed"])
-            self.assertTrue(pf["focus_moved_in"])
-            self.assertTrue(pf["focus_returned"])
+            told = {row["id"].removeprefix("popup-flyout-"): row["popup_flyout"] for row in manifest["cases"]}
+            self.assertEqual(told.keys(), plants.keys())
+            order = ["Top", "Bottom", "Left", "Right", "Focus"]
+            for name, pf in told.items():
+                with self.subTest(name):
+                    self.assertTrue(pf["restored"], pf)
+                    self.assertEqual(pf["popups_left"], 0, pf)
+            for name, (flyout, event, seconds) in missing.items():
+                with self.subTest(name):
+                    pf = told[name]
+                    self.assertEqual(pf.get("failed"), f"flyout {flyout}: no {event} in {seconds} s", pf["trace"])
+                    steps = self.flyout_steps(pf)
+                    at = {step: when for when, step in steps}
+                    waited = at[f"no {event} {flyout}"] - at[("ShowAt " if event == "Opened" else "Hide ") + flyout]
+                    self.assertTrue(seconds * 1000 - 50 <= waited < seconds * 1000 + 5000, pf["trace"])
+                    # Nothing is shown or measured after it.
+                    self.assertEqual([step for _, step in steps if step.startswith("ShowAt")], ["ShowAt " + one for one in order[:order.index(flyout) + 1]])
+                    self.assertEqual([p["mode"] for p in pf["placements"]], order[:min(4, order.index(flyout) + (event == "Closed"))])
+            self.assertEqual(told["throw"].get("failed"), "flyout Right: planted", told["throw"]["trace"])
+            self.assertEqual(len(told["throw"]["placements"]), 3)
+            for name in ("late", "plain"):
+                with self.subTest(name):
+                    pf = told[name]
+                    self.assertNotIn("failed", pf)
+                    by_mode = self.check_flyouts(pf)
+                    late = lambda event, flyout: [f"{event} {flyout} passed on late"] if f"late {event} {flyout}" in plants[name] else []
+                    self.assertEqual([step for _, step in self.flyout_steps(pf)], [step for one in order for step in (
+                        f"ShowAt {one}", f"Opened {one}", *late("Opened", one), f"look {one}", f"Hide {one}", f"Closed {one}", *late("Closed", one))], pf["trace"])
+            at = {step: when for when, step in self.flyout_steps(told["late"])}
+            self.assertGreaterEqual(at["ShowAt Bottom"] - at["Closed Top"], 850)
+            self.assertGreaterEqual(at["look Bottom"] - at["Opened Bottom"], 850)
+            for wrong in (["Anchor", "none", "Anchor"], ["Anchor", "Anchor", "Anchor"], ["none", "FocusItem", "Anchor"], ["Anchor", "FocusItem", "none"]):
+                with self.assertRaises(AssertionError):
+                    self.check_flyouts({**told["plain"], "focus": wrong})
             # Cross-check SDK im_placement_compute produces the exact same side ordering on the WinUI anchor geometry.
             a = by_mode["Top"]
             driver = f'''
