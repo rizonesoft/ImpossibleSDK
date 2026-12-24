@@ -7,6 +7,7 @@
 #include "button.h"
 #include "controls/listview.h"
 #include "controls/textbox.h"
+#include "samples/gallery/text_box.h"
 #include "controls/toggle.h"
 #include "controls/scroll_view.h"
 #include "controls/tooltip.h"
@@ -637,6 +638,26 @@ static bool inspect_scroll_view(im_scroll_view *view) {
     return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
 }
 
+/* 24 int32 in front of the pixels: five parts of the box, whether the clear button is there, and the role, the patterns and the
+   state of its automation peer. */
+static bool inspect_text_box(im_text_box *tb) {
+    im_allocator alloc = {sa_alloc, sa_realloc, sa_free, NULL};
+    im_peer_tree tree;
+    im_peer_id id;
+    im_peer_info info;
+    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK || im_text_box_create_peer(tb, &tree, IM_PEER_NONE, &id) != IM_PEER_OK ||
+        im_peer_get_info(&tree, id, &info) != IM_PEER_OK) return false;
+    int32_t dump[24];
+    const im_rect parts[5] = {tb->parts.header, tb->parts.box, tb->parts.content, tb->parts.clear, tb->parts.description};
+    for (int i = 0; i < 5; i++) {
+        dump[4 * i] = parts[i].left, dump[4 * i + 1] = parts[i].top;
+        dump[4 * i + 2] = parts[i].right, dump[4 * i + 3] = parts[i].bottom;
+    }
+    dump[20] = tb->clear_visible, dump[21] = info.role, dump[22] = (int32_t)info.pattern_mask, dump[23] = tb->is_enabled;
+    im_peer_tree_destroy(&tree);
+    return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
+}
+
 bool gallery_page_menu(im_surface *surface, const im_menu_options *options, const im_menu_item *items,
                        size_t count, const im_input_event *events, size_t event_count, bool (*inspect)(im_menu *));
 
@@ -1060,7 +1081,9 @@ static int emit_control_file(HANDLE out) {
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
     int menu_keys[32];
-    bool menu_dump = false, scroll_dump = false;
+    bool menu_dump = false, scroll_dump = false, text_dump = false;
+    char header[256] = "", description[256] = "";
+    int many_lines = 0, wrap = 0;
     int scroll_size[2] = {0}, scroll_view[3] = {0, 0, 100};
     lv_shot_items lv_items;
     lv_items.count = 0;
@@ -1121,6 +1144,11 @@ static int emit_control_file(HANDLE out) {
             if (dialog.count>=16 || !parse_int_c(v,&step) || step<=0 || step>=1536) return 3;
             dialog.steps[dialog.count++]=step;
         }
+        else if (str_eq_c(k, "header")) { if (!copy_str_unescaped_checked(header, sizeof(header), v)) return 3; }
+        else if (str_eq_c(k, "description")) { if (!copy_str_unescaped_checked(description, sizeof(description), v)) return 3; }
+        else if (str_eq_c(k, "many_lines")) { if (!parse_int_c(v, &many_lines) || many_lines < 0 || many_lines > 1) return 3; }
+        else if (str_eq_c(k, "wrap")) { if (!parse_int_c(v, &wrap) || wrap < 0 || wrap > 1) return 3; }
+        else if (str_eq_c(k, "text_dump")) { if (!str_eq_c(v, "1")) return 3; text_dump = true; }
         else if (str_eq_c(k, "scroll_dump")) { if (!str_eq_c(v, "1")) return 3; scroll_dump = true; }
         else if (str_eq_c(k, "scroll_w")) { if (!parse_int_c(v, &scroll_size[0])) return 3; }
         else if (str_eq_c(k, "scroll_h")) { if (!parse_int_c(v, &scroll_size[1])) return 3; }
@@ -1185,7 +1213,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog"))) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"TextBoxPage"))) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1367,6 +1395,10 @@ static int emit_control_file(HANDLE out) {
         im_layer_destroy(&layers);
         s.layers = NULL;
         if (!drawn) return 1;
+    } else if (str_eq_c(kind, "TextBoxPage")) {
+        const gallery_text_box page = {.font = font_ptr, .text = text_val, .header = header[0] ? header : NULL, .placeholder = placeholder[0] ? placeholder : NULL,
+                                       .description = description[0] ? description : NULL, .state = state_s, .many_lines = many_lines != 0, .wrap = wrap != 0, .rtl = rtl};
+        if (!font_ptr || !gallery_page_text_box(&s, alloc, &page, cx * IM_ONE, ctrl_h * IM_ONE, ctrl_w * IM_ONE, text_dump ? inspect_text_box : NULL)) return 1;
     } else if (str_eq_c(kind, "ToolTip")) {
         im_tooltip_service svc;
         im_tooltip_service_init(&svc);

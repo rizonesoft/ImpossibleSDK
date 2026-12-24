@@ -4108,6 +4108,11 @@ class Drawing(unittest.TestCase):
             size, view = spec["children"][0]["properties"], props.get("View", [0, 0, 1])
             kv.extend([f"scroll_w={size['Width']}", f"scroll_h={size['Height']}", f"scroll_x={view[0]}", f"scroll_y={view[1]}",
                        f"scroll_zoom={round(view[2] * 100)}"])
+        if spec.get("case_group") == "text_box":
+            kv[0] = "kind=TextBoxPage"
+            kv = [k for k in kv if not k.startswith("ctrl_h=")] + [f"ctrl_h={props['Margin'][1]}"]  # as high as it wants, below that
+            kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
+                       f"many_lines={int(props.get('AcceptsReturn', False))}", f"wrap={int(props.get('TextWrapping') == 'Wrap')}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):

@@ -3,10 +3,11 @@ import json
 import os
 import pathlib
 import random
-import shutil
 import subprocess
 import tempfile
 import unittest
+
+from tests.test_control_scroll_view import built
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SAME, CHANGED, REFUSED, NO_MEMORY = range(4)
@@ -97,16 +98,10 @@ class Edit:
 class EditTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
-        cls.exe = pathlib.Path(folder.name) / ("driver.exe" if os.name == "nt" else "driver")
-        portable = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]
-        sources = ["tests/fixtures/edit_driver.c", *(f"ui/{name}" for name in portable), "parts/unicode/unicode.c", "parts/unicode/unicode_data.c"]
-        checked = [] if os.name == "nt" else ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-        done = subprocess.run([cc, "-std=c11", "-g", "-Wall", "-Wextra", *checked, "-I", ROOT / "ui", "-I", ROOT / "parts/unicode",
-                               *(ROOT / source for source in sources), "-o", cls.exe], capture_output=True, text=True, timeout=300)
-        assert done.returncode == 0, done.stderr
+        checked = [] if os.name == "nt" else ["-g", "-fsanitize=address"]
+        cls.exe = built("edit_driver", folder.name, *checked)
         cls.cases = json.loads((ROOT / "reference/text_trace.json").read_text(encoding="utf-8"))["cases"]
 
     def test_it_edits_as_the_real_one(self):
