@@ -1,5 +1,5 @@
 /* Impossible UI: a text that is edited, its selection and its undo steps, as WinUI's TextBox keeps them. Portable.
-   The rules were read from the real control: reference/text_trace.json holds what it did, and tests/test_edit.py plays it again here.
+   The rules were read from the real control: reference/text_trace.json holds what it did, and tests/test_edit.py and tests/test_text_trace.py play it again here.
    Text is UTF-8 and a line ends with one \n. Positions are bytes, always between two characters. */
 #pragma once
 #include <stdbool.h>
@@ -69,8 +69,10 @@ bool im_edit_init(im_edit *e, im_allocator alloc);
 /* Free all that e holds. */
 void im_edit_destroy(im_edit *e);
 
-/* The smaller and the larger end of the selection. */
+/* The smaller end of the selection. */
 uint32_t im_edit_start(const im_edit *e);
+
+/* The larger end of the selection. */
 uint32_t im_edit_end(const im_edit *e);
 
 /* The UTF-16 units of utf8[0..len-1]. */
@@ -95,10 +97,16 @@ im_edit_result im_edit_back(im_edit *e, bool word);
 /* Delete: the selection, or the character after the caret, or with `word` up to where the next word begins. */
 im_edit_result im_edit_delete(im_edit *e, bool word);
 
-/* Ctrl+Z and Ctrl+Y, and whether they have something to do. */
+/* Take the last step back (Ctrl+Z). */
 im_edit_result im_edit_undo(im_edit *e);
+
+/* Do the step again that was taken back last (Ctrl+Y). */
 im_edit_result im_edit_redo(im_edit *e);
+
+/* Whether im_edit_undo has something to do. */
 bool im_edit_can_undo(const im_edit *e);
+
+/* Whether im_edit_redo has something to do. */
 bool im_edit_can_redo(const im_edit *e);
 
 /* Forget the steps (WinUI's ClearUndoRedoHistory). */

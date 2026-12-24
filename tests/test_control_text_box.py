@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import private_desktop
 from native_fixture import built
 
 SHIFT, CTRL, ALT = 1, 2, 4
@@ -27,7 +28,7 @@ class Box:
     """One box in tests/fixtures/text_box.c. After each command it holds what the box holds; selections are bytes."""
 
     def __init__(self, exe, *more):
-        self.pipe = subprocess.Popen([str(exe), str(ROOT / "fonts" / "selawk.ttf"), *map(str, more)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.pipe = private_desktop.popen([str(exe), str(ROOT / "fonts" / "selawk.ttf"), *map(str, more)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self("new")
 
     def __enter__(self):
@@ -406,6 +407,18 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertAlmostEqual(box.bottom - box.top, line * percent / 100, delta=1.01)
                 self.assertTrue(edge[0] <= box.top < box.bottom <= edge[1], percent)
 
+    def test_the_height_for_another_width_or_display(self):
+        """It is asked for before a layout, and changes nothing of what is laid out."""
+        with self.box(WORDS) as box:
+            box("lines", 1, 1)("place", 420, 0, 100)
+            before = box.picture(self.file)
+            one, three = box("measure", 420, 0, 100).done / 65536, box("measure", 70, 0, 100).done / 65536
+            self.assertEqual(one, 32)
+            self.assertGreater(three, 60)
+            self.assertEqual(box.picture(self.file), before)
+            self.assertAlmostEqual(box("measure", 70, 0, 150).done / 65536, three, delta=2)
+            self.assertEqual(box("place", 420, 32, 100).picture(self.file), before)
+
     def test_what_is_composed_is_underlined(self):
         """The text of an input method stands in the line with a line below it, a thicker one below the part that is being converted."""
         with self.box("ab  ef") as box:
@@ -662,17 +675,25 @@ class TestControlTextBox(unittest.TestCase):
             self.assertTrue(TOP <= box.top < box.bottom <= TOP + 100, (box.top, box.bottom))
 
 
-    def test_an_edit_and_a_step_of_the_wheel_are_in_time(self):
-        """Each with its frame in less than the 16 ms of one, in 10,000 lines and beside one long one, by the clock of the processor."""
+    def test_a_long_text_costs_little_more_than_a_short_one(self):
+        """An edit and a step of the wheel, each with its frame: the visible lines are what costs, not the 10,000. Both are measured in one
+        run, one after the other, so that a computer that is busy slows both. docs/reviews/05-controls/D05-T01-s9.md has the times alone."""
+        def took(box):
+            edit, _, wheel, _ = map(int, box.ask("cost", 60).split())
+            self.assertTrue(edit > 0 and wheel > 0)
+            return edit, wheel
+
         with tempfile.TemporaryDirectory() as folder:
-            exe = built("text_box", folder, "-O2")
-            with Box(exe, self.file) as box:
-                box("brief", 1)("lines", 1, 1)("set", text="\n".join(f"row {n} of a text that is long" for n in range(10000)))
-                box("place", 300, 200, 100)
-                for at in (0, 150000, 290000):
-                    box("select", at, at)
-                    edit, worst_edit, wheel, worst_wheel = map(int, box.ask("cost", 100).split())
-                    self.assertTrue(0 < edit < 16000 and 0 < wheel < 16000, (at, edit, worst_edit, wheel, worst_wheel))
+            exe = built("text_box", folder, "-O2", "-fno-sanitize=all")
+            with Box(exe, self.file) as short, Box(exe, self.file) as long:
+                for box, rows in ((short, 40), (long, 10000)):
+                    box("brief", 1)("lines", 1, 1)("set", text="\n".join(f"row {n} of a text that is long" for n in range(rows)))
+                    box("place", 300, 200, 100)
+                for part in (0.0, 0.5, 0.97):
+                    for box, size in ((short, 1200), (long, 300000)):
+                        box("select", int(size * part), int(size * part))
+                    more = [slow - fast for slow, fast in zip(took(long), took(short))]
+                    self.assertLess(max(more), 8000, (part, more))
 
 
 if __name__ == "__main__":

@@ -190,9 +190,13 @@ void im_scroller_hold(im_scroller *s, uint32_t now_ms);
 /* It is lifted again without having moved: a view that stands beyond its edge goes back. */
 void im_scroller_let_go(im_scroller *s, uint32_t now_ms);
 
-/* A finger sets down, moves by a distance and lets go with a velocity in units a second. */
+/* A finger begins to drag: a movement that was under way ends here. */
 void im_scroller_drag_start(im_scroller *s, uint32_t now_ms);
+
+/* The finger moved by a distance. False when the view stands still. */
 bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy);
+
+/* The finger lets go with a velocity in units a second, and the view goes on by itself. */
 void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity_y, uint32_t now_ms);
 
 /* Bring a rectangle of the content without zoom into this view, and what is then seen of it into every outer one.

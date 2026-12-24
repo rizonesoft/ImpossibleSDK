@@ -4173,7 +4173,7 @@ class Drawing(unittest.TestCase):
 
     def test_every_scroll_view_frame_is_drawn(self):
         from scroll_window import DUMP, state_matrix
-        self.drawn_frames("scroll_view", 13 * 3, DUMP, "scroll_dump=1", state_matrix)
+        self.drawn_frames("scroll_view", 15 * 3, DUMP, "scroll_dump=1", state_matrix)
 
     def test_every_text_box_frame_is_drawn(self):
         from text_window import DUMP, state_matrix

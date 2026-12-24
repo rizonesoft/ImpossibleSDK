@@ -1386,9 +1386,10 @@ bool im_text_box_set_palette(im_text_box *tb, const im_palette *window_palette, 
     return did;
 }
 
-im_fixed im_text_box_height(im_text_box *tb, im_fixed width) {
+im_fixed im_text_box_height(im_text_box *tb, im_fixed width, im_fixed scale) {
     if (!tb) return 0;
-    if (tb->para_scale <= 0) tb->para_scale = IM_ONE;
+    if (tb->para_scale != scale) tb->para_scale = scale > 0 ? scale : IM_ONE;
+    tb->measured = true;
     const im_palette palette = own_palette(tb);
     const im_fixed *pad = padding(tb, &palette), *edge = im_value(&palette, IM_VALUE_TextControlBorderThemeThickness);
     const im_fixed *over = im_value(&palette, IM_VALUE_TextBoxTopHeaderMargin);
@@ -1404,7 +1405,8 @@ im_fixed im_text_box_height(im_text_box *tb, im_fixed width) {
 
 void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
     if (!tb) return;
-    const bool again = tb->para_scale != scale || !same_rect(tb->bounds, bounds) || tb->para_stale || !tb->para_valid;
+    const bool again = tb->para_scale != scale || !same_rect(tb->bounds, bounds) || tb->para_stale || !tb->para_valid || tb->measured;
+    tb->measured = false;
     tb->bounds = bounds;
     tb->para_scale = scale > 0 ? scale : IM_ONE;
     if (im_state_common(tb, now_ms) || again) place_all(tb, now_ms);
@@ -1600,7 +1602,7 @@ void im_text_box_draw(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
     if (!tb || !surface || !surface->pixels || surface->scale <= 0) return;
     const im_palette *palette = &surface->palette;
     const im_fixed scale = surface->scale;
-    if (scale != tb->para_scale) im_text_box_layout(tb, tb->bounds, scale, now_ms);
+    if (scale != tb->para_scale || tb->measured) im_text_box_layout(tb, tb->bounds, scale, now_ms);
     const bool on = usable(tb);
     draw_label(tb, surface, tb->header, tb->parts.header, true, im_engine_states_sample_color(&tb->sm, "HeaderContentPresenter", "Foreground", now_ms,
                im_brush_over(palette, IM_BRUSH_TextControlHeaderForeground, 0, IM_ONE, scale)));

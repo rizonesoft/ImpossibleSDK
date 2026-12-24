@@ -233,9 +233,11 @@ int main(int argc, char **argv) {
             im_text_box_set_focus(&tb, true, now);
         } else if (!strcmp(word, "place")) {
             bounds.right = bounds.left + (im_fixed)(a * IM_ONE);
-            bounds.bottom = bounds.top + (b ? (im_fixed)(b * IM_ONE) : im_text_box_height(&tb, (im_fixed)(a * IM_ONE)));
             scale = (im_fixed)(c * IM_ONE / 100);
+            bounds.bottom = bounds.top + (b ? (im_fixed)(b * IM_ONE) : im_text_box_height(&tb, (im_fixed)(a * IM_ONE), scale));
             im_text_box_layout(&tb, bounds, scale, now);
+        } else if (!strcmp(word, "measure")) {
+            done = im_text_box_height(&tb, (im_fixed)(a * IM_ONE), (im_fixed)(c * IM_ONE / 100));
         } else if (!strcmp(word, "time")) {
             /* A frame every 16 ms, as a window has them. */
             for (long i = 0; i < a; i += 16) now += 16, done = im_text_box_step(&tb, now) || done;

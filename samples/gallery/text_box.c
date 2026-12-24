@@ -32,7 +32,7 @@ bool gallery_page_text_box(im_surface *s, im_allocator alloc, const gallery_text
     im_text_box_set_rtl(&tb, show->rtl);
     im_text_box_set_lines(&tb, show->many_lines, show->wrap, 0u);
     bool ok = im_text_box_set_text(&tb, show->text, length(show->text), 0u) && show_state(&tb, show->state);
-    const im_fixed high = im_text_box_height(&tb, width);
+    const im_fixed high = im_text_box_height(&tb, width, s->scale);
     const im_rect at = {left, top, left + width, top + high};
     im_text_box_layout(&tb, at, s->scale, 0u);
     if (is(show->state, "ButtonVisible")) {

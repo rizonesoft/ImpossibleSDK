@@ -130,10 +130,13 @@ void im_scroll_view_drag_bar(im_scroll_view *ctl, bool dragging, uint32_t now_ms
 /* Take a portable input event at dpi_scale (16.16). True when it was used; a key that moved nothing is left for the outer view. */
 bool im_scroll_view_on_event(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale);
 
-/* Go to an offset, on by a distance, or to a zoom around a point of the viewport. `how` takes IM_SCROLLER_ANIMATE and
-   IM_SCROLLER_PAST_POINTS. False when nothing had to move. */
+/* Go to an offset. `how` takes IM_SCROLLER_ANIMATE and IM_SCROLLER_PAST_POINTS. False when nothing had to move. */
 bool im_scroll_view_scroll_to(im_scroll_view *ctl, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms);
+
+/* Go on by a distance, with `how` as in im_scroll_view_scroll_to. False when nothing had to move. */
 bool im_scroll_view_scroll_by(im_scroll_view *ctl, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms);
+
+/* Zoom around a point of the viewport, which stays where it is as far as the edges allow. False when nothing had to change. */
 bool im_scroll_view_zoom_to(im_scroll_view *ctl, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);
 
 /* Bring a rectangle of the content into view, here and in every outer view. NULL options move as little as needed, animated. */

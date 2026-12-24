@@ -9,7 +9,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import private_desktop
 from native_fixture import built
 
 SAME, CHANGED, REFUSED, NO_MEMORY = range(4)
@@ -27,7 +28,7 @@ def units(text):
 
 class Edit:
     def __init__(self, exe):
-        self.pipe = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.pipe = private_desktop.popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.text, self.anchor, self.active, self.undo, self.redo = "", 0, 0, False, False
 
     def __enter__(self):

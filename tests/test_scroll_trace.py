@@ -29,9 +29,11 @@ class TestAsWinUIMoved(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.exe = built("scroll_replay", folder.name)
+        cls.waits = scroll_replay.waits(cls.trace)
 
     def test_every_run_is_there(self):
         self.assertEqual(RUNS - set(self.runs), set())
+        self.assertEqual([name for name, run in self.runs.items() if run["held"]], [], "the computer that recorded was held up")
         for name, run in self.runs.items():
             # A key for a direction that the view has not, and a chain that is forbidden: these move nothing.
             still = name == "nest_Never_wheel_at_end" or name.startswith("key_") and name.endswith(
@@ -44,7 +46,7 @@ class TestAsWinUIMoved(unittest.TestCase):
 
     def test_each_movement(self):
         with ThreadPoolExecutor(2) as pool:
-            found = pool.map(lambda run: scroll_replay.compare(self.exe, self.trace, run), self.runs.values())
+            found = pool.map(lambda run: scroll_replay.compare(self.exe, self.trace, run, self.waits[run["name"]]), self.runs.values())
             for run, (away, late, where) in zip(self.runs.values(), found):
                 with self.subTest(run["name"]):
                     self.assertLessEqual(away, scroll_replay.allowed(run), f"{late} ms late, WinUI and ours: {where}")
@@ -59,6 +61,14 @@ class TestAsWinUIMoved(unittest.TestCase):
                     causes = run["inputs"] if contact else run["inputs"][:1]
                     self.assertIsNotNone(begins, "ours never moves")
                     self.assertTrue(any(0 <= begins - at <= 4 for at in causes), f"{begins} ms, inputs {causes}")
+
+    def test_a_frame_too_early_or_too_late_is_told(self):
+        """One time counts for each run, and it comes from the recording: one frame beside it, ours no longer fits."""
+        for name in ("wheel_down", "wheel_three", "key_PageDown", "key_ctrl_End", "scroll_1900", "zoom_2", "snap_key_page", "touch_slow", "touch_over_the_top"):
+            run, waited, frame = self.runs[name], self.waits[name], 48 if name.startswith("touch") else 16  # a finger is allowed more, see allowed()
+            for off in (-frame, frame):
+                moved = [(first, late + off) for first, late in waited]
+                self.assertGreater(scroll_replay.compare(self.exe, self.trace, run, moved)[0], scroll_replay.allowed(run), f"{name}, {off} ms off")
 
     def test_what_a_screen_reader_is_told(self):
         asked = list(scroll_replay.provider(self.exe, self.trace))
@@ -95,7 +105,7 @@ class TestAsWinUIMoved(unittest.TestCase):
         """Each kind of run, played as if something else had been done."""
         for name, other in (("wheel_down", "wheel_half"), ("touch_fast", "touch_faster"), ("key_PageDown", "key_Down"), ("snap_touch", "touch_fast"), ("zoom_2", "scroll_400")):
             run = {**self.runs[name], "name": other}
-            self.assertGreater(scroll_replay.compare(self.exe, self.trace, run)[0], scroll_replay.allowed(run), name)
+            self.assertGreater(scroll_replay.compare(self.exe, self.trace, run, self.waits[name])[0], scroll_replay.allowed(run), name)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 /* Impossible UI: WinUI's TextBox: a text of one or many lines that the user selects and edits. Portable.
    Its look is the compiled template of controls/dev/CommonStyles/TextBox_themeresources.xaml (MIT) of the pinned microsoft-ui-xaml.
-   What it does was recorded from the real control: reference/text_trace.json, played again by tests/test_control_text_box.py. */
+   What it does was recorded from the real control: reference/text_trace.json, played again by tests/test_text_trace.py. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -93,6 +93,7 @@ typedef struct im_text_box {
     int64_t total[2];          /* 48.16 DIPs of the whole text */
     im_paragraph para;         /* the text, in pixels of a display of para_scale */
     bool para_valid, para_stale;
+    bool measured; /* im_text_box_height laid the text out for itself since the last layout */
     const im_font *para_font;
     const im_font_fallback *para_fallback;
     im_fixed para_size, para_width, para_scale;
@@ -150,6 +151,7 @@ void im_text_box_attach_node(im_text_box *tb, im_node *node, const im_palette *w
 
 /* Set the font and its size in DIPs (0 is WinUI's 14). */
 void im_text_box_set_font(im_text_box *tb, const im_font *font, im_fixed size);
+
 /* The fonts for the characters that the first one lacks. The chain is borrowed and has to outlive the box, or a call with NULL. */
 void im_text_box_set_fallback(im_text_box *tb, const im_font_fallback *fallback);
 
@@ -181,7 +183,7 @@ bool im_text_box_set_density(im_text_box *tb, int density);
 /* Mirror it for a language that is written from right to left. */
 void im_text_box_set_rtl(im_text_box *tb, bool rtl);
 
-/* The user's text size, 16.16 (1.0 to 2.25). */
+/* The user's text size, 16.16 (1.0 to 3.0). */
 void im_text_box_set_text_scale(im_text_box *tb, im_fixed scale);
 
 /* It got or lost the keyboard focus. */
@@ -193,8 +195,8 @@ bool im_text_box_set_hover(im_text_box *tb, bool hovered, uint32_t now_ms);
 /* Follow the theme, or another accent colour. True when something has to be painted. */
 bool im_text_box_set_palette(im_text_box *tb, const im_palette *window_palette, uint32_t now_ms);
 
-/* The height in DIPs that it wants at this width, with its header and description, and with the lines of its text. */
-im_fixed im_text_box_height(im_text_box *tb, im_fixed width);
+/* The height in DIPs that it wants at this width on a display of this scale (16.16), with its header, its description and all its lines. */
+im_fixed im_text_box_height(im_text_box *tb, im_fixed width, im_fixed scale);
 
 /* Lay it out in bounds, in DIPs of the window, for a display of this scale (16.16). */
 void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms);
@@ -216,8 +218,10 @@ im_rect im_text_box_ink(im_text_box *tb);
 /* The place of the caret in DIPs of the window, for the window of an input method. */
 im_rect im_text_box_caret(im_text_box *tb);
 
-/* Whether a command has something to do right now, and do it. */
+/* Whether a command has something to do right now. */
 bool im_text_box_can(const im_text_box *tb, im_text_box_command command);
+
+/* Do a command. False when it had nothing to do. */
 bool im_text_box_do(im_text_box *tb, im_text_box_command command, uint32_t now_ms);
 
 /* Fill the menu with the commands that can be done, and return how many there are. */
