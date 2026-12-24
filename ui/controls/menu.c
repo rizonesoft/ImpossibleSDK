@@ -243,8 +243,14 @@ static void reveal(im_menu *m, size_t index) {
     im_rect r = m->rows[index].bounds;
     im_rect v = visible_viewport(m);
     im_fixed edge = m->layout.viewport.bottom-m->layout.viewport.top > DIP(32) ? DIP(16) : 0;
-    if (r.top-m->offset < v.top) scroll(m,r.top-m->layout.viewport.top-edge);
-    else if (r.bottom-m->offset > v.bottom) scroll(m,(int64_t)r.bottom-m->layout.viewport.bottom+edge);
+    im_fixed pad = DIP(1);
+    if (r.top - pad - m->offset < v.top) {
+        int64_t target = (int64_t)r.top - pad - m->layout.viewport.top - edge;
+        scroll(m, r.top <= m->layout.viewport.top ? 0 : target);
+    } else if (r.bottom + pad - m->offset > v.bottom) {
+        int64_t target = (int64_t)r.bottom + pad - m->layout.viewport.bottom + edge;
+        scroll(m, r.bottom >= m->layout.extent - (m->layout.height - m->layout.viewport.bottom) ? limit(m) : target);
+    }
 }
 
 static bool focus(im_menu *m, size_t index, bool keyboard) {
@@ -945,8 +951,10 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
         if (row_b.bottom > vis.top && row_b.top < vis.bottom) {
             const im_fixed *margin = im_value(&s.palette, IM_VALUE_MenuFlyoutItemMargin);
             const im_fixed *border = im_value(&s.palette, IM_VALUE_MenuFlyoutPresenterBorderThemeThickness);
-            im_rect focus_rect = {row_b.left + margin[0], row_b.top + margin[1],
-                                  row_b.right - margin[2], row_b.bottom - margin[3]};
+            im_rect focus_rect = m->items[m->focus].kind == IM_MENU_SPLIT
+                ? translate(m->rows[m->focus].primary, x, y - m->offset)
+                : (im_rect){row_b.left + margin[0], row_b.top + margin[1],
+                            row_b.right - margin[2], row_b.bottom - margin[3]};
             im_rect fclip = {x + border[0], y + border[1],
                              x + m->layout.width - border[2], y + m->layout.height - border[3]};
             if (limit(m) && v.bottom - v.top > DIP(32)) {
