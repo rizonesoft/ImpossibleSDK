@@ -1674,6 +1674,7 @@ class ProgramLimits(unittest.TestCase):
     def test_a_program_that_says_no_window_is_started_whatever_its_file_looks_like(self):
         for data in (WINDOW, WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")):
             with mock.patch("program_limits.measure", return_value={"file_kb": 100, "opened": False, "ended": 3}), \
+                    mock.patch("program_limits.on_windows", side_effect=lambda package, _: contextlib.nullcontext(package)), \
                     mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
                     contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Demo: a plain start opens no window and ends with 3"):
                 app_build.hold_limits([({"name": "Demo", "limits": {"no_window": "Windows starts it", "file_kb": 110}}, Path("Demo.exe"), data)], out)

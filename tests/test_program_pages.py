@@ -814,9 +814,9 @@ class Website(Program):
         self.assertIn('width="224" height="560"', self.site()["index.html"])
 
     def test_a_picture_is_never_shown_larger_than_the_window_was(self):
-        shot = self.root / "docs/screenshots/first-run-light.png"
         for size, width in ((480, "240"), (1656, "828"), (1700, "100%")):
-            shot.write_bytes(png([[0, 0, 0] * size], colour=2))
+            for theme in ("light", "dark"):
+                (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[0, 0, 0] * size], colour=2))
             self.assertIn(f'first-run-light.png" width="{width}">', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):

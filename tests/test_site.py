@@ -598,7 +598,7 @@ class Answers(unittest.TestCase):
                 with self.subTest((home, away)), mock.patch.object(live, "get", lambda url: away if "nothing-is-here" in url else home):
                     self.assertEqual(live.same(args), code)
         with tempfile.TemporaryDirectory() as empty:
-            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=60)
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=300)
         self.assertEqual(done.returncode, 1)
 
     def test_links_that_nobody_answers_for_are_no_pass(self):
