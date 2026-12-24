@@ -776,6 +776,10 @@ Follow-up polish for `D05 T01 §5` (automation peer live control-type/event pari
 
 Build 50581557674 failed intermittently at the Bottom placement on efeae1b. The previous build passed. ProbePopupFlyoutAsync continues even when its 500 ms delay wins the race with Opened or Closed. Investigate foreground and focus conditions as well as event timing before changing the probe.
 
+**Corrected 2026-12-25:** The cause, read in the pinned WinUI (`dxaml/xcp/dxaml/lib/FlyoutBase_partial.cpp`): `Opened` is raised as the presenter loads (`OnPresenterLoaded`), and it does not ask whether the window is active. `ShowAt` while another flyout is still open or closing only stages the new one, and `OnPresenterUnloaded` opens it after the old one raised `Closed`. So a slow close of Top, after which the probe went on, used up the half second of Bottom: the second flyout is the first that can fail like this. The log of the failed job (156075630719) names only the missing `Opened`, so the order is proven with planted late and absent events and with a trace of times, focus and front window in every run.
+
+**Threat model:** The reference program on Windows x64 and Python 3 in the `live` job, one window, one thread, a busy machine. The planted events come from the case file of the test. The probe writes only into its own result, ends every wait after 15 seconds, and leaves the window with the children it had. No product code changes.
+
 **Phase:** 3
 **Needs:** windows-host, display-session
 **Surface:** no
