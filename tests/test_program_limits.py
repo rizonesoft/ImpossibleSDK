@@ -102,8 +102,8 @@ class Verdict(unittest.TestCase):
 
     def test_growth_that_stops_is_no_loss_and_growth_that_goes_on_is(self):
         kb = 1024
-        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1436 * kb, 1440 * kb], 4, 4),
-                                    ([0, 900 * kb, *[(1700 + 850 * i) * kb for i in range(7)]], 800, 8)):
+        for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1068 * kb], 4, 3),
+                                    ([0, 900 * kb, 1700 * kb, 2550 * kb], 800, 3)):
             program = mock.Mock(sample=mock.Mock(side_effect=[(size, 5, 6, 7) for size in memory]))
             found = limits.growth(program, limits.LIMITS)
             self.assertEqual(found.pop("from_100_to_1000"), {"memory_growth_kb": memory[1] // kb, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
@@ -281,7 +281,8 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(plain["own_idle_ms"], 0, plain)  # none, not little: what is left of idle_ms is Windows' own
         faults = (("--timer", "idle_ms", 0), ("--work", "idle_ms", 0), ("--lose-memory", "memory_growth_kb", 3600),
                   ("--lose-handle", "handle_growth", 900), ("--lose-bitmap", "gdi_growth", 900),
-                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400), ("--stop", "handle_growth", 9))
+                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400), ("--stop", "handle_growth", 0),
+                  ("--fill", "memory_growth_kb", 528))
         for (fault, name, each), found in zip(faults, together([fault] for fault, _, _ in faults)):
             with self.subTest(fault):
                 said = ["it draws without end while nothing happens" if line.startswith("it draws") else line.split(":")[0] for line in words(found, names)]
@@ -319,6 +320,13 @@ class RealWindow(unittest.TestCase):
         warm, plain = together((["--warm"], []))
         self.assertEqual(words(warm, [name for name in limits.LIMITS if name not in TIMES]), [], warm)
         self.assertLess(abs(warm["private_kb"] - plain["private_kb"]), 150, (warm, plain))  # it keeps 200 KB from its first 50 keys
+
+    def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
+        # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window.
+        for program, arguments in ((FIXTURE, ["--paint"]), (BUILD / "hello-window.exe", [])):
+            found = limits.measure(program, arguments, only="resources")
+            with self.subTest(program.name):
+                self.assertEqual(words(found, ["memory_growth_kb"]), [], found)
 
     def test_resources_and_time_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
         for fault, said in (("--hang", "has not answered for 5 s"), ("--end", "ended with 7")):

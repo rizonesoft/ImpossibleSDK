@@ -3,7 +3,8 @@
    handled and before the window, --full paints the whole window for every hover,
    --timer wakes without end, --work keeps a second thread busy a fifth of the time without a timer,
    --murmur lets one work for 1 ms in each second, --brief starts one for that which then ends,
-   --stop keeps a handle for each 100 keys up to key 2,800,
+   --stop keeps a handle for each 30 keys up to key 2,800, and --fill 4 KB for each 7 keys up to there,
+   --paint takes and gives back blocks of ever other sizes from the memory of the kit, as a painter does in each picture,
    --defer N draws the answer to an input only N ms after it, --lose-memory, --lose-handle, --lose-bitmap and
    --lose-window keep one thing for each key, and so for each action of the tool, --warm keeps memory and handles only
    for the first 50 keys, --late loses handles from key 601 on, --still reacts to nothing, --hang N stops answering a
@@ -11,11 +12,14 @@
    event, and --write leaves the folder of the user settings in a file with a relative path. */
 #include <impossible/base.h>
 #include <impossible/thread.h>
+#include <impossible/win_host.h>
 #include <impossible/window.h>
+#include "host.h"
 #include <windows.h>
 
 static int g_wait, g_first_wait, g_event_wait, g_start_wait, g_defer, g_hang, g_end, g_hover = -1, g_pressed = -1, g_keys;
-static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_murmur, g_brief, g_stop, g_still, g_asked, g_clock, g_write;
+static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_murmur, g_brief, g_stop, g_still, g_asked, g_clock, g_write, g_fill, g_paint;
+static im_host g_host;
 
 static im_dirty_rect button(const im_window *window, int index) {
     int w = window->last_width / 4, h = window->last_height / 2;
@@ -58,9 +62,19 @@ static void show(im_window *window, int index) {
     im_window_invalidate(window, r.left, r.top, r.right, r.bottom);
 }
 
+/* 20 blocks at a time of one size, and every 40 keys the next size: 70 sizes of 1 to 16 KB in 2,800 keys. */
+static void paint_blocks(void) {
+    void *blocks[20];
+    size_t size = 1040u + (size_t)(g_keys / 40 * 219 % 15300);
+    for (int i = 0; i < 20; i++) blocks[i] = im_host_alloc(&g_host, size);
+    for (int i = 0; i < 20; i++) im_host_free(&g_host, blocks[i], size);
+}
+
 static void keep(void) {
+    if (g_paint) paint_blocks();
+    if (g_fill && g_keys <= 2800 && g_keys % 7 == 0) (void)im_host_alloc(&g_host, 4096u);  /* lost in the heap, where the memory of the kit is */
     if (g_memory || (g_warm && g_keys <= 50)) *(volatile char *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) = 1;
-    if (g_handle || (g_warm && g_keys <= 50) || (g_late && g_keys > 600) || (g_stop && g_keys <= 2800 && g_keys % 100 == 0)) (void)CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (g_handle || (g_warm && g_keys <= 50) || (g_late && g_keys > 600) || (g_stop && g_keys <= 2800 && g_keys % 30 == 0)) (void)CreateEventW(NULL, FALSE, FALSE, NULL);
     if (g_bitmap) (void)CreateBitmap(8, 8, 1, 1, NULL);
     if (g_window) (void)CreateWindowExW(0, L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
 }
@@ -131,7 +145,7 @@ int im_main(void) {
         {L"--lose-memory", NULL, &g_memory}, {L"--lose-handle", NULL, &g_handle}, {L"--lose-bitmap", NULL, &g_bitmap},
         {L"--lose-window", NULL, &g_window}, {L"--warm", NULL, &g_warm}, {L"--late", NULL, &g_late}, {L"--work", NULL, &g_work},
         {L"--murmur", NULL, &g_murmur}, {L"--brief", NULL, &g_brief}, {L"--stop", NULL, &g_stop}, {L"--end", &g_end, NULL}, {L"--defer", &g_defer, NULL},
-        {L"--clock", NULL, &g_clock}, {L"--write", NULL, &g_write},
+        {L"--clock", NULL, &g_clock}, {L"--write", NULL, &g_write}, {L"--fill", NULL, &g_fill}, {L"--paint", NULL, &g_paint},
         {L"--still", NULL, &g_still}, {L"--hang", &g_hang, NULL}};
     for (const wchar_t *at = im_command_line(); *at;) {
         size_t i = 0;
@@ -156,5 +170,6 @@ int im_main(void) {
         }
     }
     im_window window = {.title = L"Input time", .width = 480, .height = 320, .paint = draw, .event = receive, .tick = tick};
+    im_win_host_init(&g_host, &window);
     return im_window_run(&window, false) ? 0 : 1;
 }

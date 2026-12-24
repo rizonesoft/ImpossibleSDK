@@ -9,27 +9,40 @@
 #include "window_state.h"
 #include <windows.h>
 
+/* The bytes to ask Windows for. A painter asks for blocks of another size in every picture, and the heap of Windows opens
+   a store of its own for each size up to 16 KB that it meets often: in a plain window those came to 1.3 MB. So blocks of 1
+   to 8 KB have three sizes, and larger ones begin above the size that has stores. */
+static size_t heap_size(size_t size) {
+    if (size <= 1024u || size > 17408u) return size;
+    if (size > 8192u) return 17408u;
+    size_t whole = 2048u;
+    while (whole < size) whole *= 2u;
+    return whole;
+}
+
 static void *win_alloc(void *ctx, size_t size) {
     (void)ctx;
     if (size == 0u) return NULL;
     HANDLE heap = GetProcessHeap();
     if (!heap) return NULL;
-    return HeapAlloc(heap, HEAP_ZERO_MEMORY, size);
+    return HeapAlloc(heap, HEAP_ZERO_MEMORY, heap_size(size));
 }
 
 static void *win_realloc(void *ctx, void *ptr, size_t old_size, size_t new_size) {
-    (void)ctx;
-    (void)old_size;
     HANDLE heap = GetProcessHeap();
     if (!heap) return NULL;
     if (new_size == 0u) {
         if (ptr) HeapFree(heap, 0, ptr);
         return NULL;
     }
-    if (!ptr) {
-        return HeapAlloc(heap, HEAP_ZERO_MEMORY, new_size);
+    if (!ptr) return win_alloc(ctx, new_size);
+    if (heap_size(old_size) != heap_size(new_size)) {
+        ptr = HeapReAlloc(heap, HEAP_ZERO_MEMORY, ptr, heap_size(new_size));
+        if (!ptr) return NULL;
     }
-    return HeapReAlloc(heap, HEAP_ZERO_MEMORY, ptr, new_size);
+    /* What the block had beyond its old size is not new to Windows, and may hold bytes from before it was made smaller. */
+    if (new_size > old_size) memset((unsigned char *)ptr + old_size, 0, new_size - old_size);
+    return ptr;
 }
 
 static void win_free(void *ctx, void *ptr, size_t size) {

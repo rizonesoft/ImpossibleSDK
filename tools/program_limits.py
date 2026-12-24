@@ -11,8 +11,8 @@ round takes 40 answers, whatever the first of them say, and gives up after 120 i
 long is not measured further: the rest would take many minutes.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
-median above the limit and 40 answers each, the first picture only when twelve starts are, and growth only when it goes on: of handles,
-drawing objects and window objects for 2,700 actions, of memory for 7,200. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
+median above the limit and 40 answers each, the first picture only when twelve starts are, and growth only when it goes on
+for 2,700 actions. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
 "not measured" (exit code 2), and has to be measured again. The same holds for one that answers too few inputs for
@@ -50,9 +50,7 @@ SAID = {
     "file_kb": "size of the program file", "private_kb": "private memory after the first picture",
 }
 ROUNDS, EACH, STARTS = 3, 40, 12
-# Growth counts when so many spans of 900 actions in a row bring it. The heap of a plain window grows by 1.3 MB in its
-# first 2,800 actions and then stops; nothing that is counted by the piece does that.
-SPANS = {"memory_growth_kb": 8, "handle_growth": 3, "gdi_growth": 3, "user_growth": 3}
+SPANS = 3  # growth counts when so many spans of 900 actions in a row bring it
 LATE = 5000  # so many milliseconds a picture may still come that the window waits for
 THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
 BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
@@ -536,19 +534,18 @@ class Program:
 
 def growth(program, limits):
     """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
-    growth above a limit counts only when each span of 900 actions, as many as SPANS has, brings as much again. The result
+    growth above a limit counts only when each of SPANS spans of 900 actions brings as much again. The result
     has the least of them, and beside it what the actions from 100 to 1,000 kept."""
     names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
     began = {}
-    for span in range(max(SPANS.values())):
+    for span in range(SPANS):
         program.act(900)
         last = program.sample()
         for i, name in enumerate(names):
             more = max(0, last[i] - first[i]) // (1 if i else 1024)
-            if span < SPANS[name]:
-                kept[name] = min(kept.get(name, more), more)
+            kept[name] = min(kept.get(name, more), more)
             began.setdefault(name, more)
-        if all(kept[name] <= limits[name] or span + 1 >= SPANS[name] for name in names):
+        if all(kept[name] <= limits[name] for name in names):
             break
         first = last
     return {**kept, "from_100_to_1000": began}
