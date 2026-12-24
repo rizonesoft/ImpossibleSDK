@@ -338,6 +338,8 @@ bool im_button_handle_event(im_button *btn, const im_input_event *ev, im_rect bo
 
     case IM_INPUT_POINTER_DOWN: {
         if (!rect_contains_point(bounds, lx, ly)) return false;
+        /* A pen with its button held is the right button of a mouse, and its other end wipes out: neither of them presses. */
+        if (ev->device == IM_DEVICE_PEN && ev->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS && ev->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER)) return false;
         if (focus && btn->node) {
             bool destroyed = false;
             bool *prev = btn->in_callback_destroyed;

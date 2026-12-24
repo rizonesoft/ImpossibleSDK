@@ -234,10 +234,12 @@ class Control(Built):
             self.assertEqual(box.mouse("^move", 60, 56)["states"], ["Focused", "Normal", "Normal"])
             box.mouse("^move", 240, 56)
             self.assertEqual(box("^leave")["states"], ["Focused", "Normal", "Normal"])
-            box.mouse("^down", 240, 56), box("^cancel", 240 * 64, 56 * 64)
-            self.assertEqual((box("time", 1200)["events"], box.is_["states"][2]), ([], "Normal"))
-            box("^right", 204 * 64, 56 * 64, 1)  # its button does not press one of the box
-            self.assertEqual(box.is_["value"], 5)
+            box("new"), box("value", "5e0"), box("buttons", INLINE), box.mouse("^down", 240, 56), box("^cancel", 240 * 64, 56 * 64)
+            self.assertEqual((box("time", 1200)["events"], box("^leave")["states"][2]), ([], "Normal"))
+            before = box.is_["value"]
+            for flags in (1, 4):  # with its button held, and with its other end, it presses nothing
+                box("^down", 204 * 64, 56 * 64, flags), box("^up", 204 * 64, 56 * 64)
+                self.assertEqual((before, box.is_["value"], box.is_["states"][1]), (4, 4, "Normal"))
 
     def test_limits(self):
         with NumberBox(self.exe) as box:
@@ -348,7 +350,7 @@ class Control(Built):
                             if first != self.picture.read_bytes():
                                 faded.add((buttons, word))
                     box("focus", 0)
-                self.assertEqual(faded, set() if still else {(COMPACT, "move"), (COMPACT, "leave"), (INLINE, "move"), (INLINE, "leave")})
+                self.assertEqual(faded, set() if still else {(COMPACT, "move"), (COMPACT, "leave"), (INLINE, "move"), (INLINE, "leave"), (INLINE, "on")})
             box("still", 1), box("move", 240 * 64, 56 * 64), box("still", 0), box("leave"), box("time", 20), box("still", 1)
             box("paint")  # turned off in the middle of one
             first = self.picture.read_bytes()

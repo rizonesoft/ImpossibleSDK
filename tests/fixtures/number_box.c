@@ -310,7 +310,7 @@ int main(int argc, char **argv) {
                 (void)im_peer_get_info(&tree, all[i], &info);
                 (void)im_peer_compute_name(&tree, all[i], called, sizeof called, &len);
                 const int role = info.role == IM_ROLE_SPINNER ? 1 : info.role == IM_ROLE_EDIT ? 2 : info.role == IM_ROLE_BUTTON ? 3 : 0;
-                const uint32_t is = info.state_flags;
+                const uint32_t is = info.effective_state_flags;
                 printf("%s[\"%s\", \"%s\", \"%s\", %d, %d, %.2f, %.2f, %d, %d, %u, \"%s\"]", i ? ", " : "", ROLES[role], called, info.class_name ? info.class_name : "",
                        (is & IM_PEER_STATE_ENABLED) != 0, (is & IM_PEER_STATE_KEYBOARD_FOCUSABLE) != 0,
                        info.bounds.left / 65536.0, info.bounds.right / 65536.0, (is & IM_PEER_STATE_CONTENT_ELEMENT) != 0, (is & IM_PEER_STATE_CONTROL_ELEMENT) != 0,

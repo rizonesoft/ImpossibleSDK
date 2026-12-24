@@ -2,7 +2,7 @@
 import struct
 
 from scroll_window import places as standing, walk
-from text_window import check_text_frame
+from text_window import EDIT, VALUE_AND_TEXT, check_text_frame, same_place
 
 STATES = ("Normal", "Disabled", "SpinButtonsCollapsed", "SpinButtonsVisible", "SpinButtonsPopup", "UpSpinButtonEnabled", "UpSpinButtonDisabled",
           "DownSpinButtonEnabled", "DownSpinButtonDisabled")
@@ -10,8 +10,9 @@ VIEWS = ("placeholder", "clear", "popup", "popup-last", "popup-rtl", "rtl")
 CASES = len(STATES) + len(VIEWS)
 PARTS = ("HeaderContentPresenter", "BorderElement", "ContentElement", "DeleteButton", "DescriptionPresenter", "UpSpinButton", "DownSpinButton",
          "PopupIndicator", "PopupContentRoot")
-DUMP = 44 * 4
+DUMP = 48 * 4
 SPINNER, RANGE = 17, 1 << 3  # IM_ROLE_SPINNER, IM_PAT_RANGE_VALUE
+DARKEST = 0.4  # no pixel of a shadow is darker by more
 
 
 def state_matrix(specs):
@@ -24,11 +25,11 @@ def state_matrix(specs):
 
 
 def check_number_dump(spec, data, record):
-    """The places of the parts and the automation peers, against WinUI's own element and peer trees. Returns the places."""
+    """The places of the parts and the automation peers, against WinUI's own element and peer trees. Returns ours and WinUI's places."""
     cid = spec["id"]
     if len(data) != DUMP:
         raise AssertionError(f"{cid}: {len(data)} bytes of dump")
-    numbers = struct.unpack("<44i", data)
+    numbers = struct.unpack("<48i", data)
     layout = standing(spec, record)
     if "PopupInPlace" in spec["properties"]:
         layout = {**layout, "UpSpinButton": layout["PopupUpSpinButton"], "DownSpinButton": layout["PopupDownSpinButton"]}
@@ -45,29 +46,42 @@ def check_number_dump(spec, data, record):
             raise AssertionError(f"{cid}: {part} is at {own}, WinUI's at {real}")
         if there:
             want = [real["X"], real["Y"], real["X"] + real["Width"], real["Y"] + real["Height"]]
-            if any(abs(a - b) > 0.51 for a, b in zip(own, want)):
+            if not all(same_place(a, b, spec["scale"]) for a, b in zip(own, want)):
                 raise AssertionError(f"{cid}: {part} is at {own}, WinUI's at {want}")
-            places[part] = own
-    peers = [n for n in walk(record["automation"]) if n["ControlType"] == "Spinner"]
-    named = spec["properties"].get("Header", "")
-    if len(peers) != 1 or peers[0]["Name"] != named or "RangeValue" not in peers[0]["Patterns"] or numbers[38] != SPINNER or not numbers[39] & RANGE:
-        raise AssertionError(f"{cid}: peer {numbers[38:42]} differs from WinUI's {peers}")
+            places[part] = own, want
+    named, on = spec["properties"].get("Header", ""), spec["properties"].get("IsEnabled", True)
+    peers = [n for n in walk(record["automation"]) if n["ControlType"] in ("Spinner", "Edit")]
+    if [(p["ControlType"], p["IsEnabled"]) for p in peers] != [("Spinner", on), ("Edit", on)] or peers[0]["Name"] != named or "RangeValue" not in peers[0]["Patterns"]:
+        raise AssertionError(f"{cid}: WinUI's peers are {peers}")
+    if numbers[38:44] != (SPINNER, RANGE, EDIT, VALUE_AND_TEXT, on, on):
+        raise AssertionError(f"{cid}: peers {numbers[38:44]} differ from WinUI's")
+    # Which button can be pressed is seen in the frame; here only that a disabled box has none.
+    if not on and any(numbers[36:38]):
+        raise AssertionError(f"{cid}: a button of a disabled box can be pressed")
+    if "PopupContentRoot" in places:
+        places["shadow"] = [n / 65536 for n in numbers[44:48]], None
     return places
 
 
 def without_shadow(spec, places, width, real, own):
-    """RenderTargetBitmap leaves the shadow of the pop-up out: around it, but not on the box, our frame takes WinUI's pixels."""
-    if "PopupContentRoot" not in places:
+    """RenderTargetBitmap leaves the shadow of the pop-up out. Around the pop-up, as far as ours has one, a pixel that is WinUI's under a black
+    shadow counts as WinUI's; any other one stays as it is and is compared."""
+    if "shadow" not in places:
         return own
     scale, height, mixed = spec["scale"], len(real) // 4 // width, bytearray(own)
-    kept = [[round(n * scale) for n in places[part]] for part in ("PopupContentRoot", "ContentElement")]
-    for y in range(height):
-        for x in range(width):
-            if not any(left <= x < right and top <= y < bottom for left, top, right, bottom in kept):
-                at = (y * width + x) * 4
+    outer, inner = [[round(n * scale) for n in places[part][0]] for part in ("shadow", "PopupContentRoot")]
+    for y in range(max(outer[1], 0), min(outer[3], height)):
+        for x in range(max(outer[0], 0), min(outer[2], width)):
+            if inner[0] <= x < inner[2] and inner[1] <= y < inner[3]:
+                continue
+            at = (y * width + x) * 4
+            there, here = real[at:at + 3], own[at:at + 3]
+            most = max(there)
+            dark = 1 - here[there.index(most)] / most if most else 0
+            if 0 <= dark <= DARKEST and all(abs(a * (1 - dark) - b) <= 4 for a, b in zip(there, here)):
                 mixed[at:at + 4] = real[at:at + 4]
     return bytes(mixed)
 
 
 def check_number_frame(spec, places, width, real, own):
-    check_text_frame(spec, places, width, real, without_shadow(spec, places, width, real, own))
+    check_text_frame(spec, {part: at for part, at in places.items() if part != "shadow"}, width, real, without_shadow(spec, places, width, real, own))

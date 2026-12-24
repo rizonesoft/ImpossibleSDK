@@ -23,12 +23,32 @@ def digits(zero):
 FORMS = {
     "en-US": (".", ",", "-", digits(0x30), 3, 3), "de-DE": (",", ".", "-", digits(0x30), 3, 3), "fr-FR": (",", "\u202f", "-", digits(0x30), 3, 3),
     "sv-SE": (",", "\xa0", "-", digits(0x30), 3, 3), "en-ZA": (",", "\xa0", "-", digits(0x30), 3, 3), "de-CH": (".", "\u2019", "-", digits(0x30), 3, 3),
-    "hi-IN": (".", ",", "-", digits(0x30), 3, 2), "ar-EG": ("\u066b", "\u066c", "-", digits(0x660), 3, 3),
+    "fa-IR": ("/", "\u066c", "-", digits(0x6f0), 3, 3), "hi-IN": (".", ",", "-", digits(0x30), 3, 2), "ar-EG": ("\u066b", "\u066c", "-", digits(0x660), 3, 3),
 }
 LOOKS = {"": (0, 0, 0, 0, 0), "grouped": (1, 0, 1, 0, 0), "2": (1, 2, 1, 0, 0), "3 whole": (3, 1, 0, 0, 0), "0.25": (1, 2, 0, 25, -2), "5": (1, 0, 0, 5, 0)}
 # What a real one does otherwise, and why this does not: it goes on with no number or with infinity where nothing sensible was typed, and
 # its numbers are binary. A power that is no whole number has no exact value.
 OTHERWISE = {"NaN", "\u221e", "2^0.5", "10^400"}
+# A double has some 16 digits, a number here has 18. The value of a long one and its text, there and here.
+LONG = {"123456789012345678901234567890": (Decimal("1.2345678901234568E+29"), Decimal("123456789012345679e12"), "123456789000000010000000000000", "123456789000000000000000000000")}
+# In Persian a real one refuses these; here they are read as in Arabic, whose digits are typed in the same ways. Its own minus stands behind
+# the number, which im_host does not tell: here it stands in front.
+PERSIAN = {"1.5": "1.5", "1,234.5": "1234.5", "\u0661\u066b\u0665": "1.5", "-5": "-5"}
+
+
+def otherwise(case, step, typed):
+    """The number and the text that are wanted in place of a real one's: (None, None) where it is refused. None where all is the same."""
+    if typed in OTHERWISE:
+        return None, None
+    if typed in LONG:
+        return LONG[typed][1::2]
+    if case.endswith("fa-IR"):
+        if step["what"] == "Enter" and typed in PERSIAN:
+            value = Decimal(PERSIAN[typed])
+            return value, "".join(chr(0x6f0 + int(c)) if c.isdigit() else {".": "/", "-": "-", ",": "\u066c"}[c] for c in f"{value:,}")
+        if step["text"].endswith("-"):
+            return Decimal(typed), "-" + step["text"][:-1]
+    return None
 
 
 class Numbers:
@@ -76,7 +96,7 @@ class Number(unittest.TestCase):
     def test_what_a_real_one_reads_calculates_and_writes(self):
         for name, case in TRACE.items():
             first, _, rest = name.partition(" ")
-            if first not in ("reads", "sums", "sums_off", "writes") or rest == "fa-IR":  # its minus stands behind, which im_host does not tell
+            if first not in ("reads", "sums", "sums_off", "writes"):
                 continue
             language, _, look = rest.partition(" ")
             numbers, real = Numbers(self.exe), []
@@ -97,16 +117,17 @@ class Number(unittest.TestCase):
             self.assertEqual(len(answers), len(real))
             for (typed, step), answer in zip(real, answers):
                 with self.subTest(case=name, typed=typed):
-                    if typed in OTHERWISE:
-                        self.assertIsNone(answer)
+                    wanted = otherwise(name, step, typed)
+                    if wanted:
+                        self.assertNotEqual((step["value"], step["text"]), wanted)
+                        self.assertEqual(answer or (None, None), wanted)
                     elif answer is None:
                         self.assertEqual(step["value"], "42")  # it kept what it had
                     elif step["value"] is None:
                         self.assertEqual(answer, (None, ""))
                     else:
                         self.assertLessEqual(abs(Decimal(step["value"]) - answer[0]), max(abs(answer[0]) * Decimal("1e-13"), Decimal("1e-15")))
-                        if len(typed) < 25:  # beyond the digits of a double
-                            self.assertEqual(answer[1], step["text"])
+                        self.assertEqual(answer[1], step["text"])
 
     def test_sums_are_exact_and_a_malformed_one_is_refused(self):
         numbers = Numbers(self.exe)

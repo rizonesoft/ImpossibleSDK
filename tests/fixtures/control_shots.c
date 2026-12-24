@@ -659,8 +659,8 @@ static bool inspect_text_box(im_text_box *tb) {
     return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
 }
 
-/* 44 int32 in front of the pixels: nine parts of the box, whether each of its buttons can be pressed, and the roles and the patterns of
-   the automation peers of the box and of its text. */
+/* 48 int32 in front of the pixels: nine parts of the box, whether each of its buttons can be pressed, the roles and the patterns of the
+   automation peers of the box and of its text, whether each of these is enabled, and the pop-up with its shadow. */
 static bool inspect_number_box(im_number_box *nb) {
     im_allocator alloc = {sa_alloc, sa_realloc, sa_free, NULL};
     im_peer_tree tree;
@@ -668,7 +668,7 @@ static bool inspect_number_box(im_number_box *nb) {
     im_peer_info box, text;
     if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK || im_number_box_create_peer(nb, &tree, IM_PEER_NONE, &id) != IM_PEER_OK ||
         im_peer_get_info(&tree, id, &box) != IM_PEER_OK || im_peer_get_info(&tree, nb->text.peer_id, &text) != IM_PEER_OK) return false;
-    int32_t dump[44] = {0};
+    int32_t dump[48] = {0};
     const im_rect parts[9] = {nb->text.parts.header, nb->text.parts.box, nb->text.parts.content, nb->text.parts.clear, nb->text.parts.description,
                               nb->parts.up, nb->parts.down, nb->parts.indicator, nb->parts.popup};
     for (int i = 0; i < 9; i++) {
@@ -677,6 +677,9 @@ static bool inspect_number_box(im_number_box *nb) {
     }
     dump[36] = nb->up.is_enabled, dump[37] = nb->down.is_enabled;
     dump[38] = box.role, dump[39] = (int32_t)box.pattern_mask, dump[40] = text.role, dump[41] = (int32_t)text.pattern_mask;
+    dump[42] = (box.state_flags & IM_PEER_STATE_ENABLED) != 0, dump[43] = (text.state_flags & IM_PEER_STATE_ENABLED) != 0;
+    const im_rect shadow = im_number_box_popup(nb);
+    dump[44] = shadow.left, dump[45] = shadow.top, dump[46] = shadow.right, dump[47] = shadow.bottom;
     im_peer_tree_destroy(&tree);
     return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
 }

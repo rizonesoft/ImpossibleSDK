@@ -4207,6 +4207,28 @@ class Drawing(unittest.TestCase):
         import run as ref_run
         self.drawn_frames("number_box", CASES * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
 
+    def test_only_a_shadow_is_left_out_of_a_number_box_frame(self):
+        """WinUI's picture of the pop-up has no shadow. What stands under ours is compared all the same, and every other pixel as it is."""
+        from number_window import without_shadow
+        width, height, spec = 40, 30, {"scale": 1}
+        places = {"PopupContentRoot": ([10, 10, 20, 20], None), "shadow": ([5, 5, 25, 25], None)}
+
+        def frame(dark, *other):
+            rows = [[(200, 220, 240, 255) if x < 22 else (0, 0, 0, 255) for x in range(width)] for _ in range(height)]
+            for y in range(5, 25):
+                for x in range(5, 25):
+                    if not (10 <= x < 20 and 10 <= y < 20):
+                        rows[y][x] = (*(round(c * (1 - dark)) for c in rows[y][x][:3]), 255)
+            for x, y, color in other:
+                rows[y][x] = (*color, 255)
+            return bytes(c for row in rows for pixel in row for c in pixel)
+        real = frame(0)
+        self.assertEqual(without_shadow(spec, places, width, real, frame(0.2)), real)
+        for x, y, color in ((7, 7, (160, 176, 100)), (7, 7, (240, 240, 240)), (7, 7, (20, 22, 24)), (23, 7, (30, 30, 30)), (15, 15, (160, 176, 192)), (2, 2, (160, 176, 192)), (30, 28, (9, 9, 9))):
+            mixed = without_shadow(spec, places, width, real, frame(0.2, (x, y, color)))
+            self.assertEqual([i // 4 for i in range(0, len(real), 4) if real[i:i + 4] != mixed[i:i + 4]], [y * width + x], (x, y, color))
+        self.assertEqual(without_shadow(spec, {}, width, real, frame(0.2)), frame(0.2))
+
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run

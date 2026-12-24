@@ -100,6 +100,7 @@ uint32_t im_peer_effective_flags(const im_peer_tree *tree, const im_peer_slot *s
     if ((eff & IM_PEER_STATE_ENABLED) == 0u || (eff & IM_PEER_STATE_OFFSCREEN) != 0u) {
         eff &= ~IM_PEER_STATE_FOCUSED;
     }
+    if ((eff & IM_PEER_STATE_ENABLED) == 0u) eff &= ~IM_PEER_STATE_KEYBOARD_FOCUSABLE; /* as every WinUI peer tells it */
     return eff;
 }
 

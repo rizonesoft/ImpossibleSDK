@@ -8,11 +8,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 from native_fixture import CTRL, SHIFT, hexed
 from test_control_number_box import COMPACT, FAR, INLINE, Built, NumberBox, read, written
-from test_number import FORMS, LOOKS, OTHERWISE, TRACE
+from test_number import FORMS, LOOKS, TRACE, otherwise
 
 # What the recorder set before the first step of a case, where it changed it later.
 AT_FIRST = {"keeps_what_is_wrong": {"keep": False}, "limits_change": {"min": "0", "max": "10", "small": "1"}, "buttons_inline": {"wrap": False}, "buttons_compact": {"wrap": False},
             "told": {"min": "0", "max": "10"}}
+
+PATTERNS = {"Invoke": 1 << 0, "Value": 1 << 2, "RangeValue": 1 << 3, "Text": 1 << 19}  # IM_PAT_* of ui/peer.h
 
 
 class NumberTrace(Built):
@@ -101,11 +103,11 @@ class NumberTrace(Built):
                         self.assertEqual(len(own), len(real))
                         self.assertLessEqual(max(abs(a - b) for a, b in zip(own, real)), 60)
 
-    def test_what_was_typed_and_written_in_eight_languages(self):
+    def test_what_was_typed_and_written_in_nine_languages(self):
         with NumberBox(self.exe) as box:
             for name, case in TRACE.items():
                 first, _, rest = name.partition(" ")
-                if first not in ("reads", "sums", "sums_off", "writes") or rest == "fa-IR":  # its minus stands behind, which im_host does not tell
+                if first not in ("reads", "sums", "sums_off", "writes") :
                     continue
                 language, _, look = rest.partition(" ")
                 box("new")
@@ -117,16 +119,20 @@ class NumberTrace(Built):
                 box("focus", 1)
                 for step in case["steps"][2:]:
                     typed = step["more"]["typed"] if step["what"] == "Enter" else step["what"].removeprefix("value ")
-                    if typed in OTHERWISE or len(typed) > 24:
-                        box("value", "42e0")
-                        continue
                     if typed == "42":  # before each text, whatever the last one gave
                         box("value", "42e0")
                         self.assertEqual(box.is_["text"], step["text"])
                         continue
+                    before = box.is_["value"]
                     with self.subTest(case=name, typed=typed):
                         box.enter(typed) if step["what"] == "Enter" else box("value", written(typed))
-                        self.same(step, box)
+                        wanted = otherwise(name, step, typed)
+                        if not wanted:
+                            self.same(step, box)
+                            continue
+                        value, text = wanted if wanted[1] else (42, "42")  # what is refused leaves the number that was
+                        self.assertEqual((box.is_["value"], box.is_["text"]), (value, text))
+                        self.assertEqual([e[:2] for e in box.is_["events"]], [(before, value)] if value != before else [])
 
     def test_what_a_screen_reader_is_told(self):
         steps = {step["what"]: step for step in TRACE["told"]["steps"]}
@@ -141,11 +147,16 @@ class NumberTrace(Built):
                 # the header and the eater of the presses have no peer of their own here.
                 children = [c.replace("mum", "mum ") for c in real["box"]["children"] if c != "Button " and not c.startswith("Text ")]
                 self.assertEqual([f"{role} {name}" for role, name, *_ in own["peers"][1:]], children)
-                self.assertEqual(own["peers"][0][:5], [real["box"]["type"], real["box"]["name"], real["box"]["cls"], real["box"]["enabled"], real["box"]["focusable"]])
-                for peer, part in zip(own["peers"][1:], ("text", "up", "down")):
-                    self.assertEqual(peer[0:1] + peer[2:4], [real[part]["type"], real[part]["cls"], real[part]["enabled"]])
-                    if part != "text":
-                        self.assertFalse(peer[4])
+                self.assertEqual(len(own["peers"]), 4)
+                for peer, part in zip(own["peers"], ("box", "text", "up", "down")):
+                    there = real[part]
+                    name = there["name"].replace("mum", "mum ")
+                    self.assertEqual([peer[0], peer[1], peer[2], *map(bool, peer[3:5]), *map(bool, peer[7:9])],
+                                     [there["type"], name, there["cls"], there["enabled"], there["focusable"], there["content"], there["control"]], part)
+                    # The patterns of a text are given by the text service of Windows outside of WinUI's own peer: reference/text_trace.json.
+                    self.assertEqual({p for p, bit in PATTERNS.items() if peer[9] & bit}, {"Value", "Text"} if part == "text" else set(there["patterns"]), part)
+                    self.assertEqual(peer[10], {"box": "controls:NumberBox", "text": "controls:TextBox"}.get(part, peer[10]), part)
+                self.assertFalse(real["box"]["range"]["read_only"])
                 told = real["box"]["range"]
                 self.assertEqual([read(v) for v in own["range"]], [None if told[k] in FAR or told[k] is None else Decimal(told[k]) for k in ("value", "min", "max", "small", "large")])
 
