@@ -6,7 +6,8 @@ STATES = ("NoIndicator", "TouchIndicator", "MouseIndicator", "ScrollBarsSeparato
           "ScrollBarsSeparatorCollapsedWithoutAnimation", "ContentClipped", "ContentNotClipped")
 # The pinned source has these and the released package does not, so they are held to the compiled template instead
 # (docs/control-contract.md, "Reference Package Rule"): test_the_gallery_page of tests/fixtures/scroll_view.c.
-NOT_IN_PACKAGE = ("ContentClipped", "ContentNotClipped")
+NOT_IN_PACKAGE = {"ContentClipped": "visual state 'ContentClipped' not found on ScrollView",
+                  "ContentNotClipped": "unknown property 'CanContentRenderOutsideBounds' on ScrollView"}
 VIEWS = ("end", "offset", "rtl", "zoom")
 DUMP = 14 * 4
 
@@ -30,6 +31,14 @@ def walk(node):
         yield from walk(child)
 
 
+def places(spec, record):
+    """Where WinUI's named elements stand from the left of the frame. A frame that is read from right to left counts from its right."""
+    found = {node["Name"]: node["Rect"] for node in walk(record["layout"]) if node["Name"]}
+    if spec["flow_direction"] != "RightToLeft":
+        return found
+    return {name: {**at, "X": spec["frame"]["width"] - at["X"] - at["Width"]} for name, at in found.items()}
+
+
 def check_scroll_dump(spec, data, record):
     """The place, the content's place and the automation peer, against WinUI's own element and peer trees."""
     cid = spec["id"]
@@ -37,7 +46,7 @@ def check_scroll_dump(spec, data, record):
         raise AssertionError(f"{cid}: {len(data)} bytes of dump")
     numbers = struct.unpack("<14i", data)
     place, origin, zoom = [n / 65536 for n in numbers[:4]], [n / 65536 for n in numbers[4:6]], numbers[6] / 65536
-    layout = {node["Name"]: node["Rect"] for node in walk(record["layout"]) if node["Name"]}
+    layout = places(spec, record)
     outer = layout["PART_ScrollPresenter"]
     want = [outer["X"], outer["Y"], outer["X"] + outer["Width"], outer["Y"] + outer["Height"]]
     if any(abs(a - b) > 0.01 for a, b in zip(place, want)):

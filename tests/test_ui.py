@@ -4147,6 +4147,23 @@ class Drawing(unittest.TestCase):
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
 
+    def test_every_scroll_view_frame_is_drawn(self):
+        """All that the live comparison asks for, before a real ScrollView has to be there."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from scroll_window import DUMP, state_matrix
+        rows = [r for r in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), 13 * 2)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [])
+                path.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
+                                            ref_run.to_win_path(path)], capture_output=True, timeout=60)
+                self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
+
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
