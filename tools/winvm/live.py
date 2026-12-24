@@ -65,10 +65,18 @@ def reference_sources(names):
             yield name
 
 
-def packed(names):
-    """What the job takes along: the tree without its symbols, more than 11,000 files, of which the program shows a few."""
+def symbols_said(root, names):
+    """The words in quotes in the live tests and what they are helped by: the symbols among them are read by a test."""
+    return {word for name in names if name == "tests/test_live.py" or (name.startswith("tests/") and name.endswith("_window.py"))
+            for word in re.findall(r"""["']([A-Z][A-Za-z0-9]+)["']""", (root / name).read_text(encoding="utf-8"))}
+
+
+def packed(names, said=()):
+    """What the job takes along: the tree without its symbols, more than 11,000 files, of which the program shows a few and the tests
+    name a few in `said`."""
     shown = set(reference_sources(names))
-    return [name for name in names if name in shown or not (name.startswith("icons/") and name.endswith((".svg", ".png")))]
+    return [name for name in names if name in shown or not (name.startswith("icons/") and name.endswith((".svg", ".png")))
+            or (name.startswith("icons/regular/") and name.rpartition("/")[2].partition(".")[0] in said)]
 
 
 def copy_reference_sources(root, dest, names):
@@ -193,7 +201,8 @@ def pack(root, tests=True):
     job = work / "in"
     for part in ("repo", "python", "fonts"):
         shutil.rmtree(job / part, ignore_errors=True)
-    names = packed(files(root))
+    listed = files(root)
+    names = packed(listed, symbols_said(root, listed))
     for name in names:
         target = job / "repo" / name
         target.parent.mkdir(parents=True, exist_ok=True)
