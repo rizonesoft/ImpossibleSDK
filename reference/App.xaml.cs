@@ -188,6 +188,7 @@ public partial class App : Application
         catch (Exception error)
         {
             File.WriteAllText(Path.Combine(folder, "error.txt"), error.ToString());
+            Console.Error.WriteLine(error);  // the folder of a test is gone before anybody reads the file in it
             Environment.Exit(1);
         }
     }
@@ -360,8 +361,9 @@ public partial class App : Application
             await Task.Delay(350);
             results["caption_accent"] = $"{accent.A:X2}{accent.R:X2}{accent.G:X2}{accent.B:X2}";
             results["spi_enabled"] = enabledOk;
-            // SPI reports success before the new palette reaches the window.
-            for (int n = 0; n < 40 && !new AccessibilitySettings().HighContrast; ++n) await Task.Delay(50);
+            // SPI reports success before the new palette reaches the window: seconds before, for the first contrast theme of a session.
+            for (int n = 0; n < 600 && !(new AccessibilitySettings().HighContrast && (initialContrast || GetSysColor(5) != initialWindow)); ++n)
+                await Task.Delay(50);
             await Task.Delay(650);
             results["window_sys_color"] = GetSysColor(5);
             results["text_sys_color"] = GetSysColor(8);
