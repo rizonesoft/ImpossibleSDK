@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the packed Reference.exe in the test machine and keeps what a real control did after each input: trace.py <folder> <kind> <part>
-(tools/winvm/live.py --scroll-trace and --text-trace)."""
+(tools/winvm/live.py --scroll-trace, --text-trace and --number-trace)."""
 import os
 import shutil
 import subprocess

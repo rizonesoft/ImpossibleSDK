@@ -140,6 +140,7 @@ public partial class App : Application
         bool contrastFourProbe = false;
         int scrollTrace = 0;
         int textTrace = 0;
+        int numberTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -157,6 +158,10 @@ public partial class App : Application
             else if (cli[i] == "--text-trace" && i + 1 < cli.Length)
             {
                 textTrace = int.Parse(cli[++i]);
+            }
+            else if (cli[i] == "--number-trace" && i + 1 < cli.Length)
+            {
+                numberTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -183,6 +188,10 @@ public partial class App : Application
             else if (textTrace > 0)
             {
                 await TextTrace.RunAsync(window, canvas, folder, textTrace);
+            }
+            else if (numberTrace > 0)
+            {
+                await NumberTrace.RunAsync(window, canvas, folder, numberTrace);
             }
             else if (contrastFourProbe)
             {

@@ -6,6 +6,7 @@
     python3 tools/winvm/live.py --native-dpi FILE   the cases of reference/native-dpi.json at 100 % and 150 %, written to FILE
     python3 tools/winvm/live.py --scroll-trace FILE  where a real ScrollView stands after each input (reference/scroll_trace.json)
     python3 tools/winvm/live.py --text-trace FILE  what a real TextBox holds after each key, click and paste (reference/text_trace.json)
+    python3 tools/winvm/live.py --number-trace FILE  what a real NumberBox holds after each text, key and press (reference/number_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -44,7 +45,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4, "text": 10}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "text": 10, "number": 4}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
