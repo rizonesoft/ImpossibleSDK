@@ -654,9 +654,16 @@ static bool inspect_text_box(im_text_box *tb) {
         dump[4 * i] = parts[i].left, dump[4 * i + 1] = parts[i].top;
         dump[4 * i + 2] = parts[i].right, dump[4 * i + 3] = parts[i].bottom;
     }
-    dump[20] = tb->clear_visible, dump[21] = info.role, dump[22] = (int32_t)info.pattern_mask, dump[23] = tb->is_enabled;
+    dump[20] = tb->clear_visible, dump[21] = info.role, dump[22] = (int32_t)info.pattern_mask;
+    dump[23] = (info.effective_state_flags & IM_PEER_STATE_ENABLED) != 0;
+    /* What a screen reader says of it: its name and its inventory id, each filled up with zeros. */
+    char said[2][32] = {{0}};
+    size_t name = 0, own = 0;
+    const bool named = im_peer_compute_name(&tree, id, said[0], sizeof said[0], &name) == IM_PEER_OK && name < sizeof said[0];
+    for (; info.inventory_id && info.inventory_id[own] && own + 1u < sizeof said[1]; own++) said[1][own] = info.inventory_id[own];
     im_peer_tree_destroy(&tree);
-    return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    return named && write_all(out, dump, sizeof dump) && write_all(out, said, sizeof said);
 }
 
 /* 48 int32 in front of the pixels: nine parts of the box, whether each of its buttons can be pressed, the roles and the patterns of the

@@ -6,8 +6,11 @@ from scroll_window import places as standing, walk
 STATES = ("Normal", "Disabled", "PointerOver", "Focused", "ButtonVisible", "ButtonCollapsed")
 VIEWS = ("placeholder-Disabled", "placeholder-Focused", "placeholder-Normal", "placeholder-PointerOver", "lines", "ltr-other", "rtl", "rtl-own", "wrap")
 PARTS = ("HeaderContentPresenter", "BorderElement", "ContentElement", "DeleteButton", "DescriptionPresenter")
-DUMP = 24 * 4
+DUMP = 24 * 4 + 2 * 32
 EDIT, VALUE_AND_TEXT = 5, 1 << 2 | 1 << 19  # IM_ROLE_EDIT, IM_PAT_VALUE | IM_PAT_TEXT
+
+
+BORDER, CELL, SPARE = .15, .1, .08  # how far a line of the border and a cell of a text may be from WinUI's
 
 
 def state_matrix(specs):
@@ -39,7 +42,8 @@ def check_text_dump(spec, data, record):
     cid = spec["id"]
     if len(data) != DUMP:
         raise AssertionError(f"{cid}: {len(data)} bytes of dump")
-    numbers = struct.unpack("<24i", data)
+    *numbers, name, inventory = struct.unpack("<24i32s32s", data)
+    numbers, name, inventory = tuple(numbers), name.rstrip(b"\0").decode(), inventory.rstrip(b"\0").decode()
     layout = standing(spec, record)
     places = {}
     for i, part in enumerate(PARTS):
@@ -58,14 +62,46 @@ def check_text_dump(spec, data, record):
     peers = [n for n in walk(record["automation"]) if n["ControlType"] == "Edit"]
     named = spec["properties"].get("Header") or spec["properties"].get("PlaceholderText", "")
     on = spec["properties"].get("IsEnabled", True)
-    if len(peers) != 1 or (peers[0]["Name"], peers[0]["IsEnabled"]) != (named, on) or numbers[21:] != (EDIT, VALUE_AND_TEXT, on):
-        raise AssertionError(f"{cid}: peer {numbers[21:]} differs from WinUI's {peers}")
+    if len(peers) != 1 or (peers[0]["Name"], peers[0]["IsEnabled"]) != (named, on) or (name, inventory) != (named, "controls:TextBox") or \
+            numbers[21:] != (EDIT, VALUE_AND_TEXT, on):
+        raise AssertionError(f"{cid}: peer {name!r} {inventory!r} {numbers[21:]} differs from WinUI's {peers}")
     return places
+
+
+def border(frame, width, box, scale):
+    """How strong each line of the border is, where it is crossed in its middle: the sum of how far its pixels are from the nearer of the colours
+    on its two sides. That is the thickness times the contrast, wherever between two pixels the line stands."""
+    left, top, right, bottom = [round(n * scale) for n in box]
+    reach, lines = round(3 * scale) + 1, {}
+    x, y = left + (right - left) * 3 // 4, (top + bottom) // 2  # no text and no button stands there
+    for name, points in {"top": [(x, top + i) for i in range(-reach, reach)], "bottom": [(x, bottom - i) for i in range(-reach, reach)],
+                         "left": [(left + i, y) for i in range(-reach, reach)], "right": [(right - i, y) for i in range(-reach, reach)]}.items():
+        colors = [frame[(b * width + a) * 4:][:3] for a, b in points]
+        lines[name] = sum(min(max(abs(p - q) for p, q in zip(color, side)) for side in (colors[0], colors[-1])) for color in colors)
+    return lines
+
+
+def cells(ink, size, side):
+    """The ink of each cell of side by side pixels, and the least and the most that it has when it is moved by a pixel any way."""
+    width, height = size
+    sums = [[0] * (width + 1) for _ in range(height + 1)]
+    for y in range(height):
+        for x in range(width):
+            sums[y + 1][x + 1] = ink.get((x, y), 0) + sums[y][x + 1] + sums[y + 1][x] - sums[y][x]
+
+    def of(x, y):
+        a, b, c, d = (min(max(n, 0), most) for n, most in ((x, width), (y, height), (x + side, width), (y + side, height)))
+        return sums[d][c] - sums[b][c] - sums[d][a] + sums[b][a]
+    for y in range(0, height, side):
+        for x in range(0, width, side):
+            near = [of(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+            yield (x, y), of(x, y), min(near), max(near)
 
 
 def check_text_frame(spec, places, width, real, own):
     """Outside of the texts the frame is WinUI's. Inside, where only the antialiasing of the glyphs may differ, there is as much ink
-    and it begins and ends at the same places."""
+    and it begins and ends at the same places, and so it is in each cell of 4 by 4 units, moved by a pixel at most. At 150 and 300 percent, where
+    the border stands a little aside, each of its lines is as strong as there."""
     cid, scale = spec["id"], spec["scale"]
     if len(real) != len(own) or not real:
         raise AssertionError(f"{cid}: {len(own)} bytes, WinUI has {len(real)}")
@@ -84,6 +120,10 @@ def check_text_frame(spec, places, width, real, own):
                            for left, top, right, bottom in places[part]]
             for box in texts[part]:
                 skip(*box)
+    if scale in (1.5, 3):
+        lines, there = (border(frame, width, places["BorderElement"][i], scale) for i, frame in enumerate((own, real)))
+        if any(abs(lines[side] - there[side]) > max(12 * scale, there[side] * BORDER) for side in lines):
+            raise AssertionError(f"{cid}: the lines of the border are {lines}, WinUI's are {there}")
     if scale in (1.5, 3):  # the edges of the box, from the one place to the other: see same_place
         (a, b, c, d), (e, f, g, h) = [[round(n * scale) for n in place] for place in places["BorderElement"]]
         line = round(2 * scale) + 1
@@ -112,12 +152,14 @@ def check_text_frame(spec, places, width, real, own):
         most, color = max(far.values())
         if drawn_by_ui:
             light = max(color) / 255 if spec["theme"] == "Contrast" else sum(color) > sum(ground)
-            total = sum(most * as_directwrite(n / most, light) for n, _ in far.values())
+            amounts = {at: most * as_directwrite(n / most, light) for at, (n, _) in far.items()}
         else:
-            total = sum(n for n, _ in far.values())
-        return ground, total, (min(columns), min(rows), max(columns), max(rows))
+            amounts = {at: n for at, (n, _) in far.items()}
+        inks.append({(x - left, y - top): n for (x, y), n in amounts.items()})
+        return ground, sum(amounts.values()), (min(columns), min(rows), max(columns), max(rows))
 
     for part, (own_box, box) in texts.items():
+        inks = []
         (ground, much, at), (own_ground, own_much, own_at) = ink(real, box, False), ink(own, own_box, True)
         if max(abs(a - b) for a, b in zip(ground, own_ground)) > 4:
             raise AssertionError(f"{cid}: {part} lies on {tuple(own_ground)}, WinUI's on {tuple(ground)}")
@@ -125,3 +167,10 @@ def check_text_frame(spec, places, width, real, own):
             raise AssertionError(f"{cid}: {part} has {own_much:.0f} of ink, WinUI {much}")
         if any(abs(a - b) > 1 + scale for a, b in zip(at, own_at)):
             raise AssertionError(f"{cid}: {part} is inked at {own_at}, WinUI's at {at}")
+        side, full = round(4 * scale), 0
+        size = [min(box[i + 2] - box[i], own_box[i + 2] - own_box[i]) for i in (0, 1)]
+        grids = [list(cells(one, size, side)) for one in inks]
+        full = max(max(n for _, n, _, _ in grid) for grid in grids)
+        for (where, _, least, most), (_, seen, _, _) in zip(*grids):
+            if not least * (1 - CELL) - full * SPARE <= seen <= most * (1 + CELL) + full * SPARE:
+                raise AssertionError(f"{cid}: {part} has {seen:.0f} of ink in the cell at {where}, WinUI {least} to {most} of {full:.0f}")

@@ -100,7 +100,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 127 | Checklist items: 1215
+Sections: 127 | Checklist items: 1218
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -112,8 +112,8 @@ Sections: 127 | Checklist items: 1215
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §12 | Joining scripts                                       | windows-host                  | 5     |
-| [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 5     |
-| [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 6     |
+| [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 6     |
+| [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 7     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
 | [ ]    | D01 T02 §18 | Text as heavy as WinUI draws it                       | windows-host, display-session | 4     |
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
@@ -153,7 +153,7 @@ Sections: 127 | Checklist items: 1215
 | [ ]    | D05 T01 §39 | Spelling marks                                        | windows-host, display-session | 8     |
 | [ ]    | D05 T01 §40 | Auto-suggest and search box                           | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §41 | Menu bar                                              | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §42 | Command bar flyout                                    | windows-host, display-session | 12    |
+| [ ]    | D05 T01 §42 | Command bar flyout                                    | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §43 | Teaching tip                                          | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §44 | Info badge                                            | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §18 | Navigation view                                       | windows-host, display-session | 15    |
@@ -367,4 +367,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 118/303 verified sections, 64 ready to run now.
 
-Checklist: 777/2163 items completed (includes Commit items).
+Checklist: 777/2166 items completed (includes Commit items).

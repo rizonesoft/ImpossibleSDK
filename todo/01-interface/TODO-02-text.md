@@ -449,6 +449,7 @@ Syllable clusters, reordering and line breaks for scripts that need them.
 - [ ] Find syllables and reorder for the Indic scripts in `ui/shape_indic.c`. Done when: the pinned corpus for nine scripts passes. Cheaper substitute: no reordering.
 - [ ] Shape Thai, Lao, Khmer and Myanmar in `ui/shape_seasian.c`. Done when: the pinned corpus passes. Cheaper substitute: Thai only.
 - [ ] Break Thai, Lao, Khmer and Myanmar lines by a pinned word list in `ui/breaks_dictionary.c`. Done when: 500 sentences break where the pinned reference breaks. Cheaper substitute: between any letters.
+- [ ] Stop at words of Thai, Lao, Khmer, Myanmar, Chinese and Japanese as Windows does with Ctrl and an arrow, in `word_begins` of `ui/breaks.c` by the same list. Done when: the steps of `reference/text_trace.json` that `ASIDE` of `tests/test_text_trace.py` and `otherwise` of `tests/test_edit.py` name for this section give the recorded places and are taken out of both. Cheaper substitute: the exceptions.
 - [ ] Fall back to the universal cluster rules for other scripts in `ui/shape_universal.c`. Done when: a table of 10 scripts passes. Cheaper substitute: raw glyphs.
 - [ ] Commit: `ui: Indic and Southeast Asian scripts`
 
@@ -470,6 +471,7 @@ COLR glyphs from the installed emoji font, with an open font as fallback.
 - [ ] Read COLR version 0 and 1 and CPAL with limits in `ui/font_color.c`. Done when: frames of 200 emoji match within 4 of 255. Cheaper substitute: one colour.
 - [ ] Choose text or emoji form by the variation selector in `ui/fallback.c`. Done when: a table of 50 sequences passes. Cheaper substitute: emoji always.
 - [ ] Join sequences with skin tones, flags and families in `ui/gsub.c`. Done when: each published sequence the font has is one glyph. Cheaper substitute: separate glyphs.
+- [ ] Let the caret stop between the two letters of a flag and between the letters of a conjoined Hangul syllable as Windows does, in `ui/breaks.c`, or keep them whole where the font draws them whole, for a reason written here. Done when: the steps that `PARTS` of `tests/test_text_trace.py` names are the recorded ones or each has that reason. Cheaper substitute: the exceptions.
 - [ ] Draw bitmap emoji at any scale in `ui/font_color.c`. Done when: the pinned font draws within its cell. Cheaper substitute: leaving it out.
 - [ ] Bound depth and cost of a colour glyph in `ui/font_color.c`. Done when: a planted endless paint graph is refused. Cheaper substitute: trusting the font.
 - [ ] Commit: `ui: colour glyphs and emoji`
