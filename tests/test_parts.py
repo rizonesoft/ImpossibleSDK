@@ -164,6 +164,15 @@ def _run_checker(manifest_path, timeout=60):
     )
 
 
+def ended(proc):
+    """What a program that closed its output says of it: its exit code and the end of its error output."""
+    try:
+        _, said = proc.communicate(timeout=60)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return f"still there: {error}"
+    return f"exit {proc.returncode}: {said[-600:]!r}"
+
+
 class ManifestAndCheck(unittest.TestCase):
     def test_production_manifest_valid_and_has_ui_and_image(self):
         manifest = ROOT / "parts.json"
@@ -1521,7 +1530,7 @@ class PngDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"png-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from png-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from png-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -1819,7 +1828,7 @@ class BmpDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"bmp-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from bmp-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from bmp-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -2118,7 +2127,7 @@ class GifDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"gif-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from gif-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from gif-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -2403,7 +2412,7 @@ class DeflatePart(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"deflate-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from deflate-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from deflate-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
