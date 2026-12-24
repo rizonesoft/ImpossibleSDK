@@ -46,7 +46,7 @@ title: "TODO-03 -- The GPU Tier"
 | 8 | §8 | Test hook for removing the device | §6, §7 | [x] |
 | 9 | §9 | GPU proof sample and start-up failures | §6, §7, D01 T01 §9 | [x] |
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [x] |
-| 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
+| 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [x] |
 | 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
 | 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [x] |
 
@@ -386,9 +386,12 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 - [x] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named and say what to write and where, the packaging also as a command with a program that was built right and an `app.json` that says too little (`tests/test_apps.py`). Cheaper substitute: checking imports only.
 - [x] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
 - [x] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
-- [ ] Commit: `tests: the GPU planted cases`
+- [x] Commit: `tests: the GPU planted cases`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` and `python3 tests/test_apps.py EffectiveTier.test_effective_tier_end_to_end_reused_build_dir` exit 0, and the Desktop case fails (the planted program is wrongly accepted) when the tier is removed from the `gpu` entry in `parts.json`.
+
+> **Verified:** 2026-12-24 | §11 | cd5b9e7ad98189353529eee5d1aa3bf03304c054
+> **Review:** `docs/reviews/d09-t03-s11.json`
 
 ## 12. GPU tier docs and the OS need
 

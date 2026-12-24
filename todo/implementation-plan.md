@@ -76,7 +76,7 @@ Sections: 67 | Checklist items: 375
 | [x]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
 | [x]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
 | [x]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
-| [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
+| [x]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
 | [x]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
@@ -368,6 +368,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 129/306 verified sections, 70 ready to run now.
+Progress: 130/306 verified sections, 71 ready to run now.
 
-Checklist: 807/2185 items completed (includes Commit items).
+Checklist: 808/2185 items completed (includes Commit items).
