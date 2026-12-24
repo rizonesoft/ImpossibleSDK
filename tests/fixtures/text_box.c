@@ -75,15 +75,52 @@ static im_host_result clip_set(void *ctx, const char *utf8, size_t len) {
 
 static unsigned texts, selections, menus;
 static bool end_it;
+static uint32_t clock_ms;
+
+/* What the box held when the program was told of it last. */
+typedef struct known { uint64_t text; uint32_t anchor, active; } known;
+static known knows;
+static known holds(const im_text_box *tb) {
+    known k = {.text = 14695981039346656037u, .anchor = tb->edit.anchor, .active = tb->edit.active};
+    for (uint32_t i = 0; i < tb->edit.len; i++) k.text = (k.text ^ (uint8_t)tb->edit.text[i]) * 1099511628211u;
+    return k;
+}
+
+/* What the program is told and asked, in its order: a letter for each, and a large one where nothing had changed. */
+static char told[4096];
+static size_t told_len;
+
+/* What the program does once, inside of one of its own answers, and in which one: the letter that `told` has for it. */
+static char answers_in;
+static int answers;
+static void tell(im_text_box *tb, char what) {
+    const known now = holds(tb);
+    const bool text = now.text != knows.text, moved = text || now.anchor != knows.anchor || now.active != knows.active;
+    if (told_len + 1u < sizeof told) told[told_len++] = (what == 't' && !text) || (what == 's' && !moved) ? (char)(what - 32) : what;
+    if (what == 't') knows.text = now.text;
+    if (what == 's') knows.anchor = now.anchor, knows.active = now.active;
+    if (what != answers_in) return;
+    answers_in = 0;
+    switch (answers) {
+    case 0: im_text_box_destroy(tb); break;
+    case 1: (void)im_text_box_set_text(tb, "nested", 6u, clock_ms); break;
+    case 2: (void)im_text_box_do(tb, IM_TEXT_BOX_UNDO, clock_ms); break;
+    case 3: (void)im_text_box_commit(tb, "zz", 2u, clock_ms); break;
+    case 4: im_text_box_set_enabled(tb, false, clock_ms); break;
+    default: im_text_box_select(tb, 0u, 0u); break;
+    }
+}
+
 static void on_text(im_text_box *tb, void *ctx) {
     (void)ctx;
     texts++;
     if (end_it) im_text_box_destroy(tb);
+    else tell(tb, 't');
 }
 static void on_selection(im_text_box *tb, void *ctx) {
-    (void)tb;
     (void)ctx;
     selections++;
+    tell(tb, 's');
 }
 
 /* The menu as a window shows it: ui/controls/menu.c with the entries of the box, and the entry that is chosen given back to it. */
@@ -92,7 +129,6 @@ static im_menu_row menu_rows[IM_TEXT_BOX_COMMANDS];
 static im_menu_options menu_options;
 static const im_text_box_command *menu_commands;
 static bool shows_menu;
-static uint32_t clock_ms;
 static bool on_choice(im_menu *m, im_menu_action action, size_t index, void *ctx) {
     if (action == IM_MENU_EXECUTE) {
         const im_text_box_command chosen = menu_commands[index];
@@ -111,6 +147,15 @@ static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item 
     menu_commands = commands;
     if (shows_menu && !im_menu_show(&menu, &menu_options, items, count, menu_rows, on_choice, tb)) exit(5);
     for (size_t i = 0; i < count; i++) menus |= items[i].label ? 1u << commands[i] : 0u;
+    tell(tb, 'm');
+}
+
+/* The rule of the program that allows everything, but may do something meanwhile. */
+static bool asked(void *ctx, const char *utf8, size_t len) {
+    (void)utf8;
+    (void)len;
+    tell(ctx, 'a');
+    return true;
 }
 
 /* What a client of automation hears: a letter for each event. */
@@ -219,6 +264,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(what, "char")) ev.kind = IM_INPUT_TEXT, ev.codepoint = (uint32_t)a;
         else event = false;
         menus = 0;
+        if (!brief) knows = holds(&tb);
         if (event) done = im_text_box_on_event(&tb, &ev, bounds, scale, NULL, now, &paint);
         else if (!strcmp(word, "new")) {
             im_text_box_destroy(&tb);
@@ -227,7 +273,7 @@ int main(int argc, char **argv) {
             im_text_box_set_font(&tb, &font, 0);
             im_text_box_set_fallback(&tb, &chain);
             tb.on_text = on_text, tb.on_selection = on_selection, tb.on_menu = on_menu;
-            end_it = false, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, texts = selections = 0;
+            end_it = false, answers_in = 0, told_len = 0, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, texts = selections = 0;
             bounds = (im_rect){40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
             im_text_box_layout(&tb, bounds, scale, now);
             im_text_box_set_focus(&tb, true, now);
@@ -258,6 +304,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "no_digit")) tb.edit.allow = a ? no_digit : NULL;
         else if (!strcmp(word, "fail")) left = a - 1;
         else if (!strcmp(word, "end_it")) end_it = a;
+        else if (!strcmp(word, "answers")) answers_in = (char)a, answers = (int)b, tb.edit.allow = asked, tb.edit.allow_ctx = &tb;
+        else if (!strcmp(word, "told")) {
+            told[told_len] = '\0';
+            printf("[%s]\n", told);
+            fflush(stdout);
+            told_len = 0;
+            free(text);
+            continue;
+        }
         else if (!strcmp(word, "brief")) brief = a;
         else if (!strcmp(word, "clip")) memcpy(clip, text, n), clip_len = n;
         else if (!strcmp(word, "trouble")) trouble = (int)a;

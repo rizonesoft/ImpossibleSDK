@@ -424,8 +424,8 @@ static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t
     if (text) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
     if (text) raise(tb, IM_PEER_EVENT_TEXT_CHANGED, IM_PEER_PROP_NONE);
     if (selection) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
-    if (text) *alive = call(tb, tb->on_text);
-    if (*alive && selection) *alive = call(tb, tb->on_selection);
+    if (selection) *alive = call(tb, tb->on_selection); /* before the text, as a real TextBox tells it */
+    if (*alive && text) *alive = call(tb, tb->on_text);
     return text || selection || was.affinity != tb->affinity;
 }
 
@@ -436,9 +436,11 @@ static void no_composition(im_text_box *tb) {
     tb->composed_len = tb->composed_at = tb->composed_replaces = tb->composed_caret = tb->target_start = tb->target_end = 0;
 }
 
-/* The user changed the text, or could not. */
+/* The user changed the text, or could not. When the program's own rule changed or closed the box meanwhile, that is what stands and has been
+   told, and the box may be gone. */
 static bool edited(im_text_box *tb, before was, im_edit_result result, uint32_t now_ms) {
     bool alive;
+    if (result == IM_EDIT_OVERTAKEN) return true;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
     return settle(tb, was, result == IM_EDIT_CHANGED, true, now_ms, &alive);
@@ -516,12 +518,13 @@ static bool paste_in(im_text_box *tb, uint32_t now_ms) {
     char *in = tb->alloc.alloc(tb->alloc.ctx, need + 1u);
     if (!in) return false;
     const before was = stand(tb);
+    const im_allocator alloc = tb->alloc;
     im_edit_result result = IM_EDIT_SAME;
     /* Another program may put something longer there between the two calls. */
     if (im_engine_host_clipboard_get_utf8(tb->host, in, need + 1u, &got) == IM_HOST_OK && got <= need && valid_utf8(in, got)) result =
         im_edit_paste(&tb->edit, in, got);
-    tb->alloc.free(tb->alloc.ctx, in, need + 1u);
-    say_full(tb);
+    alloc.free(alloc.ctx, in, need + 1u);
+    if (result != IM_EDIT_OVERTAKEN) say_full(tb);
     return edited(tb, was, result, now_ms);
 }
 
@@ -621,6 +624,10 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
         /* A selection up to the end of a line takes that end too, but where the line only wraps. */
         if (kind == IM_CARET_MOVE_LINE_END && extend && nav.active.byte_offset < e->len && e->text[nav.active.byte_offset] == '\n')
             nav.active = (im_caret_pos){nav.active.byte_offset + 1u, IM_CARET_LEADING};
+        /* A page that comes to a line which ends before the column lands behind its end, where the next one begins. */
+        if ((kind == IM_CARET_MOVE_PAGE_UP || kind == IM_CARET_MOVE_PAGE_DOWN) && nav.active.byte_offset != from && nav.active.byte_offset < e->len &&
+            e->text[nav.active.byte_offset] == '\n' && im_caret_rect_for_pos(&tb->para, nav.active, IM_ONE, &first) && first.x < at.x)
+            nav.active = (im_caret_pos){nav.active.byte_offset + 1u, IM_CARET_LEADING};
         if (nav.active.byte_offset == from && extend && kind == IM_CARET_MOVE_UP) nav.active = (im_caret_pos){0u, IM_CARET_LEADING};
     } else if (!done) {
         const uint32_t at = selected && !extend && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT)
@@ -637,7 +644,7 @@ static bool type(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms)
     const before was = stand(tb);
     im_edit *e = &tb->edit;
     const im_edit_result result = tb->overtype ? im_edit_type_over(e, utf8, len) : im_edit_type(e, utf8, len);
-    if (result != IM_EDIT_CHANGED) say_full(tb);
+    if (result != IM_EDIT_CHANGED && result != IM_EDIT_OVERTAKEN) say_full(tb);
     return edited(tb, was, result, now_ms);
 }
 
@@ -975,6 +982,27 @@ static bool on_pen(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fix
     return on_pointer(tb, ev, x, y, focus, now_ms, repaint);
 }
 
+/* A finger needs more room than a compact box and its button show. What lies beside the button's own room is the text's. */
+static im_rect finger_room(im_rect of) {
+    const im_fixed least = IM_TOUCH_MIN_DIP * IM_ONE, wide = least - (of.right - of.left), high = least - (of.bottom - of.top);
+    if (wide > 0) of.left -= wide / 2, of.right = of.left + least;
+    if (high > 0) of.top -= high / 2, of.bottom = of.top + least;
+    return of;
+}
+
+static bool finger_on_box(const im_text_box *tb, im_fixed x, im_fixed y) {
+    return contains(tb->bounds, x, y) || contains(finger_room(tb->parts.box), x, y);
+}
+
+static bool finger_on_clear(const im_text_box *tb, im_fixed x, im_fixed y) {
+    im_rect r = finger_room(tb->parts.clear);
+    const im_rect box = tb->parts.box;
+    /* It stands at the end of the box, so its room begins where the box ends and goes on into the text. */
+    if (r.right > box.right) r.left -= r.right - box.right, r.right = box.right;
+    if (r.left < box.left) r.right += box.left - r.left, r.left = box.left;
+    return tb->clear_visible && contains(r, x, y);
+}
+
 /* The middle of the disc below an end of the selection. False when that end is not seen. */
 static bool grip_place(const im_text_box *tb, bool end, im_rect *line, im_fixed *x, im_fixed *y) {
     im_caret_rect r;
@@ -1095,7 +1123,7 @@ static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_f
         tb->pointer_over = tb->clear_over = false;
         const bool first = !tb->touching;
         const int grip = first ? grip_under(tb, x, y) : 0;
-        if (!grip && !contains(tb->bounds, x, y)) return false;
+        if (!grip && !finger_on_box(tb, x, y)) return false;
         if (!grip) *repaint = im_scroll_view_on_event(&tb->view, ev, tb->para_scale);
         if (!first) return true;
         im_rect line;
@@ -1112,7 +1140,7 @@ static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_f
             return true;
         }
         tb->touching = true;
-        tb->clear_pressed = tb->clear_visible && contains(tb->parts.clear, x, y);
+        tb->clear_pressed = finger_on_clear(tb, x, y);
         *repaint = im_state_common(tb, now_ms) || *repaint;
         return true;
     }
@@ -1229,9 +1257,11 @@ bool im_text_box_commit(im_text_box *tb, const char *utf8, size_t len, uint32_t 
     tb->composed = NULL;
     no_composition(tb);
     const before was = stand(tb);
+    const im_allocator alloc = tb->alloc;
     im_edit_result result = IM_EDIT_SAME;
     if (usable(tb) && len) result = im_edit_type(&tb->edit, utf8, len);
-    if (shown) tb->alloc.free(tb->alloc.ctx, shown, held);
+    if (shown) alloc.free(alloc.ctx, shown, held);
+    if (result == IM_EDIT_OVERTAKEN) return true;
     if (result != IM_EDIT_CHANGED) place_all(tb, now_ms);
     if (result == IM_EDIT_SAME && len) say_full(tb);
     return edited(tb, was, result, now_ms);
@@ -1354,6 +1384,7 @@ bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_
     no_composition(tb);
     const im_edit_result result = im_edit_set_text(&tb->edit, utf8 ? utf8 : "", len);
     if (result == IM_EDIT_NO_MEMORY) return false;
+    if (result == IM_EDIT_OVERTAKEN) return true;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
     bool alive;

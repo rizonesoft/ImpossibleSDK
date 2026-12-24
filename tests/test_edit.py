@@ -128,9 +128,9 @@ class EditTest(unittest.TestCase):
 
     def test_words_and_characters(self):
         """Where Ctrl with an arrow and an arrow alone stop, and what Delete and Backspace take, in many scripts and among signs."""
-        # Windows looks Thai words up in a dictionary, parts Hangul by the syllable or its letters and a flag into its letters,
-        # and keeps a euro sign with its number. Ours goes by the characters and words of Unicode.
-        otherwise = {"words_3": ({27, 28, 30}, {33, 34}), "words_6": ({38}, set()), "clusters": (set(), {15, 27, 28})}
+        # Windows looks Thai words up in a dictionary (D01 T02 §13), and parts a flag, and a syllable of Hangul that is written as its
+        # letters, into the letters (D01 T02 §14).
+        otherwise = {"words_3": ({27, 28, 30}, set()), "clusters": (set(), {15, 27, 28})}
         for case in self.cases:
             kind, _, way = case["name"].partition("_")
             if kind not in ("words", "clusters"):
