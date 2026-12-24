@@ -167,15 +167,24 @@ class Verdict(unittest.TestCase):
 
     def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
         kernel = mock.Mock(**{"GetDriveTypeW.side_effect": {"C:\\": 3, "Z:\\": 4}.get})
+        links = {r"C:\linked\near": r"\\server\temp\near"}
         with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
+                mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
+                mock.patch.object(limits.tempfile, "mkdtemp", return_value=r"C:\near") as asked, \
                 mock.patch.object(limits.shutil, "copy2", side_effect=lambda source, to: to + "\\" + source.rsplit("\\", 1)[1]) as copied:
-            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", r"C:\near"), r"C:\built\x.exe")
-            self.assertEqual(copied.call_count, 0)
+            made = []
+            self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", made), r"C:\built\x.exe")
+            self.assertEqual((made, asked.call_count, copied.call_count), ([], 0, 0))
             for source in (r"\\wsl.localhost\Ubuntu\home\x.exe", r"Z:\built\x.exe"):
-                self.assertEqual(limits.on_a_disk(source, r"C:\near"), r"C:\near\x.exe")
-                for near in (r"\\server\temp\near", r"Z:\near"):
+                made = []
+                asked.return_value = r"C:\near"
+                self.assertEqual(limits.on_a_disk(source, made), r"C:\near\x.exe")
+                self.assertEqual(made, [r"C:\near"])
+                for near in (r"\\server\temp\near", r"Z:\near", r"C:\linked\near"):
+                    made, asked.return_value = [], near
                     with self.subTest(source=source, near=near), self.assertRaisesRegex(limits.NotMeasured, "both on a network share"):
-                        limits.on_a_disk(source, near)
+                        limits.on_a_disk(source, made)
+                    self.assertEqual(made, [near])  # which is taken away all the same
             self.assertEqual(copied.call_count, 2)
 
     def test_a_program_without_a_result_is_never_a_pass(self):
@@ -232,9 +241,23 @@ class RealWindow(unittest.TestCase):
         written = FIXTURE.with_name("input-time.txt")
         self.addCleanup(written.unlink)
         settings, started = written.read_text(encoding="utf-16-le").splitlines()
-        self.assertIn("impossible-limits-", settings)
-        # In WSL the fixture stands on a share, and the time to load it from there is not the program's. The user folders stay empty.
-        self.assertRegex(started, r"^[A-Z]:\\.*\\test-input-time\.exe$" if os.name == "nt" else r"^[A-Z]:\\.*\\impossible-limits-program-[^\\]+\\test-input-time\.exe$")
+        self.assertRegex(settings, r"\\impossible-limits-(?!program-)[^\\]+$")
+        # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
+        built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
+        self.assertRegex(started, r"^[A-Z]:\\.*\\impossible-limits-program-[^\\]+\\test-input-time\.exe$" if built.startswith("\\\\") else r"^[A-Z]:\\.*\\test-input-time\.exe$")
+        self.assertNotEqual(started.rpartition("\\")[0], settings)  # the user folders stay empty
+
+    def test_time_that_runs_out_leaves_no_folder_behind(self):
+        python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
+
+        def windows(code, *arguments):
+            return subprocess.run([*python, "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+        temporary = windows("import tempfile; print(tempfile.mkdtemp())")
+        self.addCleanup(windows, "import shutil, sys; shutil.rmtree(sys.argv[1])", temporary)
+        with mock.patch.dict(os.environ, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TEMP", "TMP")))), \
+                self.assertRaisesRegex(limits.NotMeasured, "no end within 8 s"):
+            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time", timeout=8)
+        self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
 
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):

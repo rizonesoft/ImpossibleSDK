@@ -143,9 +143,9 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     python = [sys.executable] if windows else private_desktop.find_windows_python()
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []),
-               "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
-    try:
-        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True, normal_priority=True)
+               "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
+    try:  # what runs inside ends itself in time and takes its folders away, which it cannot once it is ended from here
+        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + 30, force_private=True, normal_priority=True)
     except subprocess.TimeoutExpired:
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
@@ -513,29 +513,36 @@ def growth(program, limits):
 def on_a_share(path):
     """Whether Windows reads it over the network: \\\\server\\share, which WSL's disk is too, or a letter that stands for one."""
     import ctypes
-    path = str(path)
+    path = os.path.realpath(path)  # a folder on a disk can be a link to a share
     return path.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") == 4  # DRIVE_REMOTE
 
 
-def on_a_disk(program, folder):
+def on_a_disk(program, made):
     """The program as somebody starts it. To load a build in WSL from its share took 750 ms where the same file took 110 ms from a
-    disk (2026-12-24): that is the time of the share. A program of the SDK is one file."""
+    disk (2026-12-24): that is the time of the share. A program of the SDK is one file. A folder made for it is added to made."""
     if not on_a_share(program):
         return str(program)
+    made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
     return str(shutil.copy2(program, folder))
 
 
-def inside(command, only, limits):
+def inside(command, only, limits, within):
+    import _thread
     import ctypes
+    import threading
     import private_desktop
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, home, near, beside = None, tempfile.mkdtemp(prefix="impossible-limits-"), tempfile.mkdtemp(prefix="impossible-limits-program-"), Path(command[0]).parent
+    program, beside = None, Path(command[0]).parent
+    made = [home := tempfile.mkdtemp(prefix="impossible-limits-")]
+    late = threading.Timer(within, _thread.interrupt_main)
+    late.daemon = True
     try:
-        command = [on_a_disk(command[0], near), *command[1:]]
+        late.start()
+        command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
             program = Program(command, home, beside)
@@ -585,11 +592,15 @@ def inside(command, only, limits):
     except NotMeasured as why:
         print(f"{Path(command[0]).name}: {why}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print(f"{Path(command[0]).name}: no end within {within:g} s", file=sys.stderr)
+        return 2
     finally:
+        late.cancel()
         if program:
             program.close()
-        shutil.rmtree(home, ignore_errors=True)
-        shutil.rmtree(near, ignore_errors=True)
+        for folder in made:
+            shutil.rmtree(folder, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0
 
@@ -602,10 +613,11 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
+    parser.add_argument("--within", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.inside:
-        return inside([str(args.program), *args.arguments], args.only, args.limits)
+        return inside([str(args.program), *args.arguments], args.only, args.limits, args.within)
     try:
         result = measure(args.program, args.arguments, args.only)
     except NotMeasured as why:
