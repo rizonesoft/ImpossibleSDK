@@ -117,7 +117,10 @@ def run_cmd(*command, cwd=None, capture_output=False, text=False, timeout=1200, 
         raise
     res = subprocess.CompletedProcess(command, proc.returncode, out, err)
     if check and res.returncode != 0:
-        raise subprocess.CalledProcessError(res.returncode, command, output=out, stderr=err)
+        error = subprocess.CalledProcessError(res.returncode, command, output=out, stderr=err)
+        if text and capture_output:
+            error.add_note((err or out or "").strip()[-2000:])  # a test shows the error alone, not what the program said
+        raise error
     return res
 
 

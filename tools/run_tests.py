@@ -234,6 +234,9 @@ def main():
     if args.list:
         print(json.dumps(_listed(args.modules)))
         return 0
+    for out in (sys.stdout, sys.stderr):  # a test may say what the code page of a console has no letter for
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="backslashreplace")
     here = Path.cwd() if Path(f"{args.modules[0]}.py").is_file() else ROOT / "tests"
     build = ROOT / "build" / bootstrap.host()
     return 0 if run(here, args.modules, {"IMPOSSIBLE_BUILD": str(build), "IMPOSSIBLE_SDK_DIR": str(ROOT), **os.environ}) else 1

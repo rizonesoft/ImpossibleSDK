@@ -100,6 +100,16 @@ class Runner(unittest.TestCase):
                     self.assertRegex(said, word)
                 self.assertNotIn("none failed", said)
 
+    def test_what_the_console_has_no_letter_for_does_not_end_the_run(self):
+        self.module("test_says", """
+            class T(unittest.TestCase):
+                def test_it(self): sys.stdout.buffer.write("a menu \\u2630\\n".encode("utf-8")); sys.stdout.flush()
+        """)
+        said = subprocess.run([sys.executable, str(ROOT / "tools/run_tests.py"), "test_says"], cwd=self.at, capture_output=True, timeout=300,
+                              env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"})
+        self.assertEqual(said.returncode, 0, said.stdout[-2000:] + said.stderr[-2000:])
+        self.assertIn(rb"a menu \u2630", said.stdout)
+
     def test_a_test_that_was_listed_and_never_ran_fails_the_run(self):
         self.module("test_some", """
             class T(unittest.TestCase):
