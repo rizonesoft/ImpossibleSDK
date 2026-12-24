@@ -1,0 +1,107 @@
+{
+  "ref": "D09 T03 \u00a76",
+  "title": "GPU devices, resources and draw calls",
+  "implementation_sha": "bc7bf0a9c939d6b7cf75aba51270acd77255a677",
+  "date": "2026-12-23",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/09-platform/D09-T03-s6.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "Build 51411870058 on bc7bf0a9, all jobs with live -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/09-platform/D09-T03-s6.md",
+    "verdict": "reconciled",
+    "candidate": "bc7bf0a9c939d6b7cf75aba51270acd77255a677",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/09-platform/D09-T03-s6.md",
+    "candidate": "a774b8d0ce32a163781d16b6d57113504f3fe65f",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "a774b8d0ce32a163781d16b6d57113504f3fe65f",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 5,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-23T08:26:55Z",
+      "candidate": "5f5c5d3d76be9b737babd6542d1f7c694e8ad284",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T20:21:43Z",
+      "candidate": "bc7bf0a9c939d6b7cf75aba51270acd77255a677",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

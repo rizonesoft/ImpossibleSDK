@@ -8,6 +8,8 @@ from more import MARKS, SAY2, SAY3, SAY4, KINDS2, marks
 
 def mark_kind(kind, tail, say):
     """A mark: its kind, the end of the names that carry it, and what it says of the symbol."""
+    if kind in MARKS or tail in KINDS2:  # the drawings that carry the first one would change without a word
+        raise ValueError(f"the mark {kind} or the ending {tail} is there already")
     KINDS2[tail] = (kind, say)
 
     def keep(draw):

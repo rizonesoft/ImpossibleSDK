@@ -1,0 +1,112 @@
+{
+  "ref": "D09 T03 \u00a713",
+  "title": "A hidden canvas asks nothing until it is seen",
+  "implementation_sha": "2326b58a504032dc2af67a03d89f1ba7a320fa85",
+  "date": "2026-12-23",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/09-platform/D09-T03-s13.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "Build 51411870058 on bc7bf0a9, all jobs with live -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/09-platform/D09-T03-s13.md",
+    "verdict": "completed",
+    "candidate": "b9e376b78513ada6afabf6397735bb287afe9821",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/09-platform/D09-T03-s13.md",
+    "candidate": "e7f86621328d58124e0a87d0703bec95e9ecbf10",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "e7f86621328d58124e0a87d0703bec95e9ecbf10",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-23T16:22:38Z",
+      "candidate": "0ef34bca2cda4467586408807cc39162642be2a7",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T16:39:13Z",
+      "candidate": "06bfb9a5c9b24a0c4a3a6e01d68f242c244fda2a",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T16:50:24Z",
+      "candidate": "b9e376b78513ada6afabf6397735bb287afe9821",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
