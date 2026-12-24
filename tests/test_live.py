@@ -112,7 +112,7 @@ class BadgeComparison(unittest.TestCase):
                     struct.pack("<I", flags) + owner_name.ljust(32, b"\0") + inv.ljust(32, b"\0"))
         badge_window.check_dump(spec, dump(), record)
         for bad in (dump(left=31), dump(content=25), dump(role=0), dump(name=b"43"),
-                    dump(flags=0), dump(flags=1), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
+                    dump(flags=0), dump(flags=1), dump(flags=1 << 10), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
                     dump()[:-1]):
             with self.assertRaises(AssertionError):
                 badge_window.check_dump(spec, bad, record)
