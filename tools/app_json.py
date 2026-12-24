@@ -14,6 +14,7 @@ import re
 import stat
 import sys
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -305,7 +306,9 @@ COMMENT = re.compile(r"<!--(?:(?!-->).)*-->", re.S)  # of HTML
 
 def page_names_version(page, version):
     """Whether HTML shows this version or leads to it, however its source wrote it: `1\\.2\\.0` and `1.<b>2</b>.0` too."""
-    return any(names_version(html.unescape(text), version) for text in (page, re.sub(r"<[^>]*>", "", page)))
+    seen = re.sub(r"<[^>]*>", " ", re.sub(r"</?(?:a|b|code|del|em|i|kbd|mark|s|small|span|strong|sub|sup|u)\b[^>]*>", "", page))
+    told = (urllib.parse.unquote(value) for tag in re.findall(r"<[^>]*>", page) for value in re.findall(r'="([^"]*)"', tag))
+    return any(names_version(html.unescape(text), version) for text in (seen, *told))
 
 
 def _names_unreleased(raw, field, version, label):

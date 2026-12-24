@@ -32,6 +32,8 @@ sys.path.insert(0, str(ROOT / "tests/fixtures"))
 import sample_program
 from sample_program import MANIFEST, PAGE, png
 
+PICTURE = ('<picture>\n<source media="(prefers-color-scheme: dark)" srcset="../screenshots/first-run-dark.png">\n'
+           '<img alt="A run" src="../screenshots/first-run-light.png">\n</picture>\n')
 MEMBERS = [
     {"name": "Impossible OS", "short": "OS", "header": True, "kind": "family", "line": "The system", "site": "https://impossibleos.co/", "repository": "https://github.com/rizonesoft/impossible-os"},
     {"name": "Not Public", "short": "None", "header": True, "kind": "family", "line": "Has no public repository", "site": "https://none.impossibleos.co/", "repository": None},
@@ -129,7 +131,8 @@ class Readme(Program):
         page = self.text()
         named = "names version 1.2.0, and app.json says that it is not out"
         for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", []),
-                             (r"Sample 1\.2\.0 is out.", [named]), ("Sample 1.**2**.0 is out.", [named]), ("[Get it](https://example.com/v1.2.0)", [named]), ("Words <!-- 1.2.0 --> here.", [])):
+                             (r"Sample 1\.2\.0 is out.", [named]), ("Sample 1.**2**.0 is out.", [named]), ("[Get it](https://example.com/v1.2.0)", [named]), ("Words <!-- 1.2.0 --> here.", []),
+                             ("[Get it](https://example.com/v1%2E2%2E0)", [named]), ("Python **1**1.2.0 is another.", [])):
             (self.root / "README.md").write_text(f"{page}\n{words}\n", encoding="utf-8")
             with self.subTest(words):
                 self.assertEqual(program_pages.prose(self.root, program_pages.facts(self.root)), wrong)
@@ -626,7 +629,7 @@ class Website(Program):
         self.manifest["page"]["unreleased"] = True
         self.save()
         for words in ("Download version 1.2.0 first.", r"Download 1\.2\.0 first.", "Download 1.*2*.0 first.", "Get [it](https://example.com/v1.2.0).",
-                      "First.\n\n```\nget 1.2.0\n```", "First.\n\nWords <!-- 1.2.0 --> here."):
+                      "First.\n\n```\nget 1.2.0\n```", "First.\n\nWords <!-- 1.2.0 --> here.", "Get [it](https://example.com/v1%2E2%2E0)."):
             self.guide("start", f"# Start\n\n{words}\n")
             named = "docs/guide/start.md: names version 1.2.0, and app.json says that it is not out"
             with self.subTest(words):
@@ -637,7 +640,7 @@ class Website(Program):
         self.site()
         self.manifest["page"]["address"] = None  # no website yet, and the guide is looked at all the same
         self.save()
-        for words, found in (("Download 1.2.0.", True), ("Download it.\n\n<!-- 1.2.0 -->", False)):
+        for words, found in (("Download 1.2.0.", True), ("Download it.\n\n  <!-- 1.2.0 -->", False), ("Python **1**1.2.0.", False), (f"Look.\n\n{PICTURE}Get 1\\.2\\.0", True)):
             self.guide("start", f"# Start\n\n{words}\n")
             self.assertEqual(any("start.md: names version" in fault for fault in program_pages.check(self.root, pictures=False, members=MEMBERS)[0]), found)
 
@@ -734,6 +737,11 @@ class Website(Program):
         self.guide("start", start + picture() + "What it shows.\n\n" + picture("first-run") + picture("first-run") + "\n")
         page = self.site()["docs/start.html"]
         self.assertEqual(page.count("<figure"), 3)
+        self.guide("start", start + picture() + "Words.\n" + picture("first-run"))
+        self.assertRegex(self.site()["docs/start.html"], r"(?s)</figure>\s*<p>Words.</p>\s*<figure")
+        self.guide("start", start + "<!-- note --> ```html\n\n" + picture("first-run") + "\n```\n")
+        with self.assertRaisesRegex(program_pages.PageError, "a picture stands where a page cannot show it"):
+            self.site()
         self.assertIn("<p>What it shows.</p>", page)
         self.guide("start", start + "<div>\n```\n\n" + picture("first-run") + "```\n")
         page = self.site()["docs/start.html"]

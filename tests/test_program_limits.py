@@ -264,8 +264,12 @@ class Verdict(unittest.TestCase):
             program.return_value.end.side_effect = limits.NotMeasured("it hangs")
             program.return_value.close.side_effect = PermissionError("Windows says no")
             with self.assertRaises(PermissionError):
-                limits.inside([str(FIXTURE if FIXTURE.exists() else __file__)], "start", limits.LIMITS)
+                limits.inside([__file__], "start", limits.LIMITS)
             self.assertEqual(os.listdir(folder), [])
+            with self.assertRaises(PermissionError), mock.patch.object(limits.shutil, "rmtree"):  # and the copy is still held
+                limits.inside([__file__], "start", limits.LIMITS)
+            left, = Path(folder).iterdir()
+            self.assertTrue((left / "in-use").exists())
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):

@@ -178,16 +178,21 @@ def near(program, folder):
     return str(copy)
 
 
+def away(room):
+    """Takes a folder of this tool away. Windows refuses its mark while its run has it open, and a folder without one is another's."""
+    (room / "in-use").unlink()
+    shutil.rmtree(room, ignore_errors=True)
+    if room.exists():
+        (room / "in-use").touch()  # what Windows still holds goes tomorrow
+
+
 def sweep(room):
     """Takes away what runs left that were stopped from outside, a day later. One that is still going keeps its folder."""
     for left in room.parent.glob("impossible-limits-*"):
         try:
             if left == room or time.time() - left.stat().st_mtime < 24 * 3600:
                 continue
-            (left / "in-use").unlink()  # Windows refuses that while its run has it open, and a folder without one is another's
-            shutil.rmtree(left, ignore_errors=True)
-            if left.exists():
-                (left / "in-use").touch()  # what could not go yet is still ours tomorrow
+            away(left)
         except OSError:
             continue
 
@@ -652,7 +657,7 @@ def inside(command, only, limits):
                 program.close()
         finally:
             held.close()
-            shutil.rmtree(room, ignore_errors=True)
+            away(Path(room))
     print("RESULT " + json.dumps(result))
     return 0
 

@@ -504,12 +504,12 @@ def prose(root, fact):
 
 def held_back(root, fact):
     """The guides that name a version which is not out, of a program that has no website yet, whose pages would be looked at."""
-    from pages import MarkdownIt
     if not fact["held"]:
         return []
-    pages = {path.name: MarkdownIt("commonmark").enable("table").render(path.read_text(encoding="utf-8")) for path in sorted((root / "docs/guide").glob("*.md"))}
-    return [f"docs/guide/{name}: names version {fact['held']}, and app.json says that it is not out" for name, page in pages.items()
-            if app_json.page_names_version(re.sub(rf"(?m)^{app_json.COMMENT.pattern}", "", page, flags=re.S), fact["held"])]
+    import program_site
+    site = program_site.Site(root, fact, [])
+    site.read()
+    return [fault for fault in site.faults if fault.endswith(program_site.HELD)]
 
 
 def outward(files, address, repository, get=_get):

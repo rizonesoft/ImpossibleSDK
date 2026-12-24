@@ -78,6 +78,7 @@ def theme(colour):
 
 HERO = 560  # the most pixels that the first picture may be high, so that it fits a window
 # What a guide has for GitHub that is no Markdown: comments, and a picture in both themes as the README has it.
+HELD = ", and app.json says that it is not out"
 PICTURE = re.compile(r'''<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\./screenshots/([a-z0-9-]+)-dark\.png">\s*'''
                      r'''(?:<source media="\(prefers-color-scheme: light\)" srcset="\.\./screenshots/\1-light\.png">\s*)?'''
                      r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>''')
@@ -176,20 +177,20 @@ class Site:
     def guide(self, text):
         """(the text of a guide without the comments that stand by themselves, its pictures by the word that holds their place)."""
         lines, pictures = text.split("\n"), {}
+
+        def hold(found):
+            word = f"picture{secrets.token_hex(12)}"
+            pictures[word] = self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../")
+            return f"\n\n{word}\n\n"
         # A page is made without the HTML of its guide, and then code may begin where a block of HTML would hold it.
         code = [block.map for block in MarkdownIt("commonmark", {"html": False}).parse(text) if block.type in ("fence", "code_block")]
         for block in MarkdownIt("commonmark").parse(text):
             if block.type != "html_block" or block.level or any(first <= block.map[0] < end for first, end in code):
                 continue
             first, end = block.map
-            rest, words = block.content.strip(), []
-            while found := PICTURE.match(rest) or app_json.COMMENT.match(rest):
-                if found.re is PICTURE:
-                    words.append(f"picture{secrets.token_hex(12)}")
-                    pictures[words[-1]] = self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../")
-                rest = rest[found.end():].strip()
-            if rest != block.content.strip():  # each a paragraph of its own, whatever stands beside it, and so is what follows
-                lines[first:end] = ["\n" + "\n\n".join([*words, rest]) + "\n"] + [""] * (end - first - 1)
+            whole = block.content.strip()
+            if PICTURE.match(whole) or app_json.COMMENT.match(whole):  # each picture a paragraph of its own, whatever stands beside it
+                lines[first:end] = ["\n" + PICTURE.sub(hold, app_json.COMMENT.sub("", whole)) + "\n"] + [""] * (end - first - 1)
         return "\n".join(lines), pictures
 
     def own(self, name):
@@ -211,9 +212,11 @@ class Site:
             body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
                           lambda href: self.target(href, where))
             for word, shown in pictures.items():
+                if f"<p>{word}</p>" not in body:
+                    self.fault(f"{where}: a picture stands where a page cannot show it: put an empty line before and after it")
                 body = body.replace(f"<p>{word}</p>", shown)
             if self.fact["held"] and app_json.page_names_version(clean(title) + body, self.fact["held"]):
-                self.fault(f"{where}: names version {self.fact['held']}, and app.json says that it is not out")
+                self.fault(f"{where}: names version {self.fact['held']}{HELD}")
             lead = re.match(r"<p>(.*?)</p>\s*", body, re.S)
             if not title.startswith("# ") or not lead:
                 self.fault(f"{where}: must begin with a title and one paragraph")
