@@ -67,7 +67,7 @@ async function find() {
   if (!hits.length) {
     const none = document.createElement('li');
     none.className = 'none'; none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
-    none.textContent = entries ? 'Nothing found. Try one word, such as a function name.' : 'The search list could not be loaded. Reload the page to try again.';
+    none.textContent = entries ? 'Nothing found. Try one word of what you look for.' : 'The search list could not be loaded. Reload the page to try again.';
     list.append(none);
   }
   list.hidden = false;

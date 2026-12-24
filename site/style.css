@@ -36,6 +36,7 @@ footer{border-top:1px solid var(--line);padding-block:26px;font-size:14px;color:
 @media(max-width:860px){.hg,.two,.kit{grid-template-columns:minmax(0,1fr)}.case{border-right:0}.layout{grid-template-columns:minmax(0,1fr)}.side{border-right:0;border-bottom:1px solid var(--line);padding-block:16px;columns:2}.side p{break-after:avoid}section{padding-block:48px}.doc{padding-top:18px}}
 @media(max-width:960px){.tools{gap:16px}.links{gap:16px}.search{margin-right:-6px}}
 @media(max-width:768px){.top .wrap{flex-wrap:wrap;column-gap:24px;row-gap:8px}.mb{display:block;border:0;background:none;color:var(--ink);font:1.5rem/28px var(--body);padding:4px 0;min-width:24px;cursor:pointer}.tools{display:none;width:100%;flex-wrap:wrap;gap:12px}.tools.unfold{display:flex}.links{flex-direction:column;gap:0;width:100%}.links a{padding-block:10px}.links a[aria-current]{box-shadow:none;font-weight:700}.search{flex:1;margin:0}}
+@media(scripting:none){.search,#theme,.copy{display:none}}
 @media(max-width:768px) and (scripting:none){.top{position:static}.mb{display:none}.tools{display:flex}}
 @media(max-width:520px){.ph li{grid-template-columns:120px minmax(0,1fr) 58px}}
 @media(prefers-reduced-motion:no-preference){.drawer,.num{transition:background .15s}}

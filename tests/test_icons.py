@@ -929,6 +929,37 @@ class DirectionTests(unittest.TestCase):
         lists = [n for n in GLYPHS if re.search(r"List(?!ening)", n) and not n.endswith("Mirrored")]
         self.assertEqual([n for n in speakers + ways + lists if not flags[n]], [])
 
+    def test_a_family_flips_as_one_in_the_second_part(self):
+        """Lists, ways along the line, answers, panels at a side, and every symbol drawn on one that flips by its meaning."""
+        flips = {n: e["mirror"] for n, e in MORE.items()}
+        turned = re.compile(r".*(90|270)|.*(Checkmark|Clock|Edit|Search|Sync)$")  # on its side a line runs from top to bottom, and these marks read one way only
+        groups = {
+            "lists": [n for n in flips if re.search(r"List(?!en)", n)],
+            "ways": [n for n in flips if re.search(r"Arrow(Left|Right|Forward|Back|Reply|DoubleBack)(?![a-z])|^Chevron.*(Left|Right)", n) and "Decimal" not in n],
+            "panels": [n for n in flips if re.match(r"Panel(Left|Right)", n)],
+            "sent": [n for n in flips if n.startswith("Send")]}
+        for what, names in groups.items():
+            names = [n for n in names if not turned.match(n)]
+            self.assertGreaterEqual(len(names), 3, what)
+            self.assertEqual([n for n in names if not flips[n]], [], what)
+        used = []
+
+        def spied(book):
+            return {n: {**e, "raw": lambda grid, n=n, raw=e["raw"]: used.append(n) or raw(grid)} for n, e in book.items()}
+        by_meaning = {n for n, flag in flips.items() if flag} | export.MIRROR_GLYPHS | {"Send"}
+        left, on_one = [], 0
+        with mock.patch.dict(GLYPHS, spied(GLYPHS)), mock.patch.dict(MORE, spied(MORE)):
+            for name in flips:
+                used.clear()
+                MORE[name]["raw"](16)
+                if by_meaning & set(used[1:]) and not turned.match(name):  # the first is the symbol itself
+                    on_one += 1
+                    left += [] if flips[name] else [name]
+        self.assertGreaterEqual(on_one, 10)
+        self.assertEqual(left, [])
+        for name in ("BorderLeft", "SkipForward10", "DecimalArrowLeft", "TextBulletList90", "HandRight", "PeopleQueue", "TextBulletListCheckmark"):
+            self.assertFalse(flips[name], f"{name} is a side, a medium, a turned line or a mark that reads one way, not the reading order")
+
     def test_an_unflipped_partner_fails_the_gate(self):
         with mock.patch.dict(GLYPHS):
             glyphs2.mirrored("SendMirrored", "Send")

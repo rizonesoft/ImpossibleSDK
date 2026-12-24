@@ -203,6 +203,17 @@ try {
   if (!copied && !program) faults.push('no page has code to copy');
   await context.close();
 
+  // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
+  for (const width of [390, 1440]) {
+    const plain = await browser.newContext({javaScriptEnabled: false, viewport: {width, height: 900}}), still = await plain.newPage();
+    for (const path of pages) {
+      await still.goto(`${base}/${path}`);
+      if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, without scripts: the menu cannot be reached`);
+      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, without scripts: ${dead} is shown and does nothing`);
+    }
+    await plain.close();
+  }
+
   // The page of the family shows each state that was found, those without a row of their own included.
   if (!program && pages.includes('docs/family.html')) {
     const page = await browser.newPage();

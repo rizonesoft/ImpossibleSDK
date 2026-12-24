@@ -1087,6 +1087,30 @@ static void test_second_part(im_allocator alloc) {
     }
 }
 
+/* Every symbol of the second part, right to left: one that flips is the exact mirror image, any other the same pixels. */
+static void test_second_part_right_to_left(im_allocator alloc) {
+    const uint32_t bg = 0x00101010u, fg = 0xFFFFFFFFu, acc = 0xFF0078D4u;
+    uint32_t ltr[20 * 20], rtl[20 * 20];
+    im_surface sl = { ltr, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
+    im_surface sr = { rtl, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
+    const im_rect r = {0, 0, FX(20), FX(20)};
+    int flipped = 0, kept = 0, wrong = 0;
+    im_icon_add_more();
+    for (uint32_t id = IM_ICON_COUNT; id < (uint32_t)IM_ICON_MORE_END; id++) {
+        const im_icon_style style = im_icon_has_style((im_icon_id)id, IM_ICON_ACCENT) ? IM_ICON_ACCENT : IM_ICON_REGULAR;
+        const bool flips = im_icon_should_mirror((im_icon_id)id);
+        fill_buf(ltr, 20 * 20, bg);
+        fill_buf(rtl, 20 * 20, bg);
+        bool ok = im_icon_draw(&sl, alloc, (im_icon_id)id, style, r, fg, acc, false) && im_icon_draw(&sr, alloc, (im_icon_id)id, style, r, fg, acc, true);
+        for (int y = 0; y < 20 && ok; y++)
+            for (int x = 0; x < 20 && ok; x++) ok = ltr[y * 20 + x] == rtl[y * 20 + (flips ? 19 - x : x)];
+        if (!ok) wrong++;
+        if (flips) flipped++; else kept++;
+    }
+    CHECK(wrong == 0, "a symbol of the second part is flipped, or left alone, exactly");
+    CHECK(flipped >= 300 && kept >= 1500, "the second part holds symbols that flip and symbols that stay");
+}
+
 /* Batch dump all authored (id, style, grid) variants to a binary file for Python resvg_py comparison.
    Record layout: uint16_t id, uint8_t style, uint8_t grid, uint32_t pixels[grid * grid] (0x00RRGGBB). */
 static int dump_authored(im_allocator alloc, const wchar_t *out_path, uint32_t from, uint32_t end) {
@@ -1242,7 +1266,8 @@ int im_main(void) {
     test_oom_atomic(heap);
     test_template_consumers_and_inherited_rtl(alloc);
     test_optical_grid_selection(alloc);
-    test_second_part(alloc);                 /* last: it adds the second part */
+    test_second_part(alloc);                 /* the last two: they add the second part */
+    test_second_part_right_to_left(alloc);
 
     if (g_failures > 0) {
         write_str(STD_ERROR_HANDLE, "test-icons FAILED: ");
