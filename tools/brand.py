@@ -171,7 +171,8 @@ def identity(checkout):
     home, build = checkout / "identity/sdk", checkout / "build"
     told = [subprocess.run(["git", "-C", checkout, *words], capture_output=True, text=True).stdout.strip() if checkout.is_dir() else "" for words in
             (["rev-parse", "--show-toplevel"], ["remote", "get-url", "origin"], ["ls-files", "identity/sdk/icon/icon.svg"])]
-    address = re.sub(r"\Ahttps://[A-Za-z0-9-]+@", "https://", told[1]).removesuffix("/")  # the same place with an account named or a last slash
+    # The same place with an account named or a last slash. These are the characters that RFC 3986 gives an account: none of them ends it, so the host follows the @.
+    address = re.sub(r"\Ahttps://[A-Za-z0-9._~%!$&'()*+,;=:-]+@", "https://", told[1]).removesuffix("/")
     if not told[0] or Path(told[0]).resolve() != checkout or address not in ADDRESSES or not told[2] or not (home / "icon/icon.svg").is_file():
         raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
     if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
