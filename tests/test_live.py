@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import scroll_bar_window
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
 
@@ -72,6 +73,61 @@ def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
         win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
         asc = typo_asc if (fs_sel & 0x80) else win_asc
     return asc * px_size / upem
+
+
+class ScrollBarComparison(unittest.TestCase):
+    """The checks that hold the SDK's scroll bar against a capture refuse a difference that a person would see."""
+
+    def setUp(self):
+        cases = json.loads((ROOT / "reference/cases/scroll_bar.json").read_text(encoding="utf-8"))["cases"]
+        self.specs = {case["id"]: case for case in cases}
+
+    def test_every_case_stands_in_the_matrix(self):
+        rows = list(scroll_bar_window.state_matrix(self.specs))
+        self.assertEqual((len(rows), len({r["id"] for r in rows})), (26 * 12, 26 * 12))
+        for gone in ("scroll_bar-disabled", "scroll_bar-lying-mirrored"):
+            with self.assertRaises(AssertionError):
+                list(scroll_bar_window.state_matrix({k: v for k, v in self.specs.items() if k != gone}))
+
+    def test_a_moved_part_and_another_tree_are_refused(self):
+        spec = {**self.specs["scroll_bar-lying-0"], "scale": 1.0}
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}"}
+                 for part in ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")]
+
+        def record(left=28, parts=parts, mode="native-1x"):
+            node = {"Name": "HorizontalThumb", "Rect": {"X": left, "Y": 10, "Width": 30, "Height": 12}, "Children": []}
+            return {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": [node]},
+                    "automation": {"Children": parts}}
+
+        def dump(left=28.0, name=b"Horizontal", role=1):
+            places = [0.0] * 24
+            places[8:12] = (left, 10, left + 30, 22)
+            return struct.pack("<24ii", *(int(v * 65536) for v in places), role) + name.ljust(32, b"\0")
+        scroll_bar_window.check_dump(spec, dump(), record())
+        scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58))
+        scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record(mode="viewbox-vector"))
+        for bad in ((dump(29), record()), (dump(name=b"Vertical"), record()), (dump(role=0), record()), (dump()[:-1], record()),
+                    (dump(), record(parts=parts[:4])), (dump(), record(parts=[]))):
+            with self.assertRaises(AssertionError):
+                scroll_bar_window.check_dump(spec, *bad)
+        with self.assertRaises(AssertionError):  # at its own scale WinUI places to half a pixel
+            scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record())
+
+    def test_a_frame_of_another_place_or_colour_is_refused(self):
+        spec = self.specs["scroll_bar-grown"]
+
+        def frame(left=10, right=16, ink=(138, 138, 138), ground=243):
+            data = bytearray(bytes((ground, ground, ground, 255)) * (32 * 48))
+            for y in range(8, 40):
+                for x in range(left, right):
+                    data[4 * (y * 32 + x):4 * (y * 32 + x) + 3] = bytes(ink)
+            return bytes(data)
+        self.assertEqual(scroll_bar_window.check_frame(spec, frame(), frame(), 32, 48), 0)
+        self.assertEqual(scroll_bar_window.check_frame(spec, frame(right=10), frame(right=10), 32, 48), 0)
+        for bad in (frame(left=12, right=18), frame(right=18), frame(ink=(120, 120, 120)), frame(ground=230), frame(right=10),
+                    frame()[:-4]):
+            with self.assertRaises(AssertionError):
+                scroll_bar_window.check_frame(spec, frame(), bad, 32, 48)
 
 
 class LiveTestBinaryLookup(unittest.TestCase):
@@ -4597,6 +4653,45 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_dialog(tmp, out, specs[row["id"]], row, palette)
 
+    def drawn_by_the_sdk(self, tmp, text, width, height):
+        """What control-shots writes for a control file: the facts before the pixels, and the pixels."""
+        import run as ref_run
+
+        source = Path(tmp) / "control.txt"
+        source.write_text(text, encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        offset = -4*width*height
+        return run.stdout[:offset], run.stdout[offset:]
+
+    def compare_scroll_bar(self, tmp, out, spec, record, colors):
+        width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
+        dump, pixels = self.drawn_by_the_sdk(tmp, scroll_bar_window.control_file(spec, width, height, colors), width, height)
+        scroll_bar_window.check_dump(spec, dump, record)
+        scroll_bar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height)
+
+    def compare_captured(self, window, cases, count, compare):
+        """Capture the light and dark cases of a control, and hold each against the SDK's."""
+        import run as ref_run
+
+        specs = {s["id"]: s for s in window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases" / cases))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), count)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="controls-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            rows = manifest["cases"]
+            self.assertCountEqual([row["id"] for row in rows], specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    compare(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_scroll_bar(self):
+        self.compare_captured(scroll_bar_window, "scroll_bar.json", 26*8, self.compare_scroll_bar)
+
     def compare_scroll(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -4972,6 +5067,10 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(scrolls), 15*4)
             contrast.update(scrolls)
+            bars = {s["id"]: s for s in scroll_bar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_bar.json"))
+                    if s["theme"] == "Contrast"}
+            self.assertEqual(len(bars), 26*4)
+            contrast.update(bars)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5051,6 +5150,10 @@ class LiveReference(unittest.TestCase):
                 if cid in scrolls:
                     with self.subTest(case=cid):
                         self.compare_scroll(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in bars:
+                    with self.subTest(case=cid):
+                        self.compare_scroll_bar(tmp, hc_dir, spec, item, colors)
                     continue
                 self.assertEqual(item["state"], spec["state"], cid)
                 w, h = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))

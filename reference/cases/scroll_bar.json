@@ -1,0 +1,708 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "scroll_bar-rest",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Normal",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-mouse",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "MouseIndicator",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-grown",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-grown-at-once",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "ExpandedWithoutAnimation",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-shrunk",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Collapsed",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-shrunk-at-once",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "CollapsedWithoutAnimation",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-touch",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "TouchIndicator",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "TouchIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-none",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "NoIndicator",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "None"
+      }
+    },
+    {
+      "id": "scroll_bar-disabled",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Disabled",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator",
+        "IsEnabled": false
+      }
+    },
+    {
+      "id": "scroll_bar-upright-0",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 0,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-150",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 150,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-300",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 300,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-line",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Collapsed",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-touch",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "TouchIndicator",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "TouchIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-mirrored",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-upright-mirrored-line",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Collapsed",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-0",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 0,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-150",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 150,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-300",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 300,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-line",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Collapsed",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-touch",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "TouchIndicator",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "TouchIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-mirrored",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-lying-mirrored-line",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 176,
+        "height": 32
+      },
+      "state": "Collapsed",
+      "properties": {
+        "Orientation": "Horizontal",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 160,
+        "Height": 12,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 100,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-long",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 2000,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-short",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 300,
+        "ViewportSize": 1,
+        "Value": 100,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    },
+    {
+      "id": "scroll_bar-empty",
+      "case_group": "scroll_bar",
+      "control": "ScrollBar",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 32,
+        "height": 176
+      },
+      "state": "Expanded",
+      "properties": {
+        "Orientation": "Vertical",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Width": 12,
+        "Height": 160,
+        "Minimum": 0,
+        "Maximum": 0,
+        "ViewportSize": 100,
+        "Value": 0,
+        "SmallChange": 10,
+        "LargeChange": 100,
+        "IndicatorMode": "MouseIndicator"
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@
 #include "../../samples/gallery/caption_dump.h"
 #include "controls/menu.h"
 #include "controls/content_dialog.h"
+#include "controls/scroll_bar.h"
 #include "menu_flyout.h"
 #include "font.h"
 #include "text.h"
@@ -1022,6 +1023,55 @@ static bool render_dialog(im_surface *surface, im_dialog_options *options, im_di
     return ok;
 }
 
+/* A scroll bar in the middle of the frame, long after its state was entered. Before its pixels come the places of its five
+   parts and of the line of touch in 16.16 DIPs (nothing: all 0), and the role and name of its peer. */
+typedef struct bar_shot { int lying, most, view, value, mode, width, height, enabled; } bar_shot;
+
+static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_shot *shot, bool rtl, const char *state) {
+    im_scroll_bar bar;
+    im_scroll_bar_init(&bar, &s->palette, shot->lying != 0);
+    im_fixed w = (im_fixed)((int64_t)s->width * IM_ONE * IM_ONE / s->scale), h = (im_fixed)((int64_t)s->height * IM_ONE * IM_ONE / s->scale);
+    im_fixed left = (w - shot->width * IM_ONE) / 2, top = (h - shot->height * IM_ONE) / 2;
+    im_scroll_bar_layout(&bar, (im_rect){left, top, left + shot->width * IM_ONE, top + shot->height * IM_ONE}, s->scale);
+    im_scroll_bar_set_rtl(&bar, rtl);
+    if (!im_scroll_bar_set_range(&bar, 0, shot->most * IM_ONE, shot->view * IM_ONE)) return false;
+    (void)im_scroll_bar_set_value(&bar, shot->value * IM_ONE);
+    im_scroll_bar_set_mode(&bar, (im_scroll_bar_mode)shot->mode, 0);
+    im_scroll_bar_set_reduced_motion(&bar, str_eq_c(state, "ExpandedWithoutAnimation") || str_eq_c(state, "CollapsedWithoutAnimation"), 0);
+    if (str_eq_c(state, "Expanded") || str_eq_c(state, "ExpandedWithoutAnimation")) {
+        im_input_event over = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = s->width * IM_ONE / 2, .dev_y = s->height * IM_ONE / 2};
+        (void)im_scroll_bar_on_event(&bar, &over, s->scale, 0);
+        bar.hot = IM_SCROLL_BAR_NOTHING;
+    }
+    im_scroll_bar_set_enabled(&bar, shot->enabled != 0, 0);
+    im_state_machine sm;
+    for (size_t k = 0; k < sizeof(sm); ++k) ((unsigned char *)&sm)[k] = bar.sm.opaque[k];
+    bool matched = false;
+    for (unsigned i = 0; i < im_templates[IM_TEMPLATE_SCROLL_BAR].group_count; ++i) {
+        const char *entered = im_states_current(&sm, i);
+        if (entered && str_eq_c(state, entered)) matched = true;
+    }
+    if (!matched) return false;
+    im_rect rects[6] = {0};
+    for (int part = IM_SCROLL_BAR_SMALL_DECREASE; part < IM_SCROLL_BAR_PART_COUNT; ++part)
+        (void)im_scroll_bar_part_rect(&bar, (im_scroll_bar_part)part, &rects[part - 1]);
+    (void)im_scroll_bar_line_rect(&bar, &rects[5]);
+    im_peer_tree tree;
+    im_peer_id id;
+    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK) return false;
+    char name[32] = "";
+    size_t len = 0;
+    im_peer_info info;
+    bool ok = im_scroll_bar_create_peer(&bar, &tree, IM_PEER_NONE, &id) == IM_PEER_OK &&
+        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK && im_peer_get_info(&tree, id, &info) == IM_PEER_OK;
+    int32_t role = ok ? info.role : IM_ROLE_NONE;
+    ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) && write_all(out, name, sizeof(name)) &&
+        im_scroll_bar_draw(&bar, s, alloc, 10000);
+    im_scroll_bar_destroy(&bar);
+    im_peer_tree_destroy(&tree);
+    return ok;
+}
+
 static int emit_control_file(HANDLE out) {
     wchar_t wpath[512];
     if (!extract_arg_after(L"--control-file", wpath, 512)) return 3;
@@ -1056,6 +1106,7 @@ static int emit_control_file(HANDLE out) {
     char font_path[512] = "", semibold_path[512]="", dialog_name[256]="";
     dialog_shot dialog={.out=out};
     int dialog_default=0, dialog_full=0, dialog_secondary=1;
+    bar_shot bar_case = {.enabled = 1};
     im_menu_item menu[16] = {0}, child[] = {{.label="Child"},{.label="Other"}};
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
@@ -1116,6 +1167,14 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k,"dialog_default")) { if (!parse_int_c(v,&dialog_default) || dialog_default<0 || dialog_default>3) return 3; }
         else if (str_eq_c(k,"dialog_full")) { if (!parse_int_c(v,&dialog_full) || dialog_full<0 || dialog_full>1) return 3; }
         else if (str_eq_c(k,"dialog_secondary")) { if (!parse_int_c(v,&dialog_secondary) || dialog_secondary<0 || dialog_secondary>1) return 3; }
+        else if (str_eq_c(k, "bar_lying")) { if (!parse_int_c(v, &bar_case.lying)) return 3; }
+        else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most)) return 3; }
+        else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view)) return 3; }
+        else if (str_eq_c(k, "bar_value")) { if (!parse_int_c(v, &bar_case.value)) return 3; }
+        else if (str_eq_c(k, "bar_mode")) { if (!parse_int_c(v, &bar_case.mode)) return 3; }
+        else if (str_eq_c(k, "bar_width")) { if (!parse_int_c(v, &bar_case.width)) return 3; }
+        else if (str_eq_c(k, "bar_height")) { if (!parse_int_c(v, &bar_case.height)) return 3; }
+        else if (str_eq_c(k, "bar_enabled")) { if (!parse_int_c(v, &bar_case.enabled)) return 3; }
         else if (str_eq_c(k,"dialog_step")) {
             int step;
             if (dialog.count>=16 || !parse_int_c(v,&step) || step<=0 || step>=1536) return 3;
@@ -1185,7 +1244,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"ScrollView"))) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar"))) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1198,7 +1257,7 @@ static int emit_control_file(HANDLE out) {
     if (!str_eq_c(halign_s, "Center") && !str_eq_c(halign_s, "Left") && !str_eq_c(halign_s, "Right")) return 3;
     if (scale_pct < 50 || scale_pct > 400) return 3;
     if (frame_w < 1 || frame_h < 1 || frame_w > (str_eq_c(kind, "TitleBar") ? 2400 :
-        str_eq_c(kind,"ContentDialog") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : 256)) return 3;
+        str_eq_c(kind,"ContentDialog") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "ScrollBar") ? 640 : 256)) return 3;
     if ((size_t)frame_w * (size_t)frame_h > sizeof(big_pixels) / sizeof(big_pixels[0])) return 3;
     if (ctrl_w < 1 || ctrl_h < 1) return 3;
 
@@ -1321,6 +1380,8 @@ static int emit_control_file(HANDLE out) {
         options.buttons[1].disabled=!dialog_secondary;
         im_dialog_paint paint={.alloc=alloc,.body=font_ptr,.semibold=&bold,.text_scale=100};
         if (!render_dialog(&s,&options,&paint,&dialog,str_eq_c(state_s,"DialogHidden"))) return 1;
+    } else if (str_eq_c(kind, "ScrollBar")) {
+        if (!render_bar(out, &s, alloc, &bar_case, rtl, state_s)) return 1;
     } else if (str_eq_c(kind, "MenuFlyout")) {
         if (!font_ptr || menu_count != lv_items.count) return 3;
         for (unsigned i=0; i<menu_count; ++i) menu[i].label=lv_items.items[i];

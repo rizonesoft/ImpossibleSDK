@@ -46,6 +46,7 @@ typedef enum im_element_kind {
     IM_ELEM_PATH,
     IM_ELEM_CANVAS,
     IM_ELEM_VIEWBOX,
+    IM_ELEM_REPEAT_BUTTON,
     IM_ELEM_UNIFORM_GRID,
     IM_ELEM_WRAP_PANEL,
     IM_ELEM_RELATIVE_PANEL,
