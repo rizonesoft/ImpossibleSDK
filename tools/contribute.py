@@ -334,31 +334,17 @@ def touching(ours, mine, theirs, new):
     return False
 
 
-WORD = re.compile(r"[\w./-]+")
-
-
 def mentions(text, names, bare):
-    """Whether text names one of these files. A word names the file that its longest end from a / on is, whatever stands before it, a
-    folder of somebody's or a name of the repository: SDK/other/ui/index.json is other/ui/index.json and not ui/index.json, and data.c
-    is not a.c. A word that ends in no file counts when it holds one of the names."""
+    """Whether text names one of these files. Where a longer name of the repository stands that holds this one, that file is meant:
+    other/ui/index.json is not ui/index.json, and data.c is not a.c. There is no other rule, so what stands around it does not matter."""
+    every = {name for last, paths in bare.items() for name in (last, *paths)}
     for name in names:
-        if not WORD.fullmatch(name):  # a space in it: no word holds it, so the longer names that end in it are taken out first
-            longer = {end for last, paths in bare.items() for end in (last, *paths) if end.endswith(name) and end != name and last != name}
-            rest = text
-            for end in sorted(longer, key=len, reverse=True):
-                rest = rest.replace(end, "\n")
+        rest = text
+        if name in rest:  # few are, and only these are looked at
+            for longer in sorted((other for other in every if name in other and other != name and other.rsplit("/", 1)[-1] != name), key=len, reverse=True):
+                rest = rest.replace(longer, "\n")
             if name in rest:
                 return True
-    for word in {word.rstrip(".") for word in WORD.findall(text)}:
-        last = word.rsplit("/", 1)[-1]
-        if last in bare:
-            ends = [word]
-            while "/" in ends[-1]:
-                ends.append(ends[-1].split("/", 1)[1])
-            if last in names or next((end for end in ends if end in bare[last]), None) in names:
-                return True
-        elif any(name in word for name in names):
-            return True
     return False
 
 
