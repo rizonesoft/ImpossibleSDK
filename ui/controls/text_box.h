@@ -159,8 +159,8 @@ void im_text_box_set_fallback(im_text_box *tb, const im_font_fallback *fallback)
 /* Set the strings around the text, each ended by a NUL or NULL. The program keeps them while the box shows them. */
 void im_text_box_set_labels(im_text_box *tb, const char *header, const char *placeholder, const char *description);
 
-/* The program sets the whole text (UTF-8). It clears the undo steps and puts the caret at the start. False for text that is no UTF-8,
-   or without memory: then nothing has changed. */
+/* The program sets the whole text (UTF-8). It clears the undo steps and puts the caret at the start. False for text that is no UTF-8
+   or that the program's own rule refuses, or without memory: then the text has not changed. */
 bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms);
 
 /* The program selects from `anchor` to `active`, both bytes of the text. */

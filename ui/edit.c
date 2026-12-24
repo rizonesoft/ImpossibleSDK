@@ -33,15 +33,19 @@ bool im_edit_init(im_edit *e, im_allocator alloc) {
     return true;
 }
 
-/* Whoever is asking the caller's rule learns that the text it asked about is no more. */
+/* Whoever is asking the caller's rule learns that the text or the selection it asked about is no more. */
 static void overtake(im_edit *e) {
-    e->turn++;
     if (e->overtaken) *e->overtaken = true;
     e->overtaken = NULL;
 }
 
-void im_edit_destroy(im_edit *e) {
+static void overtake_text(im_edit *e) {
+    e->turn++;
     overtake(e);
+}
+
+void im_edit_destroy(im_edit *e) {
+    overtake_text(e);
     if (e->text) e->alloc.free(e->alloc.ctx, e->text, e->text_cap);
     if (e->steps) e->alloc.free(e->alloc.ctx, e->steps, e->step_cap * sizeof *e->steps);
     if (e->changes) e->alloc.free(e->alloc.ctx, e->changes, e->change_cap * sizeof *e->changes);
@@ -170,9 +174,10 @@ void im_edit_forget(im_edit *e) {
 
 /* Put `in` where [start, end) stands. Everything that can fail comes before the first change. */
 static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving in, bool join, uint32_t anchor, uint32_t active) {
+    if (in.len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY; /* before it is counted: a letter in another case is up to 3 bytes for 2 */
     uint32_t old_len = end - start, new_len = length(in), len = e->len - old_len + new_len;
     if (!old_len && !new_len) return IM_EDIT_SAME;
-    if ((uint64_t)e->len + new_len > INT32_MAX - 1u) return IM_EDIT_NO_MEMORY;
+    if ((uint64_t)e->len + new_len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     if (e->allow) {
         const im_allocator alloc = e->alloc;
         bool overtaken = false, *outer = e->overtaken;
@@ -206,7 +211,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     e->kept = kept;
     if (!fits) return IM_EDIT_NO_MEMORY;
 
-    overtake(e);
+    overtake_text(e);
     drop_undone(e);
     if (!(join && e->open && e->step_count)) {
         if (e->step_count == IM_EDIT_STEPS) drop_oldest(e);
@@ -237,6 +242,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
 /* What the user brings in: within the limit, in the case that is asked for. A line end at the end of the selection stays. */
 static im_edit_result bring(im_edit *e, uint32_t anchor, uint32_t active, const char *utf8, size_t len, bool join) {
     if (e->read_only) return IM_EDIT_SAME;
+    if (len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     uint32_t start = anchor < active ? anchor : active, end = anchor < active ? active : anchor;
     arriving in = {.from = utf8, .len = len, .many_lines = e->many_lines, .casing = e->casing, .units = UINT32_MAX};
     bool only_line_end = len == 1u && (utf8[0] == '\n' || utf8[0] == '\r');
@@ -345,7 +351,7 @@ bool im_edit_can_redo(const im_edit *e) { return e->step_done < e->step_count; }
 
 im_edit_result im_edit_undo(im_edit *e) {
     if (e->read_only || !im_edit_can_undo(e)) return IM_EDIT_SAME;
-    overtake(e);
+    overtake_text(e);
     uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
     const im_edit_step *step = &e->steps[--e->step_done];
     for (uint32_t i = end; i-- > step->first;) {
@@ -360,7 +366,7 @@ im_edit_result im_edit_undo(im_edit *e) {
 
 im_edit_result im_edit_redo(im_edit *e) {
     if (e->read_only || !im_edit_can_redo(e)) return IM_EDIT_SAME;
-    overtake(e);
+    overtake_text(e);
     const im_edit_step *step = &e->steps[e->step_done++];
     uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
     for (uint32_t i = step->first; i < end; i++) {
@@ -379,8 +385,11 @@ static uint32_t between(const im_edit *e, uint32_t at) {
 }
 
 void im_edit_select(im_edit *e, uint32_t anchor, uint32_t active) {
-    e->anchor = between(e, anchor);
-    e->active = between(e, active);
+    anchor = between(e, anchor);
+    active = between(e, active);
+    if (anchor != e->anchor || active != e->active) overtake(e);
+    e->anchor = anchor;
+    e->active = active;
 }
 
 void im_edit_move(im_edit *e, uint32_t anchor, uint32_t active) {

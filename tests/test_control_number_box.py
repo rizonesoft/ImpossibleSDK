@@ -455,7 +455,7 @@ class Control(Built):
     def test_template(self):
         with NumberBox(self.exe) as box:
             is_ = box("template")
-            self.assertTrue(is_["there"])
+            self.assertTrue(is_["there"], "IM_NUMBER_BOX_TEMPLATE_KEY is no key of im_templates")
             self.assertEqual(is_["states"], ["Normal", "Disabled", "SpinButtonsCollapsed", "SpinButtonsVisible", "SpinButtonsPopup", "UpSpinButtonEnabled", "UpSpinButtonDisabled",
                                              "DownSpinButtonEnabled", "DownSpinButtonDisabled"])
 

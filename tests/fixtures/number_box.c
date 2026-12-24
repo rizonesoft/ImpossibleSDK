@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
             continue;
         } else if (!strcmp(word, "template")) {
             bool there = false;
-            for (int i = 0; i < IM_TEMPLATE_COUNT; i++) there = there || (im_templates[i].key && !strcmp(im_templates[i].key, im_template_number_box()));
+            for (int i = 0; i < IM_TEMPLATE_COUNT; i++) there = there || (im_templates[i].key && !strcmp(im_templates[i].key, im_template_number_box()) && !strcmp(im_templates[i].key, IM_NUMBER_BOX_TEMPLATE_KEY));
             printf("{\"there\": %s, \"states\": [", there ? "true" : "false");
             char names[] = IM_NUMBER_BOX_STATES ",SpinButtonsNowhere"; /* the last is of no template */
             bool first = true;

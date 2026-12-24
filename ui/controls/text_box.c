@@ -59,6 +59,8 @@ static void copy(char *to, const char *from, size_t n) {
 }
 
 static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
+static bool keep_composition(im_text_box *tb, uint32_t now_ms);
+static void tell_peer(im_text_box *tb);
 static void tell_host(im_text_box *tb);
 
 static bool usable(const im_text_box *tb) {
@@ -362,6 +364,9 @@ static bool im_state_common(im_text_box *tb, uint32_t now_ms) {
     did = im_engine_states_go_to(&tb->sm, clear ? "ButtonVisible" : "ButtonCollapsed", now_ms) || did;
     did = im_engine_states_go_to(&tb->clear_sm, !usable(tb) ? "Disabled" : tb->clear_pressed ? "Pressed" : tb->clear_over ? "PointerOver" : "Normal", now_ms) || did;
     if (moved) place_all(tb, now_ms);
+    im_peer_info info; /* a part of the window that holds it may have been switched off or on */
+    if (has_peer(tb) && im_peer_get_info(tb->peer_tree, tb->peer_id, &info) == IM_PEER_OK &&
+        usable(tb) != ((info.state_flags & IM_PEER_STATE_ENABLED) != 0u)) tell_peer(tb);
     return did || moved;
 }
 
@@ -418,8 +423,8 @@ static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t
         tb->para_stale = true;
         tb->grippers = false;
         (void)im_state_common(tb, now_ms);
-        place_all(tb, now_ms);
     }
+    if (tb->para_stale) place_all(tb, now_ms); /* also when a composition went while the program selected something */
     im_caret_blink_notify_activity(&tb->blink, now_ms);
     if (follow) reveal(tb, now_ms);
     tell_host(tb);
@@ -467,7 +472,7 @@ static bool select_to(im_text_box *tb, uint32_t anchor, uint32_t active, im_care
 
 static bool clipboard_has_text(const im_text_box *tb) {
     size_t need = 0;
-    return tb->host && im_engine_host_clipboard_get_utf8(tb->host, NULL, 0u, &need) == IM_HOST_OK && need > 0;
+    return tb->host && im_engine_host_clipboard_get_utf8(tb->host, NULL, 0u, &need) == IM_HOST_OK && need > 0 && need <= MAX_CLIPBOARD_BYTES;
 }
 
 bool im_text_box_can(const im_text_box *tb, im_text_box_command command) {
@@ -532,6 +537,8 @@ static bool paste_in(im_text_box *tb, uint32_t now_ms) {
 
 bool im_text_box_do(im_text_box *tb, im_text_box_command command, uint32_t now_ms) {
     if (!im_text_box_can(tb, command)) return false;
+    /* What is being composed stands at a place in the text as it is: it goes into the text before anything else changes that. */
+    if (tb->composed_len && (!keep_composition(tb, now_ms) || !im_text_box_can(tb, command))) return true;
     const before was = stand(tb);
     before undone = was;
     undone.undone = true;
@@ -947,7 +954,7 @@ static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im
         uint32_t character;
         if (!inside) return false;
         *repaint = true;
-        if (!take_focus(tb, focus, now_ms)) return true;
+        if (!keep_composition(tb, now_ms) || !take_focus(tb, focus, now_ms)) return true;
         /* A selection stays wherever it is asked for, as in a real TextBox; without one the caret goes there first. */
         if (tb->edit.anchor == tb->edit.active && hit(tb, x, y, &pos, &character) && (pos.byte_offset < im_edit_start(&tb->edit) || pos.byte_offset > im_edit_end(&tb->edit))) {
             bool gone = false, *outer = tb->destroyed;
@@ -1151,13 +1158,14 @@ static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_f
         tb->touching = tb->clear_pressed = false;
         *repaint = im_state_common(tb, now_ms);
     }
-    if (!tb->held) *repaint = im_scroll_view_on_event(&tb->view, ev, tb->para_scale) || *repaint;
+    if (!tb->held || !mine) *repaint = im_scroll_view_on_event(&tb->view, ev, tb->para_scale) || *repaint;
     if (ev->kind != IM_INPUT_POINTER_UP || !touched) return touched || *repaint;
     const bool stayed = tb->touching, held = tb->held, clear = tb->clear_pressed;
     tb->touching = tb->held = tb->clear_pressed = false;
     *repaint = true;
-    if (held) (void)ask_menu(tb, x, y);
-    else if (stayed && clear) (void)clear_all(tb, now_ms);
+    if (held) {
+        if (keep_composition(tb, now_ms)) (void)ask_menu(tb, x, y);
+    } else if (stayed && clear) (void)clear_all(tb, now_ms);
     else if (stayed) tap(tb, ev, x, y, focus, now_ms);
     return true;
 }
@@ -1193,7 +1201,11 @@ bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bou
     }
     default: break;
     }
-    if (!usable(tb)) return false;
+    if (!usable(tb)) { /* what holds it is let go, also when it was switched off from above */
+        let_go(tb);
+        if (ev->kind == IM_INPUT_POINTER_UP && ev->device == IM_DEVICE_TOUCH) (void)im_scroll_view_on_event(&tb->view, ev, scale);
+        return false;
+    }
     const im_fixed x = fit((int64_t)ev->dev_x * IM_ONE / scale), y = fit((int64_t)ev->dev_y * IM_ONE / scale);
     switch (ev->kind) {
     case IM_INPUT_KEY_DOWN: return tb->focused && on_key(tb, ev, now_ms, repaint);
@@ -1362,7 +1374,7 @@ static void tell_peer(im_text_box *tb) {
     im_peer_info info;
     if (im_peer_get_info(tb->peer_tree, tb->peer_id, &info) != IM_PEER_OK) return;
     uint32_t flags = info.state_flags & ~(uint32_t)(IM_PEER_STATE_ENABLED | IM_PEER_STATE_READONLY);
-    flags |= (tb->is_enabled ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u);
+    flags |= (usable(tb) ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u);
     (void)im_peer_set_state_flags(tb->peer_tree, tb->peer_id, flags);
     if (tb->focused) (void)im_peer_set_focus(tb->peer_tree, tb->peer_id);
     else if (tb->peer_tree->focused_peer == tb->peer_id) (void)im_peer_set_focus(tb->peer_tree, IM_PEER_NONE);
@@ -1378,25 +1390,30 @@ void im_text_box_set_labels(im_text_box *tb, const char *header, const char *pla
     /* TextBoxAutomationPeer_Partial.cpp: a box without a header is named by its placeholder. */
     const char *name = header && header[0] ? header : placeholder;
     (void)im_peer_set_header(tb->peer_tree, tb->peer_id, name ? name : "", length(name));
+    if (has_peer(tb)) (void)im_peer_set_help_text(tb->peer_tree, tb->peer_id, tb->description ? tb->description : "", length(tb->description));
 }
 
-bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
-    if (!tb || (!utf8 && len) || (len && !valid_utf8(utf8, len))) return false;
+static im_edit_result put_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
     const before was = stand(tb);
     no_composition(tb);
     const im_edit_result result = im_edit_set_text(&tb->edit, utf8 ? utf8 : "", len);
-    if (result == IM_EDIT_NO_MEMORY) return false;
-    if (result == IM_EDIT_OVERTAKEN) return true;
+    if (result == IM_EDIT_OVERTAKEN) return result;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
     bool alive;
     if (result == IM_EDIT_CHANGED) (void)settle(tb, was, true, true, now_ms, &alive);
     else place_all(tb, now_ms);
-    return true;
+    return result;
+}
+
+bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
+    if (!tb || (!utf8 && len) || len > IM_EDIT_LONGEST || !valid_utf8(utf8, len)) return false;
+    const im_edit_result result = put_text(tb, utf8, len, now_ms);
+    return result != IM_EDIT_NO_MEMORY && result != IM_EDIT_REFUSED;
 }
 
 void im_text_box_select(im_text_box *tb, uint32_t anchor, uint32_t active) {
-    if (!tb) return;
+    if (!tb || !keep_composition(tb, tb->blink.last_activity_ms)) return;
     const before was = stand(tb);
     bool alive;
     im_edit_select(&tb->edit, anchor, active);
@@ -1533,14 +1550,17 @@ void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_
 
 /* ---- Time. ---- */
 
+static int64_t beyond(im_fixed at, im_fixed from, im_fixed to) {
+    return at < from ? (int64_t)at - from : at > to ? (int64_t)at - to : 0;
+}
+
 /* A mouse that is held outside of the text draws it along, the faster the farther it is. */
 static bool drag_on(im_text_box *tb, uint32_t now_ms) {
     const im_rect seen = im_scroll_view_viewport(&tb->view);
     const im_scroller_axis *a = tb->view.scroller.axis;
     if (!tb->selecting || now_ms - tb->drag_ms < SCROLL_MS) return false;
     tb->drag_ms = now_ms;
-    int64_t by[2] = {tb->drag_x < seen.left ? tb->drag_x - seen.left : tb->drag_x > seen.right ? tb->drag_x - seen.right : 0,
-                     tb->drag_y < seen.top ? tb->drag_y - seen.top : tb->drag_y > seen.bottom ? tb->drag_y - seen.bottom : 0};
+    int64_t by[2] = {beyond(tb->drag_x, seen.left, seen.right), beyond(tb->drag_y, seen.top, seen.bottom)};
     if (!by[0] && !by[1]) return false;
     if (tb->flow_rtl) by[0] = -by[0];
     const int64_t to[2] = {tb->base[0] + a[0].offset + by[0], tb->base[1] + a[1].offset + by[1]};
@@ -1568,7 +1588,9 @@ bool im_text_box_step(im_text_box *tb, uint32_t now_ms) {
     tb->destroyed = &gone;
     dirty = drag_on(tb, now_ms) || dirty;
     if (!gone && tb->touching && !tb->held && !tb->clear_pressed && now_ms - tb->drag_ms >= HOLD_MS) {
-        tb->held = true; /* it asks for the menu when it goes, and leaves the text as it is */
+        tb->held = true; /* it asks for the menu when it goes, and leaves the text as it is: it is no finger that scrolls any more */
+        const im_input_event left = {.kind = IM_INPUT_POINTER_CANCEL, .device = IM_DEVICE_TOUCH, .pointer_id = tb->pointer_id, .timestamp_ms = now_ms};
+        (void)im_scroll_view_on_event(&tb->view, &left, tb->para_scale);
     }
     if (gone) {
         if (outer) *outer = true;
@@ -1765,13 +1787,15 @@ static im_peer_result peer_set_value(im_peer_tree *tree, im_peer_id peer, IM_CON
     if (!tb || (!utf8 && len)) return IM_PEER_ERR_INVALID;
     if (!usable(tb)) return IM_PEER_ERR_DISABLED;
     if (tb->edit.read_only) return IM_PEER_ERR_READONLY;
-    if (len && !valid_utf8(utf8, len)) return IM_PEER_ERR_INVALID;
+    if (len > IM_EDIT_LONGEST) return IM_PEER_ERR_NO_MEMORY;
+    if (!valid_utf8(utf8, len)) return IM_PEER_ERR_INVALID;
     if (tb->edit.max_length && im_edit_units(utf8, len) > tb->edit.max_length) return IM_PEER_ERR_OUT_OF_RANGE;
     const bool was = tb->quiet;
     tb->quiet = true; /* the tree raises the change itself */
-    const bool ok = im_text_box_set_text(tb, utf8, len, tb->blink.last_activity_ms);
+    const im_edit_result result = put_text(tb, utf8, len, tb->blink.last_activity_ms);
     if (im_peer_is_alive(tree, peer)) tb->quiet = was;
-    return ok ? IM_PEER_OK : IM_PEER_ERR_NO_MEMORY;
+    /* What the program's own rule put there instead stands for what the client asked. */
+    return result == IM_EDIT_NO_MEMORY ? IM_PEER_ERR_NO_MEMORY : result == IM_EDIT_REFUSED ? IM_PEER_ERR_INVALID : IM_PEER_OK;
 }
 
 static im_peer_result peer_selection(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t *start, uint32_t *end) {
@@ -1818,7 +1842,7 @@ im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_p
     const im_peer_desc desc = {
         .role = IM_ROLE_EDIT,
         .state_flags = IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | IM_PEER_STATE_KEYBOARD_FOCUSABLE |
-                       (tb->is_enabled ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u),
+                       (usable(tb) ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u),
         .bounds = tb->bounds, .ui_node = tb->node, .inventory_id = IM_TEXT_BOX_INVENTORY_ID, .class_name = "TextBox",
         .header_text = name, .header_text_len = length(name), .help_text = tb->description,
         .pattern_mask = IM_PAT_VALUE | IM_PAT_TEXT, .pattern_ops = &PEER_OPS, .pattern_ctx = tb, .on_removed = peer_removed,

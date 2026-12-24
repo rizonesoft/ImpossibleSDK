@@ -14,20 +14,23 @@ extern "C" {
 /* The steps that are kept to be undone; the oldest goes when one more is made. */
 #define IM_EDIT_STEPS 100u
 
+/* The longest text, in bytes. What comes in may be no longer either. */
+#define IM_EDIT_LONGEST ((size_t)INT32_MAX - 1u)
+
 /* What became of an edit. */
 typedef enum im_edit_result {
     IM_EDIT_SAME = 0, /* nothing to do, no room left, or the text may not be changed */
     IM_EDIT_CHANGED,
     IM_EDIT_REFUSED,  /* the caller's own rule said no: the text and the selection stay, the undo steps are gone */
     IM_EDIT_NO_MEMORY, /* nothing was changed */
-    IM_EDIT_OVERTAKEN  /* the caller's own rule changed or ended the edit while it was asked: what it did stands, and e may be gone */
+    IM_EDIT_OVERTAKEN  /* the caller's own rule changed the text or the selection, or ended the edit, while it was asked: what it did stands, and e may be gone */
 } im_edit_result;
 
 /* The case that typed and pasted text gets (WinUI's CharacterCasing). */
 typedef enum im_edit_casing { IM_EDIT_CASE_AS_TYPED = 0, IM_EDIT_CASE_UPPER, IM_EDIT_CASE_LOWER } im_edit_casing;
 
-/* Asked with the whole text that an edit would leave, before it is made; false refuses it. It may change the edit, and end
-   it: then the edit that it was asked about does not happen. */
+/* Asked with the whole text that an edit would leave, before it is made; false refuses it. It may change the edit or its selection,
+   and end it: then the edit that it was asked about does not happen. */
 typedef bool (*im_edit_allow_fn)(IM_CONTEXT void *ctx, const char *utf8, size_t len);
 
 /* One change inside a step: at `at`, old_len bytes became new_len bytes. */
@@ -63,7 +66,7 @@ typedef struct im_edit {
     char *kept;
     uint32_t kept_len, kept_cap;
     bool open; /* what is typed next belongs to the last step */
-    bool *overtaken; /* while the rule is asked: set by what changes or ends the text */
+    bool *overtaken; /* while the rule is asked: set by what changes the text or the selection, or ends the edit */
     uint32_t turn;   /* another one each time that a text is typed, brought in or set, the same letters too */
 } im_edit;
 
