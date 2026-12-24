@@ -9,7 +9,7 @@ static void bidi_memzero(void *dst, size_t n) {
 }
 
 bool im_bidi_is_valid_base_dir(im_bidi_base_dir dir) {
-    return dir == IM_BIDI_BASE_LTR || dir == IM_BIDI_BASE_RTL || dir == IM_BIDI_BASE_AUTO;
+    return dir == IM_BIDI_BASE_LTR || dir == IM_BIDI_BASE_RTL || dir == IM_BIDI_BASE_AUTO || dir == IM_BIDI_BASE_AUTO_RTL;
 }
 
 bool im_bidi_is_format_control(uint32_t cp) {
@@ -45,6 +45,18 @@ void im_bidi_para_free(im_allocator alloc, im_bidi_para *para) {
     bidi_memzero(para, sizeof(*para));
 }
 
+/* UAX #9 P2: whether a character outside of the isolates gives the paragraph its direction. */
+static bool has_direction(const uint32_t *cps, size_t count) {
+    size_t depth = 0u;
+    for (size_t i = 0u; i < count; i++) {
+        const im_bidi_class cls = im_unicode_bidi_class(cps[i]);
+        if (cls == IM_BIDI_LRI || cls == IM_BIDI_RLI || cls == IM_BIDI_FSI) depth++;
+        else if (cls == IM_BIDI_PDI) depth -= depth > 0u;
+        else if (!depth && (cls == IM_BIDI_L || cls == IM_BIDI_R || cls == IM_BIDI_AL)) return true;
+    }
+    return false;
+}
+
 bool im_bidi_para_resolve(im_allocator alloc, const char *utf8, size_t utf8_len,
                           im_bidi_base_dir base_dir, im_bidi_para *out) {
     if (!out) return false;
@@ -54,7 +66,7 @@ bool im_bidi_para_resolve(im_allocator alloc, const char *utf8, size_t utf8_len,
     if (utf8_len > (size_t)UINT32_MAX) return false;
 
     if (utf8_len == 0u) {
-        out->resolved_base = (base_dir == IM_BIDI_BASE_RTL) ? 1u : 0u;
+        out->resolved_base = (base_dir == IM_BIDI_BASE_RTL || base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;
         out->has_rtl = (out->resolved_base != 0u);
         return true;
     }
@@ -100,6 +112,7 @@ bool im_bidi_para_resolve(im_allocator alloc, const char *utf8, size_t utf8_len,
         pos += (size_t)clen;
     }
 
+    if (base_dir == IM_BIDI_BASE_AUTO_RTL) base_dir = has_direction(cps, n) ? IM_BIDI_BASE_AUTO : IM_BIDI_BASE_RTL;
     int8_t resolved_base = 0;
     im_unicode_error uerr = im_unicode_bidi_resolve(cps, n, (int8_t)base_dir,
                                                     scratch, scratch_bytes,

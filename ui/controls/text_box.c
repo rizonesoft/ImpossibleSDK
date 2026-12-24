@@ -127,27 +127,36 @@ static bool edit_para(im_text_box *tb, const char *now, uint32_t len) {
     return im_paragraph_edit(&tb->para, head, old - tail, now + head, len - tail - head, NULL, 0u);
 }
 
-/* Lay the text out for a width in pixels, which only a text that wraps has. False without a font or memory: then nothing of it is current. */
+/* TextReadingOrder is DetectFromContent: whether a line is of a paragraph that reads from the right. */
+static bool reads_from_right(const im_paragraph *p) {
+    for (uint32_t i = 0; i < p->line_count; i++)
+        if (p->lines[i].base_level & 1u) return true;
+    return false;
+}
+
+/* Lay the text out for a width in pixels, each paragraph at the side where it begins. False without a font or memory: then nothing
+   of it is current. */
 static bool lay_text(im_text_box *tb, im_fixed width) {
     if (!tb->font || tb->para_scale <= 0) return false;
-    if (!tb->wrap) width = 0;
-    else if (width < IM_ONE) width = IM_ONE;
+    if (width < IM_ONE) width = IM_ONE;
     const im_fixed size = scaled(scaled(tb->font_size, tb->text_scale), tb->para_scale);
-    const im_para_align align = tb->flow_rtl ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT;
+    const im_bidi_base_dir base_dir = tb->flow_rtl ? IM_BIDI_BASE_AUTO_RTL : IM_BIDI_BASE_AUTO;
     const im_para_wrap wrap = tb->wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
     const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback &&
-                      tb->para_size == size && tb->para_width == width &&
-                      tb->para.style.align == align && tb->para.style.wrap == wrap;
+                      tb->para_size == size && tb->para.style.base_dir == base_dir && tb->para.style.wrap == wrap &&
+                      (tb->para_width == width || (!tb->wrap && tb->para.style.align == IM_PARA_ALIGN_LEFT));
     if (fits && !tb->para_stale) return true;
     uint32_t len;
-    bool owned, ok;
+    bool owned, ok = false;
     char *text = shown_text(tb, &len, &owned);
     if (!text) return false;
-    if (fits) {
-        ok = edit_para(tb, text, len);
-    } else {
+    if (fits) ok = edit_para(tb, text, len);
+    /* Lines from the left all begin at 0, whatever the width, and an edit moves none of them: the others are laid out for it. */
+    im_para_align align = tb->flow_rtl ? IM_PARA_ALIGN_START : IM_PARA_ALIGN_LEFT;
+    for (bool again = !fits || (ok && align == IM_PARA_ALIGN_LEFT && tb->para.style.align == align && reads_from_right(&tb->para)); again;) {
+        if (fits) align = IM_PARA_ALIGN_START;
         const im_para_run run = {.byte_end = len, .font = tb->font, .font_size = size, .kerning = true, .fallback = tb->fallback};
-        const im_para_style style = {.max_width = width, .align = align, .wrap = wrap, .base_dir = IM_BIDI_BASE_AUTO};
+        const im_para_style style = {.max_width = tb->wrap ? width : 0, .min_width = width, .align = align, .wrap = wrap, .base_dir = base_dir};
         im_paragraph next;
         ok = im_paragraph_build(&next, tb->alloc, text, len, &run, 1u, &style);
         if (ok) {
@@ -159,6 +168,8 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
             tb->para_size = size;
             tb->para_width = width;
         }
+        again = ok && align == IM_PARA_ALIGN_LEFT && reads_from_right(&tb->para);
+        if (again) align = IM_PARA_ALIGN_START;
     }
     if (owned) tb->alloc.free(tb->alloc.ctx, text, (size_t)len + 1u);
     tb->para_stale = !ok;
@@ -223,17 +234,16 @@ static void measure_text(im_text_box *tb) {
     tb->total[0] = tb->total[1] = 0;
     if (!current(tb)) return;
     int64_t far = 0;
-    /* The right edge that the lines of a text without a width stand at is that of the longest one. */
-    tb->right_edge = tb->wrap ? tb->para.effective_max_w : 0;
+    /* The right edge of a text that does not wrap is that of the longest line, or of the place where that is wider. */
+    tb->right_edge = tb->wrap ? tb->para.effective_max_w : tb->para.style.align == IM_PARA_ALIGN_START ? tb->para_width : 0;
     for (uint32_t i = 0; i < tb->para.line_count && !tb->wrap; i++) {
         const im_para_line *l = &tb->para.lines[i];
         if (l->x + l->width > tb->right_edge) tb->right_edge = l->x + l->width;
     }
     for (uint32_t i = 0; i < tb->para.line_count && !tb->wrap; i++) {
         const im_para_line *l = &tb->para.lines[i];
-        const int64_t rest = l->full_width - l->width; /* spaces at the end, on the left of a line that is written from the right */
-        const int64_t way = tb->flow_rtl ? tb->right_edge - (l->x - (l->base_level & 1u ? rest : 0))
-                                         : l->x + (l->base_level & 1u ? l->width : l->full_width);
+        /* Spaces at the end stand on the left of a line that is written from the right, where a box from the left does not go. */
+        const int64_t way = !tb->flow_rtl && (l->base_level & 1u) ? l->width : l->full_width;
         if (way > far) far = way;
     }
     tb->total[0] = far ? to_dip(tb, far) + IM_ONE : 0; /* the caret stands after the last character */
@@ -297,7 +307,7 @@ static im_fixed caret_width(const im_text_box *tb) {
 static bool caret_at(const im_text_box *tb, im_caret_pos pos, im_caret_rect *out) {
     if (!current(tb) || !im_caret_rect_for_pos(&tb->para, pos, caret_width(tb), out)) return false;
     /* At the right edge, where a text from the right begins, it stands inside. */
-    if (tb->flow_rtl && out->x + out->width > tb->right_edge) out->x = tb->right_edge - out->width;
+    if (tb->para.style.align == IM_PARA_ALIGN_START && out->x + out->width > tb->right_edge) out->x = tb->right_edge - out->width;
     return true;
 }
 
@@ -744,10 +754,21 @@ static bool hit(const im_text_box *tb, im_fixed x, im_fixed y, im_caret_pos *pos
 
 enum { BY_CHARACTER, BY_WORD, BY_LINE, BY_PARAGRAPH, BY_ALL };
 
-/* What a click takes: in the text a word with the second and a paragraph with the third, and before the text a line with the first. */
-static uint8_t unit_of(const im_text_box *tb, im_fixed x) {
+/* What a click takes: in the text a word with the second and a paragraph with the third, and before the text a line with the first.
+   In a box from the right, before the text is also the place on the right of a line that stands on the left. */
+static uint8_t unit_of(const im_text_box *tb, im_fixed x, im_fixed y) {
     const im_rect seen = im_scroll_view_viewport(&tb->view);
-    if (tb->flow_rtl ? x >= seen.right : x < seen.left) return tb->click_count == 1u ? BY_LINE : tb->click_count == 2u ? BY_PARAGRAPH : BY_ALL;
+    bool before = tb->flow_rtl ? x >= seen.right : x < seen.left;
+    if (tb->flow_rtl && current(tb)) {
+        int64_t left, top;
+        im_caret_hit h;
+        text_origin(tb, &left, &top);
+        if (im_caret_hit_test(&tb->para, to_px(tb, x) - left, to_px(tb, y) - top, &h)) {
+            const im_para_line *l = &tb->para.lines[h.line_index];
+            before = before || (!(l->base_level & 1u) && to_px(tb, x) - left >= l->x + l->full_width);
+        }
+    }
+    if (before) return tb->click_count == 1u ? BY_LINE : tb->click_count == 2u ? BY_PARAGRAPH : BY_ALL;
     return tb->click_count == 1u ? BY_CHARACTER : tb->click_count == 2u ? BY_WORD : BY_PARAGRAPH;
 }
 
@@ -861,7 +882,7 @@ static bool press(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixe
     count_click(tb, x, y, CLICK_WAY, time_of(ev, now_ms));
     tb->has_preferred_x = false;
     if (!hit(tb, x, y, &pos, &character)) return false;
-    tb->range_unit = unit_of(tb, x);
+    tb->range_unit = unit_of(tb, x, y);
     if (tb->range_unit != BY_CHARACTER) {
         range_at(tb, pos.byte_offset, character, tb->range_unit, &tb->range_start, &tb->range_end);
         return select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
@@ -892,7 +913,7 @@ static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im
         if (!inside || tb->selecting || tb->clear_pressed) return false;
         *repaint = true;
         if (!keep_composition(tb, now_ms) || !take_focus(tb, focus, now_ms)) return true;
-        if (tb->clear_visible && contains(tb->parts.clear, x, y)) {
+        if (over_clear && tb->clear_visible) { /* a press that brings the focus was on the text: the button comes under it only then */
             tb->clear_pressed = tb->clear_over = true;
             tb->pointer_id = ev->pointer_id;
             (void)im_state_common(tb, now_ms);

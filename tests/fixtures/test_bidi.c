@@ -294,7 +294,17 @@ static bool test_bidi_unit_and_edge_cases(void) {
     /* Invalid base_dir and NULL output rejected with zero leaks. */
     im_bidi_para bp;
     if (im_bidi_is_valid_base_dir((im_bidi_base_dir)2)) return fail("invalid base_dir 2 accepted");
-    if (im_bidi_is_valid_base_dir((im_bidi_base_dir)-2)) return fail("invalid base_dir -2 accepted");
+    if (im_bidi_is_valid_base_dir((im_bidi_base_dir)-3)) return fail("invalid base_dir -3 accepted");
+    /* AUTO_RTL is AUTO but for a text in which nothing has a direction, also within an isolate. */
+    static const struct { const char *text; uint8_t base; } TOWARDS[] = {{"", 1u}, {"12 + 3", 1u}, {"12 a", 0u}, {"12 \xd7\xa9 a", 1u}, {"\xe2\x81\xa6" "a" "\xe2\x81\xa9 1", 1u}};
+    for (size_t i = 0; i < sizeof TOWARDS / sizeof *TOWARDS; i++) {
+        size_t len = 0;
+        while (TOWARDS[i].text[len]) len++;
+        if (!im_bidi_para_resolve(alloc, TOWARDS[i].text, len, IM_BIDI_BASE_AUTO_RTL, &bp)) return fail("AUTO_RTL refused");
+        const bool right = bp.resolved_base == TOWARDS[i].base;
+        im_bidi_para_free(alloc, &bp);
+        if (!right) return fail("AUTO_RTL took the wrong direction");
+    }
     if (im_bidi_para_resolve(alloc, "abc", 3u, (im_bidi_base_dir)7, &bp)) return fail("bad base_dir should fail");
     if (ta.live_blocks != 0) return fail("leak on invalid base_dir");
 

@@ -49,6 +49,7 @@ title: "TODO-02 -- Text Engine"
 | 15 | §13 | Indic and Southeast Asian scripts | §10, §11 | [ ] |
 | 16 | §14 | Colour glyphs and emoji | §8, T01 §11, T01 §13 | [ ] |
 | 17 | §17 | Authored optical grid selection for im_icon_draw | §6 | [x] |
+| 18 | §18 | Text as heavy as WinUI draws it | §2 | [ ] |
 
 ## 1. Bundled fonts and font lookup
 
@@ -586,6 +587,31 @@ Allow callers of `im_icon_draw` / `im_icon_draw_ex` to select an explicit author
 
 > **Verified:** 2026-12-18 | §17 | ac2779c80e6850993bf3c5dde256f6ca3e9eaef1
 > **Review:** `docs/reviews/d01-t02-s17.json`
+
+## 18. Text as heavy as WinUI draws it
+
+Give the gray antialiasing of glyphs the contrast and gamma that DirectWrite gives it, so that a text is as heavy as in WinUI. Found on 2026-12-24 by the live comparison of the text box (D05 T01 §9): white text on dark has a fifth less ink than WinUI's at 100 percent. The same correction, worked out in `as_directwrite` of `tests/text_window.py`, brings eight frames within 1 percent of WinUI. Dark text on light stays nearly as it is, because there the contrast and the gamma cancel each other.
+
+**Phase:** 3
+**Needs:** windows-host, display-session
+**Surface:** yes
+**Fidelity:** real WinUI at the commit in `tools/winui/pin.json`, drawn by `reference/`; DirectWrite's gamma 1.8 and enhanced contrast 1.0 for gray antialiasing, as published in `src/renderer/atlas/dwrite.hlsl` of Windows Terminal.
+**Job:** the user reads text on a light, a dark and a contrast ground.
+**Treatment:** the weight of WinUI's text at 100, 150, 200 and 300 percent; icons and shapes keep their own coverage.
+**Chrome:** none of its own.
+**Threat model:** Portable `ui/glyphs.c` (no OS calls, no floats, no libc) called from C23 and C++23 programs; the colour of a text may be any 32-bit value and the coverage any that the rasterizer gives. No file is opened.
+
+**Build order:**
+
+1. Correct the coverage of glyphs by the colour of the text in `ui/glyphs.c`. Done when: a table of 256 coverages and 5 lightnesses equals the formula within 1 of 255.
+2. Compare with real WinUI in `tests/test_live.py`. Done when: the text of the text box frames has WinUI's ink within 5 percent without `as_directwrite`.
+
+- [ ] Correct the coverage by the lightness of the text's colour in `ui/glyphs.c`, once for each colour and not for each pixel. Done when: the table equals the formula, coverage 0 and 1 stay as they are, and drawing a page of text takes no more than 5 percent longer. Cheaper substitute: a bolder font.
+- [ ] Take `as_directwrite` out of `tests/text_window.py`. Done when: the frames in light, dark and contrast pass without it. Cheaper substitute: a wider limit.
+- [ ] Draw the committed pictures anew whose text is on a dark ground, and tell the applications that pin the SDK. Done when: `python3 tools/build.py` exits 0 and each change is one of text alone. Cheaper substitute: a limit in the tests.
+- [ ] Commit: `ui: text as heavy as WinUI draws it`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the table test fails when the correction is taken out.
 
 ## Verification
 

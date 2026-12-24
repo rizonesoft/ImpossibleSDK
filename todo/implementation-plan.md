@@ -100,7 +100,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1211
+Sections: 127 | Checklist items: 1215
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -115,6 +115,7 @@ Sections: 126 | Checklist items: 1211
 | [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 6     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
+| [ ]    | D01 T02 §18 | Text as heavy as WinUI draws it                       | windows-host, display-session | 4     |
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
 | [x]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
@@ -364,6 +365,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 118/302 verified sections, 63 ready to run now.
+Progress: 118/303 verified sections, 64 ready to run now.
 
-Checklist: 777/2159 items completed (includes Commit items).
+Checklist: 777/2163 items completed (includes Commit items).

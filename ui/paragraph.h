@@ -17,7 +17,8 @@ typedef enum im_para_align {
     IM_PARA_ALIGN_LEFT = 0,
     IM_PARA_ALIGN_CENTER = 1,
     IM_PARA_ALIGN_RIGHT = 2,
-    IM_PARA_ALIGN_JUSTIFY = 3
+    IM_PARA_ALIGN_JUSTIFY = 3,
+    IM_PARA_ALIGN_START = 4 /* each paragraph at the side where its own direction begins */
 } im_para_align;
 
 /* Line wrapping policy matching WinUI TextWrapping. */
@@ -86,7 +87,8 @@ typedef struct im_para_style {
     const im_fixed *tab_stops;     /* strictly increasing 16.16 x positions, or NULL */
     uint32_t tab_stop_count;
     im_fixed default_tab_width;    /* 16.16 pixels; <= 0 defaults to 4 * space advance of run 0 */
-    im_bidi_base_dir base_dir;     /* paragraph base direction (0 = LTR, 1 = RTL, -1 = AUTO) */
+    im_bidi_base_dir base_dir;     /* paragraph base direction (0 = LTR, 1 = RTL, -1 = AUTO, -2 = AUTO_RTL) */
+    im_fixed min_width;            /* 16.16 pixels; without a max_width the lines are aligned within this or the longest of them */
 } im_para_style;
 
 /* One positioned glyph in a laid-out paragraph. X and Y use 64-bit 48.16 fixed-point pixels so
