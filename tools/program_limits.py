@@ -525,7 +525,7 @@ def on_a_disk(program, made):
     made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
-    return str(shutil.copy2(program, folder))
+    return shutil.copyfile(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
 
 
 def inside(command, only, limits, within):
@@ -536,8 +536,7 @@ def inside(command, only, limits, within):
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, beside = None, Path(command[0]).parent
-    made = [home := tempfile.mkdtemp(prefix="impossible-limits-")]
+    program, made, beside = None, [], Path(command[0]).parent
     late = threading.Timer(within, _thread.interrupt_main)
     late.daemon = True
     try:
@@ -545,6 +544,7 @@ def inside(command, only, limits, within):
         command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
+            made.append(home := tempfile.mkdtemp(prefix="impossible-limits-"))  # each start is a first one
             program = Program(command, home, beside)
             starts.append(program.open())
             waits += program.waits

@@ -32,6 +32,12 @@ def together(arguments):
         return list(pool.map(lambda each: limits.measure(FIXTURE, each, only="resources"), arguments))
 
 
+def windows(code, *arguments):
+    """What this code prints in Windows' own Python."""
+    python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
+    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+
+
 def words(result, names):
     return limits.judge(result, only(names))
 
@@ -171,7 +177,8 @@ class Verdict(unittest.TestCase):
         with mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True), \
                 mock.patch.object(limits.os.path, "realpath", side_effect=lambda path: links.get(path, path)), \
                 mock.patch.object(limits.tempfile, "mkdtemp", return_value=r"C:\near") as asked, \
-                mock.patch.object(limits.shutil, "copy2", side_effect=lambda source, to: to + "\\" + source.rsplit("\\", 1)[1]) as copied:
+                mock.patch.object(limits.shutil, "copyfile", side_effect=lambda source, to: to) as copied, \
+                mock.patch.multiple(limits.os.path, join=lambda *parts: "\\".join(parts), basename=lambda path: path.rsplit("\\", 1)[1]):
             made = []
             self.assertEqual(limits.on_a_disk(r"C:\built\x.exe", made), r"C:\built\x.exe")
             self.assertEqual((made, asked.call_count, copied.call_count), ([], 0, 0))
@@ -186,6 +193,34 @@ class Verdict(unittest.TestCase):
                         limits.on_a_disk(source, made)
                     self.assertEqual(made, [near])  # which is taken away all the same
             self.assertEqual(copied.call_count, 2)
+
+    def test_a_copy_of_a_program_that_can_only_be_read_can_be_taken_away(self):
+        with tempfile.TemporaryDirectory() as at:
+            program = Path(at) / "x.exe"
+            program.write_bytes(b"MZ")
+            program.chmod(0o444)
+            self.addCleanup(lambda: program.exists() and program.chmod(0o644))
+            made = []
+            with mock.patch.object(limits, "on_a_share", side_effect=lambda path: Path(path) == program):
+                copied = limits.on_a_disk(program, made)
+            self.addCleanup(limits.shutil.rmtree, made[0])
+            self.assertEqual(Path(copied).read_bytes(), b"MZ")
+            self.assertTrue(os.access(copied, os.W_OK) and Path(copied).stat().st_mode & 0o200)
+            program.chmod(0o644)
+
+    def test_each_start_has_user_folders_of_its_own_and_none_of_them_stays(self):
+        homes, times = [], iter((900, 900, 100))
+
+        def started(command, home, beside):
+            self.assertEqual(list(Path(home).iterdir()), [])
+            (Path(home) / "cache").write_text("warm")
+            homes.append(Path(home))
+            return mock.Mock(waits=[], **{"open.side_effect": lambda: next(times), "first_memory.side_effect": limits.NotMeasured("enough")})
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=started), mock.patch.object(limits.time, "sleep"), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 600), 2)
+        self.assertEqual(len(set(homes)), 3)
+        self.assertEqual([home for home in homes if home.exists()], [])
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
@@ -243,18 +278,17 @@ class RealWindow(unittest.TestCase):
         settings, started = written.read_text(encoding="utf-16-le").splitlines()
         self.assertRegex(settings, r"\\impossible-limits-(?!program-)[^\\]+$")
         # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
-        built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
-        self.assertRegex(started, r"^[A-Z]:\\.*\\impossible-limits-program-[^\\]+\\test-input-time\.exe$" if built.startswith("\\\\") else r"^[A-Z]:\\.*\\test-input-time\.exe$")
+        built, tools = (str(path) if os.name == "nt" else private_desktop._wsl_to_win(path) for path in (FIXTURE, ROOT / "tools"))
+        share = windows("import sys; sys.path.insert(0, sys.argv[1]); import program_limits; print(program_limits.on_a_share(sys.argv[2]))", tools, built)
+        staged = r"\\impossible-limits-program-[^\\]+\\test-input-time\.exe$"
+        (self.assertRegex if share == "True" else self.assertNotRegex)(started, staged)
+        self.assertRegex(started, r"\\test-input-time\.exe$")
         self.assertNotEqual(started.rpartition("\\")[0], settings)  # the user folders stay empty
 
     def test_time_that_runs_out_leaves_no_folder_behind(self):
-        python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
-
-        def windows(code, *arguments):
-            return subprocess.run([*python, "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
         temporary = windows("import tempfile; print(tempfile.mkdtemp())")
         self.addCleanup(windows, "import shutil, sys; shutil.rmtree(sys.argv[1])", temporary)
-        with mock.patch.dict(os.environ, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TEMP", "TMP")))), \
+        with mock.patch.dict(os.environ, TMPDIR=temporary, TEMP=temporary, TMP=temporary, WSLENV=":".join(filter(None, (os.environ.get("WSLENV"), "TMPDIR", "TEMP", "TMP")))), \
                 self.assertRaisesRegex(limits.NotMeasured, "no end within 8 s"):
             limits.measure(FIXTURE, ["--start-wait", "60000"], only="time", timeout=8)
         self.assertEqual(windows("import os, sys; print([name for name in os.listdir(sys.argv[1]) if name.startswith('impossible-limits-')])", temporary), "[]")
