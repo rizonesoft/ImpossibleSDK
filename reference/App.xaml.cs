@@ -1018,7 +1018,9 @@ public partial class App : Application
             case "PresenterClip" when el is ScrollView open && !val.GetBoolean():
             {
                 // CanContentRenderOutsideBounds, which this package lacks, takes away the clip that ScrollPresenter gives itself when it
-                // is arranged, and does nothing else. So here the clip goes, and the view stays the one that is measured.
+                // is arranged, and its state ContentNotClipped the round corners of PART_Root, which clip as well. So here both go, and
+                // the view stays the one that is measured.
+                open.CornerRadius = default;
                 open.Loaded += (_, _) =>
                 {
                     var presenter = open.ScrollPresenter;
