@@ -12,6 +12,7 @@ interface and code fonts and the wallpaper are read from the checkout's resource
 wordmark's font (Plus Jakarta Sans, OFL) from Google Fonts while rendering.
 """
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -28,7 +29,7 @@ BRAND = ROOT / "brand"
 SMALL = (16, 20, 24, 32)
 LARGE = (48, 64, 128, 256)
 SHAPES = {"{http://www.w3.org/2000/svg}" + name for name in ("svg", "defs", "linearGradient", "stop", "path", "rect", "circle")}
-ASIDE = "build/sdk-identity"  # in the checkout of Impossible Brand, outside its art, where Git and its pack do not look
+WORDS = {"cx", "cy", "d", "fill", "gradientUnits", "height", "id", "offset", "r", "rx", "stop-color", "stop-opacity", "stroke", "stroke-linecap", "stroke-linejoin", "stroke-opacity", "stroke-width", "viewBox", "width", "x", "x1", "x2", "y", "y1", "y2"}  # every attribute the drawings use
 TAG = "One small C kit for Windows programs that Impossible&nbsp;OS will run&nbsp;too."
 
 def icon(size):
@@ -156,39 +157,35 @@ def still(path):
         parts = [] if re.search(r"<[!?]", text) else list(ET.fromstring(text).iter())
     except ET.ParseError:
         parts = []
-    if not parts or any(part.tag not in SHAPES or any(not re.fullmatch(r"[a-z][A-Za-z0-9-]*", name) or name == "style" or name.startswith("on") or
-                                                     "url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value) for name, value in part.attrib.items()) for part in parts):
+    if not parts or any(part.tag not in SHAPES or set(part.attrib) - WORDS or any("url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value) for value in part.attrib.values()) for part in parts):
         raise ValueError(f"{path} holds more than shapes and gradients of its own")
 
 
 def identity(checkout):
     """identity/sdk/ of a checkout of Impossible Brand, or why it is none."""
-    home, aside = checkout.resolve() / "identity/sdk", checkout.resolve() / ASIDE
-    if (checkout / "pack/manifest.json").is_file() and aside.resolve() == aside and (aside / "old").is_dir() and not home.exists():
-        os.rename(aside / "old", home)  # a run that was stopped between the two moves of install()
-    if not (checkout / "pack/manifest.json").is_file() or not (home / "icon/icon.svg").is_file():
+    checkout = checkout.resolve()
+    home, build = checkout / "identity/sdk", checkout / "build"
+    told = [subprocess.run(["git", "-C", checkout, *words], capture_output=True, text=True).stdout.strip() if checkout.is_dir() else "" for words in
+            (["rev-parse", "--show-toplevel"], ["remote", "get-url", "origin"], ["ls-files", "identity/sdk/icon/icon.svg"])]
+    if not told[0] or Path(told[0]).resolve() != checkout or not re.search(r"[/:]ImpossibleBrand(\.git)?/?$", told[1]) or not told[2] or not (home / "icon/icon.svg").is_file():
         raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
-    if home.resolve() != home or any(path.is_symlink() for path in home.rglob("*")):
-        raise ValueError(f"{home} has a link in it")
-    if aside.resolve() != aside:
-        raise ValueError(f"{aside} has a link in it")
+    if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
+        raise ValueError(f"{checkout} has a link in identity/sdk or for build")
     for path in sorted((home / "icon").glob("*.svg")):
         still(path)
     return home
 
 
-def install(fresh, home):
-    """Put the drawn folder in the place of the old one, whole: whoever is stopped leaves the old one or the new one."""
-    aside = home.parents[1] / ASIDE
-    shutil.rmtree(aside, ignore_errors=True)
-    shutil.copytree(fresh, aside / "new")
-    os.rename(home, aside / "old")
-    try:
-        os.rename(aside / "new", home)
-    except BaseException:
-        os.rename(aside / "old", home)
-        raise
-    shutil.rmtree(aside)
+def files(folder):
+    return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def exchange(one, other):
+    """Two folders of one disk change places in one step, so neither is ever missing (renameat2 of Linux)."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(one), -100, os.fsencode(other), 2):  # AT_FDCWD twice, RENAME_EXCHANGE
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number), str(other))
 
 
 def main():
@@ -204,13 +201,28 @@ def main():
         home = identity(options.brand)
     except ValueError as error:
         parser.error(str(error))
-    with tempfile.TemporaryDirectory() as fresh:
-        BRAND = Path(fresh, "sdk")
-        shutil.copytree(home, BRAND)
-        draw(resources)
-        (ROOT / "docs/images").mkdir(exist_ok=True)
-        comparison(ROOT / "docs/images/buttons.png")
-        install(BRAND, home)
+    images = ROOT / "docs/images"
+    images.mkdir(exist_ok=True)
+    build = home.parents[1] / "build"  # on the disk of the art, and outside of it: neither Git nor the pack looks there
+    build.mkdir(exist_ok=True)
+    buttons = images / "buttons.new.png"
+    try:
+        with tempfile.TemporaryDirectory(dir=build, prefix="sdk-identity-") as aside:
+            BRAND = Path(aside, "sdk")
+            shutil.copytree(home, BRAND)
+            before = files(BRAND)
+            draw(resources)
+            comparison(buttons)
+            exchange(BRAND, home)
+            try:
+                if files(BRAND) != before:  # the old folder is here now, with whatever was saved in it meanwhile
+                    raise SystemExit(f"brand: {home} was changed while this drew, and stays as it is")
+                os.replace(buttons, images / "buttons.png")
+            except BaseException:
+                exchange(BRAND, home)
+                raise
+    finally:
+        buttons.unlink(missing_ok=True)
 
 
 def draw(resources):

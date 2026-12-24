@@ -1,4 +1,5 @@
 """The icons are what Windows and Impossible OS can use."""
+import os
 import re
 import shutil
 import struct
@@ -30,105 +31,6 @@ class Brand(unittest.TestCase):
         count = struct.unpack_from("<H", data, 4)[0]
         self.assertEqual(sorted(data[6 + 16 * i] or 256 for i in range(count)), [16, 20, 24, 32, 48, 64, 256])
 
-    def redraw(self, folder, run, linked=None, name="Brand", change=lambda home: None):
-        """Run the tool on a small checkout of Impossible Brand, with RUN in place of the programs that draw."""
-        folder = Path(folder)
-        home = folder / "Brand/identity/sdk"
-        shutil.copytree(ROOT / "brand", home)
-        if linked:  # one folder of the checkout stands elsewhere
-            (folder / "Brand/build").mkdir()
-            (folder / "elsewhere/build/sdk-identity/old").mkdir(parents=True)
-            place = folder / "Brand" / linked
-            if place.exists():
-                shutil.rmtree(place)
-                shutil.copytree(ROOT / "brand" / place.relative_to(home), folder / "elsewhere", dirs_exist_ok=True)
-            place.symlink_to(folder / "elsewhere")
-        change(home)
-        for file in ("Brand/pack/manifest.json", "os/resources/fonts/selawk.ttf"):
-            (folder / file).parent.mkdir(parents=True)
-            (folder / file).touch()
-        before = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
-        here = {path: path.read_bytes() for path in (ROOT / "brand").rglob("*") if path.is_file()}
-        ended = None
-        with mock.patch.object(brand, "BRAND", brand.BRAND), mock.patch.object(brand, "chromium", lambda: "chrome"), \
-                mock.patch.object(brand, "comparison") as compared, mock.patch.object(brand.subprocess, "run", run), \
-                mock.patch.object(sys, "argv", ["brand.py", "--os", str(folder / "os"), "--brand", str(folder / name)]), mock.patch.object(sys, "stderr"):
-            try:
-                brand.main()
-            except (SystemExit, subprocess.CalledProcessError) as error:
-                ended = error
-        self.assertEqual({path: path.read_bytes() for path in here}, here)
-        after = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
-        return ended, {path.relative_to(home).as_posix() for path in after if after[path] != before.get(path)}, compared.call_args
-
-    @staticmethod
-    def drawn(command, **_):
-        """What each program would write, as a word."""
-        out = next((a.split("=", 1)[1] for a in map(str, command) if a.startswith("--screenshot=")), command[-1])
-        Path(out).write_bytes(b"drawn")
-
-    def test_a_redraw_goes_to_impossible_brand_whole(self):
-        with tempfile.TemporaryDirectory() as folder:
-            ended, changed, compared = self.redraw(folder, self.drawn)
-        self.assertIsNone(ended)
-        self.assertEqual(changed, {"icon.ico", "social-preview.png", *(f"png/icon-{size}.png" for size in brand.SMALL + brand.LARGE),
-                                   *(f"{name}-{ground}.png" for name in ("badge", "banner", "wordmark") for ground in ("dark", "light"))})
-        self.assertEqual(compared.args, (ROOT / "docs/images/buttons.png",))
-
-    def test_a_failed_redraw_changes_nothing(self):
-        for last in (1, 8, 12):  # after the first PNG, before the icon file, among the pages
-            calls = []
-
-            def run(command, **options):
-                calls.append(command)
-                if len(calls) > last:
-                    raise subprocess.CalledProcessError(1, command)
-                self.drawn(command)
-            with self.subTest(last=last), tempfile.TemporaryDirectory() as folder:
-                ended, changed, compared = self.redraw(folder, run)
-                self.assertIsInstance(ended, subprocess.CalledProcessError)
-                self.assertEqual((changed, compared), (set(), None))
-
-    def test_a_folder_that_is_not_impossible_brand_is_refused(self):
-        for options in ({"name": "os"}, {"name": "nowhere"}, {"linked": "identity/sdk"}, {"linked": "identity/sdk/png"}, {"linked": "identity/sdk/icon"}, {"linked": "build/sdk-identity"}):
-            with self.subTest(**options), tempfile.TemporaryDirectory() as folder:
-                ended, changed, _ = self.redraw(folder, self.fail, **options)
-                self.assertEqual((ended.code, changed), (2, set()))
-
-    def test_a_stopped_exchange_leaves_one_whole_family(self):
-        rename = brand.os.rename
-        for place in ("old", "sdk"):  # the first and the second move of install()
-            def stop(source, target, place=place):
-                if Path(target).name == place and Path(source).name != "old":
-                    raise OSError("No space left on device")
-                rename(source, target)
-            with self.subTest(place=place), tempfile.TemporaryDirectory() as folder, mock.patch.object(brand.os, "rename", stop):
-                with self.assertRaises(OSError):
-                    self.redraw(folder, self.drawn)
-                home = Path(folder, "Brand/identity/sdk")
-                self.assertEqual({p.relative_to(home): p.read_bytes() for p in home.rglob("*.*")}, {p.relative_to(ROOT / "brand"): p.read_bytes() for p in (ROOT / "brand").rglob("*.*")})
-
-        def killed(home):
-            """As a run leaves it that was killed between the two moves."""
-            aside = home.parents[1] / brand.ASIDE
-            shutil.copytree(home, aside / "new")
-            home.rename(aside / "old")
-        with tempfile.TemporaryDirectory() as folder:
-            ended, _, compared = self.redraw(folder, self.drawn, change=killed)
-            self.assertIsNone(ended)
-            self.assertEqual(Path(folder, "Brand/identity/sdk/icon.ico").read_bytes(), b"drawn")
-            self.assertFalse(Path(folder, "Brand", brand.ASIDE).exists())
-
-    def test_a_drawing_that_does_more_than_draw_is_refused(self):
-        for more in ('<script>1</script>', '<image href="file:///etc/passwd"/>', '<path onload="x()"/>', '<path fill="url(https://a.example/x)"/>', '<path style="fill:red"/>',
-                     '<use xmlns:x="http://www.w3.org/1999/xlink" x:href="#a"/>', "<!-- x -->", "<foreignObject/>", "<path>"):
-            def change(home, more=more):
-                path = home / "icon/icon.svg"
-                path.write_text(path.read_text(encoding="utf-8").replace("</svg>", more + "</svg>"), encoding="utf-8")
-            with self.subTest(more=more), tempfile.TemporaryDirectory() as folder:
-                ended, changed, _ = self.redraw(folder, self.fail, change=change)
-                self.assertEqual((ended.code, changed), (2, set()))
-
     def test_pinned_runtime_licences_are_present(self):
         import hashlib
         import json
@@ -159,6 +61,124 @@ class Brand(unittest.TestCase):
             upstream = ROOT / "build" / "llvm-runtimes" / comp / "LICENSE.TXT"
             if upstream.is_file():
                 self.assertEqual(body_bytes, upstream.read_bytes(), f"{path} body differs from {upstream}")
+
+
+@unittest.skipIf(os.name == "nt", "the pictures are drawn on Linux")
+class Redraw(unittest.TestCase):
+    """A redraw goes to a checkout of Impossible Brand, whole or not at all."""
+
+    def redraw(self, folder, run, linked=None, name="Brand", change=lambda home: None, origin="https://github.com/rizonesoft/ImpossibleBrand.git", compare=None):
+        """Run the tool on a small checkout of Impossible Brand, with RUN in place of the programs that draw: (how it ended, what differs after it)."""
+        folder, real = Path(folder), subprocess.run
+        home = folder / "Brand/identity/sdk"
+        shutil.copytree(ROOT / "brand", home)
+        for file in ("Brand/README.md", "os/resources/fonts/selawk.ttf", "SDK/docs/images/buttons.png"):
+            (folder / file).parent.mkdir(parents=True, exist_ok=True)
+            (folder / file).touch()
+        if origin:
+            for words in (["init", "-q"], ["remote", "add", "origin", origin], ["add", "-A"]):
+                real(["git", "-C", folder / "Brand", *words], check=True)
+        if linked:  # one folder of the checkout stands elsewhere
+            place = folder / "Brand" / linked
+            (folder / "elsewhere").mkdir()
+            if place.exists():
+                shutil.copytree(place, folder / "elsewhere", dirs_exist_ok=True)
+                shutil.rmtree(place)
+            place.symlink_to(folder / "elsewhere")
+        change(home)
+
+        def look():
+            return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file() and ".git" not in path.parts}
+        before, ended = look(), None
+        with mock.patch.object(brand, "BRAND", brand.BRAND), mock.patch.object(brand, "ROOT", folder / "SDK"), mock.patch.object(brand, "chromium", lambda: "chrome"), \
+                mock.patch.object(brand, "comparison", compare or (lambda out: out.write_bytes(b"compared"))), \
+                mock.patch.object(brand.subprocess, "run", lambda command, **more: (real if command[0] == "git" else run)(command, **more)), \
+                mock.patch.object(sys, "argv", ["brand.py", "--os", str(folder / "os"), "--brand", str(folder / name)]), mock.patch.object(sys, "stderr"):
+            try:
+                brand.main()
+            except (SystemExit, OSError, subprocess.CalledProcessError) as error:
+                ended = error
+        after = look()
+        self.assertEqual([p.name for p in (folder / "Brand/build").glob("*")] if not linked else [], [])
+        return ended, {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+
+    @staticmethod
+    def drawn(command, **_):
+        """What each program would write, as a word."""
+        out = next((a.split("=", 1)[1] for a in map(str, command) if a.startswith("--screenshot=")), command[-1])
+        Path(out).write_bytes(b"drawn")
+
+    def test_a_redraw_goes_to_impossible_brand_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ended, changed = self.redraw(folder, self.drawn)
+        self.assertIsNone(ended)
+        self.assertEqual(changed, {"SDK/docs/images/buttons.png", *("Brand/identity/sdk/" + name for name in (
+            "icon.ico", "social-preview.png", *(f"png/icon-{size}.png" for size in brand.SMALL + brand.LARGE), *(f"{name}-{ground}.png" for name in ("badge", "banner", "wordmark") for ground in ("dark", "light"))))})
+
+    def test_a_failed_redraw_changes_nothing(self):
+        def full(*_):
+            raise OSError("No space left on device")
+
+        def half(out):
+            out.write_bytes(b"half")
+            full()
+        for last in (1, 8, 12):  # after the first PNG, before the icon file, among the pages
+            calls = []
+
+            def run(command, **options):
+                calls.append(command)
+                if len(calls) > last:
+                    raise subprocess.CalledProcessError(1, command)
+                self.drawn(command)
+            with self.subTest(last=last), tempfile.TemporaryDirectory() as folder:
+                ended, changed = self.redraw(folder, run)
+                self.assertIsInstance(ended, subprocess.CalledProcessError)
+                self.assertEqual(changed, set())
+        for what, more in (("comparison", {"compare": half}), ("exchange", {}), ("replace", {})):
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(brand, "exchange", full if what == "exchange" else brand.exchange), mock.patch.object(brand.os, "replace", full if what == "replace" else brand.os.replace):
+                ended, changed = self.redraw(folder, self.drawn, **more)
+                self.assertIsInstance(ended, OSError)
+                self.assertEqual(changed, set())
+
+    def test_the_two_folders_change_places_in_one_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            one, other = Path(folder, "one"), Path(folder, "other")
+            one.mkdir()
+            other.mkdir()
+            (one / "a").touch()
+            brand.exchange(one, other)
+            self.assertEqual(([p.name for p in one.iterdir()], [p.name for p in other.iterdir()]), ([], ["a"]))
+            with self.assertRaises(OSError):
+                brand.exchange(one, Path(folder, "nowhere"))
+            self.assertTrue(one.is_dir())
+
+    def test_an_edit_made_while_it_draws_is_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def compare(out):
+                out.write_bytes(b"compared")
+                Path(folder, "Brand/identity/sdk/icon/icon.svg").write_text("edited", encoding="utf-8")
+            ended, changed = self.redraw(folder, self.drawn, compare=compare)
+            self.assertIn("was changed while", str(ended))
+            self.assertEqual(changed, {"Brand/identity/sdk/icon/icon.svg"})
+            self.assertEqual(Path(folder, "Brand/identity/sdk/icon/icon.svg").read_text(encoding="utf-8"), "edited")
+
+    def test_a_folder_that_is_not_impossible_brand_is_refused(self):
+        for options in ({"name": "os"}, {"name": "nowhere"}, {"name": "Brand/identity"}, {"origin": None}, {"origin": "https://github.com/rizonesoft/ImpossibleSDK.git"},
+                        {"linked": "identity/sdk"}, {"linked": "identity/sdk/png"}, {"linked": "identity/sdk/icon"}, {"linked": "build"}):
+            with self.subTest(**options), tempfile.TemporaryDirectory() as folder:
+                ended, changed = self.redraw(folder, self.fail, **options)
+                self.assertEqual((ended.code, changed), (2, set()))
+
+    def test_a_drawing_that_does_more_than_draw_is_refused(self):
+        for more in ('<script>1</script>', '<image href="file:///etc/passwd"/>', '<path onload="x()"/>', '<path fill="url(https://a.example/x)"/>', '<path style="fill:red"/>',
+                     '<linearGradient href="https://a.example/x.svg#a"/>', '<linearGradient xmlns:x="http://www.w3.org/1999/xlink" x:href="#a"/>', "<!-- x -->", "<foreignObject/>", "<path>"):
+            def change(home, more=more):
+                path = home / "icon/icon.svg"
+                path.write_text(path.read_text(encoding="utf-8").replace("</svg>", more + "</svg>"), encoding="utf-8")
+            with self.subTest(more=more), tempfile.TemporaryDirectory() as folder:
+                ended, changed = self.redraw(folder, self.fail, change=change)
+                self.assertEqual((ended.code, changed), (2, set()))
 
 
 if __name__ == "__main__":
