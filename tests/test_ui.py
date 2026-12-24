@@ -3522,6 +3522,109 @@ class BenchmarkStability(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
+class DrawingSpeed(unittest.TestCase):
+    alone = "it measures how fast it draws"
+
+    def test_drawing_speed_budgets_parity_and_scroll(self):
+        exe = BUILD / "test" / "bench.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        p = private_desktop.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PARITY: OK", p.stdout)
+        # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
+        # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
+        for way in ([], ["--plain"], ["--no-simd"]):
+            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
+        sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
+        self.assertIn("SCROLL: OK", sc.stdout)
+
+        # Verify tools/bench.py --check passes against tests/budgets.json.
+        b_ok = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
+        scenes = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
+        for scene in scenes:
+            self.assertIn(scene, b_ok.stdout)
+
+        # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
+        b_slow = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
+        self.assertIn("FAIL: fill:", b_slow.stderr)
+        self.assertIn("cyc/px > budget", b_slow.stderr)
+
+        # Verify tools/bench.py --check enforces the explicit MAX_OUTLIER_TRIALS=4 boundary:
+        # 4 slow trials out of 21 pass; 5 slow trials ([10, 14, 10, 10]*5 + [10]), drifting, and bimodal over-budget fail.
+        with tempfile.TemporaryDirectory() as td:
+            fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
+            lines = []
+            for s in scenes:
+                for t in range(21):
+                    if s == "rounded":
+                        # Drift-only rejection: every trial is within 4% of full median (10.0),
+                        # while half-to-half median drift is 8% (> 5%).
+                        cyc = 960000 if t < 10 else (1000000 if t == 10 else 1040000)
+                    elif s == "fill":
+                        cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
+                    elif s == "shadow":
+                        cyc = 1400000 if (t < 20 and t % 4 == 1) else 1000000  # 5 slow trials (MAX_OUTLIER_TRIALS + 1)
+                    elif s == "layers":
+                        cyc = 1000000 if (t % 2 == 0) else 3000000  # 10 slow trials
+                    else:
+                        cyc = 1400000 if t in (1, 5, 9, 13) else 1000000  # 4 slow trials (exact MAX_OUTLIER_TRIALS)
+                    lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
+            if os.name == "nt":
+                fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
+            else:
+                fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
+                fake.chmod(0o755)
+            b_uns = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
+            self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
+            self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
+            self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
+
+            # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
+            bad_b = Path(td) / "bad_budgets.json"
+            bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
+            b_mal = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_mal.returncode, 0)
+            self.assertIn("bad_budgets.json", b_mal.stderr)
+            self.assertNotIn("Traceback", b_mal.stderr)
+
+            # Explicit IMPOSSIBLE_BUILD must be authoritative and never fall back to build/linux/test/bench.exe.
+            empty_build = Path(td) / "empty_build"
+            empty_build.mkdir()
+            env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
+            b_env = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
+            )
+            self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
+            self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
+
+        # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
+        parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+        ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")
+        self.assertIn("ui/simd/draw_sse2.c", ui_part.get("optional", []))
+        self.assertNotIn("ui/simd/draw_sse2.c", ui_part.get("sources", []))
+
+
+@unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
 class Drawing(unittest.TestCase):
     def test_drawing(self):
         self.assertEqual(private_desktop.run([str(BUILD / "ui-tests.exe")], capture_output=True, timeout=60).returncode, 0)
@@ -6128,104 +6231,6 @@ class Drawing(unittest.TestCase):
             "RegisterSplineKeyFrame(spOpacityAnimation.Get(), 0.0, outDuration, outControlPoint1, outControlPoint2)",
         ):
             self.assertIn(needle, ent_body, f"EntranceNavigationTransitionInfo missing {needle!r}")
-
-    def test_drawing_speed_budgets_parity_and_scroll(self):
-        exe = BUILD / "test" / "bench.exe"
-        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
-        p = private_desktop.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("PARITY: OK", p.stdout)
-        # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
-        # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
-        for way in ([], ["--plain"], ["--no-simd"]):
-            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
-        sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
-        self.assertIn("SCROLL: OK", sc.stdout)
-
-        # Verify tools/bench.py --check passes against tests/budgets.json.
-        b_ok = subprocess.run(
-            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
-        )
-        self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
-        scenes = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
-        for scene in scenes:
-            self.assertIn(scene, b_ok.stdout)
-
-        # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
-        b_slow = subprocess.run(
-            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
-        )
-        self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
-        self.assertIn("FAIL: fill:", b_slow.stderr)
-        self.assertIn("cyc/px > budget", b_slow.stderr)
-
-        # Verify tools/bench.py --check enforces the explicit MAX_OUTLIER_TRIALS=4 boundary:
-        # 4 slow trials out of 21 pass; 5 slow trials ([10, 14, 10, 10]*5 + [10]), drifting, and bimodal over-budget fail.
-        with tempfile.TemporaryDirectory() as td:
-            fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
-            lines = []
-            for s in scenes:
-                for t in range(21):
-                    if s == "rounded":
-                        # Drift-only rejection: every trial is within 4% of full median (10.0),
-                        # while half-to-half median drift is 8% (> 5%).
-                        cyc = 960000 if t < 10 else (1000000 if t == 10 else 1040000)
-                    elif s == "fill":
-                        cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
-                    elif s == "shadow":
-                        cyc = 1400000 if (t < 20 and t % 4 == 1) else 1000000  # 5 slow trials (MAX_OUTLIER_TRIALS + 1)
-                    elif s == "layers":
-                        cyc = 1000000 if (t % 2 == 0) else 3000000  # 10 slow trials
-                    else:
-                        cyc = 1400000 if t in (1, 5, 9, 13) else 1000000  # 4 slow trials (exact MAX_OUTLIER_TRIALS)
-                    lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
-            if os.name == "nt":
-                fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
-            else:
-                fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
-                fake.chmod(0o755)
-            b_uns = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
-            )
-            self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
-            self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
-            self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
-            self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
-            self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
-            self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
-
-            # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
-            bad_b = Path(td) / "bad_budgets.json"
-            bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
-            b_mal = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
-            )
-            self.assertNotEqual(b_mal.returncode, 0)
-            self.assertIn("bad_budgets.json", b_mal.stderr)
-            self.assertNotIn("Traceback", b_mal.stderr)
-
-            # Explicit IMPOSSIBLE_BUILD must be authoritative and never fall back to build/linux/test/bench.exe.
-            empty_build = Path(td) / "empty_build"
-            empty_build.mkdir()
-            env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
-            b_env = subprocess.run(
-                [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
-            )
-            self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
-            self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
-
-        # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
-        parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
-        ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")
-        self.assertIn("ui/simd/draw_sse2.c", ui_part.get("optional", []))
-        self.assertNotIn("ui/simd/draw_sse2.c", ui_part.get("sources", []))
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"
@@ -9505,6 +9510,7 @@ class IconSet(unittest.TestCase):
 
 class ClipboardTests(unittest.TestCase):
     """D07 T01 s2: pure clipboard codecs/40 bad blocks/tier isolation everywhere, and live OS round trips on hosted Windows CI."""
+    alone = "there is one clipboard, and it measures how long it waits"
 
     @staticmethod
     def _build_dir():

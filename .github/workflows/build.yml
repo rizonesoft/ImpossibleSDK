@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a branch or pull request ends the Build of the older one, which nobody waits for. Each commit of main has a
+# group of its own: in a shared one GitHub drops the Build that waits when a third commit comes, and that one is never proven.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
+  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   scope:

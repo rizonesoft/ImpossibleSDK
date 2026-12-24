@@ -2584,6 +2584,7 @@ class DeflatePart(unittest.TestCase):
 
 class CxxLibc(unittest.TestCase):
     """C library pieces for the C++ runtime (D09 T01 §3): needs.txt, alloc, string, math, errno."""
+    apart = "the build folder"
 
     @staticmethod
     def _can_run_win_exe():
@@ -2860,6 +2861,7 @@ class CxxLibc(unittest.TestCase):
 
 class CxxThreading(unittest.TestCase):
     """External threading primitives for libc++ (D09 T01 §4): Tier 0, ABI, stress, handles, TSan."""
+    apart = "the build folder"
 
     @staticmethod
     def _ensure_archives():
@@ -3232,6 +3234,7 @@ class CxxThreading(unittest.TestCase):
 
 class CxxPart(unittest.TestCase):
     """The cxx part and static ImpossibleCxx LLVM runtimes (D09 T01 §5)."""
+    apart = "the build folder"
 
     def test_cxx_part_manifest_archive_and_transitive_windows_header_ban(self):
         import check_parts as check_parts_mod
@@ -4730,6 +4733,78 @@ class ExportedHeaderCheck(unittest.TestCase):
                 mock.patch.object(header_check, "check_one_header", side_effect=check):
             with self.assertRaisesRegex(header_check.HeaderCheckError, "^first.h$"):
                 header_check.check_exported_headers(ROOT)
+
+    def test_a_header_that_passed_is_checked_again_only_when_something_it_depends_on_changed(self):
+        import header_answers
+        import header_check
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ), \
+                mock.patch.object(header_answers, "folder", return_value=Path(td, "answers")), \
+                mock.patch.object(header_check, "check_one_header", wraps=header_check.check_one_header) as check:
+            repo = Path(td, "repo")
+            (repo / "include/impossible").mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", repo / "include/impossible/base.h")
+            one, two = repo / "include/one.h", repo / "include/two.h"
+            one.write_text('#pragma once\n#include "two.h"\nint im_one(void);\n', encoding="utf-8")
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+
+            def checked(at=repo):
+                check.reset_mock()
+                header_check.check_exported_headers(at)
+                return sorted(Path(call.args[0]).name for call in check.call_args_list)
+
+            self.assertEqual(checked(), ["base.h", "one.h", "two.h"])
+            first = header_check.check_exported_headers(repo)
+            self.assertEqual((checked(), header_check.check_exported_headers(repo)), ([], first))
+            shutil.copytree(repo, Path(td, "copy"))
+            self.assertEqual(checked(Path(td, "copy")), [])  # the same SDK in another folder
+
+            two.write_text("#pragma once\nint im_two(int);\n", encoding="utf-8")
+            self.assertEqual(checked(), ["one.h", "two.h"])  # and whatever includes it
+            two.write_text("#pragma once\nvoid *im_two(void);\n", encoding="utf-8")
+            for _ in range(2):  # what failed is never kept
+                with self.assertRaisesRegex(header_check.HeaderCheckError, "two.h:2:"):
+                    checked()
+            two.write_text("#pragma once\n#if __has_include(<windows.h>)\nint im_two(void);\n#endif\n", encoding="utf-8")
+            checked()
+            self.assertEqual(checked(), ["one.h", "two.h"])  # it can see more than what it includes
+            two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
+            self.assertEqual(checked(), [])
+
+            with mock.patch.dict(os.environ, {"CPATH": td}):
+                self.assertEqual(len(checked()), 3)
+            with mock.patch.object(header_check, "_pinned_llvm", return_value=Path(td)), self.assertRaises((OSError, header_check.HeaderCheckError)):
+                checked()  # another compiler, which here is none
+            rules = Path(td, "sdk")
+            for name in header_check._RULES:
+                (rules / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, rules / name)
+            with mock.patch.object(header_check, "ROOT", rules):
+                self.assertEqual(checked(), [])
+                (rules / "tools/header_check.py").write_text("# another rule\n", encoding="utf-8")
+                self.assertEqual(len(checked()), 3)
+            (repo / "parts/new").mkdir(parents=True)
+            (repo / "parts/new/two.h").write_text("#pragma once\nint im_other(void);\n", encoding="utf-8")
+            (repo / "parts/new/new.c").write_text("int im_other(void) { return 0; }\n", encoding="utf-8")
+            (repo / "parts.json").write_text(json.dumps({"parts": [{"name": "new", "folder": "parts/new", "depends": ["base"], "sources": ["parts/new/new.c"]}]}), encoding="utf-8")
+            self.assertEqual(checked(), ["two.h"])  # the manifest brings one more, and the others keep their answers
+
+            held = sorted(Path(td, "answers").glob("*.json"))
+            for text in ("", "[", "[]", "null", held[0].read_text(encoding="utf-8")[:-3], json.dumps([held[0].stem, [1]]), json.dumps(["other", []])):
+                for path in held:
+                    path.write_text(text, encoding="utf-8")
+                self.assertEqual(len(checked()), 4, text)  # half an answer, or another's, is none
+                self.assertEqual(checked(), [])
+            for path in held:
+                os.utime(path, (1, 1))
+            checked()
+            self.assertGreater(min(path.stat().st_mtime for path in held if path.stat().st_mtime > 1), 1)
+            two.write_text("#pragma once\nint im_two(char);\n", encoding="utf-8")
+            checked()
+            self.assertFalse([path for path in Path(td, "answers").glob("*.json") if path.stat().st_mtime == 1])  # nobody asked for those
+            shutil.rmtree(Path(td, "answers"))
+            Path(td, "answers").write_text("no folder", encoding="utf-8")
+            self.assertEqual((len(checked()), len(checked())), (4, 4))  # nothing can be kept, and nothing fails for it
 
     def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
         import check_parts

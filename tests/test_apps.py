@@ -1652,6 +1652,7 @@ class SourceCheck(unittest.TestCase):
 
 class ProgramLimits(unittest.TestCase):
     """D01 T01 s25: the build of a program stops when it is above a limit of its app.json."""
+    alone = "it measures the time of real programs"
 
     def hold(self, limits, *arguments, data=WINDOW):
         import program_limits

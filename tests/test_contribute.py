@@ -952,6 +952,24 @@ elif text != want or pathlib.Path("drifted.c").exists():
             contribute.finish(folder, self.root / "A", proves)
         self.assertNotIn("a.c", self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split())
 
+    def test_a_newer_commit_ends_what_github_runs_for_the_older_one(self):
+        folder, asked, seen = self.started("a.c", "1"), [], []
+
+        def github(path, *options):
+            asked.append((path, *options))
+            return json.dumps({"workflow_runs": [{"id": 5, "status": "in_progress"}, {"id": 6, "status": "completed"}, {"id": 7, "status": "queued"}]})
+
+        def proves(commit, branch):
+            seen.append(branch)
+            if len(seen) == 1:
+                self.moved("tests/test_a.py", "a.c")  # it has to do with this one, which so is built and proven again
+            else:
+                self.assertEqual(contribute.branches(folder), [branch])
+
+        with mock.patch.object(contribute, "github", github):
+            contribute.finish(folder, self.root / "A", proves)
+        self.assertEqual(asked, [(f"runs?branch={seen[0]}&per_page=100",), ("runs/5/cancel", "--method", "POST"), ("runs/7/cancel", "--method", "POST")])
+
     ALL = ["live", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
 
     def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):

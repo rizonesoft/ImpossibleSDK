@@ -262,6 +262,7 @@ class PointerRules(unittest.TestCase):
 class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
     """Real Windows execution proving private desktop identity, Job Object teardown,
     quoting, large binary streams, fail-closed negative paths, and pixel readback."""
+    alone = "it moves the mouse, and it is about the desktop itself"
 
     def _win_py(self) -> str:
         return sys.executable if os.name == "nt" else "python.exe"

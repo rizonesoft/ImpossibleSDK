@@ -143,14 +143,15 @@ def too_busy(waits):
         raise NotMeasured(f"the computer is too busy to time a program: a thread that is ready waits {up(wait)} ms for the processor")
 
 
-def measure(program, arguments=(), only=None, timeout=1800, limits=None):
-    """The numbers of a program, from Windows or WSL. Raises NotMeasured."""
+def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EACH):
+    """The numbers of a program, from Windows or WSL. Raises NotMeasured. A build asks for EACH answers in a round; fewer are for
+    a test whose program is late by design, where each answer takes seconds."""
     import private_desktop
     windows = os.name == "nt"
     name = str if windows else private_desktop._wsl_to_win
     python = [sys.executable] if windows else private_desktop.find_windows_python()
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
-               *(["--only", only] if only else []),
+               *(["--only", only] if only else []), "--each", str(each),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
     try:
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True, normal_priority=True)
@@ -361,11 +362,11 @@ class Program:
             time.sleep(0.005)
         return None
 
-    def times(self, kind):
+    def times(self, kind, each):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
         times, shares = [], []
-        for i in range(EACH * 3):
-            if len(times) == EACH:  # also when the verdict is known before: the next round would begin in the same busy moment
+        for i in range(each * 3):
+            if len(times) == each:  # also when the verdict is known before: the next round would begin in the same busy moment
                 break
             at = self.spot(self.turn)
             self.turn += kind != "key"
@@ -380,7 +381,7 @@ class Program:
                 key = KEYS[i % len(KEYS)]
                 got = self.answer(0x0100, key, 1)
                 self.send(0x0101, key, 0xC0000001 - (1 << 32))
-            if not times and not got and i % EACH == EACH - 1:
+            if not times and not got and i % each == each - 1:
                 got = self.late()
             self.settle()
             if got:
@@ -551,7 +552,7 @@ def growth(program, limits):
     return {**kept, "from_100_to_1000": began}
 
 
-def inside(command, only, limits):
+def inside(command, only, limits, each):
     import ctypes
     import private_desktop
     private_desktop.require_private_job()
@@ -589,10 +590,10 @@ def inside(command, only, limits):
                 def round_of():
                     if shares:
                         time.sleep(1)  # a busy moment gets time to pass
-                    times, drawn = program.times(kind)
+                    times, drawn = program.times(kind, each)
                     shares.extend(drawn)
                     return times
-                times = best_round(round_of, limits[f"{kind}_ms"])
+                times = best_round(round_of, limits[f"{kind}_ms"], each=each)
                 if times and statistics.median(times) > limits[f"{kind}_ms"]:
                     too_busy(program.waits)
                 result[f"{kind}_ms"] = up(statistics.median(times)) if times else 0.0
@@ -603,8 +604,8 @@ def inside(command, only, limits):
                 result["stopped_after_times"] = True
         if only != "time" and not result.get("stopped_after_times"):
             program.settle(0.5)
-            each = program.cycles_per_ms()
-            result["idle_ms"], result["own_idle_ms"] = (up(count / each) for count in program.idle(10))
+            cycles = program.cycles_per_ms()
+            result["idle_ms"], result["own_idle_ms"] = (up(count / cycles) for count in program.idle(10))
             program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["restless"] = program.restless
             program.act(100)
@@ -628,10 +629,11 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
     parser.add_argument("--suggest", action="store_true", help="print the limits for the app.json of this program")
     parser.add_argument("--limits", type=json.loads, help=argparse.SUPPRESS)
+    parser.add_argument("--each", type=int, default=EACH, help=argparse.SUPPRESS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.inside:
-        return inside([str(args.program), *args.arguments], args.only, args.limits)
+        return inside([str(args.program), *args.arguments], args.only, args.limits, args.each)
     if args.only == "start":
         parser.error("argument --only: invalid choice: 'start': the build asks that, from no_window in app.json")
     try:

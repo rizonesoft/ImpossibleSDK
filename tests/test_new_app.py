@@ -128,6 +128,8 @@ class Stopped(unittest.TestCase):
 
 
 class Refused(unittest.TestCase):
+    alone = "it measures the time of a real program"
+
     def test_nothing_is_created(self):
         invalid_tier = str(max(tiers_mod.tier_numbers()) + 1)
         with tempfile.TemporaryDirectory() as folder:

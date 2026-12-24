@@ -24,6 +24,24 @@ CLANG = next(bootstrap.home(p) for p in bootstrap.components() if p["name"] == "
 KEEP = ("abi", "brand", "cmake", "docs", "fonts", "include", "parts", "reference", "samples", "scripts", "site", "src", "tests", "todo", "tools", "ui", ".conclave", ".github", "licenses")
 
 
+class Declared(unittest.TestCase):
+    def test_what_a_header_declares_is_asked_of_the_compiler_once_for_the_same_header(self):
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import header_answers
+        import headers
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(header_answers, "folder", return_value=Path(folder, "answers")), \
+                mock.patch.object(headers, "_compiled", side_effect=lambda *_: {3: [("im_one", True)], 5: [("im_kind", False), ("im_other", False)]}) as asked:
+            for name, text in (("one.h", '#include "two.h"\n'), ("two.h", "int im_two;\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+            said = [headers.declared("clang", folder, "one.h", ["."]) for _ in range(2)]
+            self.assertEqual(said, [{3: [("im_one", True)], 5: [("im_kind", False), ("im_other", False)]}] * 2)
+            self.assertEqual(asked.call_count, 1)
+            Path(folder, "two.h").write_text("int im_two, im_three;\n", encoding="utf-8")
+            headers.declared("clang", folder, "one.h", ["."])
+            headers.declared("another clang", folder, "one.h", ["."])
+            self.assertEqual(asked.call_count, 3)
+
+
 @unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
 class Site(unittest.TestCase):
     @classmethod
@@ -46,6 +64,11 @@ class Site(unittest.TestCase):
         cls.git("config", "user.email", "test@example.invalid")
         cls.git("config", "core.autocrlf", "false")
         cls.commit()
+        # The work list answers after thousands of steps through the history, and no test changes it: it is asked once for all of them.
+        # One test lets the tool ask it itself, and gets the same site.
+        cls.plan = Path(cls.folder.name, "plan.json")
+        cls.plan.write_bytes(subprocess.run([sys.executable, "scripts/todo-graph.py", "query", "plan"], cwd=cls.copy, check=True, capture_output=True, timeout=300,
+                                            env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout)
 
     @classmethod
     def tearDownClass(cls):
@@ -60,8 +83,8 @@ class Site(unittest.TestCase):
         cls.git("add", "-A")
         cls.git("commit", "-q", "--allow-empty", "-m", "x")
 
-    def build(self, *more, examples=False):
-        command = [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(self.copy), "--no-run", *(() if examples else ("--no-examples",)), *(more or ("--check",))]
+    def build(self, *more, examples=False, asks=False):
+        command = [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(self.copy), "--no-run", *(() if examples else ("--no-examples",)), *(() if asks else ("--plan", str(self.plan))), *(more or ("--check",))]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", start_new_session=os.name != "nt",
                                    env={**os.environ, "IMPOSSIBLE_BUILD": str(BUILD), "PYTHONIOENCODING": "utf-8"})
         try:
@@ -91,7 +114,7 @@ class Site(unittest.TestCase):
         sites = []
         for name in ("one", "two"):
             out = Path(self.folder.name, name)
-            done = self.build("--out", str(out))
+            done = self.build("--out", str(out), asks=name == "two")
             self.assertEqual(done.returncode, 0, done.stderr)
             sites.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
         self.assertEqual(sites[0], sites[1])

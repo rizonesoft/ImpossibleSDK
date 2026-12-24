@@ -366,6 +366,7 @@ int check_api(const char *app, char **dir, const char *p, im_file_lock **lk, siz
 @unittest.skipUnless(os.name == "nt", "native Windows storage and multi-process tests require Windows")
 class FileStorageWindows(unittest.TestCase):
     """Native Windows execution of single-process, multi-process, junction, and planted-fault tests."""
+    alone = "it measures that an error does not wait"
 
     def setUp(self):
         self.exe = _find_fixture("file-storage-test")

@@ -20,6 +20,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" i
 FIXTURE = BUILD / "test" / "test-input-time.exe"
 RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
 CMD = Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe")
+TICK = 16  # a timer of Windows may be so many milliseconds early
 TIMES = ("hover_ms", "press_ms", "key_ms", "first_picture_ms")
 
 
@@ -27,10 +28,11 @@ def only(names):
     return {name: limits.LIMITS[name] for name in names}
 
 
-def together(arguments):
-    """The resources of some windows, four at a time: cycles, memory and counts are of one process, whatever else runs."""
+def together(arguments, only="resources", **more):
+    """The numbers of some windows, four at a time: cycles, memory and counts are of one process, whatever else runs, and so is a
+    time that is long because the window waits."""
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        return list(pool.map(lambda each: limits.measure(FIXTURE, each, only="resources"), arguments))
+        return list(pool.map(lambda given: limits.measure(FIXTURE, given, only=only, **more), arguments))
 
 
 def words(result, names):
@@ -207,31 +209,13 @@ class Verdict(unittest.TestCase):
 
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class RealWindow(unittest.TestCase):
+    alone = "it measures that a window answers fast"
+
     def test_time_from_input_to_picture(self):
         plain = limits.measure(FIXTURE, only="time")
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
             self.assertGreaterEqual(plain[f"{kind}_answers"], limits.EACH, plain)
-        slow = limits.measure(FIXTURE, ["--wait", "60"], only="time")
-        for name in ("hover_ms", "press_ms", "key_ms"):
-            self.assertGreaterEqual(slow[name], 60, slow)
-        self.assertEqual(len(words(slow, ("hover_ms", "press_ms", "key_ms"))), 3, slow)
-        late = limits.measure(FIXTURE, ["--event-wait", "60"], only="time")
-        self.assertEqual(len(words(late, ("hover_ms", "press_ms", "key_ms"))), 3, late)
-        later = limits.measure(FIXTURE, ["--defer", "200"], only="time")  # it answers at once, and draws long after
-        self.assertEqual(len(words(later, ("hover_ms", "press_ms", "key_ms"))), 3, later)
-        longer = limits.measure(FIXTURE, ["--defer", "1500"], only="time")  # each new input would put the picture off again
-        self.assertEqual(len(words(longer, ("hover_ms", "press_ms", "key_ms"))), 3, longer)
-        for fault in ("--start-wait", "--first-wait"):
-            with self.subTest(fault):
-                self.assertIn("first picture", words(limits.measure(FIXTURE, [fault, "600"], only="time"), TIMES)[-1])
-
-    def test_time_ignores_pictures_that_no_input_asked_for(self):
-        found = limits.measure(FIXTURE, ["--timer", "--event-wait", "60"], only="time")
-        self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
-        # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
-        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
-                                                                                       {**limits.LIMITS, "idle_ms": 100000})))
 
     def test_time_of_a_clock_is_not_the_time_of_an_input(self):
         found = limits.measure(FIXTURE, ["--clock"], only="time")
@@ -253,10 +237,6 @@ class RealWindow(unittest.TestCase):
         self.addCleanup(written.unlink)
         self.assertIn("impossible-limits-", written.read_text(encoding="utf-16-le"))
 
-    def test_time_without_a_first_picture_is_never_a_pass(self):
-        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
-            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
-
     def test_time_does_not_blur_the_share_of_the_window_that_one_hover_draws(self):
         busy = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(6)]
         try:
@@ -271,6 +251,40 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(len(words(slow, ("hover_ms", "press_ms", "key_ms"))), 3, slow)
         self.assertLess(loaded["hover_share"], 0.6, loaded)
         self.assertGreaterEqual(whole["hover_share"], 1.0, whole)
+
+
+@unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
+class LateWindow(unittest.TestCase):
+    """What a window makes wait or keeps is found whatever else runs: no other program makes a time shorter than the wait in it."""
+
+    def test_time_of_each_planted_wait_is_measured_whole(self):
+        # --defer answers at once and draws long after; with 1500 each new input would put the picture off again. Ten answers for
+        # each input say so as well as forty.
+        faults = (("--wait", 60), ("--event-wait", 60), ("--defer", 200), ("--defer", 1500))
+        for (fault, wait), times in zip(faults, together(([fault, str(wait)] for fault, wait in faults), only="time", each=10)):
+            with self.subTest(fault, wait=wait):
+                for name in ("hover_ms", "press_ms", "key_ms"):
+                    self.assertGreaterEqual(times[name], wait - TICK, times)
+                self.assertEqual(len(words(times, ("hover_ms", "press_ms", "key_ms"))), 3, times)
+
+    def test_time_of_each_planted_wait_before_the_first_picture_is_measured_whole(self):
+        for fault, times in zip(("--start-wait", "--first-wait"), together((["--start-wait", "600"], ["--first-wait", "600"]), only="time")):
+            with self.subTest(fault):
+                self.assertGreaterEqual(times["first_picture_ms"], 600, times)
+                self.assertIn("first picture", words(times, TIMES)[-1])
+
+    def test_time_ignores_pictures_that_no_input_asked_for(self):
+        found = limits.measure(FIXTURE, ["--timer", "--event-wait", "60"], only="time")
+        for name in ("hover_ms", "press_ms", "key_ms"):
+            self.assertGreaterEqual(found[name], 60, found)
+        self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
+        # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
+        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
+                                                                                       {**limits.LIMITS, "idle_ms": 100000})))
+
+    def test_time_without_a_first_picture_is_never_a_pass(self):
+        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
+            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
 
     def test_resources_of_the_plain_window_stay_and_each_planted_loss_is_found_alone(self):
         names = [name for name in limits.LIMITS if name not in TIMES]
