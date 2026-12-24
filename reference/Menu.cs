@@ -175,6 +175,7 @@ public partial class App
         var previousFlow = canvas.FlowDirection;
         canvas.FlowDirection = flow;
         canvas.UpdateLayout();
+        using var cover = Environment.GetEnvironmentVariable("IMPOSSIBLE_REFERENCE_COVER") == "1" ? new Script.Cover(window) : null;
         // A menu of a window that is not in front closes before it says that it opened.
         await Script.KeepFrontAsync(window, spec.Id);
         using var pointer = new Script.MenuPointer(window, canvas);

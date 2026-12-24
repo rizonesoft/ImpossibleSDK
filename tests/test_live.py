@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 from pathlib import Path
 
@@ -4680,6 +4681,24 @@ class LiveReference(unittest.TestCase):
                 run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file",
                                       ref_run.to_win_path(source), capture_output=True, timeout=60)
                 check_menu_trace(spec, run.stdout, row["script_log"])
+
+    def test_live_menu_under_another_window(self):
+        """A window that opens over the reference program without taking the keyboard, as the runner's Terminal did, does not keep the mouse from it."""
+        import run as ref_run
+        from menu_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
+                 if s["id"] in ("menu-Normal-Light-100", "menu-Normal-Dark-100")}
+        self.assertEqual(len(specs), 2)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="menu-") as tmp, \
+                unittest.mock.patch.dict(os.environ, IMPOSSIBLE_REFERENCE_COVER="1"):
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertEqual({row["id"] for row in manifest["cases"]}, specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in manifest["cases"]:
+                self.compare_menu(tmp, out, specs[row["id"]], row, palette)
 
     def test_live_menu_presenters(self):
         import run as ref_run
