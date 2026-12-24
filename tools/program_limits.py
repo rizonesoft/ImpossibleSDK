@@ -19,6 +19,9 @@ thread that is ready waits longer than 10 ms for the processor, a time above its
 three whole rounds and is above the limit in those that it answers. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
+A program that was built in WSL is copied to a disk of Windows first, where a person has it: Windows reads the first
+pages of a program over the bridge to WSL ten times as slowly, and that would be counted as its start.
+
 A program whose app.json says `no_window` is only started: it has to end with 0 and show no window.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
@@ -165,8 +168,30 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
 
 
 # ---- inside: Windows only, on the private desktop ----
+def near(program, folder):
+    """The program on a disk of Windows: itself, or a copy in `folder` when it is on a share, as all of WSL is. The copy
+    is what Windows reads; the program is still told its own path, where it finds the files beside it."""
+    if not str(program).startswith("\\\\"):
+        return str(program)
+    copy = Path(folder) / str(program).rpartition("\\")[2]
+    shutil.copyfile(program, copy)
+    return str(copy)
+
+
+def sweep(room):
+    """Takes away what runs left that were stopped from outside, a day later. One that is still going keeps its folder."""
+    for left in room.parent.glob("impossible-limits-*"):
+        try:
+            if left == room or time.time() - left.stat().st_mtime < 24 * 3600:
+                continue
+            (left / "in-use").unlink(missing_ok=True)  # Windows refuses that while its run has it open
+        except OSError:
+            continue
+        shutil.rmtree(left, ignore_errors=True)
+
+
 class Program:
-    def __init__(self, command, home=None, watch=False):
+    def __init__(self, command, home=None, image=None, watch=False):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -187,7 +212,7 @@ class Program:
         # What it writes is not read here, and would run into the line with the result.
         self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                       env={**os.environ, **own},
-                                      cwd=Path(command[0]).parent)
+                                      cwd=Path(command[0]).parent, executable=image)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
         self.restless = self.ticks = False
@@ -560,15 +585,19 @@ def inside(command, only, limits):
     private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
-    program, home = None, tempfile.mkdtemp(prefix="impossible-limits-")
+    program, room = None, tempfile.mkdtemp(prefix="impossible-limits-")
+    held = (Path(room) / "in-use").open("w")  # noqa: SIM115 (open for as long as the run is)
     try:
+        sweep(Path(room))
+        home, image = Path(room) / "home", near(command[0], room)
+        home.mkdir()
         if only == "start":
-            program = Program(command, home, watch=True)
+            program = Program(command, home, image, watch=True)
             print("RESULT " + json.dumps(result | program.end()))
             return 0
         starts, waits = [], []
         while True:
-            program = Program(command, home)
+            program = Program(command, home, image)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
@@ -618,7 +647,8 @@ def inside(command, only, limits):
     finally:
         if program:
             program.close()
-        shutil.rmtree(home, ignore_errors=True)
+        held.close()
+        shutil.rmtree(room, ignore_errors=True)
     print("RESULT " + json.dumps(result))
     return 0
 

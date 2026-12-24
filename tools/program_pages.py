@@ -34,6 +34,7 @@ import private_desktop
 import windows_capture
 
 SDK = Path(__file__).resolve().parents[1]
+README_WIDTH = 830  # pixels that GitHub gives the text of a README on a wide screen
 PARTS = ("head", "status", "what", "screenshots", "get", "licence")
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 KINDS = ("family", "program")
@@ -163,8 +164,19 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    return {**data["page"], "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
-            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
+    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
+    return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
+            "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
+            "held": data["version"] if "unreleased" in data["page"] else None}
+
+
+def _width(path):
+    """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
+    try:
+        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
+    except png_look.PngError:
+        return "100%"  # the check of the pictures says what is wrong with it
+    return str(wide) if wide < README_WIDTH else "100%"
 
 
 def _plain(text):
@@ -213,7 +225,7 @@ def parts(fact, members):
         get = "There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):\n"
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
-    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
+    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], s["width"]) for s in fact["screenshots"])
     return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 
@@ -431,6 +443,12 @@ def about(fact, get=_get):
             old.append(f"{where}: has no release v{fact['version']}, and the pages offer it")
         elif status != 200:
             unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
+    elif fact["version"] != "0.0.0":  # made, and said to be kept back
+        status = get(f"https://api.github.com/repos/{where}/releases/tags/v{fact['version']}", token=os.environ.get("GH_TOKEN"))[0]
+        if status == 200:
+            old.append(f"{where}: has the release v{fact['version']}, and app.json says that it is unreleased")
+        elif status != 404:
+            unknown.append(f"the release v{fact['version']} of {where}: {status or 'no answer'}")
     want = {"description": fact["line"], "homepage": (fact["address"] or "").rstrip("/"), "topics": sorted(fact["topics"])}
     return old + [f"the {name} of {where} on GitHub is {json.dumps(said[name], ensure_ascii=False)}, and app.json says {json.dumps(want[name], ensure_ascii=False)}"
             for name in want if said[name] != want[name]], unknown
@@ -472,6 +490,8 @@ def prose(root, fact):
     def read(name):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
     wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
+    if fact["held"] and app_json.names_version(text, fact["held"]):
+        wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
     for href in dict.fromkeys(Marks(MarkdownIt("commonmark").enable("table").render(text)).hrefs):
         path = href.partition("#")[0]
         if path and not re.match(r"[a-z][a-z0-9+.-]*:|//", path, re.I):

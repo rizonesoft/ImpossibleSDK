@@ -121,6 +121,28 @@ class Readme(Program):
         self.assertIn("https://github.com/rizonesoft/Sample/releases/tag/v1.2.0", self.text())
         self.assertIn("https://github.com/rizonesoft/Sample/actions/workflows/build.yml/badge.svg?branch=main", self.text())
         self.assertNotIn("no download yet", self.text())
+        self.manifest["page"]["unreleased"] = True  # made, and not out
+        self.save()
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.assertIn("no download yet", self.text())
+        self.assertNotIn("1.2.0", self.text())
+        page = self.text()
+        named = "names version 1.2.0, and app.json says that it is not out"
+        for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", [])):
+            (self.root / "README.md").write_text(f"{page}\n{words}\n", encoding="utf-8")
+            with self.subTest(words):
+                self.assertEqual(program_pages.prose(self.root, program_pages.facts(self.root)), wrong)
+        shot = PAGE["screenshots"][0]
+        for field, change in (("line", {"line": "Sample 1.2.0 is out for Windows."}), ("highlights[1]", {"highlights": ["Starts in less than a second.", "Version 1.2.0 is here."]}),
+                              ("screenshots[0].alt", {"screenshots": [{**shot, "alt": "The window of Sample 1.2.0 with a sum in it."}]})):
+            with self.subTest(field):
+                page = {**PAGE, "unreleased": True, **change}
+                said = [(f"page.{field}", "names version 1.2.0, and `unreleased` says that it is not out")]
+                self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), said)
+                del page["unreleased"]
+                self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), [])
+        said = [("label", "names version 1.2.0, and `unreleased` says that it is not out")]
+        self.assertEqual(app_json.validate_data({**self.manifest, "label": "Sample 1.2.0"}, tiers=[0, 1]), said)
 
     def test_readme_keeps_the_bytes_of_the_prose(self):
         for line in ("\n", "\r\n"):
@@ -504,6 +526,8 @@ class Pictures(unittest.TestCase):
     def test_each_kind_of_damage_has_its_words(self):
         good = png([[v for x in range(200) for v in (x, y, 9)] for y in range(200)], colour=2)
         self.assertIsNone(png_look.fault(good))
+        with mock.patch.object(png_look, "read", side_effect=AssertionError("looked at twice")):
+            self.assertIsNone(png_look.fault(bytes(bytearray(good))))
         for says, data in (("is not a PNG", b"GIF89a"), ("ends too early", good[:33]), ("is cut short or damaged", good[:-20]), ("is cut short or damaged", good.replace(b"IDAT", b"IDAX")),
                            ("is of a kind", png([[0] * 800] * 200, bits=16)), ("is only 199 by 200", png([[1, 2, 3] * 199] * 200, colour=2)), ("is empty", png([[9, 9, 9, 0] * 200] * 200))):
             with self.subTest(says):
@@ -593,6 +617,16 @@ class Website(Program):
         self.assertEqual(entry["k"], "Ctrl+F9")
         self.assertIn('href="install.html#open-it"', files["docs/index.html"])
 
+    def test_site_refuses_a_guide_that_names_a_version_that_is_not_out(self):
+        self.guide("start", "# Start\n\nDownload version 1.2.0 first.\n")
+        self.manifest["version"] = "1.2.0"
+        self.save()
+        self.site()
+        self.manifest["page"]["unreleased"] = True
+        self.save()
+        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/start.md: names version 1.2.0, and app.json says that it is not out"):
+            self.site()
+
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
                            ("See `docs/gone.md`.", "names docs/gone.md, which is not there"), ("Sample 9.9.9 is out.", "says Sample 9.9.9, and app.json says 0.0.0")):
@@ -638,6 +672,81 @@ class Website(Program):
                 self.assertNotIn(bad, files[name])
         self.assertIn("&lt;script&gt;z()", files["docs/install.html"])
         self.assertIn("It says {{label}} and that is all", files["index.html"])
+
+    def test_site_shows_the_pictures_of_a_guide_and_not_its_comments(self):
+        def picture(name="first-run", folder="../screenshots", other=None, alt="A &quot;first&quot; run"):
+            return (f'<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="{folder}/{name}-dark.png">\n'
+                    f'  <source media="(prefers-color-scheme: light)" srcset="{folder}/{name}-light.png">\n'
+                    f'  <img alt="{alt}" src="{folder}/{other or name}-light.png" width="60%">\n</picture>\n')
+        start = "<!-- of a tool -->\n# Start here\n\nWhat to do first.\n\n"
+        self.guide("start", f"{start}## Open it\n<!-- where\nit is from -->\n\nBefore.\n\n{picture()}\nAfter.\n\n```\n<!-- shown -->\n{picture()}```\n")
+        files = self.site()
+        page = files["docs/start.html"]
+        for name, theme in (("day", "light"), ("night", "dark")):
+            self.assertEqual(page.count(f'<img class="{name}" src="../img/first-run-{theme}.png" alt="A &quot;first&quot; run" width="240" height="240" loading="lazy">'), 1)
+            self.assertIn(f"img/first-run-{theme}.png", files)
+        self.assertLess(page.index("Before."), page.index("<figure"))
+        self.assertLess(page.index("<figure"), page.index("After."))
+        self.assertNotIn("of a tool", page)
+        self.assertNotIn("it is from", page)
+        self.assertIn("&lt;!-- shown --&gt;", page)
+        self.assertIn("&lt;picture&gt;", page)
+        for body in (picture(folder="https://bad.example"), picture(folder="../../identity"), picture(other="second"), picture(alt="a&quot; b" + '" onload="x()')):
+            with self.subTest(body):  # any other markup is text, as before
+                self.guide("start", start + body)
+                page = self.site()["docs/start.html"]
+                self.assertNotIn("<figure", page)
+                self.assertIn("&lt;picture&gt;", page)
+        self.guide("start", start + "<pre>text</pre>\n" + picture("first-run") + "\nBeside.\n")
+        page = self.site()["docs/start.html"]
+        self.assertIn("<figure", page)
+        self.assertNotRegex(page, "picture[0-9a-f]{24}")
+        for body, shown, hidden in (
+                ("<!-- note --> Words [x](install.md).\n\nMore.\n\n<!-- end -->", ("Words", "More."), ()),
+                ("<!--\n```\nsecret\n```\n-->\n\nAfter.", ("After.",), ("secret",)),
+                ("  ~~~\n  <!-- kept -->\n  ~~~", ("&lt;!-- kept --&gt;",), ()),
+                ("```\n<!-- kept -->", ("&lt;!-- kept --&gt;",), ()),
+                ("  <!-- secret -->\n\nAfter.", ("After.",), ("secret",)),
+                ("<!-- Sample 0.0.1, `tools/secret.py` -->\n\nAfter.", ("After.",), ("secret",)),
+                ("- <!-- shown -->", ("&lt;!-- shown --&gt;",), ()),
+                ("```program-picture \u00b2\nkept\n```", ("kept",), ("<figure",))):
+            with self.subTest(body):
+                self.guide("start", start + body + "\n")
+                page = self.site()["docs/start.html"]
+                for words in shown:
+                    self.assertIn(words, page)
+                for words in hidden:
+                    self.assertNotIn(words, page)
+        self.guide("start", "# Start\n\n" + picture("first-run") + "\n\nWords.\n")
+        with self.assertRaisesRegex(program_pages.PageError, "must begin with a title and one paragraph"):
+            self.site()
+        for body in ("Lead [x][ref].\n<!-- note -->\n[ref]: gone.md", "<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>", "<div>\n[x][ref]\n</div>\n\n[ref]: gone.md"):
+            self.guide("start", start + body + "\n")
+            with self.subTest(body), self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
+                self.site()
+        self.guide("start", start + picture("gone"))
+        with self.assertRaisesRegex(program_pages.PageError, "docs/screenshots/gone-light.png: missing, and a page shows it"):
+            self.site()
+
+    @unittest.skipIf(os.name == "nt", "a link to a folder needs a right of its own there")
+    def test_site_refuses_guides_from_outside(self):
+        other = self.root.parent / "elsewhere"
+        shutil.move(self.root / "docs/guide", other)
+        self.addCleanup(shutil.rmtree, other, True)
+        (self.root / "docs/guide").symlink_to(other, target_is_directory=True)
+        with self.assertRaisesRegex(program_pages.PageError, "docs/guide/.*: .*a file of the program itself"):
+            self.site()
+
+    def test_the_first_picture_fits_a_window(self):
+        for theme in ("light", "dark"):
+            (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[v for x in range(800) for v in (x % 256, y % 256, 9)] for y in range(2000)], colour=2))
+        self.assertIn('width="224" height="560"', self.site()["index.html"])
+
+    def test_a_picture_is_never_shown_larger_than_the_window_was(self):
+        shot = self.root / "docs/screenshots/first-run-light.png"
+        for size, width in ((480, "240"), (1656, "828"), (1700, "100%")):
+            shot.write_bytes(png([[0, 0, 0] * size], colour=2))
+            self.assertIn(f'first-run-light.png" width="{width}">', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"
@@ -868,6 +977,13 @@ class Drift(Program):
         self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
         for status, old, unknown in ((200, [], []), (404, ["rizonesoft/Sample: has no release v1.2.3, and the pages offer it"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
             with self.subTest(status):
+                self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
+        (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3", "page": {**PAGE, "unreleased": True}}), encoding="utf-8")
+        program_pages.readme(self.root, write=True, members=MEMBERS)
+        self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        self.assertNotIn(b"1.2.3", self.live["index.html"])
+        for status, old, unknown in ((404, [], []), (200, ["rizonesoft/Sample: has the release v1.2.3, and app.json says that it is unreleased"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
+            with self.subTest(status, unreleased=True):
                 self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
 
     def test_no_answer_is_said_and_is_no_difference(self):
@@ -1116,6 +1232,9 @@ class Facts(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.faults(**{name: "1"}), [(f"page.{name}", "is computed, never written here")])
         self.assertEqual(self.faults(motto="x"), [("page.motto", "unknown key")])
+        self.assertEqual(self.faults(unreleased=True), [])
+        for wrong in (False, "true", 1):
+            self.assertEqual(self.faults(unreleased=wrong), [("page.unreleased", "must be true, or not there: a released version says nothing")])
 
     def test_readme_each_unsafe_value_is_named(self):
         shot = PAGE["screenshots"][0]
