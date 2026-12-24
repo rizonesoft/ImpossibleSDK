@@ -491,7 +491,7 @@ def prose(root, fact):
         return next(((at / name).read_text(encoding="utf-8", errors="replace") for at in (root, SDK) if _file(at, name)), None)
     wrong = not_so(text, lambda name: read(name) is not None, read, (fact["label"], fact["version"]))
     page = MarkdownIt("commonmark").enable("table").render(text)
-    if fact["held"] and app_json.page_names_version(app_json.COMMENT.sub("", page), fact["held"]):
+    if fact["held"] and app_json.page_names_version(page, fact["held"]):
         wrong.append(f"names version {fact['held']}, and app.json says that it is not out")
     for href in dict.fromkeys(Marks(page).hrefs):
         path = href.partition("#")[0]

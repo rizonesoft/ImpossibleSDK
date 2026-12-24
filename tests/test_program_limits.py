@@ -262,9 +262,21 @@ class Verdict(unittest.TestCase):
             rooms[1].mkdir()
             (rooms[1] / "in-use").touch()
             os.utime(rooms[1], (1, 1))
-            with mock.patch.object(limits.shutil, "rmtree"), mock.patch("sys.stderr"):  # Windows still holds a file of it
+            (rooms[1] / "Game.exe").write_bytes(b"program")
+            os.utime(rooms[1], (1, 1))
+            real = Path.unlink
+
+            def held(path, **how):  # Windows still holds the program
+                if path.name == "Game.exe":
+                    self.assertTrue((rooms[1] / "in-use").exists())  # whoever ends this run now leaves a folder that has its mark
+                    raise PermissionError
+                real(path, **how)
+            with mock.patch.object(Path, "unlink", held), mock.patch("sys.stderr"):
                 limits.sweep(rooms[0])
-            self.assertTrue((rooms[1] / "in-use").exists())
+            self.assertEqual(sorted(one.name for one in rooms[1].iterdir()), ["Game.exe", "in-use"])
+            os.utime(rooms[1], (1, 1))
+            limits.sweep(rooms[0])
+            self.assertFalse(rooms[1].exists())
 
     def test_a_program_on_a_share_is_started_from_a_disk_and_one_on_a_disk_where_it_is(self):
         kernel = mock.Mock(**{"GetDriveTypeW.side_effect": {"C:\\": 3, "Z:\\": 4}.get})

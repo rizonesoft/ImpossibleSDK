@@ -611,14 +611,20 @@ MARK = "in-use"  # open for as long as its run is, so that Windows does not let 
 
 
 def take_away(folder, tries=50):
-    """A scanner of the computer can hold a program for a moment after its end."""
+    """A scanner of the computer can hold a program for a moment after its end. The mark goes last, so that whatever still stands
+    when this is ended too belongs to a later run."""
+    folder = Path(folder)
     for left in reversed(range(tries)):
-        shutil.rmtree(folder, ignore_errors=True)
-        if not os.path.exists(folder):
+        others = [one for one in folder.glob("*") if one.name != MARK]
+        for one in others:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(one) if one.is_dir() else one.unlink()
+        if not any(one.exists() for one in others):
+            shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
             return
         if left:
             time.sleep(0.1)
-    Path(folder, MARK).touch()  # a later run takes it
     print(f"{folder} stays: another program holds a file in it", file=sys.stderr)
 
 
@@ -628,7 +634,8 @@ def sweep(room):
     for left in room.parent.glob(FOLDER + "*"):
         try:
             if left != room and time.time() - left.stat().st_mtime >= 24 * 3600:
-                (left / MARK).unlink()
+                (left / MARK).unlink()  # refused while its run is going
+                (left / MARK).touch()
                 take_away(left, tries=1)
         except OSError:
             continue

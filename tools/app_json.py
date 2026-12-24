@@ -6,7 +6,7 @@ Usage:
     python3 tools/app_json.py --all <folder>
 """
 import argparse
-import html
+import html.parser
 import json
 import ntpath
 import os
@@ -301,14 +301,31 @@ def names_version(text, version):
     return re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", text) is not None
 
 
-COMMENT = re.compile(r"<!--(?:(?!-->).)*-->", re.S)  # of HTML
+class _Seen(html.parser.HTMLParser):
+    """What HTML shows, where only words of one line stand together, and the values of its attributes. A comment is neither."""
+    INLINE = frozenset("a b code del em i kbd mark s small span strong sub sup u".split())
+
+    def __init__(self, page):
+        super().__init__(convert_charrefs=True)
+        self.shown, self.told = [], []
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.told += [urllib.parse.unquote(value) for _, value in attrs if value]
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        self.shown += [] if tag in self.INLINE else [" "]
+
+    def handle_data(self, data):
+        self.shown.append(data)
 
 
 def page_names_version(page, version):
     """Whether HTML shows this version or leads to it, however its source wrote it: `1\\.2\\.0` and `1.<b>2</b>.0` too."""
-    seen = re.sub(r"<[^>]*>", " ", re.sub(r"</?(?:a|b|code|del|em|i|kbd|mark|s|small|span|strong|sub|sup|u)\b[^>]*>", "", page))
-    told = (urllib.parse.unquote(value) for tag in re.findall(r"<[^>]*>", page) for value in re.findall(r'="([^"]*)"', tag))
-    return any(names_version(html.unescape(text), version) for text in (seen, *told))
+    seen = _Seen(page)
+    return any(names_version(text, version) for text in ("".join(seen.shown), *seen.told))
 
 
 def _names_unreleased(raw, field, version, label):

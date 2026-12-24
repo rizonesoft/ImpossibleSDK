@@ -79,6 +79,7 @@ def theme(colour):
 HERO = 560  # the most pixels that the first picture may be high, so that it fits a window
 # What a guide has for GitHub that is no Markdown: comments, and a picture in both themes as the README has it.
 HELD = ", and app.json says that it is not out"
+COMMENT = re.compile(r"^ {0,3}<!--(?:(?!-->).)*-->", re.S | re.M)
 PICTURE = re.compile(r'''<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\./screenshots/([a-z0-9-]+)-dark\.png">\s*'''
                      r'''(?:<source media="\(prefers-color-scheme: light\)" srcset="\.\./screenshots/\1-light\.png">\s*)?'''
                      r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>''')
@@ -189,8 +190,8 @@ class Site:
                 continue
             first, end = block.map
             whole = block.content.strip()
-            if PICTURE.match(whole) or app_json.COMMENT.match(whole):  # each picture a paragraph of its own, whatever stands beside it
-                lines[first:end] = ["\n" + PICTURE.sub(hold, app_json.COMMENT.sub("", whole)) + "\n"] + [""] * (end - first - 1)
+            if PICTURE.match(whole) or COMMENT.match(whole):  # each picture a paragraph of its own, whatever stands beside it
+                lines[first:end] = ["\n" + PICTURE.sub(hold, COMMENT.sub("", whole)) + "\n"] + [""] * (end - first - 1)
         return "\n".join(lines), pictures
 
     def own(self, name):
@@ -203,7 +204,8 @@ class Site:
             where = f"docs/guide/{path.name}"
             if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink() or not self.own(where):
                 self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
-                continue
+                if not path.is_file():
+                    continue  # any other is read all the same, for what else is wrong with it
             text = path.read_text(encoding="utf-8")
             text, pictures = self.guide(text)
             title, _, rest = text.strip().partition("\n")

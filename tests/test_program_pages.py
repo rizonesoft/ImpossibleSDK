@@ -132,7 +132,7 @@ class Readme(Program):
         named = "names version 1.2.0, and app.json says that it is not out"
         for words, wrong in (("Sample 1.2.0 is out.", [named]), ("Sample v1.2.0 is out.", [named]), ("Download version 1.2.0 for Windows.", [named]), ("Python 11.2.0 and 1.2.01 are others.", []),
                              (r"Sample 1\.2\.0 is out.", [named]), ("Sample 1.**2**.0 is out.", [named]), ("[Get it](https://example.com/v1.2.0)", [named]), ("Words <!-- 1.2.0 --> here.", []),
-                             ("[Get it](https://example.com/v1%2E2%2E0)", [named]), ("Python **1**1.2.0 is another.", [])):
+                             ("[Get it](https://example.com/v1%2E2%2E0)", [named]), ("<a href='https://example.com/v1%2E2%2E0'>Get</a>", [named]), ("Python **1**1.2.0 is another.", [])):
             (self.root / "README.md").write_text(f"{page}\n{words}\n", encoding="utf-8")
             with self.subTest(words):
                 self.assertEqual(program_pages.prose(self.root, program_pages.facts(self.root)), wrong)
@@ -643,6 +643,8 @@ class Website(Program):
         for words, found in (("Download 1.2.0.", True), ("Download it.\n\n  <!-- 1.2.0 -->", False), ("Python **1**1.2.0.", False), (f"Look.\n\n{PICTURE}Get 1\\.2\\.0", True)):
             self.guide("start", f"# Start\n\n{words}\n")
             self.assertEqual(any("start.md: names version" in fault for fault in program_pages.check(self.root, pictures=False, members=MEMBERS)[0]), found)
+        self.guide("GettingStarted", "# Start\n\nDownload 1.2.0.\n")  # a name that a website would refuse
+        self.assertEqual(program_pages.held_back(self.root, program_pages.facts(self.root))[:1], ["docs/guide/GettingStarted.md: names version 1.2.0, and app.json says that it is not out"])
 
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
@@ -739,6 +741,8 @@ class Website(Program):
         self.assertEqual(page.count("<figure"), 3)
         self.guide("start", start + picture() + "Words.\n" + picture("first-run"))
         self.assertRegex(self.site()["docs/start.html"], r"(?s)</figure>\s*<p>Words.</p>\s*<figure")
+        self.guide("start", start + picture() + "Use `<!-- kept -->` here.\n")
+        self.assertIn("Use <code>&lt;!-- kept --&gt;</code> here.", self.site()["docs/start.html"])
         self.guide("start", start + "<!-- note --> ```html\n\n" + picture("first-run") + "\n```\n")
         with self.assertRaisesRegex(program_pages.PageError, "a picture stands where a page cannot show it"):
             self.site()
