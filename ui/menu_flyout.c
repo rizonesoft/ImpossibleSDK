@@ -1,5 +1,6 @@
 /* Window-owned bridge from the portable presenter to the command and popup services. */
 #include "menu_flyout.h"
+#include "host.h"
 
 typedef struct im_menu_link {
     im_menu_flyout *owner;
@@ -356,7 +357,15 @@ static void paint_level(im_surface *s, im_rect bounds, im_fixed progress, IM_CON
     int64_t x = (int64_t)bounds.left*IM_ONE/s->scale;
     int64_t y = (int64_t)bounds.top*IM_ONE/s->scale;
     if (x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX) return;
-    level->painted = im_menu_draw(&level->menu,s,(im_fixed)x,(im_fixed)y,level->owner->now_ms);
+    bool host_trans = true;
+    if (level->owner->manager->host) {
+        bool t = true;
+        if (im_host_transparency_enabled(level->owner->manager->host, &t) == IM_HOST_OK) host_trans = t;
+    }
+    bool saved = level->menu.options.live_acrylic;
+    level->menu.options.live_acrylic = level->owner->options.live_acrylic || host_trans;
+    level->painted = im_menu_draw(&level->menu, s, (im_fixed)x, (im_fixed)y, level->owner->now_ms);
+    level->menu.options.live_acrylic = saved;
 }
 
 static im_popup_rect logical(im_rect rect) {
@@ -602,7 +611,9 @@ static bool request_menu(im_menu_context *context, im_menu_trigger origin, im_re
     }
     f->options.touch = touch;
     f->options.pointer_open = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
-    return im_menu_flyout_open(f,anchor,now);
+    bool ok = im_menu_flyout_open(f,anchor,now);
+    if (ok && !f->options.pointer_open && f->depth) f->levels[0]->menu.keyboard = true;
+    return ok;
 }
 
 static void context_gesture(const im_gesture_event *event, IM_CONTEXT void *ctx) {

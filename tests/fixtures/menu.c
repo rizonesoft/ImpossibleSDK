@@ -1,4 +1,5 @@
 #include "menu_flyout.h"
+#include "host.h"
 #include "material.h"
 #include "template_data.h"
 #include <string.h>
@@ -113,6 +114,401 @@ static bool replace_on_query(const im_command *cmd, void *parameter, void *ctx) 
 
 static void execute(im_command *cmd, void *parameter, void *ctx) {
     if (parameter==ctx && cmd->enabled) ++runs;
+}
+
+static bool mock_trans_enabled;
+static im_host_result mock_transparency(void *ctx, bool *out_enabled) {
+    (void)ctx;
+    *out_enabled = mock_trans_enabled;
+    return IM_HOST_OK;
+}
+
+static uint32_t *new_canvas(int w, int h, uint32_t fill) {
+    uint32_t *px = malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    if (!px) return NULL;
+    for (int i = 0; i < w * h; ++i) px[i] = fill;
+    return px;
+}
+
+static bool has_diff_pixel(const uint32_t *a, const uint32_t *b, int stride,
+                           int x0, int y0, int x1, int y1) {
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x)
+            if ((a[y * stride + x] & 0xffffffu) != (b[y * stride + x] & 0xffffffu)) return true;
+    return false;
+}
+
+static bool all_equal_pixel(const uint32_t *px, int stride,
+                            int x0, int y0, int x1, int y1, uint32_t want) {
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x)
+            if ((px[y * stride + x] & 0xffffffu) != (want & 0xffffffu)) return false;
+    return true;
+}
+
+static int test_fallback_and_opening_focus(const im_font *font, im_allocator alloc) {
+    const uint32_t calc_light = 0xfff9fbfd, calc_dark = 0xff2b323c;
+    const uint32_t alt_light = 0xffd0e0f0, alt_dark = 0xff112233;
+    const uint32_t sentinel = 0xff33aa55;
+
+    /* 1. Zero-init and per-menu isolation. */
+    im_menu_item single = {.label = "Copy", .hint = "Ctrl+C"};
+    im_menu_row row_a, row_b, row_c;
+    im_menu menu_a, menu_b, menu_c;
+    im_menu_init(&menu_a);
+    im_menu_init(&menu_b);
+    im_menu_init(&menu_c);
+    im_menu_options base = {.alloc = alloc, .font = font, .max_width = D(240), .max_height = D(200),
+                            .text_scale = 100, .palette = {.theme = IM_LIGHT}};
+    im_menu_options opt_calc = base;
+    opt_calc.fallback_light = calc_light;
+    opt_calc.fallback_dark = calc_dark;
+    im_menu_options opt_alt = base;
+    opt_alt.fallback_light = alt_light;
+    opt_alt.fallback_dark = alt_dark;
+    CHECK(im_menu_show(&menu_a, &base, &single, 1, &row_a, handle, NULL));
+    CHECK(im_menu_show(&menu_b, &opt_calc, &single, 1, &row_b, handle, NULL));
+    CHECK(im_menu_show(&menu_c, &opt_alt, &single, 1, &row_c, handle, NULL));
+    const int w = 240, h = 120;
+    uint32_t *pa = new_canvas(w, h, sentinel);
+    uint32_t *pb = new_canvas(w, h, sentinel);
+    uint32_t *pc = new_canvas(w, h, sentinel);
+    CHECK(pa && pb && pc);
+    im_surface sa = {.pixels = pa, .width = w, .height = h, .stride = w, .scale = IM_ONE, .palette = base.palette};
+    im_surface sb = sa; sb.pixels = pb;
+    im_surface sc = sa; sc.pixels = pc;
+    CHECK(im_menu_draw(&menu_a, &sa, 0, 0, 0));
+    CHECK(im_menu_draw(&menu_b, &sb, 0, 0, 0));
+    CHECK(im_menu_draw(&menu_c, &sc, 0, 0, 0));
+    /* Zero-init keeps the transparent theme brush so the sentinel shows through; custom menus paint their own colours. */
+    CHECK((pa[2 * w + 12] & 0xffffffu) == (sentinel & 0xffffffu));
+    CHECK((pb[2 * w + 12] & 0xffffffu) == (calc_light & 0xffffffu));
+    CHECK((pc[2 * w + 12] & 0xffffffu) == (alt_light & 0xffffffu));
+    free(pa); free(pb); free(pc);
+    im_menu_close(&menu_a);
+    im_menu_close(&menu_b);
+    im_menu_close(&menu_c);
+
+    /* 2. Scrolling menu: offset 0, midpoint and limit across light, dark, contrast, live_acrylic and zero-init fallback. */
+    im_menu_item scroll_items[10];
+    im_menu_row scroll_rows[10];
+    const char *names[10] = {"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"};
+    for (int i = 0; i < 10; ++i) scroll_items[i] = (im_menu_item){.label = names[i]};
+    for (int mode = 0; mode < 5; ++mode) {
+        im_menu_options so = opt_calc;
+        so.max_height = D(110);
+        uint32_t expected = calc_light;
+        if (mode == 0) {
+            so.palette.theme = IM_LIGHT;
+            expected = calc_light;
+        } else if (mode == 1) {
+            so.palette.theme = IM_DARK;
+            expected = calc_dark;
+        } else if (mode == 2) {
+            so.palette.theme = IM_CONTRAST;
+            so.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff102030;
+            so.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = 0xffffffff;
+            so.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffffff00;
+            expected = 0xff102030; /* IM_CONTRAST preserves theme brush (IM_SLOT_COLOR_WINDOW) */
+        } else if (mode == 3) {
+            so.palette.theme = IM_DARK;
+            so.live_acrylic = true;
+            expected = sentinel; /* live acrylic keeps presenter transparent */
+        } else {
+            so.palette.theme = IM_LIGHT;
+            so.fallback_light = 0;
+            so.fallback_dark = 0;
+            expected = sentinel; /* zero-init keeps transparent theme brush */
+        }
+        im_menu sm;
+        im_menu_init(&sm);
+        CHECK(im_menu_show(&sm, &so, scroll_items, 10, scroll_rows, handle, NULL));
+        CHECK(sm.layout.extent > sm.layout.height);
+        im_fixed max_off = sm.layout.extent - sm.layout.height;
+        int mw = sm.layout.width / IM_ONE;
+        int mh = sm.layout.height / IM_ONE;
+        int vy0 = sm.layout.viewport.top / IM_ONE;
+        int vy1 = sm.layout.viewport.bottom / IM_ONE;
+        /* For transparent modes (live_acrylic / zero-init), keep edge samples left of row text (x < 16). */
+        bool transparent = (mode == 3 || mode == 4);
+        int edge_x0 = transparent ? 2 : 6;
+        int edge_x1 = transparent ? 12 : 24;
+        for (int pos = 0; pos < 3; ++pos) {
+            sm.offset = pos == 0 ? 0 : pos == 1 ? max_off / 2 : max_off;
+            uint32_t *px = new_canvas(w, 160, sentinel);
+            CHECK(px);
+            im_surface surf = {.pixels = px, .width = w, .height = 160, .stride = w, .scale = IM_ONE, .palette = so.palette};
+            CHECK(im_menu_draw(&sm, &surf, 0, 0, 0));
+            if (sm.offset > 0)
+                CHECK(all_equal_pixel(px, w, edge_x0, vy0 + 4, edge_x1, vy0 + 12, expected));
+            CHECK(all_equal_pixel(px, w, 2, mh / 2 - 4, 5, mh / 2 + 4, expected));
+            if (sm.offset < max_off)
+                CHECK(all_equal_pixel(px, w, edge_x0, vy1 - 12, edge_x1, vy1 - 4, expected));
+            CHECK((px[(mh / 2) * w + (mw - 6)] & 0xffffffu) == (expected & 0xffffffu));
+            free(px);
+        }
+        im_menu_close(&sm);
+    }
+
+    /* 2b. Scrolling reveal reserves the 1 DIP focus protrusion in both scroll directions. */
+    {
+        im_menu_options so = opt_calc;
+        so.max_height = D(110);
+        so.palette.theme = IM_LIGHT;
+        im_menu sm;
+        im_menu_init(&sm);
+        CHECK(im_menu_show(&sm, &so, scroll_items, 10, scroll_rows, handle, NULL));
+        im_fixed max_off = sm.layout.extent - sm.layout.height;
+        im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+        for (int step = 0; step < 10 && !sm.offset; ++step) CHECK(im_menu_input(&sm, &down, IM_ONE));
+        CHECK(sm.offset > 0 && sm.offset < max_off);
+        int vy0 = sm.layout.viewport.top / IM_ONE;
+        int vy1 = sm.layout.viewport.bottom / IM_ONE;
+        int rb_bot = (sm.rows[sm.focus].bounds.bottom - sm.offset) / IM_ONE;
+        CHECK(rb_bot + 1 <= vy1 - 16);
+        uint32_t *on = new_canvas(w, 160, sentinel);
+        uint32_t *off = new_canvas(w, 160, sentinel);
+        CHECK(on && off);
+        im_surface s = {.pixels = on, .width = w, .height = 160, .stride = w, .scale = IM_ONE, .palette = so.palette};
+        CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
+        sm.keyboard = false;
+        s.pixels = off;
+        CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
+        int mx = sm.layout.width / (2 * IM_ONE);
+        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_bot, mx + 8, rb_bot + 1));
+        sm.keyboard = true;
+        for (int step = 0; step < 10 && sm.offset < max_off; ++step) CHECK(im_menu_input(&sm, &down, IM_ONE));
+        CHECK(sm.offset == max_off);
+        im_input_event up = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_UP};
+        for (int step = 0; step < 10 && sm.offset == max_off; ++step) CHECK(im_menu_input(&sm, &up, IM_ONE));
+        CHECK(sm.offset > 0 && sm.offset < max_off);
+        int rb_top = (sm.rows[sm.focus].bounds.top - sm.offset) / IM_ONE;
+        CHECK(rb_top - 1 >= vy0 + 16);
+        memset(on, 0, (size_t)w * 160 * sizeof(uint32_t));
+        memset(off, 0, (size_t)w * 160 * sizeof(uint32_t));
+        s.pixels = on;
+        CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
+        sm.keyboard = false;
+        s.pixels = off;
+        CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
+        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_top - 1, mx + 8, rb_top));
+        free(on); free(off);
+        im_menu_close(&sm);
+    }
+
+    /* 3. Flyout + mock im_host transparency toggle. */
+    im_host mock_host = {.version = IM_HOST_VERSION, .size = sizeof(im_host), .transparency_enabled = mock_transparency};
+    im_popup_manager mgr;
+    im_popup_manager_init(&mgr, alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+    im_popup_mgr_set_host(&mgr, &mock_host);
+    for (int light = 0; light <= 1; ++light) {
+        im_palette pal = {.theme = light ? IM_LIGHT : IM_DARK};
+        im_menu_options fo = {.alloc = alloc, .font = font, .palette = pal,
+                              .max_width = D(220), .max_height = D(160), .text_scale = 100,
+                              .fallback_light = calc_light, .fallback_dark = calc_dark, .reduced_motion = true};
+        im_menu_flyout f = {.manager = &mgr, .options = fo, .work = {0, 0, D(320), D(240)},
+                            .source = &single, .count = 1, .fallback = handle};
+        mock_trans_enabled = false;
+        CHECK(im_menu_flyout_open(&f, (im_rect){D(10), D(10), D(10), D(10)}, 100));
+        im_rect fb = f.levels[0]->bounds;
+        int fx = fb.left / IM_ONE, fy = fb.top / IM_ONE;
+        uint32_t *p_off = new_canvas(320, 240, sentinel);
+        CHECK(p_off);
+        im_surface s_off = {.pixels = p_off, .width = 320, .height = 240, .stride = 320, .scale = IM_ONE, .palette = pal};
+        CHECK(im_popup_manager_paint(&mgr, &s_off, f.work, 100));
+        CHECK((p_off[(fy + 2) * 320 + (fx + 12)] & 0xffffffu) == ((light ? calc_light : calc_dark) & 0xffffffu));
+        mock_trans_enabled = true;
+        uint32_t *p_on = new_canvas(320, 240, sentinel);
+        CHECK(p_on);
+        im_surface s_on = s_off; s_on.pixels = p_on;
+        CHECK(im_popup_manager_paint(&mgr, &s_on, f.work, 100));
+        /* With transparency on, live acrylic tint blends over sentinel instead of painting solid fallback. */
+        CHECK((p_on[(fy + 2) * 320 + (fx + 12)] & 0xffffffu) != ((light ? calc_light : calc_dark) & 0xffffffu));
+        CHECK((p_on[(fy + 2) * 320 + (fx + 12)] & 0xffffffu) != (sentinel & 0xffffffu));
+        free(p_off); free(p_on);
+        im_menu_flyout_close(&f);
+    }
+    im_popup_manager_destroy(&mgr);
+
+    /* 4. Initial keyboard focus visual: VK_APPS, Shift+F10, 100%/200% scale, disabled skip, pointer open, theme switch. */
+    im_menu_item pair[2] = {{.label = "Copy", .hint = "Ctrl+C"}, {.label = "Paste", .hint = "Ctrl+V"}};
+    for (int scale_pct = 1; scale_pct <= 2; ++scale_pct) {
+        im_fixed sc = D(scale_pct);
+        int cw = 320 * scale_pct, ch = 200 * scale_pct;
+        for (int light = 0; light <= 1; ++light) {
+            im_palette pal = {.theme = light ? IM_LIGHT : IM_DARK};
+            im_menu_options fo = {.alloc = alloc, .font = font, .palette = pal,
+                                  .max_width = D(240), .max_height = D(160), .text_scale = 100,
+                                  .fallback_light = calc_light, .fallback_dark = calc_dark, .reduced_motion = true};
+            im_popup_manager fm;
+            im_popup_manager_init(&fm, alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+            im_menu_flyout f = {.manager = &fm, .options = fo, .work = {0, 0, D(320), D(200)},
+                                .source = pair, .count = 2, .fallback = handle};
+            im_menu_context ctx;
+            im_menu_context_init(&ctx, &f, (im_rect){D(40), D(20), D(40), D(20)});
+
+            /* Pointer opening (right click) must keep keyboard=false and draw no focus ring. */
+            im_input_event rdown = {.kind = IM_INPUT_SECONDARY_DOWN, .device = IM_DEVICE_MOUSE,
+                                    .dev_x = 40 * sc, .dev_y = 20 * sc, .timestamp_ms = 10};
+            im_input_event rup = rdown; rup.kind = IM_INPUT_SECONDARY_UP; rup.timestamp_ms = 20;
+            CHECK(im_menu_context_input(&ctx, &rdown, sc) && im_menu_context_input(&ctx, &rup, sc));
+            CHECK(f.depth == 1 && !f.levels[0]->menu.keyboard && f.levels[0]->menu.focus == 0);
+            uint32_t *ptr_px = new_canvas(cw, ch, sentinel);
+            CHECK(ptr_px);
+            im_surface ps = {.pixels = ptr_px, .width = cw, .height = ch, .stride = cw, .scale = sc, .palette = pal};
+            int ox = 20 * scale_pct, oy = 20 * scale_pct;
+            CHECK(im_menu_draw(&f.levels[0]->menu, &ps, D(20), D(20), 20));
+            im_menu_flyout_close(&f);
+
+            /* Keyboard opening via VK_APPS (0x5d) and Shift+F10 (0x79) before any arrow key. */
+            for (int which = 0; which < 2; ++which) {
+                im_input_event k = {.kind = IM_INPUT_KEY_DOWN,
+                                    .key = which ? 0x79 : 0x5d,
+                                    .mods = which ? IM_INPUT_MOD_SHIFT : 0, .timestamp_ms = 30};
+                CHECK(im_menu_context_input(&ctx, &k, sc));
+                CHECK(f.depth == 1 && f.levels[0]->menu.keyboard && f.levels[0]->menu.focus == 0);
+                uint32_t *kbd_px = new_canvas(cw, ch, sentinel);
+                CHECK(kbd_px);
+                im_surface ks = ps; ks.pixels = kbd_px;
+                CHECK(im_menu_draw(&f.levels[0]->menu, &ks, D(20), D(20), 30));
+                int mw = (f.levels[0]->menu.layout.width * scale_pct) / IM_ONE;
+                int mh = (f.levels[0]->menu.layout.height * scale_pct) / IM_ONE;
+                im_rect rb = f.levels[0]->menu.rows[0].bounds;
+                int ry0 = oy + (rb.top * scale_pct) / IM_ONE;
+                int ry1 = oy + (rb.bottom * scale_pct) / IM_ONE;
+                int rmid_y = (ry0 + ry1) / 2;
+                int rmid_x = ox + mw / 2;
+                /* Focus ring sits inside the 1 DIP border on all four sides (2..4 DIP from outer edges). */
+                int pad_in = 1 * scale_pct;
+                int pad_out = 5 * scale_pct;
+                CHECK(has_diff_pixel(ptr_px, kbd_px, cw, rmid_x - 8 * scale_pct, ry0 - 1 * scale_pct, rmid_x + 8 * scale_pct, ry0 + 3 * scale_pct)); /* top */
+                CHECK(has_diff_pixel(ptr_px, kbd_px, cw, rmid_x - 8 * scale_pct, ry1 - 3 * scale_pct, rmid_x + 8 * scale_pct, ry1 + 2 * scale_pct)); /* bottom */
+                CHECK(has_diff_pixel(ptr_px, kbd_px, cw, ox + pad_in, rmid_y - 4 * scale_pct, ox + pad_out, rmid_y + 4 * scale_pct)); /* left */
+                CHECK(has_diff_pixel(ptr_px, kbd_px, cw, ox + mw - pad_out, rmid_y - 4 * scale_pct, ox + mw - pad_in, rmid_y + 4 * scale_pct)); /* right */
+                /* Zero pixels leak outside the menu outer bounds. */
+                CHECK(all_equal_pixel(kbd_px, cw, 0, 0, cw, oy, sentinel));
+                CHECK(all_equal_pixel(kbd_px, cw, 0, oy + mh, cw, ch, sentinel));
+                CHECK(all_equal_pixel(kbd_px, cw, 0, oy, ox, oy + mh, sentinel));
+                CHECK(all_equal_pixel(kbd_px, cw, ox + mw, oy, cw, oy + mh, sentinel));
+                free(kbd_px);
+                im_menu_flyout_close(&f);
+            }
+            free(ptr_px);
+
+            /* Touch hold opening keeps keyboard=false. */
+            im_input_event tdown = {.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 9,
+                                    .dev_x = 40 * sc, .dev_y = 20 * sc, .timestamp_ms = 100};
+            (void)im_menu_context_input(&ctx, &tdown, sc);
+            CHECK(!f.depth && im_menu_context_frame(&ctx, 650));
+            CHECK(f.depth == 1 && !f.levels[0]->menu.keyboard);
+            im_menu_flyout_close(&f);
+            im_popup_manager_destroy(&fm);
+        }
+    }
+
+    /* Disabled first item skipped on keyboard open; ring around row 1, not row 0. */
+    im_menu_item skip_items[2] = {{.label = "Disabled", .disabled = true}, {.label = "Enabled"}};
+    im_popup_manager smgr;
+    im_popup_manager_init(&smgr, alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+    im_menu_options sf = {.alloc = alloc, .font = font, .palette = {.theme = IM_LIGHT},
+                          .max_width = D(220), .max_height = D(160), .text_scale = 100,
+                          .fallback_light = calc_light, .fallback_dark = calc_dark, .reduced_motion = true};
+    im_menu_flyout skip_f = {.manager = &smgr, .options = sf, .work = {0, 0, D(320), D(200)},
+                             .source = skip_items, .count = 2, .fallback = handle};
+    im_menu_context sctx;
+    im_menu_context_init(&sctx, &skip_f, (im_rect){D(20), D(20), D(20), D(20)});
+    im_input_event apps = {.kind = IM_INPUT_KEY_DOWN, .key = 0x5d, .timestamp_ms = 10};
+    CHECK(im_menu_context_input(&sctx, &apps, IM_ONE));
+    CHECK(skip_f.depth == 1 && skip_f.levels[0]->menu.keyboard && skip_f.levels[0]->menu.focus == 1);
+    uint32_t *sp_on = new_canvas(240, 120, sentinel);
+    uint32_t *sp_off = new_canvas(240, 120, sentinel);
+    CHECK(sp_on && sp_off);
+    im_surface sps = {.pixels = sp_on, .width = 240, .height = 120, .stride = 240, .scale = IM_ONE, .palette = sf.palette};
+    CHECK(im_menu_draw(&skip_f.levels[0]->menu, &sps, 0, 0, 10));
+    skip_f.levels[0]->menu.keyboard = false;
+    sps.pixels = sp_off;
+    CHECK(im_menu_draw(&skip_f.levels[0]->menu, &sps, 0, 0, 10));
+    int r0_mid = (skip_f.levels[0]->menu.rows[0].bounds.top + skip_f.levels[0]->menu.rows[0].bounds.bottom) / (2 * IM_ONE);
+    int r1_mid = (skip_f.levels[0]->menu.rows[1].bounds.top + skip_f.levels[0]->menu.rows[1].bounds.bottom) / (2 * IM_ONE);
+    CHECK(!has_diff_pixel(sp_off, sp_on, 240, 1, r0_mid - 2, 5, r0_mid + 2));
+    CHECK(has_diff_pixel(sp_off, sp_on, 240, 1, r1_mid - 2, 5, r1_mid + 2));
+    free(sp_on); free(sp_off);
+    im_menu_flyout_close(&skip_f);
+    im_popup_manager_destroy(&smgr);
+
+    /* Split menu item keyboard focus surrounds only its primary button, in both LTR and RTL. */
+    im_menu_item split_child = {.label = "Sub"};
+    im_menu_item split_item = {.label = "Action", .kind = IM_MENU_SPLIT, .children = &split_child, .count = 1};
+    for (int rtl = 0; rtl <= 1; ++rtl) {
+        im_popup_manager spm;
+        im_popup_manager_init(&spm, alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+        im_menu_options spo = opt_calc;
+        spo.rtl = rtl != 0;
+        spo.reduced_motion = true;
+        im_menu_flyout spf = {.manager = &spm, .options = spo, .work = {0, 0, D(320), D(200)},
+                              .source = &split_item, .count = 1, .fallback = handle};
+        im_menu_context spctx;
+        im_menu_context_init(&spctx, &spf, (im_rect){D(20), D(20), D(20), D(20)});
+        im_input_event apps_s = {.kind = IM_INPUT_KEY_DOWN, .key = 0x5d, .timestamp_ms = 10};
+        CHECK(im_menu_context_input(&spctx, &apps_s, IM_ONE));
+        CHECK(spf.depth == 1 && spf.levels[0]->menu.keyboard && spf.levels[0]->menu.focus == 0);
+        uint32_t *sp_on = new_canvas(240, 120, sentinel);
+        uint32_t *sp_off = new_canvas(240, 120, sentinel);
+        CHECK(sp_on && sp_off);
+        im_surface ss = {.pixels = sp_on, .width = 240, .height = 120, .stride = 240, .scale = IM_ONE, .palette = spo.palette};
+        CHECK(im_menu_draw(&spf.levels[0]->menu, &ss, 0, 0, 10));
+        spf.levels[0]->menu.keyboard = false;
+        ss.pixels = sp_off;
+        CHECK(im_menu_draw(&spf.levels[0]->menu, &ss, 0, 0, 10));
+        im_rect pr = spf.levels[0]->menu.rows[0].primary;
+        im_rect sec = spf.levels[0]->menu.rows[0].secondary;
+        int pl = pr.left / IM_ONE, pright = pr.right / IM_ONE;
+        int pmid_y = (pr.top + pr.bottom) / (2 * IM_ONE);
+        int pmid_x = (pl + pright) / 2;
+        CHECK(has_diff_pixel(sp_off, sp_on, 240, pmid_x - 6, pr.top / IM_ONE - 3, pmid_x + 6, pr.top / IM_ONE));
+        CHECK(has_diff_pixel(sp_off, sp_on, 240, pmid_x - 6, pr.bottom / IM_ONE, pmid_x + 6, pr.bottom / IM_ONE + 3));
+        CHECK(has_diff_pixel(sp_off, sp_on, 240, pl - 3, pmid_y - 4, pl, pmid_y + 4));
+        CHECK(has_diff_pixel(sp_off, sp_on, 240, pright, pmid_y - 4, pright + 3, pmid_y + 4));
+        /* Far side of the secondary button must have no focus ring pixels. */
+        int sx0 = rtl ? sec.left / IM_ONE - 3 : sec.right / IM_ONE;
+        int sx1 = rtl ? sec.left / IM_ONE + 6 : sec.right / IM_ONE + 3;
+        CHECK(!has_diff_pixel(sp_off, sp_on, 240, sx0, pmid_y - 4, sx1, pmid_y + 4));
+        free(sp_on); free(sp_off);
+        im_menu_flyout_close(&spf);
+        im_popup_manager_destroy(&spm);
+    }
+
+    /* Theme transitions (light -> dark -> contrast -> light) retain selection on an open menu and restore after disabling. */
+    im_menu_item theme_items[4] = {{.label = "One"}, {.label = "Two"}, {.label = "Three"}, {.label = "Four"}};
+    im_menu_row trow[4];
+    im_menu tm;
+    im_menu_init(&tm);
+    im_menu_options to = opt_calc;
+    to.palette.theme = IM_LIGHT;
+    CHECK(im_menu_show(&tm, &to, theme_items, 4, trow, handle, NULL));
+    im_input_event kdown = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+    CHECK(im_menu_input(&tm, &kdown, IM_ONE) && im_menu_input(&tm, &kdown, IM_ONE));
+    CHECK(tm.focus == 2);
+    for (int t = 0; t < 4; ++t) {
+        tm.options.palette.theme = (t == 1) ? IM_DARK : (t == 2) ? IM_CONTRAST : IM_LIGHT;
+        if (t == 2) {
+            tm.options.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff050505;
+            tm.options.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = 0xffffffff;
+            tm.options.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffffff00;
+        }
+        CHECK(im_menu_restore_selection(&tm) && tm.focus == 2);
+        uint32_t *tpx = new_canvas(240, 180, sentinel);
+        CHECK(tpx);
+        im_surface ts = {.pixels = tpx, .width = 240, .height = 180, .stride = 240, .scale = IM_ONE, .palette = tm.options.palette};
+        CHECK(im_menu_draw(&tm, &ts, 0, 0, 0));
+        uint32_t want = (t == 1) ? calc_dark : (t == 2) ? 0xff050505 : calc_light;
+        CHECK((tpx[2 * 240 + 12] & 0xffffffu) == (want & 0xffffffu));
+        free(tpx);
+    }
+    theme_items[2].disabled = true;
+    CHECK(im_menu_restore_selection(&tm) && tm.focus == 3);
+    im_menu_close(&tm);
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -1025,6 +1421,7 @@ int main(int argc, char **argv) {
         if (!hit) break;
     }
     CHECK(failed>=3);
+    CHECK(!test_fallback_and_opening_focus(&font, o.alloc));
     im_command_destroy(&toggle);
     free(data);
     return 0;
