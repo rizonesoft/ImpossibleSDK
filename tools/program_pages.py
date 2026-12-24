@@ -85,14 +85,26 @@ def family(path=SDK / "site/family.json"):
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:  # this is of the SDK, so no fault of the program and nothing it can mend
         raise NotLooked(f"the list of the family cannot be read: {error}") from None
+    return _members(text, Path(path).name)
+
+
+def _members(text, name="family.json"):
     try:
         data, twice = app_json._parse_json_no_dups(text)
     except ValueError as error:
-        raise PageError([f"{Path(path).name}: {error}"]) from None
+        raise PageError([f"{name}: {error}"]) from None
     faults = [message for _, message in twice] or check_family(data)
     if faults:
-        raise PageError(f"{Path(path).name}: {fault}" for fault in faults)
+        raise PageError(f"{name}: {fault}" for fault in faults)
     return data["members"]
+
+
+def family_at(commit):
+    """The family as this commit of the SDK has it, whatever stands in the folder now."""
+    done = subprocess.run(["git", "-c", f"safe.directory={SDK.as_posix()}", "-C", str(SDK), "show", f"{commit}:site/family.json"], capture_output=True)
+    if done.returncode:
+        raise NotLooked(f"the list of the family cannot be read: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return _members(done.stdout.decode("utf-8", "replace"))
 
 
 def shown(members, kind="family"):
