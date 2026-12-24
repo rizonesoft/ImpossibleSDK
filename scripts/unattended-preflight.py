@@ -38,7 +38,9 @@ AGENT_HOOK_FILE = {"claude": ".claude/settings.json", "codex": ".codex/hooks.jso
 GUARD = "build/claude-campaign-guard.json"
 SELF_TEST_SECONDS = 300
 TRUST_SECONDS = 120
-TAIL_BYTES = 4096  # what a profile check's output costs at most: its last 4 KiB, held in memory only
+QUEUE_SECONDS = "60"  # how long a check's own `bosun run` waits for a slot before it runs without one
+LOG_BYTES = 8 * 1024 * 1024  # what its log under build/preflight/ keeps, from the start of the output
+TAIL_BYTES = 4096  # what a profile check's output costs at most: its last 4 KiB, held in memory
 MEMINFO = Path("/proc/meminfo")
 
 
@@ -290,28 +292,54 @@ def _end_group(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def _keep_tail(pipe, tail: bytearray) -> None:
-    """Read `pipe` to its end, keeping only its last TAIL_BYTES: a check that writes without end costs no more."""
+def _keep_tail(pipe, tail: bytearray, log: Path | None = None) -> None:
+    """Read `pipe` to its end, keeping its last TAIL_BYTES in `tail` and its first LOG_BYTES in the file `log`: a check
+    that writes without end costs no more. A log that cannot be written never stops the check."""
+    left, file = LOG_BYTES, None
+    try:
+        if log is not None:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            file = log.open("wb", buffering=0)
+    except OSError:
+        file = None
     while True:
         chunk = pipe.read1(65536)
         if not chunk:
             break
         tail.extend(chunk)
         del tail[:-TAIL_BYTES]
+        try:
+            if file is not None and left > 0:
+                left -= file.write(chunk[:left])
+        except OSError:
+            file = None
+    if file is not None:
+        file.close()
     pipe.close()
+
+
+def check_log(root: Path, check: dict) -> Path:
+    """Where a profile check's output is kept, replaced on every start: the last line alone hid which test had failed
+    from a start that was refused three times (Impossible Screensavers, 2026-12-17)."""
+    return root / "build" / "preflight" / (re.sub(r"[^A-Za-z0-9._-]+", "-", check["name"]).strip(".-") + ".log")
 
 
 def run_check(check: dict, root: Path) -> tuple[int, str]:
     """Run one profile check from the repository root, its arguments as listed and no shell, in its own process
     group, and end the whole group when it finishes, times out or is interrupted (a child left behind does not
-    outlive it): (status, last output line). A timeout reads as 124, a program that cannot start as 127."""
+    outlive it): (status, last output line). A timeout reads as 124, a program that cannot start as 127.
+
+    A check that queues itself through `bosun` waits a minute at most, then runs without a slot: its time limit counts
+    the wait, and on 2026-12-23 a build check stood behind hour-long builds until the start was refused. Only the
+    checks get this limit, never the session that starts after them; one the operator set is kept."""
     try:
         proc = subprocess.Popen(check["command"], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True, creationflags=windowless())
+                                stderr=subprocess.STDOUT, start_new_session=True, creationflags=windowless(),
+                                env={"BOSUN_MAX_WAIT": QUEUE_SECONDS, **os.environ})
     except OSError as exc:
         return NOT_STARTED, f"could not start {check['command'][0]}: {exc.strerror or exc}"
     tail = bytearray()
-    reader = threading.Thread(target=_keep_tail, args=(proc.stdout, tail), daemon=True)
+    reader = threading.Thread(target=_keep_tail, args=(proc.stdout, tail, check_log(root, check)), daemon=True)
     reader.start()
     try:
         code = proc.wait(timeout=check["timeout_seconds"])
@@ -332,6 +360,9 @@ def check_profile_commands(root: Path, profile: dict, report: Report) -> None:
         report.running(f"check {check['name']}", f"up to {check['timeout_seconds']}s")
         code, last = run_check(check, root)
         detail = f"exit {code}" + (f" after {check['timeout_seconds']}s" if code == TIMED_OUT else "")
+        log = check_log(root, check)
+        if code not in (0, NOT_STARTED) and log.is_file():
+            detail += f", full output in {log.relative_to(root).as_posix()}"
         report.line(code == 0, f"check {check['name']}", f"{detail}: {last or 'no output'}")
 
 
