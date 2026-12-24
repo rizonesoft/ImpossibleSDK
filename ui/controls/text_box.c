@@ -571,13 +571,15 @@ static uint32_t plain_move(const im_edit *e, uint32_t at, im_caret_move_kind kin
     }
 }
 
-/* What the real one does with a selection: Left, and Up, go to its start and stay there; Right to its end; the others set out from the end
+/* Left and right are here back and on in the text. What the real one does with a selection: Left, and Up, go to its start and stay there; Right to its end; the others set out from the end
    that they go towards. */
 static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t now_ms) {
     const im_edit *e = &tb->edit;
     const bool selected = e->anchor != e->active;
     const bool on = kind == IM_CARET_MOVE_RIGHT || kind == IM_CARET_MOVE_WORD_RIGHT || kind == IM_CARET_MOVE_DOWN || kind == IM_CARET_MOVE_PAGE_DOWN ||
                     kind == IM_CARET_MOVE_LINE_END || kind == IM_CARET_MOVE_PARA_DOWN || kind == IM_CARET_MOVE_DOC_END;
+    /* In a box that reads from the right, Left goes on in the text, whatever is written there. */
+    const bool by_text = tb->flow_rtl && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT || kind == IM_CARET_MOVE_WORD_LEFT || kind == IM_CARET_MOVE_WORD_RIGHT);
     im_caret_nav nav = {{e->anchor, IM_CARET_LEADING}, {e->active, tb->affinity}, tb->preferred_x, tb->has_preferred_x};
     bool done = false;
     if (selected && !extend) {
@@ -590,7 +592,7 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
             done = kind == IM_CARET_MOVE_UP;
         }
     }
-    if (!done && current(tb)) {
+    if (!done && !by_text && current(tb)) {
         const uint32_t from = nav.active.byte_offset;
         const im_rect seen = im_scroll_view_viewport(&tb->view);
         im_caret_rect at, first;
@@ -646,8 +648,11 @@ static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, b
     im_caret_move_kind kind;
     im_text_box_command command = IM_TEXT_BOX_COMMANDS;
     switch (ev->key) {
-    case IM_VK_LEFT: kind = ctrl ? IM_CARET_MOVE_WORD_LEFT : IM_CARET_MOVE_LEFT; break;
-    case IM_VK_RIGHT: kind = ctrl ? IM_CARET_MOVE_WORD_RIGHT : IM_CARET_MOVE_RIGHT; break;
+    case IM_VK_LEFT:
+    case IM_VK_RIGHT:
+        if ((ev->key == IM_VK_LEFT) != tb->flow_rtl) kind = ctrl ? IM_CARET_MOVE_WORD_LEFT : IM_CARET_MOVE_LEFT;
+        else kind = ctrl ? IM_CARET_MOVE_WORD_RIGHT : IM_CARET_MOVE_RIGHT;
+        break;
     case IM_VK_UP: kind = ctrl ? IM_CARET_MOVE_PARA_UP : IM_CARET_MOVE_UP; break;
     case IM_VK_DOWN: kind = ctrl ? IM_CARET_MOVE_PARA_DOWN : IM_CARET_MOVE_DOWN; break;
     case IM_VK_HOME: kind = ctrl ? IM_CARET_MOVE_DOC_HOME : IM_CARET_MOVE_LINE_HOME; break;
@@ -1046,16 +1051,16 @@ static void drag_gripper(im_text_box *tb, const im_input_event *ev, im_fixed x, 
         return;
     }
     tb->held = went;
-    /* The finger is on the disc, and what it means is on the line above. */
-    if (!went || ev->kind != IM_INPUT_POINTER_MOVE || !hit(tb, x, fit((int64_t)y - tb->gripper_way), &pos, &character)) return;
+    /* The finger is on the disc, or beside it, and what it means is on the line above. */
+    if (!went || ev->kind != IM_INPUT_POINTER_MOVE || !hit(tb, fit((int64_t)x - tb->gripper_beside), fit((int64_t)y - tb->gripper_way), &pos, &character)) return;
     if (start == end) (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
     /* One end does not pass the other: a character stays selected. */
     else if (tb->gripper == 1 && pos.byte_offset < end) (void)select_to(tb, end, pos.byte_offset, pos.affinity, true, now_ms);
     else if (tb->gripper == 2 && pos.byte_offset > start) (void)select_to(tb, start, pos.byte_offset, pos.affinity, true, now_ms);
 }
 
-/* A finger sets the caret with a tap, selects a word when it taps twice or stays, drags the ends of a selection, and otherwise moves
-   the text. */
+/* A finger sets the caret with a tap, selects a word when it taps twice, asks for the menu when it stays, drags the ends of a selection,
+   and otherwise moves the text. */
 static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
     const bool mine = ev->pointer_id == tb->pointer_id;
     if (tb->gripper) {
@@ -1081,6 +1086,7 @@ static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_f
         tb->held = false;
         if (grip && grip_place(tb, grip == 2, &line, &cx, &cy)) {
             tb->gripper = grip;
+            tb->gripper_beside = x - cx;
             tb->gripper_way = cy - (line.top + (line.bottom - line.top) / 2);
             return true;
         }
@@ -1501,15 +1507,7 @@ bool im_text_box_step(im_text_box *tb, uint32_t now_ms) {
     tb->destroyed = &gone;
     dirty = drag_on(tb, now_ms) || dirty;
     if (!gone && tb->touching && !tb->held && !tb->clear_pressed && now_ms - tb->drag_ms >= HOLD_MS) {
-        im_caret_pos pos;
-        uint32_t character;
-        tb->held = true;
-        if (tb->focused && hit(tb, tb->drag_x, tb->drag_y, &pos, &character)) {
-            tb->grippers = true;
-            range_at(tb, pos.byte_offset, character, BY_WORD, &tb->range_start, &tb->range_end);
-            (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
-            dirty = true;
-        }
+        tb->held = true; /* it asks for the menu when it goes, and leaves the text as it is */
     }
     if (gone) {
         if (outer) *outer = true;

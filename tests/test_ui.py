@@ -4172,7 +4172,20 @@ class Drawing(unittest.TestCase):
             self.assertEqual([r for r in pool.map(drawn, rows) if r[1:] != (0, 0)], [])
 
     def test_every_scroll_view_frame_is_drawn(self):
-        from scroll_window import DUMP, state_matrix
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from scroll_window import DUMP, drawn, in_frame, real, state_matrix
+        for row in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")):
+            asked, own = real(row), {"CanContentRenderOutsideBounds", "PresenterClip"}
+            for key in ("control", "children", "frame", "flow_direction", "theme", "scale"):  # another control is no proof of this one
+                self.assertEqual(asked[key], row[key], row["id"])
+            self.assertLessEqual({key for key, _ in row["properties"].items() ^ asked["properties"].items()}, own, row["id"])
+            if row["scale"] == 1:
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                larger = drawn(row)
+                self.assertEqual(larger, (420, 308) if row.get("state") == "ContentNotClipped" else (width, height), row["id"])
+                lines = b"".join(bytes([y % 251]) * 4 * larger[0] for y in range(larger[1]))
+                self.assertEqual(in_frame(row, lines), b"".join(bytes([y]) * 4 * width for y in range(height)))
         self.drawn_frames("scroll_view", 15 * 3, DUMP, "scroll_dump=1", state_matrix)
 
     def test_every_text_box_frame_is_drawn(self):

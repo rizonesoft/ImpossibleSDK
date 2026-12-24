@@ -112,6 +112,7 @@ struct im_text_box {
     bool touching, held;       /* a finger is down and has not gone on; it stayed until a word was selected */
     int gripper;               /* 0 none, 1 the start and 2 the end is dragged by a finger */
     im_fixed gripper_way;      /* from the middle of its line down to its disc */
+    im_fixed gripper_beside;   /* from its disc to the finger */
     bool grippers;             /* a finger made the selection: its ends can be dragged */
 
     char *composed;            /* what an input method shows and has not committed */
