@@ -33,7 +33,7 @@ class TestAsWinUIMoved(unittest.TestCase):
 
     def test_every_run_is_there(self):
         self.assertEqual(RUNS - set(self.runs), set())
-        self.assertEqual([name for name, run in self.runs.items() if run["held"]], [], "the computer that recorded was held up")
+        self.assertEqual([name for name, run in self.runs.items() if scroll_replay.held_up(run)], [], "the computer that recorded was held up")
         for name, run in self.runs.items():
             # A key for a direction that the view has not, and a chain that is forbidden: these move nothing.
             still = name == "nest_Never_wheel_at_end" or name.startswith("key_") and name.endswith(
