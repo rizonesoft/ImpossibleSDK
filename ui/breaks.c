@@ -331,10 +331,15 @@ static bool is_sign(uint32_t cp) {
     return gc >= IM_GC_PC && gc <= IM_GC_SO;
 }
 
+static bool is_hangul(uint32_t cp) { return cp >= 0xAC00u && cp <= 0xD7A3u; }
+
 /* Whether a word begins at cp, which stands after prev, when UAX #29 says `found`. A real TextBox parts "report.pdf", "1,234" and
-   "snake_case", and keeps signs that stand together: "...", "://", "?!". */
+   "snake_case", stops after each syllable of Hangul, and keeps signs that stand together: "...", "://", "?!". "$5" and "£3" are two
+   words there and "€5" is one: Windows takes the signs of the currency block for no signs. */
 static bool word_begins(uint32_t prev, uint32_t cp, uint8_t found) {
     if (is_sign(prev) && is_sign(cp)) return false;
+    if (prev >= 0x20A0u && prev <= 0x20CFu && im_unicode_general_category(cp) == IM_GC_ND) return false;
+    if (is_hangul(prev) && is_hangul(cp)) return true;
     return found != IM_BREAK_NONE || is_winui_word_split_punct(cp) || is_winui_word_split_punct(prev);
 }
 

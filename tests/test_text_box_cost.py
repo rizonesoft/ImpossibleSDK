@@ -10,10 +10,23 @@ from native_fixture import built
 from test_control_text_box import Box
 
 
+FRAME = 16000  # microseconds
+
+
+def takewhile_over(limit, tries):
+    """The tries up to the first one within the limit."""
+    for one in tries:
+        yield one
+        if one < limit:
+            return
+
+
 class TextBoxCostTest(unittest.TestCase):
     def test_a_long_text_costs_little_more_than_a_short_one(self):
         """An edit and a step of the wheel, each with its frame: the visible lines are what costs, not the 10,000. Both are measured in one
-        run, one after the other, so that a computer that is busy slows both. docs/reviews/05-controls/D05-T01-s9.md has the times alone."""
+        run, one after the other, so that a computer that is busy slows both. And both stay within a frame of 60 in a second: the middle of
+        60 edits and of 60 steps, in time of the processor, of the optimized program, in the best of ten tries, because other programs on
+        the same cores take their caches away. Something that costs more by itself has no such try."""
         def took(box):
             edit, _, wheel, _ = map(int, box.ask("cost", 60).split())
             self.assertTrue(edit > 0 and wheel > 0)
@@ -30,6 +43,8 @@ class TextBoxCostTest(unittest.TestCase):
                         box("select", int(size * part), int(size * part))
                     more = [slow - fast for slow, fast in zip(took(long), took(short))]
                     self.assertLess(max(more), 8000, (part, more))
+                    best = min(takewhile_over(FRAME, (max(took(long)) for _ in range(10))))
+                    self.assertLess(best, FRAME, part)
 
 
 if __name__ == "__main__":

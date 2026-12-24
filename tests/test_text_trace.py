@@ -14,9 +14,6 @@ from native_fixture import ALT, CTRL, KEYS, SHIFT
 from test_control_text_box import LEFT, Box
 from test_edit import PASTED, ours, units
 
-# Windows looks Thai words up in a dictionary, parts Hangul by the syllable or its letters and a flag into its letters, and keeps a euro
-# sign with its number. Ours goes by the characters and words of Unicode, which tests/test_edit.py holds against these recordings.
-BY_WINDOWS = re.compile(r"words_(back_)?\d|clusters_")
 MENU = ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All")
 ON_THE_CLIPBOARD = {"other_keys": "CLIP", "menu_text_on_the_clipboard": "CLIP"}  # when the case began
 
@@ -24,11 +21,19 @@ INSET = 11  # of the text in the box: the recorder noted the places of the chara
 
 # Steps where the real one is not the measure, and why. The replay goes on from where it stood.
 ASIDE = {
-    ("ends", 65): "from the same place its first PageDown went one character further",
+    ("ends", 65): "from the same place its other PageDowns went one character further, as ours does",
     ("ends", 68): "as above",
-    ("pages", 32): "from the end of a line to a shorter one it lands behind the line end, on the next line",
-    ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have",
+    ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have (D01 T02 §13)",
+    ("words_3", 9): "Windows looks Thai words up in a dictionary, which ui/ does not have (D01 T02 §13)",
+    ("words_3", 10): "as above",
+    ("words_back_3", 6): "as above",
+    ("words_back_3", 7): "as above",
 } | {("tap_twice", n): "the menu that it shows over the selection of the step before takes one of the two taps" for n in range(2, 12, 2)}
+
+# Steps with which the real one goes over a part of a flag, or of a syllable of Hangul that is written as its letters. Ours takes such a
+# character whole, with the step after them, as it draws it whole (D01 T02 §14).
+PARTS = {("clusters_Right", 7), ("clusters_Right", 14), ("clusters_Right", 15), ("clusters_Left", 7), ("clusters_Left", 8), ("clusters_Left", 15),
+         ("clusters_Delete", 7), ("clusters_Delete", 14), ("clusters_Delete", 15)}
 
 NAMES = """
 undo_words undo_erased undo_moved undo_waited undo_replaced undo_pasted undo_cut undo_deleted undo_then_type undo_lines
@@ -39,6 +44,22 @@ click_right told edits_1 edits_2 edits_3 words_0 words_back_0 words_1 words_back
 words_back_4 words_5 words_back_5 words_6 words_back_6 clusters_Right clusters_Left clusters_Delete clusters_Back ends pages overtype
 overtype_lines reveal rtl_latin rtl_hebrew tap tap_twice tap_held tap_lines
 """
+
+
+def same_order(ours, there, what, stayed, alone):
+    """The program hears of a selection (s) before it hears of the text (t), as there. The real one says some things more than once, or when nothing
+    has changed; ours never says more than it does in the same step (`alone`: what the program itself does, it hears there only later and
+    once for several calls; a finger that drags is told as often as it is looked at), and says something without a change (a large letter)
+    only where the real one does so too."""
+    def once(said):
+        return re.sub(r"(.)\1+", r"\1", said.lower())
+    if alone and any(ours.lower().count(one) > there.count(one) for one in "st") or ours != ours.lower() and stayed and not there:
+        return False
+    if stayed and once(there) == "s":
+        return once(ours) in ("", "s")
+    if what in ("Ctrl+Z", "Ctrl+Y"):  # there each part of the step is told, and a caret that ends where it was; "ours" says what came of it
+        return once(ours) in {"stst": ("st",), "st": ("t", "st")}.get(once(there), (once(there),))
+    return once(ours) == once(there) or not alone and len(there) > 1 and once(ours).endswith(once(there))
 
 
 class Replay:
@@ -72,12 +93,13 @@ class Replay:
                 box("select", at, at)
                 self.content[at] = box.x - LEFT + box.across
         self.select(start["at"], start["length"])
+        box.ask("told")
 
     def bytes_at(self, unit):
         return len(self.box.text.encode("utf-16-le")[:2 * unit].decode("utf-16-le").encode())
 
     def select(self, at, length):
-        self.box("select", self.bytes_at(at), self.bytes_at(at + length))
+        return self.box("select", self.bytes_at(at), self.bytes_at(at + length))
 
     def state(self):
         raw = self.box.text.encode()
@@ -231,13 +253,18 @@ class TextTraceTest(unittest.TestCase):
         """Every step that ended otherwise than it did there."""
         with Box(self.exe) as box:
             replay, wrong = Replay(box, case), []
-            replay.real, late, heard, before = case["steps"][0], False, set(), case["steps"][0]
+            replay.real, late, heard, there, before = case["steps"][0], False, "", "", case["steps"][0]
             for number, step in enumerate(case["steps"][1:], 1):
-                texts, selections = box.texts, box.selections
+                if (case["name"], number) in PARTS:
+                    continue
                 replay.step(step["what"])
+                heard += box.ask("told").strip("[]").replace("m", "")
                 if (case["name"], number) in ASIDE:
+                    if case["name"] != "tap_twice" and replay.state() == (ours(step["text"]), step["at"], step["length"], step["undo"], step["redo"]):
+                        wrong.append(f"{number} {step['what']!r}: it is as there now, so it is no exception")
                     replay.select(step["at"], step["length"])
-                    replay.real, late, heard, before = step, False, set(), step
+                    box.ask("told")
+                    replay.real, late, heard, there, before = step, False, "", "", step
                     continue
                 want = (ours(step["text"]), step["at"], step["length"], step["undo"], step["redo"])
                 if step["what"].startswith("menu "):
@@ -248,29 +275,26 @@ class TextTraceTest(unittest.TestCase):
                     wrong.append(f"{number} {step['what']!r}: {replay.told} instead of {step['more']}")
                 if step["what"].startswith("right ") and replay.asked != step["more"]["open"]:
                     wrong.append(f"{number} {step['what']!r}: menu {replay.asked}, there {step['more']}")
-                heard |= {name for name, more in (("text", box.texts > texts), ("selection", box.selections > selections)) if more}
-                there = (there if late else set()) | set(step["events"])
+                alone = not there and not late
+                there += "".join({"selection": "s", "text": "t"}.get(event, "") for event in step["events"])
                 if replay.same and late:
-                    there.discard("text")
+                    there = there.replace("t", "")
                     replay.same = False
                 # What the program itself does, a real TextBox tells after the program is done: with the next step of the recording.
                 same = all(step[key] == before[key] for key in ("text", "at", "length"))
                 late = not (same or step["events"]) or "changing" in step["events"] and "text" not in step["events"] or step["what"].startswith(("select ", "Text = ", "SelectedText = ", "SelectAll", "ClearUndo", "choose "))
                 if not late:
-                    stayed = all(step[key] == before[key] for key in ("at", "length"))
-                    if stayed and step["what"] in ("Ctrl+Z", "Ctrl+Y"):  # a step back of several parts may have moved in between
-                        heard, there = heard - {"selection"}, there - {"selection"}
-                    if heard != there & {"text", "selection"} and (heard or not same):  # it tells now and then of what stayed
-                        wrong.append(f"{number} {step['what']!r}: told of {sorted(heard)}, there {sorted(there)}")
-                    heard, before = set(), step
-                if step["off"] and abs(box.across - step["off"][0]) > 8 * max(1, step["text"].count("日")):  # two fonts, of which one has wider signs
+                    if not same_order(heard, there, step["what"], same, alone and not step["what"].startswith("pan ")):
+                        wrong.append(f"{number} {step['what']!r}: told {heard!r}, there {there!r}")
+                    heard, there, before = "", "", step
+                if step["off"] and abs(box.across - step["off"][0]) > 8 * max(1, sum(one >= "\u0590" for one in step["text"])):  # two fonts, of which one has wider signs
                     wrong.append(f"{number} {step['what']!r}: scrolled across to {box.across} instead of {step['off'][0]}")
                 if step["off"] and abs(box.down - step["off"][1]) > 1:
                     wrong.append(f"{number} {step['what']!r}: scrolled down to {box.down} instead of {step['off'][1]}")
                 if replay.state() != want:
                     wrong.append(f"{number} {step['what']!r}: {replay.state()} instead of {want}")
                     if replay.state()[0] == want[0]:
-                        replay.select(step["at"], step["length"])  # so that the steps after it say something of their own
+                        replay.select(step["at"], step["length"]).ask("told")  # so that the steps after it say something of their own
                 replay.real = step
             return wrong
 
@@ -278,7 +302,7 @@ class TextTraceTest(unittest.TestCase):
         self.assertEqual(NAMES.split(), list(self.cases))  # none is left out of the recording
         steps = 0
         for name, case in self.cases.items():
-            if BY_WINDOWS.match(name) or name == "told":
+            if name == "told":
                 continue
             with self.subTest(case=name):
                 self.assertEqual(self.play(case), [])
@@ -295,7 +319,8 @@ class TextTraceTest(unittest.TestCase):
             replay.step("select 6 4")
             there, seen = steps["element"]["more"], box("labels", 1, 0, 0).peer()
             self.assertEqual((there["type"], there["enabled"]), ("ControlType.Edit", True))
-            self.assertEqual((seen["is_edit"], seen["on"], bool(seen["name"])), (True, True, bool(there["name"])))
+            self.assertEqual((seen["is_edit"], seen["on"], seen["name"]), (True, True, "Header"))
+            self.assertEqual(there["name"], "Name")  # what the recorder gave the box
             self.assertLessEqual({"TextPatternIdentifiers.Pattern", "ValuePatternIdentifiers.Pattern"}, set(there["patterns"]))
             self.assertEqual({"value": seen["value"], "read_only": seen["fixed"]}, steps["value"]["more"])
             self.assertEqual([seen["value"].encode()[slice(*seen["chosen"])].decode()], steps["ranges"]["more"]["selected"])

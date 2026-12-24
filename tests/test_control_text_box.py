@@ -704,6 +704,71 @@ class TestControlTextBox(unittest.TestCase):
                 change(box)
                 self.assertEqual(box.left, 0)
 
+    def test_the_program_does_something_in_its_own_answer(self):
+        """In each of its answers (its rule, a selection, a text, the menu) and with each way to change the text, the program may close the box,
+        set another text, take a step back, commit, switch the box off or select. What it did stands: the edit that it was asked about does
+        not come on top of it, and nothing is read or written that is gone."""
+        END, SET, UNDO, COMMIT, OFF, SELECT = range(6)
+        changes = {"type": lambda box: box("char", 97), "over": lambda box: box("key", KEYS["Insert"])("select", 1, 1)("char", 97),
+                   "paste": lambda box: box("key", ord("V"), CTRL), "back": lambda box: box("key", 8), "cut": lambda box: box("do", 0),
+                   "set": lambda box: box("set", text="other"), "commit": lambda box: box("commit", text="x"),
+                   "leave": lambda box: box("compose", 1, 0, 1, "x")("focus", 0), "undo": lambda box: box("do", 3), "redo": lambda box: box("do", 3)("do", 4)}
+        for name, change in changes.items():
+            for where in "ast":
+                for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
+                    with self.subTest(change=name, where=where, what=what), self.box(WORDS) as box:
+                        box("clip", text="PP")("select", 3, 3)("char", 49)("select", 0, 3).ask("told")
+                        box("answers", ord(where), what)
+                        box.left = None
+                        change(box)
+                        told = box.ask("told")
+                        if where not in told:
+                            self.assertIn(name, ("undo", "redo"))  # steps back and on ask nobody
+                            continue
+                        self.assertEqual(box.left, 0 if what == END else None)
+                        if where == "a" and what == SET:
+                            self.assertEqual((box.text, box.anchor, box.active, box.undo), ("nested", 0, 0, 0))
+                            self.assertEqual(told.count("t"), 1)
+                        if where == "a" and what == UNDO:
+                            self.assertEqual((box.text, box.redo), (WORDS, 1))
+                        if where == "a" and what == COMMIT:
+                            self.assertEqual(box.text[:3 if name == "over" else 2], "ozzne1"[:3] if name == "over" else "zz")
+                            self.assertNotIn("other", box.text)
+        for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
+            with self.subTest(menu=what), self.box(WORDS) as box:
+                box("select", 0, 3)("answers", ord("m"), what)
+                box.left = None
+                box.key("F10", SHIFT)
+                self.assertEqual(box.left, 0 if what == END else None)
+
+    def test_a_finger_has_40_units(self):
+        """The box and its button, in both densities: a tap up to the edge of 40 by 40 does what one in the middle does, one beyond it does
+        nothing, and beside the room of the button it is the text's."""
+        for density, high in ((0, 32), (1, 24)):
+            with self.subTest(density=density):
+                over = (40 - high) / 2
+                for y in (-over + .1, high / 2, high + over - .1):
+                    with self.box(WORDS) as box:
+                        box("density", density)("place", 420, high, 100)("focus", 0)("select", 0, 0)
+                        box.click(200, y, finger="@")
+                        self.assertTrue(box.seen()["focused"], y)
+                        self.assertEqual(box.active, len(WORDS))
+                        box("time", 700).click(420 - 39.5, y, finger="@")
+                        self.assertEqual(box.text, "", y)
+                    with self.box(WORDS) as box:
+                        box("density", density)("place", 420, high, 100)
+                        box.click(420 - 40.5, y, finger="@")
+                        self.assertEqual((box.text, box.active), (WORDS, len(WORDS)), y)
+                for y in (-over - .2, high + over + .2):
+                    with self.box(WORDS) as box:
+                        box("density", density)("place", 420, high, 100)
+                        for x in (200, 410):
+                            self.assertEqual(box.at("@down", x, y).done, 0)
+                            self.assertEqual(box.at("@up", x, y).done, 0)
+                        self.assertEqual((box.text, box.active), (WORDS, 0))
+                        box.at("move", 410, y).at("down", 410, y).at("up", 410, y)  # a mouse has only what it sees
+                        self.assertEqual(box.text, WORDS)
+
     def test_without_memory(self):
         """Whichever allocation fails, all of a change is made or nothing of it: text, selection, steps and what the program is told."""
         long = 300 * "xy"
