@@ -13919,5 +13919,323 @@
   "defects": [],
   "drawing": "128e3a6c66b9a94f",
   "reviewed": "2026-12-24"
+ },
+ "HandLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a802aa48a53a297",
+  "reviewed": "2026-12-24"
+ },
+ "HandRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b1b35cf2a379ebc",
+  "reviewed": "2026-12-24"
+ },
+ "HandLeftChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d67e592ab2821eda",
+  "reviewed": "2026-12-24"
+ },
+ "HandOpenHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "421481fa85f7a396",
+  "reviewed": "2026-12-24"
+ },
+ "TVUSB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71153aad17c1f335",
+  "reviewed": "2026-12-24"
+ },
+ "VideoUSB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eaf3c007dfc358f8",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerUsb": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9b41e04fbd63c351",
+  "reviewed": "2026-12-24"
+ },
+ "ProtocolHandler": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ce118b14c818e227",
+  "reviewed": "2026-12-24"
+ },
+ "WindowFingerprint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dd2c14e9d517fdbc",
+  "reviewed": "2026-12-24"
+ },
+ "Autopilot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d09808ccaf580e97",
+  "reviewed": "2026-12-24"
+ },
+ "BinRecycleFull": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae0a716a300b68c5",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPrideProgress": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8bc88bba21b04a67",
+  "reviewed": "2026-12-24"
+ },
+ "FlagPrideIntersexInclusiveProgress": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e36c4cc62be759c",
+  "reviewed": "2026-12-24"
+ },
+ "HeadphonesConvertible": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2582a6c4cffee813",
+  "reviewed": "2026-12-24"
+ },
+ "GlobeVideo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "be41fd284d8a3735",
+  "reviewed": "2026-12-24"
+ },
+ "AttachArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "73424508a7a23f14",
+  "reviewed": "2026-12-24"
+ },
+ "ChatArrowBackDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9944bb947334e59b",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenLightbulb": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0658db0afa685ebe",
+  "reviewed": "2026-12-24"
+ },
+ "DeveloperBoardLightningToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a709c153edaafcf3",
+  "reviewed": "2026-12-24"
+ },
+ "EarthLeaf": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71a14955b5ec811d",
+  "reviewed": "2026-12-24"
+ },
+ "StarEmphasis": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49dbeb8d5362727b",
+  "reviewed": "2026-12-24"
+ },
+ "MailFishHook": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "76c13cd79814712b",
+  "reviewed": "2026-12-24"
+ },
+ "PipelineArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c58c7352e788cda",
+  "reviewed": "2026-12-24"
+ },
+ "ImageGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44b458a96fd0bca8",
+  "reviewed": "2026-12-24"
+ },
+ "FilmstripGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c4e7915985548fa7",
+  "reviewed": "2026-12-24"
+ },
+ "BookOpenGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "348156064b69b729",
+  "reviewed": "2026-12-24"
+ },
+ "PinGlobe": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a3a7365b1b5cd4c",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBulletListCube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0bac8c05628cb8b3",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentTableTruck": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "766be2b6a98d583b",
+  "reviewed": "2026-12-24"
+ },
+ "HatGraduationSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5ae4bd32f764f49",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b48acfdc95f4b20f",
+  "reviewed": "2026-12-24"
+ },
+ "TabletPhoneDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6813db70d06649c5",
+  "reviewed": "2026-12-24"
+ },
+ "CurrencyDollarRupee": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eec2129f857d18c3",
+  "reviewed": "2026-12-24"
+ },
+ "SerialPortOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "acbee50fce51776c",
+  "reviewed": "2026-12-24"
+ },
+ "WeatherMoonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fcddfaaeac8dbab5",
+  "reviewed": "2026-12-24"
+ },
+ "CropInterimOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4837bf393cddd170",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentSplitHintOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da38128faf207b61",
+  "reviewed": "2026-12-24"
+ },
+ "DesktopArrowDownOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a119103b64c027d",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowRotateCounterclockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d7150909a5ae5a5b",
+  "reviewed": "2026-12-24"
+ },
+ "WarningLockOpen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2233a9375cdd71eb",
+  "reviewed": "2026-12-24"
+ },
+ "BranchForkHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6badda68c1add0ed",
+  "reviewed": "2026-12-24"
+ },
+ "DesktopSpeakerOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "31b3eb5872f63a76",
+  "reviewed": "2026-12-24"
+ },
+ "SeatMultipleStadium": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d7ef667d62ee3fd6",
+  "reviewed": "2026-12-24"
+ },
+ "Guardian": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bcbb318ce8168315",
+  "reviewed": "2026-12-24"
+ },
+ "GlobeSurface": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e227afc4028df12",
+  "reviewed": "2026-12-24"
+ },
+ "BluetoothDisabled": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ad338abcf998103",
+  "reviewed": "2026-12-24"
+ },
+ "SparkleAction": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "121939b217348fa4",
+  "reviewed": "2026-12-24"
+ },
+ "ConvertRange": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ba632e0a3638dc22",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowRoutingRectangleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "93891a68eec5e3f7",
+  "reviewed": "2026-12-24"
+ },
+ "TextEditStyleCharacterA": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d8c90f890e96bb9b",
+  "reviewed": "2026-12-24"
+ },
+ "HeadsetVROff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da5f19fa8c5f6ca9",
+  "reviewed": "2026-12-24"
+ },
+ "VideoClipOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e93c79e2481dc68",
+  "reviewed": "2026-12-24"
+ },
+ "PlantRagweed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aa763ccb0d954b42",
+  "reviewed": "2026-12-24"
  }
 }
