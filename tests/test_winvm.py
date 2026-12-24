@@ -333,10 +333,11 @@ class LivePass(unittest.TestCase):
             self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
             self.assertIn("--from-part 2", said.getvalue())
             self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
-        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), ("scroll", 2), ("scroll", 2), ("scroll", 3)])
+        first = [("scroll", 1), *(("scroll", part) for part in (2, *range(2, live.PARTS["scroll"] + 1)))]
+        self.assertEqual([trace[:2] for trace in done], first)
         with mock.patch.object(live, "turns", turns):
             self.assertEqual(live.main(["--text-trace", "y.json", "--from-part", "9"]), 0)
-        self.assertEqual([(kind, part, file.name) for kind, part, file in done[4:]], [("text", 9, "y.json"), ("text", 10, "y.json")])
+        self.assertEqual([(kind, part, file.name) for kind, part, file in done[len(first):]], [("text", 9, "y.json"), ("text", 10, "y.json")])
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             live.main(["--text-trace", "y.json", "--scroll-trace", "x.json"])
 

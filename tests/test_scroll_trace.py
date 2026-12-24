@@ -14,6 +14,8 @@ from native_fixture import built
 RUNS = {*scroll_replay.WHEEL, *scroll_replay.TOUCH, "zoom_2", "scroll_400", "scroll_1900", "velocity_1000", "velocity_edge", "touch_over_and_back", "snap_wheel_after_rest", "snap_scroll_Default", "snap_scroll_Ignore", "snap_key_page",
         *(f"key_{ctrl}{key}" for ctrl in ("", "ctrl_") for key in scroll_replay.KEYS),
         *(f"nest_{mode}_{act}" for mode in scroll_replay.CHAINS for act in ("wheel_at_end", "wheel_near_end", "drag_at_end", "drag_near_end", "fling_to_end")),
+        *(f"key_{way}_{ctrl}{key}" for way in ("rtl", "sideways", "rtl_sideways", "upright") for ctrl in ("", "ctrl_") for key in scroll_replay.KEYS),
+        *(f"nest_key_{near}_{end}_{key}" for near in ("at", "near") for end, keys in (("end", ("Down", "PageDown", "End")), ("start", ("Up", "PageUp", "Home"))) for key in keys),
         "nest_disabled_wheel", "nest_disabled_drag", *(f"nest_edge_{end}_{way}" for end in ("first", "last") for way in (10, 20, 40))}
 
 
@@ -31,8 +33,14 @@ class TestAsWinUIMoved(unittest.TestCase):
     def test_every_run_is_there(self):
         self.assertEqual(RUNS - set(self.runs), set())
         for name, run in self.runs.items():
-            still = name == "nest_Never_wheel_at_end"  # the one thing that moves nothing
-            self.assertGreater(len(run["frames"]), 0 if still else 3 if name.startswith("nest_") else 15, name)
+            # A key for a direction that the view has not, and a chain that is forbidden: these move nothing.
+            still = name == "nest_Never_wheel_at_end" or name.startswith("key_") and name.endswith(
+                {"sideways": ("_Up", "_Down", "_PageUp", "_PageDown"), "upright": ("_Left", "_Right")}.get(
+                    "sideways" if "sideways_" in name else name.split("_")[1], ()))
+            if still:
+                self.assertEqual({tuple(frame[1:]) for frame in run["frames"]}, {tuple(run["frames"][0][1:])}, name)
+            else:
+                self.assertGreater(len(run["frames"]), 3 if name.startswith("nest_") else 15, name)
 
     def test_each_movement(self):
         with ThreadPoolExecutor(2) as pool:
@@ -40,6 +48,17 @@ class TestAsWinUIMoved(unittest.TestCase):
             for run, (away, late, where) in zip(self.runs.values(), found):
                 with self.subTest(run["name"]):
                     self.assertLessEqual(away, scroll_replay.allowed(run), f"{late} ms late, WinUI and ours: {where}")
+
+    def test_ours_begins_at_once(self):
+        """Ours is never later than its input: only the real view waits for the compositor of Windows, and by the recording for how long."""
+        for run in self.runs.values():
+            if len(run["frames"]) > 1:
+                with self.subTest(run["name"]):
+                    begins, contact = scroll_replay.begins(self.exe, self.trace, run), any(word in ("touch", "pen") for _, word, _ in scroll_replay.steps(run))
+                    # A finger moves nothing before it is told from a tap, and then with the step that tells it.
+                    causes = run["inputs"] if contact else run["inputs"][:1]
+                    self.assertIsNotNone(begins, "ours never moves")
+                    self.assertTrue(any(0 <= begins - at <= 4 for at in causes), f"{begins} ms, inputs {causes}")
 
     def test_what_a_screen_reader_is_told(self):
         asked = list(scroll_replay.provider(self.exe, self.trace))

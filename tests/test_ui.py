@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -4151,6 +4152,34 @@ class Drawing(unittest.TestCase):
         self.assertEqual(len(pixels), 480 * 32 * 4)
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
+
+    def drawn_frames(self, name, count, header, switch, matrix, *more):
+        """All that the live comparison asks for, before a real control has to be there."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        rows = [r for r in matrix(ref_run.load_case_specs(ROOT / f"reference/cases/{name}.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), count)
+
+        def drawn(row):
+            width, height = row["frame"]["width"], row["frame"]["height"]
+            kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [*more])
+            path = Path(folder) / (row["id"] + ".txt")
+            path.write_text("\n".join([*kv, switch, ""]), encoding="utf-8")
+            done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
+                                        ref_run.to_win_path(path)], capture_output=True, timeout=60)
+            return row["id"], done.returncode, len(done.stdout) - header - width * height * 4
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder, ThreadPoolExecutor(2) as pool:
+            self.assertEqual([r for r in pool.map(drawn, rows) if r[1:] != (0, 0)], [])
+
+    def test_every_scroll_view_frame_is_drawn(self):
+        from scroll_window import DUMP, state_matrix
+        self.drawn_frames("scroll_view", 13 * 2, DUMP, "scroll_dump=1", state_matrix)
+
+    def test_every_text_box_frame_is_drawn(self):
+        from text_window import DUMP, state_matrix
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        self.drawn_frames("text_box", 13 * 2, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))

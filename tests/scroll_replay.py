@@ -7,8 +7,8 @@ SHIFT, CTRL = 1, 2  # IM_INPUT_MOD_SHIFT and IM_INPUT_MOD_CTRL
 ANIMATE, PAST_POINTS = 1, 2  # IM_SCROLLER_ANIMATE and IM_SCROLLER_PAST_POINTS
 KEYS = {"Down": 0x28, "Up": 0x26, "Left": 0x25, "Right": 0x27, "PageDown": 0x22, "PageUp": 0x21, "Home": 0x24, "End": 0x23}
 CHAINS = {"Auto": 0, "Always": 1, "Never": 2}
-LATEST = 120  # ms that Windows' compositor may take from an input to the first frame of its answer
-SLIP = 8  # ms: half a frame
+LATEST = 120  # ms that Windows may take from an input to the first frame of its answer
+FRAME, SLIP = 17, 8  # ms: a frame of the screen that was recorded, and half of one
 
 # name: deltas of each notch, whether the wheel lies on its side, the keys held
 WHEEL = {"wheel_down": ([-120], 0, 0), "wheel_up": ([120], 0, 0), "wheel_half": ([-60], 0, 0), "wheel_small": ([-15], 0, 0),
@@ -43,6 +43,8 @@ def steps(run):
         return [(at, "wheel", (0, 120 if "first" in act else -120, 0, 150 * ONE, 100 * ONE)) for at in inputs]
     if name == "touch_over_and_back":
         return [(at, "touch", (0 if n == 0 else 2 if n == len(inputs) - 1 else 1, 300 * ONE, y * ONE)) for n, (at, y) in enumerate(zip(inputs, over_and_back(len(inputs)), strict=True))]
+    if nested and "key" in act:
+        return [(at, "key", (KEYS[act.split("_")[-1]], 0)) for at in inputs]
     if nested or name in TOUCH:
         x, y, dx, dy = (200, 180, 0, NEST_TOUCH[act]) if nested else TOUCH[name]
         last = len(inputs) - 1
@@ -54,7 +56,7 @@ def steps(run):
     if name.startswith(("key_", "snap_key_")):
         words = name.removeprefix("snap_").split("_")
         key = next(KEYS[w] for w in words if w in KEYS) if not name.startswith("snap") else KEYS["PageDown"]
-        if "rtl" in words and "sideways" not in words:  # WinUI's AddScrollVelocity goes the wrong way from the right; ours goes where the key points
+        if "rtl" in words and key in (KEYS["Left"], KEYS["Right"]):  # WinUI's AddScrollVelocity goes the wrong way from the right; ours goes where the key points
             key = KEYS["Left"] + KEYS["Right"] - key
         return [(at, "key", (key, CTRL if "ctrl" in words else 0)) for at in inputs]
     if name.startswith("scroll_"):
@@ -80,7 +82,7 @@ def played(trace, run, late):
         yield "place", (0, 0, y * ONE, run["frames"][0][4] * ONE)
     else:
         yield "size", (0, *(trace[k] * ONE for k in ("width", "height", "content_width", "content_height")))
-        yield "set", (0, 1, 1, "sideways_" not in name or not name.startswith("key"), 0, "rtl" in name,
+        yield "set", (0, 1, "upright" not in name, "sideways_" not in name or not name.startswith("key"), 0, "rtl" in name,
                       100 * ONE if name.startswith("snap_") else 0)
         yield "place", (0, x * ONE, y * ONE, 0)
     todo = steps(run)
@@ -211,17 +213,44 @@ def allowed(run):
 def compare(exe, trace, run):
     """(worst difference in units, lateness, its frame) at the lateness that fits best. The recorder reads a position up to half
     a frame from the moment it stood at, so for each frame the nearest place counts that ours passed within SLIP ms of it."""
+    frames = run["frames"]
+    if len(frames) == 1:  # it moved nothing, and ours has to stand still as long as the recorder looked
+        frames = [[float(at), *frames[0][1:]] for at in range(0, 401, 100)]
+        run = {**run, "frames": frames}
+        return max((apart(place, frame), 0, (frame, place)) for frame, place in zip(frames, replay(exe, trace, run, [0])[0]))
     # WinUI begins what a program asks for later than it answers a wheel, so in a run of both each has a lateness of its own.
     stood, since = replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2)), [-math.inf, math.inf]
     if run["name"] == "snap_wheel_after_rest":
         since.insert(1, run["inputs"][1])
-    return max((fits_best(run, stood, *part) for part in zip(since, since[1:])), key=lambda found: found[0])
+    return max((fits_best(run, stood, lateness(exe, trace, run, *part), *part) for part in zip(since, since[1:])), key=lambda found: found[0])
 
 
-def fits_best(run, stood, first, last):
-    """compare() for the frames from `first` to before `last`."""
+def begins(exe, trace, run, first=-math.inf):
+    """When ours moves for the first time after `first`, in ms from the first input, to 2 ms. None when it never does."""
+    stood = run["frames"][0][1:]
+    look = {**run, "frames": [[float(at), *stood] for at in range(-2, int(run["frames"][-1][0]) + 2, 2)]}
+    places = [(frame[0], place) for frame, place in zip(look["frames"], replay(exe, trace, look, [0])[0]) if frame[0] >= first - 2]
+    return next((at for at, place in places if max(abs(a - b) for a, b in zip(place, places[0][1])) > .001), None)
+
+
+def lateness(exe, trace, run, first, last):
+    """The times, in ms, that the real view can have been later than ours. The recording itself holds them: the frame that first shows a
+    movement comes at most a frame after the movement began, and two after it where a finger has to be told from a tap first. A
+    recorded time is half a frame beside the moment that the frame shows."""
+    shown = next(frame[0] for frame in run["frames"][1:] if first <= frame[0] < last)
+    contact = any(word in ("touch", "pen") for _, word, _ in steps(run))
+    began = begins(exe, trace, run, first)
+    if began is None:  # no time fits one that stands still, and the comparison says how far it is away
+        return [0]
+    latest = shown - began
+    step = SLIP // 2
+    return range(max(0, math.ceil((latest - FRAME * (2 if contact else 1) - SLIP) / step) * step), min(LATEST, math.floor(latest) + 1), step)
+
+
+def fits_best(run, stood, lates, first, last):
+    """compare() for the frames from `first` to before `last`, at one of the times in `lates`."""
     best = None
-    for late in range(0, LATEST, SLIP // 2):
+    for late in lates:
         worst, where = 0.0, None
         for n, frame in enumerate(run["frames"]):
             if not first <= frame[0] < last:

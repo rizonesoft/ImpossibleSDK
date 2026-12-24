@@ -70,6 +70,7 @@ int main(void) {
         } else if (!strcmp(word, "key")) {
             e.kind = IM_INPUT_KEY_DOWN; e.key = (int32_t)a[1]; e.mods = (uint32_t)a[2];
             taken = im_scroll_view_on_event(v, &e, IM_ONE);
+            if (!taken && s->outer) taken = im_scroll_view_on_event(&views[1], &e, IM_ONE); /* as a key goes on to what is around */
         } else if (!strcmp(word, "mouse")) {
             e.kind = IM_INPUT_POINTER_MOVE; e.pointer_id = 0u; e.dev_x = (im_fixed)a[1]; e.dev_y = (im_fixed)a[2];
             taken = im_scroll_view_on_event(v, &e, IM_ONE);

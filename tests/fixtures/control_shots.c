@@ -1058,7 +1058,7 @@ static int emit_control_file(HANDLE out) {
     char kind[32] = "";
     char theme_s[16] = "Dark";
     char flow_s[16] = "LeftToRight";
-    char state_s[40] = "Normal";
+    char state_s[64] = "Normal"; /* the longest state of a ScrollView has 44 letters */
     char title[256] = "", subtitle[256] = "";
     char halign_s[16] = "Center";
     int scale_pct = 100;
@@ -1213,7 +1213,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"TextBoxPage"))) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"TextBoxPage") || str_eq_c(kind,"ScrollView"))) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;

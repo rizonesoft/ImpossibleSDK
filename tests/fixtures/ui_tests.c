@@ -1287,7 +1287,7 @@ static int test_visual_states_and_animation(void) {
             {IM_KF_LINEAR_COLOR, 50, {IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFFFFFFFFu, 0, 11, NULL, NULL}, {0, 0, 0, 0}},
             {IM_KF_LINEAR_COLOR, 100, {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
-        im_template_anim col_anim = {IM_ANIM_COLOR_KEYFRAMES, "X", "C", 0, IM_DIR_NONE, false, false, false,
+        im_template_anim col_anim = {IM_ANIM_COLOR_KEYFRAMES, "X", "C", 0, 0, IM_DIR_NONE, false, false, false,
             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
         /* Independent expected ARGB at 25 ms (midpoint of 0xFF000000 -> 0xFF112233 = 0xFF09111A). */
@@ -1365,7 +1365,7 @@ static int test_visual_states_and_animation(void) {
 
         /* 2D Reposition: literal X (12) and bound Y (-16) animate independently to 0 and snap under reduced_motion. */
         static const im_template_anim rep2d_anims[] = {
-            {IM_ANIM_REPOSITION_THEME, "Box", NULL, 0, IM_DIR_NONE, true, true, false,
+            {IM_ANIM_REPOSITION_THEME, "Box", NULL, 0, 0, IM_DIR_NONE, true, true, false,
              {IM_TVAL_FIXED, 12 * IM_ONE, 0, 0, 0, NULL, NULL},
              {IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "OffsetY", NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
@@ -1573,10 +1573,10 @@ static int test_visual_states_and_animation(void) {
             {"ContentBorder", "Opacity", {IM_TVAL_FIXED, 58982, 0, 0, 0, NULL, NULL}},
         };
         static const im_template_anim di_ord_anims[] = {
-            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
-            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, IM_DIR_NONE, false, false, true,
+            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, 0, IM_DIR_NONE, false, false, true,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
         };
@@ -1595,10 +1595,10 @@ static int test_visual_states_and_animation(void) {
         /* Outgoing Opacity=0.8 state -> DragItem-only state on base 1.0 element:
            must start from 0.8 for continuity and settle at 1.0 * 0.65 (NOT 0.8 * 0.65!). */
         static const im_template_anim di_out_anims[] = {
-            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, IM_DIR_NONE, false, false, true,
+            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, 0, IM_DIR_NONE, false, false, true,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
-            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
         };
@@ -1629,10 +1629,10 @@ static int test_visual_states_and_animation(void) {
 
         /* Expired transition in Group A must NOT supply DragItem's multiplier base in Group B. */
         static const im_template_anim exp_anims[] = {
-            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 100, IM_DIR_NONE, false, false, true,
+            {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 100, 0, IM_DIR_NONE, false, false, true,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
-            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
         };
@@ -1673,7 +1673,7 @@ static int test_visual_states_and_animation(void) {
             {IM_KF_DISCRETE, 333, {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}, {0, 0, 0, 0}},
         };
         static const im_template_anim del_anims[] = {
-            {IM_ANIM_OBJECT_KEYFRAMES, "Box", "Visibility", 0, IM_DIR_NONE, false, false, false,
+            {IM_ANIM_OBJECT_KEYFRAMES, "Box", "Visibility", 0, 0, IM_DIR_NONE, false, false, false,
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
              {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };

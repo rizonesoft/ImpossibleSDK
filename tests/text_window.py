@@ -1,7 +1,7 @@
 """The cases of reference/cases/text_box.json in every theme and scale, and what a TextBox's dump and frame have to say."""
 import struct
 
-from scroll_window import walk
+from scroll_window import places as standing, walk
 
 STATES = ("Normal", "Disabled", "PointerOver", "Focused", "ButtonVisible", "ButtonCollapsed")
 VIEWS = ("placeholder-Disabled", "placeholder-Focused", "placeholder-Normal", "placeholder-PointerOver", "lines", "rtl", "wrap")
@@ -24,7 +24,7 @@ def check_text_dump(spec, data, record):
     if len(data) != DUMP:
         raise AssertionError(f"{cid}: {len(data)} bytes of dump")
     numbers = struct.unpack("<24i", data)
-    layout = {node["Name"]: node["Rect"] for node in walk(record["layout"]) if node["Name"]}
+    layout = standing(spec, record)
     places = {}
     for i, part in enumerate(PARTS):
         own = [n / 65536 for n in numbers[4 * i:4 * i + 4]]
