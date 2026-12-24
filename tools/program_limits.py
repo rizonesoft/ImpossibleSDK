@@ -144,9 +144,12 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
-    try:  # what runs inside ends itself in time and takes its folders away, which it cannot once it is ended from here
+    try:  # what runs inside ends itself in time and takes its folders away, unless Windows does not come back from a share that is gone
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + 30, force_private=True, normal_priority=True)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as late:
+        for line in (late.output or "").splitlines():
+            if line.startswith("MADE "):
+                take_away(line[5:] if windows else subprocess.run(["wslpath", "-u", line[5:]], capture_output=True, text=True, check=True).stdout.strip())
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
@@ -524,10 +527,28 @@ def on_a_disk(program, made):
     disk (2026-12-24): that is the time of the share. A program of the SDK is one file. A folder made for it is added to made."""
     if not on_a_share(program):
         return str(program)
-    made.append(folder := tempfile.mkdtemp(prefix="impossible-limits-program-"))
+    folder = folder_in(made, "impossible-limits-program-")
     if on_a_share(folder):
         raise NotMeasured(f"the program and the temporary folder {folder} are both on a network share, and the first picture would be timed from there")
     return shutil.copyfile(program, os.path.join(folder, os.path.basename(program)))  # not that it can only be read: such a file stays
+
+
+def folder_in(made, prefix):
+    """A new folder. Its name is said before it is used, for the one who has to take it away if this process is ended."""
+    made.append(folder := tempfile.mkdtemp(prefix=prefix))
+    print(f"MADE {folder}", flush=True)
+    return folder
+
+
+def take_away(folder, tries=50):
+    """A scanner of the computer can hold a program for a moment after its end."""
+    for left in reversed(range(tries)):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            return
+        if left:
+            time.sleep(0.1)
+    print(f"{folder} stays: another program holds a file in it", file=sys.stderr)
 
 
 def inside(command, only, limits, within):
@@ -551,7 +572,7 @@ def inside(command, only, limits, within):
         command = [on_a_disk(command[0], made), *command[1:]]
         starts, waits = [], []
         while True:
-            made.append(home := tempfile.mkdtemp(prefix="impossible-limits-"))  # each start is a first one
+            home = folder_in(made, "impossible-limits-")  # each start is a first one
             with starting:
                 program = Program(command, home, beside)
             starts.append(program.open())
@@ -608,7 +629,7 @@ def inside(command, only, limits, within):
         if program:
             program.close()
         for folder in made:
-            shutil.rmtree(folder, ignore_errors=True)
+            take_away(folder)
     print("RESULT " + json.dumps(result))
     return 0
 

@@ -224,7 +224,11 @@ class Verdict(unittest.TestCase):
         self.assertEqual([home for home in homes if home.exists()], [])
 
     def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
-        program = mock.Mock(waits=[], **{"open.side_effect": lambda: time.sleep(30)})
+        def wait():
+            for _ in range(3000):
+                time.sleep(0.01)
+        program = mock.Mock(waits=[], **{"open.side_effect": wait})
+        begun = time.monotonic()
 
         def started(command, home, beside):
             end = time.monotonic() + 1  # the time runs out in here
@@ -235,6 +239,31 @@ class Verdict(unittest.TestCase):
                 mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
             self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
         program.close.assert_called_once_with()
+        self.assertLess(time.monotonic() - begun, 10)
+
+    def test_a_measurement_that_is_ended_from_outside_leaves_no_folder_behind(self):
+        with tempfile.TemporaryDirectory() as at:
+            folder = Path(at) / "x"
+            folder.mkdir()
+            (folder / "program.exe").write_bytes(b"MZ")
+            said = str(folder) if os.name == "nt" else private_desktop._wsl_to_win(folder)  # as the process in Windows names it
+            ended = limits.subprocess.TimeoutExpired("x", 1, output=f"MADE {said}\n")
+            with mock.patch("private_desktop.run", side_effect=ended), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=str), self.assertRaisesRegex(limits.NotMeasured, "no end within"):
+                limits.measure(ROOT / "README.md")
+            self.assertFalse(folder.exists())
+
+    def test_a_folder_that_another_program_holds_is_taken_away_when_it_lets_go(self):
+        with tempfile.TemporaryDirectory() as at, mock.patch.object(limits.time, "sleep"), mock.patch("sys.stderr") as said:
+            folder, real, tries = Path(at) / "x", limits.shutil.rmtree, []
+            folder.mkdir()
+            with mock.patch.object(limits.shutil, "rmtree", side_effect=lambda where, **_: tries.append(where) or (len(tries) > 3 and real(where))):
+                limits.take_away(folder)
+            self.assertEqual((len(tries), folder.exists(), said.write.call_count), (4, False, 0))
+            folder.mkdir()
+            with mock.patch.object(limits.shutil, "rmtree"):
+                limits.take_away(folder)
+            self.assertIn("stays", said.write.call_args_list[0].args[0])  # and never without a word
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
@@ -293,7 +322,7 @@ class RealWindow(unittest.TestCase):
         self.assertRegex(settings, r"\\impossible-limits-(?!program-)[^\\]+$")
         # Built in WSL the fixture mostly stands on a share, and the time to load it from there is not the program's.
         built = str(FIXTURE) if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)
-        share = windows("import ctypes, sys; at = sys.argv[1]; print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built)
+        share = windows("import ctypes, sys; at = sys.argv[1]; print(at[0] == chr(92) or ctypes.windll.kernel32.GetDriveTypeW(at[:3]) == 4)", built.removeprefix("\\\\?\\"))
         staged = r"\\impossible-limits-program-[^\\]+\\test-input-time\.exe$"
         (self.assertRegex if share == "True" else self.assertNotRegex)(started, staged)
         self.assertRegex(started, r"\\test-input-time\.exe$")
