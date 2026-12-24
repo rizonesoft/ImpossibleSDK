@@ -186,10 +186,16 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EA
     try:  # what runs inside ends itself in time and takes its folder away
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + LONGER, force_private=True, normal_priority=True)
     except subprocess.TimeoutExpired as late:  # it hangs in a call that nothing interrupts, into a share that does not answer: it has been ended
+        cleanup_err = None
         for line in (late.output or "").splitlines():
             if line.startswith("FOLDER ") and re.fullmatch(FOLDER + r"\w+", line.rpartition("\\")[2]):
-                private_desktop.run([*python, "-B", script, "--take-away", line[7:]], timeout=60)
+                try:
+                    private_desktop.run([*python, "-B", script, "--take-away", line[7:]], timeout=60)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+                    cleanup_err = err
         what = f"no end within {timeout} s" if late.timeout == timeout + LONGER else f"no start: {late}"
+        if cleanup_err is not None:
+            what += f" (cleanup failed: {cleanup_err})"
         raise NotMeasured(f"{Path(program).name}: {what}") from None
     except (OSError, RuntimeError, subprocess.SubprocessError) as why:
         raise NotMeasured(f"{Path(program).name}: no start: {why}") from None

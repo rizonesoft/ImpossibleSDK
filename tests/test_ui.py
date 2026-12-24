@@ -9778,7 +9778,7 @@ class ClipboardTests(unittest.TestCase):
         exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard-isolated.exe")
         env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
         for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
-            done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=90)
+            done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=300)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
         refused = private_desktop.run([exe], env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)

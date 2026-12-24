@@ -153,6 +153,7 @@ def facts(program):
     banners = [name for name in ("banner-dark.png", "banner-light.png") if _file(root, f"identity/{name}")]
     if len(banners) == 1:
         faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
+    shots = []
     for shot in data["page"]["screenshots"]:
         widths = set()
         for theme in ("light", "dark"):
@@ -167,6 +168,7 @@ def facts(program):
                 faults.append(f"{name}: the picture {error}")
         if len(widths) > 1:
             faults.append(f"docs/screenshots/{shot['name']}-dark.png: is not as wide as the light one, and a README gives both one width")
+        shots.append({**shot, "width": _display_width(max(widths, default=0))})
     held = None
     try:
         if not _file(root, "LICENSE"):
@@ -176,18 +178,14 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
     return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
             "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
             "held": data["version"] if "unreleased" in data["page"] else None}
 
 
-def _width(path):
+def _display_width(pixels):
     """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
-    try:
-        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
-    except png_look.PngError:
-        return "100%"  # the check of the pictures says what is wrong with it
+    wide = pixels * 100 // SCALE
     return str(wide) if wide < README_WIDTH else "100%"
 
 
