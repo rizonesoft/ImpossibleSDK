@@ -130,6 +130,7 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/console.c"
         "${IMPOSSIBLE_SDK_DIR}/src/text.c"
         "${IMPOSSIBLE_SDK_DIR}/src/file.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/file_open.c"
         "${IMPOSSIBLE_SDK_DIR}/src/fonts.c"
         "${IMPOSSIBLE_SDK_DIR}/src/window.c"
         "${IMPOSSIBLE_SDK_DIR}/src/appearance.c"
@@ -433,12 +434,14 @@ endif()
 if(NOT TARGET ImpossibleFileTest)
     add_library(ImpossibleFileTest STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/src/file.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/file_open.c"
         "${IMPOSSIBLE_SDK_DIR}/src/text.c")
     target_include_directories(ImpossibleFileTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
     target_compile_definitions(ImpossibleFileTest PRIVATE IM_FILE_TEST_HOOKS=1)
     _impossible_compile(ImpossibleFileTest)
     set_source_files_properties(
         "${IMPOSSIBLE_SDK_DIR}/src/file.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/file_open.c"
         "${IMPOSSIBLE_SDK_DIR}/src/text.c"
         PROPERTIES
         COMPILE_OPTIONS "-include;${_im_private_h}"

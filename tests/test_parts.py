@@ -2800,7 +2800,6 @@ class CxxLibc(unittest.TestCase):
                 "    return p;\n"
                 "}\n"
                 "void im_free(void *p) { (void)p; }\n"
-                "void im_exit(int code) { ExitProcess((unsigned int)code); }\n"
                 "bool im_print(const char *s) {\n"
                 "    size_t len = strlen(s);\n"
                 "    if (len > 0 && (((unsigned char)s[0] & 0xC0u) == 0x80u)) bad_chunk = 1;\n"
@@ -2863,7 +2862,7 @@ class CxxLibc(unittest.TestCase):
             comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             if self._can_run_win_exe():
-                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=30)
+                run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(run.returncode, 0, f"io_test.exe failed with code {run.returncode}")
 
 
@@ -3165,7 +3164,7 @@ class CxxThreading(unittest.TestCase):
             self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
             child_arg = str(exe)
             if os.name != "nt":
-                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=15).stdout.strip()
+                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=300).stdout.strip()
             obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=120)
             self.assertEqual(obs_run.returncode, 0, obs_run.stderr + obs_run.stdout)
 

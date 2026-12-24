@@ -49,7 +49,7 @@ Impossible SDK is the C kit that the programs of [Impossible OS](https://github.
 
 <!-- site:small -->
 
-- **Small.** The console sample is 3 KB and the window sample 643 KB, with nothing beside them to install.
+- **Small.** The console sample is 4 KB and the window sample 643 KB, with nothing beside them to install.
 
 <!-- /site:small -->
 - **A list, not a promise.** Every function a program may call is in [`abi/tiers.json`](abi/tiers.json). The build reads the finished program's imports and fails on anything else.
@@ -65,7 +65,7 @@ Legend: ✅ works · 🚧 in progress · 📋 planned
 
 | Area | Status | What you get |
 | --- | :---: | --- |
-| Start-up, memory, text, files, console | ✅ | [`base.h`](include/impossible/base.h), [`text.h`](include/impossible/text.h), [`file.h`](include/impossible/file.h): UTF-8 everywhere, safe file replacement |
+| Start-up, memory, text, files, console | ✅ | [`base.h`](include/impossible/base.h), [`text.h`](include/impossible/text.h), [`file.h`](include/impossible/file.h): UTF-8 everywhere, safe file replacement, files step by step |
 | One window | ✅ | [`window.h`](include/impossible/window.h): a canvas of pixels, pointer, keys and DPI |
 | Import check | ✅ | [`check_imports.py`](tools/check_imports.py), run on every program |
 | Pinned toolchain | ✅ | llvm-mingw, CMake and Ninja by version and hash, the same on Windows and WSL |
@@ -213,6 +213,7 @@ Each has its own repository, and all of them are at their start. The list is [`s
 | [Minesweeper](https://github.com/rizonesoft/Minesweeper) | A mine-finding puzzle whose boards never need a guess |
 | [Sudoku](https://github.com/rizonesoft/Sudoku) | Sudoku with a generator, a solver and hints that explain themselves |
 | [Screensavers](https://screensavers.impossibleos.co/) | Six original screensavers for Windows, drawn live |
+| [Heliograph](https://github.com/rizonesoft/Heliograph) | Messages and jobs between agent sessions on one machine |
 
 <!-- /site:programs -->
 

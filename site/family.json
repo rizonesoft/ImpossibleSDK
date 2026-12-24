@@ -12,7 +12,8 @@
     {"name": "Calculator", "short": "Calculator", "header": false, "kind": "program", "line": "A calculator", "site": null, "repository": "https://github.com/rizonesoft/Calculator"},
     {"name": "Minesweeper", "short": "Minesweeper", "header": false, "kind": "program", "line": "A mine-finding puzzle whose boards never need a guess", "site": null, "repository": "https://github.com/rizonesoft/Minesweeper"},
     {"name": "Sudoku", "short": "Sudoku", "header": false, "kind": "program", "line": "Sudoku with a generator, a solver and hints that explain themselves", "site": null, "repository": "https://github.com/rizonesoft/Sudoku"},
-    {"name": "Screensavers", "short": "Screensavers", "header": false, "kind": "program", "line": "Six original screensavers for Windows, drawn live", "site": "https://screensavers.impossibleos.co/", "repository": "https://github.com/rizonesoft/Screensavers"}
+    {"name": "Screensavers", "short": "Screensavers", "header": false, "kind": "program", "line": "Six original screensavers for Windows, drawn live", "site": "https://screensavers.impossibleos.co/", "repository": "https://github.com/rizonesoft/Screensavers"},
+    {"name": "Heliograph", "short": "Heliograph", "header": false, "kind": "program", "line": "Messages and jobs between agent sessions on one machine", "site": null, "repository": "https://github.com/rizonesoft/Heliograph"}
   ],
   "owned": [
     {"owner": "ImpossibleSDK", "path": "icons/regular"},
@@ -48,6 +49,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/banner-light.png", "consumer": "Sudoku", "to": "identity/banner-light.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/social-preview.png", "consumer": "Sudoku", "to": "identity/social-preview.png"},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Screensavers", "to": "sdk.json"},
+    {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Heliograph", "to": "sdk.json"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/screensavers/banner-dark.png", "consumer": "Screensavers", "to": "identity/banner-dark.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/screensavers/banner-light.png", "consumer": "Screensavers", "to": "identity/banner-light.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/screensavers/social-preview.png", "consumer": "Screensavers", "to": "identity/social-preview.png"},

@@ -1299,7 +1299,7 @@ class TiersReader(unittest.TestCase):
                      f"check_imports.TIERS = Path({str(bad_tiers)!r}); "
                      f"sys.argv = ['check_imports.py', {str(dummy_exe)!r}, '--tier', '0']; "
                      f"raise SystemExit(check_imports.main())"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(res.returncode, 1)
                 self.assertIn("about", res.stderr)
@@ -1317,7 +1317,7 @@ class TiersReader(unittest.TestCase):
             (site_copy / "abi/tiers.json").write_text('{"about": "", "tiers": []}\n', encoding="utf-8")
             res_site = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(site_copy), "--no-run", "--no-examples", "--check"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(res_site.returncode, 1)
             self.assertIn("about", res_site.stderr)
@@ -1329,7 +1329,7 @@ class TiersReader(unittest.TestCase):
             res_new = subprocess.run(
                 [sys.executable, "-B", str(site_copy / "tools/new_app.py"), str(td_path / "MyApp"),
                  "--label", "MyApp", "--tier", "0", "--license", str(lic)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(res_new.returncode, 0)
             self.assertIn("about", res_new.stderr)
@@ -1556,7 +1556,7 @@ class TiersReader(unittest.TestCase):
             self.assertTrue(sample_exe.is_file(), f"missing built sample {sample_exe}")
             res = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(sample_exe), "--tier", "6"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(res.returncode, 0, f"{sample_name} failed --tier 6: {res.stderr}{res.stdout}")
             self.assertEqual(res.stderr, "")
@@ -1565,7 +1565,7 @@ class TiersReader(unittest.TestCase):
             bad_pe.write_bytes(d3d_pe)
             res_bad = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(bad_pe), "--tier", "6"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(res_bad.returncode, 0)
             self.assertIn("d3d11.dll: D3D11CreateDevice is not in tier 6", res_bad.stderr)

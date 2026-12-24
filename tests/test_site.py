@@ -273,7 +273,8 @@ class Site(unittest.TestCase):
         self.refused("no link a page may have")
 
     def test_a_row_without_a_proof(self):
-        self.change("site/status.json", '["tests.test_seed.Samples.test_console", "tests.test_seed.Samples.test_base"]', "[]")
+        rows = (self.copy / "site/status.json").read_text(encoding="utf-8")
+        self.change("site/status.json", re.search(r'"tests": (\["tests\.[^]]*\])', rows)[1], "[]")  # of the first row, whatever proves it
         self.refused("a row has an area, what you get, and either tests or work lists")
 
     def test_the_readme_has_another_size_or_start(self):

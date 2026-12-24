@@ -93,6 +93,13 @@ static bool ft_take_fault_output(im_file_fault_kind kind, size_t output_index) {
     return ft_take_fault(kind);
 }
 
+/* For src/file_open.c, whose step by step calls meet the same faults and counters. */
+bool im_file_test_take(im_file_fault_kind kind) { return ft_take_fault(kind); }
+im_file_test_stats *im_file_test_count(void) {
+    static im_file_test_stats unseen;
+    return g_ft_in_observer ? &unseen : &g_ft_stats;
+}
+
 IM_MEMORY void *im_file_test_alloc(size_t bytes) {
     if (!g_ft_in_observer) g_ft_stats.read_alloc_calls++;
     if (ft_take_fault(IM_FILE_FAULT_READ_ALLOC)) return NULL;

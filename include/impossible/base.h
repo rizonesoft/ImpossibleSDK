@@ -62,6 +62,12 @@ bool im_has_argument(const wchar_t *argument);
 /* Writes UTF-8 text to standard output; false when it could not all be written. */
 bool im_print(const char *text);
 
+/* The same to standard error. */
+bool im_print_error(const char *text);
+
+/* Ends the program at once with this exit code: nothing is cleaned up. */
+[[noreturn]] void im_exit(uint32_t code);
+
 /* The four memory routines are as C defines them, and the compiler calls them too. This one copies between places that do not overlap. */
 #ifdef __cplusplus
 IM_MEMORY void *memcpy(IM_MEMORY void *to, const IM_MEMORY void *from, size_t bytes);
