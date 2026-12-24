@@ -576,7 +576,7 @@ class LateWindow(unittest.TestCase):
         # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window. Which span
         # opens one is chance, so the spans after the first are taken together: 280 KB each time, and a painter that loses goes on.
         found = limits.measure(FIXTURE, ["--paint"], only="resources", whole=True)  # it may fill its few sizes once, with 20 blocks of each
-        self.assertLess(sum(found["memory_of_spans_kb"][1:]), 512, found)
+        self.assertLess(sum(max(0, kept) for kept in found["memory_of_spans_kb"][1:]), 512, found)  # what one gives back hides nothing
         found = limits.measure(BUILD / "hello-window.exe", only="resources", whole=True)
         self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
         self.assertLess(max(found["memory_of_spans_kb"]), 256, found)  # each by itself: the least of them hides one that brings a megabyte
