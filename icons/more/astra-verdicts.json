@@ -13265,5 +13265,317 @@
   "defects": [],
   "drawing": "d10fef13f62b5606",
   "reviewed": "2026-12-24"
+ },
+ "WindowWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5220441625351f73",
+  "reviewed": "2026-12-24"
+ },
+ "PersonWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "984d04204ecd6de1",
+  "reviewed": "2026-12-24"
+ },
+ "ArrowTrendingWrench": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea742a4f1c043668",
+  "reviewed": "2026-12-24"
+ },
+ "SpeakerBluetooth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "51cec84c212a030f",
+  "reviewed": "2026-12-24"
+ },
+ "BluetoothSearching": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "84c4a124840cfe09",
+  "reviewed": "2026-12-24"
+ },
+ "PenOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4e42878c8eee111e",
+  "reviewed": "2026-12-24"
+ },
+ "ProhibitedSmoking": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c3d394dabe82e849",
+  "reviewed": "2026-12-24"
+ },
+ "Fluid": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06e15123e07c887f",
+  "reviewed": "2026-12-24"
+ },
+ "TextColorAccent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f324284e56df69b5",
+  "reviewed": "2026-12-24"
+ },
+ "CameraOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d42c4a746f5fa500",
+  "reviewed": "2026-12-24"
+ },
+ "FlashlightOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04e71471ca0f5b5d",
+  "reviewed": "2026-12-24"
+ },
+ "FStop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e992e7d2f3367e7",
+  "reviewed": "2026-12-24"
+ },
+ "Midi": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d6c959e4bd2ba72",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleCommunityAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1e56fb6485f7536",
+  "reviewed": "2026-12-24"
+ },
+ "Earth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a01c1344b1bd98c",
+  "reviewed": "2026-12-24"
+ },
+ "EraserTool": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c6dd65f64ee98f31",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleRV": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "67e36f5d1f559cf9",
+  "reviewed": "2026-12-24"
+ },
+ "GasPropane": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c80f570643193daa",
+  "reviewed": "2026-12-24"
+ },
+ "TextEffects": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc1085c9af8d538a",
+  "reviewed": "2026-12-24"
+ },
+ "Lottery": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "beb3c7e28a006d62",
+  "reviewed": "2026-12-24"
+ },
+ "FoodGrains": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df4aca50c0f25061",
+  "reviewed": "2026-12-24"
+ },
+ "SendBeaker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f0a7c23c7d32338f",
+  "reviewed": "2026-12-24"
+ },
+ "ThreatActor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ca119123d9d5061",
+  "reviewed": "2026-12-24"
+ },
+ "MountainLocationBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6394bd2943b51ba0",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "027f51afb5fefcdc",
+  "reviewed": "2026-12-24"
+ },
+ "LocationAddLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1d7d3216922aee25",
+  "reviewed": "2026-12-24"
+ },
+ "InPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ec86756ff87e644",
+  "reviewed": "2026-12-24"
+ },
+ "WindowInPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "462893c7024381f0",
+  "reviewed": "2026-12-24"
+ },
+ "TabInPrivateAccount": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24be7cd5ce3f121b",
+  "reviewed": "2026-12-24"
+ },
+ "ShieldDismissShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "20515d6331ae2e80",
+  "reviewed": "2026-12-24"
+ },
+ "DrawText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9beeb778cc8e3811",
+  "reviewed": "2026-12-24"
+ },
+ "ChatEmpty": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54059d5759b1ee90",
+  "reviewed": "2026-12-24"
+ },
+ "SportSoccer": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d9017a08d1be3a7",
+  "reviewed": "2026-12-24"
+ },
+ "FolderOpenVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a2153c4c31c0fef",
+  "reviewed": "2026-12-24"
+ },
+ "BookCompass": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69a4fef2c498ac1f",
+  "reviewed": "2026-12-24"
+ },
+ "ScanThumbUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bee63f67478b3e6a",
+  "reviewed": "2026-12-24"
+ },
+ "RadioButtonOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e594ec552c520d49",
+  "reviewed": "2026-12-24"
+ },
+ "CubeArrowCurveDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e55ee903410def26",
+  "reviewed": "2026-12-24"
+ },
+ "SelectObjectSkewEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bea4b0bdd14720c9",
+  "reviewed": "2026-12-24"
+ },
+ "XboxControllerError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c492e1bce20c4b5d",
+  "reviewed": "2026-12-24"
+ },
+ "WindowAdPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "56e97ec638ccc427",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceMeetingRoomAllInOne": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2955f64d5c9e15e6",
+  "reviewed": "2026-12-24"
+ },
+ "RibbonAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e40740c88410a274",
+  "reviewed": "2026-12-24"
+ },
+ "ShiftsTeam": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "baa58156e9069f32",
+  "reviewed": "2026-12-24"
+ },
+ "DeviceMeetingRoomMicrophoneAbove": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc5ba30632ed1a55",
+  "reviewed": "2026-12-24"
+ },
+ "MailArrowClockwise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "342fcd790bcfd2ab",
+  "reviewed": "2026-12-24"
+ },
+ "MailBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75305a82b4ef56e4",
+  "reviewed": "2026-12-24"
+ },
+ "KeyReset": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d1948421fbeb3d6f",
+  "reviewed": "2026-12-24"
+ },
+ "Document100": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a8d02c9b67e4533b",
+  "reviewed": "2026-12-24"
+ },
+ "Doctor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ff91804880dcf189",
+  "reviewed": "2026-12-24"
+ },
+ "CloudFlow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b42168fb7c09b06",
+  "reviewed": "2026-12-24"
+ },
+ "TabShieldDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c6abc3ce129e4a2",
+  "reviewed": "2026-12-24"
  }
 }

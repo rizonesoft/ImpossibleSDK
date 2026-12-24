@@ -654,3 +654,11 @@ import more_worded  # noqa: E402,F401
 import more_plained  # noqa: E402,F401
 import more_topped  # noqa: E402,F401
 import more_whole  # noqa: E402,F401
+import more_handy  # noqa: E402,F401
+import more_opened  # noqa: E402,F401
+import more_driven  # noqa: E402,F401
+import more_twofold  # noqa: E402,F401
+import more_thirds  # noqa: E402,F401
+import more_ninths  # noqa: E402,F401
+import more_fourths  # noqa: E402,F401
+import more_fifthsets  # noqa: E402,F401
