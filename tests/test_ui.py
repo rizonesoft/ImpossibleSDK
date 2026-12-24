@@ -4219,7 +4219,7 @@ class Drawing(unittest.TestCase):
                 if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
                     y = round(52 * scale) - 2
                     real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
-                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "properties": {}}, places, width, bytes(real), own)
+                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "flow_direction": "LeftToRight", "properties": {}}, places, width, bytes(real), own)
             check(frame())
             for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
                               "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():
