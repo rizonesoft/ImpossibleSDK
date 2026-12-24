@@ -5727,21 +5727,21 @@ int main(void) {{
                     self.assertTrue(seconds * 1000 - 50 <= waited < seconds * 1000 + 5000, pf["trace"])
                     # Nothing is shown or measured after it.
                     self.assertEqual([step for _, step in steps if step.startswith("ShowAt")], ["ShowAt " + one for one in order[:order.index(flyout) + 1]], pf["trace"])
-                    self.assertEqual([p["mode"] for p in pf["placements"]], order[:min(4, order.index(flyout) + (event == "Closed"))])
+                    self.assertEqual([p["mode"] for p in pf["placements"]], order[:min(4, order.index(flyout) + (event == "Closed"))], pf["trace"])
                     self.assertEqual(pf.get("focus"), None if flyout != "Focus" else ["Anchor", "FocusItem"][:1 + (event == "Closed")], pf["trace"])
             self.assertEqual(told["throw"].get("failed"), "flyout Right: planted", told["throw"]["trace"])
             self.assertEqual(len(told["throw"]["placements"]), 3, told["throw"]["trace"])
             for name in ("late", "plain"):
                 with self.subTest(name):
                     pf = told[name]
-                    self.assertNotIn("failed", pf)
+                    self.assertNotIn("failed", pf, pf["trace"])
                     self.check_flyouts(pf)
                     late = lambda event, flyout: [f"{event} {flyout} passed on late"] if f"late {event} {flyout}" in plants[name] else []
                     self.assertEqual([step for _, step in self.flyout_steps(pf)], [step for one in order for step in (
                         f"ShowAt {one}", f"Opened {one}", *late("Opened", one), f"look {one}", f"Hide {one}", f"Closed {one}", *late("Closed", one))], pf["trace"])
             at = {step: when for when, step in self.flyout_steps(told["late"])}
-            self.assertGreaterEqual(at["ShowAt Bottom"] - at["Closed Top"], 850)
-            self.assertGreaterEqual(at["look Bottom"] - at["Opened Bottom"], 850)
+            self.assertGreaterEqual(at["ShowAt Bottom"] - at["Closed Top"], 850, told["late"]["trace"])
+            self.assertGreaterEqual(at["look Bottom"] - at["Opened Bottom"], 850, told["late"]["trace"])
             for wrong in (["Anchor", "none", "Anchor"], ["Anchor", "Anchor", "Anchor"], ["none", "FocusItem", "Anchor"], ["Anchor", "FocusItem", "none"]):
                 with self.assertRaises(AssertionError):
                     self.check_flyouts({**told["plain"], "focus": wrong})
