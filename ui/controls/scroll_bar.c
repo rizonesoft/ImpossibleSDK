@@ -272,13 +272,19 @@ bool im_scroll_bar_part_rect(const im_scroll_bar *ctl, im_scroll_bar_part part, 
     im_fixed end = value_of(ctl, IM_VALUE_ScrollBarSize), length = length_of(ctl), at = 0, thumb = 0;
     if (length < 2 * end) return false;
     bool has = thumb_place(ctl, &at, &thumb);
+    im_fixed track = length - 2 * end;
+    int64_t range = range_of(ctl);
+    im_fixed split = end;
+    if (!has && range > 0 && track > 0) {
+        split = end + rounded((im_fixed)(((int64_t)ctl->value - ctl->minimum) * track / range), ctl->scale);
+    }
     im_fixed from, to;
     switch (part) {
     case IM_SCROLL_BAR_SMALL_DECREASE: from = 0; to = end; break;
     case IM_SCROLL_BAR_SMALL_INCREASE: from = length - end; to = length; break;
-    case IM_SCROLL_BAR_LARGE_DECREASE: from = end; to = has ? at : end; break;
+    case IM_SCROLL_BAR_LARGE_DECREASE: from = end; to = has ? at : split; break;
     case IM_SCROLL_BAR_THUMB: from = at; to = at + thumb; break;
-    case IM_SCROLL_BAR_LARGE_INCREASE: from = has ? at + thumb : end; to = length - end; break;
+    case IM_SCROLL_BAR_LARGE_INCREASE: from = has ? at + thumb : split; to = length - end; break;
     default: return false;
     }
     if (to <= from) return false;
@@ -287,9 +293,11 @@ bool im_scroll_bar_part_rect(const im_scroll_bar *ctl, im_scroll_bar_part part, 
 }
 
 bool im_scroll_bar_line_rect(const im_scroll_bar *ctl, im_rect *out) {
-    im_fixed at, length;
-    /* VerticalPanningThumb and HorizontalPanningThumb: 32 long at least, 2 wide and 2 from the edge of the window. */
-    if (!ctl || !out || !indicator(ctl, length_of(ctl), 32 * IM_ONE, &at, &length)) return false;
+    im_fixed at, length, dummy_at, dummy_len;
+    /* VerticalPanningThumb and HorizontalPanningThumb: 32 long at least, 2 wide and 2 from the edge of the window.
+       Collapse alongside the mouse thumb when the bar is too short to fit it. */
+    if (!ctl || !out || !thumb_place(ctl, &dummy_at, &dummy_len) ||
+        !indicator(ctl, length_of(ctl), 32 * IM_ONE, &at, &length)) return false;
     im_fixed far = across_of(ctl) - 2 * IM_ONE;
     *out = placed(ctl, at, at + length, far - 2 * IM_ONE, far);
     return true;
@@ -369,7 +377,7 @@ static bool fill_arrow(const im_scroll_bar *c, im_surface *s, im_allocator alloc
 }
 
 static bool draw_arrow(const im_scroll_bar *c, im_surface *s, im_allocator alloc, const im_palette *p, bool increase,
-                       im_fixed opacity) {
+                       im_fixed opacity, uint32_t now_ms) {
     im_scroll_bar_part part = increase ? IM_SCROLL_BAR_SMALL_INCREASE : IM_SCROLL_BAR_SMALL_DECREASE;
     im_rect r;
     if (opacity <= 0 || !im_scroll_bar_part_rect(c, part, &r)) return true;
@@ -382,7 +390,7 @@ static bool draw_arrow(const im_scroll_bar *c, im_surface *s, im_allocator alloc
     /* Its padding keeps the arrow away from the end of the bar. */
     im_fixed gap = end - size, length = length_of(c), near = (across_of(c) - size) / 2;
     im_fixed from = increase ? length - end : gap;
-    if (c->pressed == part && c->hot == part) {
+    if (c->pressed == part && c->hot == part && (c->reduced_motion || (uint32_t)(now_ms - c->press_ms) >= 16u)) {
         im_fixed small = (im_fixed)((int64_t)size * value_of(c, IM_VALUE_ScrollBarButtonArrowScalePressed) / IM_ONE);
         from += (size - small) / 2;
         near += (size - small) / 2;
@@ -411,7 +419,7 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
     bool ok = true;
     for (int more = 0; more < 2; ++more) {
         im_fixed o = im_engine_states_sample_fixed(&ctl->sm, more ? n->small_increase : n->small_decrease, "Opacity", now_ms, 0);
-        ok &= draw_arrow(ctl, surface, alloc, &p, more != 0, (im_fixed)((int64_t)o * all / IM_ONE));
+        ok &= draw_arrow(ctl, surface, alloc, &p, more != 0, (im_fixed)((int64_t)o * all / IM_ONE), now_ms);
     }
     /* VerticalThumbTemplate, Disabled: the thumb is gone. */
     if (!ctl->is_enabled || !im_scroll_bar_thumb_ink(ctl, now_ms, &r)) return ok;
@@ -493,14 +501,17 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         c->at = c->drag_from = along(c, x, y);
         c->drag_value = c->value;
         c->over = true;
+        c->press_ms = now_ms;
         c->next_ms = now_ms + IM_SCROLL_BAR_DELAY_MS;
         sync(c, now_ms);
         if (hit != IM_SCROLL_BAR_THUMB) (void)im_scroll_bar_activate(c, hit);
         return true;
     case IM_INPUT_POINTER_MOVE:
         c->at = along(c, x, y);
-        if (held && c->pressed != IM_SCROLL_BAR_THUMB && hit == c->pressed && c->hot != hit)
+        if (held && c->pressed != IM_SCROLL_BAR_THUMB && hit == c->pressed && c->hot != hit) {
+            c->press_ms = now_ms;
             c->next_ms = now_ms + IM_SCROLL_BAR_DELAY_MS; /* back on the button: it waits again */
+        }
         c->hot = hit;
         c->over = over;
         if (c->pressed == IM_SCROLL_BAR_THUMB) {
@@ -515,7 +526,13 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         break;
     case IM_INPUT_POINTER_CANCEL:
     case IM_INPUT_POINTER_LEAVE:
-        if (e->kind == IM_INPUT_POINTER_LEAVE && held) return true;
+        if (e->kind == IM_INPUT_POINTER_LEAVE && held) {
+            c->hot = IM_SCROLL_BAR_NOTHING;
+            if (c->pressed == IM_SCROLL_BAR_THUMB) return true;
+            c->over = false;
+            sync(c, now_ms);
+            return true;
+        }
         let_go(c);
         c->over = false;
         break;

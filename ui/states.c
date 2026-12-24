@@ -203,9 +203,19 @@ static bool entry_eval_value(const im_state_machine *sm, const im_state_entry *e
     case IM_SENTRY_ANIM: {
         if (!e->anim) return false;
         if (entry_waits(e, now_ms)) {
-            if (e->anim->kind != IM_ANIM_DOUBLE && e->anim->kind != IM_ANIM_DOUBLE_KEYFRAMES) return false;
-            *out_val = (im_template_value){IM_TVAL_FIXED, e->start_fixed, 0, 0, 0, NULL, NULL};
-            return true;
+            if (e->anim->kind == IM_ANIM_OBJECT_KEYFRAMES) {
+                if (e->setter_val.kind == IM_TVAL_NONE) return false;
+                return resolve_binding(sm, &e->setter_val, out_val);
+            }
+            if (e->anim->kind == IM_ANIM_COLOR_KEYFRAMES) {
+                *out_val = (im_template_value){IM_TVAL_COLOR, (int32_t)e->start_argb, (int32_t)e->start_argb, (int32_t)e->start_argb, -1, NULL, NULL};
+                return true;
+            }
+            if (e->anim->kind == IM_ANIM_DOUBLE || e->anim->kind == IM_ANIM_DOUBLE_KEYFRAMES) {
+                *out_val = (im_template_value){IM_TVAL_FIXED, e->start_fixed, 0, 0, 0, NULL, NULL};
+                return true;
+            }
+            return false;
         }
         if (e->anim->kind == IM_ANIM_OBJECT_KEYFRAMES) {
             im_template_value raw;

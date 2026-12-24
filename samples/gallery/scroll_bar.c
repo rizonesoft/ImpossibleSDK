@@ -3,9 +3,10 @@
 
 /* Draws the bars and returns how many there are, or 0 when one could not be drawn. */
 int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_allocator alloc, bool rtl) {
-    enum { REST, GROWN, LINE, DISABLED, STATES };
+    enum { REST, GROWN, LINE, NONE, DISABLED, GROWN_STILL, SHRUNK_STILL, STATES };
     int count = 0;
     for (int state = 0; state < STATES; ++state) {
+        int col = state % 4, row = state / 4;
         for (int place = 0; place < 3; ++place) {
             for (int lying = 0; lying < 2; ++lying) {
                 im_scroll_bar bar;
@@ -13,10 +14,21 @@ int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_a
                 im_scroll_bar_set_rtl(&bar, rtl);
                 (void)im_scroll_bar_set_range(&bar, 0, 300 * IM_ONE, 100 * IM_ONE);
                 (void)im_scroll_bar_set_value(&bar, 150 * place * IM_ONE);
-                im_fixed x = (state * 160 + (lying ? 48 : place * 16)) * IM_ONE, y = lying ? place * 16 * IM_ONE : 0;
+                im_fixed x = (col * 160 + (lying ? 48 : place * 16)) * IM_ONE;
+                im_fixed y = (row * 130 + (lying ? place * 16 : 0)) * IM_ONE;
                 im_rect at = {x, y, x + (lying ? 104 : 12) * IM_ONE, y + (lying ? 12 : 120) * IM_ONE};
                 im_scroll_bar_layout(&bar, at, surface->scale);
-                im_scroll_bar_set_mode(&bar, state == LINE ? IM_SCROLL_BAR_TOUCH_INDICATOR : IM_SCROLL_BAR_MOUSE_INDICATOR, 0u);
+                im_scroll_bar_mode mode = state == LINE ? IM_SCROLL_BAR_TOUCH_INDICATOR :
+                    state == NONE ? IM_SCROLL_BAR_NO_INDICATOR : IM_SCROLL_BAR_MOUSE_INDICATOR;
+                im_scroll_bar_set_mode(&bar, mode, 0u);
+                bool reduced = state == GROWN_STILL || state == SHRUNK_STILL;
+                im_scroll_bar_set_reduced_motion(&bar, reduced, 0u);
+                if (state == GROWN_STILL) {
+                    im_input_event over = {.kind = IM_INPUT_POINTER_MOVE,
+                                           .dev_x = (im_fixed)(((int64_t)(at.left + at.right) / 2) * surface->scale / IM_ONE),
+                                           .dev_y = (im_fixed)(((int64_t)(at.top + at.bottom) / 2) * surface->scale / IM_ONE)};
+                    (void)im_scroll_bar_on_event(&bar, &over, surface->scale, 0u);
+                }
                 im_scroll_bar_set_always_show(&bar, state == GROWN || state == DISABLED, 0u);
                 im_scroll_bar_set_enabled(&bar, state != DISABLED, 0u);
                 bool drawn = im_scroll_bar_draw(&bar, surface, alloc, 1000u);

@@ -73,6 +73,7 @@ typedef struct im_scroll_bar {
     uint32_t pointer;
     im_fixed at;               /* where the pointer is along the bar */
     im_fixed drag_from, drag_value;
+    uint32_t press_ms;         /* when the held button was pressed (or re-entered) */
     uint32_t next_ms;          /* when a held button goes on */
     void (*scrolled)(struct im_scroll_bar *ctl, im_fixed value, IM_CONTEXT void *ctx);
     IM_CONTEXT void *ctx;

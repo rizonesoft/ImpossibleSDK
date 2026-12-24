@@ -18,7 +18,7 @@ static void release(void *ctx, void *p, size_t size) { (void)ctx; (void)size; fr
 static const im_allocator heap = {allocate, resize, release, NULL};
 
 static const im_palette light;
-static uint32_t canvas[660 * 130 * 4];
+static uint32_t canvas[1320 * 520];
 static int told;
 static im_fixed last;
 
@@ -111,8 +111,14 @@ static int places(void) {
     CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_THUMB, &r) && same(r, D(112), D(50), D(156), D(62)));
     CHECK(im_scroll_bar_thumb_ink(&b, 5000, &r) && same(r, D(115), D(57), D(153), D(59)));
     /* Too short for its thumb, and nothing to scroll. */
+    im_scroll_bar_set_rtl(&b, false);
     im_scroll_bar_layout(&b, (im_rect){0, 0, D(54), D(12)}, IM_ONE);
+    CHECK(im_scroll_bar_set_range(&b, 0, D(300), D(100)));
+    im_scroll_bar_set_value(&b, D(150));
     CHECK(!im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_THUMB, &r) && im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_SMALL_DECREASE, &r));
+    CHECK(!im_scroll_bar_line_rect(&b, &r));
+    CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_LARGE_DECREASE, &r) && same(r, D(12), D(0), D(27), D(12)));
+    CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_LARGE_INCREASE, &r) && same(r, D(27), D(0), D(42), D(12)));
     CHECK(im_scroll_bar_set_range(&b, 0, 0, D(100)) && !im_scroll_bar_line_rect(&b, &r) && b.value == 0);
     CHECK(!im_scroll_bar_set_range(&b, D(2), D(1), 0) && !im_scroll_bar_set_range(&b, 0, D(1), -1));
     CHECK(!im_scroll_bar_set_changes(&b, -1, 0) && !im_scroll_bar_set_density(&b, 2) && im_scroll_bar_set_density(&b, 1));
@@ -177,9 +183,14 @@ static int pressing(void) {
     CHECK(im_scroll_bar_step(&b, 1700) && b.value == D(30)); /* beside the button it stops */
     (void)send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 1800);
     CHECK(im_scroll_bar_step(&b, 2299) && b.value == D(30) && im_scroll_bar_step(&b, 2300) && b.value == D(40));
-    CHECK(!im_scroll_bar_is_dragging(&b) && send(&b, IM_INPUT_POINTER_UP, 106, 245, 2310));
+    /* Leaving while holding an arrow stops repeating; re-entering waits DELAY_MS again. */
+    CHECK(send(&b, IM_INPUT_POINTER_LEAVE, 0, 0, 2310) && !b.over && b.hot == IM_SCROLL_BAR_NOTHING);
+    CHECK(im_scroll_bar_step(&b, 3500) && b.value == D(40));
+    CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 3600) && b.hot == IM_SCROLL_BAR_SMALL_INCREASE);
+    CHECK(im_scroll_bar_step(&b, 4099) && b.value == D(40) && im_scroll_bar_step(&b, 4100) && b.value == D(50));
+    CHECK(!im_scroll_bar_is_dragging(&b) && send(&b, IM_INPUT_POINTER_UP, 106, 245, 4110));
     (void)im_scroll_bar_step(&b, 9000);
-    CHECK(b.value == D(40));
+    CHECK(b.value == D(50));
     /* The track moves by a page, until the thumb has come to the pointer. */
     made(&b, false);
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 160, 1000) && b.value == D(100));
@@ -219,6 +230,7 @@ static int dragging(void) {
     /* 132 of the track are free for a range of 300. */
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 80, 1000) && im_scroll_bar_is_dragging(&b) && b.value == 0);
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 124, 1010) && b.value == D(100));
+    CHECK(send(&b, IM_INPUT_POINTER_LEAVE, 0, 0, 1015) && im_scroll_bar_is_dragging(&b) && b.hot == IM_SCROLL_BAR_NOTHING);
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 900, 124, 1020) && b.value == D(100)); /* beside the bar it holds on, as WinUI does */
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 5000, 1030) && b.value == D(300));
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 91, 1040) && b.value == D(25)); /* the way back begins where the pointer is */
@@ -339,6 +351,37 @@ static int arrows(void) {
         }
         im_scroll_bar_destroy(&b);
     }
+    /* Pressed arrow scales down only after 16 ms, or immediately under reduced motion. */
+    {
+        static uint32_t square[200 * 200];
+        im_scroll_bar b;
+        made(&b, false);
+        im_scroll_bar_layout(&b, (im_rect){0, 0, D(12), D(160)}, IM_ONE);
+        im_scroll_bar_set_always_show(&b, true, 0);
+        im_surface s = {.pixels = square, .width = 200, .height = 200, .stride = 200, .scale = IM_ONE, .palette = light};
+        int counts[4];
+        for (int step = 0; step < 4; ++step) {
+            for (size_t i = 0; i < 200 * 200; ++i) square[i] = 0xFFFFFFFFu;
+            if (step == 0) CHECK(send(&b, IM_INPUT_POINTER_DOWN, 6, 6, 1000));
+            if (step == 3) {
+                im_scroll_bar_set_reduced_motion(&b, true, 2000);
+                CHECK(send(&b, IM_INPUT_POINTER_UP, 6, 6, 2001));
+                CHECK(send(&b, IM_INPUT_POINTER_DOWN, 6, 6, 2002));
+            }
+            uint32_t t = step == 0 ? 1000u : step == 1 ? 1015u : step == 2 ? 1016u : 2002u;
+            CHECK(im_scroll_bar_draw(&b, &s, heap, t));
+            uint32_t track = square[80 * 200 + 6];
+            int ink = 0;
+            for (int y = 0; y < 12; ++y)
+                for (int x = 0; x < 12; ++x)
+                    if (square[y * 200 + x] != track && square[y * 200 + x] != 0xFFFFFFFFu) ++ink;
+            counts[step] = ink;
+        }
+        CHECK(counts[0] > 0 && counts[0] == counts[1]);
+        CHECK(counts[2] > 0 && counts[2] < counts[0]);
+        CHECK(counts[3] == counts[2]);
+        im_scroll_bar_destroy(&b);
+    }
     return 0;
 }
 
@@ -347,9 +390,9 @@ static int page(void) {
         for (int rtl = 0; rtl < 2; ++rtl) {
             im_palette p = {.theme = (im_theme)theme};
             for (int i = 0; i < IM_SLOT_COUNT; ++i) p.slot[i] = 0xFF000000u | (uint32_t)(0x203040 + i * 0x0B0503);
-            im_surface s = {.pixels = canvas, .width = 1320, .height = 260, .stride = 1320, .scale = 2 * IM_ONE, .palette = p};
+            im_surface s = {.pixels = canvas, .width = 1320, .height = 520, .stride = 1320, .scale = 2 * IM_ONE, .palette = p};
             for (size_t i = 0; i < sizeof(canvas) / 4; ++i) canvas[i] = 0xFF808080u;
-            CHECK(gallery_page_scroll_bar(&p, &s, heap, rtl != 0) == 24);
+            CHECK(gallery_page_scroll_bar(&p, &s, heap, rtl != 0) == 42);
             size_t ink = 0;
             for (size_t i = 0; i < sizeof(canvas) / 4; ++i) ink += canvas[i] != 0xFF808080u;
             CHECK(ink > 3000);

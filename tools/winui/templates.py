@@ -1816,10 +1816,6 @@ class Compiler:
                 raise TemplateError(f"{node.file}:{node.attr_line('Direction')}: unknown Direction {raw_dir!r}")
             direction = dir_map[raw_dir]
         node.take("EnableDependentAnimation")
-        begin_ms = 0
-        begin = node.take("BeginTime")
-        if begin is not None:
-            begin_ms = self.parse_value(begin, "Duration", node.file, node.attr_line("BeginTime"))["a"]
         repeat = node.take("RepeatBehavior")
         if repeat is not None and (repeat != "Forever" or len({c.attrs.get("Value") for c in node.children}) != 1):
             # An endless animation of one value is that value held; the engine has no other repetition.

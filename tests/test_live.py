@@ -91,23 +91,66 @@ class ScrollBarComparison(unittest.TestCase):
 
     def test_a_moved_part_and_another_tree_are_refused(self):
         spec = {**self.specs["scroll_bar-lying-0"], "scale": 1.0}
+        part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
         parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}"}
-                 for part in ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")]
+                 for part in part_labels]
 
-        def record(left=28, parts=parts, mode="native-1x"):
-            node = {"Name": "HorizontalThumb", "Rect": {"X": left, "Y": 10, "Width": 30, "Height": 12}, "Children": []}
-            return {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": [node]},
-                    "automation": {"Children": parts}}
+        def record(left=28, y=10, parts=parts, mode="native-1x", empty=False, root_type="ScrollBar", root_name="Horizontal",
+                   enabled=True, rtl=False):
+            sd_x, si_x = (164, 0) if rtl else (0, 164)
+            children = [] if empty else [
+                {"Name": "HorizontalSmallDecrease", "Rect": {"X": sd_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
+                {"Name": "HorizontalThumb", "Rect": {"X": left, "Y": y + 3, "Width": 30, "Height": 6}, "Children": []},
+                {"Name": "HorizontalSmallIncrease", "Rect": {"X": si_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
+            ]
+            return {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": children},
+                    "automation": {"ControlType": root_type, "Name": root_name, "IsEnabled": enabled, "Children": parts}}
 
-        def dump(left=28.0, name=b"Horizontal", role=1):
+        def dump(left=28.0, zero_thumb=False, name=b"Horizontal", role=15, flags=(1 | (1 << 10)),
+                 inv=b"classic-controls:ScrollBar", val=0, most=300, ro=0, child_role=None, child_pat=None,
+                 child_name=None, child_flags=None):
             places = [0.0] * 24
-            places[8:12] = (left, 10, left + 30, 22)
-            return struct.pack("<24ii", *(int(v * 65536) for v in places), role) + name.ljust(32, b"\0")
+            places[0:4] = (0, 10, 12, 22)
+            places[8:12] = (0, 0, 0, 0) if zero_thumb else (left, 10, left + 30, 22)
+            places[16:20] = (164, 10, 176, 22)
+            buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), role, flags))
+            buf += name.ljust(32, b"\0") + inv.ljust(32, b"\0")
+            buf += struct.pack("<6ii", val * 65536, 0, most * 65536, 10 * 65536, 100 * 65536, ro, 5)
+            for i, p in enumerate(part_labels):
+                cr = (28 if p == "Thumb" else 1) if child_role is None else child_role
+                cp = (0 if p == "Thumb" else 1) if child_pat is None else child_pat
+                cf = (1 | (1 << 10)) if child_flags is None else child_flags
+                cn = f"Horizontal {p}".encode() if child_name is None else child_name
+                buf += struct.pack("<iII", cr, cf, cp) + cn.ljust(32, b"\0")
+            return bytes(buf)
+
         scroll_bar_window.check_dump(spec, dump(), record())
-        scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58))
+        scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58, rtl=True))
         scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record(mode="viewbox-vector"))
-        for bad in ((dump(29), record()), (dump(name=b"Vertical"), record()), (dump(role=0), record()), (dump()[:-1], record()),
-                    (dump(), record(parts=parts[:4])), (dump(), record(parts=[]))):
+        for bad in (
+            (dump(29), record()),
+            (dump(zero_thumb=True), record()),
+            (dump(), record(empty=True)),
+            (dump(), record(y=12)),
+            (dump(), record(root_type="Button")),
+            (dump(), record(root_name="Vertical")),
+            (dump(), record(enabled=False)),
+            (dump(name=b"Vertical"), record()),
+            (dump(role=999), record()),
+            (dump(role=0), record()),
+            (dump(flags=1), record()),
+            (dump(inv=b"other:Control"), record()),
+            (dump(val=10), record()),
+            (dump(most=200), record()),
+            (dump(ro=1), record()),
+            (dump(child_role=1), record()),
+            (dump(child_pat=0), record()),
+            (dump(child_name=b"Wrong"), record()),
+            (dump(child_flags=1), record()),
+            (dump()[:-1], record()),
+            (dump(), record(parts=parts[:4])),
+            (dump(), record(parts=[])),
+        ):
             with self.assertRaises(AssertionError):
                 scroll_bar_window.check_dump(spec, *bad)
         with self.assertRaises(AssertionError):  # at its own scale WinUI places to half a pixel

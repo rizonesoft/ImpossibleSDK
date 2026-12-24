@@ -1023,11 +1023,21 @@ static bool render_dialog(im_surface *surface, im_dialog_options *options, im_di
     return ok;
 }
 
-/* A scroll bar in the middle of the frame, long after its state was entered. Before its pixels come the places of its five
-   parts and of the line of touch in 16.16 DIPs (nothing: all 0), and the role and name of its peer. */
-typedef struct bar_shot { int lying, most, view, value, mode, width, height, enabled; } bar_shot;
+/* A scroll bar in the middle of the frame, at shot->time_ms (default 10000 ms). Before its pixels come the places of its five
+   parts and of the line of touch in 16.16 DIPs (nothing: all 0), root peer metadata/RangeValue, and five child peer slots (416 bytes). */
+typedef struct bar_shot { int lying, most, view, value, mode, width, height, enabled, time_ms; } bar_shot;
+
+static void copy_nul_pad(char dst[32], const char *src) {
+    for (size_t i = 0; i < 32; ++i) dst[i] = 0;
+    if (!src) return;
+    for (size_t i = 0; i < 31 && src[i]; ++i) dst[i] = src[i];
+}
 
 static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_shot *shot, bool rtl, const char *state) {
+    if (!shot || shot->lying < 0 || shot->lying > 1 || shot->enabled < 0 || shot->enabled > 1 || shot->mode < 0 || shot->mode > 2 ||
+        shot->width < 1 || shot->width > 16384 || shot->height < 1 || shot->height > 16384 ||
+        shot->most < 0 || shot->most > 16384 || shot->view < 0 || shot->view > 16384 || shot->value < 0 || shot->value > 16384 ||
+        shot->time_ms < 0 || shot->time_ms > 1000000) return false;
     im_scroll_bar bar;
     im_scroll_bar_init(&bar, &s->palette, shot->lying != 0);
     im_fixed w = (im_fixed)((int64_t)s->width * IM_ONE * IM_ONE / s->scale), h = (im_fixed)((int64_t)s->height * IM_ONE * IM_ONE / s->scale);
@@ -1057,16 +1067,50 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
         (void)im_scroll_bar_part_rect(&bar, (im_scroll_bar_part)part, &rects[part - 1]);
     (void)im_scroll_bar_line_rect(&bar, &rects[5]);
     im_peer_tree tree;
-    im_peer_id id;
+    im_peer_id id, children[5] = {0};
     if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK) return false;
-    char name[32] = "";
+    char name[32] = "", inv[32] = "";
     size_t len = 0;
+    uint32_t child_count_u = 0;
     im_peer_info info;
+    im_peer_range_info range;
     bool ok = im_scroll_bar_create_peer(&bar, &tree, IM_PEER_NONE, &id) == IM_PEER_OK &&
-        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK && im_peer_get_info(&tree, id, &info) == IM_PEER_OK;
-    int32_t role = ok ? info.role : IM_ROLE_NONE;
-    ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) && write_all(out, name, sizeof(name)) &&
-        im_scroll_bar_draw(&bar, s, alloc, 10000);
+        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK &&
+        im_peer_get_info(&tree, id, &info) == IM_PEER_OK &&
+        im_peer_range_get(&tree, id, &range) == IM_PEER_OK &&
+        im_peer_get_children(&tree, id, children, 5, &child_count_u) == IM_PEER_OK;
+    int32_t role = ok ? (int32_t)info.role : IM_ROLE_NONE;
+    uint32_t state_flags = ok ? info.state_flags : 0u;
+    if (ok) copy_nul_pad(inv, info.inventory_id);
+    int32_t range_vals[6] = {
+        ok ? range.value : 0, ok ? range.minimum : 0, ok ? range.maximum : 0,
+        ok ? range.small_change : 0, ok ? range.large_change : 0, ok ? (range.is_read_only ? 1 : 0) : 0
+    };
+    int32_t child_count = ok ? (int32_t)child_count_u : 0;
+    struct { int32_t role; uint32_t state_flags; uint32_t pattern_mask; char name[32]; } child_slots[5];
+    for (int i = 0; i < 5; ++i) {
+        child_slots[i].role = IM_ROLE_NONE;
+        child_slots[i].state_flags = 0u;
+        child_slots[i].pattern_mask = 0u;
+        copy_nul_pad(child_slots[i].name, NULL);
+        if (ok && (uint32_t)i < child_count_u) {
+            im_peer_info cinfo;
+            size_t clen = 0;
+            if (im_peer_get_info(&tree, children[i], &cinfo) != IM_PEER_OK ||
+                im_peer_compute_name(&tree, children[i], child_slots[i].name, sizeof(child_slots[i].name), &clen) != IM_PEER_OK) {
+                ok = false;
+                break;
+            }
+            child_slots[i].role = (int32_t)cinfo.role;
+            child_slots[i].state_flags = cinfo.state_flags;
+            child_slots[i].pattern_mask = im_peer_supports_pattern(&tree, children[i], IM_PAT_INVOKE) ? IM_PAT_INVOKE : 0u;
+        }
+    }
+    ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) &&
+        write_all(out, &state_flags, sizeof(state_flags)) && write_all(out, name, sizeof(name)) &&
+        write_all(out, inv, sizeof(inv)) && write_all(out, range_vals, sizeof(range_vals)) &&
+        write_all(out, &child_count, sizeof(child_count)) && write_all(out, child_slots, sizeof(child_slots)) &&
+        im_scroll_bar_draw(&bar, s, alloc, (uint32_t)shot->time_ms);
     im_scroll_bar_destroy(&bar);
     im_peer_tree_destroy(&tree);
     return ok;
@@ -1106,7 +1150,7 @@ static int emit_control_file(HANDLE out) {
     char font_path[512] = "", semibold_path[512]="", dialog_name[256]="";
     dialog_shot dialog={.out=out};
     int dialog_default=0, dialog_full=0, dialog_secondary=1;
-    bar_shot bar_case = {.enabled = 1};
+    bar_shot bar_case = {.enabled = 1, .time_ms = 10000};
     im_menu_item menu[16] = {0}, child[] = {{.label="Child"},{.label="Other"}};
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
@@ -1167,14 +1211,15 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k,"dialog_default")) { if (!parse_int_c(v,&dialog_default) || dialog_default<0 || dialog_default>3) return 3; }
         else if (str_eq_c(k,"dialog_full")) { if (!parse_int_c(v,&dialog_full) || dialog_full<0 || dialog_full>1) return 3; }
         else if (str_eq_c(k,"dialog_secondary")) { if (!parse_int_c(v,&dialog_secondary) || dialog_secondary<0 || dialog_secondary>1) return 3; }
-        else if (str_eq_c(k, "bar_lying")) { if (!parse_int_c(v, &bar_case.lying)) return 3; }
-        else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most)) return 3; }
-        else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view)) return 3; }
-        else if (str_eq_c(k, "bar_value")) { if (!parse_int_c(v, &bar_case.value)) return 3; }
-        else if (str_eq_c(k, "bar_mode")) { if (!parse_int_c(v, &bar_case.mode)) return 3; }
-        else if (str_eq_c(k, "bar_width")) { if (!parse_int_c(v, &bar_case.width)) return 3; }
-        else if (str_eq_c(k, "bar_height")) { if (!parse_int_c(v, &bar_case.height)) return 3; }
-        else if (str_eq_c(k, "bar_enabled")) { if (!parse_int_c(v, &bar_case.enabled)) return 3; }
+        else if (str_eq_c(k, "bar_lying")) { if (!parse_int_c(v, &bar_case.lying) || bar_case.lying < 0 || bar_case.lying > 1) return 3; }
+        else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most) || bar_case.most < 0 || bar_case.most > 16384) return 3; }
+        else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view) || bar_case.view < 0 || bar_case.view > 16384) return 3; }
+        else if (str_eq_c(k, "bar_value")) { if (!parse_int_c(v, &bar_case.value) || bar_case.value < 0 || bar_case.value > 16384) return 3; }
+        else if (str_eq_c(k, "bar_mode")) { if (!parse_int_c(v, &bar_case.mode) || bar_case.mode < 0 || bar_case.mode > 2) return 3; }
+        else if (str_eq_c(k, "bar_width")) { if (!parse_int_c(v, &bar_case.width) || bar_case.width < 1 || bar_case.width > 16384) return 3; }
+        else if (str_eq_c(k, "bar_height")) { if (!parse_int_c(v, &bar_case.height) || bar_case.height < 1 || bar_case.height > 16384) return 3; }
+        else if (str_eq_c(k, "bar_enabled")) { if (!parse_int_c(v, &bar_case.enabled) || bar_case.enabled < 0 || bar_case.enabled > 1) return 3; }
+        else if (str_eq_c(k, "bar_time")) { if (!parse_int_c(v, &bar_case.time_ms) || bar_case.time_ms < 0 || bar_case.time_ms > 1000000) return 3; }
         else if (str_eq_c(k,"dialog_step")) {
             int step;
             if (dialog.count>=16 || !parse_int_c(v,&step) || step<=0 || step>=1536) return 3;
