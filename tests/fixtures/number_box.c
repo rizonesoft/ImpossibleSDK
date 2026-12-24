@@ -77,7 +77,7 @@ static void on_value(im_number_box *nb, im_number from, void *ctx) {
     say_number(a, sizeof a, from), say_number(b, sizeof b, nb->value);
     events_len += (size_t)snprintf(events + events_len, sizeof events - events_len, "%s[%s, %s, %u]", events_len ? ", " : "", a, b, now);
     if (end_at && !--end_at) {
-        if (sets_again) im_number_box_set_value(nb, im_number_make(3, 0), now);
+        if (sets_again) (void)im_number_box_set_value(nb, im_number_make(3, 0), now);
         else im_number_box_destroy(nb);
     }
 }
@@ -222,7 +222,8 @@ int main(int argc, char **argv) {
         } else if (!strcmp(word, "look")) {
             const im_number_look look = {(uint8_t)NUM(1), (uint8_t)NUM(2), NUM(3) != 0, number(w[4])};
             im_number_box_set_look(&nb, &look, now);
-        } else if (!strcmp(word, "value")) im_number_box_set_value(&nb, number(w[1]), now);
+        } else if (!strcmp(word, "value")) done = im_number_box_set_value(&nb, number(w[1]), now);
+        else if (!strcmp(word, "clear")) im_number_box_clear(&nb, now);
         else if (!strcmp(word, "limits")) im_number_box_set_limits(&nb, number(w[1]), number(w[2]), now);
         else if (!strcmp(word, "steps")) im_number_box_set_steps(&nb, number(w[1]), number(w[2]));
         else if (!strcmp(word, "step_by")) im_number_box_step_by(&nb, number(w[1]), now);

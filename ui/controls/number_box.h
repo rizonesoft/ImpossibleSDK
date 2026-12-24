@@ -71,7 +71,8 @@ struct im_number_box {
     bool changing;             /* on_value runs */
     bool quiet;                /* a client of automation is told by the tree itself */
     im_number_format format;   /* the user's, when the text was written */
-    bool unwritten;            /* there was no memory to write the number: the text follows with the next event */
+    bool unwritten;            /* there was no memory to write the number: the text follows with the next event or step */
+    uint32_t written;          /* the turn of the text when it was written: another one is an edit */
     bool *destroyed;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
@@ -95,8 +96,11 @@ void im_number_box_set_labels(im_number_box *nb, const char *header, const char 
 /* Set what a screen reader calls it in place of the header, or NULL. The program keeps the string. */
 void im_number_box_set_name(im_number_box *nb, const char *name);
 
-/* The program sets the number, or none. It is held within the limits. */
-void im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms);
+/* The program sets the number, which is held within the limits. False for none, as a sum that became too large gives: then nothing changes. */
+bool im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms);
+
+/* The program empties the box: its number is none. */
+void im_number_box_clear(im_number_box *nb, uint32_t now_ms);
 
 /* Set both limits, each a number or none. The number moves inside. Where they cross, the one that is another than before stays and takes the
    other one along, as in WinUI, where a program sets one at a time; when both are, the minimum stays. */

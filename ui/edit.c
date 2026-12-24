@@ -35,6 +35,7 @@ bool im_edit_init(im_edit *e, im_allocator alloc) {
 
 /* Whoever is asking the caller's rule learns that the text it asked about is no more. */
 static void overtake(im_edit *e) {
+    e->turn++;
     if (e->overtaken) *e->overtaken = true;
     e->overtaken = NULL;
 }
@@ -280,7 +281,10 @@ im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len) {
     if (len == e->len) {
         uint32_t i = 0u;
         while (i < e->len && utf8[i] == e->text[i]) i++;
-        if (i == e->len) return IM_EDIT_SAME;
+        if (i == e->len) {
+            e->turn++;
+            return IM_EDIT_SAME;
+        }
     }
     im_edit_result done = change(e, 0u, e->len, as_it_is(e, utf8, len), false, 0u, 0u);
     if (done == IM_EDIT_CHANGED || done == IM_EDIT_SAME) {

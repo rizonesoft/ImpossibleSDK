@@ -43,7 +43,7 @@ class NumberTrace(Built):
                 box("select", 0, 0)
             return box.is_
         if what == "value":
-            return box("value", written(None if more == "none" else more))
+            return box("clear") if more == "none" else box("value", written(more))
         if what in ("max", "min"):  # as a program does it: the other limit as it is now
             own = dict(zip(("min", "max"), box.is_["limits"])) | {what: written(more)}
             return box("limits", own["min"], own["max"])
@@ -166,7 +166,7 @@ class NumberTrace(Built):
             for value in ("50e0", "-50e0", "none"):  # a real one takes the nearest limit, or empties; the pattern asks for a refusal
                 self.assertNotEqual(box("peer", "set", value)["done"], 0)
                 self.assertEqual(read(box.is_["range"][0]), 7)
-            box("value", "none")
+            box("clear")
             same("none")
             box("value", "3e0")
             self.assertEqual(box("peer")["heard"][-1], [None, "3e0"])

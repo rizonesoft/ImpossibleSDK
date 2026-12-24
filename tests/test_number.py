@@ -181,6 +181,8 @@ class Number(unittest.TestCase):
                     step = Decimal(1).scaleb(max(want.adjusted() - keep + 1, -40)) if want else Decimal(1)
                     if abs(want) >= Decimal("1e40"):
                         self.assertIsNone(got)
+                    elif abs(want) < Decimal("1e-40"):
+                        self.assertEqual(got, 0)
                     elif op == "r":
                         self.assertEqual(got, ((x / step + Decimal("0.5")).to_integral_value(ROUND_FLOOR)) * step)
                     else:

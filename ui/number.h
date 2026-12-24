@@ -13,9 +13,9 @@ extern "C" {
 /* The user's settings, of host.h. */
 struct im_number_format;
 
-/* The most digits that a number keeps: more than a double does. */
+/* The most digits that a number keeps, the last one rounded: more than a double does. */
 #define IM_NUMBER_DIGITS 18
-/* A number is below 10 to this power, and what is smaller than 10 to its negative is lost. */
+/* A number is below 10 to this power, and one that is smaller than 10 to its negative is 0. */
 #define IM_NUMBER_POWER 40
 /* Room for the longest text of a number, with its ending NUL. */
 #define IM_NUMBER_TEXT_BYTES 1536u

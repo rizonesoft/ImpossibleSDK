@@ -28,7 +28,7 @@ bool gallery_page_number_box(im_surface *s, im_allocator alloc, const gallery_nu
     im_number_box_set_labels(&nb, show->header, show->placeholder, show->description);
     im_number_box_set_rtl(&nb, show->rtl);
     im_number_box_set_buttons(&nb, show->buttons, 0u);
-    im_number_box_set_value(&nb, show->value, 0u);
+    (void)im_number_box_set_value(&nb, show->value, 0u);
     im_number_box_set_enabled(&nb, !show->disabled, 0u);
     const im_fixed high = im_number_box_height(&nb, width, s->scale);
     im_number_box_layout(&nb, (im_rect){left, top, left + width, top + high}, s->scale, 0u);

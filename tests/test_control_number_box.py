@@ -299,6 +299,32 @@ class Control(Built):
                     box("focus", 1), box("select", 0, 1), box("char", ord("9"))  # an edit counts as it stands
                     self.assertEqual(box.key("Enter")["value"], Decimal("9" + box.is_["text"][1:]))
 
+    def test_the_same_letters_typed_again_are_an_edit(self):
+        """Who replaces the shown 12345678900 by just that wants that number, and not the 12345678901 that it was short for."""
+        def paste(box):
+            box("clip", hexed("12345678900")), box.key("V", CTRL)
+        def keys(box):
+            for digit in "12345678900":
+                box("char", ord(digit))
+        for replace in (keys, paste, lambda b: b.typed("12345678900")):
+            for leave in (lambda b: b.key("Enter"), lambda b: b("focus", 0), lambda b: b("validate")):
+                with NumberBox(self.exe) as box:
+                    box.number("value", "12345678901"), box("focus", 1), box.key("A", CTRL), replace(box)
+                    self.assertEqual((box.is_["text"], box.is_["value"]), ("12345678900", 12345678901))
+                    is_ = leave(box)
+                    self.assertEqual((is_["value"], is_["text"], [e[:2] for e in is_["events"]]), (12345678900, "12345678900", [(12345678901, 12345678900)]))
+
+    def test_a_number_that_became_too_large_is_not_taken(self):
+        with NumberBox(self.exe) as box:
+            box("value", "7e0"), box("focus", 1), box.typed("5")
+            for number in ("1e40", "9e40", "none"):
+                is_ = box("value", number)
+                self.assertEqual((is_["done"], is_["value"], is_["text"], is_["events"]), (0, 7, box.is_["text"], []))
+            self.assertIn("5", box.is_["text"])
+            is_ = box("clear")
+            self.assertEqual((is_["value"], is_["text"], [e[:2] for e in is_["events"]]), (None, "", [(7, None)]))
+            self.assertEqual((box("value", "8e0")["done"], box.is_["value"]), (1, 8))
+
     def test_the_clipboard_and_undo(self):
         with NumberBox(self.exe) as box:
             box("value", "1234e0"), box("focus", 1), box.key("C", CTRL), box.key("End"), box.key("V", CTRL)
@@ -408,6 +434,23 @@ class Control(Built):
                 box("fail", 0)
                 self.assertEqual((box.key("Enter")["text"], box.is_["value"], box.is_["events"]), (f"{second}.{0:020}", second, []))
                 self.assertEqual((box.key("PageUp")["text"], box.is_["value"]), (f"{second + 1}.{0:020}", second + 1))
+
+    def test_a_text_without_memory_follows_by_itself(self):
+        with NumberBox(self.exe) as box:
+            for edits in (False, True):
+                box("new"), box("value", "5e0"), box("focus", 1), box("fail", 1), box("look", 1, 20, 0, "0e0"), box("value", "8e0")
+                self.assertEqual((box.is_["value"], box.is_["text"]), (8, "5"))
+                self.assertLessEqual(box.is_["waits"], 250)
+                box("time", 250)
+                self.assertEqual(box.is_["text"], "5")  # still none
+                if edits:  # what the user types there is theirs, and is not written over
+                    box("select", 1, 1), box("char", ord("6"))
+                    self.assertEqual(box.is_["text"], "56")
+                box("fail", 0)
+                for _ in range(4):
+                    box("time", 250)
+                self.assertEqual((box.is_["text"], box.is_["value"]), ("56", 8) if edits else (f"8.{0:020}", 8))
+                self.assertEqual(box.key("Enter")["value"], 56 if edits else 8)
 
     def test_template(self):
         with NumberBox(self.exe) as box:

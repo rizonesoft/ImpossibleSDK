@@ -12,6 +12,7 @@
 #define SPIN_WIDTH DIP(32)
 #define SPIN_MARGIN DIP(4)
 #define CLEAR_LEAST DIP(40)
+#define OWED_MS 250u /* after so long a text that had no memory is tried again */
 #define INDICATOR DIP(12)
 #define POPUP_BUTTON DIP(36)
 #define POPUP_PADDING DIP(6)
@@ -99,20 +100,18 @@ static bool write_text(im_number_box *nb, uint32_t now_ms) {
     guard g;
     enter(nb, &g);
     const bool wrote = im_text_box_set_text(&nb->text, now, len, now_ms);
-    if (!g.gone) nb->unwritten = !wrote;
+    if (!g.gone) {
+        nb->unwritten = !wrote;
+        nb->written = nb->text.edit.turn;
+    }
     return leave(nb, &g);
 }
 
-/* Whether the text is what write_text made of the number, and no edit of the user. */
-static bool as_written(const im_number_box *nb) {
-    char own[IM_NUMBER_TEXT_BYTES];
-    const size_t len = nb->value.none ? 0u : im_number_write(nb->value, &nb->look, &nb->format, own, sizeof own);
-    if (nb->unwritten) return true; /* the text is of an earlier number, and nobody typed it */
-    if (len != nb->text.edit.len) return false;
-    for (size_t i = 0; i < len; i++)
-        if (own[i] != nb->text.edit.text[i]) return false;
-    return true;
-}
+/* Whether nobody has edited the text since write_text wrote it, or could not write it. The same letters typed again are an edit. */
+static bool as_written(const im_number_box *nb) { return nb->written == nb->text.edit.turn; }
+
+/* Whether the text is still that of an earlier number. Once the user edits it, it is theirs. */
+static bool is_owed(const im_number_box *nb) { return nb->unwritten && as_written(nb); }
 
 /* CoerceValue. */
 static im_number held(const im_number_box *nb, im_number v) {
@@ -364,7 +363,7 @@ static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms,
 static void name_text(im_number_box *nb);
 
 static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
-    if (nb->unwritten) {
+    if (is_owed(nb)) {
         *repaint = true;
         if (!write_text(nb, now_ms)) return false;
     }
@@ -438,6 +437,10 @@ bool im_number_box_step(im_number_box *nb, uint32_t now_ms) {
         dirty = im_engine_states_is_animating(&btn->sm, now_ms) || dirty;
         dirty = im_button_step_repeat(btn, now_ms, NULL) || dirty;
     }
+    if (!g.gone && is_owed(nb)) {
+        (void)write_text(nb, now_ms);
+        dirty = g.gone || !nb->unwritten || dirty;
+    }
     if (!g.gone) dirty = im_text_box_step(&nb->text, now_ms) || dirty;
     if (!g.gone && nb->focused != nb->text.focused) {
         dirty = true;
@@ -452,6 +455,7 @@ bool im_number_box_next_delay_ms(const im_number_box *nb, uint32_t now_ms, uint3
     if (im_text_box_next_delay_ms(&nb->text, now_ms, &ms)) best = ms;
     if (im_button_next_delay_ms(&nb->up, now_ms, &ms) && ms < best) best = ms;
     if (im_button_next_delay_ms(&nb->down, now_ms, &ms) && ms < best) best = ms;
+    if (is_owed(nb) && best > OWED_MS) best = OWED_MS;
     if (nb->focused != nb->text.focused) best = 0;
     if (best == UINT32_MAX) return false;
     *out_delay_ms = best;
@@ -709,8 +713,14 @@ void im_number_box_set_name(im_number_box *nb, const char *name) {
     name_text(nb);
 }
 
-void im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms) {
-    if (nb) (void)take_value(nb, value, now_ms);
+bool im_number_box_set_value(im_number_box *nb, im_number value, uint32_t now_ms) {
+    if (!nb || value.none) return false;
+    (void)take_value(nb, value, now_ms);
+    return true;
+}
+
+void im_number_box_clear(im_number_box *nb, uint32_t now_ms) {
+    if (nb) (void)take_value(nb, im_number_none(), now_ms);
 }
 
 void im_number_box_set_limits(im_number_box *nb, im_number minimum, im_number maximum, uint32_t now_ms) {

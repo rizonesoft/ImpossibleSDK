@@ -17,7 +17,7 @@ static uint64_t size_of(int64_t v) { return v < 0 ? 0u - (uint64_t)v : (uint64_t
 static im_number from_digits(const uint8_t *d, int count, int32_t power, bool negative, bool more) {
     int first = 0;
     while (first < count && !d[first]) first++;
-    if (first == count) return ZERO;
+    if (first == count || count - first + power <= -IM_NUMBER_POWER) return ZERO;
     int last = count;
     uint64_t v = 0;
     if (count - first > IM_NUMBER_DIGITS) last = first + IM_NUMBER_DIGITS;
@@ -57,7 +57,7 @@ im_number im_number_make(int64_t digits, int32_t power) {
     if ((int64_t)n + power > IM_NUMBER_POWER) return NONE;
     if (power < -IM_NUMBER_POWER) {
         const int lost = -IM_NUMBER_POWER - power;
-        if (lost > n) return ZERO;
+        if (lost >= n) return ZERO;
         int64_t v = 0;
         for (int i = 0; i < n - lost; i++) v = v * 10 + d[i];
         if (d[n - lost] >= 5u) v++;
