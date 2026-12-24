@@ -362,7 +362,7 @@ class Program:
             time.sleep(0.005)
         return None
 
-    def times(self, kind, each):
+    def times(self, kind, each=EACH):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
         times, shares = [], []
         for i in range(each * 3):
