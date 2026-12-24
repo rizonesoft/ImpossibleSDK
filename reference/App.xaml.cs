@@ -5107,7 +5107,6 @@ public partial class App : Application
     private static async Task<Dictionary<string, object?>> ProbePopupFlyoutAsync(Window window, Grid innerFrame, IList<string>? plants)
     {
         var prevChildren = innerFrame.Children.ToList();
-        innerFrame.Children.Clear();
         var host = new Canvas { Width = 640, Height = 440 };
         var anchor = new Button { Content = "Anchor", Width = 100, Height = 36 };
         Canvas.SetLeft(anchor, 270);
@@ -5181,6 +5180,7 @@ public partial class App : Application
         var result = new Dictionary<string, object?> { ["placements"] = placements, ["focus_events"] = focusEvents, ["trace"] = trace };
         try
         {
+            innerFrame.Children.Clear();
             innerFrame.Children.Add(host);
             innerFrame.UpdateLayout();
             await Task.Delay(30);

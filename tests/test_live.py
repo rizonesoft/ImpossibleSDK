@@ -5666,12 +5666,12 @@ int main(void) {{
     def check_flyouts(self, pf):
         """Four sides, each flyout on its own, and the focus that goes in and comes back."""
         by_mode = {p["mode"]: p for p in pf["placements"]}
-        self.assertEqual([p["mode"] for p in pf["placements"]], ["Top", "Bottom", "Left", "Right"])
-        self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8)
-        self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8)
-        self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8)
-        self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8)
-        self.assertEqual(pf["focus_events"], ["opened", "closed"])
+        self.assertEqual([p["mode"] for p in pf["placements"]], ["Top", "Bottom", "Left", "Right"], pf["trace"])
+        self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8, pf["trace"])
+        self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8, pf["trace"])
+        self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8, pf["trace"])
+        self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8, pf["trace"])
+        self.assertEqual(pf["focus_events"], ["opened", "closed"], pf["trace"])
         self.assertEqual(pf["focus"], ["Anchor", "FocusItem", "Anchor"], pf["trace"])
         return by_mode
 
@@ -5726,15 +5726,16 @@ int main(void) {{
                     waited = at[f"no {event} {flyout}"] - at[("ShowAt " if event == "Opened" else "Hide ") + flyout]
                     self.assertTrue(seconds * 1000 - 50 <= waited < seconds * 1000 + 5000, pf["trace"])
                     # Nothing is shown or measured after it.
-                    self.assertEqual([step for _, step in steps if step.startswith("ShowAt")], ["ShowAt " + one for one in order[:order.index(flyout) + 1]])
+                    self.assertEqual([step for _, step in steps if step.startswith("ShowAt")], ["ShowAt " + one for one in order[:order.index(flyout) + 1]], pf["trace"])
                     self.assertEqual([p["mode"] for p in pf["placements"]], order[:min(4, order.index(flyout) + (event == "Closed"))])
+                    self.assertEqual(pf.get("focus"), None if flyout != "Focus" else ["Anchor", "FocusItem"][:1 + (event == "Closed")], pf["trace"])
             self.assertEqual(told["throw"].get("failed"), "flyout Right: planted", told["throw"]["trace"])
-            self.assertEqual(len(told["throw"]["placements"]), 3)
+            self.assertEqual(len(told["throw"]["placements"]), 3, told["throw"]["trace"])
             for name in ("late", "plain"):
                 with self.subTest(name):
                     pf = told[name]
                     self.assertNotIn("failed", pf)
-                    by_mode = self.check_flyouts(pf)
+                    self.check_flyouts(pf)
                     late = lambda event, flyout: [f"{event} {flyout} passed on late"] if f"late {event} {flyout}" in plants[name] else []
                     self.assertEqual([step for _, step in self.flyout_steps(pf)], [step for one in order for step in (
                         f"ShowAt {one}", f"Opened {one}", *late("Opened", one), f"look {one}", f"Hide {one}", f"Closed {one}", *late("Closed", one))], pf["trace"])
@@ -5745,7 +5746,7 @@ int main(void) {{
                 with self.assertRaises(AssertionError):
                     self.check_flyouts({**told["plain"], "focus": wrong})
             # Cross-check SDK im_placement_compute produces the exact same side ordering on the WinUI anchor geometry.
-            a = by_mode["Top"]
+            a = self.check_flyouts(told["plain"])["Top"]
             driver = f'''
 #include <stdio.h>
 #include "placement.h"
