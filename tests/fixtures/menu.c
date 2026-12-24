@@ -260,7 +260,7 @@ static int test_fallback_and_opening_focus(const im_font *font, im_allocator all
         CHECK(im_menu_show(&sm, &so, scroll_items, 10, scroll_rows, handle, NULL));
         im_fixed max_off = sm.layout.extent - sm.layout.height;
         im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
-        while (!sm.offset) CHECK(im_menu_input(&sm, &down, IM_ONE));
+        for (int step = 0; step < 10 && !sm.offset; ++step) CHECK(im_menu_input(&sm, &down, IM_ONE));
         CHECK(sm.offset > 0 && sm.offset < max_off);
         int vy0 = sm.layout.viewport.top / IM_ONE;
         int vy1 = sm.layout.viewport.bottom / IM_ONE;
@@ -275,11 +275,12 @@ static int test_fallback_and_opening_focus(const im_font *font, im_allocator all
         s.pixels = off;
         CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
         int mx = sm.layout.width / (2 * IM_ONE);
-        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_bot - 1, mx + 8, rb_bot + 1));
+        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_bot, mx + 8, rb_bot + 1));
         sm.keyboard = true;
-        while (sm.offset < max_off) CHECK(im_menu_input(&sm, &down, IM_ONE));
+        for (int step = 0; step < 10 && sm.offset < max_off; ++step) CHECK(im_menu_input(&sm, &down, IM_ONE));
+        CHECK(sm.offset == max_off);
         im_input_event up = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_UP};
-        while (sm.offset == max_off) CHECK(im_menu_input(&sm, &up, IM_ONE));
+        for (int step = 0; step < 10 && sm.offset == max_off; ++step) CHECK(im_menu_input(&sm, &up, IM_ONE));
         CHECK(sm.offset > 0 && sm.offset < max_off);
         int rb_top = (sm.rows[sm.focus].bounds.top - sm.offset) / IM_ONE;
         CHECK(rb_top - 1 >= vy0 + 16);
@@ -290,7 +291,7 @@ static int test_fallback_and_opening_focus(const im_font *font, im_allocator all
         sm.keyboard = false;
         s.pixels = off;
         CHECK(im_menu_draw(&sm, &s, 0, 0, 0));
-        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_top - 1, mx + 8, rb_top + 1));
+        CHECK(has_diff_pixel(off, on, w, mx - 8, rb_top - 1, mx + 8, rb_top));
         free(on); free(off);
         im_menu_close(&sm);
     }
