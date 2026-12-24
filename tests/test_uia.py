@@ -222,7 +222,13 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "break_text_word_trailing_space",
                 "uia_text.c",
                 src_txt,
-                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n            while (cur < len && is_horiz_space((unsigned char)s[cur])) cur++;",
+                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n"
+                "            while (cur < len) {\n"
+                "                uint32_t n2 = cur;\n"
+                "                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);\n"
+                "                if (!is_horiz_space(c2)) break;\n"
+                "                cur = n2;\n"
+                "            }",
                 "            /* planted fault: drop trailing spaces */",
                 "client-full",
             ),

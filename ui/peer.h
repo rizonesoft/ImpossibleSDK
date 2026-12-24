@@ -372,11 +372,11 @@ typedef struct im_peer_text_run {
     uint32_t foreground_argb;
     uint32_t background_argb;
     bool is_link;
-    uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
-    uint32_t link_target_end;
     bool is_spelling_error;
     bool is_italic;
     bool is_underline;
+    uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
+    uint32_t link_target_end;
 } im_peer_text_run;
 
 /* Event payload delivered to registered automation listeners. */

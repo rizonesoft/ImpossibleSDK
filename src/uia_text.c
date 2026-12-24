@@ -122,50 +122,119 @@ static uint32_t prev_char(const char *s, uint32_t len, uint32_t pos) {
     return pos;
 }
 
-static bool is_horiz_space(unsigned char c) {
-    return c == ' ' || c == '\t';
+static uint32_t decode_utf8_at(const char *s, uint32_t len, uint32_t pos, uint32_t *out_next) {
+    if (pos >= len) { if (out_next) *out_next = len; return 0u; }
+    unsigned char b0 = (unsigned char)s[pos];
+    uint32_t cp = b0;
+    uint32_t adv = 1u;
+    if (b0 < 0x80u) {
+        cp = b0;
+    } else if ((b0 & 0xE0u) == 0xC0u && pos + 1u < len && is_utf8_cont((unsigned char)s[pos + 1u])) {
+        cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu);
+        adv = 2u;
+    } else if ((b0 & 0xF0u) == 0xE0u && pos + 2u < len &&
+               is_utf8_cont((unsigned char)s[pos + 1u]) && is_utf8_cont((unsigned char)s[pos + 2u])) {
+        cp = ((uint32_t)(b0 & 0x0Fu) << 12) |
+             ((uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu) << 6) |
+             (uint32_t)((unsigned char)s[pos + 2u] & 0x3Fu);
+        adv = 3u;
+    } else if ((b0 & 0xF8u) == 0xF0u && pos + 3u < len &&
+               is_utf8_cont((unsigned char)s[pos + 1u]) &&
+               is_utf8_cont((unsigned char)s[pos + 2u]) &&
+               is_utf8_cont((unsigned char)s[pos + 3u])) {
+        cp = ((uint32_t)(b0 & 0x07u) << 18) |
+             ((uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu) << 12) |
+             ((uint32_t)((unsigned char)s[pos + 2u] & 0x3Fu) << 6) |
+             (uint32_t)((unsigned char)s[pos + 3u] & 0x3Fu);
+        adv = 4u;
+    } else {
+        while (pos + adv < len && is_utf8_cont((unsigned char)s[pos + adv])) adv++;
+        cp = 0xFFFDu;
+    }
+    if (out_next) *out_next = pos + adv;
+    return cp;
 }
 
-static bool is_newline_byte(unsigned char c) {
-    return c == '\r' || c == '\n';
+static bool is_horiz_space(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\v' || cp == '\f' ||
+           cp == 0x00A0u || cp == 0x1680u || (cp >= 0x2000u && cp <= 0x200Au) ||
+           cp == 0x202Fu || cp == 0x205Fu || cp == 0x3000u || cp == 0xFEFFu;
 }
 
-static bool is_word_byte(unsigned char c) {
-    if (c >= 0x80u) return true;
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+static bool is_line_break_cp(uint32_t cp) {
+    return cp == '\r' || cp == '\n' || cp == 0x2028u || cp == 0x2029u;
+}
+
+static bool is_word_cp(uint32_t cp) {
+    if (cp >= 0x80u) return !is_horiz_space(cp) && !is_line_break_cp(cp);
+    return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
+}
+
+static uint32_t prev_line_start(const char *s, uint32_t len, uint32_t pos) {
+    uint32_t cur = clamp_char_boundary(s, len, pos);
+    while (cur > 0u) {
+        uint32_t p = prev_char(s, len, cur);
+        uint32_t cp = decode_utf8_at(s, len, p, NULL);
+        if (is_line_break_cp(cp)) break;
+        cur = p;
+    }
+    return cur;
 }
 
 /* Partition [0, len) into UIA word spans: each word or punctuation run absorbs its trailing horizontal
-   spaces (' ', '\t') without crossing line breaks; newlines and leading spaces form their own spans. */
+   spaces (ASCII and Unicode) without crossing line breaks; CRLF and line breaks form single spans. */
 static void enclosing_word(const char *s, uint32_t len, uint32_t pos, uint32_t *out_s, uint32_t *out_e) {
     pos = clamp_char_boundary(s, len, pos);
     if (len == 0u) { *out_s = 0u; *out_e = 0u; return; }
     if (pos == len) pos = prev_char(s, len, len);
-
-    /* Walk UIA word spans from the start of the current line (never crossing '\r' or '\n'). */
-    uint32_t line_start = pos;
-    while (line_start > 0u && !is_newline_byte((unsigned char)s[line_start - 1u])) {
-        line_start--;
+    /* Treat CRLF as one indivisible line break when positioned on LF. */
+    if (s[pos] == '\n' && pos > 0u && s[pos - 1u] == '\r') {
+        *out_s = pos - 1u;
+        *out_e = pos + 1u;
+        return;
     }
+    uint32_t cur_cp = decode_utf8_at(s, len, pos, NULL);
+    if (is_line_break_cp(cur_cp)) {
+        uint32_t nxt = 0u;
+        (void)decode_utf8_at(s, len, pos, &nxt);
+        if (cur_cp == '\r' && pos + 1u < len && s[pos + 1u] == '\n') nxt = pos + 2u;
+        *out_s = pos;
+        *out_e = nxt;
+        return;
+    }
+
+    uint32_t line_start = prev_line_start(s, len, pos);
     uint32_t cur = line_start;
     while (cur < len) {
         uint32_t span_s = cur;
-        unsigned char c = (unsigned char)s[cur];
-        if (is_newline_byte(c)) {
-            if (c == '\r' && cur + 1u < len && s[cur + 1u] == '\n') cur += 2u;
-            else cur += 1u;
-        } else if (is_horiz_space(c)) {
-            while (cur < len && is_horiz_space((unsigned char)s[cur])) cur++;
-        } else {
-            bool want_word = is_word_byte(c);
+        uint32_t nxt = cur;
+        uint32_t cp = decode_utf8_at(s, len, cur, &nxt);
+        if (is_line_break_cp(cp)) {
+            if (cp == '\r' && cur + 1u < len && s[cur + 1u] == '\n') cur += 2u;
+            else cur = nxt;
+        } else if (is_horiz_space(cp)) {
             while (cur < len) {
-                unsigned char ch = (unsigned char)s[cur];
-                if (is_newline_byte(ch) || is_horiz_space(ch)) break;
-                if (is_word_byte(ch) != want_word) break;
-                cur = next_char(s, len, cur);
+                uint32_t n2 = cur;
+                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
+                if (!is_horiz_space(c2)) break;
+                cur = n2;
+            }
+        } else {
+            bool want_word = is_word_cp(cp);
+            while (cur < len) {
+                uint32_t n2 = cur;
+                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
+                if (is_line_break_cp(c2) || is_horiz_space(c2)) break;
+                if (is_word_cp(c2) != want_word) break;
+                cur = n2;
             }
             /* Include trailing horizontal spaces in the preceding word/token span. */
-            while (cur < len && is_horiz_space((unsigned char)s[cur])) cur++;
+            while (cur < len) {
+                uint32_t n2 = cur;
+                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
+                if (!is_horiz_space(c2)) break;
+                cur = n2;
+            }
         }
         if (pos >= span_s && pos < cur) {
             *out_s = span_s;
