@@ -123,16 +123,17 @@ TOOK = {"test_live_first_four_controls_and_listview_selection_match_sdk": 566, "
 SHORT, CAPTURE = 8, 80
 
 
+def _flat(tests):
+    for test in tests:
+        yield from _flat(test) if isinstance(test, unittest.TestSuite) else (test,)
+
+
 def dealt(suite, part):
     """The tests of this part ("1/2") in their order. Every test is in one part, and the capture of the store is in the first."""
     at, of = (int(number) for number in part.split("/"))
     if not 1 <= at <= of:
         raise ValueError(f"no part {part}")
-
-    def each(tests):
-        for test in tests:
-            yield from each(test) if isinstance(test, unittest.TestSuite) else (test,)
-    tests, loads, mine = list(each(suite)), [CAPTURE] + [0] * (of - 1), set()
+    tests, loads, mine = list(_flat(suite)), [CAPTURE] + [0] * (of - 1), set()
     took = {test.id(): TOOK.get(test.id().rpartition(".")[2], SHORT) for test in tests}
     for name in sorted(took, key=lambda name: (-took[name], name)):
         least = loads.index(min(loads))
@@ -154,7 +155,7 @@ def main():
     if packed.is_file():  # the test machine: tools/winvm/live.py brought the program and a font
         os.environ["IMPOSSIBLE_DISPLAY"] = "vm"
         register_fonts(here / "fonts")
-        return live_pass(run, packed)
+        return live_pass(run, packed, sys.argv[1:])
     if not os.environ.get("IMPOSSIBLE_DISPLAY"):
         print("a live pass takes the mouse and keyboard: the live job of build.yml runs it, or tools/winvm/live.py")
         return 1
@@ -162,10 +163,19 @@ def main():
         return live_pass(run, run.build_reference(folder))
 
 
-def live_pass(run, exe):
+def named(tests, names):
+    """The tests whose name holds one of `names`; a name that no test holds is refused."""
+    tests = list(_flat(tests))
+    for name in names:
+        if not any(name in test.id() for test in tests):
+            raise ValueError(f"no live test is named {name}")
+    return unittest.TestSuite(test for test in tests if any(name in test.id() for name in names))
+
+
+def live_pass(run, exe, names=()):
     os.environ["IMPOSSIBLE_REFERENCE_EXE"] = str(exe)  # the live tests use this program too
     part, found = os.environ.get("IMPOSSIBLE_LIVE_PART", "1/1"), []
-    if part.startswith("1/"):
+    if part.startswith("1/") and not names:
         out = Path(tempfile.gettempdir()) / "impossible-live-frames"
         shutil.rmtree(out, ignore_errors=True)
         run.run_reference(exe, out)
@@ -183,7 +193,7 @@ def live_pass(run, exe):
         s_ci = unittest.defaultTestLoader.loadTestsFromModule(test_ci_input)
         if s_ci is not s_live:
             tests.addTest(s_ci)
-    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(dealt(tests, part))
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(named(tests, names) if names else dealt(tests, part))
     ran = result.testsRun > 0 and not result.skipped
     return 0 if not found and ran and result.wasSuccessful() else 1
 

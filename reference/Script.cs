@@ -197,12 +197,84 @@ public static class Script
         }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder name, int size);
+
+    /// <summary>The window that is in front, by its class, for what an error says.</summary>
+    public static string InFront()
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetForegroundWindow() is var front && front != IntPtr.Zero && GetClassNameW(front, name, name.Capacity) > 0 ? name.ToString() : "no window";
+    }
+
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>Whether the window has the keyboard. It is put on top then too: another program's window can open over the active one
+    /// without taking the keyboard, and the mouse goes to what is on top.</summary>
+    private static bool IsFront(IntPtr hwnd)
+    {
+        if (GetForegroundWindow() != hwnd) return false;
+        SetWindowPos(hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE NOMOVE NOACTIVATE */);
+        return true;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateWindowExW(uint ex, string kind, string name, uint style, int x, int y, int w, int h, IntPtr owner, IntPtr menu, IntPtr module, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hWnd);
+
+    /// <summary>A window over the whole of the reference window that does not take the keyboard, for the test of IsFront.</summary>
+    internal sealed class Cover : IDisposable
+    {
+        private readonly IntPtr handle;
+
+        internal Cover(Window window)
+        {
+            var corner = new POINT();
+            ClientToScreen(WindowNative.GetWindowHandle(window), ref corner);
+            var size = window.AppWindow.Size;
+            handle = CreateWindowExW(0x08000000 | 0x80 /* NOACTIVATE TOOLWINDOW */, "STATIC", "cover", 0x90000000 | 0x100 /* POPUP VISIBLE SS_NOTIFY */,
+                                     corner.X, corner.Y, size.Width, size.Height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            corner.X += 8;
+            corner.Y += 8;
+            if (handle == IntPtr.Zero || WindowFromPoint(corner) != handle) throw new InvalidOperationException("the window that is to cover does not");
+        }
+
+        public void Dispose() => DestroyWindow(handle);
+    }
+
+    /// <summary>Put the window in front. Windows refuses that to a program that did not get the last input, as after a change of
+    /// the contrast theme, which the shell answers: so the program first presses Alt, which is that input.</summary>
+    public static bool TakeFront(Window window)
+    {
+        var hwnd = WindowNative.GetWindowHandle(window);
+        window.Activate();
+        if (IsFront(hwnd) || SetForegroundWindow(hwnd) && IsFront(hwnd)) return true;
+        SendKey((ushort)VirtualKey.Menu, false);
+        SendKey((ushort)VirtualKey.Menu, true);
+        SetForegroundWindow(hwnd);
+        return IsFront(hwnd);
+    }
+
+    /// <summary>The same, tried for as long as a change of the theme keeps the shell busy.</summary>
+    public static async Task KeepFrontAsync(Window window, string step)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            if (TakeFront(window))
+            {
+                await Task.Delay(120);
+                if (IsFront(WindowNative.GetWindowHandle(window))) return;
+            }
+            else await Task.Delay(120);
+        }
+        throw new InvalidOperationException($"{step}: the reference window does not come to the front, where {InFront()} is");
+    }
+
     private static void EnsureForeground(IntPtr hwnd, string step)
     {
-        if (GetForegroundWindow() != hwnd)
+        if (!IsFront(hwnd))
         {
             SetForegroundWindow(hwnd);
-            if (GetForegroundWindow() != hwnd)
+            if (!IsFront(hwnd))
             {
                 throw new InvalidOperationException($"script step {step}: reference window lost foreground focus; refusing to inject desktop input");
             }
@@ -236,12 +308,46 @@ public static class Script
     internal sealed class MenuPointer : IDisposable
     {
         private readonly POINT saved;
+        private readonly Window window;
+        private readonly Grid canvas;
 
         internal MenuPointer(Window window, Grid canvas)
         {
             if (!GetCursorPos(out saved)) throw new InvalidOperationException("Cannot save menu pointer");
             EnsureForeground(WindowNative.GetWindowHandle(window), "menu_park");
-            SendMouse(TargetScreenPoint(window, canvas, 8, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+            this.window = window;
+            this.canvas = canvas;
+        }
+
+        /// <summary>
+        /// Park the pointer and wait until WinUI has read it: a menu takes its padding from the last input device, and a pointer
+        /// that already stands there sends nothing, so that a menu opened after a key had the padding of touch.
+        /// </summary>
+        internal async Task ParkAsync(string step)
+        {
+            bool seen = false;
+            var moved = new PointerEventHandler((_, e) => seen |= e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse);
+            var ground = canvas.Background;
+            canvas.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);     // a panel without a brush takes no pointer
+            canvas.AddHandler(UIElement.PointerMovedEvent, moved, true);
+            try
+            {
+                for (int tries = 0; tries < 20; ++tries)
+                {
+                    EnsureForeground(WindowNative.GetWindowHandle(window), step);
+                    SendMouse(TargetScreenPoint(window, canvas, tries % 2 == 0 ? 12 : 10, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+                    await Task.Delay(20);
+                    SendMouse(TargetScreenPoint(window, canvas, 8, 8, true, "menu_park"), MOUSEEVENTF_MOVE);
+                    await Task.Delay(80);
+                    if (seen) return;
+                }
+                throw new InvalidOperationException($"{step}: no mouse message reaches the program, where {InFront()} is in front");
+            }
+            finally
+            {
+                canvas.RemoveHandler(UIElement.PointerMovedEvent, moved);
+                canvas.Background = ground;
+            }
         }
 
         public void Dispose() => SetCursorPos(saved.X, saved.Y);
@@ -813,18 +919,7 @@ public static class Script
     public static async Task<ScriptResultDto> RunAsync(Window window, FrameworkElement target, IReadOnlyList<ScriptActionSpec> actions)
     {
         var hwnd = WindowNative.GetWindowHandle(window);
-        for (int tries = 0; tries < 8 && GetForegroundWindow() != hwnd; tries++)
-        {
-            window.Activate();
-            SetForegroundWindow(hwnd);
-            if (GetForegroundWindow() == hwnd) break;
-            await Task.Delay(120);
-        }
-        if (GetForegroundWindow() != hwnd)
-        {
-            throw new InvalidOperationException("Script.RunAsync: failed to activate reference window as foreground");
-        }
-        await Task.Delay(120);
+        await KeepFrontAsync(window, "Script.RunAsync");
         EnsureForeground(hwnd, "init");
 
         var result = new ScriptResultDto();

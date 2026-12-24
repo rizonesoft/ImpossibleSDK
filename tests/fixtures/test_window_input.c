@@ -57,6 +57,7 @@ typedef struct win_test_ctx {
     uint32_t text_cps[8];
     int text_count;
     int access_hits;
+    bool activated;
     bool f10_seen_no_alt;
     bool alt_s_seen_with_alt;
     bool alt_up_seen_no_alt;
@@ -111,11 +112,28 @@ static bool on_event(im_window *window, const im_event *wev) {
     return res.handled;
 }
 
+static im_window *g_window;
+
+static void CALLBACK close_when_painted(HWND hwnd, UINT message, UINT_PTR id, DWORD now) {
+    (void)message;
+    (void)now;
+    if (!g_window->painted) return;
+    KillTimer(hwnd, id);
+    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+}
+
 static RECT g_dpi_rect = { 100, 100, 460, 340 };
 
 static void on_paint(im_window *window, im_canvas *canvas) {
     win_test_ctx *c = (win_test_ctx *)window->user;
     for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = 0x00202020u;
+    if (c && c->posted && !c->activated && window->state && window->state->native) {
+        /* Another window takes the activation, and gives it back, while this one paints: that paint does not count either. */
+        c->activated = true;
+        WNDPROC own = (WNDPROC)GetWindowLongPtrW(window->state->native, GWLP_WNDPROC);
+        own(window->state->native, WM_ACTIVATE, WA_INACTIVE, 0);
+        own(window->state->native, WM_ACTIVATE, WA_ACTIVE, 0);
+    }
     if (!c || c->posted || !window->state || !window->state->native) return;
     c->posted = true;
     HWND hwnd = window->state->native;
@@ -199,8 +217,9 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     proc(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 60));
     proc(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(180, 60));
 
-    /* 8. Close cleanly via queued WM_CLOSE */
-    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    /* 8. Close once a paint is settled. This one is not: it changed the window's size, and an activation that comes while it runs
+          has it painted again as well, so a close that is posted here can come before any paint counts. */
+    SetTimer(hwnd, 1, 10, close_when_painted);
 }
 
 int im_main(void) {
@@ -246,6 +265,7 @@ int im_main(void) {
     im_input_router_init(&ctx.router, &ctx.tree, &ctx.fm, IM_ONE);
     im_input_router_set_handler(&ctx.router, on_routed, &ctx);
 
+    g_window = &win;
     bool ran = im_window_run(&win, false);
     bool ok = ran &&
               (ctx.router.click_count == 3u) &&
@@ -269,6 +289,7 @@ int im_main(void) {
               ctx.tr_auto_activated &&
               (ctx.dpi_events == 1 && ctx.last_dpi == 144 && ctx.router.scale == (IM_ONE + IM_ONE / 2));
 
+    bool last_on_btn = ctx.router.last_clicked == ctx.btn;
     im_input_router_destroy(&ctx.router);
     im_focus_destroy(&ctx.fm);
     im_tree_destroy(&ctx.tree);
@@ -279,7 +300,7 @@ int im_main(void) {
     }
     print_str("test_window_input: FAILED ran="); print_i64(ran ? 1 : 0);
     print_str(" clicks="); print_i64((int64_t)ctx.router.click_count);
-    print_str(" last_btn="); print_i64(ctx.router.last_clicked == ctx.btn ? 1 : 0);
+    print_str(" last_btn="); print_i64(last_on_btn ? 1 : 0);
     print_str(" cancel="); print_i64(ctx.cancel_count);
     print_str(" tcancel="); print_i64(ctx.touch_cancel_zero_xy ? 1 : 0);
     print_str(" neg="); print_i64(ctx.neg_coord_ok ? 1 : 0);

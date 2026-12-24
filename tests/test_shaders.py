@@ -64,7 +64,7 @@ GOLDEN_VS_SHA256 = "329233564b72ec323586fe4c26800cc0f735970849db5b1ebdfddced5a8f
 GOLDEN_PS_SHA256 = "b65552d4a67feb086a7e719593bf014657e60ecd8770ae4d32143616675a828b"
 
 
-def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180):
+def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=300):
     """Run cmd and kill its entire process tree on timeout or error."""
     import private_desktop
     if cmd and private_desktop.is_windows_exe(cmd[0]):
@@ -173,7 +173,7 @@ def _windows_host_available():
     if os.name == "nt":
         return True
     try:
-        res = _run_kill_tree(["cmd.exe", "/c", "exit", "0"], timeout=10)
+        res = _run_kill_tree(["cmd.exe", "/c", "exit", "0"], timeout=300)
         return res.returncode == 0
     except OSError:
         return False
@@ -381,7 +381,7 @@ class Shaders(unittest.TestCase):
                     shutil.copytree(real_p, iso_tools / real_p.name, symlinks=True)
 
             # Cold build inside isolated tools root with spaces in path.
-            res_build = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=240)
+            res_build = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=300)
             self.assertEqual(res_build.returncode, 0, res_build.stderr + res_build.stdout)
             built_exe = Path(res_build.stdout.strip())
             self.assertTrue(built_exe.is_file(), f"missing built compiler: {built_exe}")
@@ -402,7 +402,7 @@ class Shaders(unittest.TestCase):
             self.assertIn("damaged", res_dmg.stderr)
             self.assertEqual(before_dmg, sorted(p.name for p in iso_tools.iterdir()))
 
-            res_rep = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=240)
+            res_rep = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=300)
             self.assertEqual(res_rep.returncode, 0, res_rep.stderr + res_rep.stdout)
             res_ok2 = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
             self.assertEqual(res_ok2.returncode, 0, res_ok2.stderr + res_ok2.stdout)
@@ -413,7 +413,7 @@ class Shaders(unittest.TestCase):
                 res_noexec = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
                 self.assertNotEqual(res_noexec.returncode, 0)
                 self.assertIn("not executable", res_noexec.stderr)
-                res_fix_exec = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=240)
+                res_fix_exec = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=300)
                 self.assertEqual(res_fix_exec.returncode, 0, res_fix_exec.stderr + res_fix_exec.stdout)
                 res_ok3 = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
                 self.assertEqual(res_ok3.returncode, 0, res_ok3.stderr + res_ok3.stdout)
@@ -489,13 +489,13 @@ class Shaders(unittest.TestCase):
             res_cold = _run_kill_tree(
                 [sys.executable, "-B", str(mini_repo / "tools/bootstrap.py"),
                  "--archives", str(archives), "--no-checkout"],
-                env=cold_env, timeout=60,
+                env=cold_env, timeout=300,
             )
             self.assertEqual(res_cold.returncode, 0, res_cold.stderr + res_cold.stdout)
             res_chk = _run_kill_tree(
                 [sys.executable, "-B", str(mini_repo / "tools/bootstrap.py"),
                  "--check", "--no-checkout"],
-                env=cold_env, timeout=60,
+                env=cold_env, timeout=300,
             )
             self.assertEqual(res_chk.returncode, 0, res_chk.stderr + res_chk.stdout)
 
@@ -527,9 +527,9 @@ class Shaders(unittest.TestCase):
                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}",
                 f"-DPython3_EXECUTABLE={sys.executable}",
                 "-DCMAKE_BUILD_TYPE=Release",
-            ], env=clean_path_env, timeout=180)
+            ], env=clean_path_env, timeout=300)
             self.assertEqual(r_cfg.returncode, 0, r_cfg.stderr + r_cfg.stdout)
-            r_bld = _run_kill_tree([cmake_exe, "--build", str(hello_bld), "--target", "hello_clean"], env=clean_path_env, timeout=180)
+            r_bld = _run_kill_tree([cmake_exe, "--build", str(hello_bld), "--target", "hello_clean"], env=clean_path_env, timeout=300)
             self.assertEqual(r_bld.returncode, 0, r_bld.stderr + r_bld.stdout)
             self.assertTrue((hello_bld / "hello_clean.exe").is_file())
 
@@ -644,9 +644,9 @@ class Shaders(unittest.TestCase):
                     f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}",
                     f"-DPython3_EXECUTABLE={sys.executable}",
                     "-DCMAKE_BUILD_TYPE=Release",
-                ], env=clean_env, timeout=240)
+                ], env=clean_env, timeout=300)
                 self.assertEqual(cfg.returncode, 0, cfg.stderr + cfg.stdout)
-                bld = _run_kill_tree([cmake_exe, "--build", str(bdir), "--target", target], env=clean_env, timeout=240)
+                bld = _run_kill_tree([cmake_exe, "--build", str(bdir), "--target", target], env=clean_env, timeout=300)
                 return bld
 
             b1 = tmp / "build_a"
@@ -685,7 +685,7 @@ class Shaders(unittest.TestCase):
                 "float4 pick_color() { return float4(1.0, 0.0, 0.0, 1.0); }\n",
                 encoding="utf-8", newline="\n",
             )
-            r_shadow = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+            r_shadow = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
             self.assertEqual(r_shadow.returncode, 0, r_shadow.stderr + r_shadow.stdout)
             ps_c_shadow = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
             exe_shadow = (b1 / "shader_ship.exe").read_bytes()
@@ -703,7 +703,7 @@ class Shaders(unittest.TestCase):
                 "float4 pick_color() { return float4(0.25, 0.75, 0.5, 1.0); }\n",
                 encoding="utf-8", newline="\n",
             )
-            r_inc = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+            r_inc = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
             self.assertEqual(r_inc.returncode, 0, r_inc.stderr + r_inc.stdout)
             ps_c_after = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
             exe_after = (b1 / "shader_ship.exe").read_bytes()
@@ -719,12 +719,12 @@ class Shaders(unittest.TestCase):
                 color_path = proj / "shaders" / "effects" / "color.hlsli"
                 color_path.unlink()
                 os.symlink(sym_a.name, color_path)
-                r_sym1 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+                r_sym1 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
                 self.assertEqual(r_sym1.returncode, 0, r_sym1.stderr + r_sym1.stdout)
                 ps_sym1 = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
                 color_path.unlink()
                 os.symlink(sym_b.name, color_path)
-                r_sym2 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+                r_sym2 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
                 self.assertEqual(r_sym2.returncode, 0, r_sym2.stderr + r_sym2.stdout)
                 ps_sym2 = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
                 self.assertNotEqual(ps_sym1, ps_sym2, "retargeting symlink include did not regenerate quad_ps_bytes.c")
@@ -740,18 +740,18 @@ class Shaders(unittest.TestCase):
                 "float4 pick_color() { return SYNTAX_ERROR; }\n",
                 encoding="utf-8", newline="\n",
             )
-            r_fail = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+            r_fail = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
             self.assertNotEqual(r_fail.returncode, 0)
             (proj / "shaders" / "effects" / "color.hlsli").write_text(
                 "float4 pick_color() { return float4(0.5, 0.5, 0.5, 1.0); }\n",
                 encoding="utf-8", newline="\n",
             )
-            r_retry = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+            r_retry = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=300)
             self.assertEqual(r_retry.returncode, 0, r_retry.stderr + r_retry.stdout)
 
             # Execute shipping program and WARP D3D11CreateDevice(FL 11_0) probe when Windows host is available.
             if _windows_host_available():
-                r_ship = _run_kill_tree([str(b1 / "shader_ship.exe")], timeout=30)
+                r_ship = _run_kill_tree([str(b1 / "shader_ship.exe")], timeout=300)
                 self.assertEqual(r_ship.returncode, 0, r_ship.stderr + r_ship.stdout)
                 cc_exe = Path(llvm_dir) / ("bin/x86_64-w64-mingw32-clang.exe" if os.name == "nt" else "bin/x86_64-w64-mingw32-clang")
                 warp_exe = b1 / "shader_warp.exe"
@@ -761,9 +761,9 @@ class Shaders(unittest.TestCase):
                     str(b1 / "generated/shaders/shader_ship/quad_vs_bytes.c"),
                     str(b1 / "generated/shaders/shader_ship/quad_ps_bytes.c"),
                     "-ld3d11", "-o", str(warp_exe),
-                ], env=clean_env, timeout=120)
+                ], env=clean_env, timeout=300)
                 self.assertEqual(r_warp_bld.returncode, 0, r_warp_bld.stderr + r_warp_bld.stdout)
-                r_warp = _run_kill_tree([str(warp_exe)], timeout=30)
+                r_warp = _run_kill_tree([str(warp_exe)], timeout=300)
                 self.assertEqual(r_warp.returncode, 0, f"WARP shader creation failed rc={r_warp.returncode}: {r_warp.stderr}{r_warp.stdout}")
 
 

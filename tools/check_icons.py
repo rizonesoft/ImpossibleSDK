@@ -91,6 +91,17 @@ def check_first_part(icons_dir: Path) -> list[str]:
                                    f"entry of the first part changed. If that was meant, record it in {export.FIRST_PART.name}"]
 
 
+def _entries(path: Path, text: str) -> str:
+    """The symbols whose entry in a list on disk is not the one of a fresh export."""
+    try:
+        have = {e["name"]: e for e in json.loads(path.read_text(encoding="utf-8"))}
+    except (ValueError, TypeError, KeyError):
+        return "it is no list of symbols"
+    want = {e["name"]: e for e in json.loads(text)}
+    names = [n for n in dict.fromkeys([*want, *have]) if have.get(n) != want.get(n)]
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "") if names else "the same ones, in another order or form"
+
+
 def check_published(icons_dir: Path, files: dict[str, str]) -> list[str]:
     """The files on disk against a fresh export, in both directions."""
     errors = []
@@ -99,7 +110,7 @@ def check_published(icons_dir: Path, files: dict[str, str]) -> list[str]:
         if not p.is_file():
             errors.append(f"{rel}: missing; run python3 icons/source/export.py")
         elif p.read_bytes() != text.encode("utf-8"):
-            errors.append(f"{rel}: not the present drawing; run python3 icons/source/export.py")
+            errors.append(f"{rel}: not the present {f'entries: {_entries(p, text)}' if rel.endswith('.json') else 'drawing'}; run python3 icons/source/export.py")
     return errors + [f"{p.relative_to(icons_dir).as_posix()}: no such symbol or style" for p in export.strays(icons_dir, files)]
 
 
@@ -121,8 +132,11 @@ def check_catalogue(icons_dir: Path, glyphs: dict, where: str = "") -> list[str]
     return errors
 
 
+BOTH = {**GLYPHS, **MORE}
+
+
 def _gate(name: str) -> list[str]:
-    return [f"{name} {d}" for d in gate(name, {**GLYPHS, **MORE})]
+    return [f"{name} {d}" for d in gate(name, BOTH)]
 
 
 def check_gates(names) -> list[str]:

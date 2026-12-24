@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 from pathlib import Path
 
@@ -4889,6 +4890,24 @@ class LiveReference(unittest.TestCase):
                                       ref_run.to_win_path(source), capture_output=True, timeout=60)
                 check_menu_trace(spec, run.stdout, row["script_log"])
 
+    def test_live_menu_under_another_window(self):
+        """A window that opens over the reference program without taking the keyboard, as the runner's Terminal did, does not keep the mouse from it."""
+        import run as ref_run
+        from menu_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
+                 if s["id"] in ("menu-Normal-Light-100", "menu-Normal-Dark-100")}
+        self.assertEqual(len(specs), 2)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="menu-") as tmp, \
+                unittest.mock.patch.dict(os.environ, IMPOSSIBLE_REFERENCE_COVER="1"):
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertEqual({row["id"] for row in manifest["cases"]}, specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in manifest["cases"]:
+                self.compare_menu(tmp, out, specs[row["id"]], row, palette)
+
     def test_live_menu_presenters(self):
         import run as ref_run
         from menu_window import state_matrix
@@ -5190,6 +5209,7 @@ class LiveReference(unittest.TestCase):
             hc_res = ref_run.run_cmd(str(exe), str(hc_dir), "--contrast-four-controls", "--cases",
                                      ref_run.to_win_path(case_file), capture_output=True, text=True, timeout=600)
             self.assertEqual(hc_res.returncode, 0, hc_res.stdout + hc_res.stderr)
+            print(*(line for line in hc_res.stderr.splitlines() if line.startswith("note: ")), sep="\n", file=sys.stderr)
             hc_info = json.loads((hc_dir / "contrast_four.json").read_text(encoding="utf-8"))
             self.assertTrue(hc_info.get("restored"), f"HighContrast was not restored: {hc_info}")
             self.assertIs(hc_info["restored_contrast"], hc_info["initial_contrast"])

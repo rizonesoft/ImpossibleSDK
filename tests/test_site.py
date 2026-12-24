@@ -42,6 +42,36 @@ class Declared(unittest.TestCase):
             self.assertEqual(asked.call_count, 3)
 
 
+class Changed(unittest.TestCase):
+    def test_the_history_is_asked_once_for_all_that_a_page_describes(self):
+        # Once for each file was 217 starts of git for one site, and the tests build it 50 times.
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import pages
+        with tempfile.TemporaryDirectory() as folder:
+            asked = []
+
+            def git(*command):
+                asked.append(command)
+                return subprocess.run(["git", "-c", "core.hooksPath=/nowhere", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *command], cwd=folder,
+                                      check=True, capture_output=True, text=True, encoding="utf-8", timeout=300).stdout.strip()
+
+            git("init", "-q")
+            names = ("one.c", "one.cpp", "part/two.c", "partly.c", "caf\u00e9.c", "same.c")
+            for name in ("page.md", *names):
+                Path(folder, name).parent.mkdir(exist_ok=True)
+                Path(folder, name).write_text('<!-- page: reviewed="2026-01-02" -->\n' if name == "page.md" else "1", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "x")
+            sources = ["one.c", "part", "partly.c", "caf\u00e9.c", "same.c"]
+            self.assertEqual(pages.changed_since(git, "page.md", sources), [])
+            for name in names[:-1]:
+                if name != "partly.c":
+                    Path(folder, name).write_text("2", encoding="utf-8")
+            asked.clear()
+            self.assertEqual(pages.changed_since(git, "page.md", sources), ["one.c", "part", "caf\u00e9.c"])
+            self.assertEqual(sum("diff" in command for command in asked), 1)
+
+
 @unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
 class Site(unittest.TestCase):
     @classmethod

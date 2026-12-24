@@ -66,7 +66,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 30 | §30 | One map of what repositories take from each other | §26 | [x] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
-| 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
+| 33 | §33 | Memory that a plain window keeps at first | §24 | [x] |
 | 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
 
 ## 1. Exact corner smoothing
@@ -1072,9 +1072,12 @@ Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 a
 - [x] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
 - [x] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
 - [x] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
-- [ ] Commit: `tools: memory that is lost is found after three spans too`
+- [x] Commit: `tools: memory that is lost is found after three spans too`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
+
+> **Verified:** 2026-12-24 | §33 | a3f0fe59c4d9aa430b2d1c5a06270fdbba7c98e0
+> **Review:** `docs/reviews/d01-t01-s33.json`
 
 ## 34. Websites and programs name their source
 

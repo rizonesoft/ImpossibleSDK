@@ -1,0 +1,110 @@
+{
+  "ref": "D01 T01 \u00a733",
+  "title": "Memory that a plain window keeps at first",
+  "implementation_sha": "a3f0fe59c4d9aa430b2d1c5a06270fdbba7c98e0",
+  "date": "2026-12-24",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-interface/D01-T01-s33.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "Build 51640440074 on 9fd82af7 (GitHub), job Windows 1/4 -> test_program_limits ok, every test ran once",
+    "mutation SPANS back to 8 -> Verdict.test_growth_that_stops_is_no_loss_and_growth_that_goes_on_is fails"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-interface/D01-T01-s33.md",
+    "verdict": "filed",
+    "candidate": "a3f0fe59c4d9aa430b2d1c5a06270fdbba7c98e0",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [
+      "D09 T03 \u00a711"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-interface/D01-T01-s33.md",
+    "candidate": "8fe24ec9ea6e0854520b77ee7dc9bf6382bc22cb",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "8fe24ec9ea6e0854520b77ee7dc9bf6382bc22cb",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 5,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-24T17:32:45Z",
+      "candidate": "e10f20a8de2bc9039833504f29e4d3b99e7e25c8",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-24T18:35:38Z",
+      "candidate": "a3f0fe59c4d9aa430b2d1c5a06270fdbba7c98e0",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
