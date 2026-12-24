@@ -98,7 +98,7 @@ public static class ScrollTrace
             }
             bool held = Enumerable.Range(3, Math.Max(0, moved.Count - 3)).Any(i => moved[i - 1][0] - moved[i - 2][0] > 24 && moved[i][0] - moved[i - 1][0] < 8);
             if (held && !last) return true;
-            runs.Add(new { name, held, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
+            runs.Add(new { name, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
             return false;
         }
         double At() => clock.Elapsed.TotalMilliseconds;
@@ -181,17 +181,18 @@ public static class ScrollTrace
         // A finger or a pen: so many steps of so many pixels, 10 ms apart. Then it goes up.
         Func<List<double>, Task> Drag(FrameworkElement on, double x, double y, double dx, double dy, int steps, bool pen = false) => async inputs =>
         {
+            double atX = x, atY = y; // a run that is done again begins at the same place
             inputs.Add(At());
-            Script.Contact(window, on, x, y, Script.Finger.Down, pen);
+            Script.Contact(window, on, atX, atY, Script.Finger.Down, pen);
             for (int i = 0; i < steps; i++)
             {
                 await Task.Delay(10);
-                x += dx / scale; y += dy / scale;
+                atX += dx / scale; atY += dy / scale;
                 inputs.Add(At());
-                Script.Contact(window, on, x, y, Script.Finger.Move, pen);
+                Script.Contact(window, on, atX, atY, Script.Finger.Move, pen);
             }
             inputs.Add(At());
-            Script.Contact(window, on, x, y, Script.Finger.Up, pen);
+            Script.Contact(window, on, atX, atY, Script.Finger.Up, pen);
         };
         const double low = Height * .85, right = Width * .75;
         foreach (var (name, dx, dy, steps) in new[] { ("touch_slow", 0, -2, 40), ("touch_fast", 0, -8, 20), ("touch_faster", 0, -14, 15), ("touch_rail_10", -1, -6, 20), ("touch_rail_20", -2, -6, 20),

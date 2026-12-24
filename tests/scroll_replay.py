@@ -217,6 +217,12 @@ def way(one, other):
     return apart((*other[1:], 0)[:4], one)
 
 
+def held_up(run):
+    """Whether a frame came late and the next one right behind it, by the rule with which reference/ScrollTrace.cs records a run again."""
+    at = [frame[0] for frame in run["frames"]]
+    return any(b - a > 24 and c - b < 8 for a, b, c in zip(at[1:], at[2:], at[3:]))
+
+
 def period(trace):
     """How long a frame of the recorded screen took, in ms."""
     return statistics.median(b[0] - a[0] for run in trace["runs"] for a, b in zip(run["frames"][1:], run["frames"][2:]))
