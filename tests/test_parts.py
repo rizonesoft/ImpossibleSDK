@@ -164,6 +164,15 @@ def _run_checker(manifest_path, timeout=60):
     )
 
 
+def ended(proc):
+    """What a program that closed its output says of it: its exit code and the end of its error output."""
+    try:
+        _, said = proc.communicate(timeout=60)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return f"still there: {error}"
+    return f"exit {proc.returncode}: {said[-600:]!r}"
+
+
 class ManifestAndCheck(unittest.TestCase):
     def test_production_manifest_valid_and_has_ui_and_image(self):
         manifest = ROOT / "parts.json"
@@ -1521,7 +1530,7 @@ class PngDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"png-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from png-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from png-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -1819,7 +1828,7 @@ class BmpDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"bmp-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from bmp-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from bmp-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -2118,7 +2127,7 @@ class GifDecoder(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"gif-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from gif-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from gif-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -2403,7 +2412,7 @@ class DeflatePart(unittest.TestCase):
                     if not chunk:
                         if timed_out:
                             raise TimeoutError(f"deflate-tests timed out during {active_op[0]}")
-                        raise RuntimeError(f"EOF from deflate-tests during {active_op[0]}")
+                        raise RuntimeError(f"EOF from deflate-tests during {active_op[0]}: {ended(proc)}")
                     buf.extend(chunk)
                 return bytes(buf)
 
@@ -3451,7 +3460,7 @@ class CxxPart(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(rc, 0, err + out)
             rc, out, err = run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_probe"], timeout=300)
@@ -3481,7 +3490,7 @@ class CxxPart(unittest.TestCase):
                  str(out_dir / "libImpossibleSDK.a"), str(out_dir / "generated" / "libim_win.a"), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-o", str(bad_exe)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(bad_rc, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
             self.assertIn("__libcpp_mutex", bad_err)
@@ -3612,7 +3621,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
              f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
              f"-DPython3_EXECUTABLE={sys.executable}",
              "-DCMAKE_BUILD_TYPE=Release"],
-            timeout=120,
+            timeout=300,
         )
         if rc != 0:
             raise AssertionError(err + out)
@@ -3648,17 +3657,17 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             exe, bad_exe, _, _ = self._build_cxx_rtti_fixture(Path(td), require_tools=True)
             # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, LIFO 2-object dtors,
             #    notify_all_at_thread_exit ordering before join(), and 1,000-thread per-ID zero-leak.
-            rc, out, err = self._run_kill_tree([str(exe)], timeout=120)
+            rc, out, err = self._run_kill_tree([str(exe)], timeout=300)
             self.assertEqual(rc, 0, f"cxx_rtti.exe failed rc={rc}: {err}{out}")
             self.assertIn("cxx_rtti: OK", out)
 
             # 2) Intact throw-only probe succeeds.
-            rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=60)
+            rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=300)
             self.assertEqual(rc, 0, f"cxx_rtti.exe --throw-only failed rc={rc}: {err}{out}")
             self.assertIn("cxx_rtti_throw: OK", out)
 
             # 3) Causal negative probe: zeroing PE .pdata/.xdata Exception Directory breaks SEH unwinding.
-            rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=60)
+            rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=300)
             self.assertNotEqual(rc_bad, 0, f"cxx_rtti_no_pdata.exe unexpectedly caught exception: {out_bad}{err_bad}")
             self.assertNotIn("cxx_rtti_throw: OK", out_bad)
 
@@ -3702,7 +3711,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
                 rc, out, err = self._run_kill_tree(
                     [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector",
                      f"-I{ROOT / 'include'}", "-c", str(src_c), "-o", str(out_o)],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertEqual(rc, 0, f"failed compiling {src_c}: {err}{out}")
             exe = tmp / "native_tls.exe"
@@ -3713,7 +3722,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
                  str(main_cpp), str(tls_obj), str(start_obj),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-lkernel32", "-o", str(exe)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc, 0, f"native TLS fixture failed to link: {err}{out}")
             self.assertTrue(exe.is_file())
@@ -3789,7 +3798,7 @@ class CxxLifecycle(unittest.TestCase):
              f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
              f"-DPython3_EXECUTABLE={sys.executable}",
              "-DCMAKE_BUILD_TYPE=Release"],
-            timeout=120,
+            timeout=300,
         )
         if rc != 0:
             raise AssertionError(err + out)
@@ -4007,7 +4016,7 @@ class CxxLifecycle(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
+                timeout=300,
             )
             self.assertEqual(rc, 0, err + out)
             rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
@@ -4294,7 +4303,7 @@ class PrivateNameBoundary(unittest.TestCase):
             rc_co, o_co, e_co = CxxExceptionsTlsRtti._run_kill_tree(
                 [str(cc), "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
                  str(evil_src), "-o", str(custom_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_co, 0, o_co + e_co)
             c_sha = hashlib.sha256(custom_obj.read_bytes()).hexdigest()
@@ -4315,7 +4324,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_cf, 0)
             _assert_priv_diag(o_cf + e_cf, "custom_evil.foo", "im$GetLastError", "custom_suffix_obj")
@@ -4329,7 +4338,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_pl, 0)
             self.assertRegex(o_pl + e_pl, r"custom_evil\.foo: portable part 'image' uses the private symbol (__imp_)?im\$GetLastError in parts/image/image\.c")
@@ -4342,7 +4351,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT),
                  "--nm", str(work / "no_such_llvm_nm"), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_mn, 0)
             self.assertIn("custom_evil.foo", o_mn + e_mn)
@@ -4360,7 +4369,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(bad_nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_fn, 0)
             self.assertIn("custom_evil.foo", o_fn + e_fn)
@@ -4376,7 +4385,7 @@ class PrivateNameBoundary(unittest.TestCase):
                      "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
                      "--build-dir", str(custom_bdir), "--sdk-dir", str(bad_sdk), "--nm", str(nm), "--",
                      str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertNotEqual(rc_mp, 0)
                 self.assertIn("link_check:", o_mp + e_mp)
@@ -4400,7 +4409,7 @@ class PrivateNameBoundary(unittest.TestCase):
                 (port_dup_src, port_dup_obj, [], "app", "clean_dup.c"),
             ):
                 rc_dc, o_dc, e_dc = CxxExceptionsTlsRtti._run_kill_tree(
-                    [str(cc), "-c", "-ffreestanding", *extra_f, str(src_f), "-o", str(out_f)], timeout=60,
+                    [str(cc), "-c", "-ffreestanding", *extra_f, str(src_f), "-o", str(out_f)], timeout=300,
                 )
                 self.assertEqual(rc_dc, 0, o_dc + e_dc)
                 rel_p = out_f.relative_to(dup_bdir).as_posix()
@@ -4418,7 +4427,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj), str(port_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_da, 0, o_da + e_da)
             # Valid incremental ar r update succeeds.
@@ -4427,7 +4436,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_dr, 0, o_dr + e_dr)
             # Index with llvm-ranlib and verify BOTH receipt and public objects.json retain both members.
@@ -4437,7 +4446,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ranlib_exe), str(dup_a)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_rl, 0, o_rl + e_rl)
             dup_db = json.loads((dup_bdir / "objects.json").read_text(encoding="utf-8"))
@@ -4453,7 +4462,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", "-Wl,--entry=clean_dup_fn", "-Wl,--subsystem,console", "-Wl,--gc-sections",
                  str(dup_a), "-o", str(dup_bdir / "dup_ok.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_dl, 0, o_dl + e_dl)
             self.assertTrue((dup_bdir / "dup_ok.exe").is_file(), "dup_ok.exe not created on clean duplicate-basename link")
@@ -4468,7 +4477,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(win_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_old, 0)
             self.assertIn("missing member logical paths", o_old + e_old)
@@ -4481,10 +4490,10 @@ class PrivateNameBoundary(unittest.TestCase):
                      "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                      "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                      str(ar_exe), "qc", str(qc_a), str(win_dup_obj), str(port_dup_obj)],
-                    timeout=60,
+                    timeout=300,
                 )
                 self.assertEqual(rc_qc, 0, o_qc + e_qc)
-            rc_qt, o_qt, e_qt = CxxExceptionsTlsRtti._run_kill_tree([str(ar_exe), "t", str(qc_a)], timeout=60)
+            rc_qt, o_qt, e_qt = CxxExceptionsTlsRtti._run_kill_tree([str(ar_exe), "t", str(qc_a)], timeout=300)
             self.assertEqual(rc_qt, 0, o_qt + e_qt)
             self.assertEqual([ln.strip() for ln in o_qt.splitlines() if ln.strip()], ["dup.c.obj", "dup.c.obj"])
             # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
@@ -4494,7 +4503,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "r", str(dup_a), str(port_dup_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_dt, 0)
             self.assertIn("sha256 mismatch", o_dt + e_dt)
@@ -4505,7 +4514,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
                  str(ar_exe), "d", str(dup_a), "dup.c.obj"],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_dd, 0)
             self.assertIn("unsupported archiver operation", o_dd + e_dd)
@@ -4538,7 +4547,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(custom_bdir), "--sdk-dir", str(mini_sdk),
                  "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_ft, 0)
             self.assertIn("sha256 mismatch against pinned runtime", o_ft + e_ft)
@@ -4559,7 +4568,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--runtimes-dir", str(fake_rt), "--",
                  str(cc), "-x", "c++", "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
                  str(tampered_atomic_src), "-o", str(tampered_obj)],
-                timeout=60,
+                timeout=300,
             )
             self.assertEqual(rc_tc, 0, o_tc + e_tc)
             # Restore genuine atomic.cpp in fake_rt, then try to link the previously compiled tampered object.
@@ -4570,7 +4579,7 @@ class PrivateNameBoundary(unittest.TestCase):
                  "--build-dir", str(rt_tamper_bdir), "--sdk-dir", str(mini_sdk),
                  "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
                  str(cc), "-nostdlib", str(tampered_obj), "-o", str(rt_tamper_bdir / "t.exe")],
-                timeout=60,
+                timeout=300,
             )
             self.assertNotEqual(rc_tl, 0)
             _assert_priv_diag(o_tl + e_tl, "atomic.cpp.obj", "im$GetLastError", "tampered_rt_receipt")

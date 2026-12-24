@@ -102,6 +102,24 @@ class LivePass(unittest.TestCase):
                 self.assertEqual(live_job.live_pass(run, "Reference.exe"), 0)
             run.run_reference.assert_not_called()  # the first half captures the store
 
+    def test_one_named_test_runs_alone_and_a_wrong_name_is_refused(self):
+        sys.path.insert(0, str(ROOT / "reference"))
+        import live_job
+        import test_live
+        suite = unittest.defaultTestLoader.loadTestsFromModule(test_live)
+        self.assertEqual([t.id().rpartition(".")[2] for t in live_job.named(suite, ["test_live_menu_keys"])], ["test_live_menu_keys"])
+        with self.assertRaisesRegex(ValueError, "no live test is named test_nothing"):
+            live_job.named(suite, ["test_live_menu_keys", "test_nothing"])
+        live.attempt(self.root, SETTINGS, machine=self.machine(0, {}), packer=lambda root: self.work, only=["test_live_menu_keys"])
+        command = self.commands[-1]
+        self.assertEqual(command[command.index("-Command") + 1], live.LIVE_JOB + " test_live_menu_keys")
+
+    def test_a_pass_that_the_machine_cut_off_says_so(self):
+        for limit, said in ((0, True), (270, False)):
+            with mock.patch.object(live, "HARD_SECONDS", limit), mock.patch("sys.stdout", io.StringIO()) as out:
+                self.assertEqual(self.attempt(3, {}), 1)
+            self.assertEqual("name one test with --only" in out.getvalue(), said)
+
     def test_not_now_is_neither_passed_nor_failed(self):
         for code, result in ((75, {}), (75, {"outcome": "not-now", "reason": "other is Running"}), (4, {})):
             self.assertEqual(self.attempt(code, result), 75)

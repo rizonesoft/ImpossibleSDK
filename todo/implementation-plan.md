@@ -41,7 +41,7 @@ Sections: 67 | Checklist items: 375
 | [x]    | D01 T01 §30 | One map of what repositories take from each other | none                          | 5     |
 | [x]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
 | [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
-| [ ]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
+| [x]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §34 | Websites and programs name their source           | none                          | 6     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
@@ -76,8 +76,8 @@ Sections: 67 | Checklist items: 375
 | [x]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
 | [x]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
 | [x]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
-| [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
-| [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
+| [x]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
+| [x]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
 | [x]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
 ### Phase 2: First controls
@@ -102,7 +102,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1208
+Sections: 126 | Checklist items: 1214
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -122,7 +122,7 @@ Sections: 126 | Checklist items: 1208
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
 | [x]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 14    |
+| [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 20    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
 | [x]    | D05 T01 §12 | Menu flyout and context menu                          | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 17    |
@@ -368,6 +368,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 128/306 verified sections, 71 ready to run now.
+Progress: 131/306 verified sections, 70 ready to run now.
 
-Checklist: 801/2185 items completed (includes Commit items).
+Checklist: 809/2191 items completed (includes Commit items).

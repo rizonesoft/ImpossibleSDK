@@ -624,7 +624,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 mock.patch.object(private_desktop, "find_windows_python",
                                   side_effect=lambda env: order.append("python") or ["py.exe"]), \
                 mock.patch.object(private_desktop, "_start_owner_liveness_server",
-                                  side_effect=lambda: order.append("server") or (1, "token", [])), \
+                                  side_effect=lambda: order.append("server") or ("1", "token", [])), \
                 mock.patch.object(private_desktop.subprocess, "Popen",
                                   side_effect=lambda *a, **k: order.append("child") or child):
             private_desktop.popen(["/mnt/c/program.exe"], cwd="/tmp")

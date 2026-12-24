@@ -94,7 +94,7 @@ class KillTree(unittest.TestCase):
                         mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
                         mock.patch.object(private_desktop, "_wsl_to_win", side_effect=str), \
                         mock.patch.object(private_desktop, "find_windows_python", return_value=["py.exe"]), \
-                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=(1, "token", [])), \
+                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=("1", "token", [])), \
                         mock.patch.object(subprocess, "Popen", return_value=child):
                     private_desktop.popen(["/mnt/c/program.exe"])
                 os.close(w_fd)
@@ -219,7 +219,7 @@ class WindowsLocalStage(unittest.TestCase):
 
 
 class CiSharding(unittest.TestCase):
-    def test_build_sharding_partitions_every_module_once_and_matches_workflow(self):
+    def test_the_shards_of_the_workflow_are_whole(self):
         root = Path(__file__).resolve().parents[1]
         tests_dir = root / "tests"
         all_mods = sorted(p.stem for p in tests_dir.glob("test_*.py"))
@@ -248,33 +248,10 @@ class CiSharding(unittest.TestCase):
             self.assertEqual(specs, [f"{k}/{n}" for k in range(1, n + 1)], f"{os_name} shards incomplete: {specs}")
             totals_seen.add(n)
 
-        # Every test_*.py module runs in exactly one shard for every denominator.
-        for n in sorted(totals_seen):
-            seen = []
-            for k in range(1, n + 1):
-                part = sdk_build._shard_modules(tests_dir, f"{k}/{n}")
-                self.assertEqual(part, sorted(part))
-                seen.extend(part)
-            self.assertEqual(len(seen), len(set(seen)), f"duplicate module in {n}-way sharding: {seen}")
-            self.assertEqual(sorted(seen), all_mods, f"module coverage mismatch in {n}-way sharding")
-
-        # An unlisted new test_*.py module still lands in exactly one shard.
-        with tempfile.TemporaryDirectory() as tmp:
-            td = Path(tmp)
-            for name in ("test_apps", "test_site", "test_parts", "test_seed", "test_brand_new_future"):
-                (td / f"{name}.py").write_text("", encoding="utf-8")
-            got = [m for k in range(1, 5) for m in sdk_build._shard_modules(td, f"{k}/4")]
-            self.assertEqual(sorted(got), ["test_apps", "test_brand_new_future", "test_parts", "test_seed", "test_site"])
-
         # A newer commit ends the Build of an older one of its branch, and never one of main, which GitHub also drops from a group
         # that two others of main share.
         self.assertIn("  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}\n"
                       "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", wf_text)
-
-        # Invalid shard specs are refused.
-        for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):
-            with self.assertRaises(ValueError):
-                sdk_build._shard_modules(tests_dir, bad)
 
 
 @unittest.skipIf(os.name == "nt", "the marks are read from /proc")

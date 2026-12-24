@@ -206,10 +206,10 @@ class Refused(unittest.TestCase):
             env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
             rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(TOOL), str(dest), "--label", "Hello Starter", "--window", "--tier", "1", "--license", str(licence)],
-                timeout=60, env=env,
+                timeout=300, env=env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
-            rc, out_s, err_s = run_kill_tree([sys.executable, str(ROOT / "tools/program_pages.py"), "readme", str(dest), "--check"], timeout=60, env=env)
+            rc, out_s, err_s = run_kill_tree([sys.executable, str(ROOT / "tools/program_pages.py"), "readme", str(dest), "--check"], timeout=300, env=env)
             self.assertEqual(rc, 0, err_s + out_s)  # its README is what its app.json says
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(

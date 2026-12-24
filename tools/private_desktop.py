@@ -549,7 +549,7 @@ def _run_windows_job(
     check: bool = False,
     startupinfo=None,
     watch_stdin_eof: bool = False,
-    owner_port: int | None = None,
+    owner_port: str | None = None,
     owner_token: str | None = None,
     max_output_bytes: int | None = None,
     normal_priority: bool = False,
@@ -735,24 +735,8 @@ def _run_windows_job(
         _kernel32.CloseHandle(h_err_w); h_err_w = None
 
         if owner_port is not None:
-            import socket as _socket
-
-            expected_tok = (owner_token or "").encode("ascii") + b"\n"
-            verified_owner = False
-            if owner_token:
-                try:
-                    owner_sock = _socket.create_connection(("127.0.0.1", int(owner_port)), timeout=5.0)
-                    buf = b""
-                    while b"\n" not in buf and len(buf) < len(expected_tok) + 16:
-                        chunk = owner_sock.recv(64)
-                        if not chunk:
-                            break
-                        buf += chunk
-                    if buf == expected_tok:
-                        owner_sock.settimeout(None)
-                        verified_owner = True
-                except OSError:
-                    verified_owner = False
+            owner_sock = _connect_to_owner(owner_port, owner_token)
+            verified_owner = owner_sock is not None
             if not verified_owner:
                 owner_lost.set()
                 _kernel32.TerminateJobObject(hjob, 137)
@@ -1564,30 +1548,81 @@ def run(
     )
 
 
-def _start_owner_liveness_server() -> tuple[int, str, list]:
-    """Bind a local loopback TCP server with a per-launch random identity token.
+def _connect_to_owner(ports: str, token: str | None, seconds: float = 60.0):
+    """The wrapper's connection to the program that started it, on the first of its ports that answers with the token, or None.
+    WSL forwards a new port to Windows only after a moment: they are tried again until the time is up."""
+    import socket as _socket
+
+    if not token:
+        return None
+    expected, end = token.encode("ascii") + b"\n", time.monotonic() + seconds
+    seen: dict[str, str] = {}
+    while True:
+        for port in ports.split(","):
+            sock, said = None, b""
+            try:
+                sock = _socket.create_connection(("127.0.0.1", int(port)), timeout=5.0)
+                while b"\n" not in said and len(said) < len(expected) + 16:
+                    chunk = sock.recv(64)
+                    if not chunk:
+                        break
+                    said += chunk
+                if said == expected:
+                    sock.settimeout(None)
+                    return sock
+                seen[port] = "another program" if said else "closed without a word"
+            except OSError as error:
+                seen[port] = str(error)
+            if sock is not None:
+                sock.close()
+        if time.monotonic() >= end:
+            print(f"private desktop: no answer from the program that asked for this run, so it is not started: {seen}",
+                  file=sys.stderr, flush=True)
+            return None
+        time.sleep(0.05)
+
+
+def _start_owner_liveness_server() -> tuple[str, str, list]:
+    """Listen on loopback ports with a per-launch random identity token.
     The wrapper verifies the token before resuming the child, and when the owner dies
-    abruptly (SIGKILL / crash) the OS closes the socket so the wrapper terminates its Job Object."""
+    abruptly (SIGKILL / crash) the OS closes the socket so the wrapper terminates its Job Object.
+    Four ports, comma-separated: about one port of WSL in sixteen can not be reached from Windows, because Windows keeps its
+    range for itself, another program there has it, or WSL never forwards it (10 of 161 starts failed so, measured)."""
     import socket as _socket
 
     token = uuid.uuid4().hex
-    srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-    srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
-    srv.settimeout(10.0)
-    port = srv.getsockname()[1]
-    held: list = [srv]
+    held: list = []
+    for _ in range(4):
+        srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        held.append(srv)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        srv.settimeout(1.0)
 
-    def _accept():
-        try:
-            conn, _ = srv.accept()
+    def _accept(srv):
+        # No limit of its own: on a busy computer the wrapper takes longer than any guess to start, and a server that is gone
+        # by then reads as an owner that died. _close_owner_sockets ends it, with the process.
+        while srv in held:
+            try:
+                conn, _ = srv.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            try:
+                conn.setblocking(True)
+                conn.sendall((token + "\n").encode("ascii"))
+            except OSError:
+                conn.close()
+                continue
             held.append(conn)
-            conn.sendall((token + "\n").encode("ascii"))
-        except OSError:
-            pass
+            if srv not in held:  # closed meanwhile
+                conn.close()
 
-    threading.Thread(target=_accept, daemon=True).start()
-    return port, token, held
+    ports = ",".join(str(srv.getsockname()[1]) for srv in held)
+    for srv in list(held):
+        threading.Thread(target=_accept, args=(srv,), daemon=True).start()
+    return ports, token, held
 
 
 def _close_owner_sockets(held: list) -> None:
@@ -1674,7 +1709,7 @@ def popen(
             wrapper_cmd.append("--passthrough-stdin")
         if normal_priority:
             wrapper_cmd.append("--normal-priority")
-        wrapper_cmd.extend(["--owner-port", str(owner_port), "--owner-token", owner_token])
+        wrapper_cmd.extend(["--owner-port", owner_port, "--owner-token", owner_token])
         if cwd is not None:
             wrapper_cmd.extend(["--cwd", str(cwd)])
         wrapper_cmd.append("--")
@@ -1734,10 +1769,8 @@ def popen(
             child_env["WSLENV"] = _merge_wslenv(child_env.get("WSLENV"), bridge_keys)
 
         launch_dir = "/mnt/c/Windows/Temp" if Path("/mnt/c/Windows/Temp").is_dir() else None
-        # The last step before the child: the server waits ten seconds for it, and
-        # everything above can wait for Windows longer than that.
         owner_port, owner_token, held_socks = _start_owner_liveness_server()
-        wrapper_cmd += ["--owner-port", str(owner_port), "--owner-token", owner_token, "--", *win_args]
+        wrapper_cmd += ["--owner-port", owner_port, "--owner-token", owner_token, "--", *win_args]
         proc = subprocess.Popen(
             wrapper_cmd,
             cwd=launch_dir,
@@ -1777,7 +1810,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--visible", action="store_true", help="keep the caller's desktop while still containing the child in a Job Object")
     parser.add_argument("--normal-priority", action="store_true", help="for a tool that measures time; everything else gives way to the person at the PC")
     parser.add_argument("--watch-stdin-eof", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--owner-port", type=int, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--owner-port", type=str, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--owner-token", type=str, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--passthrough-stdin", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--stdin-file", type=str, default=None, help=argparse.SUPPRESS)

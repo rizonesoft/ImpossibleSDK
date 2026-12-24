@@ -166,7 +166,7 @@ class Pin(unittest.TestCase):
         for _ in range(2):
             rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
-                timeout=300,
+                timeout=CxxProgramBuild.BUILD,
             )
             self.assertEqual(rc, 0, err_s + out_s)
             self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
@@ -186,7 +186,7 @@ class CxxProgramBuild(unittest.TestCase):
 
     # How long a child may take before it counts as hung. These are no measure of speed: on a machine with a load of 28 a build
     # of the C++ runtime took more than 300 seconds and a build of two files more than 60, and both were sound.
-    RUN, STEP, BUILD = 120, 600, 1800
+    RUN, STEP, BUILD = 300, 600, 1800
 
     @staticmethod
     def _run_kill_tree(cmd, timeout=600, env=None, cwd=None):

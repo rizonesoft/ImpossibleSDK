@@ -304,6 +304,26 @@ int im_icon_resolve_grid(im_icon_grid grid, im_rect bounds, const im_transform *
     return im_icon_select_grid(bounds, transform, scale);
 }
 
+/* Lay the coverage of one drawn part over the glyph, in one color or in what shader (if there is one) gives each pixel. */
+static void color_part(uint32_t *glyph, const im_surface *part, int x0, int y0, uint32_t argb,
+                       im_path_shader_fn shader, IM_CONTEXT void *shader_ctx, const im_transform *inverse) {
+    for (int y = 0; y < part->height; y++) {
+        size_t row = (size_t)y * (size_t)part->width;
+        int64_t dev_y = ((int64_t)(y0 + y) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
+        for (int x = 0; x < part->width; x++) {
+            uint32_t cov = part->pixels[row + (size_t)x] & 0xFFu;
+            if (cov == 0u) continue;
+            uint32_t col = argb;
+            if (shader) {
+                int64_t dev_x = ((int64_t)(x0 + x) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
+                int64_t local_x = 0, local_y = 0;
+                if (im_transform_point_q30(inverse, dev_x, dev_y, &local_x, &local_y)) col = shader(shader_ctx, local_x, local_y);
+            }
+            glyph[row + (size_t)x] = premul_over(glyph[row + (size_t)x], col, cov);
+        }
+    }
+}
+
 static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                                im_icon_grid grid_mode,
                                im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
@@ -481,23 +501,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
             bool is_acc = (cmd->flags & IM_ICON_F_ACCENT) != 0u;
             bool use_shader = (fg_shader != NULL) && have_inv && !is_acc;
             uint32_t col = is_acc ? accent_argb : fg_argb;
-            for (int ly = 0; ly < bh_px; ly++) {
-                size_t row_off = (size_t)ly * (size_t)bw_px;
-                int64_t dev_y_q30 = ((int64_t)(by0 + ly) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
-                for (int lx = 0; lx < bw_px; lx++) {
-                    uint32_t cov = part_buf[row_off + (size_t)lx] & 0xFFu;
-                    if (cov == 0u) continue;
-                    uint32_t px_col = col;
-                    if (use_shader) {
-                        int64_t dev_x_q30 = ((int64_t)(bx0 + lx) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
-                        int64_t lx_q30 = 0, ly_q30 = 0;
-                        if (im_transform_point_q30(&inv_tr, dev_x_q30, dev_y_q30, &lx_q30, &ly_q30)) {
-                            px_col = fg_shader(fg_shader_ctx, lx_q30, ly_q30);
-                        }
-                    }
-                    glyph_buf[row_off + (size_t)lx] = premul_over(glyph_buf[row_off + (size_t)lx], px_col, cov);
-                }
-            }
+            color_part(glyph_buf, &psurf, bx0, by0, col, use_shader ? fg_shader : NULL, fg_shader_ctx, &inv_tr);
         }
     }
 
@@ -529,23 +533,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
                 ok = false;
                 break;
             }
-            for (int ly = 0; ly < bh_px; ly++) {
-                size_t row_off = (size_t)ly * (size_t)bw_px;
-                int64_t dev_y_q30 = ((int64_t)(by0 + ly) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
-                for (int lx = 0; lx < bw_px; lx++) {
-                    uint32_t cov = part_buf[row_off + (size_t)lx] & 0xFFu;
-                    if (cov == 0u) continue;
-                    uint32_t px_col = outline_argb;
-                    if (use_oshader) {
-                        int64_t dev_x_q30 = ((int64_t)(bx0 + lx) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
-                        int64_t lx_q30 = 0, ly_q30 = 0;
-                        if (im_transform_point_q30(&inv_tr, dev_x_q30, dev_y_q30, &lx_q30, &ly_q30)) {
-                            px_col = outline_shader(outline_shader_ctx, lx_q30, ly_q30);
-                        }
-                    }
-                    glyph_buf[row_off + (size_t)lx] = premul_over(glyph_buf[row_off + (size_t)lx], px_col, cov);
-                }
-            }
+            color_part(glyph_buf, &psurf, bx0, by0, outline_argb, use_oshader ? outline_shader : NULL, outline_shader_ctx, &inv_tr);
         }
     }
 
