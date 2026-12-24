@@ -190,11 +190,21 @@ public partial class App
                 anchor.AddHandler(UIElement.ContextRequestedEvent,
                     new Windows.Foundation.TypedEventHandler<UIElement, ContextRequestedEventArgs>((_, _) => ++requests), true);
                 anchor.ContextFlyout = menu;
-                await Script.HoldMenuAsync(window, anchor);
+                // The first finger of a session can go to Windows itself, and then no request reaches the program: that is no answer of the menu.
+                for (int tries = 1; requests == 0; ++tries)
+                {
+                    if (tries > 3) throw new InvalidOperationException($"{spec.Id}: no hold reached the program, where {Script.InFront()} is in front");
+                    if (tries > 1) Console.Error.WriteLine($"note: {spec.Id}: hold {tries}, the one before it did not reach the program, {Script.InFront()} in front");
+                    await Script.KeepFrontAsync(window, spec.Id);
+                    await Script.HoldMenuAsync(window, anchor);
+                    await Task.Delay(200);
+                }
             }
             else if (events != null) menu.ShowAt(anchor, new FlyoutShowOptions { Placement = FlyoutPlacementMode.Bottom });
             else menu.ShowAt(anchor);
-            await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (await Task.WhenAny(opened.Task, Task.Delay(TimeSpan.FromSeconds(20))) != opened.Task)
+                throw new InvalidOperationException($"{spec.Id}: the menu does not open: state {spec.State}, touch {touch}, {requests} requests, " +
+                    $"open {menu.IsOpen}, closed {closed.Task.IsCompleted}, {Script.InFront()} in front");
             if (touch && requests != 1) throw new InvalidOperationException($"Expected one hold request, got {requests}");
             DependencyObject? parent = menu.Items[0];
             while (parent != null && parent is not MenuFlyoutPresenter) parent = VisualTreeHelper.GetParent(parent);

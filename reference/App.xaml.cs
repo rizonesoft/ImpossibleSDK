@@ -425,6 +425,11 @@ public partial class App : Application
                 await RunCases(window, canvas, folder, casesPath, background);
             results["captures"] = captures;
         }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"under the contrast theme: {error.Message}");     // a theme that does not come back would hide it
+            throw;
+        }
         finally
         {
             origHc.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>();
