@@ -1082,7 +1082,7 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
         im_peer_range_get(&tree, id, &range) == IM_PEER_OK &&
         im_peer_get_children(&tree, id, children, 5, &child_count_u) == IM_PEER_OK;
     int32_t role = ok ? (int32_t)info.role : IM_ROLE_NONE;
-    uint32_t state_flags = ok ? info.state_flags : 0u;
+    uint32_t state_flags = ok ? info.effective_state_flags : 0u;
     if (ok) copy_nul_pad(inv, info.inventory_id);
     int32_t range_vals[6] = {
         ok ? range.value : 0, ok ? range.minimum : 0, ok ? range.maximum : 0,
@@ -1104,7 +1104,7 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
                 break;
             }
             child_slots[i].role = (int32_t)cinfo.role;
-            child_slots[i].state_flags = cinfo.state_flags;
+            child_slots[i].state_flags = cinfo.effective_state_flags;
             child_slots[i].pattern_mask = im_peer_supports_pattern(&tree, children[i], IM_PAT_INVOKE) ? IM_PAT_INVOKE : 0u;
         }
     }

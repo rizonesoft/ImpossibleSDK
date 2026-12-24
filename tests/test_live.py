@@ -170,6 +170,41 @@ class ScrollBarComparison(unittest.TestCase):
         with self.assertRaises(AssertionError):  # at its own scale WinUI places to half a pixel
             scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record())
 
+    def test_disabled_scroll_bar_dump_uses_effective_child_flags(self):
+        spec = {**self.specs["scroll_bar-disabled"], "scale": 1.0}
+        part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Vertical {part}", "IsEnabled": False}
+                 for part in part_labels]
+        record = {
+            "scale_mode": "native-1x",
+            "layout": {"Name": "", "Rect": {"Width": 32, "Height": 160}, "Children": [
+                {"Name": "VerticalSmallDecrease", "Rect": {"X": 10, "Y": 0, "Width": 12, "Height": 12}, "Children": []},
+                {"Name": "VerticalThumb", "Rect": {"X": 13, "Y": 44, "Width": 6, "Height": 34}, "Children": []},
+                {"Name": "VerticalSmallIncrease", "Rect": {"X": 10, "Y": 148, "Width": 12, "Height": 12}, "Children": []},
+            ]},
+            "automation": {"ControlType": "ScrollBar", "Name": "Vertical", "IsEnabled": False,
+                           "Patterns": ["RangeValue"], "Children": parts},
+        }
+
+        def make_dump(thumb_flags=(1 << 10)):
+            places = [0.0] * 24
+            places[0:4] = (10, 0, 22, 12)
+            places[8:12] = (10, 44, 22, 78)
+            places[16:20] = (10, 148, 22, 160)
+            buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), 15, (1 << 10)))
+            buf += b"Vertical".ljust(32, b"\0") + b"classic-controls:ScrollBar".ljust(32, b"\0")
+            buf += struct.pack("<6ii", 100 * 65536, 0, 300 * 65536, 10 * 65536, 100 * 65536, 1, 5)
+            for p in part_labels:
+                cr = 28 if p == "Thumb" else 1
+                cp = 0 if p == "Thumb" else 1
+                cf = thumb_flags if p == "Thumb" else (1 << 10)
+                buf += struct.pack("<iII", cr, cf, cp) + f"Vertical {p}".encode().ljust(32, b"\0")
+            return bytes(buf)
+
+        scroll_bar_window.check_dump(spec, make_dump(), record)
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(thumb_flags=(1 | (1 << 10))), record)
+
     def test_a_frame_of_another_place_or_colour_is_refused(self):
         spec = self.specs["scroll_bar-grown"]
 

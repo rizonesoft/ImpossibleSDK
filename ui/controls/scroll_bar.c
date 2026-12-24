@@ -160,7 +160,7 @@ bool im_scroll_bar_set_density(im_scroll_bar *ctl, int density) {
 static void rebase_drag(im_scroll_bar *c);
 
 void im_scroll_bar_set_rtl(im_scroll_bar *ctl, bool rtl) {
-    if (!ctl) return;
+    if (!ctl || ctl->flow_rtl == rtl) return;
     ctl->flow_rtl = rtl;
     rebase_drag(ctl);
     tell_parts(ctl);
@@ -183,11 +183,12 @@ static bool move_to(im_scroll_bar *c, im_fixed value, bool tell) {
 
 bool im_scroll_bar_set_range(im_scroll_bar *ctl, im_fixed minimum, im_fixed maximum, im_fixed viewport) {
     if (!ctl || maximum < minimum || viewport < 0) return false;
+    bool changed = ctl->minimum != minimum || ctl->maximum != maximum || ctl->viewport != viewport;
     ctl->minimum = minimum;
     ctl->maximum = maximum;
     ctl->viewport = viewport;
     if (!move_to(ctl, ctl->value, false)) tell_parts(ctl);
-    rebase_drag(ctl);
+    if (changed) rebase_drag(ctl);
     return true;
 }
 
@@ -204,9 +205,11 @@ bool im_scroll_bar_set_value(im_scroll_bar *ctl, im_fixed value) {
 
 void im_scroll_bar_layout(im_scroll_bar *ctl, im_rect bounds, im_fixed scale) {
     if (!ctl || scale <= 0 || bounds.right < bounds.left || bounds.bottom < bounds.top) return;
+    bool changed = ctl->scale != scale || ctl->bounds.left != bounds.left || ctl->bounds.top != bounds.top ||
+                   ctl->bounds.right != bounds.right || ctl->bounds.bottom != bounds.bottom;
     ctl->bounds = bounds;
     ctl->scale = scale;
-    rebase_drag(ctl);
+    if (changed) rebase_drag(ctl);
     if (ctl->peer_tree) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, bounds);
     tell_parts(ctl);
 }

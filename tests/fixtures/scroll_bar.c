@@ -245,6 +245,10 @@ static int dragging(void) {
     CHECK(send(&b, IM_INPUT_POINTER_LEAVE, 0, 0, 1015) && im_scroll_bar_is_dragging(&b) && b.hot == IM_SCROLL_BAR_NOTHING);
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 900, 124, 1020) && b.value == D(100)); /* beside the bar it holds on, as WinUI does */
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 5000, 1030) && b.value == D(300));
+    /* Reapplying unchanged layout/range/RTL after overshooting must not corrupt the drag anchor. */
+    im_scroll_bar_layout(&b, (im_rect){D(100), D(50), D(112), D(250)}, IM_ONE);
+    CHECK(im_scroll_bar_set_range(&b, 0, D(300), D(100)));
+    im_scroll_bar_set_rtl(&b, false);
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 91, 1040) && b.value == D(25)); /* the way back begins where the pointer is */
     /* Resizing or changing viewport mid-drag rebases the drag anchor so a stationary move never jumps. */
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 124, 1045) && b.value == D(100));
@@ -325,6 +329,8 @@ static int automation(void) {
     CHECK(im_scroll_bar_set_range(&b, 0, D(300), D(100)));
     im_scroll_bar_set_value(&b, D(75));
     im_scroll_bar_set_enabled(&b, false, 0);
+    for (int i = 0; i < 5; ++i)
+        CHECK(im_peer_get_info(tree, parts[i], &info) == IM_PEER_OK && !(info.effective_state_flags & IM_PEER_STATE_ENABLED));
     CHECK(im_peer_invoke(tree, parts[0]) != IM_PEER_OK && im_peer_invoke(tree, parts[3]) != IM_PEER_OK && b.value == D(75));
     CHECK(im_peer_range_set_value(tree, id, D(10)) != IM_PEER_OK && b.value == D(75));
     im_scroll_bar_destroy(&b);
