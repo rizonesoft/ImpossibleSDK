@@ -4151,7 +4151,7 @@ class Drawing(unittest.TestCase):
         """All that the live comparison asks for, before a real ScrollView has to be there."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
-        from scroll_window import DUMP, real, state_matrix
+        from scroll_window import DUMP, drawn, in_frame, real, state_matrix
         rows = [r for r in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
         self.assertEqual(len(rows), 15 * 2)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
@@ -4162,6 +4162,10 @@ class Drawing(unittest.TestCase):
                     self.assertEqual(asked[key], row[key], row["id"])
                 self.assertLessEqual({key for key, _ in row["properties"].items() ^ asked["properties"].items()}, own, row["id"])
                 width, height = row["frame"]["width"], row["frame"]["height"]
+                larger = drawn(row)
+                self.assertEqual(larger, (420, 308) if row.get("state") == "ContentNotClipped" else (width, height), row["id"])
+                lines = b"".join(bytes([y % 251]) * 4 * larger[0] for y in range(larger[1]))
+                self.assertEqual(in_frame(row, lines), b"".join(bytes([y]) * 4 * width for y in range(height)))
                 kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [])
                 path.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",

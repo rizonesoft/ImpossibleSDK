@@ -4600,18 +4600,18 @@ class LiveReference(unittest.TestCase):
     def compare_scroll(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
-        from scroll_window import DUMP, check_pixels, check_scroll_dump
+        from scroll_window import DUMP, check_pixels, check_scroll_dump, drawn, in_frame
 
         width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
         self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
-                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+                         (spec["id"], spec["flow_direction"], spec["scale"], *drawn(spec)))
         kv = test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, [])
         source = Path(tmp) / "scroll.txt"
         source.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
         run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
                               capture_output=True, timeout=60)
         check_scroll_dump(spec, run.stdout[:DUMP], record)
-        check_pixels(spec["id"], (out / record["file"]).read_bytes(), run.stdout[DUMP:])
+        check_pixels(spec["id"], in_frame(spec, (out / record["file"]).read_bytes()), run.stdout[DUMP:])
 
     def test_live_scroll_view(self):
         import run as ref_run

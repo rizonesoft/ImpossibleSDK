@@ -37,6 +37,20 @@ def real(spec):
     return alone
 
 
+def drawn(spec):
+    """How large WinUI's picture of a case is, in pixels. Where the view clips nothing, it holds the content to its far edges."""
+    size, view, content = spec["frame"], spec["properties"], spec["children"][0]["properties"]
+    if spec.get("state") == "ContentNotClipped":
+        size = {"width": (size["width"] - view["Width"]) / 2 + content["Width"], "height": (size["height"] - view["Height"]) / 2 + content["Height"]}
+    return tuple(round(size[key] * spec["scale"]) for key in ("width", "height"))
+
+
+def in_frame(spec, pixels):
+    """The part of WinUI's picture that lies in the frame of the case."""
+    wide, (width, height) = drawn(spec)[0], (round(spec["frame"][key] * spec["scale"]) for key in ("width", "height"))
+    return b"".join(pixels[row * wide * 4:(row * wide + width) * 4] for row in range(height))
+
+
 def walk(node):
     yield node
     for child in node["Children"]:
