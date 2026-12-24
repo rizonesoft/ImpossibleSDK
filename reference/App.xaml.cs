@@ -1024,6 +1024,19 @@ public partial class App : Application
                 };
                 break;
             }
+            case "PresenterClip" when el is ScrollView open && !val.GetBoolean():
+            {
+                // CanContentRenderOutsideBounds, which this package lacks, takes away the clip that ScrollPresenter gives itself when it
+                // is arranged, and does nothing else. So here the clip goes, and the view stays the one that is measured.
+                open.Loaded += (_, _) =>
+                {
+                    var presenter = open.ScrollPresenter;
+                    if (presenter.Clip == null) throw new InvalidOperationException($"{caseId}.{prop}: this ScrollPresenter has no clip of its own");
+                    presenter.Clip = null;
+                    presenter.LayoutUpdated += (_, _) => { if (presenter.Clip != null) presenter.Clip = null; };
+                };
+                break;
+            }
             case "Title" when el is TitleBar title:
                 title.Title = val.GetString() ?? "";
                 break;
