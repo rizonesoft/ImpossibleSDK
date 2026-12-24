@@ -628,3 +628,8 @@ import more_mute  # noqa: E402,F401
 import more_simple  # noqa: E402,F401
 import more_mixed  # noqa: E402,F401
 import more_joined  # noqa: E402,F401
+import more_simpler  # noqa: E402,F401
+import more_simplest  # noqa: E402,F401
+import more_fresh  # noqa: E402,F401
+import more_dark  # noqa: E402,F401
+import more_spare  # noqa: E402,F401

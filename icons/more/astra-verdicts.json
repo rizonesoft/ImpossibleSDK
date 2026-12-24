@@ -11141,5 +11141,407 @@
   "defects": [],
   "drawing": "d06c91e9fa773503",
   "reviewed": "2026-12-23"
+ },
+ "TextPlain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75603f6d6ac5574e",
+  "reviewed": "2026-12-23"
+ },
+ "TextRich": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ec2effcfc543721",
+  "reviewed": "2026-12-23"
+ },
+ "TextContinuous": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b4128faa47f5daa3",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowParagraph": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2dd9ab446bb3a230",
+  "reviewed": "2026-12-23"
+ },
+ "KeyMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79577afe4cb8acdf",
+  "reviewed": "2026-12-23"
+ },
+ "CardUIPortraitFlip": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f789c7a79c4987a2",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentQueueMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdebf166bb78efa5",
+  "reviewed": "2026-12-23"
+ },
+ "Symbols": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "36cc18dc9627b4b6",
+  "reviewed": "2026-12-23"
+ },
+ "WindowAd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4e21c7c2dc7e13f9",
+  "reviewed": "2026-12-24"
+ },
+ "TableCellCross": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eca5633e42e5e414",
+  "reviewed": "2026-12-24"
+ },
+ "FormMultipleCollection": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21278216f4aa1771",
+  "reviewed": "2026-12-24"
+ },
+ "ShareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5795db80cb0d526a",
+  "reviewed": "2026-12-23"
+ },
+ "ShiftsOpen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9069f8ea95d0bb22",
+  "reviewed": "2026-12-24"
+ },
+ "CastMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "614480c1b65672e0",
+  "reviewed": "2026-12-24"
+ },
+ "CatchUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "715b0b1ac4ab7076",
+  "reviewed": "2026-12-24"
+ },
+ "StyleGuide": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f7368a047d56a1c",
+  "reviewed": "2026-12-24"
+ },
+ "Production": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9bc29e1dab435658",
+  "reviewed": "2026-12-24"
+ },
+ "EyeCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8db8037adffd1d4b",
+  "reviewed": "2026-12-24"
+ },
+ "PlantGrass": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a89a50649ae7cc21",
+  "reviewed": "2026-12-24"
+ },
+ "ClothesHanger": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f5257a03ab9d12c5",
+  "reviewed": "2026-12-24"
+ },
+ "Fireplace": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2e82aeba8216983",
+  "reviewed": "2026-12-24"
+ },
+ "Dishwasher": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c4ffa9abf80b26fe",
+  "reviewed": "2026-12-24"
+ },
+ "Balcony": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13885b6cb30bb40e",
+  "reviewed": "2026-12-24"
+ },
+ "SerialPort": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4eb704aeabb48817",
+  "reviewed": "2026-12-24"
+ },
+ "DataSunburst": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e2be966aa7b282ef",
+  "reviewed": "2026-12-24"
+ },
+ "Scales": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d62f1a6128c8e51a",
+  "reviewed": "2026-12-24"
+ },
+ "Classification": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbd4eba8f16c5550",
+  "reviewed": "2026-12-24"
+ },
+ "Stethoscope": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eeee96ed925da2b8",
+  "reviewed": "2026-12-24"
+ },
+ "Patch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71a007b886e65752",
+  "reviewed": "2026-12-24"
+ },
+ "Whiteboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9141d8788951915c",
+  "reviewed": "2026-12-24"
+ },
+ "Beach": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44bfb6fd531c7627",
+  "reviewed": "2026-12-24"
+ },
+ "Paw": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6df69bba59088b1f",
+  "reviewed": "2026-12-24"
+ },
+ "SelectObjectSkew": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24846cb18c98651d",
+  "reviewed": "2026-12-24"
+ },
+ "LineStyleSketch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42983363e5c76f15",
+  "reviewed": "2026-12-24"
+ },
+ "TablePicnic": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2c08d6f3c7f448e0",
+  "reviewed": "2026-12-24"
+ },
+ "LocationRipple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fac5c7ba11e77c50",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleTractor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ac28676e050472aa",
+  "reviewed": "2026-12-24"
+ },
+ "BuildingMosque": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a316f906c4321668",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalTurtle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "863895cb3d363ab5",
+  "reviewed": "2026-12-24"
+ },
+ "SportHockey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "312270267a72d922",
+  "reviewed": "2026-12-24"
+ },
+ "FoodCarrot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "979fb8f06fbb1a73",
+  "reviewed": "2026-12-24"
+ },
+ "Gesture": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d0e200e6dd35be9",
+  "reviewed": "2026-12-24"
+ },
+ "Signature": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06dcc088f12a74c0",
+  "reviewed": "2026-12-24"
+ },
+ "Dentist": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "382cdd536c4f74a7",
+  "reviewed": "2026-12-24"
+ },
+ "Feed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8f860d24d5a60ff",
+  "reviewed": "2026-12-24"
+ },
+ "SearchVisual": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e67e98c53c5845ba",
+  "reviewed": "2026-12-24"
+ },
+ "PlantCattail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c854090a99dbcd1",
+  "reviewed": "2026-12-24"
+ },
+ "Insert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2070db38fbcdc5ef",
+  "reviewed": "2026-12-24"
+ },
+ "Pivot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a5980c2fd1efd803",
+  "reviewed": "2026-12-24"
+ },
+ "PeopleAudience": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21b1028d87d1162f",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentBroken": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a6d5b8d030ea674",
+  "reviewed": "2026-12-24"
+ },
+ "CodeTextOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "667610902a198243",
+  "reviewed": "2026-12-24"
+ },
+ "ScanCamera": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34148ae54164f841",
+  "reviewed": "2026-12-24"
+ },
+ "VehicleCab": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "277383c1f25c857e",
+  "reviewed": "2026-12-24"
+ },
+ "WheelchairAccess": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c66dd64b389b1a1",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalDog": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21668717bb9fa0aa",
+  "reviewed": "2026-12-24"
+ },
+ "AnimalRabbit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "468865b987ce45d7",
+  "reviewed": "2026-12-24"
+ },
+ "DocumentFlowchart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f6fa50321617ad72",
+  "reviewed": "2026-12-24"
+ },
+ "TimeAndWeather": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b76031f87120527b",
+  "reviewed": "2026-12-24"
+ },
+ "Engine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "27227749b682477c",
+  "reviewed": "2026-12-24"
+ },
+ "Microscope": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b3e3b116ce56a31f",
+  "reviewed": "2026-12-24"
+ },
+ "TableCalculator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "330900867f30ae6c",
+  "reviewed": "2026-12-24"
+ },
+ "Teaching": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17119b7e04f0f743",
+  "reviewed": "2026-12-24"
+ },
+ "LockMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "017310954b3fdaec",
+  "reviewed": "2026-12-24"
+ },
+ "StreetHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "275b0341d9ebcf58",
+  "reviewed": "2026-12-24"
+ },
+ "PersonBoard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82eb80040ba03d17",
+  "reviewed": "2026-12-24"
+ },
+ "ColorBackground": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b297ebc3cfd65f21",
+  "reviewed": "2026-12-24"
  }
 }
