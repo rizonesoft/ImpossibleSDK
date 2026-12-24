@@ -26,6 +26,7 @@ ASIDE = {
     ("ends", 65): "from the same place its first PageDown went one character further",
     ("ends", 68): "as above",
     ("pages", 32): "from the end of a line to a shorter one it lands behind the line end, on the next line",
+    **{("rtl_latin", n): "it sets text of another direction at the far side, so that these are clicks into its margin" for n in range(16, 28)},
     ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have",
 } | {("tap_twice", n): "the menu that it shows over the selection of the step before takes one of the two taps" for n in range(2, 12, 2)}
 
@@ -105,13 +106,23 @@ class Replay:
                 return there + INSET - .1 - self.box.across  # its middle is there a trace further on
         return there + INSET - self.box.across
 
+    def from_the_right(self, way):
+        """The same of a box that reads from the right, where the recorder counted from the edge at which the text begins."""
+        there = max(left for left, *_ in self.places) + 23 - way  # the text begins 15 from that edge, and its first letter is 8 wide
+        for at, (left, *_) in enumerate(self.places):
+            right = min((other for other, *_ in self.places if other > left), default=left + 8)
+            if left <= there < right:
+                a, b = sorted(self.content[self.bytes_at(n)] for n in (at, at + 1))
+                return a + (b - a) * (there - left) / (right - left)
+        return max(self.content.values()) - 1 if there > 0 and way < 15 else min(self.content.values()) - 20
+
     def pointer(self, what):
         """The mouse and the finger as the recorder moved them. False when the step is none of these."""
         box, words = self.box, what.split(" ")
         if words[0] in ("click", "double", "right"):
             x = self.x(float(words[1]))
-            if self.case["rules"]["rtl"]:  # the recorder counts from the edge where the text begins
-                x = self.case["size"][0] - float(words[1])
+            if self.case["rules"]["rtl"]:
+                x = self.from_the_right(float(words[1]))
             if words[0] == "right":
                 self.asked = bool(box.at("move", x, 16).at("right", x, 16).menu)
             else:

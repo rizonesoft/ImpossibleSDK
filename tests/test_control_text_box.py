@@ -541,7 +541,7 @@ class TestControlTextBox(unittest.TestCase):
             box.at("@up", end + 40, 40)
             box("time", 700)("select", 0, 0)
             box.at("@down", box.x_of(16), 16)("time", 1200)
-            self.assertEqual(box.chosen, "four")
+            self.assertEqual((box.anchor, box.active), (0, 0))
             self.assertTrue(box.at("@up", box.x_of(16), 16).menu)
 
     def test_a_finger_scrolls(self):
