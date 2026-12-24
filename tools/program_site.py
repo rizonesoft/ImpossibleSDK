@@ -3,6 +3,7 @@ tools/program_pages.py starts it. Every page is checked before a file is written
 import html
 import json
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -10,8 +11,9 @@ from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
+import app_json
 import png_look
-from pages import check_links, clean, code_block, found_by, not_so, render
+from pages import MarkdownIt, check_links, clean, code_block, found_by, not_so, render
 from web import address_of
 
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
@@ -74,6 +76,14 @@ def theme(colour):
     return {"light": _hex(light), "dark": _hex(dark), "light_ground": _hex(lit), "dark_ground": _hex(dim)}
 
 
+HERO = 560  # the most pixels that the first picture may be high, so that it fits a window
+# What a guide has for GitHub that is no Markdown: comments, and a picture in both themes as the README has it.
+HELD = ", and app.json says that it is not out"
+PICTURE = re.compile(r'''<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\./screenshots/([a-z0-9-]+)-dark\.png">\s*'''
+                     r'''(?:<source media="\(prefers-color-scheme: light\)" srcset="\.\./screenshots/\1-light\.png">\s*)?'''
+                     r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>''')
+
+
 class Site:
     def __init__(self, root, fact, members):
         self.root, self.fact, self.members = Path(root), fact, members
@@ -104,18 +114,24 @@ class Site:
         return (f'<footer><div class="wrap"><span>{links}<a href="{repository}">GitHub</a><a href="{repository}/issues">Issues</a></span>'
                 f'<span>{clean(self.fact["licence"])}. Built by Rizonetech (Pty) Ltd with <a href="{SDK_URL}">Impossible SDK</a></span></div></footer>')
 
-    def shot(self, shot, first=False):
+    def shot(self, shot, first=False, base=""):
         load = ' fetchpriority="high"' if first else ' loading="lazy"'
         pictures = ""
         for theme_name, kind in (("light", "day"), ("dark", "night")):
             name = f"img/{shot['name']}-{theme_name}.png"
-            self.files[name] = (self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png").read_bytes()
+            path = self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png"
+            if not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
+                self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: missing, and a page shows it")
+                continue
+            self.files[name] = path.read_bytes()
             fault = png_look.fault(self.files[name])
             if fault:
                 self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: the picture {fault}")
                 continue
-            width, height = png_look.size(self.files[name])
-            pictures += f'<img class="{kind}" src="{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
+            width, height = (length / 2 for length in png_look.size(self.files[name]))  # taken at 200 percent
+            if first and height > HERO:
+                width, height = width * HERO / height, HERO
+            pictures += f'<img class="{kind}" src="{base}{name}" alt="{html.escape(shot["alt"])}" width="{round(width)}" height="{round(height)}"{load}>'
         return f'<figure class="shot">{pictures}</figure>'
 
     def home(self, get, build):
@@ -158,6 +174,25 @@ class Site:
         return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
                      if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
 
+    def guide(self, text):
+        """(the text of a guide without the comments that stand by themselves, its pictures by the word that holds their place)."""
+        lines, pictures = text.split("\n"), {}
+
+        def hold(found):
+            word = f"picture{secrets.token_hex(12)}"
+            pictures[word] = self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../")
+            return f"\n\n{word}\n\n"
+        # A page is made without the HTML of its guide, and then code may begin where a block of HTML would hold it.
+        code = [block.map for block in MarkdownIt("commonmark", {"html": False}).parse(text) if block.type in ("fence", "code_block")]
+        for block in MarkdownIt("commonmark").parse(text):
+            if block.type != "html_block" or block.level or any(first <= block.map[0] < end for first, end in code):
+                continue
+            first, end = block.map
+            whole = block.content.strip()
+            if PICTURE.match(whole) or app_json.COMMENT.match(whole):  # each picture a paragraph of its own, whatever stands beside it
+                lines[first:end] = ["\n" + PICTURE.sub(hold, app_json.COMMENT.sub("", whole)) + "\n"] + [""] * (end - first - 1)
+        return "\n".join(lines), pictures
+
     def own(self, name):
         """Whether the program has this file, and has it inside its own folder, whatever link stands on the way."""
         path = (self.root / name).resolve()
@@ -169,17 +204,24 @@ class Site:
             if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink() or not self.own(where):
                 self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
                 continue
-            text = re.sub(r"\A(<!--.*?-->\s*)+", "", path.read_text(encoding="utf-8"), flags=re.S).strip()
-            title, _, rest = text.partition("\n")
-            lead, _, rest = rest.strip().partition("\n\n")
-            if not title.startswith("# ") or not lead or lead.startswith("#"):
-                self.fault(f"{where}: must begin with a title and one paragraph")
-                continue
+            text = path.read_text(encoding="utf-8")
+            text, pictures = self.guide(text)
+            title, _, rest = text.strip().partition("\n")
             for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
                 self.fault(f"{where}: {wrong}")
-            body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                           lambda href: self.target(href, where)) for piece in (lead, rest)]
-            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
+            body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
+                          lambda href: self.target(href, where))
+            for word, shown in pictures.items():
+                if f"<p>{word}</p>" not in body:
+                    self.fault(f"{where}: a picture stands where a page cannot show it: put an empty line before and after it")
+                body = body.replace(f"<p>{word}</p>", shown)
+            if self.fact["held"] and app_json.page_names_version(clean(title) + body, self.fact["held"]):
+                self.fault(f"{where}: names version {self.fact['held']}{HELD}")
+            lead = re.match(r"<p>(.*?)</p>\s*", body, re.S)
+            if not title.startswith("# ") or not lead:
+                self.fault(f"{where}: must begin with a title and one paragraph")
+                continue
+            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": lead[1], "body": body[lead.end():]})
 
     def document(self, doc):
         side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)

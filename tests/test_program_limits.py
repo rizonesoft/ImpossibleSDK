@@ -1,5 +1,6 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
+import ctypes
 import os
 import statistics
 import subprocess
@@ -202,6 +203,78 @@ class Verdict(unittest.TestCase):
                                         "GetClientRect.return_value": 1, f"{call}.return_value": 0})
             with self.subTest(call), mock.patch.object(limits.Program, "settle"), self.assertRaises(limits.NotMeasured):
                 program.enlarge()
+
+    def test_a_program_on_a_share_is_measured_from_a_disk_of_windows(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(limits.shutil, "copyfile") as copied:
+            self.assertEqual(limits.near(r"C:\made\Game.exe", folder), r"C:\made\Game.exe")
+            copied.assert_not_called()
+            made = r"\\wsl.localhost\Ubuntu\made\Game.exe"
+            self.assertEqual(limits.near(made, folder), str(Path(folder) / "Game.exe"))
+            copied.assert_called_once_with(made, Path(folder) / "Game.exe")
+
+    @unittest.skipIf(os.name == "nt", "a file cannot be called like a share there")
+    def test_what_is_started_is_the_copy_and_it_is_told_its_own_path(self):
+        import ctypes
+        made, started = r"\\wsl.localhost\Ubuntu\made\Game.exe", []
+
+        def start(command, **how):
+            room, = Path(folder).glob("impossible-limits-*")  # held open as long as it is in use, or another run may sweep it
+            self.assertIn(str(room / "in-use"), [os.path.realpath(f"/proc/self/fd/{one}") for one in os.listdir("/proc/self/fd")])
+            started.append((command, how["executable"], Path(how["executable"]).read_bytes(), Path(how["env"]["LOCALAPPDATA"]).is_dir()))
+            raise limits.NotMeasured("enough")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, "tempdir", folder), \
+                mock.patch.object(limits.subprocess, "Popen", start), mock.patch.object(private_desktop, "require_private_job"), \
+                mock.patch.object(ctypes, "WinDLL", create=True), mock.patch.object(limits.Program, "now", return_value=0), mock.patch("sys.stderr"):
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)  # a file of that very name stands for the share
+            Path(made).write_bytes(b"program")
+            self.assertEqual(limits.inside([made, "--open"], None, limits.LIMITS), 2)
+            self.assertEqual(os.listdir(folder), [made])
+            os.chdir("/")
+        (command, image, held, home), = started
+        self.assertEqual(command, [made, "--open"])
+        self.assertTrue(image.startswith(folder) and image.endswith("Game.exe"), image)
+        self.assertEqual(held, b"program")
+        self.assertTrue(home)
+
+    def test_what_a_stopped_run_left_is_gone_a_day_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rooms = [Path(folder, f"impossible-limits-{name}") for name in ("mine", "old", "going")] + [Path(folder, "other")]
+            for room in rooms:
+                room.mkdir()
+                (room / "Game.exe").write_bytes(b"program")
+                (room / "in-use").touch()
+                os.utime(room, (1, 1) if room.name != "impossible-limits-going" else None)
+            with mock.patch.object(Path, "unlink", side_effect=PermissionError):  # Windows, while its run has it open
+                limits.sweep(rooms[0])
+            self.assertTrue(rooms[1].exists())
+            limits.sweep(rooms[0])
+            self.assertEqual([room.exists() for room in rooms], [True, False, True, True])
+            notes = Path(folder, "impossible-limits-results")  # a person's own, whatever its name
+            notes.mkdir()
+            os.utime(notes, (1, 1))
+            limits.sweep(rooms[0])
+            self.assertTrue(notes.exists())
+            rooms[1].mkdir()
+            (rooms[1] / "in-use").touch()
+            os.utime(rooms[1], (1, 1))
+            with mock.patch.object(limits.shutil, "rmtree"):  # Windows still holds a file of it
+                limits.sweep(rooms[0])
+            self.assertTrue((rooms[1] / "in-use").exists())
+
+    def test_a_program_that_windows_does_not_end_leaves_no_copy(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, "tempdir", folder), mock.patch("private_desktop.require_private_job"), \
+                mock.patch.object(ctypes, "WinDLL", create=True), mock.patch.object(limits, "Program") as program:
+            program.return_value.end.side_effect = limits.NotMeasured("it hangs")
+            program.return_value.close.side_effect = PermissionError("Windows says no")
+            with self.assertRaises(PermissionError):
+                limits.inside([__file__], "start", limits.LIMITS)
+            self.assertEqual(os.listdir(folder), [])
+            with self.assertRaises(PermissionError), mock.patch.object(limits.shutil, "rmtree"):  # and the copy is still held
+                limits.inside([__file__], "start", limits.LIMITS)
+            left, = Path(folder).iterdir()
+            self.assertTrue((left / "in-use").exists())
 
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):

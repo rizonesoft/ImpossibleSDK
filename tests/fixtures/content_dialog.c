@@ -214,6 +214,58 @@ static int geometry(void) {
     CHECK(im_content_dialog_input(&d,&drag,false) && d.offset==D(591));
     drag.kind=IM_INPUT_POINTER_UP;
     CHECK(im_content_dialog_input(&d,&drag,false) && !d.captured);
+    // A pen moves the content as a finger does, a mouse does not.
+    im_fixed after=d.offset;
+    im_input_event pen={.kind=IM_INPUT_POINTER_DOWN,.pointer_id=9,.dev_x=D(90),.dev_y=D(185)}, press=pen;
+    pen.device=IM_DEVICE_PEN;
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.captured);
+    pen.kind=IM_INPUT_POINTER_MOVE;
+    pen.dev_y+=D(40);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after-D(40));
+    pen.dev_y-=D(40);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    pen.kind=IM_INPUT_POINTER_UP;
+    CHECK(im_content_dialog_input(&d,&pen,false) && !d.captured);
+    press.device=IM_DEVICE_MOUSE;
+    CHECK(im_content_dialog_input(&d,&press,false) && !d.captured && d.offset==after);
+    // A child takes the release, and the pen that hovers on moves nothing.
+    pen=press;
+    pen.device=IM_DEVICE_PEN;
+    pen.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.captured);
+    pen.kind=IM_INPUT_POINTER_UP;
+    CHECK(im_content_dialog_input(&d,&pen,true) && !d.captured);
+    pen.kind=IM_INPUT_POINTER_MOVE;
+    pen.dev_y+=D(40);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    // What a child takes of its way is not made up for, and a barrel button that a child sees ends the drag too.
+    pen=press;
+    pen.device=IM_DEVICE_PEN;
+    pen.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.captured);
+    pen.kind=IM_INPUT_POINTER_MOVE;
+    pen.dev_y+=D(30);
+    CHECK(im_content_dialog_input(&d,&pen,true) && d.offset==after);
+    pen.dev_y+=D(10);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after-D(10));
+    pen.dev_y-=D(10);
+    CHECK(im_content_dialog_input(&d,&pen,false) && d.offset==after);
+    pen.pen_flags=IM_PEN_FLAG_BARREL;
+    CHECK(im_content_dialog_input(&d,&pen,true) && !d.captured && d.offset==after);
+    // Its eraser and its barrel button drag nothing, and end a drag that has begun.
+    for (uint32_t flag=IM_PEN_FLAG_BARREL;flag;flag=flag==IM_PEN_FLAG_BARREL ? IM_PEN_FLAG_ERASER : 0) {
+        im_input_event turned=press;
+        turned.device=IM_DEVICE_PEN;
+        turned.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;
+        turned.pen_flags=flag;
+        CHECK(im_content_dialog_input(&d,&turned,false) && !d.captured);
+        turned.pen_flags=0;
+        CHECK(im_content_dialog_input(&d,&turned,false) && d.captured);
+        turned.kind=IM_INPUT_POINTER_MOVE;
+        turned.pen_flags=flag;
+        turned.dev_y+=D(40);
+        CHECK(im_content_dialog_input(&d,&turned,false) && !d.captured && d.offset==after);
+    }
     CHECK(d.layout.buttons[0].bottom==D(275));
     m.width=D(600);
     m.height=D(850);

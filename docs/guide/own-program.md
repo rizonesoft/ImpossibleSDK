@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-23 -->
+<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/program_pages.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
 # A program of your own
 
 Where does your program live? In its own folder and repository, pinned to one commit of the SDK.
@@ -70,7 +70,7 @@ You write the prose, and `python tools/program_pages.py readme ../Hello` writes 
 
 ## Who makes its website?
 
-`python tools/program_pages.py site ../Hello --out site` does, from the same facts. `--links` follows the links that leave it, and ends with 1 when one is gone or nobody answers. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A dead link, a picture that is no good or anything loaded from another host stops the build, and HTML in your text is shown as text.
+`python tools/program_pages.py site ../Hello --out site` does, from the same facts. `--links` follows the links that leave it, and ends with 1 when one is gone or nobody answers. The home page has the words, highlights and screenshots of `app.json`, and its colour comes from `identity/icon-256.png`. Each `docs/guide/<name>.md` becomes a page: it begins with a title and one paragraph. A comment on lines of its own is left out. A `<picture>` like those of the README, with `../screenshots/<name>-dark.png` and `../screenshots/<name>-light.png`, is shown in the theme of the reader; other HTML is shown as text. A dead link, a picture that is no good or anything loaded from another host stops the build.
 
 A new program has `.github/workflows/site.yml`, which builds, audits and publishes the site on every push to main. It waits until `page.address` in `app.json` is set. Choose GitHub Actions as the source and enter your domain under Pages in the settings of the repository.
 
