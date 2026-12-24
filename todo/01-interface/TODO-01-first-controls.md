@@ -1066,9 +1066,9 @@ Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 a
 1. Find what asks for the memory, with a fixture that leaves out one part at a time: the painter, the presenter, the input queue, the accessibility tree. Done when: the part that keeps the memory is named with its number.
 2. Repair it there, or measure in `tools/program_limits.py` what the heap itself holds beside it. Done when: the plain window passes with three spans.
 
-- [ ] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
-- [ ] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
-- [ ] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
+- [x] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
+- [x] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
+- [x] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
 - [ ] Commit: `tools: memory that is lost is found after three spans too`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
