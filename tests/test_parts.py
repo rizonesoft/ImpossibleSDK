@@ -2791,7 +2791,6 @@ class CxxLibc(unittest.TestCase):
                 "    return p;\n"
                 "}\n"
                 "void im_free(void *p) { (void)p; }\n"
-                "void im_exit(int code) { ExitProcess((unsigned int)code); }\n"
                 "bool im_print(const char *s) {\n"
                 "    size_t len = strlen(s);\n"
                 "    if (len > 0 && (((unsigned char)s[0] & 0xC0u) == 0x80u)) bad_chunk = 1;\n"

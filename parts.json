@@ -4,6 +4,7 @@
     "src/console.c",
     "src/text.c",
     "src/file.c",
+    "src/file_open.c",
     "src/fonts.c",
     "src/window.c",
     "src/window_state.h",

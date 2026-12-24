@@ -7,7 +7,8 @@
 extern "C" {
 #endif
 
-/* Which file operation boundary a test fault targets. */
+/* Which file operation boundary a test fault targets. im_file_write, im_file_flush and im_file_move of file.h meet
+   WRITE, WRITE_SHORT, WRITE_ZERO, DISK_FULL, FLUSH and REPLACE too, counted together with the staged writes. */
 typedef enum im_file_fault_kind {
     IM_FILE_FAULT_NONE = 0,
     IM_FILE_FAULT_WRITE = 1,

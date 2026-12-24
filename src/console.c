@@ -26,10 +26,10 @@ static uint32_t decode(const unsigned char **at) {
     return code;
 }
 
-bool im_print(const char *text) {
-    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+static bool print_to(DWORD which, const char *text) {
+    HANDLE out = GetStdHandle(which);
     DWORD mode, done;
-    if (!out || out == INVALID_HANDLE_VALUE) return false;
+    if (!text || !out || out == INVALID_HANDLE_VALUE) return false;
     if (!GetConsoleMode(out, &mode)) { /* a file or a pipe takes the bytes as they are */
         size_t left = 0;
         while (text[left]) left++;
@@ -59,3 +59,7 @@ bool im_print(const char *text) {
     }
     return true;
 }
+
+bool im_print(const char *text) { return print_to(STD_OUTPUT_HANDLE, text); }
+
+bool im_print_error(const char *text) { return print_to(STD_ERROR_HANDLE, text); }

@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Render the SDK's images from their sources: python3 tools/brand.py --os <Impossible OS checkout>
+"""Render the SDK's images: python3 tools/brand.py --os <Impossible OS checkout> --brand <Impossible Brand checkout>
 
-brand/icon/ holds the sources: icon.svg for 48 pixels and up, and a drawing of
-its own for 16, 20, 24 and 32. This writes the PNGs and icon.ico, the wordmarks,
-the README banners, the social preview and the badge, and the picture of our buttons
-beside real WinUI's. The window in the banners is a preview of Impossible UI.
+identity/sdk/ of Impossible Brand holds the identity, and brand/ here is a copy of it that
+tools/family_sync.py keeps in step. Its icon/ has the sources: icon.svg for 48 pixels and up,
+and a drawing of its own for 16, 20, 24 and 32. This writes the PNGs and icon.ico, the wordmarks,
+the README banners, the social preview and the badge there, once all of them are drawn, and here
+the picture of our buttons beside real WinUI's. The window in the banners is a preview of Impossible UI.
 
 Needs rsvg-convert, ImageMagick and a Chromium (CHROME, or Playwright's). The
 interface and code fonts and the wallpaper are read from the checkout's resources, the
 wordmark's font (Plus Jakarta Sans, OFL) from Google Fonts while rendering.
 """
 import argparse
+import ctypes
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 
@@ -23,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "brand"
 SMALL = (16, 20, 24, 32)
 LARGE = (48, 64, 128, 256)
+SHAPES = {"{http://www.w3.org/2000/svg}" + name for name in ("svg", "defs", "linearGradient", "stop", "path", "rect", "circle")}
+WORDS = {"cx", "cy", "d", "fill", "gradientUnits", "height", "id", "offset", "r", "rx", "stop-color", "stop-opacity", "stroke", "stroke-linecap", "stroke-linejoin", "stroke-opacity", "stroke-width", "viewBox", "width", "x", "x1", "x2", "y", "y1", "y2"}  # every attribute the drawings use
 TAG = "One small C kit for Windows programs that Impossible&nbsp;OS will run&nbsp;too."
 
 def icon(size):
@@ -143,12 +150,96 @@ def chromium():
     return given
 
 
+def still(path):
+    """A drawing is put into a page that Chromium opens, so it may hold shapes and gradients of its own and nothing else."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        parts = [] if re.search(r"<[!?]", text) else list(ET.fromstring(text).iter())
+    except ET.ParseError:
+        parts = []
+    if not parts or any(part.tag not in SHAPES or set(part.attrib) - WORDS or any("url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value) for value in part.attrib.values()) for part in parts):
+        raise ValueError(f"{path} holds more than shapes and gradients of its own")
+
+
+# What GitHub itself offers for a clone, whole: a pattern would let another address in, a folder of that name among them.
+ADDRESSES = {start + "rizonesoft/ImpossibleBrand" + end for start in ("https://github.com/", "git@github.com:", "ssh://git@github.com/") for end in ("", ".git")}
+
+
+def identity(checkout):
+    """identity/sdk/ of a checkout of Impossible Brand, or why it is none."""
+    checkout = checkout.resolve()
+    home, build = checkout / "identity/sdk", checkout / "build"
+    told = [subprocess.run(["git", "-C", checkout, *words], capture_output=True, text=True).stdout.strip() if checkout.is_dir() else "" for words in
+            (["rev-parse", "--show-toplevel"], ["remote", "get-url", "origin"], ["ls-files", "identity/sdk/icon/icon.svg"])]
+    # The same place with an account named or a last slash. These are the characters that RFC 3986 gives an account: none of them ends it, so the host follows the @.
+    address = re.sub(r"\Ahttps://[A-Za-z0-9._~%!$&'()*+,;=:-]+@", "https://", told[1]).removesuffix("/")
+    if not told[0] or Path(told[0]).resolve() != checkout or address not in ADDRESSES or not told[2] or not (home / "icon/icon.svg").is_file():
+        raise ValueError(f"{checkout} is no checkout of Impossible Brand with the identity of the SDK")
+    if home.resolve() != home or build.resolve() != build or any(path.is_symlink() for path in home.rglob("*")):
+        raise ValueError(f"{checkout} has a link in identity/sdk or for build")
+    return home
+
+
+def files(folder):
+    return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def exchange(one, other):
+    """Two folders of one disk change places in one step, so neither is ever missing (renameat2 of Linux)."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(one), -100, os.fsencode(other), 2):  # AT_FDCWD twice, RENAME_EXCHANGE
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number), str(other))
+
+
 def main():
+    global BRAND  # everything below reads and writes a folder of its own until all is drawn
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--os", type=Path, required=True, help="a checkout of Impossible OS, for its fonts and wallpaper")
-    resources = (parser.parse_args().os / "resources").resolve()
+    parser.add_argument("--brand", type=Path, required=True, help="a checkout of Impossible Brand, whose identity/sdk/ is drawn again")
+    options = parser.parse_args()
+    resources = (options.os / "resources").resolve()
     if not (resources / "fonts/selawk.ttf").is_file():
         parser.error(f"{resources} does not have the fonts")
+    try:
+        home = identity(options.brand)
+    except ValueError as error:
+        parser.error(str(error))
+    images = ROOT / "docs/images"
+    images.mkdir(exist_ok=True)
+    build = home.parents[1] / "build"  # on the disk of the art, and outside of it: neither Git nor the pack looks there
+    build.mkdir(exist_ok=True)
+    aside = Path(tempfile.mkdtemp(dir=build, prefix="sdk-identity-"))
+    BRAND, spare = aside / "sdk", None  # spare: what the folder here holds when nothing in it is the only copy
+    try:
+        with tempfile.TemporaryDirectory(dir=images, prefix="buttons-") as folder:
+            buttons = Path(folder, "buttons.png")
+            shutil.copytree(home, BRAND)
+            for path in sorted((BRAND / "icon").glob("*.svg")):
+                still(path)
+            before = files(BRAND)
+            draw(resources)
+            comparison(buttons)
+            spare = files(BRAND)
+            exchange(BRAND, home)
+            try:
+                if files(BRAND) != before:  # the old folder is here now, with whatever was saved in it meanwhile
+                    raise SystemExit(f"brand: {home} was changed while this drew, and stays as it is")
+                os.replace(buttons, images / "buttons.png")
+                spare = before
+            except BaseException:
+                exchange(BRAND, home)
+                raise
+    except ValueError as error:
+        parser.error(str(error))
+    finally:
+        if spare in (None, files(BRAND)):
+            shutil.rmtree(aside)
+        else:
+            print(f"brand: {BRAND} holds what was in {home}, or was saved there, while this ran. Nothing deletes it.", file=sys.stderr)
+
+
+def draw(resources):
     chrome, png = chromium(), BRAND / "png"
     png.mkdir(exist_ok=True)
     for size in SMALL + LARGE:
@@ -159,6 +250,7 @@ def main():
         def shot(name, html, width, height, scale, trim):
             source, out = Path(folder, "page.html"), BRAND / f"{name}.png"
             source.write_text(html, encoding="utf-8")
+            out.unlink(missing_ok=True)  # a Chromium that saves nothing ends well too, and the picture from before is no new one
             subprocess.run([chrome, "--headless=new", "--no-sandbox", "--hide-scrollbars", "--allow-file-access-from-files", "--virtual-time-budget=6000", "--default-background-color=00000000",
                             f"--force-device-scale-factor={scale}", f"--window-size={width},{height}", f"--screenshot={out}", source.as_uri()], check=True, capture_output=True, timeout=120)
             subprocess.run(["convert", out, *(["-trim", "+repage", "-bordercolor", "none", "-border", "8"] if trim else []), "-strip", out], check=True, timeout=60)
@@ -168,8 +260,6 @@ def main():
             shot(f"wordmark-{on}", page(resources, icon(128) + word(76, light), light), 1000, 240, 2, True)
             shot(f"badge-{on}", page(resources, badge(light), light), 400, 120, 2, True)
         shot("social-preview", page(resources, banner(1280, 640, False), False, 1280, 640), 1280, 640, 1, False)
-    (ROOT / "docs/images").mkdir(exist_ok=True)
-    comparison(ROOT / "docs/images/buttons.png")
 
 
 if __name__ == "__main__":
