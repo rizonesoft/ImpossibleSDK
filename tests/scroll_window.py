@@ -26,8 +26,8 @@ def state_matrix(specs):
 
 def real(spec):
     """What the released WinUI is asked for, to show what this case shows: always the same ScrollView. It clips without being told, so for
-    ContentClipped nothing is asked. For ContentNotClipped reference/App.xaml.cs takes the clip of its presenter away, which is all that
-    the property does that the package lacks."""
+    ContentClipped nothing is asked. For ContentNotClipped reference/App.xaml.cs takes the clip of its presenter and its round corners
+    away, which is all that the property and its state do that the package lacks."""
     if spec.get("state") not in NOT_IN_PACKAGE:
         return spec
     alone = {key: value for key, value in spec.items() if key != "state"}
