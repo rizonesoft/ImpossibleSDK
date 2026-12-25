@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import math
 import os
 import re
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Iterator, Mapping, Sequence
 
@@ -116,44 +118,42 @@ def _read_local_toml_scratch(local_toml: Path) -> str | None:
     try:
         import tomllib
         data = tomllib.loads(raw)
-        val = (data.get("paths") or {}).get("scratch")
+        paths = data.get("paths")
+        val = paths.get("scratch") if isinstance(paths, dict) else None
         return val.strip() if isinstance(val, str) and val.strip() else None
     except ModuleNotFoundError:
         m = re.search(r'(?m)^\s*scratch\s*=\s*"([^"]+)"', raw)
         return m.group(1).strip() if m and m.group(1).strip() else None
 
 
-def _scratch_base_dir() -> Path | None:
-    """Return a Windows-local drive scratch directory accessible from WSL or Windows, or None."""
+def _scratch_base_dir(repository: Path | None = None) -> Path | None:
+    """Return a Windows-local drive scratch directory accessible from WSL or Windows, or None. The setting of a repository goes first."""
     if os.name == "nt":
         return Path(tempfile.gettempdir())
-    local_toml = SDK_ROOT / ".conclave" / "local.toml"
-    if local_toml.is_file():
-        scratch = _read_local_toml_scratch(local_toml)
-        if scratch:
-            if is_wsl() and private_desktop._is_windows_path(scratch):
-                done = subprocess.run(
-                    ["wslpath", "-u", scratch],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                    check=True,
-                )
-                scratch = done.stdout.strip()
-            cand = Path(scratch)
-            if is_local_windows_drive_dir(cand):
-                return cand
-    for candidate in SCRATCH:
-        if is_local_windows_drive_dir(candidate):
-            return candidate
+    if not is_wsl():
+        return None  # no Windows here, whatever a setting says
+    settings = dict.fromkeys(Path(root).resolve() for root in (repository, SDK_ROOT) if root)
+    # Each place is found only when it is its turn, since any of them can be on a drive that is not there.
+    for find in (*(functools.partial(_read_local_toml_scratch, root / ".conclave/local.toml") for root in settings),
+                 *(functools.partial(str, place) for place in SCRATCH)):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            place = find()
+            if place and private_desktop._is_windows_path(place):
+                place = subprocess.run(["wslpath", "-u", place], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                       timeout=15, check=True).stdout.strip()
+            if not place:
+                continue
+            there = next(each for each in (Path(place), *Path(place).parents) if each.exists())
+            if is_local_windows_drive_dir(there):
+                Path(place).mkdir(parents=True, exist_ok=True)
+                return Path(place)
     return None
 
 
 @contextlib.contextmanager
-def capture_temp_dir(prefix: str = "im-capture-") -> Iterator[Path]:
+def capture_temp_dir(prefix: str = "im-capture-", repository: Path | None = None) -> Iterator[Path]:
     """Create a temporary directory on a Windows-local drive (never a WSL UNC path) and remove it on exit."""
-    base = _scratch_base_dir()
+    base = _scratch_base_dir(repository)
     if base is None:
         if is_wsl():
             raise RuntimeError("no writable Windows-local scratch drive available (refusing WSL UNC /tmp)")
@@ -163,7 +163,13 @@ def capture_temp_dir(prefix: str = "im-capture-") -> Iterator[Path]:
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        for _ in range(50):  # Windows lets go of the file of a program that was ended a moment later
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not tmp.exists():
+                break
+            time.sleep(0.1)
+        else:
+            print(f"{tmp} is still in use, and is left there", file=sys.stderr)
 
 
 def _convert_flagged_args(args: Sequence[str | Path], path_flags: Sequence[str]) -> list[str]:

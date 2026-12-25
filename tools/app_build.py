@@ -359,7 +359,7 @@ def opens_window(data):
     return data[subsystem:subsystem + 2] == b"\2\0" and b"CreateWindowEx" in data
 
 
-def hold_limits(built, out):
+def hold_limits(built, out, program=None):
     """Measure every program with a window and stop the build when one is above a limit of its app.json."""
     import private_desktop
     import program_limits
@@ -382,14 +382,19 @@ def hold_limits(built, out):
     if windows and not errors and not (os.name == "nt" or private_desktop._is_wsl()):
         print("limits of speed and resources: not measured, this computer runs no Windows programs", flush=True)
         return
-    for prog, exe in windows if not errors else ():
+    if windows and not errors:
         try:
-            faults, result = program_limits.hold(exe, prog["limits"])
+            with program_limits.on_windows({prog.get("entry", exe.name): exe for prog, exe, _ in built}, program) as package:
+                for prog, exe in windows:
+                    try:
+                        faults, result = program_limits.hold(package[prog.get("entry", exe.name)], prog["limits"])
+                    except program_limits.NotMeasured as why:
+                        errors.append(f"{prog['name']}: not measured: {why}")
+                        continue
+                    print(f"{prog['name']}: " + ", ".join(program_limits.said(result, name) for name in prog["limits"] if name in result), flush=True)
+                    errors += [f"{prog['name']}: {fault}" for fault in faults]
         except program_limits.NotMeasured as why:
-            errors.append(f"{prog['name']}: not measured: {why}")
-            continue
-        print(f"{prog['name']}: " + ", ".join(program_limits.said(result, name) for name in prog["limits"] if name in result), flush=True)
-        errors += [f"{prog['name']}: {fault}" for fault in faults]
+            errors.append(f"not measured: {why}")
     if errors:
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
 
@@ -446,14 +451,14 @@ def main():
         else:
             subprocess.run(del_cmd, check=True, env=del_env)
     elif args.only_limits:
-        hold_limits(verify_app_manifest(program, out, sdk=SDK), out)
+        hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
     else:
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
         built = verify_app_manifest(program, out, sdk=SDK)
         hold_source(out, built)
         if not args.no_test:
-            hold_limits(built, out)
+            hold_limits(built, out, program)
         hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
 

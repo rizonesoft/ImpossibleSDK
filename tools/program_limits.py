@@ -16,7 +16,9 @@ for 2,700 actions. The share of the window that one hover asks to draw does not 
 that the program does not answer with a picture is printed with 0 answers and is not a fault. On a computer where a
 thread that is ready waits longer than 10 ms for the processor, a time above its limit is no verdict: the program is
 "not measured" (exit code 2), and has to be measured again. The same holds for one that answers too few inputs for
-three whole rounds and is above the limit in those that it answers. A program that draws
+three whole rounds and is above the limit in those that it answers. A program in a folder of WSL starts over the file share
+between WSL and Windows, which can take seconds: tools/app_build.py, which knows every file that a program ships with,
+measures a copy on a disk of Windows. A program that draws
 without end while nothing happens is one: its times are measured, and it never rests.
 
 A program that was built in WSL is copied to a disk of Windows first, where a person has it: Windows reads the first
@@ -112,6 +114,22 @@ def hold(program, limits, arguments=()):
     return judge(result, limits), result
 
 
+@contextlib.contextmanager
+def on_windows(package, repository=None):
+    """The files of a package by their names, for as long as they are measured: from a folder of WSL, in a copy on a disk of Windows, the
+    one that the settings of the repository name or another. For Windows that folder is on the network: each start reads the whole file through it, and none of that is the program's own time."""
+    import private_desktop
+    import windows_capture
+    with contextlib.ExitStack() as stack:
+        try:
+            if private_desktop._is_wsl() and any(private_desktop._wsl_to_win(file).startswith("\\\\") for file in package.values()):
+                folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-", repository))
+                package = {name: Path(shutil.copyfile(file, folder / name)) for name, file in package.items()}
+        except (OSError, RuntimeError, subprocess.SubprocessError) as why:
+            raise NotMeasured(f"no copy on a disk of Windows: {why}") from None
+        yield package
+
+
 def suggest(result):
     """The limits for an app.json: the shared ones, and size and private memory as measured plus a tenth."""
     return {**LIMITS, **{name: -(-result[name] * 11 // 10) for name in app_json.OWN_LIMITS}}
@@ -157,17 +175,30 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None, each=EA
     import private_desktop
     windows = os.name == "nt"
     name = str if windows else private_desktop._wsl_to_win
-    python = [sys.executable] if windows else private_desktop.find_windows_python()
-    command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
+    try:
+        python = [sys.executable] if windows else private_desktop.find_windows_python()
+        script, place = name(Path(__file__).resolve()), name(Path(program).resolve())
+    except (OSError, subprocess.SubprocessError) as why:
+        raise NotMeasured(f"{Path(program).name}: no way to Windows: {why}") from None
+    command = [*python, "-B", script, "--inside", place,
                *(["--only", only] if only else []), "--each", str(each), *(["--whole"] if whole else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--within", str(timeout), "--", *arguments]
     try:  # what runs inside ends itself in time and takes its folder away
         done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout + LONGER, force_private=True, normal_priority=True)
     except subprocess.TimeoutExpired as late:  # it hangs in a call that nothing interrupts, into a share that does not answer: it has been ended
+        cleanup_err = None
         for line in (late.output or "").splitlines():
             if line.startswith("FOLDER ") and re.fullmatch(FOLDER + r"\w+", line.rpartition("\\")[2]):
-                private_desktop.run([*python, "-B", name(Path(__file__).resolve()), "--take-away", line[7:]], timeout=60)
-        raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
+                try:
+                    private_desktop.run([*python, "-B", script, "--take-away", line[7:]], timeout=60)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+                    cleanup_err = err
+        what = f"no end within {timeout} s" if late.timeout == timeout + LONGER else f"no start: {late}"
+        if cleanup_err is not None:
+            what += f" (cleanup failed: {cleanup_err})"
+        raise NotMeasured(f"{Path(program).name}: {what}") from None
+    except (OSError, RuntimeError, subprocess.SubprocessError) as why:
+        raise NotMeasured(f"{Path(program).name}: no start: {why}") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     if done.returncode or not lines:
         raise NotMeasured((done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}")[-800:])

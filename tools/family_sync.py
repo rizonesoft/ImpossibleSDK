@@ -13,6 +13,7 @@ Only repair writes, and only into the one checkout it is given. When nobody answ
 """
 import argparse
 import datetime
+import hashlib
 import html
 import io
 import json
@@ -619,6 +620,65 @@ def _bytes(repo, blobs):
     return found
 
 
+def _beside(row, root):
+    """The README.md that Git keeps beside a copied file, and never one that is a link or behind one."""
+    root = Path(root).resolve()
+    at = root / Path(row["to"]).parent / "README.md"
+    return at if at.is_file() and at.resolve() == at and _said(root, "ls-files", "--", at.relative_to(root).as_posix()).strip() else None
+
+
+def _sum(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def together(family, row, root):
+    """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
+    SHA-256 of each and the one commit of the owner that they are from, which is so only when all of them move at once."""
+    at = _beside(row, root) if row["kind"] == "copy" else None
+    if not at:
+        return [row]
+    text, found = at.read_bytes().decode("utf-8"), []
+    for one in family.data["rows"]:
+        file = Path(root) / one["to"]
+        if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
+                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and _sum(file) in text:
+            found.append(one)
+    return found if row in found else [row]
+
+
+def take_together(family, rows, root):
+    """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
+    root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
+    files = [row for row in rows if at and (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
+    was = {row["to"]: _sum(root / row["to"]) for row in files}
+    before = at.read_bytes().decode("utf-8") if at else ""
+    # One commit that is named there is the one that these very files are from. Another one says something else and stays.
+    named = set(re.findall(r"\b[0-9a-f]{40}\b", before))
+    source = {commit for commit in named
+              if _within(owner.folder, commit, owner.commit) and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
+    for row in rows:
+        take(family, row, root)
+
+    def follow(line):
+        def new(old):
+            same = [to for to, one in was.items() if one == old[0]]
+            if len({_sum(root / to) for to in same}) > 1:  # the same picture before, and not any more
+                same = [to for to in same if Path(to).name in line]
+                if len(same) != 1:
+                    raise RuntimeError(f"{at.relative_to(root).as_posix()} does not say which file a sum is of")
+            return _sum(root / same[0])
+        return re.sub("|".join(was.values()), new, line) if was else line
+    text = "".join(map(follow, before.splitlines(keepends=True)))
+    if text == before:
+        return paths
+    if named:
+        if len(source) != 1:
+            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
+        text = text.replace(*source, owner.commit)
+    program_pages._replace(at, text.encode("utf-8"))
+    return [*paths, at.relative_to(root).as_posix()]
+
+
 def take(family, row, root):
     """Write the owner's files over the copy in a checkout. Where the copy has only some of them, only those are taken."""
     owner, source, to, root = family.repo(row["owner"]), row["from"], row["to"], Path(root).resolve()
@@ -665,18 +725,19 @@ def repair(family, name, root, pins=False, proof=None):
     Each change has to pass the proof, the build and tests of the repository. Without one, nothing is changed and a person is told."""
     import program_repair
     program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
-    left, done, unknown = [], [], []
+    left, done, unknown, settled = [], [], [], []
+    family.open([name])  # before any owner: what another run wrote here meanwhile is then never newer than what is taken now
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
-        if (row["kind"] == "pin") != pins:
+        if (row["kind"] == "pin") != pins or row in settled:
             continue
-        said = f"{row['to']}, taken from {row['owner']}"
+        said, before = f"{row['to']}, taken from {row['owner']}", len(settled)
         word, more = family.judge(row)
         if word == "in step":
             continue
         if word == "in part":
             family.partly.append(f"{said}: {more}")
             continue
-        if word == "unreachable":
+        if word == "unreachable" or getattr(family.repos[row["owner"]], "note", None):  # the last copy may be older than what is here
             unknown.append(f"{said}: {more}")
             continue
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
@@ -691,9 +752,11 @@ def repair(family, name, root, pins=False, proof=None):
         try:
             if row["kind"] == "copy":
                 def change(root, row=row):
-                    take(family, row, root)
+                    rows = together(family, row, root)
+                    settled.extend(one for one in rows if one not in settled)  # with one answer for all, also when it is no
+                    paths = take_together(family, rows, root)
                     prove(proof, root, family.repo(row["owner"]).commit[:8])
-                    return [row["to"]], f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
+                    return paths, f"sync: {', '.join(one['to'] for one in rows)} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
                     with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
@@ -709,12 +772,13 @@ def repair(family, name, root, pins=False, proof=None):
             else:
                 def change(root, row=row):
                     return move_pin(family, row, root, proof)
-            judged = family.repo(name).id(row["to"])
 
-            def still(root, row=row, change=change, judged=judged):
+            def still(root, row=row, change=change):
                 """Another run may have been faster: what it wrote is judged in the next run, and never made older here."""
-                now = _git(root, "rev-parse", "--verify", "-q", f"HEAD:{row['to']}").stdout.strip()
-                return change(root) if now == judged else ([], None, "moved")
+                for one in together(family, row, root):
+                    if _git(root, "rev-parse", "--verify", "-q", f"HEAD:{one['to']}").stdout.strip() != (family.repo(name).id(one["to"]) or ""):
+                        return [], None, "moved"
+                return change(root)
             answer = program_repair.publish(root, still)
             if answer == "moved":
                 unknown.append(f"{said}: it changed meanwhile")
@@ -722,9 +786,10 @@ def repair(family, name, root, pins=False, proof=None):
                 done.append(said)
             else:  # doing it again changes nothing, so the difference has another cause
                 left.append(f"{said}: {word}: {more}")
-        except (RuntimeError, Unreachable, tarfile.TarError, subprocess.SubprocessError) as error:
+        except (RuntimeError, Unreachable, UnicodeDecodeError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
             program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
-            (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
+            more = [one["to"] for one in settled[before:] if one is not row]
+            (unknown if isinstance(error, Unreachable) else left).append(f"{said}{', with ' + ', '.join(more) if more else ''}: {error}")
     return done, left, unknown
 
 

@@ -18,22 +18,21 @@ static BOOL CALLBACK init_err_fls(PINIT_ONCE once, PVOID param, PVOID *ctx) {
     (void)param;
     (void)ctx;
     g_err_fls_idx = FlsAlloc(NULL);
-    return g_err_fls_idx != FLS_OUT_OF_INDEXES;
+    return TRUE; /* asked once: a slot that is free later would make the error of a refused copy look like none */
 }
 
-static void set_last_err(im_clipboard_error err) {
-    if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) &&
-        g_err_fls_idx != FLS_OUT_OF_INDEXES) {
-        FlsSetValue(g_err_fls_idx, (PVOID)(uintptr_t)err);
-    }
+static bool set_last_err(im_clipboard_error err) {
+    return InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) && g_err_fls_idx != FLS_OUT_OF_INDEXES &&
+           FlsSetValue(g_err_fls_idx, (PVOID)((uintptr_t)err + 1u));
 }
 
 im_clipboard_error im_clipboard_last_error(void) {
     if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) &&
         g_err_fls_idx != FLS_OUT_OF_INDEXES) {
-        return (im_clipboard_error)(uintptr_t)FlsGetValue(g_err_fls_idx);
+        uintptr_t kept = (uintptr_t)FlsGetValue(g_err_fls_idx);
+        if (kept) return (im_clipboard_error)(kept - 1u);
     }
-    return IM_CLIPBOARD_OK;
+    return IM_CLIPBOARD_ERR_OUT_OF_MEMORY; /* none was kept, so nothing was done: open_clipboard_bounded */
 }
 
 const char *im_clipboard_error_name(im_clipboard_error err) {
@@ -47,6 +46,7 @@ const char *im_clipboard_error_name(im_clipboard_error err) {
         case IM_CLIPBOARD_ERR_OUT_OF_MEMORY: return "out_of_memory";
         case IM_CLIPBOARD_ERR_PARTIAL:       return "partial";
         case IM_CLIPBOARD_ERR_SYSTEM:        return "system";
+        case IM_CLIPBOARD_ERR_LOST:          return "lost";
         default:                             return "unknown";
     }
 }
@@ -80,8 +80,8 @@ void im_clipboard_files_free(im_clipboard_files *files) {
     files->count = 0u;
 }
 
-/* Test-only fault injection for multi-format copy: 1=prep fail before EmptyClipboard,
-   2=first SetClipboardData fails, 3=second SetClipboardData fails (partial). */
+/* Test-only fault injection: 1=multi-format preparation fails before EmptyClipboard, 2=the first or only
+   SetClipboardData fails, 3=the second SetClipboardData fails (partial), 4=EmptyClipboard fails. */
 static int g_test_fail_stage = 0;
 
 void im_win_clipboard_test_fail_stage(int stage) {
@@ -134,6 +134,8 @@ static uint64_t monotonic_ms(void) {
 static bool open_clipboard_bounded(im_window *owner, HWND *out_hwnd, bool *out_temp) {
     *out_hwnd = NULL;
     *out_temp = false;
+    /* A thread that cannot keep an error could not be told later that its copy lost what was there, so it stops here. */
+    if (!set_last_err(IM_CLIPBOARD_ERR_SYSTEM)) return false;
     HWND hwnd = acquire_owner_hwnd(owner, out_temp);
     if (!hwnd) {
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
@@ -300,18 +302,18 @@ bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len) {
         GlobalFree(h);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
         return false;
     }
-    if (!SetClipboardData(CF_UNICODETEXT, h)) {
+    if (consume_test_fail_stage(2) || !SetClipboardData(CF_UNICODETEXT, h)) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     CloseClipboard();
@@ -582,18 +584,18 @@ bool im_clipboard_set_files(im_window *owner, const char *const *utf8_paths, siz
         GlobalFree(h);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
         return false;
     }
-    if (!SetClipboardData(CF_HDROP, h)) {
+    if (consume_test_fail_stage(2) || !SetClipboardData(CF_HDROP, h)) {
         CloseClipboard();
         GlobalFree(h);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     CloseClipboard();
@@ -715,7 +717,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         GlobalFree(h_text);
         return false;
     }
-    if (!EmptyClipboard()) {
+    if (consume_test_fail_stage(4) || !EmptyClipboard()) {
         CloseClipboard();
         GlobalFree(h_priv);
         GlobalFree(h_text);
@@ -728,7 +730,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         GlobalFree(h_priv);
         GlobalFree(h_text);
         release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+        set_last_err(IM_CLIPBOARD_ERR_LOST);
         return false;
     }
     /* Windows now owns h_priv; if CF_UNICODETEXT fails, free ONLY h_text and report IM_CLIPBOARD_ERR_PARTIAL. */
