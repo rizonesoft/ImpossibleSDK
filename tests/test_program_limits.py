@@ -253,6 +253,27 @@ class Verdict(unittest.TestCase):
         self.assertEqual(len(set(spots[:96])), 96)
         for a, b in zip(spots, spots[1:]):
             self.assertGreater(abs((a & 0xFFFF) - (b & 0xFFFF)), 40)
+        # On a 100%-DPI runner enlarged to 150%, a centered board and toolbar occupy only part of the 12x8 grid.
+        program.width, program.height = 649, 864
+        enlarged = [program.spot(i) for i in range(96)]
+        left = (649 - 399) / 2
+
+        def inside_board(spot):
+            x, y = spot & 0xFFFF, spot >> 16
+            if 34 <= y < 70 and (6 <= x < 98 or 516 <= x < 556 or 600 <= x < 640):
+                return True
+            if 76 <= y < 120 and 302.5 <= x < 346.5:
+                return True
+            return left <= x < left + 399 and 134 <= y < 533
+
+        for start in range(96):
+            hits = sum(inside_board(enlarged[(start + step) % 96]) for step in range(120))
+            self.assertGreaterEqual(hits, 40, f"start={start} hits={hits}")
+        for bx in range(5):
+            for by in range(4):
+                hits = [bx <= ((spots[i] & 0xFFFF) // 20) < bx + 8 and by <= ((spots[i] >> 16) // 20) < by + 5 for i in range(96)]
+                for start in range(96):
+                    self.assertGreaterEqual(sum(hits[(start + step) % 96] for step in range(120)), 49)
 
     def test_a_window_that_windows_does_not_enlarge_is_not_measured(self):
         for call in ("GetWindowRect", "GetDpiForWindow", "SetWindowPos", "GetClientRect"):
