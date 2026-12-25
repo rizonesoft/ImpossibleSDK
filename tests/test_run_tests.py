@@ -37,8 +37,10 @@ def short_limits(source):
         if (isinstance(node, ast.With) and any("Raises" in ast.unparse(item) for item in node.items) or
                 isinstance(node, ast.Try) and any(h.type and "TimeoutExpired" in ast.unparse(h.type) for h in node.handlers)):
             expected |= {id(inner) for inner in ast.walk(node)}
+        elif isinstance(node, ast.FunctionDef) and any(isinstance(c, ast.Constant) and c.value == 124 for c in ast.walk(node)):
+            expected |= {id(inner) for inner in ast.walk(node) if isinstance(inner, ast.Call) and ast.unparse(inner.func) == "private_station.run"}
     given = [(word.value, word.arg) for call in ast.walk(tree) if isinstance(call, ast.Call) and id(call) not in expected and
-             (ast.unparse(call.func) in ("subprocess.run", "private_desktop.run", "_pd.run") or ast.unparse(call.func).endswith(("run_kill_tree", "_run_tree")))
+             (ast.unparse(call.func) in ("subprocess.run", "private_desktop.run", "private_station.run", "_pd.run") or ast.unparse(call.func).endswith(("run_kill_tree", "_run_tree")))
              for word in call.keywords]
     for made in ast.walk(tree):                                     # and what such a helper takes where the call says nothing
         if isinstance(made, ast.FunctionDef) and made.name.endswith("run_kill_tree"):
@@ -61,6 +63,8 @@ class Limits(unittest.TestCase):
         self.assertEqual(short_limits("def _run_kill_tree(x, *, timeout=60): pass\nA._run_kill_tree(x, timeout=30)\nprove._run_tree(x, timeout=1800)\n"), [1, 2])
         self.assertEqual(short_limits("with self.assertRaises(subprocess.TimeoutExpired):\n    subprocess.run(x, timeout=3)\n"), [])
         self.assertEqual(short_limits("try:\n    subprocess.run(x, timeout=3)\nexcept subprocess.TimeoutExpired:\n    pass\n"), [])
+        self.assertEqual(short_limits("private_station.run(x, timeout=90)\n"), [1])
+        self.assertEqual(short_limits("def test_t(self):\n    r = private_station.run(x, timeout=4)\n    self.assertEqual(r.returncode, 124)\n"), [])
 
 
 class Runner(unittest.TestCase):

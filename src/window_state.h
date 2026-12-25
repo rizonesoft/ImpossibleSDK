@@ -30,6 +30,8 @@ typedef struct im_window_state {
     bool changing_caption, caption_repair, caption_fullscreen;
     RECT caption_restore_bounds;
     LONG_PTR caption_restore_style;
+    SIZE caption_restore_client; /* in DIP, at caption_restore_dpi */
+    int caption_restore_dpi; /* 0: the bounds do not have that size */
     unsigned caption_faults; /* Per-window test injection. */
     HWND host_parent;
     const struct im_window_host_ops *host_ops;
@@ -63,6 +65,7 @@ typedef struct im_window_state {
     int dpi_change_depth;
     uint32_t dpi_fit_gen;
     uint32_t dpi_commit_gen;
+    uint32_t size_choice_gen; /* sizes that the app itself asked for */
     bool pending_dpi_fit_on_restore;
     bool registered_open;
     bool opening;

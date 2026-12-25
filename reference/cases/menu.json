@@ -1421,6 +1421,36 @@
       ]
     },
     {
+      "id": "menu-KeyboardFocus",
+      "case_group": "menu",
+      "control": "MenuFlyout",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 208,
+        "height": 120
+      },
+      "state": "KeyboardFocus",
+      "children": [
+        {
+          "control": "MenuFlyoutItem",
+          "properties": {
+            "Text": "Unavailable",
+            "FontFamily": "Selawik",
+            "IsEnabled": false
+          }
+        },
+        {
+          "control": "MenuFlyoutItem",
+          "properties": {
+            "Text": "Open",
+            "FontFamily": "Selawik"
+          }
+        }
+      ]
+    },
+    {
       "id": "menu-keys-enter",
       "case_group": "menu",
       "control": "MenuFlyout",

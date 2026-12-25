@@ -288,6 +288,7 @@ bool im_menu_show(im_menu *m, const im_menu_options *o, const im_menu_item *item
     m->focus = selectable(m,SIZE_MAX,1);
     if (o->touch && m->focus<count && items[m->focus].kind==IM_MENU_SPLIT) m->focus=SIZE_MAX;
     if (m->focus != SIZE_MAX) reveal(m,m->focus);
+    m->keyboard = o->keyboard_open && !o->pointer_open;
     return true;
 }
 
@@ -315,7 +316,9 @@ bool im_menu_activate(im_menu *ctl, size_t index, bool secondary) {
            it before the popup owner translates the anchor to screen space. */
         im_rect row = ctl->rows[index].bounds, v = visible_viewport(ctl);
         if (row.top-ctl->offset < v.top || row.bottom-ctl->offset > v.bottom) {
+            bool frame = ctl->keyboard; /* The row moves into view whoever opens it. Only a key shows the frame. */
             if (!focus(ctl,index,true) || generation != ctl->generation || !enabled(ctl,index)) return false;
+            ctl->keyboard = frame;
         }
         if (!ctl->handler(ctl,IM_MENU_EXPAND,index,ctl->ctx)) return false;
         if (ctl->generation == generation) {
@@ -896,11 +899,6 @@ static bool presenter_fallback(const im_menu *m, const im_palette *p, uint32_t *
 static bool draw_edge(const im_menu *m, im_surface *s, im_rect v, bool down) {
     if (down) v.top = v.bottom-DIP(16);
     else v.bottom = v.top+DIP(16);
-    uint32_t fallback = 0;
-    if (presenter_fallback(m, &s->palette, &fallback))
-        im_fill_argb(s, device_rect(v, s->scale), (im_radii){0}, fallback);
-    else
-        im_fill(s, device_rect(v, s->scale), (im_radii){0}, IM_BRUSH_MenuFlyoutPresenterBackground);
     v.left += (v.right-v.left-DIP(12))/2;
     v.right = v.left+DIP(12);
     v.top += DIP(2);
@@ -929,7 +927,9 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
     else
         im_fill(&s, outer, radius, IM_BRUSH_MenuFlyoutPresenterBackground);
     im_stroke(&s,outer,radius,s.scale,IM_BRUSH_MenuFlyoutPresenterBorderBrush);
-    bool ok = im_layer_push_clip_rect(s.layers,device_rect(v,s.scale));
+    /* The rows end where a scroll edge begins, so the edge shows the presenter's own ground, whichever material that is. */
+    im_rect rows = translate(visible_viewport(m),x,y);
+    bool ok = im_layer_push_clip_rect(s.layers,device_rect(rows,s.scale));
     if (ok) {
         for (size_t i=0; i<m->count && ok; ++i) {
             im_rect b = m->rows[i].bounds;
@@ -938,13 +938,14 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
             if ((int64_t)y-m->offset+b.bottom > INT32_MAX) { ok = false; break; }
             ok = draw_row(m,i,&s,x,y-m->offset,now);
         }
-        if (ok && limit(m) && v.bottom-v.top > DIP(32)) {
-            if (m->offset > 0) ok = draw_edge(m,&s,v,false);
-            if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
-        }
         im_layer_pop_clip(s.layers);
     }
-    if (ok && m->keyboard && m->focus < m->count && m->items[m->focus].kind != IM_MENU_SEPARATOR &&
+    if (ok && limit(m) && v.bottom-v.top > DIP(32)) {
+        if (m->offset > 0) ok = draw_edge(m,&s,v,false);
+        if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
+    }
+    /* An open submenu has the focus, and the frame with it. */
+    if (ok && m->keyboard && m->expanded == SIZE_MAX && m->focus < m->count && m->items[m->focus].kind != IM_MENU_SEPARATOR &&
         (int64_t)y - m->offset + m->rows[m->focus].bounds.bottom <= INT32_MAX) {
         im_rect row_b = translate(m->rows[m->focus].bounds, x, y - m->offset);
         im_rect vis = translate(visible_viewport(m), x, y);

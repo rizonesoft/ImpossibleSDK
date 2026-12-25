@@ -131,7 +131,10 @@ typedef struct im_event {
     uint8_t keypad_digit;         /* 1..9 on IM_KEY_DOWN / IM_KEY_UP of that key of the numeric keypad, also when Num Lock or
                                      Shift makes `key` a navigation key; 0 for every other key, keypad 0 included */
     bool physical_shift;          /* true on IM_KEY_DOWN / IM_KEY_UP while a Shift key is held. With Num Lock on, Windows
-                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there */
+                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there. A keypad
+                                     digit that comes as a navigation key with Num Lock on is taken as proof of a held
+                                     Shift, also when this window never saw it go down. The keyboard sends that for no
+                                     other reason; a program that makes input up can, so trust it as you trust `key` */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */
@@ -317,7 +320,8 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
 /* Resize an open normal top-level window's client area to logical 96-DPI DIP dimensions (1..32767) at its current DPI.
    Returns false and leaves the window unchanged (setting window->last_error) if window is NULL, not open,
    minimized or maximized, dimensions are out of range, below min_width/min_height or above im_window_set_max_size, or native sizing/redraw fails.
-   A change that a pop-up's on_dismiss makes in between stays: a largest size set there also cuts the size that comes back. */
+   A change that a pop-up's on_dismiss makes in between stays: a largest size set there also cuts the size that comes back.
+   In the full screen of im_window_set_caption_fullscreen the window keeps covering its display and has the new size when it leaves. */
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip);
 
 /* Set the largest client size of an open window at 96 DPI (1..32767, 0 clears that axis). A larger client shrinks to it at once,
@@ -353,7 +357,8 @@ bool im_window_get_placement(const im_window *window, im_window_placement *out);
 bool im_window_set_placement(im_window *window, const im_window_placement *placement);
 
 /* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority, but a
-   control of the app keeps the points it shares with a native button, as in a window too narrow for both. */
+   control of the app keeps the points it shares with a native button, as in a window too narrow for both. A window
+   whose least and largest height are the same has no resize border at the top. */
 typedef enum im_caption_hit {
     IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON, IM_CAPTION_CONTROL
 } im_caption_hit;
@@ -373,7 +378,8 @@ typedef struct im_caption_metrics {
    one cannot, and refuses. */
 bool im_window_set_caption(im_window *window, int height_dip, im_caption_test test);
 
-/* Present a normal captioned window across its monitor. Pass false to restore its frame and bounds. */
+/* Present a normal captioned window across its monitor, at every scale that it gets. Pass false to restore its frame and bounds, with the
+   size in DIP that it had, or that im_window_set_client_size gave it meanwhile. */
 bool im_window_set_caption_fullscreen(im_window *window, bool enabled);
 
 /* Query the current native insets for an extended caption after layout, activation or a DPI change. */

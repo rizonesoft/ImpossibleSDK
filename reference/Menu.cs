@@ -183,10 +183,12 @@ public partial class App
         anchor.Focus(FocusState.Keyboard);
         var events = spec.Script is { Count: > 0 } ? new MenuEvents(anchor, menu) : null;
         bool touch = spec.State == "DefaultPadding";
+        // The menu key opens the menu as a user does, and nothing here sets the focus after it.
+        bool keyboard = spec.State == "KeyboardFocus";
         int requests = 0;
         try
         {
-            if (touch)
+            if (touch || keyboard)
             {
                 anchor.AddHandler(UIElement.ContextRequestedEvent,
                     new Windows.Foundation.TypedEventHandler<UIElement, ContextRequestedEventArgs>((_, _) => ++requests), true);
@@ -194,10 +196,11 @@ public partial class App
                 // The first finger of a session can go to Windows itself, and then no request reaches the program: that is no answer of the menu.
                 for (int tries = 1; requests == 0; ++tries)
                 {
-                    if (tries > 3) throw new InvalidOperationException($"{spec.Id}: no hold reached the program, where {Script.InFront()} is in front");
-                    if (tries > 1) Console.Error.WriteLine($"note: {spec.Id}: hold {tries}, the one before it did not reach the program, {Script.InFront()} in front");
+                    if (tries > 3) throw new InvalidOperationException($"{spec.Id}: no {(touch ? "hold" : "menu key")} reached the program, where {Script.InFront()} is in front");
+                    if (tries > 1) Console.Error.WriteLine($"note: {spec.Id}: try {tries}, the one before it did not reach the program, {Script.InFront()} in front");
                     await Script.KeepFrontAsync(window, spec.Id);
-                    await Script.HoldMenuAsync(window, anchor);
+                    if (touch) await Script.HoldMenuAsync(window, anchor);
+                    else Script.SendMenuKey(window, "Application");
                     await Task.Delay(200);
                 }
             }
@@ -206,7 +209,7 @@ public partial class App
             if (await Task.WhenAny(opened.Task, Task.Delay(TimeSpan.FromSeconds(20))) != opened.Task)
                 throw new InvalidOperationException($"{spec.Id}: the menu does not open: state {spec.State}, touch {touch}, {requests} requests, " +
                     $"open {menu.IsOpen}, closed {closed.Task.IsCompleted}, {Script.InFront()} in front");
-            if (touch && requests != 1) throw new InvalidOperationException($"Expected one hold request, got {requests}");
+            if ((touch || keyboard) && requests != 1) throw new InvalidOperationException($"Expected one request, got {requests}");
             DependencyObject? parent = menu.Items[0];
             while (parent != null && parent is not MenuFlyoutPresenter) parent = VisualTreeHelper.GetParent(parent);
             if (parent is not MenuFlyoutPresenter presenter) throw new InvalidOperationException("Missing open presenter");
@@ -234,7 +237,7 @@ public partial class App
                 if (provider.ExpandCollapseState != Microsoft.UI.Xaml.Automation.ExpandCollapseState.Expanded)
                     throw new InvalidOperationException(spec.Id + " did not expand");
             }
-            else if (named = !touch && !string.IsNullOrEmpty(spec.State))
+            else if (named = !touch && !keyboard && !string.IsNullOrEmpty(spec.State))
                 awaited = await ApplyVisualStateAsync(spec.Id, menu.Items[0], spec.State!, false, spec.StoryboardTimeoutMs);
             presenter.UpdateLayout();
             var bitmap = new RenderTargetBitmap();

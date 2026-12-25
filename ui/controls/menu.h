@@ -59,11 +59,14 @@ typedef struct im_menu_options {
     bool pointer_open;
     /* Retain WinUI's inner touch minimum even when the viewport clips split buttons. */
     bool keep_touch_minimum;
-    /* Optional solid ARGB presenter and scroll-edge fallback colours (0 keeps the theme brush)
-       used outside high contrast when live acrylic is unavailable. Copied by value on show;
-       each menu owns its own options. */
+    /* Set when a key opens the menu: the first enabled item then shows its focus frame at once. The context handler sets it for you.
+       It does nothing together with pointer_open. */
+    bool keyboard_open;
+    /* 0xAARRGGBB of the presenter and its scroll edges while acrylic is not drawn, in a light and a dark palette, zero for the
+       theme's own. Each menu copies its own as it opens. A contrast theme takes neither. */
     uint32_t fallback_light, fallback_dark;
-    /* True when live acrylic is painted behind the presenter, keeping the presenter transparent. */
+    /* Set when something else paints the ground of the menu, so that the presenter stays transparent. For a menu flyout, which
+       lets its pop-up paint acrylic or the colour above, it says that the ground is always acrylic. */
     bool live_acrylic;
 } im_menu_options;
 

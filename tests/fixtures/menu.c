@@ -1,6 +1,6 @@
 #include "menu_flyout.h"
-#include "host.h"
 #include "material.h"
+#include "host.h"
 #include "template_data.h"
 #include <string.h>
 #include <stdio.h>
@@ -114,6 +114,233 @@ static bool replace_on_query(const im_command *cmd, void *parameter, void *ctx) 
 
 static void execute(im_command *cmd, void *parameter, void *ctx) {
     if (parameter==ctx && cmd->enabled) ++runs;
+}
+
+static bool glass;
+static im_host_result transparency(void *ctx, bool *enabled) { (void)ctx; *enabled = glass; return IM_HOST_OK; }
+
+enum { SHOT_W = 260, SHOT_H = 200 };
+
+static bool shoot(im_popup_manager *manager, im_palette palette, uint32_t *pixels) {
+    for (int i=0; i<SHOT_W*SHOT_H; ++i) pixels[i] = 0xff808080;
+    im_surface s = {.pixels=pixels,.width=SHOT_W,.height=SHOT_H,.stride=SHOT_W,.scale=IM_ONE,.palette=palette};
+    return im_popup_manager_paint(manager,&s,(im_rect){0,0,D(SHOT_W),D(SHOT_H)},9000);
+}
+
+/* Every pixel of a scroll edge but its arrow has the colour of the presenter beside the rows. */
+static bool even_edge(const uint32_t *pixels, const im_menu_level *level, bool down, uint32_t ground) {
+    im_rect v = level->menu.layout.viewport;
+    /* Within the round corners of the presenter. */
+    int left = (level->bounds.left+v.left)/IM_ONE+8, right = (level->bounds.left+v.right)/IM_ONE-8;
+    int top = (level->bounds.top+(down ? v.bottom-D(16) : v.top))/IM_ONE;
+    int arrow = left+(right-left-12)/2, ink = 0;
+    for (int y=top; y<top+16; ++y) for (int x=left; x<right; ++x) {
+        bool same = pixels[y*SHOT_W+x] == ground;
+        if (x >= arrow-1 && x < arrow+13) ink += !same;
+        else if (!same) return false;
+    }
+    return ink > 3;
+}
+
+/* The ground of a menu with acrylic, without it and in a contrast theme, and the focus frame of the first item. */
+static int check_ground_and_opening(im_menu_options o) {
+    static uint32_t shot[SHOT_W*SHOT_H], plain[SHOT_W*SHOT_H];
+    im_menu_item child = {.label="Child"};
+    im_menu_item list[12];
+    for (int i=0; i<12; ++i) list[i] = (im_menu_item){.label="WWWWWW"};
+    list[0].disabled = true;
+    list[3] = (im_menu_item){.kind=IM_MENU_SUBMENU,.label="More",.children=&child,.count=1};
+    im_host host = {.version=IM_HOST_VERSION,.size=(uint32_t)sizeof(host),.transparency_enabled=transparency};
+    im_popup_manager manager;
+    im_popup_manager_init(&manager,o.alloc,1024*1024,NULL,IM_PEER_NONE);
+    im_popup_mgr_set_host(&manager,&host);
+    o.max_width = D(SHOT_W);
+    o.max_height = D(130);
+    o.reduced_motion = true;
+    im_menu_flyout f = {.manager=&manager,.options=o,.work={0,0,D(SHOT_W),D(SHOT_H)},.source=list,.count=12};
+    im_rect at = {D(20),D(20),D(20),D(20)};
+    im_palette palettes[3] = {o.palette,o.palette,o.palette};
+    palettes[0].theme = IM_LIGHT;
+    palettes[1].theme = IM_DARK;
+    palettes[2].theme = IM_CONTRAST;
+    for (int i=0; i<IM_SLOT_COUNT; ++i) palettes[2].slot[i] = 0xffffff00;
+    palettes[2].slot[IM_SLOT_COLOR_WINDOW] = 0xff102030;
+    for (int theme=0; theme<3; ++theme) for (int live=0; live<2; ++live) {
+        glass = live != 0;
+        f.options.palette = palettes[theme];
+        for (int place=0; place<3; ++place) {
+            uint32_t grounds[2];
+            for (int own=0; own<2; ++own) {
+                f.options.fallback_light = own ? 0xfff9fbfd : 0;
+                f.options.fallback_dark = own ? 0xff2b323c : 0;
+                CHECK(im_menu_flyout_open(&f,at,0));
+                im_menu_level *level = f.levels[0];
+                im_fixed end = level->menu.layout.extent-level->menu.layout.height;
+                CHECK(end > D(60));
+                level->menu.offset = place == 0 ? 0 : place == 1 ? D(47) : end;
+                memcpy(plain,shot,sizeof(shot));
+                CHECK(shoot(&manager,palettes[theme],shot) && level->painted);
+                uint32_t ground = shot[(level->bounds.top/IM_ONE+60)*SHOT_W+level->bounds.left/IM_ONE+2];
+                grounds[own] = ground;
+                if (theme == 2) CHECK(ground == 0x102030);
+                else if (own && !live) CHECK(ground == (theme ? 0x2b323c : 0xf9fbfd));
+                else CHECK(ground != 0x2b323c && ground != 0xf9fbfd);
+                CHECK(place == 0 || even_edge(shot,level,false,ground));
+                CHECK(place == 2 || even_edge(shot,level,true,ground));
+                im_menu_flyout_close(&f);
+            }
+            /* Live acrylic and a contrast theme look the same with colours of the menu's own. */
+            CHECK((live || theme == 2) == !memcmp(plain,shot,sizeof(shot)));
+            CHECK((live || theme == 2) == (grounds[0] == grounds[1]));
+        }
+    }
+    /* Two menus have a colour each, and an open one follows the theme with its selection kept. */
+    glass = false;
+    im_popup_manager others;
+    im_popup_manager_init(&others,o.alloc,1024*1024,NULL,IM_PEER_NONE);
+    im_popup_mgr_set_host(&others,&host);
+    f.options.palette = palettes[0];
+    im_menu_flyout second = {.manager=&others,.options=f.options,.work=f.work,.source=list,.count=12};
+    second.options.fallback_light = 0xff336699;
+    CHECK(im_menu_flyout_open(&f,at,0) && im_menu_flyout_open(&second,at,0));
+    int spot = (f.levels[0]->bounds.top/IM_ONE+20)*SHOT_W+f.levels[0]->bounds.left/IM_ONE+2;
+    CHECK(shoot(&others,palettes[0],shot) && shot[spot] == 0x336699);
+    CHECK(shoot(&manager,palettes[0],shot) && shot[spot] == 0xf9fbfd);
+    im_input_event key = {.kind=IM_INPUT_KEY_DOWN,.key=IM_VK_DOWN,.timestamp_ms=10};
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.levels[0]->menu.focus == 2);
+    f.levels[0]->menu.offset = D(20);
+    /* The surface still has the old theme: the menu paints the ground and its text in one. */
+    for (int k=0; k<4; ++k) {
+        static const uint32_t want[4] = {0x2b323c,0x102030,0x2b323c,0xf9fbfd};
+        static const int next[4] = {1,2,1,0};
+        CHECK(im_menu_flyout_set_palette(&f,&palettes[next[k]]));
+        CHECK(shoot(&manager,palettes[0],shot) && shot[spot] == want[k]);
+        CHECK(f.levels[0]->menu.focus == 2 && f.levels[0]->menu.offset == D(20) && f.options.palette.theme == palettes[next[k]].theme);
+    }
+    glass = true;
+    CHECK(shoot(&manager,palettes[0],shot) && shot[spot] != 0xf9fbfd);
+    glass = false;
+    CHECK(shoot(&manager,palettes[0],shot) && shot[spot] == 0xf9fbfd);
+    im_menu_flyout_close(&f);
+    im_menu_flyout_close(&second);
+    /* A colour for one theme leaves the other alone, and a menu that is still opening blends its own colour in. */
+    second.options.palette = palettes[1];
+    second.options.fallback_dark = 0;
+    CHECK(im_menu_flyout_open(&second,at,0) && shoot(&others,palettes[1],plain));
+    im_menu_flyout_close(&second);
+    second.options.fallback_light = 0;
+    CHECK(im_menu_flyout_open(&second,at,0) && shoot(&others,palettes[1],shot) && shot[spot] == plain[spot]);
+    im_menu_flyout_close(&second);
+    second.options.fallback_dark = 0xffff0000;
+    second.options.reduced_motion = false;
+    CHECK(im_menu_flyout_open(&second,at,0));
+    im_surface half = {.pixels=shot,.width=SHOT_W,.height=SHOT_H,.stride=SHOT_W,.scale=IM_ONE,.palette=palettes[1]};
+    for (int i=0; i<SHOT_W*SHOT_H; ++i) shot[i] = 0;
+    CHECK(im_popup_manager_paint(&others,&half,(im_rect){0,0,D(SHOT_W),D(SHOT_H)},40));
+    CHECK((shot[spot+40*SHOT_W]&0xff0000) && (shot[spot+40*SHOT_W]&0xff0000) != 0xff0000 && !(shot[spot+40*SHOT_W]&0xffff));
+    im_menu_flyout_close(&second);
+    im_popup_manager_destroy(&others);
+
+    /* A key opens the menu with the frame that the arrows draw, on the first item that is enabled. A pointer opens it without. */
+    im_menu_context context;
+    im_menu_context_init(&context,&f,at);
+    key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=20};
+    CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1);
+    im_menu *menu = &f.levels[0]->menu;
+    CHECK(menu->focus == 1 && shoot(&manager,palettes[0],shot));
+    key.key = IM_VK_DOWN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && menu->focus == 2);
+    key.key = IM_VK_UP;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && menu->focus == 1 && !menu->offset);
+    CHECK(shoot(&manager,palettes[0],plain) && !memcmp(plain,shot,sizeof(shot)));
+    /* The key that opens a submenu shows its focus. The pointer that opens it does not. */
+    key.key = IM_VK_DOWN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && im_menu_flyout_input(&f,&key,IM_ONE) && menu->focus == 3);
+    /* Where the left side of the frame of this row is. */
+    im_rect row = menu->rows[3].bounds;
+    int mark = ((f.levels[0]->bounds.top+(row.top+row.bottom)/2-menu->offset)/IM_ONE)*SHOT_W+f.levels[0]->bounds.left/IM_ONE+2;
+    CHECK(shoot(&manager,palettes[0],plain) && plain[mark] != 0xf9fbfd);
+    im_fixed place = menu->offset;
+    f.options.fallback_light = 0xff0000ff; /* for the next opening */
+    key.key = IM_VK_RIGHT;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2 && f.levels[1]->menu.keyboard);
+    im_rect low = f.levels[1]->bounds;
+    int inner = (low.top/IM_ONE+14)*SHOT_W+low.right/IM_ONE-10;
+    int child_mark = (low.top/IM_ONE+(low.bottom-low.top)/(2*IM_ONE))*SHOT_W+low.left/IM_ONE+2;
+    /* One frame at a time, in the submenu now. A new theme reaches both levels and moves neither. */
+    for (int k=0; k<4; ++k) {
+        static const uint32_t want[4] = {0xf9fbfd,0x2b323c,0x102030,0xf9fbfd};
+        static const int next[4] = {0,1,2,0};
+        CHECK(im_menu_flyout_set_palette(&f,&palettes[next[k]]) && shoot(&manager,palettes[0],shot));
+        CHECK(shot[inner] == want[k] && shot[child_mark] != want[k] && shot[mark] == want[k]);
+        CHECK(menu->focus == 3 && menu->offset == place && f.levels[1]->menu.focus == 0 && f.depth == 2);
+    }
+    im_palette wrong = palettes[1];
+    wrong.theme = (im_theme)3;
+    CHECK(!im_menu_flyout_set_palette(&f,&wrong) && !im_menu_flyout_set_palette(&f,NULL));
+    CHECK(shoot(&manager,palettes[0],shot) && shot[inner] == 0xf9fbfd && f.options.palette.theme == IM_LIGHT);
+    /* The item takes its frame back with the key that closes the submenu, and without it under a pointer. */
+    key.key = IM_VK_LEFT;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 1 && menu->focus == 3);
+    CHECK(shoot(&manager,palettes[0],shot) && !memcmp(plain,shot,sizeof(shot)));
+    f.options.fallback_light = 0xfff9fbfd;
+    im_menu_flyout_close(&f);
+    key.key = 0x5d;
+    CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1);
+    menu = &f.levels[0]->menu;
+    im_rect more = menu->rows[3].bounds;
+    im_input_event over = {.kind=IM_INPUT_POINTER_MOVE,.device=IM_DEVICE_MOUSE,.timestamp_ms=100,
+        .dev_x=f.levels[0]->bounds.left+more.left+D(8),.dev_y=f.levels[0]->bounds.top+more.top+D(4)};
+    CHECK(im_menu_flyout_input(&f,&over,IM_ONE) && menu->pending == 3);
+    CHECK(im_menu_flyout_tick(&f,f.levels[0]->popup,600) && f.depth == 2 && !f.levels[1]->menu.keyboard);
+    im_menu_flyout_close(&f);
+    im_input_event press = {.kind=IM_INPUT_SECONDARY_DOWN,.device=IM_DEVICE_MOUSE,.dev_x=D(20),.dev_y=D(20),.timestamp_ms=700};
+    (void)im_menu_context_input(&context,&press,IM_ONE);
+    press.kind = IM_INPUT_SECONDARY_UP;
+    CHECK(im_menu_context_input(&context,&press,IM_ONE) && f.depth == 1 && f.levels[0]->menu.focus == 1);
+    CHECK(shoot(&manager,palettes[0],shot) && memcmp(plain,shot,sizeof(shot)));
+    /* Opened by a pointer, the first arrow shows the frame, and so does the submenu that a key opens. */
+    menu = &f.levels[0]->menu;
+    over.timestamp_ms = 800;
+    over.dev_x = f.levels[0]->bounds.left+more.left+D(8);
+    over.dev_y = f.levels[0]->bounds.top+more.top+D(4);
+    CHECK(im_menu_flyout_input(&f,&over,IM_ONE) && im_menu_flyout_tick(&f,f.levels[0]->popup,1300) && f.depth == 2);
+    CHECK(!menu->keyboard && !f.levels[1]->menu.keyboard);
+    key.key = IM_VK_LEFT;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 1 && menu->keyboard && menu->focus == 3);
+    key.key = IM_VK_RIGHT;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2 && f.levels[1]->menu.keyboard);
+    im_menu_flyout_close(&f);
+    /* A program that sets both flags has a pointer opening. */
+    f.options.keyboard_open = f.options.pointer_open = true;
+    CHECK(im_menu_flyout_open(&f,at,1400) && !f.levels[0]->menu.keyboard);
+    im_menu_flyout_close(&f);
+
+    /* Enter runs the first command at once, however many rows before it cannot be chosen. */
+    for (int i=0; i<11; ++i) list[i] = (im_menu_item){.label="Unavailable",.disabled=true};
+    list[0] = (im_menu_item){.kind=IM_MENU_SEPARATOR};
+    list[11] = (im_menu_item){.kind=IM_MENU_SPLIT,.label="Run",.children=&child,.count=1};
+    f.fallback = handle;
+    key.key = 0x5d;
+    CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1);
+    menu = &f.levels[0]->menu;
+    CHECK(menu->focus == 11 && menu->keyboard && menu->offset > 0);
+    CHECK(menu->rows[11].bounds.bottom-menu->offset <= menu->layout.viewport.bottom);
+    invoked = 0;
+    key.key = IM_VK_RETURN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && !invoked);
+    key.kind = IM_INPUT_KEY_UP;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && invoked == 12);
+    im_menu_flyout_close(&f);
+    invoked = 0;
+    /* A menu with nothing to choose opens without a frame. */
+    list[11].disabled = true;
+    key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=900};
+    CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1 && f.levels[0]->menu.focus == SIZE_MAX);
+    CHECK(shoot(&manager,palettes[0],shot));
+    im_menu_flyout_close(&f);
+    im_popup_manager_destroy(&manager);
+    return 0;
 }
 
 static bool mock_trans_enabled;
@@ -537,6 +764,7 @@ int main(int argc, char **argv) {
     im_menu_layout l;
     im_menu_row rows[5];
     im_menu_item single={.label="Open"};
+    if (check_ground_and_opening(o)) return 1;
     CHECK(im_menu_measure(&o,&single,1,&l,rows));
     CHECK(l.width==D(98) && l.viewport.right-l.viewport.left==D(96));
     CHECK(l.height==D(36) && rows[0].label.left==D(16) && rows[0].label.top==D(9));

@@ -2,7 +2,7 @@
 
 Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
 
-## Detailed Answers (TODO-19 §1, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
+## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
 
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::1::93158be3` -> `D01 T01 §14` [test]: tools/check_control.py rejects raw hex colour literals in ui/controls/*.c; tested by planted fault in tests/test_ui.py.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::2::6418bfa5` -> `D01 T01 §14` [reason]: CTRL_COLOR_* belonged to the legacy OS widget header; SDK controls use compiled WinUI theme tokens from D01 T01 §2/§14.
@@ -32,6 +32,16 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S1::4::b4d17d96` -> `D05 T01 §1` [reason]: SDK TODO sections in todo/05-controls/ already inherit docs/control-contract.md through D05 T01 §1.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S1::5::9e53b48d` -> `D05 T01 §1` [test]: tools/check_control.py and tests/test_ui.py run in build.yml on every push; OS scripts/lint.sh is OS-side.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S1::6::190fc631` -> `D05 T01 §1` [test]: Delivered by D05 T01 §1 commit verified via tools/check_control.py and tests/test_ui.py.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::1::a727c65b` -> `D05 T01 §6` [test]: docs/guide/button.md describes the kinds. tests/button_window.py compares accent, standard, repeat, toggle, hyperlink and icon-only with real WinUI. Split and drop-down belong to D05 T01 §32.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::2::8585b632` -> `D05 T01 §6` [test]: tests/fixtures/button_kinds.c clicks on release inside, on Space and on Enter, binds a command and measures the gap of 8. Enter clicks as it is let go, as WinUI's does.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::3::ccd93227` -> `D05 T01 §6` [test]: ui/controls/button.h has one type for every style and kind. tests/fixtures/button_callers.c uses them from C23 and C++23.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::4::0be156f4` -> `D05 T01 §6` [test]: tests/fixtures/button_kinds.c times a repeat button to the millisecond. The delay of 500 ms and the interval of 33 ms are WinUI's own, not the keyboard rate of the system.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::5::ab33722e` -> `D05 T01 §6` [test]: tests/fixtures/button_kinds.c goes through off, on and indeterminate, and tests/button_window.py compares all twelve states.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::6::d11b0fa7` -> `D05 T01 §6` [need]: D05 T01 §32 owns the split and the drop-down button with their two parts, Alt+Down and F4.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::7::06a55c7d` -> `D05 T01 §6` [test]: tests/fixtures/button_kinds.c opens an address once for each click and reads whether it worked. WinUI has no visited state, so none is drawn, and the program can read that the address was opened.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::8::a25e4e13` -> `D05 T01 §6` [test]: tests/fixtures/button_kinds.c gives a scope its default and cancel button, moves the roles and draws the default one with the accent.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::9::69673014` -> `D05 T01 §6` [reason]: CTRL_BUTTON is Impossible OS code. Its owner replaces the call sites with im_button and removes the old paint path there.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S2::10::5292abb1` -> `D05 T01 §6` [test]: tests/test_control_button.py proves the button family of D05 T01 §6: its kinds, input, scope, commands, peers and drawing.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::1::cde47331` -> `D01 T01 §7` [test]: ui/controls/toggle.c renders compiled WinUI ToggleSwitch template at measured sizes; live-verified in D01 T01 §7.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::2::ec1707e6` -> `D01 T01 §7` [test]: ui/controls/toggle.c supports optional On/Off state content placed by flow direction; tested in tests/test_ui.py.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::3::97858292` -> `D01 T01 §7` [test]: ui/controls/toggle.c toggles on click, Space, and midpoint drag with return below 50%; tested in tests/test_ui.py.

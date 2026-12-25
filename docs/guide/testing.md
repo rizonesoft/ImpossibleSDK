@@ -47,6 +47,8 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 Local tests run on a private desktop, so no window shows on your screen. One thing gets out: when a window there starts Windows' own move or size loop (`SC_MOVE`, `SC_SIZE`, or Move in the system menu), Windows takes the real pointer of the computer to it. `tools/private_desktop.py` sees that as it starts, ends the run with exit code 126, names the window and puts the pointer back. It cannot forbid the first jump from outside the program, so `tools/pointer_rules.py` refuses such a line in `tests/` before a build or a proof runs it. A test that needs the loop runs on a hosted runner or in the test machine and says so on its line: `# real pointer: hosted` or `# real pointer: guest`.
 
+All private desktops share the clipboard of the person. A program that copies runs with `python3 tools/private_station.py -- program.exe` instead, on a window station without a screen, where the program and all that it starts have a clipboard of their own. When no such station can be had, the program does not start and the exit code is 125.
+
 ## How does the local visual page refresh?
 
 `python3 tools/visual_page.py update` selects the newest successful Build push on main reachable through either parent of a merge. The build and comparisons share one Bosun slot. Their ten-minute limit starts when the slot opens. If the comparison misses a case, the previous page stays available. Run `python3 tools/visual_page.py status` to see the published commit and the last error. `python3 tools/visual_page.py prove --commit <full SHA>` proves a publication: it exits 0 only when the page is the one of that commit, every case passed, and Windows itself decodes every picture at the size of its case.

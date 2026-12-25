@@ -1378,10 +1378,13 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
 
     bool under_border = false;
     im_template_value sizing;
-    if (im_states_sample_value(sm, NULL, "BackgroundSizing", now_ms, &sizing) &&
-        sizing.kind == IM_TVAL_ENUM_STR && str_eq(sizing.text, "OuterBorderEdge")) {
-        under_border = true;
+    /* A state of the ToggleButton sets it on the part. The part takes the style's own otherwise. */
+    bool named = im_states_sample_value(sm, "ContentPresenter", "BackgroundSizing", now_ms, &sizing) &&
+                 sizing.kind == IM_TVAL_ENUM_STR;
+    if (!named) {
+        named = im_states_sample_value(sm, NULL, "BackgroundSizing", now_ms, &sizing) && sizing.kind == IM_TVAL_ENUM_STR;
     }
+    under_border = named && str_eq(sizing.text, "OuterBorderEdge");
 
     im_surface local = *surface;
     const im_palette *wp = sm_window_palette(sm);

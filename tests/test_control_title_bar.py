@@ -9,6 +9,7 @@ import unittest
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tools"))
+import kit_objects
 import private_desktop
 
 
@@ -23,15 +24,7 @@ def _ui_sources(root: pathlib.Path) -> list[str]:
 
 
 def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
-    return [
-        cc,
-        "-I", str(root),
-        "-I", str(root / "ui"),
-        "-I", str(root / "parts" / "unicode"),
-        *srcs,
-        str(drv),
-        "-o", str(exe),
-    ]
+    return [cc, *kit_objects.includes(root), *kit_objects.compiled(cc, root, srcs, exe.parent), str(drv), "-o", str(exe)]
 
 
 class TestControlTitleBar(unittest.TestCase):
@@ -138,10 +131,10 @@ int main(int argc, char **argv) {
     e.key=IM_VK_LEFT;
     CHECK(im_title_bar_input(&b,&e,IM_ONE) && counts[0]==2);
     e.key=IM_VK_SPACE; e.mods=0;
-    CHECK(im_title_bar_input(&b,&e,IM_ONE) && b.buttons[0].space_pressed);
+    CHECK(im_title_bar_input(&b,&e,IM_ONE) && b.buttons[0].key_pressed);
     e=(im_input_event){.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_MOUSE,.dev_x=D(56),.dev_y=D(10)};
     CHECK(im_title_bar_input(&b,&e,IM_ONE) && b.focus==IM_TITLE_PANE);
-    CHECK(!b.keyboard_focus && !b.buttons[0].space_pressed && counts[0]==2);
+    CHECK(!b.keyboard_focus && !b.buttons[0].key_pressed && counts[0]==2);
     e.kind=IM_INPUT_POINTER_CANCEL;
     CHECK(im_title_bar_input(&b,&e,IM_ONE));
     e=(im_input_event){.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_TOUCH,.dev_x=D(12),.dev_y=D(76)};

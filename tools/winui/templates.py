@@ -623,6 +623,9 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/ContentDialog_themeresources.xaml", "DefaultContentDialogStyle", "ContentDialog", "IM_TEMPLATE_CONTENT_DIALOG"),
     ("controls/dev/ScrollView/ScrollView.xaml", "DefaultScrollViewStyle", "controls:ScrollView", "IM_TEMPLATE_SCROLL_VIEW"),
     ("controls/dev/CommonStyles/ScrollViewer_themeresources.xaml", "DefaultScrollViewerStyle", "ScrollViewer", "IM_TEMPLATE_SCROLL_VIEWER"),
+    ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle", "RepeatButton", "IM_TEMPLATE_REPEAT_BUTTON"),
+    ("controls/dev/CommonStyles/ToggleButton_themeresources.xaml", "DefaultToggleButtonStyle", "ToggleButton", "IM_TEMPLATE_TOGGLE_BUTTON"),
+    ("controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml", "DefaultHyperlinkButtonStyle", "HyperlinkButton", "IM_TEMPLATE_HYPERLINK_BUTTON"),
     ("controls/dev/InfoBadge/InfoBadge_themeresources.xaml", "DefaultInfoBadgeStyle", "controls:InfoBadge", "IM_TEMPLATE_INFO_BADGE"),
     ("controls/dev/CommonStyles/ScrollBar_themeresources.xaml", "DefaultScrollBarStyle", "ScrollBar", "IM_TEMPLATE_SCROLL_BAR"),
 ]
@@ -1607,6 +1610,10 @@ class Compiler:
                     return {"kind": "IM_TVAL_COLOR", "a": argb_d, "b": argb_l, "c": slot_c if slot_c >= 0 else argb_c, "d": slot_c, "text": key, "fallback": None}
                 if key == "SymbolThemeFontFamily" or (tag == "FontFamily" and "Segoe" in (res_text or "")):
                     return {"kind": "IM_TVAL_ICON_FONT", "a": 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
+                if tag == "BackgroundSizing" and res_text in ("InnerBorderEdge", "OuterBorderEdge"):
+                    if any((self.res_dict.find(theme, key).text or "").strip() != res_text for theme in ("Light", "HighContrast")):
+                        raise TemplateError(f"{file}:{line}: {key!r} is not the same in every theme")
+                    return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": res_text, "fallback": None}
                 if tag in ("FontFamily", "FontWeight", "TextTrimming", "String", "Style", "HorizontalAlignment", "VerticalAlignment", "MenuFlyout", "TextCommandBarFlyout", "ListViewItemPresenterCheckMode"):
                     return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": res_text or key, "fallback": None}
                 raise TemplateError(f"{file}:{line}: unsupported resource {key!r} of type {tag!r}")

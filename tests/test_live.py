@@ -2,6 +2,7 @@
 run in the live job of build.yml (or, to reproduce one, python3 tools/winvm/live.py), and on a desktop only when its owner asks."""
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -452,7 +453,7 @@ class LiveTestBinaryLookup(unittest.TestCase):
         from menu_window import state_matrix
         cases = json.loads((ROOT / "reference/cases/menu.json").read_text())["cases"]
         specs = {s["id"]: s for s in cases if not s.get("script")}
-        self.assertEqual(len({s["id"] for s in state_matrix(specs)}), 61*12)
+        self.assertEqual(len({s["id"] for s in state_matrix(specs)}), 62*12)
         for key, spec in specs.items():
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 list(state_matrix({**specs, key: {**spec, "children": cases[0]["children"], "state": "Invalid"}}))
@@ -4937,6 +4938,64 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_scroll(tmp, out, specs[row["id"]], row, ["FF000000"]*7)
 
+    def compare_button(self, tmp, out, spec, record, colors, link="000000"):
+        import run as ref_run
+        import test_ui
+        from button_window import check_button_dump, check_pixels, lines
+
+        width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
+        self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
+                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+        font = ref_run.to_win_path(ROOT / "fonts/selawk.ttf")
+        source = Path(tmp) / "button.txt"
+        source.write_text("\n".join([*test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, [f"font={font}"]), *lines(spec, link), ""]),
+                          encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        offset = -4 * width * height
+        check_button_dump(spec, run.stdout[:offset], record)
+        check_pixels(spec, (out / record["file"]).read_bytes(), run.stdout[offset:], record)
+
+    def test_live_buttons(self):
+        import run as ref_run
+        from button_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), 26*8)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="buttons-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertCountEqual([row["id"] for row in manifest["cases"]], specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in manifest["cases"]:
+                with self.subTest(case=row["id"]):
+                    self.compare_button(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_button_input(self):
+        """The same mouse, keys, finger and pen on the four kinds of button, WinUI's and the kit's."""
+        import run as ref_run
+        import test_ui
+        from button_window import check_script, script_lines
+        inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
+        specs = {k: v for k, v in inputs.items() if k.startswith("buttons-script-")}
+        self.assertEqual(len(specs), 4)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="buttons-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            rows = json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]
+            self.assertCountEqual([row["id"] for row in rows], specs.keys())
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    spec = specs[row["id"]]
+                    source = Path(tmp) / "script.txt"
+                    source.write_text("\n".join([*test_ui.Drawing._spec_to_control_file_kv(spec, 200, 64, ["FF000000"] * 7, []),
+                                                 *script_lines(spec), ""]), encoding="utf-8")
+                    run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                                          capture_output=True, timeout=60)
+                    check_script(spec, run.stdout, row)
+
     def compare_menu(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -5007,7 +5066,7 @@ class LiveReference(unittest.TestCase):
         from menu_window import state_matrix
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
                  if s["theme"] != "Contrast"}
-        self.assertEqual(len(specs), 61*8)
+        self.assertEqual(len(specs), 62*8)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="menu-") as tmp:
             out = Path(tmp) / "out"
             ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
@@ -5281,7 +5340,7 @@ class LiveReference(unittest.TestCase):
             from menu_window import state_matrix as menu_matrix
             menus = {s["id"]: s for s in menu_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
                      if s["theme"] == "Contrast"}
-            self.assertEqual(len(menus), 61*4)
+            self.assertEqual(len(menus), 62*4)
             contrast.update(menus)
             from dialog_window import state_matrix as dialog_matrix
             dialogs = {s["id"]: s for s in dialog_matrix(ref_run.load_case_specs(ROOT / "reference/cases/content_dialog.json"))
@@ -5298,6 +5357,11 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(scrolls), 15*4)
             contrast.update(scrolls)
+            from button_window import state_matrix as button_matrix
+            buttons = {s["id"]: s for s in button_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
+                       if s["theme"] == "Contrast"}
+            self.assertEqual(len(buttons), 26*4)
+            contrast.update(buttons)
             bars = {s["id"]: s for s in scroll_bar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_bar.json"))
                     if s["theme"] == "Contrast"}
             self.assertEqual(len(bars), 26*4)
@@ -5306,7 +5370,8 @@ class LiveReference(unittest.TestCase):
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
             hc_res = ref_run.run_cmd(str(exe), str(hc_dir), "--contrast-four-controls", "--cases",
-                                     ref_run.to_win_path(case_file), capture_output=True, text=True, timeout=600)
+                                     ref_run.to_win_path(case_file), capture_output=True, text=True,
+                                     timeout=300 + 2*len(contrast))  # about a second for each picture on GitHub, twice that is stuck
             self.assertEqual(hc_res.returncode, 0, hc_res.stdout + hc_res.stderr)
             print(*(line for line in hc_res.stderr.splitlines() if line.startswith("note: ")), sep="\n", file=sys.stderr)
             hc_info = json.loads((hc_dir / "contrast_four.json").read_text(encoding="utf-8"))
@@ -5382,6 +5447,9 @@ class LiveReference(unittest.TestCase):
                 if cid in badges:
                     with self.subTest(case=cid):
                         self.compare_badge(tmp, hc_dir, spec, item, colors)
+                if cid in buttons:
+                    with self.subTest(case=cid):
+                        self.compare_button(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
                     continue
                 if cid in scrolls:
                     with self.subTest(case=cid):
@@ -5914,6 +5982,23 @@ int main(void) {{
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("LIVE_PEERS_PARITY_OK", res.stdout)
 
+    def check_flyouts(self, pf):
+        """Four sides, each flyout on its own, and the focus that goes in and comes back."""
+        by_mode = {p["mode"]: p for p in pf["placements"]}
+        self.assertEqual([p["mode"] for p in pf["placements"]], ["Top", "Bottom", "Left", "Right"], pf["trace"])
+        self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8, pf["trace"])
+        self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8, pf["trace"])
+        self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8, pf["trace"])
+        self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8, pf["trace"])
+        self.assertEqual(pf["focus_events"], ["opened", "closed"], pf["trace"])
+        self.assertEqual(pf["focus"], ["Anchor", "FocusItem", "Anchor"], pf["trace"])
+        return by_mode
+
+    @staticmethod
+    def flyout_steps(pf):
+        """The trace as (milliseconds, step), such as (512, "Opened Bottom")."""
+        return [(int(at), step) for at, step in (re.match(r"(\d+) ms (.+?), focus ", line).groups() for line in pf["trace"])]
+
     def test_live_popup_flyout_matches_winui(self):
         """D05 T01 s3: live WinUI 3 Flyout placement sides and open->focus->close->return match SDK."""
         sys.path.insert(0, str(ROOT / "reference"))
@@ -5923,37 +6008,64 @@ int main(void) {{
             sys.path.pop(0)
         import test_ui
 
+        # What a slow machine does and what a lost event does, planted: a late one is waited for, and one that never comes is named.
+        # The plain one is last: it runs in the window that the failed ones leave behind.
+        missing = {"no-opened": ("Bottom", "Opened", 15), "no-closed": ("Left", "Closed", 2), "no-focus-opened": ("Focus", "Opened", 2), "no-focus-closed": ("Focus", "Closed", 2)}
+        plants = {"late": ["late Closed Top", "late Opened Bottom", "late Opened Focus"], "throw": ["throw Right"],
+                  **{name: [f"no {event} {flyout}" + (" in 2" if seconds == 2 else "")] for name, (flyout, event, seconds) in missing.items()}, "plain": []}
         cases = [{
-            "id": "popup-flyout-live",
-            "control": "Button",
+            "id": "popup-flyout-" + name,
+            "items": events,
+            "control": "ListView",
             "theme": "Light",
             "scale": 1.0,
-            "state": "Normal",
             "case_group": "popup_flyout",
             "frame": {"width": 400, "height": 300, "background": "#FFF3F3F3"},
             "properties": {"Width": 80, "Height": 32},
-        }]
+        } for name, events in plants.items()]
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="im_live_popup_") as td:
             cf = Path(td) / "popup_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out = Path(td) / "out"
             ref_run.run_reference(self._ref_exe, out, cases_path=cf, work_dir=td)
             manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
-            pf = manifest["cases"][0]["popup_flyout"]
-            placements = pf["placements"]
-            self.assertEqual(len(placements), 4)
-            by_mode = {p["mode"]: p for p in placements}
-            for mode in ("Top", "Bottom", "Left", "Right"):
-                self.assertTrue(by_mode[mode]["opened"], f"WinUI Flyout {mode} failed to open")
-            self.assertLessEqual(by_mode["Top"]["flyout_bottom"], by_mode["Top"]["anchor_top"] + 8)
-            self.assertGreaterEqual(by_mode["Bottom"]["flyout_top"], by_mode["Bottom"]["anchor_bottom"] - 8)
-            self.assertLessEqual(by_mode["Left"]["flyout_right"], by_mode["Left"]["anchor_left"] + 8)
-            self.assertGreaterEqual(by_mode["Right"]["flyout_left"], by_mode["Right"]["anchor_right"] - 8)
-            self.assertEqual(pf["focus_events"], ["opened", "closed"])
-            self.assertTrue(pf["focus_moved_in"])
-            self.assertTrue(pf["focus_returned"])
+            told = {row["id"].removeprefix("popup-flyout-"): row["popup_flyout"] for row in manifest["cases"]}
+            self.assertEqual(told.keys(), plants.keys())
+            order = ["Top", "Bottom", "Left", "Right", "Focus"]
+            for name, pf in told.items():
+                with self.subTest(name):
+                    self.assertTrue(pf["restored"], pf)
+                    self.assertEqual(pf["popups_left"], 0, pf)
+            for name, (flyout, event, seconds) in missing.items():
+                with self.subTest(name):
+                    pf = told[name]
+                    self.assertEqual(pf.get("failed"), f"flyout {flyout}: no {event} in {seconds} s", pf["trace"])
+                    steps = self.flyout_steps(pf)
+                    at = {step: when for when, step in steps}
+                    waited = at[f"no {event} {flyout}"] - at[("ShowAt " if event == "Opened" else "Hide ") + flyout]
+                    self.assertTrue(seconds * 1000 - 50 <= waited < seconds * 1000 + 5000, pf["trace"])
+                    # Nothing is shown or measured after it.
+                    self.assertEqual([step for _, step in steps if step.startswith("ShowAt")], ["ShowAt " + one for one in order[:order.index(flyout) + 1]], pf["trace"])
+                    self.assertEqual([p["mode"] for p in pf["placements"]], order[:min(4, order.index(flyout) + (event == "Closed"))], pf["trace"])
+                    self.assertEqual(pf.get("focus"), None if flyout != "Focus" else ["Anchor", "FocusItem"][:1 + (event == "Closed")], pf["trace"])
+            self.assertEqual(told["throw"].get("failed"), "flyout Right: planted", told["throw"]["trace"])
+            self.assertEqual(len(told["throw"]["placements"]), 3, told["throw"]["trace"])
+            for name in ("late", "plain"):
+                with self.subTest(name):
+                    pf = told[name]
+                    self.assertNotIn("failed", pf, pf["trace"])
+                    self.check_flyouts(pf)
+                    late = lambda event, flyout: [f"{event} {flyout} passed on late"] if f"late {event} {flyout}" in plants[name] else []
+                    self.assertEqual([step for _, step in self.flyout_steps(pf)], [step for one in order for step in (
+                        f"ShowAt {one}", f"Opened {one}", *late("Opened", one), f"look {one}", f"Hide {one}", f"Closed {one}", *late("Closed", one))], pf["trace"])
+            at = {step: when for when, step in self.flyout_steps(told["late"])}
+            self.assertGreaterEqual(at["ShowAt Bottom"] - at["Closed Top"], 850, told["late"]["trace"])
+            self.assertGreaterEqual(at["look Bottom"] - at["Opened Bottom"], 850, told["late"]["trace"])
+            for wrong in (["Anchor", "none", "Anchor"], ["Anchor", "Anchor", "Anchor"], ["none", "FocusItem", "Anchor"], ["Anchor", "FocusItem", "none"]):
+                with self.assertRaises(AssertionError):
+                    self.check_flyouts({**told["plain"], "focus": wrong})
             # Cross-check SDK im_placement_compute produces the exact same side ordering on the WinUI anchor geometry.
-            a = by_mode["Top"]
+            a = self.check_flyouts(told["plain"])["Top"]
             driver = f'''
 #include <stdio.h>
 #include "placement.h"

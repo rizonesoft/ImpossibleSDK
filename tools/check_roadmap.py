@@ -14,6 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 1),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
@@ -81,7 +82,7 @@ ROADMAP_SECTION_MAP: dict[tuple[str, int], str] = {
     ("10-platform-services-TODO-01-audio-system.md", 6): "D06 T01 §7",
 }
 
-# Detailed item-level answers for TODO-19 S1, S3, S12, S14 & S22 and TODO-05 S7 & S8 and TODO-06 S7.
+# Detailed item-level answers for TODO-19 S1, S2, S3, S12, S14 & S22 and TODO-05 S7 & S8 and TODO-06 S7.
 DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     # TODO-19 §1 (Control Authoring Contract)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 1, 1): (
@@ -107,6 +108,47 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 1, 6): (
         "test",
         "Delivered by D05 T01 §1 commit verified via tools/check_control.py and tests/test_ui.py.",
+    ),
+    # TODO-19 §2 (Button Family)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 1): (
+        "test",
+        "docs/guide/button.md describes the kinds. tests/button_window.py compares accent, standard, repeat, toggle, hyperlink and icon-only with real WinUI. Split and drop-down belong to D05 T01 §32.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 2): (
+        "test",
+        "tests/fixtures/button_kinds.c clicks on release inside, on Space and on Enter, binds a command and measures the gap of 8. Enter clicks as it is let go, as WinUI's does.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 3): (
+        "test",
+        "ui/controls/button.h has one type for every style and kind. tests/fixtures/button_callers.c uses them from C23 and C++23.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 4): (
+        "test",
+        "tests/fixtures/button_kinds.c times a repeat button to the millisecond. The delay of 500 ms and the interval of 33 ms are WinUI's own, not the keyboard rate of the system.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 5): (
+        "test",
+        "tests/fixtures/button_kinds.c goes through off, on and indeterminate, and tests/button_window.py compares all twelve states.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 6): (
+        "need",
+        "D05 T01 §32 owns the split and the drop-down button with their two parts, Alt+Down and F4.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 7): (
+        "test",
+        "tests/fixtures/button_kinds.c opens an address once for each click and reads whether it worked. WinUI has no visited state, so none is drawn, and the program can read that the address was opened.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 8): (
+        "test",
+        "tests/fixtures/button_kinds.c gives a scope its default and cancel button, moves the roles and draws the default one with the accent.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 9): (
+        "reason",
+        "CTRL_BUTTON is Impossible OS code. Its owner replaces the call sites with im_button and removes the old paint path there.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 10): (
+        "test",
+        "tests/test_control_button.py proves the button family of D05 T01 §6: its kinds, input, scope, commands, peers and drawing.",
     ),
     # TODO-05 §9 (Overlay Scroll Bar)
     ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 1): (
@@ -451,7 +493,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
         "",
         "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
         "",
-        "## Detailed Answers (TODO-19 §1, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
+        "## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
         "",
     ]
 

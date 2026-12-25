@@ -166,8 +166,6 @@ jobs:
           path: ~/.cache/impossible-sdk-archives/${{ steps.archives.outputs.pngsuite }}
           key: pngsuite-${{ steps.archives.outputs.pngsuite }}
       - name: Build and test
-        env:
-          IMPOSSIBLE_LIVE_CLIPBOARD: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: python tools/build.py --shard ${{ matrix.shard }}
       - name: Work list on pull requests
         if: github.event_name == 'pull_request'

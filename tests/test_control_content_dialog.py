@@ -73,6 +73,7 @@ class DialogBehaviour(unittest.TestCase):
         import shutil
         import tempfile
         sys.path.insert(0, str(ROOT / "tools"))
+        import kit_objects
         import private_desktop
 
         cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
@@ -101,9 +102,8 @@ extern "C" bool dialog_cpp_consumer() {
 """, encoding="utf-8")
             consumer = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "ui"),
                         "-I", str(unicode_dir), "-c", str(cpp), "-o", str(obj)]
-            command = [cc, "-std=c23", str(obj), "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
-                       *(str(ROOT / "ui" / path) for path in sources),
-                       str(unicode_dir / "unicode.c"), str(unicode_dir / "unicode_data.c"),
+            kit = [*(ROOT / "ui" / path for path in sources), unicode_dir / "unicode.c", unicode_dir / "unicode_data.c"]
+            command = [cc, "-std=c23", str(obj), *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit, td, ["-std=c23"]),
                        str(ROOT / "samples/gallery/content_dialog.c"), str(ROOT / "tests/fixtures/content_dialog.c"), "-o", str(exe)]
             for cmd in (consumer, command, [str(exe), str(ROOT / "fonts/selawk.ttf"), str(ROOT / "fonts/selawksb.ttf")]):
                 result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)

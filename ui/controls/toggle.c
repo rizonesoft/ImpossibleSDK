@@ -221,39 +221,26 @@ bool im_toggle_set_hover(im_toggle *t, bool hovered, uint32_t now_ms) {
     return tg_sync_common(t, now_ms) || (prev != hovered);
 }
 
-bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect bounds, im_fixed scale,
-                            im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
-    if (out_repaint) *out_repaint = false;
-    if (!t || !ev) return false;
+static im_rect on_touch(im_rect bounds) { return im_touch_target(bounds, IM_TOUCH_MIN_DIP * IM_ONE); }
 
-    if (ev->kind == IM_INPUT_FOCUS_LOST || ev->kind == IM_INPUT_POINTER_CANCEL) {
-        if (ev->kind == IM_INPUT_POINTER_CANCEL && t->pointer_pressed &&
-            ev->pointer_id != t->active_pointer_id) {
-            return false;
-        }
-        if (ev->kind == IM_INPUT_FOCUS_LOST) {
-            t->pointer_over = false;
-            tg_cancel_interaction(t, now_ms, out_repaint);
-            return false;
-        }
-        bool had = t->pointer_pressed || t->dragging;
-        tg_cancel_interaction(t, now_ms, out_repaint);
-        return had;
-    }
+/* The barrel button of a pen is its right button, and the eraser is no tip: neither presses. */
+static bool on_pen(const im_input_event *ev) { return im_input_pen_is_tip(ev); }
 
-    if (!tg_is_enabled(t)) return false;
-
+static bool on_pointer(im_toggle *t, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                       im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
+    if (ev->device == IM_DEVICE_TOUCH) bounds = on_touch(bounds);
     im_fixed lx = tg_dev_to_logical(ev->dev_x, scale);
     im_fixed ly = tg_dev_to_logical(ev->dev_y, scale);
     im_fixed travel = IM_TOGGLE_KNOB_TRAVEL_DIP * IM_ONE;
     im_fixed threshold = IM_TOGGLE_DRAG_THRESHOLD_DIP * IM_ONE;
 
     switch (ev->kind) {
+    case IM_INPUT_POINTER_LEAVE:
     case IM_INPUT_POINTER_MOVE: {
-        bool inside = tg_rect_contains(bounds, lx, ly);
+        bool inside = ev->kind == IM_INPUT_POINTER_MOVE && tg_rect_contains(bounds, lx, ly);
         bool prev_over = t->pointer_over;
         t->pointer_over = inside;
-        if (t->pointer_pressed && ev->pointer_id == t->active_pointer_id) {
+        if (ev->kind == IM_INPUT_POINTER_MOVE && t->pointer_pressed && ev->pointer_id == t->active_pointer_id) {
             int64_t dx64 = (int64_t)lx - (int64_t)t->press_logical_x;
             if (tg_is_rtl(t)) dx64 = -dx64;
             int64_t abs_dx64 = dx64 < 0 ? -dx64 : dx64;
@@ -278,6 +265,7 @@ bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect boun
     }
 
     case IM_INPUT_POINTER_DOWN: {
+        if (ev->device == IM_DEVICE_PEN && !on_pen(ev)) return false;
         if (!tg_rect_contains(bounds, lx, ly)) return false;
         if (focus && t->node) {
             bool destroyed = false;
@@ -315,7 +303,7 @@ bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect boun
         }
         t->pointer_pressed = false;
         t->dragging = false;
-        t->pointer_over = inside;
+        t->pointer_over = inside && ev->device != IM_DEVICE_TOUCH;
         t->is_on = new_on;
         if (!was_dragging) {
             t->drag_offset = new_on ? travel : 0;
@@ -331,6 +319,15 @@ bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect boun
         return true;
     }
 
+    default:
+        return false;
+    }
+}
+
+static bool on_key(im_toggle *t, const im_input_event *ev, uint32_t now_ms, bool *out_repaint) {
+    im_fixed travel = IM_TOGGLE_KNOB_TRAVEL_DIP * IM_ONE;
+
+    switch (ev->kind) {
     case IM_INPUT_KEY_DOWN: {
         if (ev->key == IM_VK_SPACE) {
             if (t->space_pressed) return true;
@@ -365,6 +362,34 @@ bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect boun
     default:
         return false;
     }
+}
+
+bool im_toggle_handle_event(im_toggle *t, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                            im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
+    if (out_repaint) *out_repaint = false;
+    if (!t || !ev) return false;
+
+    if (ev->kind == IM_INPUT_FOCUS_LOST || ev->kind == IM_INPUT_POINTER_CANCEL) {
+        if (ev->kind == IM_INPUT_POINTER_CANCEL && t->pointer_pressed &&
+            ev->pointer_id != t->active_pointer_id) {
+            return false;
+        }
+        if (ev->kind == IM_INPUT_FOCUS_LOST) {
+            t->pointer_over = false;
+            tg_cancel_interaction(t, now_ms, out_repaint);
+            return false;
+        }
+        bool had = t->pointer_pressed || t->dragging;
+        tg_cancel_interaction(t, now_ms, out_repaint);
+        return had;
+    }
+
+    if (!tg_is_enabled(t)) return false;
+
+    if (ev->kind == IM_INPUT_KEY_DOWN || ev->kind == IM_INPUT_KEY_UP || ev->kind == IM_INPUT_TEXT) {
+        return on_key(t, ev, now_ms, out_repaint);
+    }
+    return on_pointer(t, ev, bounds, scale, focus, now_ms, out_repaint);
 }
 
 bool im_toggle_next_delay_ms(const im_toggle *t, uint32_t now_ms, uint32_t *out_delay_ms) {

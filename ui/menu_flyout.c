@@ -1,6 +1,5 @@
 /* Window-owned bridge from the portable presenter to the command and popup services. */
 #include "menu_flyout.h"
-#include "host.h"
 
 typedef struct im_menu_link {
     im_menu_flyout *owner;
@@ -278,6 +277,8 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
         im_menu *parent = &f->levels[f->depth-1]->menu;
         parent->expanded = SIZE_MAX;
         parent->pending = SIZE_MAX;
+        /* The item takes the focus back, with its frame if a key closed the submenu. */
+        parent->keyboard = f->keyed;
     }
     size_t depth = f->depth;
     uint64_t generation = f->generation;
@@ -288,6 +289,13 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
         if (parent->menu.tree)
             (void)im_menu_sync_peers(&parent->menu,parent->bounds.left,parent->bounds.top);
     }
+}
+
+bool im_menu_flyout_set_palette(im_menu_flyout *f, const im_palette *palette) {
+    if (!f || !palette || (unsigned)palette->theme > IM_CONTRAST) return false;
+    f->options.palette = *palette;
+    for (size_t i=0; i<f->depth; ++i) f->levels[i]->menu.options.palette = *palette;
+    return true;
 }
 
 void im_menu_flyout_close(im_menu_flyout *f) {
@@ -357,15 +365,7 @@ static void paint_level(im_surface *s, im_rect bounds, im_fixed progress, IM_CON
     int64_t x = (int64_t)bounds.left*IM_ONE/s->scale;
     int64_t y = (int64_t)bounds.top*IM_ONE/s->scale;
     if (x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX) return;
-    bool host_trans = true;
-    if (level->owner->manager->host) {
-        bool t = true;
-        if (im_host_transparency_enabled(level->owner->manager->host, &t) == IM_HOST_OK) host_trans = t;
-    }
-    bool saved = level->menu.options.live_acrylic;
-    level->menu.options.live_acrylic = level->owner->options.live_acrylic || host_trans;
-    level->painted = im_menu_draw(&level->menu, s, (im_fixed)x, (im_fixed)y, level->owner->now_ms);
-    level->menu.options.live_acrylic = saved;
+    level->painted = im_menu_draw(&level->menu,s,(im_fixed)x,(im_fixed)y,level->owner->now_ms);
 }
 
 static im_popup_rect logical(im_rect rect) {
@@ -410,12 +410,20 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         if (!again) break;
     }
     im_menu *m = &level->menu;
-    im_menu_options options = f->options;
+    /* A submenu looks like the menu it opens from, whatever the application has set for the next opening since. */
+    im_menu_options options = d ? f->levels[d-1]->menu.options : f->options;
     int64_t width = (int64_t)f->work.right - f->work.left;
     int64_t height = (int64_t)f->work.bottom - f->work.top;
     if (width <= 0 || height <= 0) goto fail;
     if (width < options.max_width) options.max_width = (im_fixed)width;
     if (height < options.max_height) options.max_height = (im_fixed)height;
+    if (d) {
+        options.keyboard_open = f->keyed;
+        options.pointer_open = !f->keyed;
+    }
+    /* The pop-up paints the ground of a level, acrylic or solid, and blends it in as the level opens. */
+    if (options.live_acrylic && !d) options.fallback_light = options.fallback_dark = 0;
+    options.live_acrylic = true;
     if (!im_menu_show(m,&options,level->items,count,level->rows,action,level)) goto fail;
     if (!bind_keys(level)) goto fail;
     im_popup_monitor monitor = {logical(f->work),96};
@@ -439,7 +447,8 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
            to its primary button. Its provider reports that button's focus. */
         .initial_focus_peer=m->focus>=count ? IM_PEER_NONE :
             (!d && options.pointer_open && m->items[m->focus].kind==IM_MENU_SPLIT) ? m->peer : m->rows[m->focus].peer,
-        .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level
+        .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level,
+        .palette=&m->options.palette,.fallback_light=options.fallback_light,.fallback_dark=options.fallback_dark
     };
     if (!im_popup_mgr_open(f->manager,&desc,f->now_ms,&level->popup) ||
         !im_popup_mgr_is_open(f->manager,level->popup)) goto fail;
@@ -471,6 +480,7 @@ bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
     f->preparing = true;
     ++f->generation;
     f->now_ms = now_ms;
+    f->keyed = f->options.keyboard_open;
     bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,IM_PEER_NONE);
     if (!ok) unsubscribe(f);
     f->preparing = false;
@@ -480,6 +490,8 @@ bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
 bool im_menu_flyout_input(im_menu_flyout *f, const im_input_event *e, im_fixed scale) {
     if (!f || !f->depth || !e || scale <= 0) return false;
     f->now_ms = e->timestamp_ms;
+    if (e->kind == IM_INPUT_KEY_DOWN || e->kind == IM_INPUT_KEY_UP || e->kind == IM_INPUT_TEXT) f->keyed = true;
+    else if (e->kind <= IM_INPUT_POINTER_WHEEL) f->keyed = false;
     if (e->kind == IM_INPUT_FOCUS_LOST) {
         im_menu_flyout_close(f);
         return true;
@@ -611,9 +623,8 @@ static bool request_menu(im_menu_context *context, im_menu_trigger origin, im_re
     }
     f->options.touch = touch;
     f->options.pointer_open = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
-    bool ok = im_menu_flyout_open(f,anchor,now);
-    if (ok && !f->options.pointer_open && f->depth) f->levels[0]->menu.keyboard = true;
-    return ok;
+    f->options.keyboard_open = !f->options.pointer_open;
+    return im_menu_flyout_open(f,anchor,now);
 }
 
 static void context_gesture(const im_gesture_event *event, IM_CONTEXT void *ctx) {

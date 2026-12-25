@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=6 sources=tools/contribute.py reviewed=2026-12-24 -->
+<!-- page: group="Guide" order=6 sources=tools/contribute.py reviewed=2026-12-25 -->
 # Adding to the SDK from a program
 
 What if your program needs something a second program could use? Build it in the SDK, then move your program's pin.
@@ -12,7 +12,7 @@ python3 ../SDK/tools/contribute.py start
 python3 ../SDK/tools/contribute.py finish <folder>
 ```
 
-Make and commit the change in the folder that `start` prints. `finish` puts it together with the newest main, builds it, makes the generated plan and the sizes in `README.md` again and runs the checks that take a moment. No test runs on your machine. Then it pushes the result to a branch of its own, where GitHub builds it and runs the whole suite. That takes about an hour and a half, so let it wait in the background, and never inside `bosun run`: there it would hold a place in your computer's queue all that time. Its own build takes a place by itself. If a job fails, `finish` stops and names what failed. When all is green, it puts the commit on main and pins your program to it.
+Make and commit the change in the folder that `start` prints. `finish` puts it together with the newest main, builds it, makes the generated plan and the sizes in `README.md` again and runs the checks that take a moment. No test runs on your machine. Then it pushes the result to a branch of its own, where GitHub builds it and runs the whole suite. That takes about half an hour once GitHub has machines free, so let it wait in the background, and never inside `bosun run`: there it would hold a place in your computer's queue all that time. Its own build takes a place by itself. If a job fails, `finish` stops and names what failed. When all is green, it puts the commit on main and pins your program to it.
 
 Is another contribution being proven that has to do with yours? Then they stand in line. That is one that changes a file you changed too, a file that names one of yours, or one that yours names (by its path, or by its bare name where only one file has it). `finish` builds yours on top of the last such one, so each needs one proof, and yours goes to main right after it. Only when the other one fails, or was stopped and not started again for ten minutes, is yours proven once more without it. A failure of the two together is told to you once the other one is on main, because until then it may be the other one's fault.
 

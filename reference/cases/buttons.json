@@ -1,0 +1,1133 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "repeat_button-Normal",
+      "case_group": "repeat_button",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up",
+        "IsTabStop": false
+      },
+      "state": "Normal"
+    },
+    {
+      "id": "repeat_button-PointerOver",
+      "case_group": "repeat_button",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up",
+        "IsTabStop": false
+      },
+      "state": "PointerOver"
+    },
+    {
+      "id": "repeat_button-Pressed",
+      "case_group": "repeat_button",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up",
+        "IsTabStop": false
+      },
+      "state": "Pressed"
+    },
+    {
+      "id": "repeat_button-Disabled",
+      "case_group": "repeat_button",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up",
+        "IsTabStop": false,
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "id": "toggle_button-Normal",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "Normal"
+    },
+    {
+      "id": "toggle_button-PointerOver",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "PointerOver"
+    },
+    {
+      "id": "toggle_button-Pressed",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "Pressed"
+    },
+    {
+      "id": "toggle_button-Disabled",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "id": "toggle_button-Checked",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "Checked"
+    },
+    {
+      "id": "toggle_button-CheckedPointerOver",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "CheckedPointerOver"
+    },
+    {
+      "id": "toggle_button-CheckedPressed",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "CheckedPressed"
+    },
+    {
+      "id": "toggle_button-CheckedDisabled",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true,
+        "IsEnabled": false
+      },
+      "state": "CheckedDisabled"
+    },
+    {
+      "id": "toggle_button-Indeterminate",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "Indeterminate"
+    },
+    {
+      "id": "toggle_button-IndeterminatePointerOver",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "IndeterminatePointerOver"
+    },
+    {
+      "id": "toggle_button-IndeterminatePressed",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "IndeterminatePressed"
+    },
+    {
+      "id": "toggle_button-IndeterminateDisabled",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null,
+        "IsEnabled": false
+      },
+      "state": "IndeterminateDisabled"
+    },
+    {
+      "id": "hyperlink_button-Normal",
+      "case_group": "hyperlink_button",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more",
+        "IsTabStop": false
+      },
+      "state": "Normal"
+    },
+    {
+      "id": "hyperlink_button-PointerOver",
+      "case_group": "hyperlink_button",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more",
+        "IsTabStop": false
+      },
+      "state": "PointerOver"
+    },
+    {
+      "id": "hyperlink_button-Pressed",
+      "case_group": "hyperlink_button",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more",
+        "IsTabStop": false
+      },
+      "state": "Pressed"
+    },
+    {
+      "id": "hyperlink_button-Disabled",
+      "case_group": "hyperlink_button",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more",
+        "IsTabStop": false,
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "id": "button-Symbol",
+      "case_group": "button",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutomationProperties.Name": "Back",
+        "IsTabStop": false
+      },
+      "children": [
+        {
+          "control": "Viewbox",
+          "properties": {
+            "Name": "Symbol",
+            "Width": 16,
+            "Height": 16
+          },
+          "children": [
+            {
+              "control": "PathIcon",
+              "properties": {
+                "Data": "M10 4L10 12L6 8Z",
+                "Width": 16,
+                "Height": 16
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "button-SymbolLabel",
+      "case_group": "button",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutomationProperties.Name": "Back",
+        "IsTabStop": false
+      },
+      "children": [
+        {
+          "control": "StackPanel",
+          "properties": {
+            "Orientation": "Horizontal",
+            "Spacing": 8
+          },
+          "children": [
+            {
+              "control": "Viewbox",
+              "properties": {
+                "Name": "Symbol",
+                "Width": 16,
+                "Height": 16
+              },
+              "children": [
+                {
+                  "control": "PathIcon",
+                  "properties": {
+                    "Data": "M10 4L10 12L6 8Z",
+                    "Width": 16,
+                    "Height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "control": "TextBlock",
+              "properties": {
+                "Text": "Back",
+                "VerticalAlignment": "Center"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "button-SymbolLabelRtl",
+      "case_group": "button",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutomationProperties.Name": "Back",
+        "IsTabStop": false
+      },
+      "children": [
+        {
+          "control": "StackPanel",
+          "properties": {
+            "Orientation": "Horizontal",
+            "Spacing": 8
+          },
+          "children": [
+            {
+              "control": "Viewbox",
+              "properties": {
+                "Name": "Symbol",
+                "Width": 16,
+                "Height": 16
+              },
+              "children": [
+                {
+                  "control": "PathIcon",
+                  "properties": {
+                    "Data": "M10 4L10 12L6 8Z",
+                    "Width": 16,
+                    "Height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "control": "TextBlock",
+              "properties": {
+                "Text": "Back",
+                "VerticalAlignment": "Center"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "repeat_button-Focus",
+      "case_group": "repeat_button",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up"
+      },
+      "script": [
+        {
+          "action": "focus"
+        }
+      ]
+    },
+    {
+      "id": "toggle_button-Focus",
+      "case_group": "toggle_button",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite"
+      },
+      "script": [
+        {
+          "action": "focus"
+        }
+      ]
+    },
+    {
+      "id": "hyperlink_button-Focus",
+      "case_group": "hyperlink_button",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more"
+      },
+      "script": [
+        {
+          "action": "focus"
+        }
+      ]
+    },
+    {
+      "id": "buttons-script-Button",
+      "case_group": "buttons-script",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Save",
+        "Name": "Scripted"
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Enter"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    },
+    {
+      "id": "buttons-script-RepeatButton",
+      "case_group": "buttons-script",
+      "control": "RepeatButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Step up",
+        "Name": "Scripted"
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Enter"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    },
+    {
+      "id": "buttons-script-ToggleButton",
+      "case_group": "buttons-script",
+      "control": "ToggleButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "Name": "Scripted",
+        "IsThreeState": true
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Enter"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    },
+    {
+      "id": "buttons-script-HyperlinkButton",
+      "case_group": "buttons-script",
+      "control": "HyperlinkButton",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Read more",
+        "Name": "Scripted"
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Enter"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    }
+  ]
+}

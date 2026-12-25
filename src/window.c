@@ -756,6 +756,23 @@ static bool window_is_live(const im_window *window) {
            !window->state->closing && !window->state->close_pending;
 }
 
+/* A window in caption full screen has the size of its display, whatever scale and mode that gets. A minimized one is owed it, and so is
+   one that Windows does not tell its display or does not move: it is tried again when the window is restored or activated, and at the next
+   change of display or scale. */
+static void cover_display(im_window *window, HWND handle) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    const RECT *r = &monitor.rcMonitor;
+    st->pending_dpi_fit_on_restore = true;
+    if ((GetWindowLongPtrW(handle, GWL_STYLE) & WS_MINIMIZE) || consume_dpi_fit_fault(&g_dpi_fit_fail_window_rect) ||
+        !GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    st->pending_dpi_fit_on_restore = false; /* before the move, whose WM_SIZE would do it all again */
+    bool moved = !consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos) &&
+                 SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!moved && window->state == st && st->instance_id == sid) st->pending_dpi_fit_on_restore = true;
+}
+
 static BOOL CALLBACK find_monitor(HMONITOR monitor, HDC dc, LPRECT bounds, LPARAM context) {
     (void)dc;
     (void)bounds;
@@ -1611,14 +1628,16 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     bool logical = (mods & IM_MOD_SHIFT) != 0;
     if (!st) return logical;
     bool shift = key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT;
-    /* The first message of a digit held while the keyboard came here is news, and so is a repeat of another digit. */
-    if (!st->shift_known || (st->shift_digit && digit != st->shift_digit)) repeat = false;
-    if (shift || (down && digit)) st->shift_known = true; /* no other key tells anything of Shift */
+    /* The first message of a digit held while the keyboard came here is news, its release too, and so is a repeat of another digit. */
+    bool first = !st->shift_known;
+    if (first || (st->shift_digit && digit != st->shift_digit)) repeat = false;
+    if (shift || digit) st->shift_known = true; /* no other key tells anything of Shift */
     if (shift) {
         bool right = key == VK_RSHIFT || (((unsigned)(info >> 16) & 0xFFu) == 0x36u);
         uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
         if (down) {
             st->shift_held |= side;
+            st->shift_released = 0; /* what went up before this one was the person's own */
             st->shift_feigned = false;
         } else {
             st->shift_released |= side;
@@ -1628,7 +1647,7 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     }
     if (logical) {
         st->shift_feigned = false;
-    } else if (down && digit && !repeat) {
+    } else if (digit && (down ? !repeat : first)) {
         st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
         if (st->shift_feigned) {
             if (!st->shift_held) st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
@@ -1639,7 +1658,10 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     if (down && !digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
     if (!logical && !st->shift_feigned) st->shift_held = 0;
     bool held = logical || st->shift_held != 0;
-    if (!down && digit && digit == st->shift_digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    if (!down && digit && digit == st->shift_digit) {
+        st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+        st->shift_feigned = false; /* Windows gives Shift back now, so a key that comes without it has none */
+    }
     return held;
 }
 
@@ -1813,6 +1835,10 @@ dispatch:
     }
     case WM_PAINT: paint(window, handle); break;
     case WM_DISPLAYCHANGE:
+        if (st && st->caption_fullscreen && !st->changing_caption) {
+            cover_display(window, handle);
+            if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
+        }
         send(window, handle, (im_event){.kind = IM_DISPLAYS_CHANGED});
         break;
     case WM_QUERYENDSESSION:
@@ -1913,7 +1939,10 @@ dispatch:
                 m_epoch = st->minimize_epoch;
             }
             if (wide == SIZE_RESTORED && !st->opening && st->dpi_change_depth == 0) {
-                if (st->pending_dpi_fit_on_restore &&
+                if (st->pending_dpi_fit_on_restore && st->caption_fullscreen) {
+                    cover_display(window, handle);
+                    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
+                } else if (st->pending_dpi_fit_on_restore &&
                     (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) == 0) {
                     st->pending_dpi_fit_on_restore = false;
                     bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height,
@@ -2010,6 +2039,13 @@ dispatch:
                 }
             }
         } else if ((act_state == WA_ACTIVE || act_state == WA_CLICKACTIVE) && !minimized) {
+            if (st->caption_fullscreen && st->pending_dpi_fit_on_restore && !st->changing_caption) {
+                cover_display(window, handle);
+                if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+                    use_default = true;
+                    break;
+                }
+            }
             publish_activation_change(window, handle, true, true);
         }
         use_default = true;
@@ -2114,7 +2150,10 @@ dispatch:
                 RECT outer;
                 POINT origin = {0};
                 LONG_PTR style = GetWindowLongPtrW(handle, GWL_STYLE);
-                if (st && st->caption_test && (style & (WS_THICKFRAME | WS_MAXIMIZE)) == WS_THICKFRAME &&
+                /* A window of one height has no edge to size at the top: the caption reaches up to it. */
+                bool one_height = st && st->max_height && st->max_height == window->min_height;
+                if (st && st->caption_test && !one_height &&
+                    (style & (WS_THICKFRAME | WS_MAXIMIZE)) == WS_THICKFRAME &&
                     GetWindowRect(handle, &outer) && ClientToScreen(handle, &origin) && pt.y < origin.x - outer.left)
                     hit = HTTOP;
                 else hit = caption_hit(window, handle, pt.x, pt.y);
@@ -2601,7 +2640,11 @@ dispatch:
             }
         }
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
-        if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
+        if (window->state == st && st && st->instance_id == sid && st->caption_fullscreen) {
+            cover_display(window, handle);
+            /* The display can have as many pixels as before. Then no size changes, which ends a pop-up of the old scale elsewhere. */
+            if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) im_win_popup_dismiss_for_owner(window);
+        } else if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
             if (window->state == st && st && st->instance_id == sid) {
                 st->pending_dpi_fit_on_restore = true;
             }
@@ -3323,6 +3366,15 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
+    if (st->caption_fullscreen) { /* It covers its display until it leaves full screen, and has this size then. */
+        st->caption_restore_client = (SIZE){width_dip, height_dip};
+        st->caption_restore_dpi = 0;
+        st->size_choice_gen++;
+        window->width = width_dip;
+        window->height = height_dip;
+        window->last_error = IM_WINDOW_OK;
+        return true;
+    }
     RECT prev_outer = {0, 0, 0, 0};
     if (!GetWindowRect(handle, &prev_outer)) {
         window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
@@ -3402,6 +3454,7 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
     st->logical_height = height_dip;
     st->pending_dpi_fit_on_restore = false;
     st->dpi_commit_gen++;
+    st->size_choice_gen++;
     window->width = width_dip;
     window->height = height_dip;
     record_normal_rect_if_normal(window, handle);
@@ -3908,10 +3961,17 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
         st->caption_restore_bounds = before;
         st->caption_restore_style = style;
+        st->caption_restore_client = (SIZE){st->logical_width, st->logical_height};
+        st->caption_restore_dpi = st->pending_dpi_fit_on_restore ? 0 : st->current_dpi; /* A size that is owed is not that of the bounds. */
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
     }
+    SIZE client = st->caption_restore_client;
+    bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
+    uint32_t changes = st->dpi_change_gen, choices = st->size_choice_gen;
     st->changing_caption = true;
+    bool owed = st->pending_dpi_fit_on_restore;
+    st->pending_dpi_fit_on_restore = false; /* What was owed is the display, or comes back with caption_restore_client. */
     bool ok = false;
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool full = attempt ? !enabled : enabled;
@@ -3931,6 +3991,29 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
+    if (!ok && enabled && !st->caption_restore_dpi) { /* Back to a window whose size was owed, or chosen on the way. */
+        st->logical_width = st->caption_restore_client.cx;
+        st->logical_height = st->caption_restore_client.cy;
+        st->pending_dpi_fit_on_restore = true;
+    } else if (!ok && owed) {
+        st->pending_dpi_fit_on_restore = true;
+    }
+    /* The bounds are those of another scale, or the way back led to a display of one. A size that a callback chose on the way stays, and
+       the limits are those of now. */
+    if (ok && !enabled && (scaled || st->dpi_change_gen != changes) && st->size_choice_gen == choices) {
+        if (st->max_width && client.cx > st->max_width) client.cx = st->max_width;
+        if (st->max_height && client.cy > st->max_height) client.cy = st->max_height;
+        if (client.cx < window->min_width) client.cx = window->min_width;
+        if (client.cy < window->min_height) client.cy = window->min_height;
+        if (!im_window_set_client_size(window, client.cx, client.cy)) {
+            if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+            if (st->size_choice_gen == choices) { /* Full screen is left all the same. The next change of size tries again. */
+                st->logical_width = client.cx;
+                st->logical_height = client.cy;
+                st->pending_dpi_fit_on_restore = true;
+            }
+        }
+    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }

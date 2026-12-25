@@ -239,7 +239,7 @@ static void test_button_behaviour_and_repeat(void) {
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 320u, &rep);
     check(c1.clicks == 1, "btn cancel suppresses click");
 
-    /* Space hold-release vs Escape cancel; Enter immediate on KeyDown. */
+    /* Space and Enter hold and click on release (ButtonBaseKeyProcess.h), Escape cancels. */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE };
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 400u, &rep);
     check(im_button_visual_state(&b1) == IM_PRESSED && c1.clicks == 1, "Space down holds Pressed");
@@ -257,7 +257,10 @@ static void test_button_behaviour_and_repeat(void) {
 
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN };
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 450u, &rep);
-    check(c1.clicks == 3, "Enter fires immediately on KeyDown");
+    check(c1.clicks == 2 && im_button_visual_state(&b1) == IM_PRESSED, "Enter down holds Pressed");
+    ev.kind = IM_INPUT_KEY_UP;
+    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 455u, &rep);
+    check(c1.clicks == 3 && im_button_visual_state(&b1) != IM_PRESSED, "Enter up fires click");
 
     /* Press and Hover click modes. */
     im_button_set_click_mode(&b2, IM_CLICK_PRESS);
@@ -275,38 +278,39 @@ static void test_button_behaviour_and_repeat(void) {
     (void)im_button_handle_event(&b2, &ev, r, IM_ONE, NULL, 530u, &rep);
     check(c2.clicks == 2, "ClickMode Hover fires on enter");
 
-    /* RepeatButton: 250ms delay, 33ms interval, pause on leave, cancel on IM_INPUT_FOCUS_LOST. */
-    im_button_set_click_mode(&b1, IM_CLICK_RELEASE);
+    /* RepeatButton: 500ms delay (DependencyProperty.cpp), 33ms interval, cancel on IM_INPUT_FOCUS_LOST. */
     im_button_set_repeat(&b1, true, 0u, 0u);
-    check(b1.repeat_delay_ms == 250u && b1.repeat_interval_ms == 33u, "Repeat defaults 250/33");
+    check(b1.repeat_delay_ms == 500u && b1.repeat_interval_ms == 33u, "Repeat defaults 500/33");
     c1.clicks = 0;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE };
     (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1000u, &rep);
     check(c1.clicks == 1, "Repeat Space fires initial click");
     uint32_t delay = 0u;
     check(im_button_next_delay_ms(&b1, 1000u, &delay) && delay == 16u, "Repeat next_delay == 16ms during 83ms BrushTransition");
-    check(im_button_next_delay_ms(&b1, 1100u, &delay) && delay == 150u, "Repeat next_delay == 150ms after transition settles");
-    check(!im_button_step_repeat(&b1, 1249u, &rep) && c1.clicks == 1, "Repeat does not fire before 250ms");
-    check(im_button_step_repeat(&b1, 1250u, &rep) && c1.clicks == 2, "Repeat fires at 250ms");
-    check(im_button_step_repeat(&b1, 1283u, &rep) && c1.clicks == 3, "Repeat fires at +33ms");
+    check(im_button_next_delay_ms(&b1, 1100u, &delay) && delay == 400u, "Repeat next_delay == 400ms after transition settles");
+    check(!im_button_step_repeat(&b1, 1499u, &rep) && c1.clicks == 1, "Repeat does not fire before 500ms");
+    check(im_button_step_repeat(&b1, 1500u, &rep) && c1.clicks == 2, "Repeat fires at 500ms");
+    check(im_button_step_repeat(&b1, 1533u, &rep) && c1.clicks == 3, "Repeat fires at +33ms");
 
     /* Window deactivation (IM_INPUT_FOCUS_LOST) cancels Space repeat without waiting for key-up! */
     ev = (im_input_event){ .kind = IM_INPUT_FOCUS_LOST };
-    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1290u, &rep);
-    check(!im_button_step_repeat(&b1, 1400u, &rep) && c1.clicks == 3, "FOCUS_LOST stops repeat without key-up");
-    check(!im_button_next_delay_ms(&b1, 1400u, &delay), "No repeat timer armed after FOCUS_LOST");
+    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1540u, &rep);
+    check(!im_button_step_repeat(&b1, 1700u, &rep) && c1.clicks == 3, "FOCUS_LOST stops repeat without key-up");
+    check(!im_button_next_delay_ms(&b1, 1700u, &delay), "No repeat timer armed after FOCUS_LOST");
 
     /* Disabled suppression & teardown during callback. */
-    im_button_set_enabled(&b1, false, 1500u);
+    im_button_set_enabled(&b1, false, 1750u);
     check(im_button_visual_state(&b1) == IM_DISABLED, "Disabled state");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN };
-    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1510u, &rep);
+    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1760u, &rep);
     check(c1.clicks == 3, "Disabled ignores Enter");
 
-    im_button_set_enabled(&b1, true, 1600u);
+    im_button_set_enabled(&b1, true, 1800u);
     im_button_set_repeat(&b1, false, 0u, 0u);
     c1.destroy_on_click = true;
-    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1610u, &rep);
+    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1810u, &rep);
+    ev.kind = IM_INPUT_KEY_UP;
+    (void)im_button_handle_event(&b1, &ev, r, IM_ONE, NULL, 1820u, &rep);
     check(c1.clicks == 4 && b1.on_click == NULL, "Teardown inside on_click is safe");
     im_button_destroy(&b2);
 }
@@ -1084,6 +1088,8 @@ static void test_per_control_lifecycle_and_teardown(void) {
     b.on_click = on_btn_teardown; b.on_click_ctx = &td;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN };
     (void)im_button_handle_event(&b, &ev, r, IM_ONE, NULL, 30u, &rep);
+    ev.kind = IM_INPUT_KEY_UP;
+    (void)im_button_handle_event(&b, &ev, r, IM_ONE, NULL, 31u, &rep);
     check(td.fired == 1, "Button self-teardown in on_click survives cleanly");
 
     im_toggle_init(&t, &pal);

@@ -1293,11 +1293,13 @@ Screensavers D01 T01 §4 needs reusable host services through the SDK import bou
 
 **Requested-by:** impossible/sudoku 1797796229640266-fb5c6d
 
-Sudoku §14 needs Shift plus keypad digits 1 to 9 in `src/keys.c:175`. Windows can translate a digit to a navigation key and synthesize a Shift release with Num Lock on. Application shortcuts must still distinguish the physical key and modifier.
+Sudoku §14 needs Shift plus keypad digits 1 to 9 for its digit lock (`lock_shortcut` in `src/keys.c` at Sudoku `d20f2df`). Windows can translate a digit to a navigation key and synthesize a Shift release with Num Lock on. Application shortcuts must still distinguish the physical key and modifier.
 
 **Phase:** 3
 **Needs:** windows-host, display-session
 **Surface:** no
+
+**Corrected 2026-12-25:** Sudoku built the two fields and their tests itself (`e264e763f`, on `main` since 2026-12-22). This section closes them: the gaps that the plan review named, the review of the whole, and the answer to the request. A program that makes input up can claim any key and any Shift, so the fields tell what Windows was sent and are no proof of a person.
 
 **Threat model:** Windows 11 x64, C11, C23, C++23 and Python 3 on Windows and WSL. Window input can be injected, malformed or reordered. Multiple windows share a UI thread and may lose focus or close between transitions. No shared files, filesystem objects or persistent writes. Use the guarded hosted Windows runner for real input.
 
@@ -1307,11 +1309,11 @@ Sudoku §14 needs Shift plus keypad digits 1 to 9 in `src/keys.c:175`. Windows c
 2. Deliver the metadata across the SDK import boundary. Done when: a public consumer reads the digit and physical Shift on press and release.
 
 - [ ] Expose physical keypad identity in `include/impossible/window.h` and `src/window.c`. Done when: keypad digits 1 to 9 retain identity on key down, repeat and key up under both Num Lock settings, even with navigation virtual keys. Dedicated navigation keys, number row and unknown scans never acquire a false keypad digit. Cheaper substitute: checking only VK_NUMPAD1 through VK_NUMPAD9.
-- [ ] Report actual held Shift at both transitions. Done when: left and right Shift, overlap, synthetic release and restoration, genuine release, focus changes and retry do not leave stale state. Preserve logical modifiers, virtual keys, text and shortcut handling. Cheaper substitute: trusting the translated modifier bits alone.
-- [ ] Verify Windows input and compatibility. Done when: the hosted fixture checks both Num Lock states, restores keyboard state on exit and exercises dedicated navigation controls. The imported consumer and ABI tests pass, the guide describes the fields and Sudoku receives the exact green commit for adoption. Cheaper substitute: synthetic event structs alone.
+- [ ] Report actual held Shift at both transitions. Done when: left and right Shift, overlap, synthetic release and restoration, genuine release, focus changes and retry do not leave stale state, also when the keyboard goes to another window of the same thread and the first one closes with both keys down. A digit that comes as a navigation key with Num Lock on counts as a held Shift that this window did not see, and the header says so. Preserve logical modifiers, virtual keys, text and shortcut handling. Cheaper substitute: trusting the translated modifier bits alone.
+- [ ] Verify Windows input and compatibility. Done when: the hosted fixture checks both Num Lock states, restores keyboard state on exit, exercises dedicated navigation controls, and compares the logical modifiers, the repeat flag and the written text of every step. A program outside the SDK, linked with its archives in C11 and C++23, reads both fields in its own callback as keys go down and up. The guide has a whole program for the shortcut and Sudoku receives the exact green commit for adoption. Cheaper substitute: synthetic event structs alone.
 - [ ] Commit: `win: preserve physical keypad digits and held Shift`
 
-**Test checkpoint:** Rebuild the archives and run `python3 -m unittest tests.test_boundary tests.test_ci_input -v`. Verify real Windows translation on hosted CI for the commit offered to Sudoku.
+**Test checkpoint:** Rebuild the archives and run `python3 -m unittest tests.test_boundary tests.test_ci_input -v`, in which `--only-keypad` of the window fixture passes and fails for each of seven faults planted in `src/window.c`. Verify real Windows translation on hosted CI for the commit offered to Sudoku.
 
 ## 44. Clipboard publication loss and isolated contention
 
@@ -1351,15 +1353,17 @@ A window with its own caption that fills its display is treated as an ordinary w
 
 **Build order:**
 
-1. Show the defect in the window fixture. Done when: a change of scale in caption full screen fails the test by the size of the window.
+1. Check what `19debd632` built against the cases below, each with a planted fault. Done when: every case fails without the code that it stands for.
 2. Keep the window on its display and scale what is put back. Done when: the test passes for every case below.
 
-- [ ] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
-- [ ] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window of 800 by 600 DIP has that size in DIP after it entered at 150 % and left at 100 %. Cheaper substitute: the pixels of the old scale.
-- [ ] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
+- [x] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
+- [x] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window has the size in DIP that it entered with after each pair of 100, 125, 150 and 200 %, at 360 by 280 DIP so that 200 % fits the 768 pixels of a hosted display. Cheaper substitute: the pixels of the old scale.
+- [x] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
+- [x] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display. Cheaper substitute: a try that is not repeated.
+- [x] Tell and paint the new scale while still in full screen, and let a callback close the window on either way, in `tests/fixtures/test_windows.c`. Done when: one `IM_DPI_CHANGED` with that scale and one whole repaint come, and no window is left after a close at the event or at the end of a pop-up. Cheaper substitute: the size alone.
 - [ ] Commit: `win: keep caption full screen on its display when the scale changes`
 
-**Test checkpoint:** Run `python3 -m unittest tests.test_ui -v -k caption` on Windows and see the window tests of the hosted Build pass.
+**Test checkpoint:** Run `build/linux/test/test-windows.exe` (`test_caption_fullscreen_scale` in it) through `tests/test_private_desktop.py`, and see the window tests of the hosted Build pass. (Corrected 2026-12-25: no test of `tests/test_ui.py` has caption in its name.)
 
 ## 46. Interface sounds of the Windows host
 

@@ -7,15 +7,16 @@ import sys
 import subprocess
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import kit_objects
 import private_desktop
 
 
-def built(name, folder):
-    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time."""
+def built(name, folder, *language):
+    """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time.
+    language is what the compiler is told of the program's own file, as in "-std=c++23"."""
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         raise AssertionError("C compiler required to execute the scroll view control test")
@@ -26,19 +27,24 @@ def built(name, folder):
         watch = []
     sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
     sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
-    if name == "scroll_view":
-        sources.append(ROOT / "samples" / "gallery" / "scroll_view.c")  # the page that the live comparison paints
+    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c"}.get(name)
+    if page:
+        sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
 
-    def run(*command):
-        done = subprocess.run([cc, *watch, *command], capture_output=True, text=True, timeout=300)
+    cxx = "-std=c++23" in language and (os.environ.get("CXX") or shutil.which("c++") or shutil.which("clang++") or shutil.which("g++"))
+    if "-std=c++23" in language and not cxx:
+        raise AssertionError("C++ compiler required to build a C++ program")
+
+    def run(*command, compiler=cc):
+        done = subprocess.run([compiler, *watch, *command], capture_output=True, text=True, timeout=300)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
 
-    objects = [folder / "_".join(source.relative_to(ROOT).with_suffix(".o").parts) for source in sources]
-    with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda source, made: run("-I", ROOT, "-I", ROOT / "ui", "-I", parts, "-c", source, "-o", made), sources, objects))
+    own = ROOT / "tests" / "fixtures" / f"{name}.c"
+    objects = kit_objects.compiled(cc, ROOT, [source for source in sources if source != own], folder, watch)
+    objects += kit_objects.compiled(cxx or cc, ROOT, [own], folder, [*watch, *language])
     exe = folder / (name + (".exe" if os.name == "nt" else ""))
-    run(*objects, "-o", exe)
+    run(*objects, "-o", exe, compiler=cxx or cc)
     return exe
 
 
