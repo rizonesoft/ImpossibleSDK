@@ -1,4 +1,3 @@
-import json
 import os
 import pathlib
 import shutil
@@ -12,16 +11,6 @@ if str(_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tools"))
 import kit_objects
 import private_desktop
-
-
-def _ui_sources(root: pathlib.Path) -> list[str]:
-    manifest = json.loads((root / "ui" / "sources.json").read_text(encoding="utf-8"))
-    srcs = [str(root / "ui" / s) for s in manifest["portable"]]
-    for u in ("unicode.c", "unicode_data.c"):
-        up = root / "parts" / "unicode" / u
-        if up.is_file():
-            srcs.append(str(up))
-    return srcs
 
 
 def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
@@ -49,7 +38,7 @@ class TestControlTooltip(unittest.TestCase):
             drv = pathlib.Path(td) / "driver.c"
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             drv.write_text(driver, encoding="utf-8")
-            srcs = _ui_sources(root)
+            srcs = kit_objects.kit(root)
             rc = subprocess.run(
                 _compile_args(cc, root, srcs, drv, exe),
                 capture_output=True, text=True, timeout=300,
@@ -79,7 +68,7 @@ class TestControlTooltip(unittest.TestCase):
             drv = pathlib.Path(td) / "tpl_driver.c"
             exe = pathlib.Path(td) / ("tpl_driver.exe" if os.name == "nt" else "tpl_driver")
             drv.write_text(driver, encoding="utf-8")
-            srcs = _ui_sources(root)
+            srcs = kit_objects.kit(root)
             rc = subprocess.run(
                 _compile_args(cc, root, srcs, drv, exe),
                 capture_output=True, text=True, timeout=300,

@@ -2,12 +2,15 @@
 """What Windows answers about its eleven calendars, and the tables that parts/calendar takes from it. Stdlib only.
 
     python3 tools/calendars.py record    ask Windows (from Windows or WSL) and write tests/data/calendars.json
+    python3 tools/calendars.py names     the same for the names of 40 languages, into tests/data/calendar_names.json
     python3 tools/calendars.py table     write parts/calendar/calendar_data.h from that record
     python3 tools/calendars.py check     exit code 1 when the tables are not those of the record
 
 The answers are those of Windows.Globalization.Calendar, which WinUI's own CalendarView asks. The months of the Chinese lunar
 calendar come from System.Globalization.ChineseLunisolarCalendar of .NET, because the other one misplaces the last month of
 1984 and of 2014 and does not tell which month is the leap one; tests/test_calendar.py names the days where the two differ.
+The record of the names holds two things for each language: what the kernel answers, which src/calendar.c reads, and what
+WinUI's own words are, which have to come out of it.
 """
 import json
 import subprocess
@@ -16,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RECORD, TABLE = ROOT / "tests/data/calendars.json", ROOT / "parts/calendar/calendar_data.h"
+RECORD, NAMES, TABLE = ROOT / "tests/data/calendars.json", ROOT / "tests/data/calendar_names.json", ROOT / "parts/calendar/calendar_data.h"
 # In the order of im_calendar, with the first and the last day that Windows takes, counted from 1970-01-01.
 CALENDARS = {"GregorianCalendar": (-134774, 2932896), "JulianCalendar": (-134774, 2932896), "JapaneseCalendar": (-37255, 2932896),
              "KoreanCalendar": (-134774, 2932896), "TaiwanCalendar": (-21185, 2932896), "ThaiCalendar": (-134774, 2932896),
@@ -50,21 +53,85 @@ for($y=1901;$y -le 2100;$y++){ $n=$c.GetMonthsInYear($y); $s=[int]($c.ToDateTime
 """
 
 
+# Forty languages with their Gregorian calendar, and each other calendar in a language of its own and in one that has no names for it.
+LANGUAGES = ("en-US en-GB en-ZA af-ZA de-DE de-AT fr-FR fr-CA es-ES es-MX it-IT pt-BR pt-PT nl-NL sv-SE fi-FI cs-CZ pl-PL ru-RU uk-UA el-GR tr-TR hu-HU ja-JP ko-KR zh-CN zh-TW "
+             "ar-SA ar-EG he-IL fa-IR th-TH hi-IN bn-BD vi-VN zu-ZA mr-IN ur-PK lt-LT ca-ES").split()
+OTHERS = {"UmAlQuraCalendar": "ar-SA en-US", "HijriCalendar": "ar-SA en-US", "PersianCalendar": "fa-IR en-US", "ThaiCalendar": "th-TH en-US", "JapaneseCalendar": "ja-JP en-US",
+          "HebrewCalendar": "he-IL en-US", "KoreanCalendar": "ko-KR en-US", "TaiwanCalendar": "zh-TW en-US", "JulianCalendar": "en-US de-DE"}
+NAMES_SCRIPT = r"""
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+[void][Windows.Globalization.Calendar,Windows.Globalization,ContentType=WindowsRuntime]
+[void][Windows.Globalization.DateTimeFormatting.DateTimeFormatter,Windows.Globalization,ContentType=WindowsRuntime]
+Add-Type -TypeDefinition @'
+using System;using System.Text;using System.Runtime.InteropServices;
+public static class N{[DllImport("kernel32",CharSet=CharSet.Unicode)]public static extern int GetLocaleInfoEx(string l,int t,StringBuilder b,int n);
+[DllImport("kernel32",CharSet=CharSet.Unicode)]public static extern int GetCalendarInfoEx(string l,int c,IntPtr r,int t,StringBuilder b,int n,IntPtr v);
+public static string L(string l,int t){var b=new StringBuilder(300);return GetLocaleInfoEx(l,t,b,300)>0?b.ToString():null;}
+public static string C(string l,int c,int t){var b=new StringBuilder(300);return GetCalendarInfoEx(l,c,IntPtr.Zero,t,b,300,IntPtr.Zero)>0?b.ToString():null;}}
+'@
+$epoch=New-Object DateTime 1970,1,1,12,0,0,([DateTimeKind]::Utc)
+$tab=[string][char]9
+$kernel=@{}
+foreach($p in $ask){ $l,$n,$id=$p
+ if(-not $kernel[$l]){ $kernel[$l]=1
+  foreach($t in @(0x100c,0x1009,0x13,0x1014,0x59,0x20,0x1006)+(0x2a..0x30)+(0x60..0x66)+(0x38..0x43)+(0x44..0x4f)+(0x10000038..0x10000043)+(0x10000044..0x1000004f)){ $v=[N]::L($l,$t); if($v){ 'K',$l,('{0:x}' -f $t),$v -join $tab } } }
+ if($id -ne 1){ foreach($t in @(4,6,0x2f)+(0x15..0x21)+(0x22..0x2e)+(0x10000015..0x10000021)+(0x10000022..0x1000002e)){ $v=[N]::C($l,$id,$t); if($v){ 'C',$l,$id,('{0:x}' -f $t),$v -join $tab } } }
+ $langs=New-Object 'System.Collections.Generic.List[string]'; $langs.Add($l)
+ $own=(New-Object Windows.Globalization.DateTimeFormatting.DateTimeFormatter -ArgumentList 'year',$langs).Calendar
+ $c=New-Object Windows.Globalization.Calendar -ArgumentList $langs,$n,'24HourClock'; $c.ChangeTimeZone('UTC')
+ $f=New-Object Windows.Globalization.DateTimeFormatting.DateTimeFormatter -ArgumentList 'month year',$langs,'ZZ',$n,'24HourClock'
+ $g=New-Object Windows.Globalization.DateTimeFormatting.DateTimeFormatter -ArgumentList 'day month.full year',$langs,'ZZ',$n,'24HourClock'
+ $w=0..6|%{ $c.SetDateTime([DateTimeOffset]$epoch.AddDays(3+$_)); $c.DayOfWeekAsString(1) }
+ $v=0..6|%{ $c.SetDateTime([DateTimeOffset]$epoch.AddDays(3+$_)); $c.DayOfWeekAsString() }
+ (@('W',$l,$n,$own)+$w+$v) -join $tab
+ # Each month of one year, on its fifth day: the Hebrew one is a leap year.
+ $c.SetDateTime([DateTimeOffset]$epoch.AddDays($(if($n -eq 'HebrewCalendar'){19700}else{20454}))); $c.Month=$c.FirstMonthInThisYear; $c.Day=5
+ $k=$c.NumberOfMonthsInThisYear
+ for($m=0;$m -lt $k;$m++){ $t=$c.GetDateTime(); 'D',[int][math]::Floor(($t.UtcDateTime-$epoch).TotalDays),$c.DayAsString(),$c.MonthAsString(),$c.MonthAsString(0),$c.YearAsString(),$f.Format($t),$g.Format($t) -join $tab; [void]$c.AddMonths(1) }
+}
+"""
+
+
+def _powershell(text):
+    with tempfile.TemporaryDirectory(prefix="calendars-", dir=ROOT / "build" if (ROOT / "build").is_dir() else None) as folder:
+        script = Path(folder) / "ask.ps1"
+        script.write_text(text, encoding="ascii")
+        path = str(script) if sys.platform == "win32" else subprocess.run(["wslpath", "-w", str(script)], capture_output=True, text=True, check=True).stdout.strip()
+        said = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path], capture_output=True, encoding="utf-8", timeout=600)
+    if said.returncode or said.stderr.strip():
+        raise SystemExit(said.stderr or said.stdout[-2000:])
+    return said.stdout
+
+
+def names():
+    """What Windows on this computer says: {"kernel": lines for src/calendar.c, "winui": the words of each language and calendar}."""
+    ids = dict(zip(CALENDARS, (1, 13, 3, 5, 4, 7, 8, 6, 23, 22, 15)))
+    ask = [(language, "GregorianCalendar") for language in LANGUAGES] + [(language, name) for name, some in OTHERS.items() for language in some.split()]
+    said = _powershell("$ask=" + ",".join(f"@('{language}','{name}',{ids[name]})" for language, name in ask) + "\n" + NAMES_SCRIPT)
+    found = {"kernel": [], "winui": []}
+    for line in said.splitlines():
+        kind, *words = line.split("\t")
+        if kind in "KC":
+            found["kernel"].append(line)
+            continue
+        words = [word.replace("\u200e", "").replace("\u200f", "") for word in words]  # marks for the direction, which the text of the SDK finds by itself
+        if kind == "W":
+            found["winui"].append({"locale": words[0], "calendar": words[1], "own": words[2], "weekdays": words[3:10], "full": words[10:], "months": []})
+        elif kind == "D":
+            found["winui"][-1]["months"].append([int(words[0]), *words[1:]])
+    return found
+
+
 def record():
     ask = []
     for name, (first, last) in CALENDARS.items():
         a, b = MONTHS.get(name, (3652, 25567) if name != "ChineseLunarCalendar" else (1, 0))
         ask.append(f"@('{name}',{first},{last},{a},{b})")
-    with tempfile.TemporaryDirectory(prefix="calendars-", dir=ROOT / "build" if (ROOT / "build").is_dir() else None) as folder:
-        script = Path(folder) / "ask.ps1"
-        script.write_text(f"$ask={','.join(ask)}\n{SCRIPT}", encoding="ascii")
-        path = str(script) if sys.platform == "win32" else subprocess.run(["wslpath", "-w", str(script)], capture_output=True, text=True, check=True).stdout.strip()
-        said = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path], capture_output=True, text=True, timeout=600)
-    if said.returncode or said.stderr.strip():
-        raise SystemExit(said.stderr or said.stdout[-2000:])
+    said = _powershell(f"$ask={','.join(ask)}\n{SCRIPT}")
     found, now = {}, None
     kinds = {"M": "months", "D": "days", "A": "adds", "O": "outside", "Y": "years", "L": "lunar"}
-    for line in said.stdout.splitlines():
+    for line in said.splitlines():
         kind, _, rest = line.partition(" ")
         if kind == "C":
             now = found.setdefault(rest, {})
@@ -106,6 +173,10 @@ def table():
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {{
+#endif
+
 /* Um al-Qura, one word for each year from 1318: bit n is set where month n + 1 has 30 days and not 29. */
 #define IM_UM_AL_QURA_YEARS {len(um)}
 static const uint16_t im_um_al_qura_months[IM_UM_AL_QURA_YEARS] = {{
@@ -124,12 +195,19 @@ static const uint32_t im_persian_leaps[{len(persian)}] = {{
 static const uint32_t im_chinese_years[IM_CHINESE_YEARS] = {{
 {rows(lunar, 5)}
 }};
+
+#ifdef __cplusplus
+}}
+#endif
 """
 
 
 def main(said):
     if said == ["record"]:
         record()
+    elif said == ["names"]:
+        about = "The kernel's answers (K locale, type, text; C locale, calendar, type, text) and Windows.Globalization's words, by tools/calendars.py names; a month is its day, the day, the month, short, the year, over a page, in a date"
+        NAMES.write_text(json.dumps({"about": about, **names()}, indent=0, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     elif said == ["table"]:
         TABLE.write_text(table(), encoding="utf-8", newline="\n")
     elif said == ["check"]:

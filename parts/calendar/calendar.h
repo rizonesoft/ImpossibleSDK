@@ -11,6 +11,7 @@
 extern "C" {
 #endif
 
+/* Which calendar. */
 typedef enum im_calendar {
     IM_CALENDAR_GREGORIAN = 0, /* From 1601 to 9999, as all of them where nothing else is said. */
     IM_CALENDAR_JULIAN,
@@ -26,6 +27,7 @@ typedef enum im_calendar {
     IM_CALENDAR_COUNT
 } im_calendar;
 
+/* What is counted or stepped by. */
 typedef enum im_calendar_unit { IM_CALENDAR_DAY = 0, IM_CALENDAR_MONTH, IM_CALENDAR_YEAR } im_calendar_unit;
 
 /* A day as a calendar names it. The months of a year have the numbers 1 to 12 or 13; a leap month has one of its own, so the

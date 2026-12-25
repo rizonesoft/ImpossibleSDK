@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 import private_desktop
 import private_station
+import kit_objects
 import ui_sources
 
 sys.path.insert(0, str(ROOT / "tests"))
@@ -74,6 +75,10 @@ class Portable(unittest.TestCase):
 
     def test_it_builds_as_the_os_builds_and_calls_nothing(self):
         self.assertEqual(self._portable_unresolved_symbols(ROOT / "ui", ROOT / "parts.json"), set())
+
+    def test_the_tests_build_the_kit_with_every_part_it_needs(self):
+        row = next(p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"] if p["name"] == "ui")
+        self.assertEqual(list(kit_objects.PARTS), row["depends"])
 
     def test_ui_sources_manifest_enforces_rules_and_rejects_hostile_inputs(self):
         manifest = ui_sources.load_ui_sources(ROOT / "ui", ROOT / "parts.json")
@@ -11083,7 +11088,7 @@ class ControlsContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             root, kept = Path(folder) / "root", Path(folder) / "kept"
-            for part in ("ui", "parts/unicode", "tests/fixtures", "samples/gallery"):
+            for part in ("ui", "parts/calendar", "parts/unicode", "tests/fixtures", "samples/gallery"):
                 shutil.copytree(ROOT / part, root / part)
             changed = root / "ui/controls/button.c"
             with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
@@ -11776,6 +11781,14 @@ class ControlsContractTests(unittest.TestCase):
             r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_gl.returncode, 0, "gallery page without im_<name>_init(...) call must fail [gallery_page]")
             self.assertIn("[gallery_page]", r_gl.stderr)
+            # A page that opens the control through its flyout is one only while that flyout starts the control.
+            g_path.write_text(orig_g.replace("im_sample_widget_init(&ctl);", "(void)ctl; im_sample_widget_flyout_open();"), encoding="utf-8")
+            flyout_path = tr / "ui" / "sample_widget_flyout.c"
+            for body, whole in (("/* im_sample_widget_init(&ctl); */", False), ("im_sample_widget_init(&ctl);", True)):
+                flyout_path.write_text("void im_sample_widget_flyout_open(void) { " + body + " }\n", encoding="utf-8")
+                r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+                self.assertEqual("[gallery_page]" not in r_gl.stderr, whole, r_gl.stderr)
+            flyout_path.unlink()
             g_path.write_text(orig_g, encoding="utf-8")
 
             # Finding #7: --all audit detects orphaned .h file without .c AND missing shipped Phase-1 controls.
@@ -12112,9 +12125,7 @@ class AutomationPeerTests(unittest.TestCase):
             exe = td_p / ("driver.exe" if os.name == "nt" else "driver")
             drv.write_text(driver_src, encoding="utf-8")
             sources = [
-                *[f"ui/{s}" for s in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]],
-                "parts/unicode/unicode.c",
-                "parts/unicode/unicode_data.c",
+                *(Path(s).relative_to(ROOT).as_posix() for s in kit_objects.kit(ROOT)),
                 *(extra_sources or []),
             ]
             objs: list[str] = []
@@ -12123,8 +12134,7 @@ class AutomationPeerTests(unittest.TestCase):
                 obj = td_p / f"u{idx}.o"
                 wflags = ["-Wall", "-Wextra", "-Werror"] if rel.startswith("ui/peer") else ["-Wall"]
                 rc = subprocess.run(
-                    [c_cc, "-std=c11", *wflags, "-I", str(ROOT / "ui"),
-                     "-I", str(ROOT / "parts" / "unicode"), "-c", str(ROOT / rel), "-o", str(obj)],
+                    [c_cc, "-std=c11", *wflags, *kit_objects.includes(ROOT), "-c", str(ROOT / rel), "-o", str(obj)],
                     capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(rc.returncode, 0, f"compile {rel} failed:\n{rc.stdout}\n{rc.stderr}")
@@ -12132,7 +12142,7 @@ class AutomationPeerTests(unittest.TestCase):
             std_flag = "-std=c++23" if cxx else "-std=c11"
             link_cmd = [
                 cc, std_flag, "-Wall", "-Wextra", "-Werror",
-                "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
+                *kit_objects.includes(ROOT),
                 str(drv), *objs, "-o", str(exe),
             ]
             rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=300)
@@ -14296,10 +14306,7 @@ class BidiTests(unittest.TestCase):
                 srcs.append(str(overrides[rel]))
             else:
                 srcs.append(str(ROOT / "ui" / rel))
-        srcs.extend([
-            str(ROOT / "parts" / "unicode" / "unicode.c"),
-            str(ROOT / "parts" / "unicode" / "unicode_data.c"),
-        ])
+        srcs.extend(kit_objects.parts(ROOT))
         return srcs
 
     def _compile_and_run_bidi(self, td: Path, name: str, overrides: dict[str, Path] | None = None):
@@ -14308,7 +14315,7 @@ class BidiTests(unittest.TestCase):
         exe = td / f"{name}{suffix}"
         cmd = [
             cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             str(ROOT / "tests" / "fixtures" / "test_bidi.c"),
             *self._ui_sources(overrides),
             "-o", str(exe),
@@ -14430,7 +14437,7 @@ class CommandsAndListsTests(unittest.TestCase):
     def _compile_obj(self, cc: str, src: Path, obj: Path):
         cmd = [
             cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             "-c", str(src), "-o", str(obj),
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
@@ -14467,10 +14474,10 @@ class CommandsAndListsTests(unittest.TestCase):
                 o = obj_dir / f"{rel.replace('/', '_')}.o"
                 self._compile_obj(cc, ROOT / "ui" / rel, o)
                 base_objs[rel] = o
-            for uni_rel in ("unicode.c", "unicode_data.c"):
-                o = obj_dir / f"uni_{uni_rel}.o"
-                self._compile_obj(cc, ROOT / "parts" / "unicode" / uni_rel, o)
-                base_objs[f"__uni_{uni_rel}__"] = o
+            for part in map(Path, kit_objects.parts(ROOT)):
+                o = obj_dir / f"part_{part.name}.o"
+                self._compile_obj(cc, part, o)
+                base_objs[f"__part_{part.name}__"] = o
 
             ok_run = self._link_and_run(cc, td, "test_cmd_lists_ok", base_objs)
             self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)

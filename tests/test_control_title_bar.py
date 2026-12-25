@@ -1,4 +1,3 @@
-import json
 import os
 import pathlib
 import shutil
@@ -11,16 +10,6 @@ if str(_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tools"))
 import kit_objects
 import private_desktop
-
-
-def _ui_sources(root: pathlib.Path) -> list[str]:
-    manifest = json.loads((root / "ui" / "sources.json").read_text(encoding="utf-8"))
-    srcs = [str(root / "ui" / s) for s in manifest["portable"]]
-    for u in ("unicode.c", "unicode_data.c"):
-        up = root / "parts" / "unicode" / u
-        if up.is_file():
-            srcs.append(str(up))
-    return srcs
 
 
 def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
@@ -36,7 +25,7 @@ class TestControlTitleBar(unittest.TestCase):
             src = pathlib.Path(td) / "driver.c"
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             src.write_text(driver, encoding="utf-8")
-            rc = private_desktop.run(_compile_args(cc, root, _ui_sources(root), src, exe),
+            rc = private_desktop.run(_compile_args(cc, root, kit_objects.kit(root), src, exe),
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
             result = private_desktop.run([str(exe), str(root / "fonts" / "selawk.ttf")], timeout=300, capture_output=True, text=True)

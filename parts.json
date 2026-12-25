@@ -10,6 +10,8 @@
     "src/window_state.h",
     "src/appearance.c",
     "src/settings.c",
+    "src/calendar.c",
+    "src/calendar_read.h",
     "src/pointer.c",
     "src/popup.c",
     "src/clipboard.c",
@@ -40,6 +42,7 @@
       "name": "ui",
       "folder": "ui",
       "depends": [
+        "calendar",
         "unicode"
       ],
       "sources": [
@@ -49,6 +52,7 @@
         "ui/animate.c",
         "ui/bidi.c",
         "ui/breaks.c",
+        "ui/calendar_text.c",
         "ui/check_box.c",
         "ui/clip.c",
         "ui/command.c",

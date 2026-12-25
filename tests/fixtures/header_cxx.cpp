@@ -1,6 +1,7 @@
 /* Compiles every public and part header of the Impossible SDK as C++23. */
 #include <impossible/appearance.h>
 #include <impossible/base.h>
+#include <impossible/calendar.h>
 #include <impossible/clipboard.h>
 #include <impossible/file.h>
 #include <impossible/file_test.h>
@@ -16,6 +17,9 @@
 #include <impossible/worker.h>
 #include <impossible/sound.h>
 #include "bmp.h"
+#include "calendar.h"
+#include "calendar_data.h"
+#include "calendar_text.h"
 #include "checksum.h"
 #include "mix.h"
 #include "deflate.h"

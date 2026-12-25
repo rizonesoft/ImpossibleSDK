@@ -6,6 +6,7 @@
     "animate.c",
     "bidi.c",
     "breaks.c",
+    "calendar_text.c",
     "caret.c",
     "check_box.c",
     "clip.c",

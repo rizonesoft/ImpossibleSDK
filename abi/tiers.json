@@ -149,6 +149,7 @@
       },
       "resolved": {
         "kernel32.dll": [
+          "GetCalendarInfoEx",
           "GetLocaleInfoEx"
         ],
         "oleaut32.dll": [

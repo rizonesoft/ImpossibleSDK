@@ -88,6 +88,7 @@ ELEMENT_KINDS = {
     "ScrollPresenter": "IM_ELEM_SCROLL_PRESENTER",
     "ScrollContentPresenter": "IM_ELEM_SCROLL_CONTENT_PRESENTER",
     "ScrollBar": "IM_ELEM_SCROLL_BAR",
+    "CalendarPanel": "IM_ELEM_CALENDAR_PANEL",
 }
 
 _XAML_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -191,14 +192,17 @@ TRANSITION_PROP_SCOPES = {
 PROP_ELEMENT_TAGS = {
     "Border.Clip",
     "Border.RenderTransform",
+    "Border.Resources",
     "ContentPresenter.BackgroundTransition",
     "FontIcon.RenderTransform",
+    "Grid.Clip",
     "Grid.ColumnDefinitions",
     "Grid.RenderTransform",
     "Grid.Resources",
     "Grid.RowDefinitions",
     "Rectangle.RenderTransform",
     "RectangleGeometry.Transform",
+    "ScrollViewer.RenderTransform",
     "Thumb.RenderTransform",
     "Thumb.Template",
     "ContentControl.Template",
@@ -384,6 +388,30 @@ SCROLL_VIEW_PROPS = {
     "VerticalAnchorRatio", "VerticalScrollChainMode", "VerticalScrollMode", "VerticalScrollRailMode", "ZoomChainMode", "ZoomMode",
 }
 
+# What a CalendarView declares itself (dxaml/xcp/components/metadata/inc/Indexes.g.h, KnownPropertyIndex::CalendarView_*).
+CALENDAR_VIEW_PROPS = {
+    "BlackoutBackground", "BlackoutForeground", "BlackoutStrikethroughBrush", "CalendarIdentifier",
+    "CalendarItemBackground", "CalendarItemBorderBrush", "CalendarItemBorderThickness", "CalendarItemCornerRadius",
+    "CalendarItemDisabledBackground", "CalendarItemForeground", "CalendarItemHoverBackground",
+    "CalendarItemPressedBackground", "CalendarViewDayItemStyle", "DayItemFontFamily", "DayItemFontSize",
+    "DayItemFontStyle", "DayItemFontWeight", "DayItemMargin", "DayOfWeekFormat", "DisabledForeground", "DisplayMode",
+    "FirstDayOfWeek", "FirstOfMonthLabelFontFamily", "FirstOfMonthLabelFontSize", "FirstOfMonthLabelFontStyle",
+    "FirstOfMonthLabelFontWeight", "FirstOfMonthLabelMargin", "FirstOfYearDecadeLabelFontFamily",
+    "FirstOfYearDecadeLabelFontSize", "FirstOfYearDecadeLabelFontStyle", "FirstOfYearDecadeLabelFontWeight",
+    "FirstOfYearDecadeLabelMargin", "FocusBorderBrush", "HorizontalDayItemAlignment",
+    "HorizontalFirstOfMonthLabelAlignment", "HoverBorderBrush", "IsGroupLabelVisible", "IsOutOfScopeEnabled",
+    "IsTodayHighlighted", "MaxDate", "MinDate", "MonthYearItemFontFamily", "MonthYearItemFontSize",
+    "MonthYearItemFontStyle", "MonthYearItemFontWeight", "MonthYearItemMargin", "NumberOfWeeksInView",
+    "OutOfScopeBackground", "OutOfScopeForeground", "OutOfScopeHoverForeground", "OutOfScopePressedForeground",
+    "PressedBorderBrush", "PressedForeground", "SelectedBorderBrush", "SelectedDisabledBorderBrush",
+    "SelectedDisabledForeground", "SelectedForeground", "SelectedHoverBorderBrush", "SelectedHoverForeground",
+    "SelectedPressedBorderBrush", "SelectedPressedForeground", "SelectionMode", "TodayBackground",
+    "TodayBlackoutBackground", "TodayBlackoutForeground", "TodayDisabledBackground", "TodayFontWeight",
+    "TodayForeground", "TodayHoverBackground", "TodayHoverBorderBrush", "TodayPressedBackground",
+    "TodayPressedBorderBrush", "TodaySelectedInnerBorderBrush", "VerticalDayItemAlignment",
+    "VerticalFirstOfMonthLabelAlignment",
+}
+
 ELEMENT_OWN_PROPS = {
     "Grid": PANEL_PROPS | {
         "BackgroundSizing", "BorderBrush", "BorderThickness", "ColumnSpacing",
@@ -509,6 +537,9 @@ ELEMENT_OWN_PROPS = {
         "ComputedHorizontalScrollBarVisibility", "ComputedHorizontalScrollMode", "ComputedVerticalScrollBarVisibility",
         "ComputedVerticalScrollMode", "Content", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility",
     },
+    "CalendarView": CONTROL_PROPS | CALENDAR_VIEW_PROPS,
+    "CalendarViewDayItem": CONTROL_PROPS | {"Date", "IsBlackout"},
+    "CalendarPanel": PANEL_PROPS | {"CacheLength", "Cols", "ItemMinHeight", "ItemMinWidth", "Orientation", "Rows", "StartIndex"},
     "ItemsPresenter": {"Footer", "FooterTemplate", "FooterTransitions", "Header", "HeaderTemplate", "HeaderTransitions", "Padding"},
     "RowDefinition": {"Height", "MinHeight", "MaxHeight"},
     "ColumnDefinition": {"Width", "MinWidth", "MaxWidth"},
@@ -560,6 +591,9 @@ ELEMENT_TYPES = {
     "ScrollPresenter": {"ScrollPresenter", "FrameworkElement", "UIElement"},
     "ScrollContentPresenter": {"ScrollContentPresenter", "ContentPresenter", "FrameworkElement", "UIElement"},
     "ScrollBar": {"ScrollBar", "RangeBase", "Control", "FrameworkElement", "UIElement"},
+    "CalendarView": {"CalendarView", "Control", "FrameworkElement", "UIElement"},
+    "CalendarViewDayItem": {"CalendarViewDayItem", "CalendarViewBaseItem", "Control", "FrameworkElement", "UIElement"},
+    "CalendarPanel": {"CalendarPanel", "Panel", "FrameworkElement", "UIElement"},
     "RowDefinition": {"RowDefinition"},
     "ColumnDefinition": {"ColumnDefinition"},
     "TranslateTransform": {"TranslateTransform", "Transform"},
@@ -625,7 +659,13 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/ToggleButton_themeresources.xaml", "DefaultToggleButtonStyle", "ToggleButton", "IM_TEMPLATE_TOGGLE_BUTTON"),
     ("controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml", "DefaultHyperlinkButtonStyle", "HyperlinkButton", "IM_TEMPLATE_HYPERLINK_BUTTON"),
     ("controls/dev/CommonStyles/ScrollBar_themeresources.xaml", "DefaultScrollBarStyle", "ScrollBar", "IM_TEMPLATE_SCROLL_BAR"),
+    ("controls/dev/CommonStyles/CalendarView_themeresources.xaml", "DefaultCalendarViewStyle", "CalendarView", "IM_TEMPLATE_CALENDAR_VIEW"),
+    ("controls/dev/CommonStyles/CalendarView_themeresources.xaml", None, "CalendarViewDayItem", "IM_TEMPLATE_CALENDAR_DAY"),
 ]
+
+
+# Templates that WinUI names in a style and defines outside of the pages read here. The engine knows them by name.
+EXTERNAL_TEMPLATES = {"{StaticResource ScrollViewerScrollBarlessTemplate}": "ScrollViewerScrollBarlessTemplate"}
 
 
 class TemplateError(Exception):
@@ -984,6 +1024,9 @@ OWNER_NAMESPACE = {
     "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "CalendarView": "using:Microsoft.UI.Xaml.Controls",
+    "CalendarViewDayItem": "using:Microsoft.UI.Xaml.Controls",
+    "CalendarPanel": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
     "RepeatButton": "using:Microsoft.UI.Xaml.Controls.Primitives",
@@ -1407,7 +1450,7 @@ class Compiler:
         self.keyframes = []
         self.path_segs = []
         self.dash_values = []
-        self.local_resources = {}  # nested style and template keys inside Grid.Resources
+        self.local_resources = {}  # nested style and template keys of the resources of an element
         self.converters = {}
 
     def read_converters(self, page):
@@ -1628,7 +1671,7 @@ class Compiler:
             return {"kind": "IM_TVAL_PATH", "a": start, "b": len(parsed["segs"]), "c": parsed["fill_rule"], "d": 0, "text": None, "fallback": None}
 
         # Private-use Unicode glyph check (e.g. SymbolThemeFontFamily glyphs on TextBlock/FontIcon)
-        if prop_name in ("Text", "Glyph") and len(text) == 1 and 0xE000 <= ord(text) <= 0xF8FF:
+        if prop_name in ("Text", "Glyph", "Content") and len(text) == 1 and 0xE000 <= ord(text) <= 0xF8FF:
             cp = ord(text)
             icon_id = icon_glyphs().get(cp)
             if icon_id is None:
@@ -2074,14 +2117,14 @@ class Compiler:
         saved_resources = dict(self.local_resources)
         try:
             implicit_targets = set()
-            # First scan Grid.Resources so nested styles (like DeleteButtonStyle) are scoped to this element's subtree.
+            # First scan the resources so nested styles (like DeleteButtonStyle) are scoped to this element's subtree.
             for child in node.children:
-                if child.tag == "Grid.Resources":
+                if child.tag in ("Grid.Resources", "Border.Resources"):
                     child.visit()
                     for res_node in child.children:
                         if res_node.tag == "Style":
                             rk = res_node.attrs.get("Name") or res_node.attrs.get("Key")
-                            nested_idx = self.compile_style(res_node, key_override=rk, enum_id=None)
+                            nested_idx = self.compile_style(res_node, key_override=rk, enum_id=None, nested=True)
                             if rk:
                                 self.local_resources[rk] = nested_idx
                             else:
@@ -2125,7 +2168,7 @@ class Compiler:
             # Handle property-element children that attach directly to this element's props (e.g. Thumb.Template)
             child_elements = []
             for child in node.children:
-                if child.tag == "Grid.Resources":
+                if child.tag in ("Grid.Resources", "Border.Resources"):
                     continue
                 elif child.tag == "VisualStateManager.VisualStateGroups":
                     vsm_groups_out.append(child)
@@ -2289,7 +2332,9 @@ class Compiler:
         })
         return tpl_idx
 
-    def compile_style(self, style_node, key_override=None, enum_id=None):
+    def compile_style(self, style_node, key_override=None, enum_id=None, nested=False):
+        """Compile a style. A nested one, of the resources of an element, may do without a tree of its own: it only sets
+        properties, or names the template it takes."""
         style_node.visit()
         style_key = style_node.take("Key")
         if "Name" in style_node.attrs and style_node.attr_ns.get("Name") != "http://schemas.microsoft.com/winfx/2006/xaml":
@@ -2315,7 +2360,11 @@ class Compiler:
                 raise TemplateError(
                     f"{child.file}:{child.attr_line('Property')}: unknown property {prop!r} in Style Setter for {target_type or 'Style'}"
                 )
-            if prop in ("Template", "ItemsPanel", "ItemContainerTransitions"):
+            if nested and prop == "Template" and child.attrs.get("Value") in EXTERNAL_TEMPLATES:
+                named_template = EXTERNAL_TEMPLATES[child.take("Value")]
+                local_setters.append({"target": None, "property": prop, "value": {
+                    "kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": named_template, "fallback": None}})
+            elif prop in ("Template", "ItemsPanel", "ItemContainerTransitions"):
                 if len(child.children) == 0:
                     raise TemplateError(f"{child.file}:{child.line}: Setter for {prop!r} missing Setter.Value")
                 if child.children[0].tag != "Setter.Value":
@@ -2356,16 +2405,24 @@ class Compiler:
         if based_on:
             # Resolve the previously compiled base without inheriting its element tree.
             base = next((t for t in self.templates if based_on == "{StaticResource " + t["key"] + "}"), None)
-            if not base:
+            ramp = re.fullmatch(r"\{StaticResource (\w+TextBlockStyle)\}", based_on) if nested and target_type == "TextBlock" else None
+            if base:
+                start = base["style_setter_start"]
+                overrides = {entry["property"] for entry in local_setters}
+                local_setters[:0] = [entry for entry in self.style_setters[start:start + base["style_setter_count"]]
+                                     if entry["property"] not in overrides]
+            elif ramp:
+                # A style of the type ramp is no template of ours: its name goes along, as it does on a TextBlock.
+                local_setters.insert(0, {"target": None, "property": "Style",
+                                         "value": self.parse_value(based_on, "Style", style_node.file, style_node.line)})
+            else:
                 raise TemplateError(f"{style_node.file}:{style_node.line}: unresolved base style {based_on!r}")
-            start = base["style_setter_start"]
-            overrides = {entry["property"] for entry in local_setters}
-            local_setters[:0] = [entry for entry in self.style_setters[start:start + base["style_setter_count"]]
-                                 if entry["property"] not in overrides]
         setter_start = len(self.style_setters)
         self.style_setters.extend(local_setters)
         setter_count = len(local_setters)
 
+        if ct_node is None and nested:
+            ct_node = Node("ControlTemplate", style_node.ns, {}, style_node.file, style_node.line, {})
         if ct_node is None:
             raise TemplateError(f"{style_node.file}:{style_node.line}: Style {key!r} has no ControlTemplate")
         return self.compile_control_template(ct_node, key=key, target_type=target_type, style_setters=(setter_start, setter_count), enum_id=enum_id)

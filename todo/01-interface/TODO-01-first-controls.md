@@ -65,9 +65,9 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [x] |
 | 30 | §30 | One map of what repositories take from each other | §26 | [x] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
-| 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
+| 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [x] |
 | 33 | §33 | Memory that a plain window keeps at first | §24 | [x] |
-| 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
+| 34 | §34 | Websites and programs name their source | §31, §32 | [x] |
 | 35 | §35 | Brand's own copies of the art leave the family list | §34 | [ ] |
 
 ## 1. Exact corner smoothing
@@ -1052,9 +1052,12 @@ What a machine can put right is put right by the repository that is behind, and 
 - [x] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
 - [x] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
 - [x] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
-- [ ] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
+- [x] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
+
+> **Verified:** 2026-12-25 | §32 | 6c87554d9ed9ad5dddb8429e0e5175d449df2c07
+> **Review:** `docs/reviews/d01-t01-s32.json`
 
 ## 33. Memory that a plain window keeps at first
 
@@ -1111,9 +1114,12 @@ Icons, cursors, wallpapers and sounds are products of their own since 2026-12-23
 - [x] Add the `live` rows of Impossible OS, Brand and Fonts to `site/family.json`. Done when: every website of a member has its one row, and `family_sync.py` has compared each of the three once with no file missing, changed or behind, with the answer in the run file. Cheaper substitute: the status code of the first page.
 - [x] Ask Fonts to take its wallpapers from ImpossibleWallpapers, and move the pin in `site/family.json` with it. Done when: that row is in step with ImpossibleWallpapers as its owner. Cheaper substitute: a pin on the old commit of Brand.
 - [x] Ask Calculator, Minesweeper, Sudoku and Screensavers to take the icon from ImpossibleIcons and to say so. Done when: at the main of each its own words name Impossible Icons as the source, and both sizes of the icon are the bytes that ImpossibleIcons has now, listed in the run file. Cheaper substitute: the answer alone.
-- [ ] Commit: `site: every website of the family is held against its repository`
+- [x] Commit: `site: every website of the family is held against its repository`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync tests.test_new_app` exits 0, a new program without the four names fails, and so does a family list without one of the rows.
+
+> **Verified:** 2026-12-25 | §34 | 2cef01a93045d0bc1a7aba40d57ba4cd2ffcc1ca
+> **Review:** `docs/reviews/d01-t01-s34.json`
 
 ## 35. Brand's own copies of the art leave the family list
 

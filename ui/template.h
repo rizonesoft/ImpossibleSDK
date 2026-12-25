@@ -56,6 +56,7 @@ typedef enum im_element_kind {
     IM_ELEM_SCROLL_PRESENTER,
     IM_ELEM_SCROLL_CONTENT_PRESENTER,
     IM_ELEM_SCROLL_BAR,
+    IM_ELEM_CALENDAR_PANEL,
     IM_ELEM_COUNT
 } im_element_kind;
 

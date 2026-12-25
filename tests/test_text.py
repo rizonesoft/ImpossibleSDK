@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import kit_objects
 import private_desktop
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
@@ -1333,10 +1334,10 @@ public static class DWriteProbe {
                 san_bin = td_p / "san_gsub"
                 ui_c = sorted(str(p) for p in (ROOT / "ui").glob("*.c"))
                 ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
-                uni_c = sorted(str(p) for p in (ROOT / "parts" / "unicode").glob("*.c"))
+                uni_c = kit_objects.parts(ROOT)
                 cmd = [
                     clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                    f"-I{ROOT}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                    *kit_objects.includes(ROOT),
                     str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
                     *ui_c, *ctrl_c, *uni_c, "-o", str(san_bin),
                 ]
@@ -1384,7 +1385,7 @@ public static class DWriteProbe {
                 ui_c_planted = [str(planted_gsub) if Path(p).name == "gsub.c" else p for p in ui_c]
                 p_comp = subprocess.run(
                     [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                     f"-I{ROOT}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                     *kit_objects.includes(ROOT),
                      str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
                      *ui_c_planted, *ctrl_c, *uni_c, "-o", str(planted_bin)],
                     capture_output=True, text=True, timeout=600,
@@ -1430,11 +1431,11 @@ class GposPositioningTest(unittest.TestCase):
             exe = td_p / ("test_gpos.exe" if os.name == "nt" else "test_gpos")
             ui_c = sorted(str(p) for p in (ROOT / "ui").glob("*.c"))
             ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
-            uni_c = sorted(str(p) for p in (ROOT / "parts" / "unicode").glob("*.c"))
+            uni_c = kit_objects.parts(ROOT)
             san_flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if os.name != "nt" and "clang" in Path(cc).name else []
             cmd = [
                 cc, "-O1", "-g", "-Wall", "-Wextra", "-Werror", *san_flags,
-                f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                *kit_objects.includes(ROOT),
                 str(ROOT / "tests" / "fixtures" / "test_gpos.c"),
                 *ui_c, *ctrl_c, *uni_c, "-o", str(exe),
             ]
@@ -1810,10 +1811,10 @@ int main(int argc, char **argv) {
             cc = self._find_cc()
             ui_c = sorted(str(p) for p in (ROOT / "ui").glob("*.c"))
             ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
-            uni_c = sorted(str(p) for p in (ROOT / "parts" / "unicode").glob("*.c"))
+            uni_c = kit_objects.parts(ROOT)
             probe_exe = td_p / ("sdk_gpos_probe.exe" if os.name == "nt" else "sdk_gpos_probe")
             comp = subprocess.run(
-                [cc, "-O1", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                [cc, "-O1", *kit_objects.includes(ROOT),
                  str(c_src), *ui_c, *ctrl_c, *uni_c, "-o", str(probe_exe)],
                 capture_output=True, text=True, timeout=600,
             )
@@ -1941,7 +1942,7 @@ int main(int argc, char **argv) {
                 mut_exe = td_p / (f"sdk_gpos_{label}.exe" if os.name == "nt" else f"sdk_gpos_{label}")
                 ui_mut = [str(mut_gpos) if Path(p).name == "gpos.c" else p for p in ui_c]
                 mc = subprocess.run(
-                    [cc, "-O1", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                    [cc, "-O1", *kit_objects.includes(ROOT),
                      str(c_src), *ui_mut, *ctrl_c, *uni_c, "-o", str(mut_exe)],
                     capture_output=True, text=True, timeout=600,
                 )
@@ -1996,11 +1997,11 @@ int main(int argc, char **argv) {
             )
             ui_c = sorted(str(p) for p in (ROOT / "ui").glob("*.c"))
             ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
-            uni_c = sorted(str(p) for p in (ROOT / "parts" / "unicode").glob("*.c"))
+            uni_c = kit_objects.parts(ROOT)
             san_bin = td_p / "san_gpos"
             comp = subprocess.run(
                 [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                 f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                 *kit_objects.includes(ROOT),
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),
                  *ui_c, *ctrl_c, *uni_c, "-o", str(san_bin)],
                 capture_output=True, text=True, timeout=600,
@@ -2075,7 +2076,7 @@ int main(int argc, char **argv) {
             ui_p = [str(planted) if Path(p).name == "gpos.c" else p for p in ui_c]
             pc = subprocess.run(
                 [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                 f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+                 *kit_objects.includes(ROOT),
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),
                  *ui_p, *ctrl_c, *uni_c, "-o", str(p_bin)],
                 capture_output=True, text=True, timeout=600,

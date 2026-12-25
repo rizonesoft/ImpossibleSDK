@@ -40,9 +40,9 @@ Sections: 68 | Checklist items: 377
 | [x]    | D01 T01 §29 | Drift check and repair of program pages             | none                          | 5     |
 | [x]    | D01 T01 §30 | One map of what repositories take from each other   | none                          | 5     |
 | [x]    | D01 T01 §31 | Docs that name their sources and go stale           | none                          | 4     |
-| [ ]    | D01 T01 §32 | Repair of what is behind, and one status page       | none                          | 5     |
+| [x]    | D01 T01 §32 | Repair of what is behind, and one status page       | none                          | 5     |
 | [x]    | D01 T01 §33 | Memory that a plain window keeps at first           | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §34 | Websites and programs name their source             | none                          | 6     |
+| [x]    | D01 T01 §34 | Websites and programs name their source             | none                          | 6     |
 | [ ]    | D01 T01 §35 | Brand's own copies of the art leave the family list | third-party                   | 2     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                       | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                         | none                          | 5     |
@@ -370,6 +370,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 140/308 verified sections, 69 ready to run now.
+Progress: 142/308 verified sections, 68 ready to run now.
 
-Checklist: 889/2227 items completed (includes Commit items).
+Checklist: 891/2227 items completed (includes Commit items).

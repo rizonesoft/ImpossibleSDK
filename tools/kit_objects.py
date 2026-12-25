@@ -5,6 +5,7 @@ does, IMPOSSIBLE_TEST_OBJECTS names a folder that keeps the objects. Each one's 
 flags, every header of the kit, and the source.
 """
 import hashlib
+import json
 import os
 import pathlib
 import shutil
@@ -13,8 +14,22 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 
+PARTS = ("calendar", "unicode")  # what the kit needs of parts/, as its row in parts.json says
+
+
 def includes(root):
-    return ["-I", str(root), "-I", str(root / "ui"), "-I", str(root / "parts" / "unicode")]
+    return ["-I", str(root), "-I", str(root / "ui"), *(word for part in PARTS for word in ("-I", str(root / "parts" / part)))]
+
+
+def parts(root):
+    """The sources of the parts that the kit needs, in a fixed order. A tree that was copied without one has none of it."""
+    return [str(path) for part in PARTS for path in sorted((pathlib.Path(root) / "parts" / part).glob("*.c"))]
+
+
+def kit(root):
+    """Every source of the kit as each platform builds it, with those of its parts."""
+    root = pathlib.Path(root)
+    return [*(str(root / "ui" / name) for name in json.loads((root / "ui/sources.json").read_text(encoding="utf-8"))["portable"]), *parts(root)]
 
 
 def compiled(compiler, root, sources, folder, flags=()):

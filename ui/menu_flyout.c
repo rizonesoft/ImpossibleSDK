@@ -484,6 +484,7 @@ static bool open_by(im_menu_flyout *f, im_rect anchor, uint32_t now_ms, opening 
         !f->options.alloc.free || anchor.left > anchor.right || anchor.top > anchor.bottom) return false;
     if (!f->spare) {
         for (size_t i=0; i<IM_POPUP_MAX_OPEN; ++i) f->levels[i] = &f->storage[i];
+        for (size_t i=0; i<=IM_POPUP_MAX_OPEN; ++i) im_menu_init(&f->storage[i].menu);
         f->spare = &f->storage[IM_POPUP_MAX_OPEN];
     }
     f->preparing = true;

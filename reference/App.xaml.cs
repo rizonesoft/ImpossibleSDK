@@ -140,6 +140,7 @@ public partial class App : Application
         bool contrastFourProbe = false;
         int scrollTrace = 0;
         bool barTrace = false;
+        int calendarTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -153,6 +154,10 @@ public partial class App : Application
             else if (cli[i] == "--scroll-trace" && i + 1 < cli.Length)
             {
                 scrollTrace = int.Parse(cli[++i]);
+            }
+            else if (cli[i] == "--calendar-trace" && i + 1 < cli.Length)
+            {
+                calendarTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--bar-trace" && i + 1 < cli.Length)
             {
@@ -184,6 +189,10 @@ public partial class App : Application
             else if (barTrace)
             {
                 await BarTrace.RunAsync(window, canvas, folder);
+            }
+            else if (calendarTrace > 0)
+            {
+                await CalendarTrace.RunAsync(window, canvas, folder, calendarTrace);
             }
             else if (contrastFourProbe)
             {

@@ -1,5 +1,4 @@
 """ui/scroller.c against the formulas of WinUI's ScrollPresenter and ScrollView, worked out here once more in floating point."""
-import json
 import math
 import os
 import pathlib
@@ -26,6 +25,7 @@ def clamp(value, low, high):
 
 
 sys.path.insert(0, str(ROOT / "tools"))
+import kit_objects
 import private_desktop
 
 
@@ -61,10 +61,7 @@ class Scroller(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.exe = pathlib.Path(folder.name) / ("driver.exe" if os.name == "nt" else "driver")
-        done = subprocess.run([cc, "-std=c11", "-I", ROOT, "-I", ROOT / "ui", ROOT / "tests/fixtures/scroller_driver.c",
-                               "-I", ROOT / "parts/unicode",
-                               *sorted({ROOT / "ui" / name for name in json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]}),
-                               ROOT / "parts/unicode/unicode.c", ROOT / "parts/unicode/unicode_data.c", "-o", cls.exe],
+        done = subprocess.run([cc, "-std=c11", "-I", ROOT, *kit_objects.includes(ROOT), ROOT / "tests/fixtures/scroller_driver.c", *kit_objects.kit(ROOT), "-o", cls.exe],
                               capture_output=True, text=True, timeout=300)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])

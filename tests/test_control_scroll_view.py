@@ -1,5 +1,4 @@
 """ui/controls/scroll_view.c on the kit's engine; the movement itself is held in test_scroller.py and test_scroll_trace.py."""
-import json
 import os
 import pathlib
 import shutil
@@ -20,13 +19,12 @@ def built(name, folder, *language):
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         raise AssertionError("C compiler required to execute the scroll view control test")
-    folder, parts = pathlib.Path(folder), ROOT / "parts" / "unicode"
+    folder = pathlib.Path(folder)
     # Arithmetic that C leaves open ends the program, where the compiler can see to that without a library.
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
     if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
         watch = []
-    sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
-    sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
+    sources = [*map(pathlib.Path, kit_objects.kit(ROOT)), ROOT / "tests" / "fixtures" / f"{name}.c"]
     page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works

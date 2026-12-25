@@ -2,6 +2,10 @@
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Um al-Qura, one word for each year from 1318: bit n is set where month n + 1 has 30 days and not 29. */
 #define IM_UM_AL_QURA_YEARS 183
 static const uint16_t im_um_al_qura_months[IM_UM_AL_QURA_YEARS] = {
@@ -71,3 +75,7 @@ static const uint32_t im_chinese_years[IM_CHINESE_YEARS] = {
     0x00556u, 0x00AB5u, 0x0D5B2u, 0x006D2u, 0x00EA5u, 0x0AE4Au, 0x0064Bu, 0x12C97u, 0x004ABu, 0x0055Bu, 0x0EAD6u, 0x00B6Au, 0x00752u,
     0x0B725u, 0x00B25u, 0x00A8Bu, 0x0749Bu, 0x004ABu,
 };
+
+#ifdef __cplusplus
+}
+#endif

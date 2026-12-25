@@ -135,6 +135,7 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/window.c"
         "${IMPOSSIBLE_SDK_DIR}/src/appearance.c"
         "${IMPOSSIBLE_SDK_DIR}/src/settings.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/calendar.c"
         "${IMPOSSIBLE_SDK_DIR}/src/pointer.c"
         "${IMPOSSIBLE_SDK_DIR}/src/popup.c"
         "${IMPOSSIBLE_SDK_DIR}/src/clipboard.c"
@@ -154,7 +155,7 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/mem.c"
         "${IMPOSSIBLE_SDK_DIR}/src/chkstk.S")
     target_include_directories(ImpossibleSDK PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
-    target_include_directories(ImpossibleSDK PRIVATE "${IMPOSSIBLE_SDK_DIR}/ui")
+    target_include_directories(ImpossibleSDK PRIVATE "${IMPOSSIBLE_SDK_DIR}/ui" "${IMPOSSIBLE_SDK_DIR}/parts/calendar")
     _impossible_compile(ImpossibleSDK)
     set_source_files_properties(${_im_sdk_win_sources} PROPERTIES
         COMPILE_OPTIONS "-include;${_im_private_h}"

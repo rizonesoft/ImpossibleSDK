@@ -1,5 +1,4 @@
 """The scroll bar: what the template compiler takes from the pinned WinUI, and the control without a window."""
-import json
 import os
 import re
 import shutil
@@ -77,12 +76,9 @@ class ScrollBarBehaviour(unittest.TestCase):
 
         cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
         self.assertIsNotNone(cc)
-        sources = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]
-        unicode_dir = ROOT / "parts/unicode"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("bar.exe" if os.name == "nt" else "bar")
-            kit = [*(ROOT / "ui" / path for path in sources), unicode_dir / "unicode.c", unicode_dir / "unicode_data.c"]
-            command = [cc, "-std=c23", *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit, td, ["-std=c23"]),
+            command = [cc, "-std=c23", *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit_objects.kit(ROOT), td, ["-std=c23"]),
                        str(ROOT / "samples/gallery/scroll_bar.c"), str(ROOT / "tests/fixtures/scroll_bar.c"),
                        *(() if os.name == "nt" else ("-lm",)), "-o", str(exe)]
             for cmd in (command, [str(exe)]):

@@ -1,4 +1,5 @@
 """parts/calendar against what Windows answered (tests/data/calendars.json, by tools/calendars.py)."""
+import datetime
 import json
 import os
 import pathlib
@@ -118,6 +119,102 @@ class Calendars(unittest.TestCase):
 
     def test_the_day_of_the_week(self):
         self.assertEqual([a.split(",")[8] for a in self.ask([("d", GREGORIAN, day) for day in (0, 3, -4, -1, 20812, -134774, 2932896)])], ["4", "0", "0", "3", "5", "1", "5"])
+
+
+class Names(unittest.TestCase):
+    """src/calendar.c and ui/calendar_text.c against the words of Windows.Globalization, which WinUI's own CalendarView shows."""
+    EXE = ROOT / "build/test/test-calendar-names.exe"
+
+    def setUp(self):
+        self.exe = next((exe for exe in (self.EXE, ROOT / "build/linux/test/test-calendar-names.exe") if exe.is_file()), None)
+        self.assertTrue(self.exe, "test-calendar-names.exe is not built")
+
+    def ask(self, questions, kernel=()):
+        """[(first line, its words, the names, the words of each day)] for each (locale, calendar, days)."""
+        lines = [*kernel, *("\t".join(["R", locale, str(calendar), *map(str, days)]) for locale, calendar, days in questions)]
+        with tempfile.TemporaryDirectory(prefix="names-", dir=ROOT / "build") as folder:
+            path = pathlib.Path(folder) / "ask.txt"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            done = private_desktop.run([self.exe, os.path.relpath(path, ROOT).replace("/", "\\")], capture_output=True, timeout=300, cwd=str(ROOT))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = []
+        for line in done.stdout.decode("utf-8").splitlines():
+            kind, *words = line.split("\t")
+            if kind == "R":
+                found.append([words, None, []])
+            elif kind == "N":
+                found[-1][1] = words
+            else:
+                found[-1][2].append(words)
+        self.assertEqual(len(found), len(questions))
+        return found
+
+    def fits(self, said, kernel=()):
+        """Every name, number, header and date is the one that WinUI shows."""
+        questions = [(one["locale"], NAMES.index(one["calendar"]), [m[0] for m in one["months"]]) for one in said]
+        for one, (head, names, days) in zip(said, self.ask(questions, kernel)):
+            with self.subTest(locale=one["locale"], calendar=one["calendar"]):
+                self.assertEqual((head[0], int(head[1])), ("yes", NAMES.index(one["calendar"])))
+                self.assertEqual(names[42:49], one["weekdays"])
+                self.assertEqual(names[49:56], one["full"])
+                self.assertEqual([day[:6] for day in days], [[m[1], m[2], m[3], m[4], m[5], m[6]] for m in one["months"]])
+        for one, (head, _, _) in zip(said, self.ask([(one["locale"], -1, []) for one in said], kernel)):
+            self.assertEqual((one["locale"], NAMES[int(head[1])]), (one["locale"], one["own"]))
+
+    def test_names_are_those_of_winui_in_forty_languages(self):
+        record = json.loads(calendars.NAMES.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len({one["locale"] for one in record["winui"]}), 40)
+        self.fits(record["winui"], record["kernel"])
+
+    def test_names_are_those_of_winui_on_this_computer(self):
+        """The same comparison with the language data of the Windows that runs the test, which may be newer than the record."""
+        if os.name != "nt" and not shutil.which("powershell.exe"):
+            self.skipTest("asks Windows")
+        self.fits(calendars.names()["winui"])
+
+    def test_a_name_that_windows_does_not_tell_stays_english_alone(self):
+        record = json.loads(calendars.NAMES.read_text(encoding="utf-8"))
+        german = [line.split("\t") for line in record["kernel"] if line.startswith("K\tde-DE\t")]
+        next(line for line in german if line[2] == "1006")[3] = "yyyy, MMMM"  # the German order is the English one
+        whole = self.ask([("de-DE", GREGORIAN, [20517])], ["\t".join(line) for line in german])[0]
+        self.assertEqual(whole[2], [["5", "März", "Mrz", "2026", "2026, März", "5. März 2026"]])
+        english = self.ask([("de-DE", GREGORIAN, [20517])], ["K\tde-DE\t100c\t0"])[0]
+        self.assertEqual((english[0][0], english[2]), ("yes", [["5", "March", "Mar", "2026", "March 2026", "March 5, 2026"]]))
+        for what in (0x38, 0x4F, 0x66, 0x2A, 0x1006, 0x20):  # one of each kind: whatever is taken away, only that name is another one
+            left = ["\t".join(line) for line in german if int(line[2], 16) & 0xFFFFFFF != what]
+            names, told = self.ask([("de-DE", GREGORIAN, [])], left)[0][1], self.told_by(what)
+            self.assertEqual([i for i in range(63) if names[i] != whole[1][i]], told, hex(what))
+            self.assertEqual([names[i] for i in told], [english[1][i] for i in told])
+
+    @staticmethod
+    def told_by(what):
+        """The names that one answer of the kernel gives, by the number of the question."""
+        return ([what - 0x38, what - 0x38 + 14] if 0x38 <= what < 0x44 else [what - 0x44 + 28] if 0x44 <= what < 0x50 else [42 + (what - 0x5F) % 7] if 0x60 <= what < 0x67
+                else [49 + (what - 0x29) % 7] if 0x2A <= what < 0x31 else [61] if what == 0x1006 else [62] if what == 0x20 else [])
+
+    def test_a_name_of_eighty_letters_fits_and_a_longer_one_is_not_cut(self):
+        kernel = ["K\txx\t100c\t0", "K\txx\t38\t" + "\u0e01" * 80, "K\txx\t39\t" + "\U0001f600" * 80, "K\txx\t3a\t" + "x" * 254, "K\txx\t3b\t" + "\u0e01" * 107]
+        names = self.ask([("xx", GREGORIAN, [])], kernel)[0][1]
+        self.assertEqual(names[:4], ["\u0e01" * 80, "\U0001f600" * 80, "x" * 254, "April"])
+
+    def test_a_language_that_windows_does_not_know_is_refused_in_english(self):
+        for kernel in ([], ["K\txx\t38\tone"]):  # Windows itself, and a kernel that does not say when a week begins
+            (head, names, _), = self.ask([("no such language", GREGORIAN, [])], kernel)
+            self.assertEqual((head[0], names[0], names[42]), ("no", "January", "Su"))
+        (head, names, _), = self.ask([("en-US", 11, [])])
+        self.assertEqual((head[0], names[0]), ("no", "January"))
+        (head, names, _), = self.ask([("", -1, [])])  # the user's own
+        self.assertEqual(head[0], "yes")
+
+    def test_a_chinese_month_is_counted_as_people_do(self):
+        """WinUI's formatter writes nothing for this calendar. Months have their number without the leap month, a leap month has that of the one before it."""
+        def day(*date):
+            return (datetime.date(*date) - datetime.date(1970, 1, 1)).days
+        days = [day(2025, 1, 28), day(2025, 1, 29), day(2025, 6, 25), day(2025, 7, 25), day(2025, 8, 23), day(2026, 2, 17)]
+        want = [("29", "12月", "甲辰", "甲辰年12月29日"), ("1", "1月", "乙巳", "乙巳年1月1日"), ("1", "6月", "乙巳", "乙巳年6月1日"), ("1", "闰6月", "乙巳", "乙巳年闰6月1日"),
+                ("1", "7月", "乙巳", "乙巳年7月1日"), ("1", "1月", "丙午", "丙午年1月1日")]
+        for _, _, said in self.ask([("en-US", CHINESE, days), ("zh-CN", CHINESE, days)]):
+            self.assertEqual([(d[0], d[1], d[3], d[5]) for d in said], want)
 
 
 if __name__ == "__main__":
