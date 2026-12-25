@@ -5,10 +5,12 @@
 
 The program's sdk.json names the SDK commit it is built with. When this checkout
 is at another commit or has local changes, that commit is copied out of its
-history once and used instead, so a program and the SDK can move separately.
+history once and used instead, so a program and the SDK can move separately. A
+copy that no build took for seven days goes before a new one is made.
 --any-sdk builds with this checkout as it is, for working on both at once.
 """
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -31,6 +34,9 @@ import workers
 from build import build
 
 SDK = Path(__file__).resolve().parents[1]
+KEEP = 7 * 24 * 3600  # seconds for which the cache keeps a copy of the SDK that no build takes
+AT_ONCE = 10  # how many old copies go at a time, since a build waits for it
+_held = []  # the open notes of the copies that this process uses
 
 
 def pinned(program):
@@ -43,16 +49,113 @@ def pinned(program):
     return wanted
 
 
+def _note(copy):
+    """The file beside a copy whose time is that of the last build that took it. It is not in the copy, which has the files of its commit only."""
+    return copy.with_name(f"{copy.name}.used")
+
+
+def _take(copy):
+    """Note that a build uses this copy now, and hold the note until this process ends, however it ends."""
+    try:
+        held = open(_note(copy), "ab")  # Windows removes no file that Python has open
+        _held.append(held)
+        os.utime(_note(copy))
+        if os.name != "nt":
+            import fcntl
+            fcntl.flock(held, fcntl.LOCK_SH)
+    except OSError:
+        pass  # a cache that cannot be written loses no copy either
+
+
+def give_back():
+    """Hold no copy any more. The end of the process does it too; a test does it before it deletes its cache."""
+    while _held:
+        _held.pop().close()
+
+
+def _in_use(copy):
+    if os.name == "nt":
+        try:
+            _note(copy).rename(_note(copy))
+        except PermissionError:
+            return True
+        return False
+    import fcntl
+    with open(_note(copy), "ab") as note:
+        try:
+            fcntl.flock(note, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def _archive(commit, sdk):
+    """The files of a commit in the history of an SDK, as a tar archive."""
+    safe = str(sdk.resolve()).replace("\\", "/")
+    safe = f"%(prefix)/{safe}" if safe.startswith("//") else safe
+    return subprocess.run(["git", "-c", f"safe.directory={safe}", "-C", str(sdk), "archive", "--format=tar", commit], capture_output=True, check=True).stdout
+
+
+def _files(archive):
+    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        return {m.name: bundle.extractfile(m).read() for m in bundle if m.isfile()}
+
+
+@contextlib.contextmanager
+def _alone(cache):
+    """Hold the lock under which copies are taken and deleted. Gives False where there is none to have: then nothing is deleted, and the build goes on."""
+    lock = bootstrap._DirLock(cache / ".sdk-copies.lock", allow_readonly=True)
+    try:
+        lock.__enter__()
+    except ValueError as error:
+        print(f"note: no old copy of the SDK is deleted now: {error}", file=sys.stderr)
+    try:
+        yield lock.handle is not None
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def _is_whole(copy, files):
+    """Whether a copy holds these files and no others."""
+    for made in copy.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
+        shutil.rmtree(made, ignore_errors=True)
+    there = {p.relative_to(copy).as_posix(): p for p in copy.rglob("*") if not p.is_dir()}
+    return set(there) == set(files) and all(there[name].read_bytes() == data for name, data in files.items())
+
+
+def _let_go(cache, sdk):
+    """Delete the oldest copies that no build took for KEEP seconds, and only what the history of this SDK can make again. The caller has the
+    lock of the cache, so none is taken meanwhile. What cannot be deleted stays, and no build fails for it."""
+    for left in cache.glob(".gone-sdk-*"):  # of a removal that did not end
+        shutil.rmtree(left, ignore_errors=True)
+    noted = []
+    for copy in cache.glob("sdk-*"):
+        if not re.fullmatch(r"sdk-[0-9a-f]{40}", copy.name) or not copy.is_dir() or copy.resolve() != cache.resolve() / copy.name:  # a link
+            continue
+        try:
+            if not _note(copy).is_file():  # from before there were notes: its time begins now
+                _note(copy).touch()
+            noted.append((_note(copy).stat().st_mtime, copy))
+        except OSError:
+            pass  # a cache that cannot be written
+    for used, copy in sorted(noted)[:-1][:AT_ONCE]:
+        try:
+            if time.time() - used <= KEEP or _in_use(copy):
+                continue
+            if not _is_whole(copy, _files(_archive(copy.name[4:], sdk))):
+                raise OSError("its files are not those of its commit")
+            aside = copy.with_name(f".gone-{copy.name}")
+            copy.rename(aside)
+            _note(copy).unlink()
+            shutil.rmtree(aside)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"note: the old copy {copy} stays: {error}", file=sys.stderr)
+
+
 def sdk_at(commit, sdk=SDK, cache=None):
     """A folder that holds the SDK at that commit: a copy from its history, compared file by file."""
-    def git(*arguments, **more):
-        safe_dir = str(sdk.resolve()).replace("\\", "/")
-        if safe_dir.startswith("//"):
-            safe_dir = f"%(prefix)/{safe_dir}"
-        return subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(sdk), *arguments], capture_output=True, check=True, **more).stdout
-
     try:
-        archive = git("archive", "--format=tar", commit)
+        archive = _archive(commit, sdk)
     except OSError as error:
         raise SystemExit(f"error: git could not be started, so the pinned commit {commit} could not be read ({error})") from None
     except subprocess.CalledProcessError as error:
@@ -61,22 +164,21 @@ def sdk_at(commit, sdk=SDK, cache=None):
             raise SystemExit(f"error: {sdk} does not have the pinned commit {commit}: fetch it first") from None
         raise SystemExit(f"error: git could not read the pinned commit {commit} in {sdk}: {''.join(said) or f'it ended with {error.returncode}'}") from None
     target = (cache or bootstrap.tools_root()) / f"sdk-{commit}"
-    if not target.is_dir():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
-            with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
-                bundle.extractall(Path(temp, "sdk"), filter="data")
-            try:
-                Path(temp, "sdk").rename(target)
-            except OSError:
-                if not target.is_dir():  # otherwise another build copied it first
-                    raise
-    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
-        files = {m.name: bundle.extractfile(m).read() for m in bundle if m.isfile()}
-    for made in target.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
-        shutil.rmtree(made, ignore_errors=True)
-    there = {p.relative_to(target).as_posix(): p for p in target.rglob("*") if not p.is_dir()}
-    if set(there) != set(files) or any(there[name].read_bytes() != data for name, data in files.items()):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _alone(target.parent) as alone:
+        if not target.is_dir():
+            if alone:
+                _let_go(target.parent, sdk)
+            with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+                with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+                    bundle.extractall(Path(temp, "sdk"), filter="data")
+                try:
+                    Path(temp, "sdk").rename(target)
+                except OSError:
+                    if not target.is_dir():  # otherwise another build copied it first
+                        raise
+        _take(target)
+    if not _is_whole(target, _files(archive)):
         raise SystemExit(f"error: {target} is not the SDK at that commit: delete it and build again")
     return target
 

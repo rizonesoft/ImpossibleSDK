@@ -314,6 +314,7 @@ class Readme(Program):
 
     def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
         import app_build
+        self.addCleanup(app_build.give_back)
         sdk, git = self.own_sdk()
         (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": git("rev-parse", "HEAD")}), encoding="utf-8")
         real, listed = app_build.sdk_at, sdk / "site/family.json"

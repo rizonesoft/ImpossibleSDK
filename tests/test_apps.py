@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +32,7 @@ class Pin(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        self.addCleanup(app_build.give_back)
         self.sdk, self.program = Path(self.temp.name, "sdk"), Path(self.temp.name, "program")
         self.sdk.mkdir(), self.program.mkdir()
         git(self.sdk, "init", "-q")
@@ -82,6 +84,126 @@ class Pin(unittest.TestCase):
             with self.subTest(says), mock.patch.object(app_build.subprocess, "run", side_effect=error), self.assertRaisesRegex(SystemExit, says) as said:
                 self.sdk_used()
             self.assertNotIn("fetch it first", str(said.exception))
+
+    def commits(self, count):
+        """New commits of the SDK, oldest first."""
+        made = []
+        for number in range(count):
+            (self.sdk / "file").write_text(f"commit {number}")
+            git(self.sdk, "commit", "-qam", f"commit {number}")
+            made.append(git(self.sdk, "rev-parse", "HEAD"))
+        return made
+
+    def take(self, commit, days=None):
+        """What a build of a program that is over did, that many days ago."""
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path; print(app_build.sdk_at(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])))"
+        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        copy = Path(done.stdout.strip())
+        if days is not None:
+            self.age(copy, days)
+        return copy, done.stderr
+
+    def age(self, copy, days):
+        os.utime(copy.with_name(f"{copy.name}.used"), (time.time() - days * 86400,) * 2)
+
+    @property
+    def cache(self):
+        return Path(self.temp.name, "cache")
+
+    def test_a_copy_that_no_build_took_for_seven_days_goes_and_comes_back(self):
+        old, young, edited, unnoted, held, future, last, new = self.commits(8)
+        copies = {name: self.take(commit)[0] for name, commit in (("old", old), ("young", young), ("edited", edited), ("unnoted", unnoted), ("held", held), ("future", future), ("last", last))}
+        (copies["edited"] / "mine").write_text("not of the SDK")
+        others = [self.cache / "llvm-1", self.cache / "sdk-notes", self.cache / f"sdk-{'0' * 40}"]
+        for folder in others:
+            folder.mkdir()
+            (folder / "file").write_text("something else")
+            Path(f"{folder}.used").touch()
+            self.age(folder, 90)
+        (self.cache / "sdk-file").write_text("a file")
+        (self.cache / f".gone-sdk-{'1' * 40}/tools").mkdir(parents=True)  # a removal that was killed
+        holder = subprocess.Popen([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path; app_build.sdk_at(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])); print('held', flush=True); sys.stdin.read()",
+                                   str(ROOT / "tools"), held, str(self.sdk), str(self.cache)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            for name, days in (("old", 7.01), ("young", 6.9), ("edited", 30), ("held", 30), ("future", -400)):
+                self.age(copies[name], days)
+            copies["unnoted"].with_name(f"{copies['unnoted'].name}.used").unlink()
+            made, said = self.take(new)
+        finally:
+            holder.kill()
+            holder.wait(60)
+            holder.stdin.close(), holder.stdout.close()
+        self.assertEqual({name for name, copy in copies.items() if not copy.is_dir()}, {"old"})
+        self.assertEqual([p for p in (*others, self.cache / "sdk-file", made) if not p.exists()], [])
+        self.assertEqual(list(self.cache.glob(".gone-*")), [])
+        self.assertIn(copies["edited"].name, said)
+        self.assertIn("its files are not those of its commit", said)
+        self.assertEqual((self.take(old)[0] / "file").read_text(), "commit 0")  # it comes back, and by then nobody holds the other
+        self.assertFalse(copies["held"].is_dir())
+
+    def test_the_guide_says_where_the_copies_are_and_how_long(self):
+        page = (ROOT / "docs/guide/own-program.md").read_text(encoding="utf-8")
+        self.assertIn(f"no build took for {app_build.KEEP // 86400} days", page)
+        self.assertEqual(app_build.AT_ONCE, 10)
+        self.assertIn("ten at a time", page)
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": "%LOCALAPPDATA%"}):
+            os.environ.pop("IMPOSSIBLE_TOOLS", None)
+            for system in ("windows", "linux"):
+                with mock.patch.object(bootstrap, "host", return_value=system):
+                    folder = bootstrap.tools_root()
+                said = str(folder).replace("/", "\\") if system == "windows" else folder.relative_to(Path.home()).as_posix()
+                self.assertIn(f"`{said}`" if system == "windows" else f"`~/{said}`", page)
+            with mock.patch.dict(os.environ, {"IMPOSSIBLE_TOOLS": "elsewhere"}):
+                self.assertEqual(bootstrap.tools_root(), Path("elsewhere"))
+        self.assertIn("the folder that `IMPOSSIBLE_TOOLS` names", page)
+
+    def test_a_build_of_a_copy_that_is_there_renews_its_time_and_the_newest_of_all_stays(self):
+        first, second, third, fourth = self.commits(4)
+        a, b = self.take(first, 40)[0], self.take(second, 40)[0]
+        self.take(first)
+        self.take(third, 0)
+        self.assertEqual([a.is_dir(), b.is_dir()], [True, False])
+        self.age(a, 30), self.age(self.cache / f"sdk-{third}", 20)
+        self.take(fourth)
+        self.assertEqual([a.is_dir(), (self.cache / f"sdk-{third}").is_dir()], [False, True])
+
+    def test_no_build_fails_for_a_copy_that_cannot_go(self):
+        first, second, third = self.commits(3)
+        old = self.take(first, 40)[0]
+        self.take(second)
+        cache = self.cache
+        locked, delete = ValueError("timed out waiting for lock"), bootstrap.shutil.rmtree
+
+        def refuse(folder, **more):
+            if ".gone-" in str(folder) and not more:
+                raise PermissionError("in use")
+            return delete(folder, **more)
+        for what, broken in (("lock", mock.patch.object(bootstrap._DirLock, "__enter__", side_effect=locked)), ("note", mock.patch.object(app_build, "_in_use", side_effect=PermissionError("no"))),
+                             ("time", mock.patch.object(app_build.os, "utime", side_effect=OSError(28, "no space"))), ("files", mock.patch.object(app_build.shutil, "rmtree", side_effect=refuse))):
+            with self.subTest(what), broken, contextlib.redirect_stderr(io.StringIO()):
+                self.assertTrue((app_build.sdk_at(third, self.sdk, cache) / "file").is_file())
+            app_build.give_back()
+            delete(cache / f"sdk-{third}")
+        self.take(third)
+        self.assertEqual([p.name for p in (old, *cache.glob(".gone-*")) if p.exists()], [])
+
+    def test_builds_that_make_and_take_copies_at_once_all_get_theirs(self):
+        commits = self.commits(4)
+        for commit in commits:
+            self.take(commit, 40)
+        code = ("import sys, os; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path\n"
+                "for _ in range(4):\n"
+                "    for commit in sys.argv[4:]:\n"
+                "        copy = app_build.sdk_at(commit, Path(sys.argv[2]), Path(sys.argv[3]))\n"
+                "        os.utime(copy.with_name(copy.name + '.used'), (1, 1))\n"
+                "        assert (copy / 'file').is_file()\n"
+                "        app_build.give_back()\n")
+        running = [subprocess.Popen([sys.executable, "-B", "-c", code, str(ROOT / "tools"), str(self.sdk), str(self.cache), *commits[n:], *commits[:n]], stderr=subprocess.PIPE, text=True) for n in range(4)]
+        for each in running:
+            said = each.communicate(timeout=300)[1]
+            self.assertEqual(each.returncode, 0, said)
 
     def test_an_unknown_commit_a_short_or_a_missing_pin_is_refused(self):
         self.pin("0" * 40)
