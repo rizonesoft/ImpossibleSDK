@@ -150,6 +150,38 @@ class BadgeComparison(unittest.TestCase):
         self.assertEqual(badge_window.check_frame(corner, bytes(behind), frame(), 48, 24, box), 0)
         with self.assertRaises(AssertionError):
             badge_window.check_frame(corner, bytes(behind), frame(ink=(0, 100, 200)), 48, 24, box)
+        # The 6x6 dot bevel exception keeps core, cardinal edges, outer corners, and non-6x6 sizes strict.
+        dot_spec = {**self.specs["info_badge-Success-dot"], "scale": 1.5}
+        bg = (255, 255, 255, 255)
+        fg = (15, 123, 15, 255)
+        bevel = {(0, 1), (1, 0), (0, 4), (1, 5), (4, 0), (5, 1), (4, 5), (5, 4)}
+        corners = {(0, 0), (5, 0), (0, 5), (5, 5)}
+        cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
+        blend = lambda cov: tuple(round(bg[k] + (fg[k] - bg[k]) * cov) for k in range(3)) + (255,)
+
+        def dot_frame(size, fn):
+            buf = bytearray(bytes(bg) * (20 * 20))
+            for dy in range(size):
+                for dx in range(size):
+                    i = 4 * ((5 + dy) * 20 + (5 + dx))
+                    buf[i:i + 4] = bytes(fn(dx, dy))
+            return bytes(buf)
+
+        win6 = dot_frame(6, lambda x, y: bg if (x, y) in corners | bevel else fg)
+        sdk6_bevel = dot_frame(6, lambda x, y: bg if (x, y) in corners else (blend(0.53) if (x, y) in bevel else fg))
+        self.assertLessEqual(badge_window.check_frame(dot_spec, win6, sdk6_bevel, 20, 20, b""), 25)
+        sdk6_cardinal = dot_frame(6, lambda x, y: bg if (x, y) in corners | bevel else ((135, 189, 135, 255) if (x, y) in cardinal else fg))
+        with self.assertRaises(AssertionError):
+            badge_window.check_frame(dot_spec, win6, sdk6_cardinal, 20, 20, b"")
+        sdk6_corner = dot_frame(6, lambda x, y: blend(0.20) if (x, y) in corners else (blend(0.45) if (x, y) in bevel else fg))
+        with self.assertRaises(AssertionError):
+            badge_window.check_frame(dot_spec, win6, sdk6_corner, 20, 20, b"")
+        sdk6_core = dot_frame(6, lambda x, y: (100, 150, 100, 255) if (x, y) == (2, 2) else (bg if (x, y) in corners else (blend(0.53) if (x, y) in bevel else fg)))
+        with self.assertRaises(AssertionError):
+            badge_window.check_frame(dot_spec, win6, sdk6_core, 20, 20, b"")
+        dot4_spec = self.specs["info_badge-Success-dot"]
+        with self.assertRaises(AssertionError):
+            badge_window.check_frame(dot4_spec, dot_frame(4, lambda x, y: fg), dot_frame(4, lambda x, y: (36, 144, 36, 255)), 20, 20, b"")
 
 
 class ScrollBarComparison(unittest.TestCase):
