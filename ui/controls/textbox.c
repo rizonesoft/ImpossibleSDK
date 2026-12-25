@@ -1995,8 +1995,9 @@ static im_peer_result tb_peer_text_get_visible(im_peer_tree *tree, im_peer_id pe
     if (im_peer_get_info(tree, peer, &info) != IM_PEER_OK) return IM_PEER_ERR_REMOVED;
     im_fixed cl = 0, ct = 0, cr = 0, cb = 0, scale = IM_ONE;
     tb_peer_viewport(tb, info.bounds, &cl, &ct, &cr, &cb, &scale);
+    im_fixed cb_in = (cb > ct) ? (cb - 1) : ct;
     const im_fixed xs[4] = { cl, cr, cl, cr };
-    const im_fixed ys[4] = { ct, ct, cb, cb };
+    const im_fixed ys[4] = { ct, ct, cb_in, cb_in };
     bool have = false;
     uint32_t min_off = (uint32_t)tb->text_len;
     uint32_t max_off = 0u;
@@ -2036,15 +2037,18 @@ static im_peer_result tb_peer_text_scroll_into_view(im_peer_tree *tree, im_peer_
     if (vp_h < 1) vp_h = 1;
     int64_t tx = 0, ty = 0, th = 0;
     im_caret_rect rect;
-    im_caret_affinity aff = (!align_top && end > start) ? IM_CARET_TRAILING : IM_CARET_LEADING;
+    uint32_t eff = target;
+    if (!align_top && end > start && eff > start && tb->text && tb->text[eff - 1u] == '\n') {
+        eff--;
+        if (eff > start && tb->text[eff - 1u] == '\r') eff--;
+    }
+    im_caret_affinity aff = (!align_top && eff > start) ? IM_CARET_TRAILING : IM_CARET_LEADING;
     if (tb->para_valid && tb->para.line_count > 0u &&
-        im_caret_rect_for_pos(&tb->para, (im_caret_pos){ target, aff }, scale, &rect)) {
+        im_caret_rect_for_pos(&tb->para, (im_caret_pos){ eff, aff }, scale, &rect)) {
         tx = (int64_t)rect.x;
         ty = (int64_t)rect.y;
         th = (int64_t)rect.height;
     } else if (tb->accepts_return) {
-        uint32_t eff = (!align_top && end > start && target > 0u && tb->text && tb->text[target - 1u] == '\n')
-                       ? (target - 1u) : target;
         int64_t line_idx = 0;
         int64_t col = 0;
         for (uint32_t i = 0u; i < eff && tb->text; i++) {

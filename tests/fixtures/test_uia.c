@@ -1169,6 +1169,23 @@ static void destroy_tb_in_cb(im_textbox *tb, IM_CONTEXT void *ctx) {
     free(tb);
 }
 
+typedef struct peer_destroy_tb_ctx {
+    im_peer_id peer;
+    im_textbox *tb;
+    im_peer_event_kind target_kind;
+    bool fired;
+} peer_destroy_tb_ctx;
+
+static void destroy_tb_on_peer_ev(im_peer_tree *tree, const im_peer_event *ev, void *raw) {
+    peer_destroy_tb_ctx *c = (peer_destroy_tb_ctx *)raw;
+    if (!c || !ev || c->fired || ev->peer != c->peer || ev->kind != c->target_kind) return;
+    c->fired = true;
+    im_peer_remove(tree, c->peer);
+    im_textbox_destroy(c->tb);
+    free(c->tb);
+    c->tb = NULL;
+}
+
 static DWORD WINAPI client_full_thread(LPVOID raw) {
     client_thread_ctx *ctx = (client_thread_ctx *)raw;
     uia_fixture *f = ctx->f;
@@ -2183,9 +2200,13 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     im_textbox_set_text(&mtb, "abcd", 4u, 0u);
                     im_textbox_set_max_length(&mtb, 4u);
                     im_textbox_set_selection_utf8(&mtb, 3u, 4u);
-                    if (im_textbox_set_composition(&mtb, "\xf0\x9f\x98\x80", 4u, 0u) ||
-                        strcmp(im_textbox_text(&mtb, &clen), "abcd") != 0 || clen != 4u) {
-                        fprintf(stderr, "Composition over-limit deleted selection: '%s' (%zu)\n", im_textbox_text(&mtb, NULL), clen);
+                    uint32_t osel_s = 0u, osel_n = 0u;
+                    bool over_ok = im_textbox_set_composition(&mtb, "\xf0\x9f\x98\x80", 4u, 0u);
+                    im_textbox_selection_utf16(&mtb, &osel_s, &osel_n);
+                    if (over_ok || strcmp(im_textbox_text(&mtb, &clen), "abcd") != 0 || clen != 4u ||
+                        osel_s != 3u || osel_n != 1u) {
+                        fprintf(stderr, "Composition over-limit deleted selection: ok=%d '%s' (%zu) sel=[%u,+%u)\n",
+                                over_ok, im_textbox_text(&mtb, NULL), clen, osel_s, osel_n);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
                     im_textbox_set_max_length(&mtb, 0u);
@@ -2225,15 +2246,40 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                         }
                     }
 
-                    /* Overlapping non-growth aliased replacement inside live buffer. */
+                    /* Overlapping non-growth aliased replacement inside live buffer (prove spare cap prevents realloc). */
                     im_textbox_set_text(&mtb, "abcdef", 6u, 0u);
+                    im_textbox_set_selection_utf8(&mtb, 6u, 6u);
+                    im_textbox_commit_composition(&mtb, "XXXXXXXXXX", 10u, 0u);
+                    im_textbox_set_selection_utf8(&mtb, 6u, 16u);
+                    im_textbox_commit_composition(&mtb, "", 0u, 0u);
+                    const char *base_before = im_textbox_text(&mtb, &alen);
+                    const char *optr = base_before + 2u;
                     im_textbox_set_selection_utf8(&mtb, 1u, 3u);
-                    const char *optr = im_textbox_text(&mtb, &alen) + 2u;
                     if (!im_textbox_commit_composition(&mtb, optr, 3u, 0u) ||
+                        im_textbox_text(&mtb, &clen) != base_before ||
                         strcmp(im_textbox_text(&mtb, &clen), "acdedef") != 0) {
-                        fprintf(stderr, "Composition overlapping alias failed: '%s' (%zu)\n", im_textbox_text(&mtb, NULL), clen);
+                        fprintf(stderr, "Composition overlapping alias failed: same_ptr=%d '%s' (%zu)\n",
+                                im_textbox_text(&mtb, NULL) == base_before, im_textbox_text(&mtb, NULL), clen);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
+
+                    /* Exact-height fontless multiline viewport excludes completely clipped next row. */
+                    mtb.accepts_return = true;
+                    mtb.scroll_y = 0;
+                    im_textbox_set_text(&mtb, "Row0\nRow1", 9u, 0u);
+                    const im_fixed *mpad = im_value(&mpal, IM_VALUE_TextControlThemePadding);
+                    im_fixed exact_line_h = mtb.font_size > 0 ? mtb.font_size : (14 * IM_ONE);
+                    im_peer_set_bounds(mtree, mid, (im_rect){ 0, 0, 200 * IM_ONE, mpad[1] + exact_line_h + mpad[3] });
+                    uint32_t evs = 99u, eve = 99u;
+                    rcnt = 99u;
+                    if (im_peer_text_get_visible_range(mtree, mid, &evs, &eve) != IM_PEER_OK ||
+                        im_peer_text_get_bounding_rects(mtree, mid, 5u, 9u, rbuf, 4u, &rcnt) != IM_PEER_OK ||
+                        rcnt != 0u || eve > 4u) {
+                        fprintf(stderr, "Exact-height multiline visible mismatch: vis=[%u,%u) row1_rcnt=%u\n",
+                                evs, eve, rcnt);
+                        im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
+                    im_peer_set_bounds(mtree, mid, (im_rect){ 0, 0, 200 * IM_ONE, 80 * IM_ONE });
 
                     /* Multiline ScrollIntoView(FALSE) scrolls to end and agrees with rects and visible range. */
                     mtb.accepts_return = true;
@@ -2266,6 +2312,35 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     if (!im_textbox_set_composition(dtb, "hi", 2u, 0u) || !destroyed_cb) {
                         fprintf(stderr, "Composition destroy-in-callback failed: cb=%d\n", destroyed_cb);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
+
+                    /* Peer event listeners destroying heap-allocated textbox during composition (TEXT_CHANGED and TEXT_SELECTION_CHANGED). */
+                    const im_peer_event_kind peer_ev_targets[2] = {
+                        IM_PEER_EVENT_TEXT_CHANGED,
+                        IM_PEER_EVENT_TEXT_SELECTION_CHANGED
+                    };
+                    for (int pei = 0; pei < 2; pei++) {
+                        im_textbox *ptb = (im_textbox *)malloc(sizeof(*ptb));
+                        im_peer_id pid = IM_PEER_NONE;
+                        if (!ptb || !im_textbox_init(ptb, test_allocator(), NULL, &mpal) ||
+                            im_textbox_create_peer(ptb, mtree, f->root, &pid) != IM_PEER_OK) {
+                            if (ptb) { im_textbox_destroy(ptb); free(ptb); }
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                        peer_destroy_tb_ctx pctx = { pid, ptb, peer_ev_targets[pei], false };
+                        uint64_t plid = 0u;
+                        if (im_peer_add_listener(mtree, destroy_tb_on_peer_ev, &pctx, &plid) != IM_PEER_OK) {
+                            im_peer_remove(mtree, pid); im_textbox_destroy(ptb); free(ptb);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                        bool comp_ok = im_textbox_set_composition(ptb, "ok", 2u, 0u);
+                        im_peer_remove_listener(mtree, plid);
+                        if (!comp_ok || !pctx.fired) {
+                            if (pctx.tb) { im_peer_remove(mtree, pid); im_textbox_destroy(pctx.tb); free(pctx.tb); }
+                            fprintf(stderr, "Composition destroy-in-peer-event[%d] failed: ok=%d fired=%d\n",
+                                    pei, comp_ok, pctx.fired);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
                     }
                 }
                 IUIAutomationTextPattern2_Release(uni_tp);
