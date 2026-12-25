@@ -357,7 +357,7 @@ public static class Script
     {
         var vk = ParseNamedVirtualKey(key ?? "", 0, "key");
         if (vk is not (VirtualKey.Tab or VirtualKey.Enter or VirtualKey.Space or VirtualKey.Escape or
-            VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End or VirtualKey.N))
+            VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End or VirtualKey.N or VirtualKey.Application))
             throw new InvalidOperationException($"Unsupported menu key {key}");
         SendKeyChord(WindowNative.GetWindowHandle(window), (ushort)vk, false, "menu_key");
     }

@@ -114,6 +114,8 @@ typedef struct im_popup_desc {
     im_peer_id return_focus_peer;   /* Optional owner when replacing a focus-taking sibling. */
     im_peer_id fallback_focus_peer;
     bool (*request_close)(IM_CONTEXT void *ctx); /* True only when the requested close completed. */
+    const im_palette *palette; /* Optional colours of the pop-up's own, valid while it is open. NULL takes those of the surface. */
+    uint32_t fallback_light, fallback_dark; /* 0xAARRGGBB of a pop-up that draws no acrylic, zero for the theme's. Not in contrast. */
 } im_popup_desc;
 
 /* One live pop-up slot inside an im_popup_manager. */

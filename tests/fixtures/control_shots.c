@@ -854,7 +854,8 @@ static bool render_menu(im_surface *surface, im_menu_options *options, im_menu_i
                         const char *state, bool dump) {
     im_menu_layout layout;
     im_menu_row rows[16];
-    if (str_eq_c(state,"DefaultPadding")) {
+    bool keyed = str_eq_c(state,"KeyboardFocus");
+    if (keyed || str_eq_c(state,"DefaultPadding")) {
         im_peer_tree tree;
         if (im_peer_tree_init(&tree,options->alloc)!=IM_PEER_OK) return false;
         im_popup_manager manager;
@@ -865,14 +866,18 @@ static bool render_menu(im_surface *surface, im_menu_options *options, im_menu_i
         im_menu_context_init(&context,&flyout,(im_rect){0});
         im_input_event touch={.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_TOUCH,.pointer_id=1,
             .timestamp_ms=100,.dev_x=20*surface->scale,.dev_y=20*surface->scale};
-        (void)im_menu_context_input(&context,&touch,surface->scale);
-        bool ok=!flyout.depth && im_menu_context_frame(&context,600);
-        touch.kind=IM_INPUT_POINTER_UP;
-        touch.timestamp_ms=1000;
-        ok=ok && im_menu_context_input(&context,&touch,surface->scale) && context.requests==1 && flyout.depth==1;
+        if (keyed) touch=(im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=100};
+        bool ok=im_menu_context_input(&context,&touch,surface->scale)==keyed;
+        if (!keyed) {
+            ok=!flyout.depth && im_menu_context_frame(&context,600);
+            touch.kind=IM_INPUT_POINTER_UP;
+            touch.timestamp_ms=1000;
+            ok=ok && im_menu_context_input(&context,&touch,surface->scale);
+        }
+        ok=ok && context.requests==1 && flyout.depth==1;
         if (ok) {
             im_menu *opened=&flyout.levels[0]->menu;
-            ok=opened->options.touch && im_menu_draw(opened,surface,0,0,2000) && (!dump || inspect_menu(opened));
+            ok=opened->options.touch==!keyed && im_menu_draw(opened,surface,0,0,2000) && (!dump || inspect_menu(opened));
         }
         im_menu_flyout_close(&flyout);
         im_popup_manager_destroy(&manager);

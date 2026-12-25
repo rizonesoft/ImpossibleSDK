@@ -282,6 +282,7 @@ bool im_menu_show(im_menu *m, const im_menu_options *o, const im_menu_item *item
     m->focus = selectable(m,SIZE_MAX,1);
     if (o->touch && m->focus<count && items[m->focus].kind==IM_MENU_SPLIT) m->focus=SIZE_MAX;
     if (m->focus != SIZE_MAX) reveal(m,m->focus);
+    m->keyboard = o->keyboard_open;
     return true;
 }
 
@@ -883,7 +884,6 @@ static bool draw_row(const im_menu *m, size_t i, im_surface *s, im_fixed x, im_f
 static bool draw_edge(const im_menu *m, im_surface *s, im_rect v, bool down) {
     if (down) v.top = v.bottom-DIP(16);
     else v.bottom = v.top+DIP(16);
-    im_fill(s,device_rect(v,s->scale),(im_radii){0},IM_BRUSH_MenuFlyoutPresenterBackground);
     v.left += (v.right-v.left-DIP(12))/2;
     v.right = v.left+DIP(12);
     v.top += DIP(2);
@@ -908,7 +908,9 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
     im_radii radius = corners(&s,true);
     im_fill(&s,outer,radius,IM_BRUSH_MenuFlyoutPresenterBackground);
     im_stroke(&s,outer,radius,s.scale,IM_BRUSH_MenuFlyoutPresenterBorderBrush);
-    bool ok = im_layer_push_clip_rect(s.layers,device_rect(v,s.scale));
+    /* The rows end where a scroll edge begins, so the edge shows the presenter's own ground, whichever material that is. */
+    im_rect rows = translate(visible_viewport(m),x,y);
+    bool ok = im_layer_push_clip_rect(s.layers,device_rect(rows,s.scale));
     if (ok) {
         for (size_t i=0; i<m->count && ok; ++i) {
             im_rect b = m->rows[i].bounds;
@@ -917,11 +919,11 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
             if ((int64_t)y-m->offset+b.bottom > INT32_MAX) { ok = false; break; }
             ok = draw_row(m,i,&s,x,y-m->offset,now);
         }
-        if (ok && limit(m) && v.bottom-v.top > DIP(32)) {
-            if (m->offset > 0) ok = draw_edge(m,&s,v,false);
-            if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
-        }
         im_layer_pop_clip(s.layers);
+    }
+    if (ok && limit(m) && v.bottom-v.top > DIP(32)) {
+        if (m->offset > 0) ok = draw_edge(m,&s,v,false);
+        if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
     }
     if (own) im_layer_destroy(&local);
     return ok;

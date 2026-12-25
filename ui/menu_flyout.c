@@ -277,6 +277,8 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
         im_menu *parent = &f->levels[f->depth-1]->menu;
         parent->expanded = SIZE_MAX;
         parent->pending = SIZE_MAX;
+        /* The item takes the focus back, with its frame if a key closed the submenu. */
+        parent->keyboard = f->keyed;
     }
     size_t depth = f->depth;
     uint64_t generation = f->generation;
@@ -287,6 +289,12 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
         if (parent->menu.tree)
             (void)im_menu_sync_peers(&parent->menu,parent->bounds.left,parent->bounds.top);
     }
+}
+
+void im_menu_flyout_set_palette(im_menu_flyout *f, const im_palette *palette) {
+    if (!f || !palette) return;
+    f->options.palette = *palette;
+    for (size_t i=0; i<f->depth; ++i) f->levels[i]->menu.options.palette = *palette;
 }
 
 void im_menu_flyout_close(im_menu_flyout *f) {
@@ -407,6 +415,7 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
     if (width <= 0 || height <= 0) goto fail;
     if (width < options.max_width) options.max_width = (im_fixed)width;
     if (height < options.max_height) options.max_height = (im_fixed)height;
+    if (d) options.keyboard_open = f->keyed;
     if (!im_menu_show(m,&options,level->items,count,level->rows,action,level)) goto fail;
     if (!bind_keys(level)) goto fail;
     im_popup_monitor monitor = {logical(f->work),96};
@@ -430,7 +439,8 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
            to its primary button. Its provider reports that button's focus. */
         .initial_focus_peer=m->focus>=count ? IM_PEER_NONE :
             (!d && options.pointer_open && m->items[m->focus].kind==IM_MENU_SPLIT) ? m->peer : m->rows[m->focus].peer,
-        .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level
+        .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level,
+        .palette=&m->options.palette,.fallback_light=options.fallback_light,.fallback_dark=options.fallback_dark
     };
     if (!im_popup_mgr_open(f->manager,&desc,f->now_ms,&level->popup) ||
         !im_popup_mgr_is_open(f->manager,level->popup)) goto fail;
@@ -462,6 +472,7 @@ bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
     f->preparing = true;
     ++f->generation;
     f->now_ms = now_ms;
+    f->keyed = f->options.keyboard_open;
     bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,IM_PEER_NONE);
     if (!ok) unsubscribe(f);
     f->preparing = false;
@@ -471,6 +482,8 @@ bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
 bool im_menu_flyout_input(im_menu_flyout *f, const im_input_event *e, im_fixed scale) {
     if (!f || !f->depth || !e || scale <= 0) return false;
     f->now_ms = e->timestamp_ms;
+    if (e->kind == IM_INPUT_KEY_DOWN || e->kind == IM_INPUT_KEY_UP || e->kind == IM_INPUT_TEXT) f->keyed = true;
+    else if (e->kind <= IM_INPUT_POINTER_WHEEL) f->keyed = false;
     if (e->kind == IM_INPUT_FOCUS_LOST) {
         im_menu_flyout_close(f);
         return true;
@@ -602,6 +615,7 @@ static bool request_menu(im_menu_context *context, im_menu_trigger origin, im_re
     }
     f->options.touch = touch;
     f->options.pointer_open = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
+    f->options.keyboard_open = !f->options.pointer_open;
     return im_menu_flyout_open(f,anchor,now);
 }
 

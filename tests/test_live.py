@@ -4764,7 +4764,7 @@ class LiveReference(unittest.TestCase):
         from menu_window import state_matrix
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
                  if s["theme"] != "Contrast"}
-        self.assertEqual(len(specs), 61*8)
+        self.assertEqual(len(specs), 62*8)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="menu-") as tmp:
             out = Path(tmp) / "out"
             ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
@@ -5038,7 +5038,7 @@ class LiveReference(unittest.TestCase):
             from menu_window import state_matrix as menu_matrix
             menus = {s["id"]: s for s in menu_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))
                      if s["theme"] == "Contrast"}
-            self.assertEqual(len(menus), 61*4)
+            self.assertEqual(len(menus), 62*4)
             contrast.update(menus)
             from dialog_window import state_matrix as dialog_matrix
             dialogs = {s["id"]: s for s in dialog_matrix(ref_run.load_case_specs(ROOT / "reference/cases/content_dialog.json"))
