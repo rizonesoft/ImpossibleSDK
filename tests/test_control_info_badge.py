@@ -258,6 +258,29 @@ class BadgeContrastCompare(unittest.TestCase):
             badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(plate_col=(100, 100, 100))), w, h, dump)
         with self.assertRaisesRegex(AssertionError, "ink hue"):
             badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(ink_col=(255, 32, 32))), w, h, dump)
+        # Round 2 negative control 1: off-axis discolored plate background (56, 8, 8).
+        off_axis_bg = make_sym_badge(plate_col=(56, 8, 8))
+        for y in range(24, 32):
+            for x in range(44, 52):
+                if not (26 <= x < 30 or (46 <= x < 50 and 26 <= y < 30)):
+                    self._put(off_axis_bg, w, x, y, (56, 8, 8))
+        with self.assertRaisesRegex(AssertionError, "off ground-to-ink"):
+            badge_window.check_frame(spec, bytes(good), bytes(off_axis_bg), w, h, dump)
+        # Round 2 negative control 2: mid-tone flooded plate (180, 180, 180) keeping only top row y=24 as ground.
+        mid_flood = make_sym_badge()
+        for y in range(25, 32):
+            for x in range(44, 52):
+                if not (46 <= x < 50 and 26 <= y < 30):
+                    self._put(mid_flood, w, x, y, (180, 180, 180))
+        with self.assertRaisesRegex(AssertionError, "mid-tone|floods"):
+            badge_window.check_frame(spec, bytes(good), bytes(mid_flood), w, h, dump)
+        # Round 2 negative control 3: missing WinUI reference symbol (blank 8x8 inner plate).
+        blank_win = bytearray(good)
+        for y in range(24, 32):
+            for x in range(44, 52):
+                self._put(blank_win, w, x, y, bg)
+        with self.assertRaisesRegex(AssertionError, "WinUI reference symbol"):
+            badge_window.check_frame(spec, bytes(blank_win), bytes(good), w, h, dump)
 
     def test_contrast_letter_300_narrow_plate_without_empty_window(self):
         # 300% FontIcon ("!") badge: 3 DIP wide = 9 px plate == _unlike's 3-DIP window (side = 9).

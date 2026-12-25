@@ -120,23 +120,38 @@ def _check_contrast_plate(spec, windows, sdk, width, height, box, dump):
         s_seen = {(x, y): sdk[4 * (y * width + x):4 * (y * width + x) + 3]
                   for y in range(inner[1], inner[3]) for x in range(inner[0], inner[2])}
         t_ink = max(w_seen.values(), key=lambda p: _far(p, ground))
+        if _far(t_ink, ground) < 100:
+            raise AssertionError(f"{spec['id']}: WinUI reference symbol ink too dim: WinUI {tuple(t_ink)} on {tuple(ground)}")
         s_ink = max(s_seen.values(), key=lambda p: _far(p, ground))
         far = _far(s_ink, ground)
         if far < 100:
             raise AssertionError(f"{spec['id']}: foreign symbol ink too dim: SDK {tuple(s_ink)} on {tuple(ground)}")
-        plate_px = sum(_far(p, ground) <= 24 for p in s_seen.values())
+        o_way = [s_ink[k] - ground[k] for k in range(3)]
+        o_len2 = sum(c * c for c in o_way)
+        def _off_axis(p):
+            t = max(0.0, min(1.0, sum((p[k] - ground[k]) * o_way[k] for k in range(3)) / o_len2)) if o_len2 else 0.0
+            return max(abs(p[k] - (ground[k] + t * o_way[k])) for k in range(3))
+        s_vals = list(s_seen.values())
+        off = max(_off_axis(p) for p in s_vals)
+        if off > 8:
+            raise AssertionError(f"{spec['id']}: plate pixel off ground-to-ink line by {off:.1f} levels")
+        plate_px = sum(_far(p, ground) <= 24 for p in s_vals)
         if plate_px * 8 < len(s_seen):
             raise AssertionError(f"{spec['id']}: plate ground covers too little of inner: {plate_px} of {len(s_seen)}")
-        bg_px = [p for p in s_seen.values() if _far(p, ground) * 2 < far]
+        bg_px = [p for p in s_vals if _far(p, ground) * 2 < far]
         bg_mode = max(set(bg_px), key=bg_px.count) if bg_px else None
-        if bg_mode is None or _far(bg_mode, ground) > 24:
+        if bg_mode is None or _far(bg_mode, ground) > 24 or _off_axis(bg_mode) > 8:
             raise AssertionError(f"{spec['id']}: plate ground differs from window color: SDK {tuple(bg_mode) if bg_mode else None}, ground {tuple(ground)}")
+        all_mode = max(set(s_vals), key=s_vals.count)
+        if _far(all_mode, ground) > 24 and _far(all_mode, s_ink) > 24:
+            raise AssertionError(f"{spec['id']}: plate dominated by mid-tone {tuple(all_mode)} (ground {tuple(ground)}, ink {tuple(s_ink)})")
         t_way = [t_ink[k] - ground[k] for k in range(3)]
-        o_way = [s_ink[k] - ground[k] for k in range(3)]
         t_len, o_len = math.hypot(*t_way), math.hypot(*o_way)
         if t_len > 0 and o_len > 0 and sum(t_way[k] * o_way[k] for k in range(3)) / (t_len * o_len) < 0.90:
             raise AssertionError(f"{spec['id']}: foreign symbol ink hue differs: SDK {tuple(s_ink)}, WinUI {tuple(t_ink)}")
         marks = [at for at, p in s_seen.items() if _far(p, ground) * 7 > far * 4]
+        if len(marks) * 10 > len(s_seen) * 8:
+            raise AssertionError(f"{spec['id']}: foreign symbol ink floods plate: lit {len(marks)} of {len(s_seen)}")
         if len(marks) < max(3, round(3 * scale)):
             raise AssertionError(f"{spec['id']}: foreign symbol ink coverage too small: lit {len(marks)}")
         ox0, ox1 = min(x for x, _ in marks), max(x for x, _ in marks)
