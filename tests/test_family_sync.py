@@ -529,6 +529,26 @@ class Repair(Case):
         self.commit("Taker", {"identity/README.md": history}, onto=True)
         self.assertEqual((len(self.repair()[0]), self.left, self.shown("identity/one.png"), self.shown("identity/README.md").strip()), (1, [], "3", history.strip()))
 
+    def test_repair_leaves_the_words_of_the_programs_where_they_tell_of_the_past(self):
+        """The sentences and rows that Minesweeper, Calculator and Sudoku have for what is, under a heading for what was."""
+        names = ("banner-dark.png", "banner-light.png", "social-preview.png")
+        told = {"minesweeper": "The banners of the README, `banner-light.png` and `banner-dark.png` (2560 x 720), and `social-preview.png` (1280 x 640), which the owner sets by hand under Settings of the repository on GitHub, are copies of `identity/programs/minesweeper/` of Impossible Brand at `{}`; its `docs/program-banners.md` says how they are made.\n",
+                "calculator": "The banners and `social-preview.png` are copied from `identity/programs/calculator/` of Impossible Brand at commit {}, under the same names.\n\n| Picture | SHA-256 |\n|---|---|\n" + "".join(f"| `identity/{name}` | `{{}}` |\n" for name in names),
+                "sudoku": "The banners and the picture for links are copies too, from `identity/programs/sudoku/` of [Impossible Brand](https://github.com/rizonesoft/ImpossibleBrand) at commit `{}`; its `docs/program-banners.md` says how they are made.\n\n| File | SHA-256 |\n|---|---|\n" + "".join(f"| `{name}` | `{{}}` |\n" for name in names)}
+        field = "Now at <!-- family commit " + " ".join(names) + " -->`{}`<!-- /family -->.\n" + "".join(f"{name}: <!-- family sum {name} -->`{{}}`<!-- /family -->\n" for name in names)
+        for program, text in told.items():
+            with self.subTest(program=program):
+                made = {f"identity/programs/{program}/{name}": f"{program} {name}" for name in names}
+                first = self.commit("Owner", made)
+                sums = [hashlib.sha256(data.encode()).hexdigest() for data in made.values()]
+                self.data["rows"] = [{"kind": "copy", "owner": "Owner", "from": path, "consumer": "Taker", "to": "identity/" + path.rpartition("/")[2]} for path in made]
+                was = "## History\n\n" + text.format(first, *sums)
+                self.commit("Taker", {**{"identity/" + path.rpartition("/")[2]: data for path, data in made.items()}, "identity/README.md": was + "\n" + field.format(first, *sums)}, onto=True)
+                newer = self.commit("Owner", {path: data + " again" for path, data in made.items()})
+                self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+                now = field.format(newer, *(hashlib.sha256((data + " again").encode()).hexdigest() for data in made.values()))
+                self.assertEqual(self.shown("identity/README.md").strip(), (was + "\n" + now).strip())
+
     def test_repair_takes_the_commit_along_where_no_sum_is_told(self):
         text = "The banners are copies of `art/banners/` of Owner at <!-- family commit a.png b.png -->`{}`<!-- /family -->.\n\nThe icon is from `art/icons/one.png`, always the newest.\n"
         first = self.commit("Owner", {"art/banners/a.png": "a", "art/banners/b.png": "b", "art/icons/one.png": "1"})
