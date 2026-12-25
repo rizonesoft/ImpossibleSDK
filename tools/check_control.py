@@ -134,6 +134,14 @@ def has_raw_color_literal(c_source: str) -> list[str]:
     return bad
 
 
+def _reads_name(c_clean: str, body: str, name: str) -> bool:
+    """Whether this body names it, or reads a constant table of the file that holds it, as a control of several kinds does."""
+    if re.search(rf"\b{re.escape(name)}\b", body):
+        return True
+    tables = re.findall(r"\bstatic\s+const\b[^;={}]*(?:\{[^{}]*\}\s*)?(\w+)\s*\[[^\]]*\]\s*=\s*\{(.*?)\}\s*;", c_clean, re.S)
+    return any(re.search(rf"\b{re.escape(name)}\b", held) and re.search(rf"\b{re.escape(table)}\s*\[", body) for table, held in tables)
+
+
 def find_c_func_body(c_clean: str, pattern: str) -> str | None:
     # Allow callback declarators without consuming a prototype or the next body.
     params = r"(?:[^();{}]|\([^();{}]*\))*"
@@ -257,6 +265,9 @@ def _replace_c_func_body(c_source: str, func_name: str, new_body: str) -> str | 
 RUN_LIMIT = 600  # seconds for the tests of one control, with others at work beside them
 
 
+_objects = None  # where the tests that this process runs keep the objects of sources that no planted fault touches
+
+
 def _run_control_unittest(test_path: pathlib.Path) -> tuple[bool, set[str], set[str], int, int]:
     """Run unittest module at test_path in an isolated subprocess.
 
@@ -301,7 +312,12 @@ print(json.dumps({
 """
     import shutil as _shutil
 
+    global _objects
     env = os.environ.copy()
+    if not env.get("IMPOSSIBLE_TEST_OBJECTS"):
+        import tempfile as _tempfile
+        _objects = _objects or _tempfile.TemporaryDirectory(prefix="im_objects_")
+        env["IMPOSSIBLE_TEST_OBJECTS"] = _objects.name
     winui_dir = str(ROOT / "tools" / "winui")
     env["PYTHONPATH"] = winui_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if not (env.get("CC") or _shutil.which("cc") or _shutil.which("clang") or _shutil.which("gcc")):
@@ -680,7 +696,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
         _is_nonempty_body(peer_fn)
         and bool(re.search(r"\bim_peer_create\s*\(", peer_fn or ""))
         and role_ok
-        and bool(re.search(rf"\bIM_{re.escape(upper)}_INVENTORY_ID\b", peer_fn or ""))
+        and _reads_name(c_clean, peer_fn, f"IM_{upper}_INVENTORY_ID")
     )
     if not inv_id_match or not has_peer:
         failures.append(("automation", f"missing active IM_{upper}_INVENTORY_ID in .h or real im_{name}_create_peer calling im_peer_create in .c"))

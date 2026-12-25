@@ -5279,7 +5279,8 @@ class LiveReference(unittest.TestCase):
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
             hc_res = ref_run.run_cmd(str(exe), str(hc_dir), "--contrast-four-controls", "--cases",
-                                     ref_run.to_win_path(case_file), capture_output=True, text=True, timeout=600)
+                                     ref_run.to_win_path(case_file), capture_output=True, text=True,
+                                     timeout=300 + 2*len(contrast))  # about a second for each picture on GitHub, twice that is stuck
             self.assertEqual(hc_res.returncode, 0, hc_res.stdout + hc_res.stderr)
             print(*(line for line in hc_res.stderr.splitlines() if line.startswith("note: ")), sep="\n", file=sys.stderr)
             hc_info = json.loads((hc_dir / "contrast_four.json").read_text(encoding="utf-8"))

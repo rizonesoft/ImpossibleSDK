@@ -10996,6 +10996,48 @@ class ControlsAudit(unittest.TestCase):
 class ControlsContractTests(unittest.TestCase):
     """Unconditional verification for D05 T01 S1: pinned inventory, control contract, scaffolding, WinUI coverage, and OS roadmap mapping."""
 
+    def test_an_inventory_id_counts_in_a_table_that_the_peer_reads(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        table = "static const struct { const char *id, *name; } kinds[] = {\n    { IM_X_INVENTORY_ID, \"X\" },\n    { IM_Y_INVENTORY_ID, \"Y\" }\n};\n"
+        reads = check_control._reads_name
+        self.assertTrue(reads("", "desc.id = IM_X_INVENTORY_ID;", "IM_X_INVENTORY_ID"))
+        self.assertTrue(reads(table, "desc.id = kinds[x->kind].id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.id = other[x->kind].id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.id = kinds[x->kind].id;", "IM_Z_INVENTORY_ID"))
+        button = (ROOT / "ui/controls/button.c").read_text(encoding="utf-8")
+        self.assertTrue(reads(button, check_control.find_c_func_body(button, "im_button_create_peer"), "IM_BUTTON_INVENTORY_ID"))
+
+    def test_only_what_a_fault_touches_is_compiled_again(self):
+        sys.path.insert(0, str(ROOT))
+        from tests import test_control_scroll_view as control
+        real, made = subprocess.run, []
+
+        def counted(command, **more):
+            made.extend(str(part) for part in command if str(part).endswith(".c") and "-c" in command)
+            return real(command, **more)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "root"
+            for part in ("ui", "parts/unicode", "tests/fixtures", "samples/gallery"):
+                shutil.copytree(ROOT / part, root / part)
+            changed = root / "ui/controls/button.c"
+            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.subprocess, "run", counted), \
+                    mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=folder):
+                (Path(folder) / "out").mkdir()
+                control.built("button_kinds", Path(folder) / "out")
+                first = len(made)
+                made.clear()
+                changed.write_text(changed.read_text(encoding="utf-8") + "\nint im_changed_here;\n", encoding="utf-8")
+                control.built("button_kinds", Path(folder) / "out")
+                self.assertEqual(sorted(Path(p).as_posix().rsplit("root/", 1)[1] for p in made), ["tests/fixtures/button_kinds.c", "ui/controls/button.c"])
+                self.assertGreater(first, 20)
+                made.clear()
+                header = root / "ui/engine.h"
+                header.write_text(header.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+                control.built("button_kinds", Path(folder) / "out")
+                self.assertEqual(len(made), first)
+
     def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import check_control

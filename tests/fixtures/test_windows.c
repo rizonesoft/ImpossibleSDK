@@ -1167,11 +1167,32 @@ static void room_on_dismiss(im_popup_handle handle, void *user) {
     im_window_set_max_size(user, 1000, 700);
 }
 
+typedef struct scale_told { int times, dpi; float scale; int painted; } scale_told;
+static scale_told told;
+
+static bool hear_scale(im_window *w, const im_event *event) {
+    (void)w;
+    if (event->kind == IM_DPI_CHANGED) told = (scale_told){told.times + 1, event->dpi, event->scale, told.painted};
+    return false;
+}
+
+/* The scale of the canvas is that of Windows, which a message of the test does not change. */
+static void paint_scale(im_window *w, im_canvas *c) {
+    simple_paint(w, c);
+    told.painted += c->full_redraw;
+}
+
+static bool close_at_scale(im_window *w, const im_event *event) {
+    if (event->kind == IM_DPI_CHANGED) im_window_close(w);
+    return false;
+}
+
 /* A window with its own caption covers its display at every scale, and is as large in DIP as before when it leaves full screen. */
 static int test_caption_fullscreen_scale(void) {
     static const int scales[] = {96, 144, 192, 120};
-    im_window w = {.title = L"Scaled", .width = 500, .height = 400, .min_width = 248, .min_height = 200, .paint = simple_paint};
-    CHECK(im_window_open(&w, false) && im_window_set_caption(&w, 32, caption_all_client), "open Scaled");
+    im_window w = {.title = L"Scaled", .width = 500, .height = 400, .min_width = 248, .min_height = 200, .paint = paint_scale,
+                   .event = hear_scale};
+    CHECK(im_window_open(&w, true) && im_window_set_caption(&w, 32, caption_all_client), "open Scaled");
     HWND h = w.state->native;
     im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true, .user = &w};
     MONITORINFO monitor = {.cbSize = sizeof(monitor)};
@@ -1180,17 +1201,25 @@ static int test_caption_fullscreen_scale(void) {
     for (int from = 0; from < 4; from++)
         for (int to = 0; to < 4; to++) {
             SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[from], scales[from]), (LPARAM)&part);
-            CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true), "full screen at a scale");
+            CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen at a scale");
+            UpdateWindow(h);
+            told = (scale_told){0};
+            im_win_test_reset_full_invalidates(&w);
             SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[to], scales[to]), (LPARAM)&part);
             CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore, "it covers the display at another scale");
-            CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 500, 400, scales[to]) &&
-                  w.width == 500 && w.height == 400 && w.state->logical_width == 500 && w.state->logical_height == 400,
+            CHECK(told.times == 1 && told.dpi == scales[to] && told.scale == (float)scales[to] / 96.0f &&
+                  im_win_test_full_invalidates(&w) > 0, "is told the new scale and paints anew, still in full screen");
+            UpdateWindow(h);
+            CHECK(told.painted == 1, "the whole of it");
+            CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 360, 280, scales[to]) &&
+                  w.width == 360 && w.height == 280 && w.state->logical_width == 360 && w.state->logical_height == 280,
                   "and has its size in DIP afterwards");
             CHECK(GetWindowRect(h, &now) && now.left == part.left && now.top == part.top, "where it was");
         }
     int dpi = 144, other = 96;
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
-    CHECK(im_window_set_caption_fullscreen(&w, true) && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "minimized from full screen");
+    CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true) &&
+          im_window_set_state(&w, IM_WINDOW_MINIMIZED), "minimized from full screen");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
     CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore,
           "a scale that changed while it was minimized leaves it on its whole display");
@@ -1227,7 +1256,46 @@ static int test_caption_fullscreen_scale(void) {
         CHECK(w.state->max_width == (turn == 0 ? 0 : turn == 1 ? 1000 : 400), "and its limit is there");
         CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "as before the pop-up");
     }
+
+    for (int fault = 0; fault < 2; fault++) { /* Windows does not tell the display, or does not move the window. */
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true) &&
+              SetWindowPos(h, NULL, all.left, all.top, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE), "full screen on a display that changes");
+        im_win_test_set_dpi_fit_faults(!fault, 0, fault, 0);
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+        CHECK(GetWindowRect(h, &now) && !same_rect(&now, &all) && w.state->pending_dpi_fit_on_restore, "a display that is not covered is owed");
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        w.active = false;
+        SendMessageW(h, WM_ACTIVATE, WA_ACTIVE, 0);
+        CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore, "and covered when the window is activated");
+        im_win_test_set_dpi_fit_faults(!fault, 0, fault, 0);
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        CHECK(w.state->pending_dpi_fit_on_restore && im_window_set_caption_fullscreen(&w, false) && !w.state->pending_dpi_fit_on_restore &&
+              GetClientRect(h, &client) && client_is(&client, 500, 400, dpi), "what was owed to full screen ends with it");
+    }
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(w.state->pending_dpi_fit_on_restore && im_window_set_caption_fullscreen(&w, true) && im_window_set_caption_fullscreen(&w, false) &&
+          GetClientRect(h, &client) && client_is(&client, 500, 400, dpi), "a size that was owed before full screen comes after it");
     im_window_close(&w);
+
+    for (int way = 0; way < 3; way++) { /* The app closes the window when it hears of the scale, or at the end of a pop-up on either way. */
+        int open = im_window_open_count();
+        im_window gone = {.title = L"Gone", .width = 360, .height = 280, .min_width = 248, .min_height = 200, .paint = simple_paint,
+                          .event = close_at_scale};
+        menu.user = &gone;
+        menu.on_dismiss = close_on_dismiss;
+        CHECK(im_window_open(&gone, false) && im_window_set_caption(&gone, 32, caption_all_client) &&
+              im_window_set_caption_fullscreen(&gone, true), "open Gone");
+        HWND native = gone.state->native;
+        if (way) CHECK(im_popup_open(&gone, &menu), "with a pop-up");
+        if (way == 2) CHECK(!im_window_set_caption_fullscreen(&gone, false), "closed on the way out of full screen");
+        else SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        CHECK(!gone.state && !IsWindow(native) && im_window_open_count() == open, "and nothing of it is left");
+    }
     return 0;
 }
 

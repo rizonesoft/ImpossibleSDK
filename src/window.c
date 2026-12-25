@@ -756,17 +756,21 @@ static bool window_is_live(const im_window *window) {
            !window->state->closing && !window->state->close_pending;
 }
 
-/* A window in caption full screen has the size of its display, whatever scale and mode that gets. A minimized one is owed it. */
+/* A window in caption full screen has the size of its display, whatever scale and mode that gets. A minimized one is owed it, and so is
+   one that Windows does not tell its display or does not move: it is tried again when the window is restored or activated, and at the next
+   change of display or scale. */
 static void cover_display(im_window *window, HWND handle) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
     MONITORINFO monitor = {.cbSize = sizeof(monitor)};
     const RECT *r = &monitor.rcMonitor;
-    if (GetWindowLongPtrW(handle, GWL_STYLE) & WS_MINIMIZE) {
-        window->state->pending_dpi_fit_on_restore = true;
-        return;
-    }
-    window->state->pending_dpi_fit_on_restore = false;
-    if (GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor))
-        (void)SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+    st->pending_dpi_fit_on_restore = true;
+    if ((GetWindowLongPtrW(handle, GWL_STYLE) & WS_MINIMIZE) || consume_dpi_fit_fault(&g_dpi_fit_fail_window_rect) ||
+        !GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    st->pending_dpi_fit_on_restore = false; /* before the move, whose WM_SIZE would do it all again */
+    bool moved = !consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos) &&
+                 SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!moved && window->state == st && st->instance_id == sid) st->pending_dpi_fit_on_restore = true;
 }
 
 static BOOL CALLBACK find_monitor(HMONITOR monitor, HDC dc, LPRECT bounds, LPARAM context) {
@@ -2035,6 +2039,13 @@ dispatch:
                 }
             }
         } else if ((act_state == WA_ACTIVE || act_state == WA_CLICKACTIVE) && !minimized) {
+            if (st->caption_fullscreen && st->pending_dpi_fit_on_restore && !st->changing_caption) {
+                cover_display(window, handle);
+                if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+                    use_default = true;
+                    break;
+                }
+            }
             publish_activation_change(window, handle, true, true);
         }
         use_default = true;
@@ -3940,7 +3951,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         st->caption_restore_bounds = before;
         st->caption_restore_style = style;
         st->caption_restore_client = (SIZE){st->logical_width, st->logical_height};
-        st->caption_restore_dpi = st->current_dpi;
+        st->caption_restore_dpi = st->pending_dpi_fit_on_restore ? 0 : st->current_dpi; /* A size that is owed is not that of the bounds. */
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
     }
@@ -3948,6 +3959,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
     uint32_t changes = st->dpi_change_gen, choices = st->size_choice_gen;
     st->changing_caption = true;
+    st->pending_dpi_fit_on_restore = false; /* What was owed is the display, or comes back with caption_restore_client. */
     bool ok = false;
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool full = attempt ? !enabled : enabled;

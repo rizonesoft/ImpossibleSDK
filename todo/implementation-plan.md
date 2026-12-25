@@ -102,7 +102,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1218
+Sections: 126 | Checklist items: 1220
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -231,7 +231,7 @@ Sections: 126 | Checklist items: 1218
 | [x]    | D07 T01 §42 | Windows host services for screensavers                | windows-host, display-session | 13    |
 | [ ]    | D07 T01 §43 | Physical keypad digits and held Shift                 | windows-host, display-session | 4     |
 | [ ]    | D07 T01 §44 | Clipboard publication loss and isolated contention    | windows-host                  | 6     |
-| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 4     |
+| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 6     |
 
 ### Phase 4: Formats and services
 
@@ -370,4 +370,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 131/306 verified sections, 70 ready to run now.
 
-Checklist: 809/2196 items completed (includes Commit items).
+Checklist: 809/2198 items completed (includes Commit items).

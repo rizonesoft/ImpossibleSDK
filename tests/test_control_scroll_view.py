@@ -1,4 +1,5 @@
 """ui/controls/scroll_view.c on the kit's engine; the movement itself is held in test_scroller.py and test_scroll_trace.py."""
+import hashlib
 import json
 import os
 import pathlib
@@ -6,12 +7,23 @@ import shutil
 import sys
 import subprocess
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import private_desktop
+
+
+def kept(source, compiler, flags, headers):
+    """Where the object of this source is kept between builds, or None. tools/check_control.py runs the tests of a control again for each
+    fault that it plants, and all but one source is as it was. The name says what the object was made of: compiler, flags, headers, source."""
+    folder = os.environ.get("IMPOSSIBLE_TEST_OBJECTS")
+    if not folder:
+        return None
+    made_of = hashlib.sha256("\0".join([compiler, *flags, headers, str(source.relative_to(ROOT))]).encode() + source.read_bytes())
+    return pathlib.Path(folder) / (made_of.hexdigest() + ".o")
 
 
 def built(name, folder, *language):
@@ -41,9 +53,24 @@ def built(name, folder, *language):
             raise AssertionError(done.stderr[-3000:])
 
     objects = [folder / "_".join(source.relative_to(ROOT).with_suffix(".o").parts) for source in sources]
+    headers = hashlib.sha256()
+    for path in sorted(p for top in ("ui", "parts", "include") for p in (ROOT / top).rglob("*") if p.suffix in (".h", ".inc")):
+        headers.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes())
+
+    def compiled(source, made):
+        own = source.parent.name == "fixtures"
+        keep = None if own else kept(source, cc, watch, headers.hexdigest())
+        if keep and keep.is_file():
+            shutil.copyfile(keep, made)
+            return
+        run(*(language if own else ()), "-I", ROOT, "-I", ROOT / "ui", "-I", parts, "-c", source, "-o", made, compiler=cxx if cxx and own else cc)
+        if keep:
+            part = keep.with_name(f"{keep.name}.{os.getpid()}.{threading.get_ident()}")
+            shutil.copyfile(made, part)
+            os.replace(part, keep)
+
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda source, made: run(*(language if source.parent.name == "fixtures" else ()), "-I", ROOT, "-I", ROOT / "ui", "-I", parts,
-                                               "-c", source, "-o", made, compiler=cxx if cxx and source.parent.name == "fixtures" else cc), sources, objects))
+        list(pool.map(compiled, sources, objects))
     exe = folder / (name + (".exe" if os.name == "nt" else ""))
     run(*objects, "-o", exe, compiler=cxx or cc)
     return exe

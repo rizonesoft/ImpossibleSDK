@@ -938,13 +938,13 @@ static const struct { const char *inventory_id, *class_name; } peer_kinds[] = {
     { IM_TOGGLE_BUTTON_INVENTORY_ID, "ToggleButton" },
     { IM_HYPERLINK_BUTTON_INVENTORY_ID, "Hyperlink" }
 };
-static im_peer_role peer_role(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : IM_ROLE_BUTTON; }
 static uint32_t peer_patterns(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_TOGGLE ? IM_PAT_TOGGLE : IM_PAT_INVOKE; }
 
+/* Only im_button_set_repeat gives a button another kind, and both of its kinds are buttons. */
 static void tell_peer_kind(im_button *btn) {
     if (!has_peer(btn)) return;
     (void)im_peer_set_patterns(btn->peer_tree, btn->peer_id, peer_patterns(btn), &g_button_peer_ops, btn);
-    (void)im_peer_set_class(btn->peer_tree, btn->peer_id, peer_role(btn), peer_kinds[btn->kind].class_name, peer_kinds[btn->kind].inventory_id);
+    (void)im_peer_set_class(btn->peer_tree, btn->peer_id, IM_ROLE_BUTTON, peer_kinds[btn->kind].class_name, peer_kinds[btn->kind].inventory_id);
 }
 
 im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
@@ -962,7 +962,7 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
     }
     im_peer_desc desc;
     for (size_t i = 0u; i < sizeof(desc); i++) ((unsigned char *)&desc)[i] = 0u;
-    desc.role = peer_role(btn);
+    desc.role = btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : IM_ROLE_BUTTON;
     desc.state_flags = IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | IM_PEER_STATE_KEYBOARD_FOCUSABLE |
                        (btn->is_enabled && btn->command_can_run ? IM_PEER_STATE_ENABLED : 0u);
     desc.ui_node = btn->node;
