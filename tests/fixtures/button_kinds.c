@@ -191,7 +191,8 @@ static void test_repeat(void) {
     RUN(b, 1601u, 2000u, "");
     (void)mouse(b, MOVE, 50, 2000u);
     RUN(b, 2000u, 2540u, "2500 2533");
-    /* A pointer that is back before the next tick loses nothing. */
+    /* A pointer that is back before the next tick loses nothing: RepeatButton_Partial.cpp:493 leaves a running timer as it is, and
+       only the tick outside stops it. */
     (void)mouse(b, MOVE, 300, 2541u);
     (void)mouse(b, MOVE, 50, 2550u);
     RUN(b, 2551u, 2600u, "2566 2599");
@@ -212,6 +213,15 @@ static void test_repeat(void) {
     LOG("click");
     RUN(b, 8000u, 9000u, "");
     (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 9000u);
+    LOG("");
+    /* Escape ends the repeat of a held Space for good: an Enter after it clicks once. */
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 9100u);
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_ESCAPE, 9200u);
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 9300u);
+    LOG("click click");
+    RUN(b, 9300u, 9990u, "");
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 9991u);
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 9992u);
     LOG("");
     /* The program's own times, and disabling. */
     im_button_set_repeat(b, true, 100u, 20u);

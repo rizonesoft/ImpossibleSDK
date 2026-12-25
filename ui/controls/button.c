@@ -643,6 +643,8 @@ static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, 
         if (!btn->key_pressed) return false;
         btn->pressed = false;
         btn->key_pressed = false;
+        btn->repeat_by_key = false; /* or an Enter after this would click again and again */
+        update_repeat(btn, now_ms);
         (void)sync_visual_state(btn, now_ms);
         if (out_repaint) *out_repaint = true;
         return false; /* the key itself still belongs to whoever takes it */

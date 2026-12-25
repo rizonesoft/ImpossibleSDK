@@ -161,6 +161,7 @@ The limits of a program are measured on the machine at hand. A second leg gives 
 - [ ] Draw on the processor and set the level to Light in that leg. Done when: the report names both. Cheaper substitute: the card of the machine.
 - [ ] Keep `file_kb`, `private_kb`, `idle_ms` and all growth limits as they are, and give `hover_ms`, `press_ms`, `key_ms` and `first_picture_ms` twice the time. Done when: `gallery.exe` and `hello-window.exe` hold them, or the number that they need stands in `docs/guide/own-program.md` with its reason. Cheaper substitute: no limits for the small leg.
 - [ ] Read a limit of the small leg from `limits` of `app.json`, as `{"limit": N, "small": M, "why": "..."}`. Done when: `tools/app_json.py` refuses a small limit without a reason. Cheaper substitute: a second file.
+- [ ] Measure a repeat, a toggle and a hyperlink button of WinUI (`reference/`) beside the SDK's with `tools/program_limits.py`, 100 presses each on the same machine (completion review of `D05 T01 §6`, gap 4). Done when: the report has the median and the 95th percentile from input to picture of both, and any that is slower than WinUI's has a section of its own. Cheaper substitute: the SDK's numbers alone.
 - [ ] Commit: `tools: the limits of a small machine`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits tests.test_apps.ProgramLimits` exits 0, and a planted program that is slow only with two cores fails the small leg and passes the other.

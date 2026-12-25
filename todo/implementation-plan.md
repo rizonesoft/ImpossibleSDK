@@ -235,7 +235,7 @@ Sections: 126 | Checklist items: 1218
 
 ### Phase 4: Formats and services
 
-Sections: 49 | Checklist items: 268
+Sections: 49 | Checklist items: 269
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -286,7 +286,7 @@ Sections: 49 | Checklist items: 268
 | [ ]    | D09 T06 §2  | The level that Windows does not tell               | windows-host                  | 6     |
 | [ ]    | D09 T06 §3  | Animation, material and shadow follow the level    | windows-host                  | 5     |
 | [ ]    | D09 T06 §4  | Caches follow the level                            | none                          | 4     |
-| [ ]    | D09 T06 §5  | The limits hold on a small machine                 | windows-host                  | 5     |
+| [ ]    | D09 T06 §5  | The limits hold on a small machine                 | windows-host                  | 6     |
 | [ ]    | D09 T06 §6  | Guide of the levels, and the programs hear of them | none                          | 3     |
 
 ### Phase 5: Printing
@@ -370,4 +370,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 131/306 verified sections, 70 ready to run now.
 
-Checklist: 809/2195 items completed (includes Commit items).
+Checklist: 809/2196 items completed (includes Commit items).
