@@ -10041,18 +10041,21 @@ class ClipboardTests(unittest.TestCase):
             self.skipTest("needs Windows")
         code = '''import os, pathlib, subprocess, sys, tempfile
 pure, isolated = sys.argv[1:]
+def want(ok, *said):  # not assert, which python -O leaves out
+    if not ok:
+        sys.exit(repr(said))
 def run(exe, *args, **changed):
     env = {k: v for k, v in {**os.environ, **changed}.items() if v}
     done = subprocess.run([exe, *args], env=env, capture_output=True, text=True, timeout=60)
     return done.returncode, done.stdout
-assert run(pure, "--try-set-text", "kept")[0] == 0, "the station has a clipboard"
+want(run(pure, "--try-set-text", "kept")[0] == 0, "the station has a clipboard")
 for name in ("", "another", "WinSta0"):
     for command in ([pure, "--live-clipboard"], [pure, "--try-set-text", "nope"], [isolated], [isolated, "--without-slots"]):
         code, said = run(*command, IMPOSSIBLE_PRIVATE_STATION=name)
-        assert (code, said[:8]) == (77, "REFUSED:"), (name, command[1:], code, said)
+        want((code, said[:8]) == (77, "REFUSED:"), name, command[1:], code, said)
 with tempfile.TemporaryDirectory() as folder:
     text = pathlib.Path(folder, "text.txt")
-    assert run(pure, "--read-text-file", str(text))[0] == 0 and text.read_text(encoding="utf-8") == "kept"
+    want(run(pure, "--read-text-file", str(text))[0] == 0 and text.read_text(encoding="utf-8") == "kept", "the text of before is there")
 print("refused")
 '''
         test = self._build_dir() / "test"

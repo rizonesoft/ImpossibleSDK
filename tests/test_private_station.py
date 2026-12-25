@@ -93,7 +93,7 @@ class Station(unittest.TestCase):
     def test_two_runs_at_the_same_time_have_two_stations(self):
         python = private_desktop.find_windows_python()
         meet = ("import pathlib,sys,time;a,b=map(pathlib.Path,sys.argv[1:]);a.touch();end=time.monotonic()+30\n"
-                "while not b.exists():\n assert time.monotonic()<end;time.sleep(.05)\n")
+                "while not b.exists():\n if time.monotonic()>end:sys.exit(9)\n time.sleep(.05)\n")
         with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor() as both:
             a, b = (private_desktop._wsl_to_win(Path(folder)) + os.sep.replace("/", "\\") + name for name in "ab")
             runs = list(both.map(lambda files: private_station.run([*python, "-c", meet + SAY, *files], capture_output=True,
@@ -138,19 +138,22 @@ sys.path.insert(0, sys.argv[1])
 import private_station
 kernel, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "user32"))
 kernel.GetCurrentProcess.restype = user.OpenWindowStationW.restype = ctypes.c_void_p
+def want(ok, *said):  # not assert, which python -O leaves out
+    if not ok:
+        sys.exit(repr(said))
 def handles():
     count = ctypes.c_ulong()
-    assert kernel.GetProcessHandleCount(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.byref(count))
+    want(kernel.GetProcessHandleCount(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.byref(count)), 'no count')
     return count.value
 def run():
     done = private_station.run([sys.executable, "-c", "import os;print(os.environ['IMPOSSIBLE_PRIVATE_STATION'])"], capture_output=True, text=True)
-    assert done.returncode == 0, done
+    want(done.returncode == 0, done)
     name = done.stdout.strip()
-    assert name and not user.OpenWindowStationW(name, False, 2) and ctypes.get_last_error() == 2, (name, ctypes.get_last_error())
+    want(name and not user.OpenWindowStationW(name, False, 2) and ctypes.get_last_error() == 2, name, ctypes.get_last_error())
 run(); run()
 before = handles()
 for _ in range(4): run()
-assert handles() <= before, (before, handles())
+want(handles() <= before, before, handles())
 print("clean")
 '''
         done = private_desktop.run([*private_desktop.find_windows_python(), "-c", code, private_desktop._wsl_to_win(ROOT / "tools")],

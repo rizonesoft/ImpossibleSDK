@@ -250,7 +250,9 @@ static int isolated(void) {
         CHECK(now_ms() - start >= 400 && now_ms() - start < 1000, "both wait, for under a second");
         CHECK(!im_win_clipboard_test_blocks(), "and keep no block");
     }
+    start = now_ms();
     CHECK(copy_and_say(NULL, "no", 2)[0] == 'A', "the example says that another program has it");
+    CHECK(now_ms() - start >= 800 && now_ms() - start < 2000, "after it tried twice, and no more");
     CHECK(WaitForSingleObject(holder, 0) == WAIT_TIMEOUT, "it held to the end");
     CHECK(TerminateProcess(holder, 0) && WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0, "end the holder");
     CloseHandle(holder);
@@ -264,12 +266,18 @@ static int isolated(void) {
 static bool put_text(const char *text) {
     HGLOBAL block = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 2 * (cstr_len(text) + 1));
     WCHAR *to = block ? (WCHAR *)GlobalLock(block) : NULL;
-    if (!to) return false;
+    if (!to) {
+        if (block) GlobalFree(block);
+        return false;
+    }
     for (size_t i = 0; text[i]; i++) to[i] = (WCHAR)text[i];
     GlobalUnlock(block);
     HWND window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
-    bool ok = window && OpenClipboard(window) && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
-    return CloseClipboard() && ok;
+    bool opened = window && OpenClipboard(window), given = opened && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
+    if (!given) GlobalFree(block);
+    bool closed = opened && CloseClipboard();
+    if (window) DestroyWindow(window); /* What it put there stays, as nothing of it is rendered later. */
+    return given && closed;
 }
 
 static bool has_text(const char *text) {
