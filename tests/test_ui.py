@@ -4177,6 +4177,22 @@ class Drawing(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_probe_crispness(r4_s15_case, upscaled)
 
+    def test_every_menu_of_the_reference_is_drawn_at_its_largest(self):
+        # The live comparison is the only other place that notices a picture larger than control-shots draws.
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from menu_window import state_matrix
+        tallest = max((s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json")) if s["scale"] == 3),
+                      key=lambda s: s["frame"]["height"])
+        width, height = tallest["frame"]["width"] * 3, tallest["frame"]["height"] * 3
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            source = Path(tmp) / "menu.txt"
+            source.write_text("\n".join([*self._spec_to_control_file_kv(tallest, width, height, ["FF000000"] * 7,
+                                                                         [f"font={ref_run.to_win_path(ROOT / 'fonts/selawk.ttf')}"]), ""]), encoding="utf-8")
+            ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--control-file", ref_run.to_win_path(source)],
+                                       capture_output=True, timeout=300)
+        self.assertEqual((ours.returncode, len(ours.stdout)), (0, width * height * 4), ours.stderr)
+
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
         ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=300, check=True).stdout
