@@ -78,7 +78,7 @@ title: "TODO-01 -- Windows Services"
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
 | 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [x] |
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [x] |
-| 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
+| 45 | §45 | Caption full screen across a change of scale | §24 | [x] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
 | 47 | §47 | Paint a window at once | §1, §36 | [x] |
 
@@ -1388,9 +1388,12 @@ A window with its own caption that fills its display is treated as an ordinary w
 - [x] Draw at the scale that Windows gives, in `paint` of `src/window.c`. Done when: after each change of scale the canvas has the new scale and the size of the whole display and is redrawn whole, on a host of one scale too, and a stale scale fails. Cheaper substitute: the scale of the event alone.
 - [x] Come back within reach when the display that the window came from is gone, in `within_reach` of `src/window.c`. Done when: a window whose old place lies beyond any edge, negative coordinates included, stands whole in the working area of a display that is there, with its size in DIP. Cheaper substitute: the old coordinates.
 - [x] Hold a change of scale that comes on the way into full screen, in `test_caption_fullscreen_scale` of `tests/fixtures/test_windows.c`. Done when: a callback that closes the window then leaves a refused call, no window, and nothing told afterwards. Cheaper substitute: the way out alone.
-- [ ] Commit: `win: keep caption full screen on its display when the scale changes`
+- [x] Commit: `win: keep caption full screen on its display when the scale changes`
 
 **Test checkpoint:** Run `build/linux/test/test-windows.exe` (`test_caption_fullscreen_scale` in it) through `tests/test_private_desktop.py`, and see the window tests of the hosted Build pass. (Corrected 2026-12-25: no test of `tests/test_ui.py` has caption in its name.)
+
+> **Verified:** 2026-12-25 | §45 | 80545c4f758c44743c70ea5fb4ca5589ee185452
+> **Review:** `docs/reviews/d07-t01-s45.json`
 
 ## 46. Interface sounds of the Windows host
 

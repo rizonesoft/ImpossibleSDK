@@ -172,6 +172,7 @@ if(NOT TARGET ImpossibleParts)
     add_library(ImpossibleParts STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/bmp/bmp.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/bmp/write.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/calendar/calendar.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/checksum/checksum.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/deflate/deflate.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/gif/gif.c"
@@ -188,6 +189,7 @@ if(NOT TARGET ImpossibleParts)
         "${IMPOSSIBLE_SDK_DIR}/parts/unicode/unicode_data.c")
     target_include_directories(ImpossibleParts PUBLIC
         "${IMPOSSIBLE_SDK_DIR}/parts/bmp"
+        "${IMPOSSIBLE_SDK_DIR}/parts/calendar"
         "${IMPOSSIBLE_SDK_DIR}/parts/checksum"
         "${IMPOSSIBLE_SDK_DIR}/parts/deflate"
         "${IMPOSSIBLE_SDK_DIR}/parts/gif"
@@ -201,7 +203,7 @@ if(NOT TARGET ImpossibleParts)
     # As Impossible OS compiles it: floating point does not build.
     target_compile_options(ImpossibleParts PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
     set_target_properties(ImpossibleParts PROPERTIES
-        INTERFACE_IMPOSSIBLE_PARTS "bmp;checksum;deflate;gif;ico;image;inflate;mix;png;unicode"
+        INTERFACE_IMPOSSIBLE_PARTS "bmp;calendar;checksum;deflate;gif;ico;image;inflate;mix;png;unicode"
         TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 

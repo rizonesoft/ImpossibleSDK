@@ -213,6 +213,14 @@
       ]
     },
     {
+      "name": "calendar",
+      "folder": "parts/calendar",
+      "depends": [],
+      "sources": [
+        "parts/calendar/calendar.c"
+      ]
+    },
+    {
       "name": "unicode",
       "folder": "parts/unicode",
       "depends": [],

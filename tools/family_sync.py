@@ -3,12 +3,13 @@
 
     python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone, unreachable, or in part
     python3 tools/family_sync.py check        the same, and exit code 1 when a row is not in step
+    python3 tools/family_sync.py site NAME    the website of one repository, every file of it read and every fault named
     python3 tools/family_sync.py repair DIR --repository OWNER/NAME [--pins --proof COMMAND ...]
                                               put right what this one repository is behind in, on its main branch
 
 A repository is read at the newest commit of its main branch, never in its working tree, where unreleased work stands.
 Where the checkout beside this one has that commit it is read there, otherwise in a copy of its own in the cache.
-A website with `turns` is too large to be read at once: what was read of it fits, and in part is no pass.
+A website with `turns` is too large to be read at once every day: what was read of it fits, and in part is no pass. `site` reads it whole.
 Only repair writes, and only into the one checkout it is given. When nobody answers, the last good copy is read and that is said.
 """
 import argparse
@@ -261,6 +262,7 @@ class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
         self.there = there or web.there
+        self.whole = False  # every file of a website is read, and every fault is told
         self.partly = []  # what repair() could look at in part only
         self.on_github = os.environ.get("GITHUB_ACTIONS") == "true"
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -339,7 +341,7 @@ class Family:
         """The files that this look reads: all of them, unless the row says that the website is too large for that. Then it is the
         first page, the page for what is not there, and those whose day it is, so that every file has its turn. GitHub refuses a
         computer that asks for thousands of files, so away from its own machines the look is those two pages alone."""
-        if not most or len(files) <= most:
+        if self.whole or not most or len(files) <= most:
             return files
         names, days = sorted(files), -(-len(files) // (most - 2))
         turn = names[self.now.toordinal() % days::days] if self.on_github else []
@@ -426,8 +428,10 @@ class Family:
         gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
         silent = [url for url, status in answers if status in (0, 429) or status >= 500]
         part = f"{len(look)} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
-        said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}" if old else "", f"links that lead nowhere: {', '.join(gone[:3])}" if gone else "",
-                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else "", part]
+        few = None if self.whole else 3
+        said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:few])}" if old else "", f"links that lead nowhere: {', '.join(gone[:few])}" if gone else "",
+                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:few])}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
+                part or (f"all {len(files)} files were read" if self.whole else "")]
         return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
@@ -862,16 +866,16 @@ def move_pin(family, row, root, proof):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "check", "repair"])
-    parser.add_argument("checkout", nargs="?", type=Path)
+    parser.add_argument("command", choices=["status", "check", "site", "repair"])
+    parser.add_argument("checkout", nargs="?", type=Path, metavar="DIR or NAME")
     parser.add_argument("--repository", help="OWNER/NAME of the checkout")
     parser.add_argument("--pins", action="store_true", help="move the pins, and nothing else")
     parser.add_argument("--proof", nargs=argparse.REMAINDER, help="the command that has to pass with each change; the last option")
     parser.add_argument("--public", action="store_true", help="only what the published list names")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the states to this file, for the website")
     args = parser.parse_args()
-    if (args.command == "repair") != bool(args.checkout and args.repository):
-        parser.error("repair needs a checkout and --repository, and the others need neither")
+    if (args.command == "repair") != bool(args.repository) or (args.command in ("repair", "site")) != bool(args.checkout):
+        parser.error("repair needs a checkout and --repository, site needs the name of a repository, and the others need neither")
     if args.command == "repair":
         import program_repair
         family = Family(load(), beside=None)
@@ -887,6 +891,16 @@ def main():
         program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown))  # nobody answered, so nobody looked
     family = Family(load())
+    if args.command == "site":
+        rows = [row for row in family.data["rows"] if row["kind"] == "live" and row["consumer"].lower() == str(args.checkout).lower()]
+        if not rows:
+            parser.error(f"{args.checkout} has no website in site/family.json. These have: {', '.join(sorted({row['consumer'] for row in family.data['rows'] if row['kind'] == 'live'}))}")
+        family.whole = True
+        family.open({name for row in rows for name in (row["owner"], row["consumer"])})
+        said = [(row, *family.judge(row)) for row in rows]
+        for row, word, more in said:
+            print(f"{word}: {row['to']}: {more}")
+        return int(any(word != "in step" for _, word, _ in said))
     said = family.status(private=not args.public)
     if args.json:
         args.json.write_text(json.dumps({"looked": f"{family.now:%Y-%m-%dT%H:%MZ}", "rows": [{"consumer": row["consumer"], "to": row["to"], "state": word, "owner": row["owner"], "kind": row["kind"]} for row, word, _ in said]}, indent=1) + "\n", encoding="utf-8")

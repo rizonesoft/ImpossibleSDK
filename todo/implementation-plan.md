@@ -233,7 +233,7 @@ Sections: 127 | Checklist items: 1246
 | [x]    | D07 T01 §42 | Windows host services for screensavers                | windows-host, display-session | 13    |
 | [x]    | D07 T01 §43 | Physical keypad digits and held Shift                 | windows-host, display-session | 4     |
 | [x]    | D07 T01 §44 | Clipboard publication loss and isolated contention    | windows-host                  | 11    |
-| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 9     |
+| [x]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 9     |
 
 ### Phase 4: Formats and services
 
@@ -370,6 +370,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 138/308 verified sections, 71 ready to run now.
+Progress: 139/308 verified sections, 70 ready to run now.
 
-Checklist: 886/2227 items completed (includes Commit items).
+Checklist: 888/2227 items completed (includes Commit items).

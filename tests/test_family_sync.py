@@ -917,6 +917,24 @@ class Docs(Case):
                         words.append(self.one(get=get, there=lambda url: 200)[0])
             self.assertEqual(sorted(words), ["changed"] + ["in part"] * 6, name)
 
+        def whole(name="taker"):
+            """The command that reads all of it at once, from the computer of a person too."""
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}), mock.patch.object(family_sync, "Family", lambda *_: self.family), mock.patch.object(family_sync, "load", lambda: self.data), \
+                    mock.patch.object(sys, "argv", ["family_sync.py", "site", name]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                return family_sync.main(), out.getvalue().strip()
+        wrong.clear()
+        asked.clear()
+        self.one(get=get, there=lambda url: 200)
+        self.assertEqual(whole(), (0, "in step: https://taker.example/: all 302 files were read"))
+        self.assertLessEqual(set(every) - {"404.html"}, set(asked))
+        wrong.update(f"{n:03}.svg" for n in range(0, 300, 50))  # each of them is named, where the daily line has three
+        code, text = whole()
+        self.assertEqual((code, [name for name in every if name in text]), (1, sorted(wrong)))
+        self.assertIn("6 of 302 files", text)
+        with self.assertRaises(SystemExit):
+            whole("Nobody")
+
     def test_docs_website_that_says_nothing_is_not_asked_for_every_file(self):
         asked = []
         old, unknown = program_pages.published({f"{n}.html": "x" for n in range(500)}, "https://taker.example/", lambda url, token=None: asked.append(url) or (0, b""))

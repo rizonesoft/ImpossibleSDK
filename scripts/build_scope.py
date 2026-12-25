@@ -33,7 +33,7 @@ def github(path):
 def missing(jobs):
     """What a full Build has to run and these green jobs do not hold."""
     required = {f"live ({i}/3)" for i in (1, 2, 3)}
-    for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)):
+    for system, count in (("ubuntu-latest", 2), ("windows-latest", 5)):
         required.update(f"{system} {i}/{count}" for i in range(1, count+1))
     for job in jobs:
         if job["conclusion"] != "success":
@@ -66,9 +66,9 @@ def main():
     chain = candidates(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BEFORE"))
     if chain:
         run = proof(chain)
-        message = f"Code {chain[0]} passed all six shards and all three live jobs in [Build {run['head_sha']}]({run['html_url']})."
+        message = f"Code {chain[0]} passed all seven shards and all three live jobs in [Build {run['head_sha']}]({run['html_url']})."
     else:
-        message = "Run all six build shards and all three live jobs on this revision."
+        message = "Run all seven build shards and all three live jobs on this revision."
     print(message)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         print(message, file=summary)

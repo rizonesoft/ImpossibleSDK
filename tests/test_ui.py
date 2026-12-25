@@ -4196,11 +4196,16 @@ class Drawing(unittest.TestCase):
         self.assertEqual((ours.returncode, len(ours.stdout)), (0, width * height * 4), ours.stderr)
 
     def test_the_menu_of_the_gallery_stands_on_the_ground_of_its_pop_up(self):
-        """An event goes through the flyout and the pop-up paints: only the picture that is held against WinUI's presenter goes without its ground."""
+        """The menu opens as in an application, with an event and without one, and the pop-up paints: only the picture that is held against WinUI's presenter goes without its ground."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
         from menu_window import state_matrix
-        spec = next(s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json")) if s["id"] == "menu-PointerOver-Light-100")
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))}
+        for state in ("Normal", "PointerOver"):
+            with self.subTest(state):
+                self._gallery_menu_ground(ref_run, specs[f"menu-{state}-Light-100"])
+
+    def _gallery_menu_ground(self, ref_run, spec):
         width, height = spec["frame"]["width"], spec["frame"]["height"]
         pictures = []
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
