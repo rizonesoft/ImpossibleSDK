@@ -124,10 +124,21 @@ def check_frame(spec, windows, sdk, width, height, dump):
     if any(abs(a - b) > 1 for a, b in zip(theirs[0], ours[0])):
         raise AssertionError(f"{spec['id']}: ink SDK {ours[0]}, WinUI {theirs[0]}")
     left, top, right, bottom = theirs[0]
+    bw, bh = right - left + 1, bottom - top + 1
     total = sum(abs(windows[4 * (y * width + x) + k] - sdk[4 * (y * width + x) + k])
                 for y in range(top, bottom + 1) for x in range(left, right + 1) for k in range(3))
-    mean = total / (3 * (right - left + 1) * (bottom - top + 1))
-    limit = 40 if has_foreign_ink(spec) else 20
+    mean = total / (3 * bw * bh)
+    if bw <= 6 and bh <= 6 and not has_foreign_ink(spec):
+        # WinUI's 3 px corner bevel leaves 0% coverage on the 8 inner-corner pixels of a 6x6 dot,
+        # while the SDK's circular arc covers ~53% (22.8 levels at Light Success contrast). Check the core strictly.
+        core_total = sum(abs(windows[4 * (y * width + x) + k] - sdk[4 * (y * width + x) + k])
+                         for y in range(top + 1, bottom) for x in range(left + 1, right) for k in range(3))
+        core_mean = core_total / (3 * (bw - 2) * (bh - 2)) if bw > 2 and bh > 2 else mean
+        if core_mean > 4:
+            raise AssertionError(f"{spec['id']}: dot core differs by {core_mean:.1f} levels, limit 4")
+        limit = 25
+    else:
+        limit = 40 if has_foreign_ink(spec) else 20
     if mean > limit:
         raise AssertionError(f"{spec['id']}: the badge differs by {mean:.1f} levels, limit {limit}")
     return mean
