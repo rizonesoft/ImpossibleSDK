@@ -860,6 +860,17 @@ class Dispatch(Harness):
         self.assertRegex(text, r"\n- Digest: [0-9a-f]{16}\n")
         self.assertEqual(len(module.read_rounds(text)), 1)
         self.assertIsNone(module.read_rounds(text.replace("needs-attention", "approve")))
+        typed = text.replace("- Lines: ", "- Type: adversarial\n- Lines: ")  # Office's rounds of November 2026 name their type
+        self.assertEqual(module.read_rounds(typed)[0]["type"], "adversarial")
+        self.assertIsNone(module.read_rounds(typed.replace("- Type: adversarial", "- Type: adversarial\n- Type: adversarial")))
+        # Resolute's, Steward's and Gluon's name the attempt; a pass that returned nothing stays one that does not count.
+        attempt = "- Policy: " + "a" * 40 + "\n- Execution: empty\n- Attempt reviewer: astra\n- Attempt model: gpt-6-astra\n- Attempt cli: codex\n"
+        self.assertEqual(module.read_rounds(text.replace("- Lines: ", attempt + "- Lines: "))[0]["attempt_model"], "gpt-6-astra")
+        plan = self.repo / "docs/reviews/p.md"
+        module.record_completion(plan, {**self.RESULT, "reviewer": None, "review": "Nothing."}, "2026-11-05T00:00:00Z", "b" * 40, "plan")
+        entry = module.read_plans(plan.read_bytes().decode("utf-8").replace("- Lines: ", attempt + "- Lines: "))[0]
+        self.assertEqual(entry["execution"], "empty")
+        self.assertFalse(module.returned_one_pass(entry, "plan"))
         # A CRLF checkout of the same file still reads, and its digest still matches.
         self.assertEqual(len(module.read_rounds(text.replace("\n", "\r\n"))), 1)
 
@@ -1929,6 +1940,50 @@ class MultiCli(Harness):
         module.check_schedule(schedule, {"claude", "agy"})
         with self.assertRaises(module.Refused):
             module.check_schedule(schedule, {"codex", "agy"})
+
+
+class Fallback(MultiCli):
+    """The pin's [fallback] reviews a pass only when the writer's own reviewer returned none."""
+
+    PIN = MultiCli.PIN.replace('gemini = ["sonnet"]', 'agy = ["sonnet"]') \
+        + '\n[fallback]\ncli = "agy"\nmodel = "gemini-4-neon-high"\n'
+
+    def test_the_fallback_reviews_when_the_routed_reviewer_returns_none(self):
+        result, summary = self.dispatch("--writer", "claude", "--prompt", str(self.prompt), codex="fail")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((summary["reviewer"], summary["model"]), ("fallback", "gemini-4-neon-high"))
+        self.assertEqual([f["reviewer"] for f in summary["failover"]], ["astra"])
+        self.assertEqual([c["cli"] for c in self.calls()], ["codex", "agy"])
+
+    def test_both_failing_is_no_review_and_names_both(self):
+        result, summary = self.dispatch("--writer", "claude", "--prompt", str(self.prompt), codex="fail", agy="fail")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIsNone(summary["reviewer"])
+        self.assertEqual([f["reviewer"] for f in summary["failover"]], ["astra", "fallback"])
+        self.assertEqual([c["cli"] for c in self.calls()], ["codex", "agy"])
+
+    def test_a_fallback_of_the_writer_s_own_family_is_not_used(self):
+        result, summary = self.dispatch("--writer", "agy", "--prompt", str(self.prompt), claude="fail")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual([f["reviewer"] for f in summary["failover"]], ["sonnet"])
+        self.assertEqual([c["cli"] for c in self.calls()], ["claude"])
+
+    def test_an_incomplete_three_pass_reply_does_not_call_the_fallback(self):
+        schedule = textwrap.dedent('''
+            [schedule]
+            policy = "three-pass"
+            plan = { effort = "medium", lenses = ["plan"] }
+            rounds = [{ effort = "medium", lenses = ["adversarial"] }]
+            completion = { effort = "medium", lenses = ["record"] }
+            reconciliation = { effort = "medium", lenses = ["record"] }
+        ''')
+        (self.repo / ".conclave/reviewers.toml").write_text(self.PIN + schedule, encoding="utf-8")
+        result, summary = self.dispatch("--kind", "round", "--writer", "claude", "--prompt", str(self.prompt),
+                                        codex="say", say="Looks fine.\nOVERALL: approve")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("incomplete", summary)
+        self.assertEqual([f["reviewer"] for f in summary["failover"]], ["astra"])
+        self.assertEqual([c["cli"] for c in self.calls()], ["codex"])
 
 
 class SeverityRubricDispatch(Harness):

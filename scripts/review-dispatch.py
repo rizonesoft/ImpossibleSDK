@@ -9,10 +9,12 @@
 
 `--writer` is the agent whose work is under review (claude, codex or agy, with gemini as another name for agy, so a
 route under either name serves both); its route in the pin names exactly one
-reviewer, of a different model family, with no fallback. A reviewer that is not installed, exits non-zero, times out,
-returns nothing, or ends its reply `OVERALL: blocked` (it could not reach the candidate, for example a sandbox that
-cannot read the repository) returned no review, and the reason is recorded under `failover`: exit 1, which never
-counts as approval, and no other reviewer runs. A review that finds problems is still a review (exit 0).
+reviewer, of a different model family, with no fallback unless the pin has a [fallback]. A reviewer that is not
+installed, exits non-zero, times out, returns nothing, or ends its reply `OVERALL: blocked` (it could not reach the
+candidate, for example a sandbox that cannot read the repository) returned no review, and the reason is recorded under
+`failover`. The pin's [fallback] then reviews that pass, unless it is of the writer's own family (never for an
+incomplete reply). When no review came back: exit 1, which never counts as approval, and no other reviewer runs. A
+review that finds problems is still a review (exit 0).
 
 `--check-pin` loads the pin with `load_pin`, the only place the rules live, and reports without running anything:
 with `--json`, `{"ok": true, "schema_version", "reviewers", "routes", "schedule", "clis": {cli: on PATH}}` (the
@@ -70,6 +72,7 @@ a review outside a section, take the files from `--paths`. The summary of a retu
 import argparse
 import unicodedata
 import atexit
+import contextlib
 import ctypes
 from datetime import datetime, timezone
 import hashlib
@@ -530,18 +533,34 @@ def run(argv, stdin_text, timeout, watched):
 
 
 def review(pin, writer, prompt_path, timeout, plan=None, kind="round", ledger=None, threat_model_text=None,
-           done_when_text=None):
-    """Run the writer's one reviewer. Returns the summary dict: `reviewer` is None when no review came back, and
-    `failover` then names the reviewer and why (there is no fallback). `plan` is the scheduled step (see `scheduled`):
-    its effort replaces the reviewer's, and its lenses are appended to the prompt and recorded.
+           done_when_text=None, stand_in=None, returned=0):
+    """Run the writer's one reviewer, and the pin's [fallback] when that one returned no review (`stand_in` says which
+    of the two a call is; None, for both in turn). Returns the summary dict: `reviewer` is None when no review came
+    back, and `failover` names each reviewer that returned none and why. `plan` is the scheduled step (see `scheduled`):
+    its effort replaces the reviewer's, and its lenses are appended to the prompt and recorded. `returned` is how many
+    reconciliations the section's chain holds: a long one is asked whether the mechanism is wrong.
 
     Under the three-pass policy a reply is a review only when it is complete: it ends with the verdict lines of its
     kind and carries one `LENS <name>:` line per scheduled lens. An incomplete reply is returned with `reviewer` None
     like an outage, the reason in `failover`, the missing lenses in `incomplete` and its text kept in `review`, so it
     is recorded and can be read but never counts as a pass."""
-    name = review_pin.route_for(pin, writer)
-    if name is None:
-        raise Refused(f"the reviewer pin has no route for writer {writer!r}")
+    if stand_in:
+        name = review_pin.FALLBACK
+    else:
+        name = review_pin.route_for(pin, writer)
+        if name is None:
+            raise Refused(f"the reviewer pin has no route for writer {writer!r}")
+        first = review(pin, writer, prompt_path, timeout, plan, kind, ledger, threat_model_text, done_when_text,
+                       stand_in=False, returned=returned) if stand_in is None else None
+        if first is not None:
+            # The pin's [fallback] reads the pass only when its own reviewer returned none: an incomplete reply is
+            # that reviewer's to send again.
+            if first["reviewer"] or "incomplete" in first or review_pin.fallback_for(pin, writer) is None:
+                return first
+            renew_section_lock(timeout)
+            second = review(pin, writer, prompt_path, timeout, plan, kind, ledger, threat_model_text, done_when_text,
+                            stand_in=True, returned=returned)
+            return {**second, "failover": first["failover"] + second["failover"]}
     try:
         prompt = Path(prompt_path).read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -550,7 +569,7 @@ def review(pin, writer, prompt_path, timeout, plan=None, kind="round", ledger=No
         raise Refused("the review prompt is empty")
     if "\0" in prompt:
         raise Refused("the review prompt contains a NUL byte; no reviewer can be given it")
-    reviewer = pin["reviewers"][name]
+    reviewer = pin["fallback"] if stand_in else pin["reviewers"][name]
     # With a schedule the step alone decides, so the record always shows what the schedule says and the stamp can
     # replay it: a step without an effort passes none, whatever the reviewer's own. Without a schedule the reviewer's
     # effort runs. With neither, no effort is passed and the CLI's own configuration decides.
@@ -576,6 +595,8 @@ def review(pin, writer, prompt_path, timeout, plan=None, kind="round", ledger=No
         prompt = prompt.rstrip("\n") + review_pin.class_rule(schedule)
         if kind == "reconciliation":
             prompt = prompt.rstrip("\n") + ledger_block(ledger or empty_ledger())
+    if three_pass and kind == "reconciliation":
+        prompt = prompt.rstrip("\n") + review_pin.mechanism_block(returned)
     if kind in ("plan", "round", "completion", "reconciliation") and threat_model_text:
         prompt = prompt.rstrip("\n") + review_pin.threat_model_block(threat_model_text, kind=kind)
     if kind == "completion" and done_when_text:
@@ -694,14 +715,18 @@ def atomic_write(path, text):
 # past Python's digit limit raises). A review is at most MAX_OUTPUT_BYTES, so it has at most MAX_OUTPUT_BYTES + 1 lines,
 # and the count's width follows from that: whatever `record` writes, the reader reads.
 ROUND_HEADING = re.compile(r"^## Round ([0-9]{1,6}): (none|([a-z0-9][a-z0-9-]*) \(`([^`]+)` via `([a-z]+)`\))$")
-ROUND_LINE = re.compile(r"^- (Writer|Writer model|Run|Candidate|Effort|Lenses|Lines|Digest|Skipped): (\S.*)$")
+# Fields that projects' own dispatchers of November 2026 wrote before they took this one: read as they stand, at most
+# once each, never written and never what makes a pass count. Without them those files take no further round.
+FORMER = "Type|Policy|Execution|Attempt reviewer|Attempt model|Attempt cli"
+FORMER_KEYS = {name.lower().replace(" ", "_") for name in FORMER.split("|")}
+ROUND_LINE = re.compile(rf"^- (Writer|Writer model|Run|Candidate|Effort|Lenses|Lines|Digest|Skipped|{FORMER}): (\S.*)$")
 # The one-pass completion review, recorded beside the rounds and never counted as one. It always carries Lines, Digest
 # and the Candidate commit it reviewed; the writer's notes after it (its `- Filed:` lines) run to the next `## ` line.
 COMPLETION_HEADING = re.compile(r"^## Completion review: (none|([a-z0-9][a-z0-9-]*) \(`([^`]+)` via `([a-z]+)`\))$")
 PLAN_HEADING = re.compile(r"^## Plan review: (none|([a-z0-9][a-z0-9-]*) \(`([^`]+)` via `([a-z]+)`\))$")
 RECONCILIATION_HEADING = re.compile(
     r"^## Reconciliation review: (none|([a-z0-9][a-z0-9-]*) \(`([^`]+)` via `([a-z]+)`\))$")
-COMPLETION_LINE = re.compile(r"^- (Writer|Writer model|Run|Candidate|Effort|Lenses|Lines|Digest|Skipped): (\S.*)$")
+COMPLETION_LINE = re.compile(rf"^- (Writer|Writer model|Run|Candidate|Effort|Lenses|Lines|Digest|Skipped|{FORMER}): (\S.*)$")
 WRITER_MODEL_ENV = "CONCLAVE_WRITER_MODEL"
 WRITER_MODEL = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,127}\Z")
 WRITER_MODEL_CONTEXT_SUFFIX = re.compile(r"\[[0-9]+[kKmM]\]\Z")
@@ -916,6 +941,10 @@ def _read_findings(text):
                 if sealed is not None or not DIGEST.fullmatch(value):
                     return None, head
                 sealed = value
+            elif key in FORMER_KEYS:
+                if key in entry:
+                    return None, head
+                entry[key] = value
             elif entry[key] is not None or (key == "candidate" and not CANDIDATE.fullmatch(value)):
                 return None, head
             elif key == "writer_model":
@@ -1682,13 +1711,13 @@ def _item_citations(item):
     return _parse_item_citations(item)[0]
 
 
-def _git_in(repo_root, *args, timeout=15):
+def _git_in(repo_root, *args, timeout=15, env=None):
     if any("\x00" in str(a) for a in args):
         return None
     try:
         return subprocess.run(
             ["git", *args], cwd=repo_root, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
+            encoding="utf-8", errors="replace", timeout=timeout, env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -1849,8 +1878,55 @@ def _record_repair_commits(found, entry, next_entry, pass_items, repo_root, comm
                 commit_classes.setdefault(full, set()).update(matched_classes)
 
 
+def _kept_blame(repo_root, candidate, rel_path):
+    """The file that keeps the blame of a path at a commit, in the repository's own git folder, or None. That answer never
+    changes, and asking git for all of them again took five of the eight seconds of every plan query in the SDK's
+    repository, and more than two minutes on a Windows build machine (2026-12-25). Only for a full commit id, and not in a
+    shallow copy, whose blame ends where its history does."""
+    if not re.fullmatch(r"[0-9a-f]{40}", candidate):
+        return None
+    try:
+        folder = Path(repo_root) / ".git"
+        if folder.is_file():  # a worktree: its folder names the one they all share
+            folder = Path(repo_root) / folder.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+            folder = folder / (folder / "commondir").read_text(encoding="utf-8").strip()
+        if not (folder / "objects").is_dir() or (folder / "shallow").exists():
+            return None
+    except (OSError, ValueError):
+        return None
+    return folder / "conclave-blame" / candidate / (hashlib.sha256(str(rel_path).encode("utf-8")).hexdigest()[:24] + ".json")
+
+
 def _blame_file_lines(repo_root, candidate, rel_path):
-    done = _git_in(repo_root, "blame", "--porcelain", candidate, "--", rel_path)
+    kept = _kept_blame(repo_root, candidate, rel_path)
+    if kept is not None:
+        try:
+            return {int(line): sha for line, sha in json.loads(kept.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError, AttributeError):
+            pass  # not kept yet, or not readable: ask git
+    lines_map = _ask_blame(repo_root, candidate, rel_path)
+    if kept is not None and lines_map:
+        part = None
+        try:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            handle, part = tempfile.mkstemp(dir=kept.parent)
+            with open(handle, "w", encoding="utf-8") as out:
+                json.dump(lines_map, out)
+            os.replace(part, kept)
+        except OSError:  # a reviewer's read-only sandbox, or another process with the file open
+            if part is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(part)
+    return lines_map
+
+
+def _ask_blame(repo_root, candidate, rel_path):
+    # One answer for a commit on every machine: no replaced commits, and none of a person's own blame settings.
+    look = ("--no-replace-objects", "-c", "diff.algorithm=default", "blame",
+            "--ignore-revs-file", "", "--no-textconv", "--porcelain", candidate, "--", rel_path)
+    done = _git_in(repo_root, *look)
+    if done and done.returncode:  # a person's blame.ignoreRevsFile that this repository lacks stops git altogether
+        done = _git_in(repo_root, *look, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
     lines_map = {}
     if done and done.returncode == 0 and done.stdout:
         expect_header = True
@@ -2284,6 +2360,20 @@ def current_schedule(candidate):
     return held.get("schedule") if held else None
 
 
+def with_fallback(held, pin_path):
+    """A section's own pin, with the working tree's [fallback] when it has none itself: a stand-in for an outage changes
+    no rule the section is held to, and a section in flight needs it as much as the next one."""
+    if "fallback" in held:
+        return held
+    try:
+        entry = load_pin(pin_path).get("fallback")
+        if entry and "schedule" in held:  # the section's own schedule decides the efforts it must take
+            review_pin.check_fallback_efforts(entry, held["schedule"])
+    except Refused:
+        return held
+    return {**held, "fallback": entry} if entry else held
+
+
 def section_pin(pin_path, record_path, kind, candidate):
     """The pin a pass runs under.
 
@@ -2303,7 +2393,7 @@ def section_pin(pin_path, record_path, kind, candidate):
     sha = candidate if kind == "plan" else plan["candidate"] if plan else None
     held = committed_pin(sha) if sha else None
     if is_three_pass(held):
-        return held
+        return with_fallback(held, pin_path)
     working = load_pin(pin_path)
     if not is_three_pass(working) or sha is None:
         return working
@@ -2513,7 +2603,20 @@ def note_reviewer_group(group):
     if path is None or os.name == "nt":
         return
     # A failure here raises: the reviewer is not let through its gate unless the lock accounts for it.
-    noted = f"{owned} {group}:{_start_time(group)}"
+    _rewrite_held(f"{owned} {group}:{_start_time(group)}")
+
+
+def renew_section_lock(timeout):
+    """The [fallback] begins after the routed reviewer ended: the lock this run holds gets a deadline for it too, and
+    its place for a process group is free again."""
+    if _HELD.get("path") is None:
+        return
+    pid, _, token = _HELD["owned"].split()[:3]
+    _rewrite_held(f"{pid} {time.time() + timeout + LOCK_GRACE_SECONDS:.0f} {token}")
+
+
+def _rewrite_held(noted):
+    path, owned = _HELD["path"], _HELD["owned"]
     if path.read_text(encoding="ascii", errors="replace") != owned:
         raise OSError(f"the section lock {path} is no longer this run's")
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -3286,7 +3389,7 @@ def _extract_exit_statuses(result_clean):
 _GAP_PREFIX_RE = re.compile(r"\b(?:gaps?|findings?)\s+#?\d+\b|#\d+\b", re.IGNORECASE)
 _STRUCTURAL_WORD_RE = re.compile(r"^(?:in|at|on|and|to|of|for)$", re.IGNORECASE)
 _NON_PATH_LABELS = frozenset({"gap", "finding", "note", "line", "step", "pass", "round", "exit", "rc", "status", "code", "http", "https", "mailto", "urn"})
-_HEX_ENGLISH_WORDS = frozenset({"acceded", "defaced", "effaced", "facaded"})
+_HEX_ENGLISH_WORDS = frozenset({"acceded", "defaced", "ed25519", "effaced", "facaded"})  # ed25519: the signature
 _FILE_LINE_TOKEN_RE = re.compile(r"(?:^|(?<=[\s,;`'\"(\[]))([^\s,;`'\"()\[\]]+):(-?\d+)(?=$|[\s,.;:`'\")\]])")
 _MALFORMED_FILE_LINE_RE = re.compile(r"(?:^|(?<=[\s,;`'\"(\[]))([^\s,;`'\"()\[\]]+):(-?\d+[A-Za-z_][^\s,.;:`'\")\]]*)(?=$|[\s,.;:`'\")\]])")
 
@@ -6256,9 +6359,13 @@ def main(argv=None):
         if three_pass and review_pin.finding_classes(schedule) and args.kind == "reconciliation" and args.record:
             ledger = build_ledger(existing_findings(Path(args.record), "reconciliation"),
                                   schedule.get("blocking", list(review_pin.SEVERITIES)), repo_root=ROOT)
+        returned = 0
+        if three_pass and args.kind == "reconciliation" and args.record:
+            chain = read_findings(existing_findings(Path(args.record), "reconciliation"))
+            returned = sum(returned_one_pass(e, "reconciliation") for e in (chain or {}).get("reconciliations", []))
         threat_model_text = check_section_threat_model(args.kind, args.record, args.candidate, schedule) if three_pass else None
         result = review(pin, args.writer, args.prompt, args.timeout, plan, args.kind, ledger,
-                        threat_model_text=threat_model_text, done_when_text=done_when_text)
+                        threat_model_text=threat_model_text, done_when_text=done_when_text, returned=returned)
         result["writer_model"] = writer_model
     except (Refused, Unrecorded, OSError) as exc:
         print("review-dispatch refused: " + str(exc), file=sys.stderr)
