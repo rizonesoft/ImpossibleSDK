@@ -1,13 +1,13 @@
 """ui/controls/scroll_bar.c does with a held button and with its thumb what a real ScrollBar did, by reference/bar_trace.json."""
 import json
 import pathlib
-import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
+import private_desktop
 from test_control_scroll_view import built
 
 ONE = 65536
@@ -38,12 +38,15 @@ class TestAsWinUIDid(unittest.TestCase):
         cls.addClassCleanup(folder.cleanup)
         cls.exe = built("bar_replay", folder.name)
 
+    def said(self, *lines):
+        """The words of each line that the replay program answers."""
+        ran = private_desktop.run([str(self.exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True, timeout=300)
+        return [line.split() for line in ran.stdout.split("\n") if line.strip()]
+
     def play(self, run):
         """([(ms, value) that ours told], [(value, top and length of the thumb) at the start and after each act])."""
         acts = [f"act {round(act['at'])} {act['wait']} {act['what']} {round(act['x'] * ONE)} {round(act['y'] * ONE)}" for act in run["acts"]]
-        said = subprocess.run([self.exe], input="\n".join([f"bar {run['value'] * ONE:.0f} {run['most'] * ONE:.0f} {run['viewport'] * ONE:.0f}", *acts]) + "\n",
-                              capture_output=True, text=True, check=True, timeout=300).stdout.split("\n")
-        rows = [line.split() for line in said if line]
+        rows = self.said(f"bar {run['value'] * ONE:.0f} {run['most'] * ONE:.0f} {run['viewport'] * ONE:.0f}", *acts)
         return ([(int(at), int(value) / ONE) for word, at, value in (row for row in rows if row[0] == "told")],
                 [tuple(int(n) / ONE for n in row[1:]) for row in rows if row[0] == "stands"])
 
@@ -60,6 +63,39 @@ class TestAsWinUIDid(unittest.TestCase):
                 self.assertAlmostEqual(stands[0][0], run["value"], delta=0.001)
                 for ours, theirs in zip(stands[0][1:], run["thumb"]):
                     self.assertAlmostEqual(ours, theirs, delta=1)
+
+    def test_where_1000_thumbs_stand(self):
+        """Any height, value, range and visible part: seen or not, and to the pixel where and how long."""
+        places = self.trace["places"]
+        self.assertEqual(len(places), 1000)
+        self.assertTrue(900 < sum(there for *_, there, _, _ in places) < 1000)
+        ours = self.said(*(f"place {' '.join(str(round(n * ONE)) for n in row[:4])}" for row in places))
+        for row, (_, there, top, length) in zip(places, ours, strict=True):
+            with self.subTest(row):
+                self.assertEqual(int(there), row[4])
+                if row[4]:
+                    self.assertAlmostEqual(int(top) / ONE, row[5], delta=1)
+                    self.assertAlmostEqual(int(length) / ONE, row[6], delta=1)
+
+    def test_it_grows_and_shrinks_frame_by_frame(self):
+        """The width of the thumb and how much is seen of the track in every frame that WinUI drew. The clock of a recording starts up to
+        two frames before WinUI hears of the pointer, so each movement has one shift of its own, and all of its frames keep to it."""
+        for run in self.trace["grown"]:
+            left = round(run["left"])
+            ours = [(int(wide) / ONE, int(seen) / ONE) for _, _, wide, seen in self.said(f"grow {left} {left + 1100}")]
+            for name, begin, end in (("grows", 0, left), ("shrinks", left, left + 1000)):
+                theirs = [frame for frame in run["frames"] if begin <= frame[0] < end]
+                moving = [at for at, _, seen in theirs if 0 < seen < 1]
+                self.assertGreaterEqual(len(moving), 4)  # enough frames to see how it goes
+                far = {shift: max(max(abs(ours[max(0, round(at) - shift)][1] - seen), abs(ours[max(0, round(at) - shift)][0] - wide) / 8) for at, wide, seen in theirs)
+                       for shift in range(-4, 45)}
+                shift = min(far, key=far.get)
+                with self.subTest(name, left=left, shift=shift):
+                    self.assertEqual((ours[begin][1], ours[end - 1][1]), (float(name == "shrinks"), float(name == "grows")))
+                    for at, wide, seen in theirs:
+                        our_wide, our_seen = ours[max(0, round(at) - shift)]
+                        self.assertAlmostEqual(our_seen, seen, delta=0.06, msg=at)
+                        self.assertAlmostEqual(our_wide, wide, delta=1, msg=at)  # WinUI lays it out on whole pixels
 
     def test_the_thumb_follows_the_pointer(self):
         """Along the bar, to its side, beyond an end and back: the same value after each step, and none after it was let go."""

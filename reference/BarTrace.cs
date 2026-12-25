@@ -26,12 +26,7 @@ public static class BarTrace
         // name, value to begin with, largest value and the visible part; then the moves: milliseconds to wait, what, x, y
         async Task Run(string name, double value, double most, double viewport, params (int Wait, string What, double X, double Y)[] steps)
         {
-            var bar = new ScrollBar
-            {
-                Orientation = Orientation.Vertical, Width = Width, Height = Height, Minimum = 0, Maximum = most, ViewportSize = viewport,
-                SmallChange = 10, LargeChange = 100, Value = value, IndicatorMode = ScrollingIndicatorMode.MouseIndicator,
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(200, 200, 0, 0),
-            };
+            var bar = Bar(Height, value, most, viewport);
             canvas.Children.Add(bar);
             await Task.Delay(500);
             var thumb = Find(bar, "VerticalThumb") ?? throw new InvalidOperationException("The bar has no VerticalThumb");
@@ -114,8 +109,61 @@ public static class BarTrace
         // Where the thumb stands: short and long ranges.
         foreach (var (value, most, viewport) in new[] { (0.0, 300.0, 100.0), (50, 300, 100), (150, 300, 100), (299, 300, 100), (300, 300, 100), (3333, 10000, 10), (7, 13, 200), (1, 3, 0), (500, 1000, 1), (62, 100, 37) })
             await Run($"place_{value}_{most}_{viewport}", value, most, viewport);
-        File.WriteAllText(Path.Combine(folder, "bar-trace.json"), JsonSerializer.Serialize(new { scale, width = Width, height = Height, small = 10, large = 100, runs, repeats }));
+        // How it grows when the pointer comes and shrinks when it goes: the width of the thumb and how much is seen of the track, in every frame.
+        List<object> grown = new();
+        foreach (int again in new[] { 0, 1, 2 })
+        {
+            var bar = Bar(Height, 100, 300, 100);
+            canvas.Children.Add(bar);
+            await Task.Delay(500);
+            var thumb = Find(bar, "VerticalThumb") ?? throw new InvalidOperationException("The bar has no VerticalThumb");
+            var track = Find(bar, "VerticalTrackRect") ?? throw new InvalidOperationException("The bar has no VerticalTrackRect");
+            var frames = new List<double[]>();
+            double start = clock.Elapsed.TotalMilliseconds;
+            void Frame(object? sender, object e) => frames.Add(new[] { Math.Round(clock.Elapsed.TotalMilliseconds - start, 1), Math.Round(thumb.ActualWidth, 3), Math.Round(track.Opacity, 3) });
+            CompositionTarget.Rendering += Frame;
+            Script.MoveMouse(window, bar, middle, Height / 2);
+            await Task.Delay(900);
+            double left = Math.Round(clock.Elapsed.TotalMilliseconds - start, 1);
+            Script.MoveMouse(window, bar, middle - 80, Height / 2);
+            await Task.Delay(1000);
+            CompositionTarget.Rendering -= Frame;
+            grown.Add(new { left, frames = frames.ToArray() });
+            canvas.Children.Remove(bar);
+            Script.MoveMouse(window, canvas, 8, 8);
+            await Task.Delay(300);
+        }
+        // Where the thumb stands for 1,000 bars, ranges and values: height, value, largest value, visible part, then whether it is seen, its top and its length.
+        var random = new Random(31);
+        var one = Bar(Height, 0, 300, 100);
+        canvas.Children.Add(one);
+        await Task.Delay(500);
+        var its = Find(one, "VerticalThumb") ?? throw new InvalidOperationException("The bar has no VerticalThumb");
+        var places = new List<double[]>();
+        for (int i = 0; i < 1000; i++)
+        {
+            double height = random.Next(60, 1000) / 2.0, most = Math.Round(Math.Pow(10, random.NextDouble() * 4), 3);
+            double viewport = i % 10 == 0 ? 0 : Math.Round(most * Math.Pow(10, random.NextDouble() * 3 - 2), 3);
+            double value = i % 25 == 0 ? most : Math.Round(random.NextDouble() * most, 3);
+            one.Height = height;
+            one.Value = 0;
+            one.Maximum = most;
+            one.ViewportSize = viewport;
+            one.Value = value;
+            one.UpdateLayout();
+            double top = its.TransformToVisual(one).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            places.Add(new[] { height, value, most, viewport, its.Visibility == Visibility.Visible ? 1 : 0, Math.Round(top, 3), Math.Round(its.ActualHeight, 3) });
+        }
+        canvas.Children.Remove(one);
+        File.WriteAllText(Path.Combine(folder, "bar-trace.json"), JsonSerializer.Serialize(new { scale, width = Width, height = Height, small = 10, large = 100, runs, repeats, grown, places }));
     }
+
+    private static ScrollBar Bar(double height, double value, double most, double viewport) => new()
+    {
+        Orientation = Orientation.Vertical, Width = Width, Height = height, Minimum = 0, Maximum = most, ViewportSize = viewport,
+        SmallChange = 10, LargeChange = 100, Value = value, IndicatorMode = ScrollingIndicatorMode.MouseIndicator,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(200, 200, 0, 0),
+    };
 
     private static FrameworkElement? Find(DependencyObject root, string name)
     {

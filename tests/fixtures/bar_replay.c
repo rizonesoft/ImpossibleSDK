@@ -1,5 +1,6 @@
 /* Plays what a hand did on a real ScrollBar to ui/controls/scroll_bar.c: "bar value most viewport" and then "act at wait what x y", whole
-   milliseconds and 16.16 units. Says each new value with its time, and after each act where the bar and its thumb stand.
+   milliseconds and 16.16 units, or "place height value most viewport" for where a thumb stands, or "grow left until" for a pointer that
+   comes at 0 and goes at `left`. Says each new value with its time, and after each act where the bar and its thumb stand.
    It steps the bar when the clock of Windows moves, every 15.625 ms, as a window with a timer does. */
 #include "ui/controls/scroll_bar.h"
 #include <stdio.h>
@@ -45,6 +46,29 @@ int main(void) {
                 if ((now * 8u) % 125u < 8u) (void)im_scroll_bar_step(&bar, now);
             }
             stands(&bar);
+        } else if (sscanf(line, "place %lld %lld %lld %lld", &x, &value, &most, &viewport) == 4) {
+            im_rect thumb = {0};
+            im_scroll_bar_init(&bar, &palette, false);
+            (void)im_scroll_bar_set_range(&bar, 0, (im_fixed)most, (im_fixed)viewport);
+            (void)im_scroll_bar_set_value(&bar, (im_fixed)value);
+            im_scroll_bar_layout(&bar, (im_rect){0, 0, 12 * IM_ONE, (im_fixed)x}, IM_ONE);
+            im_scroll_bar_set_mode(&bar, IM_SCROLL_BAR_MOUSE_INDICATOR, 0u);
+            const bool there = im_scroll_bar_part_rect(&bar, IM_SCROLL_BAR_THUMB, &thumb);
+            printf("place %d %d %d\n", there, thumb.top, thumb.bottom - thumb.top);
+        } else if (sscanf(line, "grow %u %u", &at, &wait) == 2) {
+            im_scroll_bar_init(&bar, &palette, false);
+            (void)im_scroll_bar_set_range(&bar, 0, 300 * IM_ONE, 100 * IM_ONE);
+            im_scroll_bar_layout(&bar, (im_rect){0, 0, 12 * IM_ONE, 200 * IM_ONE}, IM_ONE);
+            im_scroll_bar_set_mode(&bar, IM_SCROLL_BAR_MOUSE_INDICATOR, 0u);
+            for (now = 0; now <= wait; now++) {
+                const im_input_event e = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = (now < at ? 6 : -74) * IM_ONE, .dev_y = 100 * IM_ONE, .pointer_id = 1u, .timestamp_ms = now};
+                if (!now || now == at) (void)im_scroll_bar_on_event(&bar, &e, IM_ONE, now);
+                im_fixed stroke[4] = {0};
+                im_engine_resources_resolve_value(NULL, &palette, IM_VALUE_ScrollBarThumbStrokeThickness, stroke);
+                im_rect ink = {0}; /* the stroke of the thumb is transparent and lies around it */
+                (void)im_scroll_bar_thumb_ink(&bar, now, &ink);
+                printf("wide %u %d %d\n", now, ink.right - ink.left + stroke[0], im_engine_states_sample_fixed(&bar.sm, "VerticalTrackRect", "Opacity", now, 0));
+            }
         } else return 2;
     }
     im_scroll_bar_destroy(&bar);

@@ -441,6 +441,26 @@ static int ways(gallery_scroll *page, const im_appearance *look) {
     return 0;
 }
 
+/* A screen reader goes through the 40 lines by name and place, and finds each where it is drawn. */
+static int lines_read(gallery_scroll *page) {
+    int seen = 0;
+    im_peer_info info, before = {0};
+    for (int i = 0; i < GALLERY_LINES; ++i) {
+        char name[64] = "", wanted[32];
+        size_t length = 0;
+        CHECK(im_peer_get_info(&page->peers, page->lines[i], &info) == IM_PEER_OK && info.role == IM_ROLE_LISTITEM && info.parent == page->list);
+        CHECK(info.position_in_set == i + 1 && info.size_of_set == GALLERY_LINES);
+        CHECK(!i || before.next_sibling == page->lines[i]);
+        (void)snprintf(wanted, sizeof(wanted), "Line %d", i + 1);
+        CHECK(im_peer_compute_name(&page->peers, page->lines[i], name, sizeof(name), &length) == IM_PEER_OK && !strcmp(name, wanted));
+        CHECK(info.bounds.top == page->pane.view.bounds.top + page->pane.view.border + D(i * GALLERY_LINE_HEIGHT) - offset(&page->pane, Y));
+        seen += !(info.state_flags & IM_PEER_STATE_OFFSCREEN);
+        before = info;
+    }
+    CHECK(seen >= 10 && seen <= 12);
+    return 0;
+}
+
 /* The page as a user has it: what is on the screen changes with each way of scrolling, and with the setting. */
 static int gallery(const im_font *font) {
     static gallery_scroll page;
@@ -452,7 +472,10 @@ static int gallery(const im_font *font) {
     CHECK(im_scroller_max(&p->view.scroller, Y) > D(900) && im_scroller_max(&p->view.scroller, X) > D(400));
     const unsigned long long rest = picture(&page, &look, 0);
     CHECK(rest == picture(&page, &look, 0));
+    const unsigned laid_out = page.layouts;
+    CHECK(laid_out == (font ? GALLERY_LINES + GALLERY_COLUMNS - 1 : 0) && !lines_read(&page));
     if (ways(&page, &look)) return 1;
+    CHECK(page.layouts == laid_out && !lines_read(&page)); /* scrolling lays no text out again */
     (void)im_scroll_pane_scroll_to(p, 0, 0, 0u, 300000);
     CHECK(rest == picture(&page, &look, settle(p, 300000)));
     const im_input_event wheel = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(100), .dev_y = D(100), .wheel_dy = -120, .timestamp_ms = 400000};

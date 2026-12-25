@@ -2364,7 +2364,8 @@ class DeflatePart(unittest.TestCase):
         self.assertIn("deflate_tests: ALL PASSED", res.stdout)
 
         # 2. 10 GiB streaming proof under 1 MB fixed memory.
-        res10 = private_desktop.run([str(exe), "--stream10g"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+        # It works for minutes, and a slow hosted machine took over 300 s once: the limit is for a hang.
+        res10 = private_desktop.run([str(exe), "--stream10g"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=1800)
         self.assertEqual(res10.returncode, 0, res10.stdout + res10.stderr)
         self.assertIn("deflate_tests 10GB: ALL PASSED", res10.stdout)
 

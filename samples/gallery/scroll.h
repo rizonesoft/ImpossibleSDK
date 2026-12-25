@@ -3,15 +3,21 @@
 #define GALLERY_SCROLL_H
 #include "font.h"
 #include "scroll_pane.h"
+#include "text.h"
 
-enum { GALLERY_SCROLL_WIDTH = 480, GALLERY_SCROLL_HEIGHT = 360, GALLERY_LINES = 40, GALLERY_LINE_HEIGHT = 32, GALLERY_LINE_WIDTH = 900 };
+enum { GALLERY_SCROLL_WIDTH = 480, GALLERY_SCROLL_HEIGHT = 360, GALLERY_LINES = 40, GALLERY_LINE_HEIGHT = 32, GALLERY_LINE_WIDTH = 900,
+       GALLERY_COLUMNS = GALLERY_LINE_WIDTH / 100 };
 
 typedef struct gallery_scroll {
     im_allocator alloc;
     const im_font *font;
     im_peer_tree peers;
-    im_peer_id list;
+    im_peer_id list, lines[GALLERY_LINES];
     im_scroll_pane pane;
+    im_fixed left, top;          /* where the content began when the lines were placed for a screen reader */
+    im_text_layout names[GALLERY_LINES], columns[GALLERY_COLUMNS]; /* laid out once for a scale, and drawn from then on */
+    im_fixed laid_out;           /* that scale, or 0 */
+    unsigned layouts;            /* how many texts were laid out since the page was opened */
 } gallery_scroll;
 
 bool gallery_scroll_open(gallery_scroll *page, im_allocator alloc, const im_appearance *look, const im_font *font);
