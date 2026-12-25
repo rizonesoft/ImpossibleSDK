@@ -497,11 +497,19 @@ class PublishTests(unittest.TestCase):
 
 FAKE = """import json, subprocess, sys, time
 from pathlib import Path
-name, card, out, meaning = sys.argv[1:]
+out, cards = sys.argv[1], sys.argv[2:]
+names = cards[::3]
 d = Path(out).parent
-n = len(list(d.glob("call*")))
-(d / f"call{n}").touch()
-step = (d / "script").read_text().split()[n]
+n = 0
+while True:                                                # calls run side by side: each takes its own number
+    try:
+        with (d / f"call{n}").open("x") as f:
+            f.write(" ".join(names))
+        break
+    except FileExistsError:
+        n += 1
+alone = json.loads((d / "alone").read_text()) if (d / "alone").exists() else {}
+step = alone[names[0]] if len(names) == 1 and names[0] in alone else (d / "script").read_text().split()[n]
 if step == "hang":
     kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     (d / "kid").write_text(str(kid.pid))
@@ -511,7 +519,14 @@ if step == "fail":
 said = {"pass": '{"verdict": "PASS", "defects": []}', "fix": '{"verdict": "FIX", "defects": ["the tail is grey"]}',
         "text": "Looks good to me: PASS", "half": '{"verdict": "PASS", "def', "both": '{"verdict": "PASS", "defects": ["grey"]}',
         "empty": '{"verdict": "FIX", "defects": []}', "bare": '{"verdict": "PASS"}'}
-if step != "silent":
+if len(names) > 1 and step != "silent":                    # one word for each name, then any names not asked for
+    words = step.split(",")
+    entries = []
+    for name, word in zip(names + words[len(names):], words[:len(names)] + ["pass"] * len(words[len(names):])):
+        if word != "drop":
+            entries += [{"name": name, **json.loads(said[word.removesuffix("2")])}] * (2 if word.endswith("2") else 1)
+    Path(out).write_text(json.dumps({"reviews": entries}), encoding="utf-8")
+elif step != "silent":
     Path(out).write_text(said[step], encoding="utf-8")
 """
 
@@ -532,7 +547,7 @@ class ReviewTests(unittest.TestCase):
         (self.d / "out").mkdir(exist_ok=True)
         (self.d / "out" / "script").write_text(script, encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = icon_run.main(["review", "Save", "--reviewer", str(self.d / "fake.py"), "--timeout", str(timeout),
+            code = icon_run.main(["review", "Save", "--again", "--reviewer", str(self.d / "fake.py"), "--timeout", str(timeout),
                                   "--out", str(self.d / "out"), "--verdicts", str(self.store)])
         return code, json.loads(self.store.read_text(encoding="utf-8"))["Save"], len(list((self.d / "out").glob("call*")))
 
@@ -573,6 +588,88 @@ class ReviewTests(unittest.TestCase):
             time.sleep(0.1)
         self.fail("the reviewer's child is still running")
 
+    def run_names(self, script, *args, alone=None):
+        out = self.d / "out"
+        out.mkdir(exist_ok=True)
+        for p in [*out.glob("call*"), *out.glob("alone")]:
+            p.unlink()
+        if alone:                                             # what a call for that one name answers, in any order
+            (out / "alone").write_text(json.dumps(alone), encoding="utf-8")
+        (out / "script").write_text(script, encoding="utf-8")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+            code = icon_run.main(["review", *args, "--reviewer", str(self.d / "fake.py"), "--out", str(out),
+                                  "--verdicts", str(self.store)])
+        calls = sorted(p.read_text() for p in out.glob("call*"))
+        return code, json.loads(self.store.read_text(encoding="utf-8")), calls, said.getvalue()
+
+    def test_names_share_a_call_and_each_gets_its_own_stored_verdict(self):
+        code, v, calls, _ = self.run_names("pass,fix " * 4, "Save", "Copy", "Cut", "Paste", "Save", "--group", "2",
+                                           alone={"Save": "pass", "Cut": "pass"})
+        self.assertEqual(calls, ["Cut", "Cut Paste", "Save", "Save Copy"])
+        self.assertEqual(code, 1)
+        self.assertEqual({n: set(r) for n, r in v.items()}, {n: {"verdict", "defects", "drawing", "reviewed"} for n in ("Save", "Copy", "Cut", "Paste")})
+        self.assertEqual({n: r["verdict"] for n, r in v.items()}, {"Save": "PASS", "Copy": "FIX", "Cut": "PASS", "Paste": "FIX"})
+        for name, r in v.items():
+            self.assertEqual(r["drawing"], export.drawing_digest(name, GLYPHS[name]))
+
+    def test_a_shared_call_can_find_a_fault_and_cannot_pass_a_name(self):
+        code, v, calls, _ = self.run_names("pass,fix fix", "Save", "Copy")
+        self.assertEqual(calls, ["Save", "Save Copy"])                   # the FIX is stored as it is
+        self.assertEqual((code, v["Save"]["verdict"], v["Copy"]["verdict"]), (1, "FIX", "FIX"))
+
+    def test_a_confirmation_that_errors_is_tried_once_more_and_never_passes(self):
+        code, v, calls, _ = self.run_names("pass,pass fail pass pass", "Save", "Copy")
+        self.assertEqual((code, calls), (0, ["Copy", "Save", "Save", "Save Copy"]))
+        code, v, calls, _ = self.run_names("pass,pass fail fail pass", "Save", "Copy", "--again")
+        self.assertEqual((code, v["Save"]["verdict"], v["Copy"]["verdict"]), (1, "ERROR", "PASS"))
+
+    def test_a_group_of_one_is_asked_once(self):
+        code, _, calls, _ = self.run_names("pass pass", "Save", "Copy", "--group", "1")
+        self.assertEqual((code, calls), (0, ["Copy", "Save"]))
+
+    def test_a_call_holds_six_names_unless_told_otherwise(self):
+        names = list(GLYPHS)[:7]
+        _, _, calls, _ = self.run_names(" ".join(["silent"] * 4), *names)
+        self.assertEqual(sorted(len(c.split()) for c in calls), [1, 1, 6, 6])
+
+    def test_a_name_without_its_own_verdict_is_asked_again_and_is_never_a_pass(self):
+        for word in ("drop", "pass2", "bare", "both", "empty"):
+            with self.subTest(word):
+                alone = "silent" if word in ("drop", "pass2") else word    # the name left over is asked alone
+                code, v, calls, _ = self.run_names(f"pass,{word},pass {alone} pass pass", "Save", "Copy", "Cut", "--again")
+                self.assertEqual(calls, ["Copy", "Cut", "Save", "Save Copy Cut"])
+                self.assertEqual((code, v["Save"]["verdict"], v["Copy"]["verdict"], v["Cut"]["verdict"]), (1, "PASS", "ERROR", "PASS"))
+
+    def test_a_reply_that_names_another_symbol_stands_for_nobody_else(self):
+        code, v, calls, _ = self.run_names("pass,drop,Paste silent pass", "Save", "Copy")
+        self.assertEqual((code, v["Save"]["verdict"], v["Copy"]["verdict"], sorted(v)), (1, "PASS", "ERROR", ["Copy", "Save"]))
+
+    def test_only_a_drawing_that_was_not_judged_is_judged(self):
+        self.assertEqual(self.run_names("pass,fix pass", "Save", "Copy")[0], 1)
+        code, _, calls, said = self.run_names("", "Save", "Copy")
+        self.assertEqual((code, calls), (1, []))                      # the stored FIX still counts as not passed
+        self.assertIn("stored review", said)
+        self.assertEqual(self.run_names("", "Save")[0], 0)
+        self.assertEqual(self.run_names("pass,pass pass pass", "Save", "Copy", "--again")[2], ["Copy", "Save", "Save Copy"])
+        stored = json.loads(self.store.read_text(encoding="utf-8"))
+        stored["Save"]["drawing"] = "0" * 16                          # drawn anew since
+        stored["Copy"]["verdict"] = "ERROR"
+        self.store.write_text(json.dumps(stored), encoding="utf-8")
+        self.assertEqual(self.run_names("pass,pass,pass pass pass pass", "Save", "Copy", "Cut")[2], ["Copy", "Cut", "Save", "Save Copy Cut"])
+
+    def test_only_one_whole_list_of_reviews_is_read(self):
+        one = {"name": "Save", "verdict": "PASS", "defects": []}
+        good = json.dumps({"reviews": [one]})
+        self.assertEqual(icon_run.verdicts_in(good, ["Save"]), {"Save": {"verdict": "PASS", "defects": []}})
+        for bad in ("", "null", f"[{good}]", f"Here: {good}", good[:-2], json.dumps([one]), json.dumps(one),
+                    json.dumps({"reviews": [one], "note": "cut"}), json.dumps({"reviews": one})):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                icon_run.verdicts_in(bad, ["Save"])
+        for entry in ({**one, "name": "save"}, {**one, "name": 1}, {**one, "extra": 1}, {**one, "verdict": "OK"}, "Save: PASS"):
+            with self.subTest(entry):
+                self.assertEqual(icon_run.verdicts_in(json.dumps({"reviews": [entry]}), ["Save"])["Save"]["verdict"], "ERROR")
+
     @staticmethod
     def alive(pid):
         if os.name == "nt":
@@ -591,6 +688,56 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(self.review("fix")[0], 1)
         self.assertEqual(self.store.read_bytes(), before)
         self.assertEqual(self.review("fix")[1]["verdict"], "FIX")
+
+
+CODEX = """#!%s
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+out = Path(args[args.index("-o") + 1])
+with (out.parent / "codex-calls").open("a") as f:
+    f.write(json.dumps(args) + "\\n")
+cards = [Path(args[i + 1]).stem for i, a in enumerate(args) if a == "-i"]
+one = {"verdict": "PASS", "defects": []}
+out.write_text(json.dumps(one if len(cards) == 1 else {"reviews": [{"name": n, **one} for n in cards]}))
+"""
+
+
+@unittest.skipIf(os.name == "nt", "a script stands in for codex on the PATH, and review.sh runs under bash")
+class ReviewScriptTests(unittest.TestCase):
+    """icons/source/review.sh, through icon_run.py, with a fake codex first on the PATH."""
+
+    def call(self, *names):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "bin").mkdir()
+            (d / "bin" / "codex").write_text(CODEX % sys.executable, encoding="utf-8")
+            (d / "bin" / "codex").chmod(0o755)
+            (d / "config.toml").write_text("[mcp_servers.slow]\ncommand = 'x'\n", encoding="utf-8")
+            env = {"PATH": f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}", "CODEX_HOME": str(d)}
+            with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(shutil.which("codex"), str(d / "bin" / "codex"))
+                code = icon_run.main(["review", *names, "--out", str(d / "out"), "--verdicts", str(d / "verdicts.json")])
+            calls = [json.loads(line) for line in (d / "out" / "codex-calls").read_text().splitlines()]
+            return code, json.loads((d / "verdicts.json").read_text()), calls
+
+    def test_one_card_and_several_cards_are_asked_under_the_same_rules(self):
+        code, v, [one] = self.call("Save")
+        self.assertEqual((code, v["Save"]["verdict"]), (0, "PASS"))
+        code, v, [many, *alone] = self.call("Save", "Copy", "Cut")
+        self.assertEqual([[Path(a[i + 1]).name for i, x in enumerate(a) if x == "-i"] for a in alone],
+                         [["Save.png"], ["Copy.png"], ["Cut.png"]])
+        self.assertEqual((code, [r["verdict"] for r in v.values()]), (0, ["PASS"] * 3))
+        for args, names in ((one, ["Save"]), (many, ["Save", "Copy", "Cut"])):
+            self.assertEqual(args[:5], ["exec", "-c", "mcp_servers.slow.enabled=false", "-s", "read-only"])
+            self.assertEqual([Path(args[i + 1]).name for i, a in enumerate(args) if a == "-i"], [f"{n}.png" for n in names])
+            self.assertEqual(args[-3], "-o")                          # -i takes every word up to the next option
+        rules = one[-1][one[-1].index("Rules: "):one[-1].index(" Reply with JSON only:")]
+        self.assertIn(rules, many[-1])
+        self.assertIn('Review ONE glyph, "Save" (meaning: ' + GLYPHS["Save"]["meaning"] + ")", one[-1])
+        for i, n in enumerate(("Save", "Copy", "Cut"), 1):
+            self.assertIn(f'\n{i}. "{n}" (meaning: {GLYPHS[n]["meaning"]})', many[-1])
+        self.assertIn("on its own", many[-1])
 
 
 class IconGateTests(unittest.TestCase):
