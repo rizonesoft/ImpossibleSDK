@@ -565,9 +565,12 @@ sys.exit(program_limits.main())
         self.assertGreaterEqual(whole["hover_share"], 1.0, whole)
 
 
+ENDS = (("--hang", "has not answered for 5 s"), ("--end", "ended with 7"))  # how a program stops to answer, and what is said of it
+
+
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class LateWindow(unittest.TestCase):
-    """Each wait that a window has in it is found."""
+    """Each wait that a window has in it is found, and a window that never answers is no pass."""
     alone = "it measures how long a window takes to answer"
 
     def test_time_of_each_planted_wait_is_measured_whole(self):
@@ -595,14 +598,19 @@ class LateWindow(unittest.TestCase):
         self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
                                                                                        {**limits.LIMITS, "idle_ms": 100000})))
 
+    def test_time_without_a_first_picture_is_never_a_pass(self):
+        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
+            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
+
+    def test_time_of_a_program_that_hangs_or_ends_is_never_a_pass(self):
+        for fault, said in ENDS:
+            with self.subTest(fault), self.assertRaisesRegex(limits.NotMeasured, said):
+                limits.measure(FIXTURE, [fault, "10"], only="time")
+
 
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class LosingWindow(unittest.TestCase):
     """What a window keeps or works for is found whatever else runs: cycles, memory and counts are of one process."""
-
-    def test_time_without_a_first_picture_is_never_a_pass(self):
-        with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):
-            limits.measure(FIXTURE, ["--start-wait", "60000"], only="time")
 
     def test_resources_of_the_plain_window_stay_and_each_planted_loss_is_found_alone(self):
         names = [name for name in limits.LIMITS if name not in TIMES]
@@ -652,7 +660,7 @@ class LosingWindow(unittest.TestCase):
     def test_resources_kept_only_at_the_start_pass_and_do_not_change_the_memory_of_the_first_picture(self):
         warm, plain = together((["--warm"], []))
         self.assertEqual(words(warm, [name for name in limits.LIMITS if name not in TIMES]), [], warm)
-        self.assertLess(abs(warm["private_kb"] - plain["private_kb"]), 150, (warm, plain))  # it keeps 200 KB from its first 50 keys
+        self.assertLess(abs(warm["private_kb"] - plain["private_kb"]), 1000, (warm, plain))  # it keeps 2,000 KB from its first 50 keys, and two starts of one program differ by up to 180
 
     def test_resources_a_painter_that_asks_for_another_size_in_each_picture_keeps_no_memory(self):
         # The heap of Windows opens a store for each size it meets often: 1.3 MB in the first 2,800 actions of hello-window. Which span
@@ -663,11 +671,11 @@ class LosingWindow(unittest.TestCase):
         self.assertEqual(len(found["memory_of_spans_kb"]), limits.SPANS, found)
         self.assertLess(max(found["memory_of_spans_kb"]), 256, found)  # each by itself: the least of them hides one that brings a megabyte
 
-    def test_resources_and_time_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
-        for fault, said in (("--hang", "has not answered for 5 s"), ("--end", "ended with 7")):
-            for part, key in (("time", "10"), ("resources", "10"), ("resources", "1000")):
-                with self.subTest(fault, part=part, key=key), self.assertRaisesRegex(limits.NotMeasured, said):
-                    limits.measure(FIXTURE, [fault, key], only=part)
+    def test_resources_of_a_program_that_hangs_or_ends_are_never_a_pass(self):
+        for fault, said in ENDS:
+            for key in ("10", "1000"):
+                with self.subTest(fault, key=key), self.assertRaisesRegex(limits.NotMeasured, said):
+                    limits.measure(FIXTURE, [fault, key], only="resources")
 
 
 @unittest.skipUnless(os.name == "nt", "calls Windows")

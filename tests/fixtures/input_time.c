@@ -73,7 +73,7 @@ static void paint_blocks(void) {
 static void keep(void) {
     if (g_paint) paint_blocks();
     if (g_fill && g_keys <= 2800 && g_keys % 7 == 0) (void)im_host_alloc(&g_host, 4096u);  /* lost in the heap, where the memory of the kit is */
-    if (g_memory || (g_warm && g_keys <= 50)) *(volatile char *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) = 1;
+    if (g_memory || (g_warm && g_keys <= 50)) *(volatile char *)VirtualAlloc(NULL, g_memory ? 4096 : 40960, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) = 1;
     if (g_handle || (g_warm && g_keys <= 50) || (g_late && g_keys > 600) || (g_stop && g_keys <= 2800 && g_keys % 30 == 0)) (void)CreateEventW(NULL, FALSE, FALSE, NULL);
     if (g_bitmap) (void)CreateBitmap(8, 8, 1, 1, NULL);
     if (g_window) (void)CreateWindowExW(0, L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
