@@ -1343,6 +1343,10 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 
 ## 45. Caption full screen across a change of scale
 
+> **Started:** 2026-12-25T05:25Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-25T01:22Z; its review chain is kept as `docs/reviews/07-windows/D07-T01-s45-chain1.md`. The reason: the first code (`19debd632`, 03:22) was older than the review of the plan (04:58), which the stamp refuses. That code, its repairs and its tests are on main, and the new chain reviews all of it from the start.
+
 A window with its own caption that fills its display is treated as an ordinary window when the scale changes: `WM_DPICHANGED` in `src/window.c` leaves out only `fullscreen` and `preview`, so `fit_client_for_dpi` gives it its size in DIP. At a change from 150 % to 100 % a display 1920 pixels wide gets a window of 1280, and leaving full screen puts back the pixels of the old scale. Found while the contribution on the change of scale was repaired (Heliograph 1797960482485017-e339c7); a first try with its test is commit `d0a967cd` in the history of that branch.
 
 **Phase:** 3
