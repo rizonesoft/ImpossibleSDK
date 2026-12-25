@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import zlib
@@ -40,6 +41,7 @@ MEMBERS = [
     {"name": "Sample", "short": "Sample", "header": False, "kind": "program", "line": "This program", "site": None, "repository": "https://github.com/rizonesoft/Sample"},
 ]
 
+OLD = png([[7] * 4 * 640])  # a picture that is there: a window 320 wide, taken at 200 percent
 YES = [sys.executable, "-c", ""]  # a proof that passes
 
 
@@ -58,7 +60,7 @@ class Program(unittest.TestCase):
         self.root = Path(folder.name) / "Sample"
         for name in ("identity/banner-dark.png", "identity/banner-light.png", "docs/screenshots/first-run-dark.png", "docs/screenshots/first-run-light.png"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / name).write_bytes(b"a picture")
+            (self.root / name).write_bytes(OLD)
         (self.root / "LICENSE").write_bytes(sample_program.LICENSE)
         (self.root / "README.md").write_text(program_pages.new_readme("Sample", "## My own words\n\nThey stay, `<b>` and all.\n"), encoding="utf-8", newline="\n")
         self.manifest = copy.deepcopy(MANIFEST)
@@ -90,6 +92,13 @@ class Readme(Program):
         for theme in ("dark", "light"):  # both banners and both pictures, each for its own theme
             for path in (f"identity/banner-{theme}.png", f"docs/screenshots/first-run-{theme}.png"):
                 self.assertIn(f'<source media="(prefers-color-scheme: {theme})" srcset="{path}">', text)
+        self.assertIn('src="identity/banner-light.png" width="100%"', text)
+        for wide in (320, 451):  # as large as the window, never blurred, and in the middle
+            for theme in ("dark", "light"):
+                (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[7] * 4 * 2 * wide]))
+            program_pages.readme(self.root, write=True, members=MEMBERS)
+            self.assertRegex(self.text(), rf'<div align="center">\n\n<picture>\n.*\n.*\n.*src="docs/screenshots/first-run-light.png" width="{wide}">\n</picture>\n\n</div>')
+        text = self.text()
         said = ("identity/banner-dark.png", "[Website](", "**Status: ", "- Starts in less", "first-run-light.png", "git clone ", "MIT. See ")
         self.assertEqual(sorted(said, key=text.index), list(said))  # in the order of the README of the SDK
         self.assertNotIn("Not Public", text)
@@ -328,6 +337,19 @@ class Readme(Program):
                 (self.root / name).unlink()
                 self.refused(says)
                 (self.root / name).write_bytes(kept)
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(b"a picture")
+        self.refused("first-run-light.png: the picture is not a PNG")
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(png([[7] * 4 * 641]))
+        self.refused("first-run-dark.png: is not as wide as the light one")
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(OLD)
+        real = Path.open
+
+        def held(path, *arguments, **named):
+            if path.name == "first-run-dark.png":
+                raise PermissionError("held")
+            return real(path, *arguments, **named)
+        with mock.patch.object(Path, "open", held):
+            self.refused("first-run-dark.png: the picture held")
         (self.root / "LICENSE").write_text("Do as you like\n", encoding="utf-8")
         self.refused("LICENSE: is none of")
 
@@ -402,7 +424,7 @@ class Screenshots(Program):
 
     def test_screenshot_is_taken_once_and_again_when_the_program_changed(self):
         self.assertEqual(program_pages.screenshots(self.root), ["first-run"])
-        self.assertEqual(self.files()["first-run-dark.png"], b"a picture")  # a check writes nothing
+        self.assertEqual(self.files()["first-run-dark.png"], OLD)  # a check writes nothing
         self.assertEqual(program_pages.screenshots(self.root, write=True), ["first-run"])
         first = self.files()
         self.assertEqual(sorted(first), ["first-run-dark.png", "first-run-light.png", "made-from.json"])
@@ -458,6 +480,21 @@ class Screenshots(Program):
             program_pages._take(self.capture, "first-run", "dark")
         self.assertTrue(run.call_args.kwargs["force_private"])
         self.assertLessEqual(run.call_args.kwargs["max_output_bytes"], 1 << 20)
+        self.assertRegex(run.call_args.args[0][-1], r"^[A-Za-z]:\\")  # over the file share of WSL a program can hold no file lock
+        with mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=None), \
+                mock.patch.object(program_pages.windows_capture, "is_wsl", return_value=True), \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, dark: no folder for the picture"):
+            program_pages._take(self.capture, "first-run", "dark")
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=self.root) as place, \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, light: no folder for the picture: .*No space left"):
+            program_pages._obeyed(self.capture, {("first-run", "light"): png([[1, 2], [3, 4]])}, {}, self.root)
+        gone = subprocess.CalledProcessError(1, "wslpath")
+        with mock.patch.object(program_pages.private_desktop, "_wsl_to_win", side_effect=gone), \
+                mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=self.root), \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, dark: no folder for the picture: .*wslpath"):
+            program_pages._take(self.capture, "first-run", "dark")
+        place.assert_called_once_with(self.root)  # the setting of the program's own repository goes first
 
     def test_screenshot_is_written_to_a_drive_of_windows(self):
         """A program that writes its picture under a file lock cannot do that on the network path of a Linux folder (Calculator, 2026-12-24)."""
@@ -471,7 +508,7 @@ class Screenshots(Program):
         draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
         good = {(n, t, s): draw(i * 40, j * 90, 7, s * 2 + 200) for i, n in enumerate(("one", "two")) for j, t in enumerate(program_pages.THEMES) for s in (200,)}
         good |= {(n, t, 100): draw(1, 2, 3, 300) for n in ("one", "two") for t in program_pages.THEMES}
-        with mock.patch.object(program_pages, "_take", lambda capture, name, theme, scale=200: good[name, theme, scale]):
+        with mock.patch.object(program_pages, "_take", lambda capture, name, theme, scale=200, repository=None: good[name, theme, scale]):
             self.name("one", "two")
             program_pages.screenshots(self.root, write=True)
             kept = dict(good)
@@ -777,9 +814,9 @@ class Website(Program):
         self.assertIn('width="224" height="560"', self.site()["index.html"])
 
     def test_a_picture_is_never_shown_larger_than_the_window_was(self):
-        shot = self.root / "docs/screenshots/first-run-light.png"
         for size, width in ((480, "240"), (1656, "828"), (1700, "100%")):
-            shot.write_bytes(png([[0, 0, 0] * size], colour=2))
+            for theme in ("light", "dark"):
+                (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(png([[0, 0, 0] * size], colour=2))
             self.assertIn(f'first-run-light.png" width="{width}">', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
@@ -911,6 +948,59 @@ class Website(Program):
         self.assertEqual(re.findall(r"(\S+): write", deploy), ["pages", "id-token"])
         self.assertIn("github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main'", deploy)
         self.assertNotIn("secrets", text)
+
+    def test_site_workflow_publishes_the_commit_that_passed_or_nothing(self):
+        text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
+        self.assertIn("          PASSED: ${{ inputs.commit }}\n", text)
+        self.assertIn("\n  group: program-site-${{ github.ref }}-${{ inputs.commit }}\n", text)
+        script = textwrap.dedent(text.split("python3 - <<'PY'\n")[1].split("          PY\n")[0])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "program"
+            root.mkdir()
+            git = lambda *command: subprocess.run(["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            (root / "app.json").write_text(json.dumps({"page": {"address": "https://sample.example/"}}), encoding="utf-8")
+            (root / "sdk.json").write_text(json.dumps({"commit": "a" * 40}), encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "one")
+            for passed, address in (("", "https://sample.example/"), (git("rev-parse", "HEAD"), "https://sample.example/"), ("b" * 40, "")):
+                out = Path(folder) / "out"
+                out.write_text("", encoding="utf-8")
+                subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+                self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\n")
+
+    @unittest.skipIf(os.name == "nt", "the step runs in the shell of a Linux runner")
+    def test_site_workflow_publishes_nothing_once_main_has_moved_on(self):
+        deploy = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8").split("\n  deploy:\n")[1]
+        ask, publish = deploy.split("      - id: deployment\n")
+        self.assertIn("        id: newest\n        env:\n          PASSED: ${{ inputs.commit }}\n", ask)
+        self.assertTrue(publish.startswith("        if: steps.newest.outputs.is == 'yes'\n        uses: actions/deploy-pages@"))
+        self.assertIn("    if: needs.deploy.outputs.published != ''\n", publish)
+        script = textwrap.dedent(ask.split("        run: |\n")[1])
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *command: subprocess.run(["git", "-C", folder, "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "passed")
+            passed, out = git("rev-parse", "HEAD"), Path(folder) / "out"
+
+            def step(commit, repository=folder):
+                out.write_text("", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "GITHUB_OUTPUT": str(out)}, capture_output=True).returncode
+                return code, out.read_text(encoding="utf-8")
+            self.assertEqual((step(passed), step("")), ((0, "is=yes\n"), (0, "is=yes\n")))
+            git("commit", "-q", "--allow-empty", "-m", "newer")  # while the site of the first was built
+            self.assertEqual((step(passed), step("")), ((0, ""), (0, "is=yes\n")))
+            code, said = step(passed, folder + "/none")  # GitHub gave no answer
+            self.assertEqual((code != 0, said), (True, ""))
+            # The live look: a difference counts, unless a newer commit is on its way.
+            look = textwrap.dedent(publish.split("        run: |\n")[1])
+            tool = Path(folder) / "SDK/tools/site/live.py"
+            tool.parent.mkdir(parents=True)
+            newest = git("rev-parse", "HEAD")
+            for same, commit, repository, right in ((0, newest, folder, True), (3, newest, folder, False), (3, passed, folder, True), (3, "", folder, False), (3, passed, folder + "/none", False), (1, passed, folder, False), (2, passed, folder, False)):
+                tool.write_text(f"raise SystemExit({same})", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True).returncode
+                self.assertEqual(code == 0, right, (same, commit, repository))
 
 
 class Drift(Program):
@@ -1225,6 +1315,25 @@ class Drift(Program):
                 self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list"])
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
+
+    def test_repair_brings_what_the_tests_of_the_program_need_before_it_proves(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        needs = [i for i, step in enumerate(steps) if "-r $needs" in step]
+        proofs = [i for i, step in enumerate(steps) if "--proof python" in step]
+        self.assertEqual((len(needs), len(proofs)), (1, 3))
+        self.assertLess(needs[0], proofs[0])
+        for step in (steps[needs[0]], steps[proofs[0]]):  # always run, and the first proof only after an install that passed
+            self.assertNotRegex(step, r"\n        (if|continue-on-error):")
+        for step in steps[proofs[0] + 1:]:  # they go on after a fault of another, but never without what they need
+            self.assertIn("if: ${{ !cancelled() && steps.needs.outcome == 'success' }}", step)
+        step = steps[needs[0]]
+        self.assertIn("\n        id: needs\n", step)
+        self.assertIn("\n            python -m pip install --disable-pip-version-check -r $needs\n            if ($LASTEXITCODE) { exit $LASTEXITCODE }\n", step)
+        self.assertIn("\n            if (Select-String -Quiet '^playwright\\b' $needs) { python -m playwright install --with-deps chromium }\n", step)
+        self.assertIn('$needs = "program/tools/ci-requirements.txt"', step)
+        self.assertIn("if (Test-Path $needs)", step)  # most programs need nothing
+        self.assertNotIn("GH_TOKEN", step)
 
     def test_repair_workflow_has_the_least_rights(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")

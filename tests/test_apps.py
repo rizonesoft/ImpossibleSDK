@@ -1674,6 +1674,7 @@ class ProgramLimits(unittest.TestCase):
     def test_a_program_that_says_no_window_is_started_whatever_its_file_looks_like(self):
         for data in (WINDOW, WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")):
             with mock.patch("program_limits.measure", return_value={"file_kb": 100, "opened": False, "ended": 3}), \
+                    mock.patch("program_limits.on_windows", side_effect=lambda package, _: contextlib.nullcontext(package)), \
                     mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
                     contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Demo: a plain start opens no window and ends with 3"):
                 app_build.hold_limits([({"name": "Demo", "limits": {"no_window": "Windows starts it", "file_kb": 110}}, Path("Demo.exe"), data)], out)
@@ -1696,13 +1697,26 @@ class ProgramLimits(unittest.TestCase):
         package = [({"name": name, **({"limits": limits} if limits else {})}, Path(f"{name}.exe"), data) for name, limits, data in (
             ("First", LIMITS, WINDOW), ("Second", {**LIMITS, "file_kb": 90}, WINDOW), ("cli", None, b""))]
         numbers = {name: 0 for name in LIMITS} | {"file_kb": 100}
-        with mock.patch("program_limits.measure", return_value=numbers), mock.patch("private_desktop._is_wsl", return_value=True), \
+        package[0][0]["entry"] = "Named.exe"  # the build may write it under another name, and another program starts it by this one
+        there = {"Named.exe": Path("there/Named.exe"), "Second.exe": Path("there/Second.exe"), "cli.exe": Path("there/cli.exe")}
+        ways = mock.Mock(side_effect=lambda *_: contextlib.nullcontext(there))
+        with mock.patch("program_limits.measure", return_value=numbers) as measure, mock.patch("program_limits.on_windows", ways), \
+                mock.patch("private_desktop._is_wsl", return_value=True), \
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as stop:
-                app_build.hold_limits(package, out)
+                app_build.hold_limits(package, out, Path("repository"))
             self.assertEqual(str(stop.exception), "error: Second: size of the program file: 100 KB, the limit is 90 KB")
+            ways.assert_called_once_with({"Named.exe": Path("First.exe"), "Second.exe": Path("Second.exe"), "cli.exe": Path("cli.exe")}, Path("repository"))
+            self.assertEqual([call.args[0] for call in measure.call_args_list], [there["Named.exe"], there["Second.exe"]])
             package[1][0]["limits"]["file_kb"] = 110
             app_build.hold_limits(package, out)
+
+    def test_a_package_that_cannot_be_copied_is_not_measured_and_stops_the_build(self):
+        import program_limits
+        with mock.patch("program_limits.on_windows", side_effect=program_limits.NotMeasured("no copy: the disk is full")), \
+                mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
+                self.assertRaisesRegex(SystemExit, "error: not measured: no copy: the disk is full"):
+            app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
 
     @unittest.skipUnless(FIXTURE.exists(), "needs the built fixture")
     def test_a_real_window_program_is_known_by_its_file(self):
@@ -1713,6 +1727,7 @@ class ProgramLimits(unittest.TestCase):
         import program_limits
         numbers = {name: 0 for name in LIMITS} | {"file_kb": 1, "hover_answers": 0, "press_ms": 2.5, "press_answers": 40, "press_slowest_ms": 200}
         with mock.patch("program_limits.hold", return_value=([], numbers)), mock.patch("private_desktop._is_wsl", return_value=True), \
+                mock.patch("program_limits.on_windows", side_effect=lambda package, _: contextlib.nullcontext(package)), \
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
             app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
         self.assertIn("hover_ms: never answered with a picture, press_ms 2.5 (slowest 200)", said.getvalue())

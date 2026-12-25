@@ -2139,7 +2139,10 @@ dispatch:
                 RECT outer;
                 POINT origin = {0};
                 LONG_PTR style = GetWindowLongPtrW(handle, GWL_STYLE);
-                if (st && st->caption_test && (style & (WS_THICKFRAME | WS_MAXIMIZE)) == WS_THICKFRAME &&
+                /* A window of one height has no edge to size at the top: the caption reaches up to it. */
+                bool one_height = st && st->max_height && st->max_height == window->min_height;
+                if (st && st->caption_test && !one_height &&
+                    (style & (WS_THICKFRAME | WS_MAXIMIZE)) == WS_THICKFRAME &&
                     GetWindowRect(handle, &outer) && ClientToScreen(handle, &origin) && pt.y < origin.x - outer.left)
                     hit = HTTOP;
                 else hit = caption_hit(window, handle, pt.x, pt.y);

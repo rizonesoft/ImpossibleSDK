@@ -74,6 +74,56 @@ class Verdict(unittest.TestCase):
             self.assertEqual(bool(limits.judge({name: value, "direct3d": True}, {name: most + 1})), name == "file_kb")
             self.assertEqual(len(limits.judge({name: value, "direct3d": True}, {name: value - 1})), 1)
 
+    def test_a_package_in_wsl_is_copied_to_a_disk_of_windows_for_as_long_as_it_is_measured(self):
+        with tempfile.TemporaryDirectory() as temp:
+            build, disk = Path(temp, "build"), Path(temp, "disk")
+            build.mkdir(), disk.mkdir()
+            for name in ("one.exe", "made.exe", "libone.a"):
+                (build / name).write_text(name)
+            package = {"one.exe": build / "one.exe", "two.exe": build / "made.exe"}  # the names are those of app.json
+
+            @contextlib.contextmanager
+            def way(files=package, wsl=True, there="\\\\wsl.localhost\\Linux\\one.exe", root=disk):
+                with mock.patch("private_desktop._is_wsl", return_value=wsl), \
+                        mock.patch("private_desktop._wsl_to_win", side_effect=there if isinstance(there, Exception) else lambda _: there), \
+                        mock.patch("windows_capture._scratch_base_dir", side_effect=root if isinstance(root, Exception) else lambda _: root), \
+                        limits.on_windows(files) as there:
+                    yield there
+            for end in (None, limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
+                looked = 0
+                with contextlib.suppress(limits.NotMeasured, KeyboardInterrupt), way() as copies:
+                    folder, = disk.iterdir()
+                    self.assertEqual({file.name: file.read_text() for file in folder.iterdir()}, {"one.exe": "one.exe", "two.exe": "made.exe"})
+                    self.assertEqual(copies, {name: folder / name for name in package})
+                    looked += 1
+                    if end:
+                        raise end
+                self.assertEqual(looked, 1)
+                self.assertEqual(list(disk.iterdir()), [])
+            for elsewhere in ({"wsl": False}, {"there": "C:\\build\\one.exe"}):
+                with way(**elsewhere) as same:
+                    self.assertEqual(same, package)
+                    self.assertEqual(list(disk.iterdir()), [])
+            stalled = subprocess.TimeoutExpired("wslpath", 30)
+            for fault in ({"files": {**package, "gone.exe": build / "gone.exe"}}, {"there": stalled}, {"root": stalled}, {"root": RuntimeError("no writable")}):
+                with self.subTest(fault), self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows"), way(**fault):
+                    self.fail("measured")
+                self.assertEqual(list(disk.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows needs no other path")
+    def test_a_path_that_windows_cannot_be_told_is_no_measurement(self):
+        for fault in (subprocess.TimeoutExpired("wslpath", 30), subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=fault), self.assertRaisesRegex(limits.NotMeasured, "no way to Windows"):
+                limits.measure(FIXTURE)
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", side_effect=fault), \
+                    self.assertRaisesRegex(limits.NotMeasured, "no way to Windows"):
+                limits.measure(FIXTURE)
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=str), mock.patch("private_desktop.run", side_effect=fault), \
+                    self.assertRaisesRegex(limits.NotMeasured, "no start: .*wslpath"):  # the private desktop has paths of its own
+                limits.measure(FIXTURE)
+
     def test_a_program_that_says_it_opens_no_window_opens_none_and_ends_well(self):
         own = {"no_window": "Windows starts it with arguments", "file_kb": 110}
         for numbers, said in (({"file_kb": 100, "opened": False, "ended": 0}, []),

@@ -1,6 +1,8 @@
 """Tests for tools/windows_capture.py (D08 T01 section 14)."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import math
 import os
@@ -120,6 +122,75 @@ class WindowsCaptureUnitTests(unittest.TestCase):
                 self.assertFalse(win_existing.startswith("\\\\wsl"), f"expected local drive path, got {win_existing}")
                 self.assertTrue(win_leaf.endswith(r"\not yet created\frame.png"), win_leaf)
                 self.assertTrue(win_leaf.startswith(win_existing), f"{win_leaf} vs {win_existing}")
+
+    def test_a_temporary_folder_whose_file_is_let_go_late_is_removed_and_one_that_stays_is_named(self):
+        real, tries = shutil.rmtree, []
+
+        def late(folder, **_):
+            tries.append(folder)
+            if len(tries) == 3:
+                real(folder)
+        with tempfile.TemporaryDirectory() as disk, mock.patch.object(windows_capture, "_scratch_base_dir", return_value=Path(disk)), \
+                mock.patch.object(windows_capture.time, "sleep"), contextlib.redirect_stderr(io.StringIO()) as said:
+            with mock.patch.object(windows_capture.shutil, "rmtree", side_effect=late):
+                with windows_capture.capture_temp_dir():
+                    pass
+            self.assertEqual((len(tries), said.getvalue(), list(Path(disk).iterdir())), (3, "", []))
+            with mock.patch.object(windows_capture.shutil, "rmtree"), windows_capture.capture_temp_dir() as held:
+                pass
+            self.assertEqual(said.getvalue(), f"{held} is still in use, and is left there\n")
+
+    @unittest.skipIf(os.name == "nt", "every folder of Windows is on a drive of Windows")
+    def test_a_folder_of_wsl_is_on_no_drive_of_windows(self):
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(windows_capture, "is_wsl", return_value=True):
+            for told, right in (("C:\\scratch", True), ("\\\\wsl.localhost\\Linux\\mnt\\r\\scratch", False), ("\\\\server\\share", False)):
+                with self.subTest(told), mock.patch.object(private_desktop, "_wsl_to_win", return_value=told):
+                    self.assertEqual(windows_capture.is_local_windows_drive_dir(Path(place)), right)
+            with mock.patch.object(private_desktop, "_wsl_to_win", return_value="C:\\scratch"):
+                self.assertFalse(windows_capture.is_local_windows_drive_dir(Path(place, "gone")))
+
+    @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
+    def test_the_first_scratch_place_on_a_disk_of_windows_is_taken_and_nothing_is_made_on_another(self):
+        stalled = subprocess.TimeoutExpired("wslpath", 15)
+        with tempfile.TemporaryDirectory() as temp:
+            sdk, app, linux, r, c = (Path(temp, name) for name in ("sdk", "app", "linux", "r", "c"))
+            for folder in (sdk / ".conclave", app / ".conclave", linux, r, c):
+                folder.mkdir(parents=True)
+
+            def found(ours="", its="", drives=(c,), answer=None, wsl=True):
+                """The place for these settings of the SDK and of the application, when Windows has these drives."""
+                (sdk / ".conclave/local.toml").write_text(ours, encoding="utf-8")
+                (app / ".conclave/local.toml").write_text(its, encoding="utf-8")
+
+                def drive(place):
+                    if any(place.is_relative_to(each) for each in drives):
+                        return True
+                    if answer:
+                        raise answer
+                    return False
+                with mock.patch.object(windows_capture, "SDK_ROOT", sdk), mock.patch.object(windows_capture, "is_wsl", return_value=wsl), \
+                        mock.patch.object(windows_capture, "SCRATCH", (str(r / "scratch"), str(c / "Temp"))), \
+                        mock.patch.object(windows_capture.subprocess, "run", side_effect=answer or stalled), \
+                        mock.patch.object(windows_capture, "is_local_windows_drive_dir", side_effect=drive):
+                    return windows_capture._scratch_base_dir(app)
+
+            def setting(place):
+                return f'[paths]\nscratch = "{place}"\n'
+            for broken in ("", setting("R:/scratch"), setting(linux / "scratch"), 'paths = "C:/Temp"\n', "[paths\n", "[paths]\nscratch = 3\n"):
+                for answer in (None, stalled, subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
+                    with self.subTest(broken=broken, answer=answer):
+                        self.assertEqual(found(broken, broken, answer=answer), c / "Temp")
+            self.assertIsNone(found(setting(linux / "scratch"), drives=()))
+            self.assertEqual(([*linux.iterdir()], [*r.iterdir()]), ([], []))  # a drive that is not mounted gets no folder
+            self.assertEqual(found(drives=(r, c)), r / "scratch")
+            self.assertTrue((r / "scratch").is_dir())
+            self.assertEqual(found(setting(c / "ours"), drives=(r, c)), c / "ours")
+            self.assertEqual(found(setting(c / "ours"), setting(c / "its"), drives=(r, c)), c / "its")
+            before = [*c.iterdir()]
+            for ours in ("", setting(c / "none"), setting("R:/scratch")):
+                with self.subTest(linux=ours):
+                    self.assertIsNone(found(ours, wsl=False))
+            self.assertEqual([*c.iterdir()], before)  # a Linux without Windows makes no folder for it
 
     def test_find_windows_python_precedence_and_missing_error(self):
         # Explicit WINDOWS_PYTHON with spaces takes highest precedence (and is validated as Windows Python 3.10+).

@@ -11,6 +11,7 @@
 A part stands between <!-- page:NAME --> and <!-- /page:NAME -->. What stands outside keeps its bytes.
 """
 import argparse
+import contextlib
 import hashlib
 import html
 import json
@@ -152,9 +153,22 @@ def facts(program):
     banners = [name for name in ("banner-dark.png", "banner-light.png") if _file(root, f"identity/{name}")]
     if len(banners) == 1:
         faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
+    shots = []
     for shot in data["page"]["screenshots"]:
-        faults += [f"docs/screenshots/{shot['name']}-{theme}.png: missing, and app.json names it"
-                   for theme in ("light", "dark") if not _file(root, f"docs/screenshots/{shot['name']}-{theme}.png")]
+        widths = set()
+        for theme in ("light", "dark"):
+            name = f"docs/screenshots/{shot['name']}-{theme}.png"
+            if not _file(root, name):
+                faults.append(f"{name}: missing, and app.json names it")
+                continue
+            try:
+                with (root / name).open("rb") as picture:
+                    widths.add(png_look.size(picture.read(24))[0])  # whether it is whole, the check of the pictures says
+            except (OSError, png_look.PngError) as error:
+                faults.append(f"{name}: the picture {error}")
+        if len(widths) > 1:
+            faults.append(f"docs/screenshots/{shot['name']}-dark.png: is not as wide as the light one, and a README gives both one width")
+        shots.append({**shot, "width": _display_width(max(widths, default=0))})
     held = None
     try:
         if not _file(root, "LICENSE"):
@@ -164,18 +178,14 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    shots = [{**shot, "width": _width(root / f"docs/screenshots/{shot['name']}-light.png")} for shot in data["page"]["screenshots"]]
     return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
             "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0" and "unreleased" not in data["page"],
             "held": data["version"] if "unreleased" in data["page"] else None}
 
 
-def _width(path):
+def _display_width(pixels):
     """How wide a README shows a picture: as wide as the window was, and never wider than GitHub's page."""
-    try:
-        wide = png_look.size(path.read_bytes())[0] * 100 // SCALE
-    except png_look.PngError:
-        return "100%"  # the check of the pictures says what is wrong with it
+    wide = pixels * 100 // SCALE
     return str(wide) if wide < README_WIDTH else "100%"
 
 
@@ -226,6 +236,8 @@ def parts(fact, members):
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
     shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], s["width"]) for s in fact["screenshots"])
+    if shots:
+        shots = f'<div align="center">\n\n{shots}\n</div>\n'
     return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 
@@ -313,14 +325,21 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _take(capture, state, theme, scale=SCALE):
-    """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer."""
-    with windows_capture.capture_temp_dir("impossible-page-") as folder:  # a drive of Windows: file locks do not work on a WSL path
-        out, home = folder / "out", folder / "home"
-        out.mkdir(), home.mkdir()
-        env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
+def _take(capture, state, theme, scale=SCALE, repository=None):
+    """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer. In WSL
+    that folder is on a disk of Windows, the one that the program's repository names if it names one: over the file share between
+    the two a program can hold no file lock."""
+    with contextlib.ExitStack() as stack:
         try:
-            done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", private_desktop._wsl_to_win(out)],
+            folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-page-", repository))
+            out, home = folder / "out", folder / "home"
+            out.mkdir(), home.mkdir()
+            target, own = (private_desktop._wsl_to_win(place) for place in (out, home))
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            raise PageError([f"{state}, {theme}: no folder for the picture: {error}"]) from None
+        env = {**os.environ, **{name: own for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
+        try:
+            done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", target],
                                        cwd=str(capture.parent), env=env, capture_output=True, timeout=LONGEST, force_private=True, max_output_bytes=1 << 16)
         except subprocess.TimeoutExpired:
             raise PageError([f"{state}, {theme}: {capture.name} did not end within {LONGEST} seconds"]) from None
@@ -330,7 +349,7 @@ def _take(capture, state, theme, scale=SCALE):
         return picture.read_bytes()
 
 
-def _obeyed(capture, taken, others):
+def _obeyed(capture, taken, others, root):
     """What shows that the program did not heed the state, the theme or the scale it was asked for."""
     faults, seen = [], dict(others)
     for (name, theme), picture in taken.items():
@@ -338,7 +357,7 @@ def _obeyed(capture, taken, others):
         if other != (name, theme):
             faults.append(f"{name}, {theme}: the picture is the same as that of {', '.join(other)}")
         try:
-            large, small = png_look.size(picture), png_look.size(_take(capture, name, theme, 100))
+            large, small = png_look.size(picture), png_look.size(_take(capture, name, theme, 100, root))
         except png_look.PngError as error:
             faults.append(f"{name}, {theme}: the picture at 100 percent {error}")
             continue
@@ -377,7 +396,7 @@ def screenshots(program, built=None, write=False, look=False):
             kept |= {digest: (name, theme) for theme, digest in has.items()}
             continue
         if look:
-            now = {(name, theme): _take(capture, name, theme) for theme in paths}
+            now = {(name, theme): _take(capture, name, theme, repository=root) for theme in paths}
             if all(path.is_file() and now[name, theme] == path.read_bytes() for theme, path in paths.items()):
                 bad = [f"{name}, {theme}: the picture {fault}" for (_, theme), picture in now.items() if (fault := png_look.fault(picture))]
                 faults += bad
@@ -388,14 +407,14 @@ def screenshots(program, built=None, write=False, look=False):
             continue
         for theme, path in paths.items():
             try:
-                taken[path] = asked[name, theme] = _take(capture, name, theme)
-                fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme) == taken[path] else "is another one each time")
+                taken[path] = asked[name, theme] = _take(capture, name, theme, repository=root)
+                fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme, repository=root) == taken[path] else "is another one each time")
                 if fault:
                     raise PageError([f"{name}, {theme}: the picture {fault}"])
             except PageError as error:
                 faults += error.faults
         new[name] = {"program": of, "scale": SCALE, **{theme: _digest(taken[path]) for theme, path in paths.items() if path in taken}}
-    faults = faults or _obeyed(capture, asked, kept)
+    faults = faults or _obeyed(capture, asked, kept, root)
     if faults:
         raise PageError(faults)
     if write and (taken or new != old):
