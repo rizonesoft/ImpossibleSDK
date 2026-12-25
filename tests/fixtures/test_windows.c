@@ -1254,7 +1254,7 @@ static int test_caption_fullscreen_scale(void) {
     /* The display that the window came from is gone, on each side of what there is, or shows a few pixels of the title bar: the window comes
        back whole, also when it grows at the scale of the display that is left. */
     const RECT work = monitor.rcWork;
-    const POINT away[] = {{-30000, -20000}, {30000, 20000}, {-30000, 100}, {100, -20000}, {work.left - 350, work.top + 40},
+    const POINT away[] = {{-30000, -20000}, {30000, 20000}, {-30000, 100}, {100, -20000}, {work.left, work.top + 40},
                           {work.right - 20, work.top + 40}, {work.left + 40, work.top - 20}, {work.left + 40, work.bottom - 6}};
     static const int ways[][2] = {{144, 144}, {144, 96}, {96, 144}, {96, 192}};
     for (int side = 0; side < 8; side++) {
@@ -1263,6 +1263,11 @@ static int test_caption_fullscreen_scale(void) {
             CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen before a display is gone");
             RECT *back = &w.state->caption_restore_bounds;
             *back = (RECT){away[side].x, away[side].y, away[side].x + back->right - back->left, away[side].y + back->bottom - back->top};
+            if (side == 4) { /* 20 pixels show at the new scale. */
+                int by = 20 - (int)(back->right - back->left) * ways[way][1] / ways[way][0];
+                back->left += by;
+                back->right += by;
+            }
             const RECT middle = {(back->left + back->right) / 2, back->top + 16, (back->left + back->right) / 2 + 1, back->top + 17};
             HMONITOR beside = MonitorFromRect(&middle, MONITOR_DEFAULTTONULL);
             if (beside && beside != MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)) { /* This host has a display there, so nothing is gone. */

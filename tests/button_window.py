@@ -1,4 +1,5 @@
 """The cases of reference/cases/buttons.json in every theme and scale, and what the picture and the peer of each have to say."""
+import math
 import re
 from pathlib import Path
 
@@ -108,6 +109,15 @@ def _box(rect, scale, width, height, grow):
             min(width, round((rect["X"] + rect["Width"]) * scale) + grow), min(height, round((rect["Y"] + rect["Height"]) * scale) + grow))
 
 
+def _plate(rect, scale):
+    """The plate that Windows puts behind a text under a contrast theme: the pixels that are all on it, for the letters, and those that it
+    touches. It ends on whole pixels, which are whole units in the enlarged reference, so at 300 % the kit's may be a pixel smaller."""
+    ends = [math.floor(rect["X"]) * scale, math.floor(rect["Y"]) * scale,
+            math.ceil(rect["X"] + rect["Width"]) * scale, math.ceil(rect["Y"] + rect["Height"]) * scale]
+    low, high, less = [math.floor(e) for e in ends], [math.ceil(e) for e in ends], int(scale >= 3)
+    return (high[0] + less, high[1] + less, low[2] - less, low[3] - less), (*low[:2], *high[2:])
+
+
 # What _unlike may find at a scale. Measured on 144 pictures of WinUI on 2026-12-25, the worst was 0.23, 0.20, 0.12 and 0.09. A letter that is not
 # there came to 0.37 and more, and a stroke across the letters at 200 and 300 % to 0.21 and more.
 UNLIKE = {1.0: 0.30, 1.5: 0.26, 2.0: 0.17, 3.0: 0.13}
@@ -187,9 +197,12 @@ def check_pixels(spec, real, own, record):
     if not parts:
         raise AssertionError(f"{cid}: WinUI shows neither a symbol nor a text")
     for name, rect in parts:
-        # Under a contrast theme WinUI's plate behind the text ends on a whole unit, which the enlargement keeps.
-        box = _box(rect, scale, width, height, max(2, int(scale) + 1) if spec["theme"] == "Contrast" else 2)
-        inside.update((x, y) for y in range(box[1], box[3]) for x in range(box[0], box[2]))
+        box = around = _box(rect, scale, width, height, 2)
+        if spec["theme"] == "Contrast" and name == "text":
+            plate, touched = _plate(rect, scale)
+            if _far(*(real[(y * width + x) * 4:][:3] for x, y in ((touched[0] - 2, plate[1]), plate[:2]))) > 2:
+                box, around = plate, touched  # what is beside the plate is no letter: it is compared where it stands
+        inside.update((x, y) for y in range(around[1], around[3]) for x in range(around[0], around[2]))
         theirs, ours = _ink(real, width, box), _ink(own, width, box)
         if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24:
             raise AssertionError(f"{cid}: no ink in the {name}: WinUI {theirs}, own {ours}")
@@ -256,8 +269,10 @@ def check_around(spec, real, own, inside=frozenset()):
     # measured. Beside a fill of the accent it was up to 0.58 of the way from the ground to the fill.
     ground = pixel(own, 0, 0)
     contrast = max(_far(pixel(own, x, y), ground) for y in range(top, height - top) for x in range(left, left + arc))
-    filled = _far(pixel(own, left + arc, height // 2), ground) > 60 or spec.get("theme") == "Contrast"
-    most_bent = max(40, 0.65 * contrast) if filled else 40
+    filled = _far(pixel(own, left + arc, height // 2), ground) > 60
+    # Under a contrast theme WinUI leaves out the faintest pixels of an arc: up to 0.73 of the way, and 0.76 where a border is a pixel and a half.
+    share = 0.8 if spec.get("theme") == "Contrast" else 0.65 if filled else 0
+    most_bent = max(40, share * contrast)
     broken = [(x, y) for x, y in bent if _far(pixel(real, x, y), pixel(own, x, y)) > most_bent]
     if broken and not wrong:
         x, y = broken[0]

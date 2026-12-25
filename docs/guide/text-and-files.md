@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/file_test.h,include/impossible/clipboard.h,src/file.c,src/file_open.c,src/text.c,src/clipboard.c reviewed=2026-12-23 -->
+<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/file_test.h,include/impossible/clipboard.h,src/file.c,src/file_open.c,src/text.c,src/clipboard.c,tests/fixtures/test_clipboard_isolated.c reviewed=2026-12-25 -->
 # Text and files
 
 How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you save with `im_write` is there complete or not at all. The step by step calls further down write in place, so there you order the steps yourself.

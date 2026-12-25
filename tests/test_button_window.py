@@ -104,6 +104,22 @@ class ContentBesideWinUI(unittest.TestCase):
                         pixels[at:at + 3] = b"\xff\xff\xff"
         return bytes(pixels)
 
+    def test_the_plate_of_a_contrast_theme_is_compared_where_it_stands(self):
+        spec = {**self.spec, "theme": "Contrast"}
+
+        def on_plate(by=0, wider=0):
+            pixels = bytearray(self.letters(by=by))
+            for y in range(36, 92):
+                for x in range(100, 300):
+                    if not (48 <= y < 80 and 176 - wider <= x < 224):
+                        pixels[(y * 400 + x) * 4:(y * 400 + x) * 4 + 3] = b"\xe2\xe2\x8c"
+            return bytes(pixels)
+        check_pixels(spec, on_plate(), on_plate(), self.record)
+        check_pixels(spec, on_plate(), on_plate(by=1), self.record)  # a letter a pixel to the side does not move the plate
+        for wider in (4, -1):
+            with self.subTest(wider=wider), self.assertRaises(AssertionError):
+                check_pixels(spec, on_plate(), on_plate(wider=wider), self.record)
+
     def test_the_same_strokes_pass(self):
         check_pixels(self.spec, self.letters(), self.letters(), self.record)
 

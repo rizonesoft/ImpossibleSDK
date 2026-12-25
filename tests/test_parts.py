@@ -3893,6 +3893,7 @@ class CxxLifecycle(unittest.TestCase):
             ("user32.dll", "InvalidateRect"),
             ("user32.dll", "KillTimer"),
             ("user32.dll", "LoadCursorW"),
+            ("user32.dll", "MonitorFromRect"),
             ("user32.dll", "MonitorFromWindow"),
             ("user32.dll", "PeekMessageW"),
             ("user32.dll", "PostMessageW"),
