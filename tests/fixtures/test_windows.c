@@ -1157,6 +1157,80 @@ static int test_size_after_scale_change(void) {
     return 0;
 }
 
+static void size_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_client_size(user, 390, 300);
+}
+
+static void room_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_max_size(user, 1000, 700);
+}
+
+/* A window with its own caption covers its display at every scale, and is as large in DIP as before when it leaves full screen. */
+static int test_caption_fullscreen_scale(void) {
+    static const int scales[] = {96, 144, 192, 120};
+    im_window w = {.title = L"Scaled", .width = 500, .height = 400, .min_width = 248, .min_height = 200, .paint = simple_paint};
+    CHECK(im_window_open(&w, false) && im_window_set_caption(&w, 32, caption_all_client), "open Scaled");
+    HWND h = w.state->native;
+    im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true, .user = &w};
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    CHECK(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &monitor), "its display");
+    RECT all = monitor.rcMonitor, now, client, part = {all.left, all.top, all.left + 700, all.top + 500};
+    for (int from = 0; from < 4; from++)
+        for (int to = 0; to < 4; to++) {
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[from], scales[from]), (LPARAM)&part);
+            CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true), "full screen at a scale");
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[to], scales[to]), (LPARAM)&part);
+            CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore, "it covers the display at another scale");
+            CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 500, 400, scales[to]) &&
+                  w.width == 500 && w.height == 400 && w.state->logical_width == 500 && w.state->logical_height == 400,
+                  "and has its size in DIP afterwards");
+            CHECK(GetWindowRect(h, &now) && now.left == part.left && now.top == part.top, "where it was");
+        }
+    int dpi = 144, other = 96;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    CHECK(im_window_set_caption_fullscreen(&w, true) && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "minimized from full screen");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore,
+          "a scale that changed while it was minimized leaves it on its whole display");
+    CHECK(SetWindowPos(h, NULL, all.left, all.top, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE), "a display that had another mode");
+    SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all), "is covered in its new one");
+    CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 500, 400, other), "left after both");
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the way back crosses");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    crossing_dpi = dpi;
+    CHECK(im_window_set_caption_fullscreen(&w, false) && !crossing_dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) &&
+          w.state->logical_width == 500, "the way back leads to a display of another scale");
+    SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the size is not to be had");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    CHECK(im_window_set_caption_fullscreen(&w, false) && !w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore &&
+          w.state->logical_width == 500 && im_window_last_error(&w) == IM_WINDOW_OK, "full screen is left and the exact size is owed");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) &&
+          client_is(&client, 500, 400, other), "and comes with the next change");
+
+    for (int turn = 0; turn < 3; turn++) { /* The end of a pop-up chooses a size, a limit above the old size and one below it. */
+        int next = turn % 2 ? other : dpi;
+        CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before a pop-up");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(next, next), (LPARAM)&part);
+        menu.on_dismiss = turn == 0 ? size_on_dismiss : turn == 1 ? room_on_dismiss : limit_on_dismiss;
+        CHECK(im_popup_open(&w, &menu) && im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client), "left with a pop-up");
+        CHECK(turn != 0 || client_is(&client, 390, 300, next), "the size that a pop-up's end chose stays");
+        CHECK(turn != 1 || client_is(&client, 500, 400, next), "a limit above the size of before does not change it");
+        CHECK(turn != 2 || client_is(&client, 400, 400, next), "a limit below it cuts it");
+        CHECK(w.state->max_width == (turn == 0 ? 0 : turn == 1 ? 1000 : 400), "and its limit is there");
+        CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "as before the pop-up");
+    }
+    im_window_close(&w);
+    return 0;
+}
+
 static int test_max_size(void) {
     im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
     CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
@@ -1486,7 +1560,7 @@ static int test_max_size(void) {
 }
 
 static int test_frame_and_icons(void) {
-    if (test_caption_restore() || test_topmost() || test_max_size() || test_size_after_scale_change()) return 1;
+    if (test_caption_restore() || test_topmost() || test_max_size() || test_caption_fullscreen_scale() || test_size_after_scale_change()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");

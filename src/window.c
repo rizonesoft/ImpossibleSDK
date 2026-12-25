@@ -756,6 +756,19 @@ static bool window_is_live(const im_window *window) {
            !window->state->closing && !window->state->close_pending;
 }
 
+/* A window in caption full screen has the size of its display, whatever scale and mode that gets. A minimized one is owed it. */
+static void cover_display(im_window *window, HWND handle) {
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    const RECT *r = &monitor.rcMonitor;
+    if (GetWindowLongPtrW(handle, GWL_STYLE) & WS_MINIMIZE) {
+        window->state->pending_dpi_fit_on_restore = true;
+        return;
+    }
+    window->state->pending_dpi_fit_on_restore = false;
+    if (GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor))
+        (void)SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static BOOL CALLBACK find_monitor(HMONITOR monitor, HDC dc, LPRECT bounds, LPARAM context) {
     (void)dc;
     (void)bounds;
@@ -1818,6 +1831,10 @@ dispatch:
     }
     case WM_PAINT: paint(window, handle); break;
     case WM_DISPLAYCHANGE:
+        if (st && st->caption_fullscreen && !st->changing_caption) {
+            cover_display(window, handle);
+            if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
+        }
         send(window, handle, (im_event){.kind = IM_DISPLAYS_CHANGED});
         break;
     case WM_QUERYENDSESSION:
@@ -1918,7 +1935,10 @@ dispatch:
                 m_epoch = st->minimize_epoch;
             }
             if (wide == SIZE_RESTORED && !st->opening && st->dpi_change_depth == 0) {
-                if (st->pending_dpi_fit_on_restore &&
+                if (st->pending_dpi_fit_on_restore && st->caption_fullscreen) {
+                    cover_display(window, handle);
+                    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
+                } else if (st->pending_dpi_fit_on_restore &&
                     (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) == 0) {
                     st->pending_dpi_fit_on_restore = false;
                     bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height,
@@ -2606,7 +2626,9 @@ dispatch:
             }
         }
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
-        if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
+        if (window->state == st && st && st->instance_id == sid && st->caption_fullscreen) {
+            cover_display(window, handle);
+        } else if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
             if (window->state == st && st && st->instance_id == sid) {
                 st->pending_dpi_fit_on_restore = true;
             }
@@ -3407,6 +3429,7 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
     st->logical_height = height_dip;
     st->pending_dpi_fit_on_restore = false;
     st->dpi_commit_gen++;
+    st->size_choice_gen++;
     window->width = width_dip;
     window->height = height_dip;
     record_normal_rect_if_normal(window, handle);
@@ -3913,9 +3936,14 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
         st->caption_restore_bounds = before;
         st->caption_restore_style = style;
+        st->caption_restore_client = (SIZE){st->logical_width, st->logical_height};
+        st->caption_restore_dpi = st->current_dpi;
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
     }
+    SIZE client = st->caption_restore_client;
+    bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
+    uint32_t changes = st->dpi_change_gen, choices = st->size_choice_gen;
     st->changing_caption = true;
     bool ok = false;
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -3936,6 +3964,22 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
+    /* The bounds are those of another scale, or the way back led to a display of one. A size that a callback chose on the way stays, and
+       the limits are those of now. */
+    if (ok && !enabled && (scaled || st->dpi_change_gen != changes) && st->size_choice_gen == choices) {
+        if (st->max_width && client.cx > st->max_width) client.cx = st->max_width;
+        if (st->max_height && client.cy > st->max_height) client.cy = st->max_height;
+        if (client.cx < window->min_width) client.cx = window->min_width;
+        if (client.cy < window->min_height) client.cy = window->min_height;
+        if (!im_window_set_client_size(window, client.cx, client.cy)) {
+            if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+            if (st->size_choice_gen == choices) { /* Full screen is left all the same. The next change of size tries again. */
+                st->logical_width = client.cx;
+                st->logical_height = client.cy;
+                st->pending_dpi_fit_on_restore = true;
+            }
+        }
+    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }
