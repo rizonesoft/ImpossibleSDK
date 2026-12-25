@@ -170,7 +170,7 @@ static im_window window;
 static im_host host;
 static im_calendar_names names;
 static im_calendar_view view;
-static im_calendar_run room[6];
+static im_calendar_run room[7];
 static char chosen[128];
 static im_fixed scale = IM_ONE;
 
@@ -226,7 +226,7 @@ int im_main(void) {
     im_calendar_names_read(&names, NULL, -1);
     const im_calendar_fonts look = {.body = &fonts[0], .semibold = &fonts[1], .alloc = im_host_allocator(&host)};
     im_palette palette = {.theme = IM_LIGHT};
-    if (!im_calendar_view_init(&view, &palette, &names, &look, room, 6, today)) return 1;
+    if (!im_calendar_view_init(&view, &palette, &names, &look, room, 7, today)) return 1;
     im_calendar_view_set_listener(&view, told, NULL);
 
     const bool ran = im_window_run(&window, false);
@@ -240,7 +240,7 @@ int im_main(void) {
 
 Your listener hears what came and what went. At any other time ask `im_calendar_view_chosen` for the days and `im_calendar_view_chosen_days` for how many they are. Set what the user can do with these calls:
 
-- `im_calendar_view_set_selection`: no day, one, several, or a range from one day to another. Six entries of `room` are enough for one day or one range. Several days need six for each run.
+- `im_calendar_view_set_selection`: no day, one, several, or a range from one day to another. Seven entries of `room` are enough for one day or one range. Several days need seven for each run of days that are chosen one after the other.
 - `im_calendar_view_set_limits`: the first and the last day.
 - `im_calendar_view_set_blocked`: days that nobody can choose. A range does not go over them unless you say so, and the listener is told which day stopped it.
 - `im_calendar_view_set_colors`: up to ten colours for each busy day.

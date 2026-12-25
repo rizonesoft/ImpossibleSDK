@@ -1,5 +1,6 @@
 """The calendar view: what the template compiler takes from the pinned WinUI, and the control without a window."""
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -89,12 +90,15 @@ class AsWinUIDid(Calendar):
     # one that happens to exist, which can be out of view. A second click right after the first keeps the focus, and WinUI loses it.
     FOCUS = {("ends Month", 7), ("ends Year", 5), ("ends Decade", 2), ("ends Decade", 3), ("zoom between limits", 2), *(("scroll Decade", n) for n in (2, 3, 4, 7, 8)),
              *((f"choose {mode}", 3) for mode in ("None", "Single", "Multiple"))}
-    # WinUI measures one year and lets a longer name run over its circle. Ours gives ten years room, of which three fit here.
-    WIDER = ("place Hebrew", 2)
-    # A view that is too low for its weeks shows the week of the day in ours and the first week of the month in WinUI, where the day can not be seen.
-    LOW = ("place small", 0)
-    # This throw came to rest between two years, nearly as far from the one as from the other.
-    BETWEEN = ("throws Year", 15)
+    # What each of these shows is written down, so that nothing else of it can go wrong unseen. The places of the items follow from it.
+    KEPT = {
+        # WinUI measures one year and lets a longer name run over its circle. Ours gives ten years room, of which three fit here.
+        ("place Hebrew", 2): [("offset", 148, 222.0), ("extent", 592, 814.0), ("places", 16, 12)],
+        # A view that is too low for its weeks shows the week of the day in ours and the first week of the month in WinUI, where the day can not be seen.
+        ("place small", 0): [("offset", 35826, 35910.0), ("viewport", 252, 100.0), ("first", "16922", "16936"), ("last", "16935", "16956"), ("places", 14, 21)],
+        # This throw came to rest between two years, nearly as far from the one as from the other.
+        ("throws Year", 15): [("offset", 3108, 2886.0)],
+    }
 
     @classmethod
     def setUpClass(cls):
@@ -114,8 +118,8 @@ class AsWinUIDid(Calendar):
                 if where in self.FOCUS:
                     self.assertEqual([what for what, _, _ in found], ["focus"], (where, found))
                     continue
-                if where in (self.WIDER, self.LOW, self.BETWEEN):
-                    self.assertTrue(found, where)
+                if where in self.KEPT:
+                    self.assertEqual([one for one in found if one[0] != "place"], self.KEPT[where], where)
                     continue
                 with self.subTest(run["name"], step=n, act=step["act"]):
                     self.assertEqual(found, [])
@@ -324,6 +328,25 @@ class Choosing(Calendar):
         none = self.ranged().say("tapday", 1000, TODAY).say("key", 1100, replay.KEYS["Escape"], 0, 0)
         self.assertEqual((self.last(none)["chosen"], self.last(none)["open"]), ([], 0))
 
+    def test_what_escape_brings_back_is_still_allowed(self):
+        """A day of the range from before is blocked, or outside of the limits, by the time of Escape."""
+        for change in (("block", 3500, 0, TODAY - 6, TODAY - 6), ("limits", 3500, TODAY - 6, TODAY + 90)):
+            v = self.ranged().say("tapday", 1000, TODAY - 8).say("tapday", 2000, TODAY - 3).say("tapday", 3000, TODAY + 2).say(*change).say("key", 4000, replay.KEYS["Escape"], 0, 0)
+            with self.subTest(change[0]):
+                self.assertEqual((self.last(v)["chosen"], self.last(v)["open"]), ([], 0))
+
+    def test_escape_brings_back_the_end_that_was_first(self):
+        for a, b in ((TODAY + 2, TODAY - 8), (TODAY - 8, TODAY + 2)):
+            v = self.ranged().say("tapday", 1000, a).say("tapday", 2000, b).say("tapday", 3000, TODAY + 7).say("key", 4000, replay.KEYS["Escape"], 0, 0)
+            self.pick(v, "mouse", 5000, TODAY - 3, True)
+            self.assertEqual(self.last(v)["chosen"], [sorted((a, TODAY - 3))])
+
+    def test_a_range_becomes_the_day_that_began_it(self):
+        """Also when the program chose another range before."""
+        for a, b in ((TODAY + 2, TODAY + 4), (TODAY + 4, TODAY + 2)):
+            v = self.ranged().say("choose", 500, TODAY - 8, TODAY - 6).say("tapday", 1000, a).say("tapday", 2000, b).say("select", 3000, 1)
+            self.assertEqual(self.last(v)["chosen"], [[a, a]])
+
     def test_a_blocked_day_stops_a_range(self):
         for a, b in ((TODAY - 5, TODAY + 5), (TODAY + 5, TODAY - 5)):
             v = self.ranged().say("block", 3, 0, TODAY - 1, TODAY - 1, TODAY + 2, TODAY + 3).say("tapday", 1000, a).say("state").say("tapday", 2000, b).say("state").say("tapday", 3000, TODAY)
@@ -347,6 +370,49 @@ class Choosing(Calendar):
         self.assertEqual(replay.days(several[0]["chosen"]), [TODAY - 6, TODAY + 1, TODAY + 4])
         self.assertEqual((one[0]["chosen"], self.told(one[1])), ([[TODAY + 4] * 2], [([], [[TODAY - 6] * 2, [TODAY + 1] * 2])]))
         self.assertEqual((none[0]["chosen"], self.told(none[1])), ([], [([], [[TODAY + 4] * 2])]))
+
+    def test_the_days_keep_the_order_in_which_they_were_chosen(self):
+        """What is left when the first one goes, in each way that there is, is the one that was chosen after it."""
+        a, b, c = TODAY + 4, TODAY + 2, TODAY - 6
+        goes = {"click": ("tapday", 5000, a), "blocked": ("block", 5000, 0, a, a), "limits": ("limits", 5000, TODAY - 90, a - 1), "peer": ("peer", "remove 24")}
+        for how, way in goes.items():
+            for chosen in ("clicks", "program"):
+                v = self.view().say("peers").say("select", 2, 2)
+                if chosen == "clicks":
+                    for n, one in enumerate((a, b, c)):
+                        v.say("tapday", 1000 * (n + 1), one)
+                else:
+                    v.say("choose", 3000, a, a, b, b, c, c)
+                with self.subTest(how, by=chosen):
+                    several, one = replay.steps_said(v.say(*way).say("state").say("select", 6000, 1).say("state").run())
+                    self.assertEqual((several[0]["chosen"], one[0]["chosen"]), ([[c, c], [b, b]], [[b, b]]))
+        # Days that touch are one run to the listener, and still have their order. A run that is cut keeps it too.
+        v = self.view().say("select", 1, 2).say("tapday", 1000, TODAY).say("tapday", 2000, TODAY + 2).say("tapday", 3000, TODAY + 1).say("state").say("tapday", 4000, TODAY).say("select", 5000, 1).say("state")
+        self.assertEqual([one["chosen"] for one, _, _ in replay.steps_said(v.run())], [[[TODAY, TODAY + 2]], [[TODAY + 2] * 2]])
+        v = self.view().say("select", 1, 2).say("choose", 2, TODAY + 3, TODAY + 9, TODAY - 9, TODAY - 3).say("block", 3, 0, TODAY - 6, TODAY - 6, TODAY + 3, TODAY + 4, TODAY + 6, TODAY + 6).say("state")
+        v.say("tapday", 1000, TODAY + 5).say("select", 2000, 1).say("state")
+        self.assertEqual([one["chosen"] for one, _, _ in replay.steps_said(v.run())], [[[TODAY - 9, TODAY - 7], [TODAY - 5, TODAY - 3], [TODAY + 5] * 2, [TODAY + 7, TODAY + 9]], [[TODAY + 7] * 2]])
+
+    def test_a_change_that_leaves_more_runs_than_there_is_room_for(self):
+        """One run of room, and a range over a blocked day becomes two runs when several days are chosen."""
+        for room, fits in ((7, 0), (14, 1)):
+            v = self.view(room=room).say("select", 1, 3).say("block", 2, 1, TODAY, TODAY).say("choose", 3, TODAY - 2, TODAY + 3).say("state").say("select", 4, 2).say("state").say("block", 5, 0).say("tapday", 1000, TODAY + 6).say("state")
+            before, after, range_ = replay.steps_said(v.run())
+            with self.subTest(room=room):
+                self.assertEqual([one["select"] for one in v.run() if "select" in one][-1], fits)
+                self.assertEqual(after[0]["chosen"], [[TODAY - 2, TODAY - 1], [TODAY + 1, TODAY + 3]] if fits else before[0]["chosen"])
+                self.assertEqual(range_[0]["open"], 1 - fits)  # it is a range still where the change was refused
+
+    def test_a_long_list_in_any_order(self):
+        """Each day alone, backwards and mixed up, and none that is there twice."""
+        many = [TODAY + 2 * n for n in range(-40, 40)]
+        mixed = sorted(many, key=lambda day: hashlib.sha256(str(day).encode()).digest())
+        for days in (many[::-1], mixed):
+            v = self.view().say("select", 1, 2).say("choose", 2, *(d for one in days for d in (one, one))).say("state").say("select", 3, 1)
+            self.assertEqual(replay.days(replay.steps_said(v.run())[0][0]["chosen"]), many)
+            self.assertEqual(self.last(v)["chosen"], [[days[0]] * 2])
+            twice = self.view().say("select", 1, 2).say("choose", 2, TODAY, TODAY).say("choose", 3, *(d for one in [*days[:20], days[7]] for d in (one, one)))
+            self.assertEqual((twice.run()[-1], self.last(twice)["chosen"]), ({"choose": 0}, [[TODAY] * 2]))
 
     def test_days_that_can_not_be_chosen(self):
         v = self.view().say("limits", 2, TODAY - 10, TODAY + 10).say("block", 3, 0, TODAY + 1, TODAY + 2)
@@ -389,9 +455,9 @@ class Choosing(Calendar):
         self.assertEqual(self.told(after[1]), [([], [[far, far]])])
 
     def test_what_does_not_fit_is_refused_whole(self):
-        """Six runs of room for each run that can be chosen."""
-        for room in (6, 12, 18):
-            fits = room // 6
+        """Seven runs of room for each run that can be chosen."""
+        for room in (7, 14, 21):
+            fits = room // 7
             v = self.view(room=room).say("select", 2, 2)
             for n in range(fits + 1):
                 v.say("tapday", 1000 * (n + 1), TODAY - 8 + 2 * n)
@@ -403,7 +469,7 @@ class Choosing(Calendar):
                 self.assertEqual(replay.days(after[0]["chosen"]), [TODAY - 8 + 2 * n for n in range(1, fits + 1)])
                 too_many = [x for n in range(fits + 1) for x in (TODAY + 2 * n, TODAY + 2 * n)]
                 self.assertEqual(self.view(room=room).say("select", 2, 2).say("choose", 3, *too_many).run()[-1], {"choose": 0})
-        self.assertEqual(replay.View(self.program).say("make", 0, TODAY, 5).run(), [{"make": 0}])
+        self.assertEqual(replay.View(self.program).say("make", 0, TODAY, 6).run(), [{"make": 0}])
         # Every day that there is, in one run.
         v = self.view().say("limits", 1, replay.day(1601, 1, 1), replay.day(9999, 12, 31)).say("select", 2, 2).say("choose", 3, replay.day(1601, 1, 1), replay.day(9999, 12, 31))
         self.assertEqual(self.last(v)["count"], replay.day(9999, 12, 31) - replay.day(1601, 1, 1) + 1)
@@ -566,13 +632,13 @@ class Listeners(Calendar):
                     self.assertEqual(days, {TODAY + 7, TODAY + 8})
 
     def test_two_that_answer_each_other_come_to_an_end(self):
-        v = self.view().say("on", 0, 99, f"choose 1001 {TODAY + 1} {TODAY + 1}").say("on", 0, 99, f"choose 1001 {TODAY} {TODAY}")
-        v = self.view()
-        for n in range(8):
-            v.say("on", 0, 9, f"choose 1001 {TODAY + n} {TODAY + n}")
+        """Each event takes the day out or puts it back in, 99 times over. After the sixteenth the view takes nothing more until the listener is through."""
+        v = self.view().say("select", 1, 2).say("on", 0, 99, f"activate 1001 3 {TODAY + 1}")
         said = v.say("tapday", 1000, TODAY + 3).say("state").say("quiet").say("tapday", 3000, TODAY - 5).run()
-        self.assertLessEqual(len(self.told(said)), 17)
-        self.assertEqual(self.last(v)["chosen"], [[TODAY - 5] * 2])
+        step = replay.steps_said(said)[0][1]
+        self.assertEqual(len(self.told(step)), 16)
+        self.assertEqual([one["activate"] for one in said if "activate" in one], [1] * 15 + [0])
+        self.assertEqual(self.last(v)["chosen"], [[TODAY - 5] * 2, [TODAY + 1] * 2, [TODAY + 3] * 2])
 
     def test_a_blocked_range_can_be_answered(self):
         v = self.view().say("select", 1, 3).say("block", 2, 0, TODAY + 1, TODAY + 1).say("on", 2, 1, f"choose 1001 {TODAY - 9} {TODAY - 8}").say("tapday", 1000, TODAY).say("tapday", 2000, TODAY + 3)
@@ -608,6 +674,28 @@ class Peers(Calendar):
             for n, one in enumerate(view["children"][3:]):
                 self.assertEqual((one["class"], one["cell"], one["over"], one["same"]), ("CalendarViewItem", [n // 4, n % 4, 1, 1], "", 1))
         self.assertFalse(view["children"][0]["flags"] & self.ON)
+
+    def test_a_screen_reader_moves_the_focus(self):
+        names = {"May 2016": 0, "Previous": 1, "Next": 2, "22": 3}
+        for name, part in names.items():
+            end = self.last(self.view().say("peers").say("peer", f"focus {name}"))
+            self.assertEqual((end["focus"], end["seen_focus"], end["shown"]), (part, 1, TODAY + 2 if part == 3 else TODAY), name)
+        year = self.last(self.view().say("peers").say("zoom", 2, 1).say("at", 2000).say("peer", "focus March").say("key", 2001, replay.KEYS["Enter"], 0, 0).say("at", 4000))
+        self.assertEqual((year["mode"], year["header"]), (0, "March 2016"))
+        # Not to what is off: a blocked day, an arrow at the end, a view that is off, a name of the week.
+        off = (("22", ("block", 3, 0, TODAY + 2, TODAY + 2)), ("Next", ("limits", 3, TODAY - 90, TODAY)), ("22", ("enable", 3, 0)), ("Monday", ("at", 3)))
+        for name, change in off:
+            v = self.view().say("peers").say(*change).say("peer", f"focus {name}")
+            self.assertNotEqual(v.run()[-1]["result"], 0, name)
+            self.assertEqual(self.last(v)["focus"], -1, name)
+
+    def test_the_next_day_begins(self):
+        names = lambda v: [one["name"] for one in self.tree(v)["children"]]
+        plain = names(self.view().say("peers"))
+        self.assertTrue([name for name in plain if "20" in name and name != "20"], plain)
+        self.assertEqual(names(self.view().say("peers").say("today", TODAY + 1, 1)), names(self.view(today=TODAY + 1).say("limits", 1, replay.day(1916, 1, 1), replay.day(2116, 12, 31)).say("peers")))
+        self.assertNotEqual(plain, names(self.view().say("peers").say("today", TODAY + 1, 1)))
+        self.assertNotEqual(plain, names(self.view().say("peers").say("today", TODAY, 0)))
 
     def test_all_that_there_is_to_do_through_peers(self):
         v = self.view().say("select", 1, 2).say("peers")

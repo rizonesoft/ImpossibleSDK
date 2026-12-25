@@ -153,7 +153,7 @@ bool gallery_page_calendar_view(im_surface *surface, im_rect bounds, const im_ca
     while (which < sizeof looks / sizeof looks[0] && !same(look, looks[which])) which++;
     if (which == sizeof looks / sizeof looks[0]) return false;
     im_calendar_view view;
-    im_calendar_run room[12];
+    im_calendar_run room[14];
     if (!im_calendar_view_init(&view, &surface->palette, names, fonts, room, sizeof room / sizeof room[0], today)) return false;
     im_calendar_view_set_reduced_motion(&view, true, 0u);
     im_calendar_view_set_rtl(&view, rtl);

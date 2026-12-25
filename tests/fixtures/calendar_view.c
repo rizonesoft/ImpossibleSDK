@@ -206,7 +206,7 @@ static void through_peer(const char *what, const char *name) {
     if (view->peer_id != IM_PEER_NONE) (void)im_peer_get_children(&tree, view->peer_id, ids, 128, &count);
     for (uint32_t i = 0; i < count && r == IM_PEER_ERR_NOT_FOUND; i++) {
         if (im_peer_compute_name(&tree, ids[i], text, sizeof text, NULL) != IM_PEER_OK || strcmp(text, name)) continue;
-        r = !strcmp(what, "invoke") ? im_peer_invoke(&tree, ids[i]) : !strcmp(what, "select") ? im_peer_selection_item_select(&tree, ids[i]) : !strcmp(what, "add") ? im_peer_selection_item_add(&tree, ids[i])
+        r = !strcmp(what, "focus") ? (im_calendar_view_focus_peer(view, ids[i], view->clock) ? IM_PEER_OK : IM_PEER_ERR_DISABLED) : !strcmp(what, "invoke") ? im_peer_invoke(&tree, ids[i]) : !strcmp(what, "select") ? im_peer_selection_item_select(&tree, ids[i]) : !strcmp(what, "add") ? im_peer_selection_item_add(&tree, ids[i])
           : !strcmp(what, "remove") ? im_peer_selection_item_remove(&tree, ids[i]) : im_peer_scroll_into_view(&tree, ids[i]);
     }
     printf("{\"peer\":\"%s\",\"result\":%d}\n", what, (int)r);
@@ -301,11 +301,11 @@ static void answer(const char *word, bool yes) { printf("{\"%s\":%d}\n", word, y
 
 static void run_command(const char *line) {
     char word[24], text[1024] = "";
-    long long a[16] = {0};
+    long long a[200] = {0};
     int at = 0, used = 0, n = 0;
     if (sscanf(line, "%23s%n", word, &at) != 1) return;
     const char *rest = line + at;
-    while (n < 16 && sscanf(rest, "%lld%n", &a[n], &used) == 1) {
+    while (n < 200 && sscanf(rest, "%lld%n", &a[n], &used) == 1) {
         rest += used;
         n++;
     }

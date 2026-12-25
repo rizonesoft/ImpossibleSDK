@@ -30,37 +30,38 @@ int64_t im_calendar_runs_days(const im_calendar_run *runs, size_t count) {
     return days;
 }
 
-/* Put `with` runs in the place of those from `at` to `end`. */
-static bool replace(im_calendar_run *runs, size_t *count, size_t cap, size_t at, size_t end, const im_calendar_run *with, size_t more) {
-    const size_t after = *count - end, total = at + more + after;
-    if (total > cap) return false;
-    if (more > end - at) for (size_t i = after; i-- > 0;) runs[at + more + i] = runs[end + i];
-    else for (size_t i = 0; i < after; i++) runs[at + more + i] = runs[end + i];
-    for (size_t i = 0; i < more; i++) runs[at + i] = with[i];
-    *count = total;
-    return true;
-}
-
-bool im_calendar_runs_add(im_calendar_run *runs, size_t *count, size_t cap, im_calendar_run days) {
-    if (days.first > days.last) return false;
-    size_t at = from_day(runs, *count, (int64_t)days.first - 1), end = at;
-    while (end < *count && runs[end].first <= (int64_t)days.last + 1) {
-        if (runs[end].first < days.first) days.first = runs[end].first;
-        if (runs[end].last > days.last) days.last = runs[end].last;
-        end++;
+/* The largest of a heap down to its place. */
+static void sink(im_calendar_run *runs, size_t count, size_t at) {
+    for (size_t below; (below = 2 * at + 1) < count; at = below) {
+        if (below + 1 < count && runs[below + 1].first > runs[below].first) below++;
+        if (runs[at].first >= runs[below].first) return;
+        const im_calendar_run one = runs[at];
+        runs[at] = runs[below];
+        runs[below] = one;
     }
-    return replace(runs, count, cap, at, end, &days, 1);
 }
 
-bool im_calendar_runs_remove(im_calendar_run *runs, size_t *count, size_t cap, im_calendar_run days) {
-    if (days.first > days.last) return false;
-    size_t at = from_day(runs, *count, days.first), end = at, more = 0;
-    im_calendar_run rest[2];
-    while (end < *count && runs[end].first <= days.last) end++;
-    if (at == end) return true;
-    if (runs[at].first < days.first) rest[more++] = (im_calendar_run){runs[at].first, days.first - 1};
-    if (runs[end - 1].last > days.last) rest[more++] = (im_calendar_run){days.last + 1, runs[end - 1].last};
-    return replace(runs, count, cap, at, end, rest, more);
+bool im_calendar_runs_order(im_calendar_run *runs, size_t *count) {
+    const size_t n = *count;
+    size_t kept = 0;
+    bool apart = true;
+    if (!im_calendar_runs_valid(runs, n)) {
+        for (size_t i = n / 2; i-- > 0;) sink(runs, n, i);
+        for (size_t left = n; left-- > 1;) {
+            const im_calendar_run last = runs[0];
+            runs[0] = runs[left];
+            runs[left] = last;
+            sink(runs, left, 0);
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (kept && runs[i].first <= runs[kept - 1].last) apart = false;
+        if (kept && (int64_t)runs[kept - 1].last + 1 >= runs[i].first) {
+            if (runs[i].last > runs[kept - 1].last) runs[kept - 1].last = runs[i].last;
+        } else runs[kept++] = runs[i];
+    }
+    *count = kept;
+    return apart;
 }
 
 size_t im_calendar_runs_minus(const im_calendar_run *a, size_t a_count, const im_calendar_run *b, size_t b_count, im_calendar_run *out, size_t cap) {

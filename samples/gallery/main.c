@@ -1616,8 +1616,7 @@ static uint32_t until_midnight(void) {
 static bool calendar_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
     calendar_window *w = context;
     (void)tree;
-    if (peer != w->page.view.peer_id) return false; /* the parts and the days take it themselves */
-    im_calendar_view_set_focus(&w->page.view, true, true, true, im_host_now_ms(&w->host));
+    if (!im_calendar_view_focus_peer(&w->page.view, peer, im_host_now_ms(&w->host))) return false;
     return im_window_invalidate(window, 0, 0, 4096, 4096);
 }
 

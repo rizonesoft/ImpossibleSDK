@@ -132,21 +132,20 @@ typedef struct im_calendar_view {
     int32_t shown;                  /* WinUI's last displayed day: the one that the keys go on from */
     int32_t today;
     im_calendar_page page;          /* the page in the header, in items of the zoom */
-    /* The chosen days: runs of the caller, a sixth of them for what is chosen now and one for what the listener was told last,
-       and two each for what came and what went. */
+    /* The chosen days: runs of the caller, a seventh of them for what is chosen now, one for the same days in the order in which
+       they were chosen and one for what the listener was told last, and two each for what came and what went. */
     im_calendar_run *room;
-    size_t capacity, chosen_count, told_count;
+    size_t capacity, chosen_count, choice_count, told_count;
     const im_calendar_run *blocked; /* the caller's, in order */
     size_t blocked_count;
     const im_calendar_colors *colors;
     size_t color_count;
-    bool has_first;
-    int32_t first_chosen;           /* of several days the one that a change to one day keeps: the first that was chosen */
     /* A range: the end that was chosen first, whether the other one is still open, where that one would be now, and what was
        chosen before. */
     bool range_begun, range_open, range_had;
     int32_t range_first, range_ahead;
     im_calendar_run range_before;
+    int32_t range_before_first;
     /* The user. */
     im_calendar_part focus;
     bool has_focus, focus_seen;     /* focus_seen: by the keyboard, so it is drawn */
@@ -189,8 +188,8 @@ typedef struct im_calendar_view {
 const char *im_template_calendar_view(void);
 
 /* Initialize a view that shows the month of `today` with one day to choose and none chosen, as WinUI does. `names` gives the language and the calendar and
-   stays the caller's, as `room` does, of which 6 runs are needed for each run of days that can be chosen at the same time: 6 are enough for one
-   day or one range. The limits are 100 years before and after today, as in WinUI. False, and the view is not to be used, without names,
+   stays the caller's, as `room` does, of which 7 runs are needed for each run of days that are chosen one after the other: 7 are enough for one
+   day or one range, and days that are chosen backwards or here and there need 7 each. The limits are 100 years before and after today, as in WinUI. False, and the view is not to be used, without names,
    fonts or room for one run. */
 bool im_calendar_view_init(im_calendar_view *ctl, const im_palette *palette, const im_calendar_names *names, const im_calendar_fonts *fonts,
                            im_calendar_run *room, size_t room_count, int32_t today);
@@ -237,7 +236,7 @@ bool im_calendar_view_set_weeks(im_calendar_view *ctl, int weeks, uint32_t now_m
 /* 0 for Sunday to 6 for Saturday, or -1 for that of the names. False for any other number. */
 bool im_calendar_view_set_first_weekday(im_calendar_view *ctl, int weekday, uint32_t now_ms);
 
-/* Which day is today, and whether it is marked. Call it when the host says that the day has changed. */
+/* Which day is today, and whether it is marked. Call it when the host says that the day has changed: a screen reader hears it with the name of the day. */
 void im_calendar_view_set_today(im_calendar_view *ctl, int32_t today, bool marked);
 
 /* Whether days of other months have their own colour, and whether the first day of a month and the first month of a year have a
@@ -252,11 +251,12 @@ bool im_calendar_view_set_blocked(im_calendar_view *ctl, const im_calendar_run *
 /* Colours for busy days, by rising day, at most 10 each; the list stays the caller's. False when it is not in order. */
 bool im_calendar_view_set_colors(im_calendar_view *ctl, const im_calendar_colors *colors, size_t count);
 
-/* How many days can be chosen. From several to one keeps the first, to none keeps nothing, with one event. False for a number that is none of them. */
+/* How many days can be chosen. From several to one keeps the one that was chosen first, to none keeps nothing, with one event.
+   False, and nothing has changed, for a number that is none of them and when the days that a range over blocked days leaves do not fit in the room. */
 bool im_calendar_view_set_selection(im_calendar_view *ctl, im_calendar_selection selection, uint32_t now_ms);
 
 /* Choose these days in place of the ones before, in any order. False, and nothing has changed, when one of them is blocked,
-   outside of the limits or more than the view allows, or when they do not fit. */
+   outside of the limits, there twice or more than the view allows, or when they do not fit. The first of the list counts as chosen first. */
 bool im_calendar_view_choose(im_calendar_view *ctl, const im_calendar_run *days, size_t count, uint32_t now_ms);
 
 /* The chosen days in order, as runs. They hold until the next change. */
@@ -298,6 +298,10 @@ bool im_calendar_view_part_enabled(const im_calendar_view *ctl, im_calendar_part
 
 /* Give the focus to the view, to its first part or, going backwards, to its days, or take it. `seen` draws it, as after a key. */
 void im_calendar_view_set_focus(im_calendar_view *ctl, bool focus, bool backwards, bool seen, uint32_t now_ms);
+
+/* Give the focus to the view, a part or an item by its peer, as a screen reader asks for it: for the callback of im_uia_set_focus_callback().
+   False, and nothing has changed, for a peer that can not have it. */
+bool im_calendar_view_focus_peer(im_calendar_view *ctl, im_peer_id peer, uint32_t now_ms);
 
 /* The day in focus. False while the focus is elsewhere. */
 bool im_calendar_view_focused_day(const im_calendar_view *ctl, int32_t *day);

@@ -13,7 +13,7 @@ typedef struct gallery_calendar {
     im_allocator alloc;
     const im_font *font;
     im_calendar_view view;
-    im_calendar_run room[6], blocked;
+    im_calendar_run room[7], blocked;
     im_calendar_colors busy[2];
     im_peer_tree peers;
     im_peer_id line;                    /* the text below the view */

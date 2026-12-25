@@ -83,9 +83,10 @@ bool im_calendar_view_day_blocked(const im_calendar_view *ctl, int32_t day) {
 }
 
 /* The parts of the caller's room. */
-static im_calendar_run *told_of(const im_calendar_view *ctl) { return ctl->room + ctl->capacity; }
-static im_calendar_run *added_of(const im_calendar_view *ctl) { return ctl->room + 2 * ctl->capacity; }
-static im_calendar_run *removed_of(const im_calendar_view *ctl) { return ctl->room + 4 * ctl->capacity; }
+static im_calendar_run *choices_of(const im_calendar_view *ctl) { return ctl->room + ctl->capacity; }
+static im_calendar_run *told_of(const im_calendar_view *ctl) { return ctl->room + 2 * ctl->capacity; }
+static im_calendar_run *added_of(const im_calendar_view *ctl) { return ctl->room + 3 * ctl->capacity; }
+static im_calendar_run *removed_of(const im_calendar_view *ctl) { return ctl->room + 5 * ctl->capacity; }
 
 bool im_calendar_view_preview(const im_calendar_view *ctl, im_calendar_run *days) {
     if (ctl->selection != IM_CALENDAR_SELECT_RANGE || !ctl->range_open) return false;
@@ -555,54 +556,115 @@ static void tell(im_calendar_view *ctl) {
 
 /* ---- what is chosen ---- */
 
-/* Take what is not allowed any more out of the chosen days. False, and nothing has changed, when the rest does not fit. */
-static bool prune(im_calendar_view *ctl) {
-    size_t count = ctl->chosen_count;
-    im_calendar_run *days = ctl->room;
-    if (!count) return true;
-    if (ctl->selection == IM_CALENDAR_SELECT_RANGE) {
-        /* A range with a blocked day in it is none, and what the limits leave of one is one still. */
-        if (!ctl->range_over_blocked && im_calendar_runs_find(ctl->blocked, ctl->blocked_count, days[0].first, days[0].last)) count = 0;
-    } else if (im_calendar_runs_minus(days, count, ctl->blocked, ctl->blocked_count, NULL, 0) > ctl->capacity) return false;
-    if (ctl->least > INT32_MIN) (void)im_calendar_runs_remove(days, &count, ctl->capacity, (im_calendar_run){INT32_MIN, ctl->least - 1});
-    if (ctl->most < INT32_MAX) (void)im_calendar_runs_remove(days, &count, ctl->capacity, (im_calendar_run){ctl->most + 1, INT32_MAX});
-    /* First what makes the list no longer, so that it never becomes longer than it ends. */
-    for (int longer = 0; longer < 2 && ctl->selection != IM_CALENDAR_SELECT_RANGE; longer++)
-        for (size_t i = 0; i < ctl->blocked_count && count; i++) {
-            const im_calendar_run *hit = im_calendar_runs_find(days, count, ctl->blocked[i].first, ctl->blocked[i].last);
-            if (hit) (void)im_calendar_runs_remove(days, &count, longer ? ctl->capacity : count, ctl->blocked[i]);
-        }
-    ctl->chosen_count = count;
-    if (ctl->has_first && !im_calendar_runs_find(days, count, ctl->first_chosen, ctl->first_chosen)) {
-        ctl->has_first = count > 0;
-        if (count) ctl->first_chosen = days[0].first;
-    }
-    if (ctl->selection == IM_CALENDAR_SELECT_RANGE) {
-        if (!count) ctl->range_begun = ctl->range_open = false;
-        else if (ctl->range_first < days[0].first || ctl->range_first > days[0].last) ctl->range_first = ctl->range_first < days[0].first ? days[0].first : days[0].last;
-        if (ctl->range_had && (ctl->range_before.first < ctl->least || ctl->range_before.last > ctl->most)) ctl->range_had = false;
-        ctl->range_ahead = held(ctl->range_ahead, ctl->least, ctl->most);
-    }
-    ctl->pending |= TELL_CHOSEN;
-    return true;
+/* The chosen days in order, from the choices as they were made. */
+static void gather(im_calendar_view *ctl) {
+    for (size_t i = 0; i < ctl->choice_count; i++) ctl->room[i] = choices_of(ctl)[i];
+    ctl->chosen_count = ctl->choice_count;
+    (void)im_calendar_runs_order(ctl->room, &ctl->chosen_count);
 }
 
 static void only(im_calendar_view *ctl, im_calendar_run days) {
-    ctl->room[0] = days;
-    ctl->chosen_count = 1;
+    choices_of(ctl)[0] = days;
+    ctl->choice_count = 1;
+    gather(ctl);
     ctl->pending |= TELL_CHOSEN;
 }
 
 static void none(im_calendar_view *ctl) {
-    ctl->chosen_count = 0;
-    ctl->has_first = ctl->range_begun = ctl->range_open = false;
+    ctl->choice_count = ctl->chosen_count = 0;
+    ctl->range_begun = ctl->range_open = false;
     ctl->pending |= TELL_CHOSEN;
+}
+
+/* What the limits and the blocked days leave of a choice: its number of runs, of which the first `cap` are written. */
+static size_t left_of(const im_calendar_view *ctl, im_calendar_run days, im_calendar_run *out, size_t cap) {
+    if (days.first < ctl->least) days.first = ctl->least;
+    if (days.last > ctl->most) days.last = ctl->most;
+    if (days.first > days.last) return 0;
+    const im_calendar_run *stop = im_calendar_runs_find(ctl->blocked, ctl->blocked_count, days.first, days.last);
+    return im_calendar_runs_minus(&days, 1, stop, stop ? ctl->blocked_count - (size_t)(stop - ctl->blocked) : 0, out, cap);
+}
+
+static bool range_blocked(const im_calendar_view *ctl, im_calendar_run days) {
+    return !ctl->range_over_blocked && im_calendar_runs_find(ctl->blocked, ctl->blocked_count, days.first, days.last);
+}
+
+/* A range with a blocked day in it is none, and what the limits leave of one is one still. */
+static void prune_range(im_calendar_view *ctl) {
+    if (ctl->chosen_count) {
+        const im_calendar_run was = ctl->room[0], days = {was.first < ctl->least ? ctl->least : was.first, was.last > ctl->most ? ctl->most : was.last};
+        if (days.first > days.last || range_blocked(ctl, was)) none(ctl);
+        else {
+            only(ctl, days);
+            ctl->range_first = held(ctl->range_first, days.first, days.last);
+        }
+    }
+    if (ctl->range_had && (ctl->range_before.first < ctl->least || ctl->range_before.last > ctl->most || range_blocked(ctl, ctl->range_before))) ctl->range_had = false;
+    ctl->range_ahead = held(ctl->range_ahead, ctl->least, ctl->most);
+}
+
+/* Take what is not allowed any more out of the chosen days. False, and nothing has changed, when the rest does not fit. */
+static bool prune(im_calendar_view *ctl) {
+    if (ctl->selection == IM_CALENDAR_SELECT_RANGE) {
+        prune_range(ctl);
+        return true;
+    }
+    im_calendar_run *all = choices_of(ctl);
+    size_t runs = 0, kept = 0;
+    for (size_t i = 0; i < ctl->choice_count; i++) runs += left_of(ctl, all[i], NULL, 0);
+    if (runs > ctl->capacity) return false;
+    /* First without those of which nothing is left. Then from the last one on, each has at least its own place. */
+    for (size_t i = 0; i < ctl->choice_count; i++) if (left_of(ctl, all[i], NULL, 0)) all[kept++] = all[i];
+    ctl->choice_count = runs;
+    while (kept--) {
+        const im_calendar_run days = all[kept];
+        const size_t parts = left_of(ctl, days, NULL, 0);
+        runs -= parts;
+        (void)left_of(ctl, days, &all[runs], parts);
+    }
+    gather(ctl);
+    ctl->pending |= TELL_CHOSEN;
+    return true;
+}
+
+/* One day more, after all the others. False when there is no room. */
+static bool add_choice(im_calendar_view *ctl, int32_t day) {
+    im_calendar_run *all = choices_of(ctl);
+    const size_t n = ctl->choice_count;
+    if (n && (int64_t)all[n - 1].last + 1 == day) all[n - 1].last = day;
+    else if (n == ctl->capacity) return false;
+    else all[ctl->choice_count++] = (im_calendar_run){day, day};
+    gather(ctl);
+    return true;
+}
+
+/* A chosen day less, which can make two runs of one. False when there is no room for them. */
+static bool remove_choice(im_calendar_view *ctl, int32_t day) {
+    im_calendar_run *all = choices_of(ctl);
+    size_t at = 0;
+    while (day < all[at].first || day > all[at].last) at++;
+    if (all[at].first == all[at].last) {
+        ctl->choice_count--;
+        for (size_t i = at; i < ctl->choice_count; i++) all[i] = all[i + 1];
+    } else if (day == all[at].first) all[at].first++;
+    else if (day == all[at].last) all[at].last--;
+    else {
+        if (ctl->choice_count == ctl->capacity) return false;
+        for (size_t i = ctl->choice_count++; i > at; i--) all[i] = all[i - 1];
+        all[at].last = day - 1;
+        all[at + 1].first = day + 1;
+    }
+    gather(ctl);
+    return true;
 }
 
 /* The first choice of a range. */
 static void begin_range(im_calendar_view *ctl, int32_t day) {
     ctl->range_had = ctl->chosen_count > 0;
-    if (ctl->range_had) ctl->range_before = ctl->room[0];
+    if (ctl->range_had) {
+        ctl->range_before = ctl->room[0];
+        ctl->range_before_first = ctl->range_first;
+    }
     ctl->range_begun = ctl->range_open = true;
     ctl->range_first = ctl->range_ahead = day;
     only(ctl, (im_calendar_run){day, day});
@@ -647,29 +709,20 @@ static bool take_in_range(im_calendar_view *ctl, int32_t day, im_calendar_view_w
 static bool take_day(im_calendar_view *ctl, int32_t day, im_calendar_view_way way) {
     if (ctl->selection == IM_CALENDAR_SELECT_NONE || day < ctl->least || day > ctl->most || im_calendar_view_day_blocked(ctl, day)) return false;
     if (ctl->selection == IM_CALENDAR_SELECT_RANGE) return take_in_range(ctl, day, way);
-    const im_calendar_run one = {day, day};
     const bool chosen = im_calendar_runs_find(ctl->room, ctl->chosen_count, day, day) != NULL;
     if (way == IM_CALENDAR_WAY_REMOVE || (way == IM_CALENDAR_WAY_CLICK && chosen)) {
         if (!chosen) return true;
-        if (!im_calendar_runs_remove(ctl->room, &ctl->chosen_count, ctl->capacity, one)) return false;
-        if (day == ctl->first_chosen) {
-            ctl->has_first = ctl->chosen_count > 0;
-            if (ctl->has_first) ctl->first_chosen = ctl->room[0].first;
-        }
+        if (!remove_choice(ctl, day)) return false;
         ctl->pending |= TELL_CHOSEN;
         return true;
     }
     if (way == IM_CALENDAR_WAY_ONLY || ctl->selection == IM_CALENDAR_SELECT_SINGLE) {
         if (way == IM_CALENDAR_WAY_ADD && ctl->chosen_count && !chosen) return false; /* one more than there can be */
-        only(ctl, one);
-        ctl->has_first = true;
-        ctl->first_chosen = day;
+        only(ctl, (im_calendar_run){day, day});
         return true;
     }
     if (chosen) return true;
-    if (!im_calendar_runs_add(ctl->room, &ctl->chosen_count, ctl->capacity, one)) return false;
-    if (!ctl->has_first) ctl->first_chosen = day;
-    ctl->has_first = true;
+    if (!add_choice(ctl, day)) return false;
     ctl->pending |= TELL_CHOSEN;
     return true;
 }
@@ -891,7 +944,7 @@ static bool on_key(im_calendar_view *ctl, const im_input_event *ev, uint32_t now
         if (had) {
             only(ctl, ctl->range_before);
             ctl->range_begun = true;
-            ctl->range_first = ctl->range_before.first;
+            ctl->range_first = ctl->range_before_first;
         }
         return true;
     }
@@ -1125,13 +1178,13 @@ bool im_calendar_view_init(im_calendar_view *ctl, const im_palette *palette, con
     if (!ctl) return false;
     *ctl = (im_calendar_view){.hovered = IM_CALENDAR_PART_NONE, .pressed = IM_CALENDAR_PART_NONE, .hovered_item = -1, .pressed_item = -1};
     int32_t first, last;
-    if (!palette || !names || !fonts || !fonts->body || !fonts->semibold || !fonts->alloc.alloc || !fonts->alloc.free || !room || room_count < 6 ||
+    if (!palette || !names || !fonts || !fonts->body || !fonts->semibold || !fonts->alloc.alloc || !fonts->alloc.free || !room || room_count < 7 ||
         !im_calendar_range(names->calendar, &first, &last)) return false;
     ctl->names = names;
     ctl->days_rtl = im_calendar_names_rtl(names);
     ctl->fonts = *fonts;
     ctl->room = room;
-    ctl->capacity = room_count / 6;
+    ctl->capacity = room_count / 7;
     ctl->scale = ctl->text_scale = IM_ONE;
     ctl->is_enabled = ctl->today_marked = ctl->others_marked = true;
     ctl->selection = IM_CALENDAR_SELECT_SINGLE;
@@ -1307,9 +1360,10 @@ bool im_calendar_view_set_first_weekday(im_calendar_view *ctl, int weekday, uint
 }
 
 void im_calendar_view_set_today(im_calendar_view *ctl, int32_t today, bool marked) {
-    if (!ctl) return;
+    if (!ctl || (ctl->today == today && ctl->today_marked == marked)) return;
     ctl->today = today;
     ctl->today_marked = marked;
+    if (!refuses(ctl)) settle(ctl, ctl->clock); /* a screen reader hears which day is today */
 }
 
 void im_calendar_view_set_marks(im_calendar_view *ctl, bool others, bool labels) {
@@ -1347,28 +1401,20 @@ bool im_calendar_view_set_colors(im_calendar_view *ctl, const im_calendar_colors
 bool im_calendar_view_set_selection(im_calendar_view *ctl, im_calendar_selection selection, uint32_t now_ms) {
     if (!ctl || (unsigned)selection > IM_CALENDAR_SELECT_RANGE || refuses(ctl)) return false;
     if (selection == ctl->selection) return true;
-    const int32_t first = ctl->has_first ? ctl->first_chosen : ctl->range_first;
-    const bool any = ctl->chosen_count > 0;
+    const im_calendar_selection was = ctl->selection;
+    const int32_t first = ctl->range_begun ? ctl->range_first : ctl->choice_count ? choices_of(ctl)[0].first : 0;
     ctl->selection = selection;
     if (selection == IM_CALENDAR_SELECT_NONE) none(ctl);
-    else if (any && (selection == IM_CALENDAR_SELECT_SINGLE || (selection == IM_CALENDAR_SELECT_RANGE && ctl->chosen_count > 1))) only(ctl, (im_calendar_run){first, first});
-    ctl->range_open = ctl->range_had = false;
-    ctl->has_first = ctl->chosen_count > 0;
-    ctl->first_chosen = ctl->has_first ? first : 0;
-    ctl->range_begun = selection == IM_CALENDAR_SELECT_RANGE && ctl->chosen_count;
-    if (ctl->range_begun) ctl->range_first = ctl->room[0].first;
-    /* A range over blocked days that were allowed there is cut where they are not. */
-    if (!prune(ctl)) only(ctl, (im_calendar_run){first, first});
-    settle(ctl, now_ms);
-    return true;
-}
-
-/* Whether a run goes on from none of the others, so that it begins one of its own once they are in order. */
-static bool begins_one(const im_calendar_run *days, size_t count, size_t at) {
-    for (size_t i = 0; i < count; i++) {
-        if (i == at) continue;
-        if (days[i].first < days[at].first ? (int64_t)days[i].last + 1 >= days[at].first : days[i].first == days[at].first && i < at) return false;
+    else if (ctl->chosen_count && (selection == IM_CALENDAR_SELECT_SINGLE || (selection == IM_CALENDAR_SELECT_RANGE && ctl->chosen_count > 1))) only(ctl, (im_calendar_run){first, first});
+    /* A range over blocked days that were allowed there is cut where they are not, which can need more room. */
+    if (selection != IM_CALENDAR_SELECT_RANGE && !prune(ctl)) {
+        ctl->selection = was;
+        return false;
     }
+    ctl->range_open = ctl->range_had = false;
+    ctl->range_begun = selection == IM_CALENDAR_SELECT_RANGE && ctl->chosen_count;
+    if (ctl->range_begun) ctl->range_first = first == ctl->room[0].last ? first : ctl->room[0].first;
+    settle(ctl, now_ms);
     return true;
 }
 
@@ -1378,31 +1424,39 @@ bool im_calendar_view_choose(im_calendar_view *ctl, const im_calendar_run *days,
     size_t runs = 0;
     for (size_t i = 0; i < count; i++) {
         if (days[i].first > days[i].last || days[i].first < ctl->least || days[i].last > ctl->most) return false;
-        if (!(range && ctl->range_over_blocked) && im_calendar_runs_find(ctl->blocked, ctl->blocked_count, days[i].first, days[i].last)) return false;
-        if (in_order ? !i || (int64_t)days[i - 1].last + 1 < days[i].first : begins_one(days, count, i)) runs++;
-        if (ctl->selection == IM_CALENDAR_SELECT_SINGLE && (days[i].first != days[0].first || days[i].last != days[0].first)) return false;
+        if (range ? range_blocked(ctl, days[i]) : im_calendar_runs_find(ctl->blocked, ctl->blocked_count, days[i].first, days[i].last) != NULL) return false;
+        if (!i || (int64_t)days[i - 1].last + 1 != days[i].first) runs++;
     }
-    if (count && (ctl->selection == IM_CALENDAR_SELECT_NONE || runs > ctl->capacity || (range && runs > 1))) return false;
+    if (runs > ctl->capacity || (runs && ctl->selection == IM_CALENDAR_SELECT_NONE)) return false;
+    if (ctl->selection == IM_CALENDAR_SELECT_SINGLE && count && (count > 1 || days[0].first != days[0].last)) return false;
+    if (!in_order) {
+        /* Whether a day is there twice shows once they are in order. The room of the chosen days, which can be made again, serves. */
+        size_t n = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (i && (int64_t)days[i - 1].last + 1 == days[i].first) ctl->room[n - 1].last = days[i].last;
+            else ctl->room[n++] = days[i];
+        }
+        const bool once = im_calendar_runs_order(ctl->room, &n);
+        gather(ctl);
+        if (!once) return false;
+        if (n == 1) runs = 1;
+    }
+    if (range && runs > 1) return false;
+    /* `days` can be what im_calendar_view_chosen() gave, so it is read to its end before that list is made again. */
+    im_calendar_run *all = choices_of(ctl);
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (i && (int64_t)all[n - 1].last + 1 == days[i].first) all[n - 1].last = days[i].last;
+        else all[n++] = days[i];
+    }
     const int32_t first = count ? days[0].first : 0;
     none(ctl);
-    /* By rising first day, so that the list is never longer than it ends. */
-    int64_t from = INT64_MIN;
-    for (size_t done = 0; done < count; done++) {
-        size_t next = in_order ? done : count;
-        for (size_t i = 0; !in_order && i < count; i++) if (days[i].first > from && (next == count || days[i].first < days[next].first)) next = i;
-        if (next == count) break;
-        from = days[next].first;
-        for (size_t i = 0; i < count; i++) { /* the same first day can stand there more than once */
-            if (in_order) i = next;
-            if (days[i].first == from) (void)im_calendar_runs_add(ctl->room, &ctl->chosen_count, ctl->capacity, days[i]);
-            if (in_order) break;
-        }
-    }
-    ctl->has_first = count > 0;
-    ctl->first_chosen = first;
+    ctl->choice_count = n;
+    gather(ctl);
+    if (range && count) only(ctl, ctl->room[0]);
     ctl->range_had = false;
     ctl->range_begun = range && count;
-    if (ctl->range_begun) ctl->range_first = ctl->room[0].first;
+    if (ctl->range_begun) ctl->range_first = first == ctl->room[0].last ? first : ctl->room[0].first;
     settle(ctl, now_ms);
     return true;
 }
@@ -1470,6 +1524,35 @@ void im_calendar_view_set_focus(im_calendar_view *ctl, bool focus, bool backward
         if (ctl->focus == IM_CALENDAR_PART_ITEM) find_shown(ctl);
     }
     settle(ctl, now_ms);
+}
+
+bool im_calendar_view_focus_peer(im_calendar_view *ctl, im_peer_id peer, uint32_t now_ms) {
+    if (!ctl || peer == IM_PEER_NONE || !ctl->is_enabled || refuses(ctl)) return false;
+    if (peer == ctl->peer_id) {
+        im_calendar_view_set_focus(ctl, true, true, true, now_ms);
+        return true;
+    }
+    im_calendar_part part = IM_CALENDAR_PART_NONE;
+    for (int i = 0; i < 3; i++) if (ctl->part_peers[i] == peer) part = (im_calendar_part)i;
+    if (part != IM_CALENDAR_PART_NONE && !part_on(ctl, part)) return false;
+    for (int32_t i = 0; part == IM_CALENDAR_PART_NONE && i < ctl->peer_count && ctl->peer_zoom == ctl->zoom; i++) {
+        if (ctl->item_peers[i] != peer) continue;
+        const im_calendar_items items = im_calendar_view_items(ctl, ctl->zoom);
+        const int32_t day = im_calendar_items_day(&items, ctl->peer_first + i);
+        if (ctl->zoom == IM_CALENDAR_ZOOM_MONTH && im_calendar_view_day_blocked(ctl, day)) return false;
+        copy_date(ctl, ctl->zoom, day);
+        look_ahead(ctl, ctl->shown);
+        part = IM_CALENDAR_PART_ITEM;
+    }
+    if (part == IM_CALENDAR_PART_NONE) return false;
+    if (ctl->by_key && ctl->pressed != part) {
+        ctl->by_key = false;
+        ctl->pressed = IM_CALENDAR_PART_NONE;
+    }
+    ctl->has_focus = ctl->focus_seen = true;
+    ctl->focus = part;
+    settle(ctl, now_ms);
+    return true;
 }
 
 bool im_calendar_view_focused_day(const im_calendar_view *ctl, int32_t *day) {

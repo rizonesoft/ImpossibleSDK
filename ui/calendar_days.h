@@ -45,11 +45,8 @@ const im_calendar_run *im_calendar_runs_find(const im_calendar_run *runs, size_t
 /* How many days there are. */
 int64_t im_calendar_runs_days(const im_calendar_run *runs, size_t count);
 
-/* Put days in. False, and nothing has changed, when the list would become longer than `cap`. */
-bool im_calendar_runs_add(im_calendar_run *runs, size_t *count, size_t cap, im_calendar_run days);
-
-/* Take days out, which can make two runs of one: false, and nothing has changed, when there is no room for them. */
-bool im_calendar_runs_remove(im_calendar_run *runs, size_t *count, size_t cap, im_calendar_run days);
+/* Put a list in order and make one run of those that touch. False when some days stood in it more than once; they stand in it once now. */
+bool im_calendar_runs_order(im_calendar_run *runs, size_t *count);
 
 /* The days of `a` that `b` does not have, written to `out`. Returns their number of runs, never more than the two counts
    together; what does not fit in `cap` is not written. */
