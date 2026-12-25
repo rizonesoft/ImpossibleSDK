@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections import Counter
 from unittest import mock
 import zlib
 from pathlib import Path
@@ -4558,6 +4559,35 @@ class Drawing(unittest.TestCase):
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
                                             ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
+
+    def test_every_calendar_frame_is_drawn(self):
+        """All that the live comparison asks for, before a real CalendarView has to be there, and the colours of a contrast theme."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import calendar_window
+        import run as ref_run
+        rows = [r for r in calendar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/calendar_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), 12 * 2)
+        # Planted colours for a contrast theme: the window, its text, a disabled text, the chosen day and, for the days of other months, a link.
+        accents, seen = ["FF123456", "FF23A567", "FF34B678", "FF45C789", "FF56D89A", "FF67E9AB", "FF78FABC"], {}
+        fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                path.write_text(calendar_window.control_file(row, width, height, accents, 20812, fonts), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)], capture_output=True, timeout=300)
+                self.assertEqual(done.returncode, 0, row["id"])
+                size = 4 * width * height
+                peers = calendar_window.peers(done.stdout[:-size])
+                self.assertGreater(len(peers), 4 + (12 if row["id"].startswith(("calendar_view-year", "calendar_view-decade", "calendar_view-two-weeks")) else 40), row["id"])
+                seen[row["id"]] = Counter(struct.unpack(f"<{width * height}I", done.stdout[-size:]))
+        for name in seen:
+            if not name.startswith(("calendar_view-rest", "calendar_view-changing")):  # of which only the time differs
+                self.assertNotEqual(seen[name], seen[f"calendar_view-rest-{name.rsplit('-', 2)[1]}-100"], name)
+        link = 0x8080FF
+        for name in ("rest", "year", "decade", "mirrored"):
+            self.assertGreater(sum(n for c, n in seen[f"calendar_view-{name}-Contrast-100"].items() if c & 0xFFFFFF == link), 50, name)
+        self.assertFalse(any(c & 0xFFFFFF == link for c in seen["calendar_view-disabled-Contrast-100"]))
 
     def test_every_button_frame_is_drawn_and_a_wrong_one_is_noticed(self):
         """All that the live comparison asks for, before a real button has to be there, and what that comparison refuses."""
@@ -10742,6 +10772,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--scroll", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --scroll: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--calendar", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --calendar: ok", page.stdout)
 
         caption = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--title-bar", "--walk-caption", "--one-frame"],
@@ -12090,7 +12123,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 71 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 80 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

@@ -21,6 +21,8 @@ public sealed class ScriptActionSpec
     [JsonPropertyName("action")] public string Action { get; set; } = "";
     [JsonPropertyName("key")] public string? Key { get; set; }
     [JsonPropertyName("modifiers")] public List<string>? Modifiers { get; set; }
+    /// <summary>On a pointer_move that ends a script: the pointer is still there for the picture.</summary>
+    [JsonPropertyName("stay")] public bool Stay { get; set; }
     [JsonPropertyName("use_focused")] public bool UseFocused { get; set; }
     [JsonPropertyName("x")] public double? X { get; set; }
     [JsonPropertyName("y")] public double? Y { get; set; }
@@ -1208,7 +1210,9 @@ public static class Script
                             throw new InvalidOperationException($"script step {currentStep}: target '{DescribeElement(target)}' is not a Control and cannot receive focus");
                         }
                         {
-                            var fr = await FocusManager.TryFocusAsync(ctrl, FocusState.Keyboard);
+                            // A control of parts, as CalendarView, takes no focus itself: its first part does.
+                            DependencyObject first = ctrl.IsTabStop ? ctrl : FocusManager.FindFirstFocusableElement(ctrl) ?? ctrl;
+                            var fr = await FocusManager.TryFocusAsync(first, FocusState.Keyboard);
                             if (!fr.Succeeded)
                             {
                                 throw new InvalidOperationException($"script step {currentStep}: TryFocusAsync failed (IsTabStop={ctrl.IsTabStop}, IsEnabled={ctrl.IsEnabled})");
@@ -1559,11 +1563,12 @@ public static class Script
                 catch (Exception cex) { cleanupErrors.Add($"touch_up:{cex.Message}"); }
                 activeTouchPt = null;
             }
-            if (runError == null && GetForegroundWindow() == hwnd)
+            bool stays = runError == null && actions[^1] is { Action: "pointer_move", Stay: true };
+            if (!stays && runError == null && GetForegroundWindow() == hwnd)
             {
                 try { SendMouse(outside, MOUSEEVENTF_MOVE); } catch (Exception cex) { cleanupErrors.Add($"park_mouse:{cex.Message}"); }
             }
-            if (hasSavedCursor)
+            if (!stays && hasSavedCursor)
             {
                 SetCursorPos(savedCursor.X, savedCursor.Y);
             }

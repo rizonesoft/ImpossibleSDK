@@ -37,6 +37,17 @@ extern "C" {
 #define IM_SCROLLER_GLIDE_X2 ((im_fixed)0)
 #define IM_SCROLLER_GLIDE_Y2 ((im_fixed)61604)
 
+/* The same for WinUI's older ScrollViewer, which CalendarView has inside: how its ChangeView goes to an offset, measured on real
+   WinUI (reference/calendar_trace.json). 1.35 ms for each unit of way, and never less than 180. A throw loses 2,100 units a second in each second,
+   and it goes to a snap point where that changes its way by a third at most. */
+#define IM_SCROLLER_CHANGE_X1 ((im_fixed)6554)
+#define IM_SCROLLER_CHANGE_Y1 ((im_fixed)32768)
+#define IM_SCROLLER_CHANGE_X2 ((im_fixed)13107)
+#define IM_SCROLLER_CHANGE_Y2 ((im_fixed)65536)
+#define IM_SCROLLER_CHANGE_MIN_MS 180u
+#define IM_SCROLLER_CHANGE_BRAKE ((im_fixed)(2100 * IM_ONE))
+#define IM_SCROLLER_CHANGE_REACH ((im_fixed)(IM_ONE / 3))
+
 /* What happens at the end of the content: the outer view goes on, always or never. */
 typedef enum im_scroller_chain {
     IM_SCROLLER_CHAIN_AUTO = 0,
@@ -57,13 +68,16 @@ typedef enum im_scroller_align {
     IM_SCROLLER_ALIGN_FAR
 } im_scroller_align;
 
-/* The mandatory snap points of one direction, in units of the content without zoom: single values in rising order, or
-   first + k * interval from start to end when interval is above 0. The caller keeps `values` alive. */
+/* The snap points of one direction, in units of the content without zoom: single values in rising order, or
+   first + k * interval from start to end when interval is above 0. The caller keeps `values` alive. They are mandatory, or with
+   `reach` above 0 optional: then only a throw with a brake ends at one, where that makes its way longer or shorter by no more than
+   this part of it, IM_ONE being all. */
 typedef struct im_scroller_snap {
     const im_fixed *values;
     size_t count;
     im_fixed first, interval, start, end;
     im_scroller_align align;
+    im_fixed reach;
 } im_scroller_snap;
 
 /* How one direction moves right now. */
@@ -74,7 +88,9 @@ typedef enum im_scroller_motion {
     IM_SCROLLER_FLING, /* the same for a finger that let go, which goes on for longer */
     IM_SCROLLER_SETTLE, /* drawn to a snap point */
     IM_SCROLLER_BACK,  /* drawn back to the edge that it went beyond */
-    IM_SCROLLER_TURN   /* the wheel */
+    IM_SCROLLER_TURN,  /* the wheel */
+    IM_SCROLLER_CHANGE, /* to an offset as the older ScrollViewer goes there */
+    IM_SCROLLER_BRAKE  /* a throw that slows evenly, as in the older ScrollViewer */
 } im_scroller_motion;
 
 /* One direction. Read offset, extent and viewport; change them through the calls below. */
@@ -105,6 +121,10 @@ typedef struct im_scroller {
                               Left and Right, and points of the viewport stay as they are on the screen; Home goes to the left edge */
     bool reduced_motion;   /* jump instead of moving; what is under way ends with the next step */
     bool rails;            /* a finger that sets out straight stays straight */
+    im_fixed notch;        /* the way of one notch of the wheel as a part of the viewport, IM_ONE being all of it, or 0 for
+                              IM_SCROLLER_WHEEL_NOTCH. The older ScrollViewer has 0.15 */
+    im_fixed brake;        /* the velocity that a throw loses in a second, in units a second, or 0 for one that dies away. The older
+                              ScrollViewer has IM_SCROLLER_CHANGE_BRAKE */
     struct im_scroller *outer;
     im_fixed outer_x, outer_y; /* where this viewport begins in the content of `outer`, as that one counts, without its zoom */
     /* The finger. */
@@ -172,6 +192,13 @@ bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, unsigned how, uint
 /* Go to an offset as an arrow or the track of a scroll bar takes the view there: with a velocity that dies away, and to a snap point
    where there are some. False when nothing had to move or the user may not move it. */
 bool im_scroller_push(im_scroller *s, int axis, im_fixed to, uint32_t now_ms);
+
+/* Go to an offset of one direction as ChangeView of the older ScrollViewer does. False when nothing had to move. */
+bool im_scroller_change(im_scroller *s, int axis, im_fixed to, uint32_t now_ms);
+
+/* The content is counted from another place, `by` units before the one until now: what is seen and what is under way stay as they
+   are, with other numbers. Follow with im_scroller_resize when the length is another too. */
+void im_scroller_recount(im_scroller *s, int axis, im_fixed by);
 
 /* Zoom so that the content under (x, y) of the viewport stays there, as far as the edges let it. */
 bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);

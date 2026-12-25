@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -155,6 +156,7 @@ class Names(unittest.TestCase):
         for one, (head, names, days) in zip(said, self.ask(questions, kernel)):
             with self.subTest(locale=one["locale"], calendar=one["calendar"]):
                 self.assertEqual((head[0], int(head[1])), ("yes", NAMES.index(one["calendar"])))
+                self.assertEqual(head[-1], "rtl" if unicodedata.bidirectional(one["full"][0][0]) in ("R", "AL") else "ltr")
                 self.assertEqual(names[42:49], one["weekdays"])
                 self.assertEqual(names[49:56], one["full"])
                 self.assertEqual([day[:6] for day in days], [[m[1], m[2], m[3], m[4], m[5], m[6]] for m in one["months"]])

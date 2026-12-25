@@ -614,7 +614,7 @@ static void test_views_that_are_off(void) {
 /* A program that goes past the snap points for once leaves them in force for the next time. A screen reader always does. */
 static void test_past_the_points(void) {
     im_scroll_view *v = fresh(&one, 200, 2000);
-    const im_scroller_snap rows = {NULL, 0, 0, U(100), 0, U(1900), IM_SCROLLER_ALIGN_NEAR};
+    const im_scroller_snap rows = {NULL, 0, 0, U(100), 0, U(1900), IM_SCROLLER_ALIGN_NEAR, 0};
     im_scroller_set_snap(&v->scroller, IM_SCROLLER_Y, &rows);
     (void)im_scroll_view_scroll_to(v, 0, U(1130), IM_SCROLLER_ANIMATE | IM_SCROLLER_PAST_POINTS, 0u);
     settle(v, 0u);

@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
+<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/calendar_view.h,ui/calendar_text.h,ui/calendar_days.h,include/impossible/calendar.h,samples/gallery/calendar_view.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
 # Drawing
 
 How do you draw Windows 11's shapes and colours? Describe your canvas as a surface, then fill shapes with the brushes of the theme.
@@ -153,6 +153,100 @@ The bar is a thin line until the pointer is over it. It then grows, and it shrin
 
 Set `scrolled` to hear about a new value that the user chose. While it runs, `moved_by` names the button that moved the bar, also when a screen reader pressed it. It is `IM_SCROLL_BAR_NOTHING` for the thumb and for a value that a screen reader set. Your function may destroy the bar and free it. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
 
+## How do I show a calendar?
+
+Use an `im_calendar_view` from `ui/controls/calendar_view.h`. This is a whole program that asks for a day and prints it:
+
+```c program=pick_a_day window tier=1
+#include <impossible/calendar.h>
+#include <impossible/fonts.h>
+#include <impossible/thread.h>
+#include <impossible/win_host.h>
+#include <impossible/window.h>
+#include "controls/calendar_view.h"
+#include "host.h"
+
+static im_window window;
+static im_host host;
+static im_calendar_names names;
+static im_calendar_view view;
+static im_calendar_run room[6];
+static char chosen[128];
+static im_fixed scale = IM_ONE;
+
+static void told(im_calendar_view *ctl, const im_calendar_event *event, IM_CONTEXT void *context) {
+    (void)context;
+    if (event->kind != IM_CALENDAR_EVENT_SELECTED || !event->added_count) return;
+    im_calendar_write(ctl->names, IM_CALENDAR_SAY_DATE, event->added[0].first, chosen, sizeof chosen);
+    im_window_close(&window);
+}
+
+static void paint(im_window *at, im_canvas *canvas) {
+    im_appearance look;
+    if (im_host_appearance(&host, &look) != IM_HOST_OK) im_appearance_defaults(&look);
+    const uint32_t now = im_host_now_ms(&host);
+    im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width,
+                          .scale = scale = (im_fixed)(canvas->scale * IM_ONE), .palette = look.palette};
+    const uint32_t ground = im_brush_over(&look.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, scale);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
+
+    im_calendar_view_set_palette(&view, &look.palette, now);
+    im_calendar_view_set_reduced_motion(&view, look.reduced_animation, now);
+    im_calendar_view_layout(&view, (im_rect){0, 0, 320 * IM_ONE, 380 * IM_ONE}, scale, now);
+    const bool moves = im_calendar_view_step(&view, now);
+    im_layer_ctx layers;
+    if (!im_layer_init(&layers, &surface, im_host_allocator(&host), 0)) return;
+    surface.layers = &layers;
+    im_calendar_view_draw(&view, &surface, now);
+    im_layer_destroy(&layers);
+    if (moves) im_window_request_frame(at, 16);
+}
+
+static bool event(im_window *at, const im_event *event) {
+    im_input_event input;
+    if (!im_win_event_to_input(event, &input)) return false;
+    const bool used = im_calendar_view_on_event(&view, &input, scale);
+    im_window_invalidate(at, 0, 0, 4096, 4096);
+    return used;
+}
+
+int im_main(void) {
+    static im_win_font_buffer files[2];
+    static im_font fonts[2];
+    static const char *const families[2] = {"Segoe UI", "Segoe UI Semibold"};
+    window = (im_window){.title = L"Choose a day", .width = 320, .height = 380, .paint = paint, .event = event};
+    im_win_host_init(&host, &window);
+    for (int i = 0; i < 2; i++)
+        if (!im_win_fonts_find_family(families[i], &files[i]) || !im_font_init_face(&fonts[i], files[i].data, files[i].size, files[i].face_index)) return 1;
+
+    im_local_date date;
+    int32_t today;
+    if (im_clock_local_date(&date) != IM_STATUS_OK) return 1;
+    im_calendar_day_of(IM_CALENDAR_GREGORIAN, &(im_calendar_date){.year = date.year, .month = date.month, .day = date.day}, &today);
+    im_calendar_names_read(&names, NULL, -1);
+    const im_calendar_fonts look = {.body = &fonts[0], .semibold = &fonts[1], .alloc = im_host_allocator(&host)};
+    im_palette palette = {.theme = IM_LIGHT};
+    if (!im_calendar_view_init(&view, &palette, &names, &look, room, 6, today)) return 1;
+    im_calendar_view_set_listener(&view, told, NULL);
+
+    const bool ran = im_window_run(&window, false);
+    im_calendar_view_destroy(&view);
+    im_print(chosen);
+    return ran ? 0 : 1;
+}
+```
+
+`im_calendar_names_read` takes the language, the calendar and the first day of the week from the user's settings. Name a locale such as `"de-AT"` to have another one. A day is a number: days since 1 January 1970. `im_calendar_day_of` and `im_calendar_date_of` turn it into a date of any of the eleven calendars and back, and `im_calendar_write` writes it in the user's words.
+
+Your listener hears what came and what went. At any other time ask `im_calendar_view_chosen` for the days and `im_calendar_view_chosen_days` for how many they are. Set what the user can do with these calls:
+
+- `im_calendar_view_set_selection`: no day, one, several, or a range from one day to another. Six entries of `room` are enough for one day or one range. Several days need six for each run.
+- `im_calendar_view_set_limits`: the first and the last day.
+- `im_calendar_view_set_blocked`: days that nobody can choose. A range does not go over them unless you say so, and the listener is told which day stopped it.
+- `im_calendar_view_set_colors`: up to ten colours for each busy day.
+
+Call `im_calendar_view_set_today` when the day changes, and `im_calendar_view_create_peer` for a screen reader. Run `gallery --calendar` to try a range with blocked days. `samples/gallery/calendar_view.c` is that page, and `samples/gallery/main.c` shows how its window follows midnight, the size of the text and a screen reader.
+
 ## Can Impossible OS take it?
 
-Yes. Portable controls in `ui/controls/` (`button.h`, `toggle.h`, `textbox.h`, `listview.h`, `tooltip.h`, `title_bar.h`, `menu.h`, `scroll_view.h`, `scroll_bar.h`) reach a host engine exclusively through `ui/engine.h` (never including `tree.h`, `layout.h`, `states.h`, `resources.h`, `focus.h`, `input.h`, `host.h`, or `frame.h` directly or transitively), backed on Windows by `ui/engine_kit.c` and declared for Impossible OS import in `abi/engine.json` (which pins the 27 `im_engine_*` signatures including `im_engine_input_draw_button_focus` for virtual caption buttons, boolean-checked `im_engine_states_palette`, the 7,680-byte 8-byte-aligned opaque-byte `im_engine_state` storage contract, and the OS-side `os_beyond` subsystems), alongside portable flyout placement (`ui/placement.h`) and popup/light-dismiss management (`ui/popup.h`). Everything in `ui/` (classified by `ui/sources.json` and fail-closed validated by `cmake/ImpossibleSDK.cmake`, including the compiled-template controls in `ui/controls/button.h`, `ui/controls/toggle.h`, `ui/controls/textbox.h`, `ui/controls/listview.h`, `ui/controls/tooltip.h` and `ui/controls/title_bar.h`) and the portable drawing and codec parts in `parts/` (including `parts/bmp/`, `parts/checksum/`, `parts/deflate/`, `parts/gif/`, `parts/ico/`, `parts/image/`, `parts/inflate/`, `parts/png/`, and `parts/unicode/`) calls no system function and no C library. Streaming compression (`parts/deflate/deflate.h`, with fixed caller-owned `im_deflate` state) and decompression (`parts/inflate/inflate.h`) support raw DEFLATE, zlib, and gzip in bounded memory. Image decoders and lossless metadata-free writers (`parts/bmp/bmp.h`, `parts/gif/gif.h`, `parts/ico/ico.h` for ICO and CUR with hotspots, exact straight-alpha compositing, Windows chooser parity with over-depth penalty, and destination-invert masks, and `parts/png/png.h` with `parts/image/image.h`; `IM_PNG_WRITE_AUTO` picks the colour type with the smallest uncompressed row plus `PLTE`/`tRNS` estimate while `IM_PNG_WRITE_RGBA` encodes directly without a classification pass, scores all five row filters per scanline, and splits large streams across consecutive `IDAT` chunks) work on gamma-free straight 8-bit encoded samples (`IM_PIXEL_BGRA8` or `IM_PIXEL_RGBA8`) without colour-profile conversion. The tests compile each portable part alone as a kernel would and refuse any symbol beyond the four memory routines (the non-portable `cxx` runtime part, including its SEH unwind, emulated TLS, and `atexit` lifecycle support, is built on demand via `ImpossibleCxx` when `impossible_add_program(... CXX ...)` is used and verified by `tools/check_parts.py`, while C++23 module scanning, tier `LINK_DEPENDS` tracking, generated private-name import libraries (`generated/libim_win.a` / `generated/im_private.h`), build-here link gating (`tools/link_check.py` / `objects.json` with versioned compile receipts, pinned runtime-source SHA-256 binding, verified-input staging, pre-link `prepare-link`, `llvm-nm -u` private-name enforcement against `parts.json`'s `windows_layer`, and post-build `verify-link`), and the separate internal `impossible_add_test_program` path under `build/<host>/test/`, `ImpossibleFileTest` (`EXCLUDE_FROM_ALL`, `.imtest`-marked file fault hooks), plus optional `GPU` linking (`ImpossibleGpu`, portable `parts/gpu/gpu.c` plus Windows-layer `src/gpu/gpu_win.c`) and build-time DXBC Shader Model 5.0 shader compilation (`impossible_add_shader`, using `restat`-friendly `SYMBOLIC` dependency evaluation) via `cmake/ImpossibleSDK.cmake` are verified by `CxxProofSample`, `TiersReader`, `PrivateNameBoundary`, `Shaders`, `GpuLoaderAndShippingConsumer`, `EffectiveTier`, and `TestBuildPath`).
+Yes. Portable controls in `ui/controls/` (`button.h`, `toggle.h`, `textbox.h`, `listview.h`, `tooltip.h`, `title_bar.h`, `menu.h`, `scroll_view.h`, `scroll_bar.h`, `calendar_view.h`) reach a host engine exclusively through `ui/engine.h` (never including `tree.h`, `layout.h`, `states.h`, `resources.h`, `focus.h`, `input.h`, `host.h`, or `frame.h` directly or transitively), backed on Windows by `ui/engine_kit.c` and declared for Impossible OS import in `abi/engine.json` (which pins the 27 `im_engine_*` signatures including `im_engine_input_draw_button_focus` for virtual caption buttons, boolean-checked `im_engine_states_palette`, the 7,680-byte 8-byte-aligned opaque-byte `im_engine_state` storage contract, and the OS-side `os_beyond` subsystems), alongside portable flyout placement (`ui/placement.h`) and popup/light-dismiss management (`ui/popup.h`). Everything in `ui/` (classified by `ui/sources.json` and fail-closed validated by `cmake/ImpossibleSDK.cmake`, including the compiled-template controls in `ui/controls/button.h`, `ui/controls/toggle.h`, `ui/controls/textbox.h`, `ui/controls/listview.h`, `ui/controls/tooltip.h` and `ui/controls/title_bar.h`) and the portable drawing and codec parts in `parts/` (including `parts/bmp/`, `parts/checksum/`, `parts/deflate/`, `parts/gif/`, `parts/ico/`, `parts/image/`, `parts/inflate/`, `parts/png/`, and `parts/unicode/`) calls no system function and no C library. Streaming compression (`parts/deflate/deflate.h`, with fixed caller-owned `im_deflate` state) and decompression (`parts/inflate/inflate.h`) support raw DEFLATE, zlib, and gzip in bounded memory. Image decoders and lossless metadata-free writers (`parts/bmp/bmp.h`, `parts/gif/gif.h`, `parts/ico/ico.h` for ICO and CUR with hotspots, exact straight-alpha compositing, Windows chooser parity with over-depth penalty, and destination-invert masks, and `parts/png/png.h` with `parts/image/image.h`; `IM_PNG_WRITE_AUTO` picks the colour type with the smallest uncompressed row plus `PLTE`/`tRNS` estimate while `IM_PNG_WRITE_RGBA` encodes directly without a classification pass, scores all five row filters per scanline, and splits large streams across consecutive `IDAT` chunks) work on gamma-free straight 8-bit encoded samples (`IM_PIXEL_BGRA8` or `IM_PIXEL_RGBA8`) without colour-profile conversion. The tests compile each portable part alone as a kernel would and refuse any symbol beyond the four memory routines (the non-portable `cxx` runtime part, including its SEH unwind, emulated TLS, and `atexit` lifecycle support, is built on demand via `ImpossibleCxx` when `impossible_add_program(... CXX ...)` is used and verified by `tools/check_parts.py`, while C++23 module scanning, tier `LINK_DEPENDS` tracking, generated private-name import libraries (`generated/libim_win.a` / `generated/im_private.h`), build-here link gating (`tools/link_check.py` / `objects.json` with versioned compile receipts, pinned runtime-source SHA-256 binding, verified-input staging, pre-link `prepare-link`, `llvm-nm -u` private-name enforcement against `parts.json`'s `windows_layer`, and post-build `verify-link`), and the separate internal `impossible_add_test_program` path under `build/<host>/test/`, `ImpossibleFileTest` (`EXCLUDE_FROM_ALL`, `.imtest`-marked file fault hooks), plus optional `GPU` linking (`ImpossibleGpu`, portable `parts/gpu/gpu.c` plus Windows-layer `src/gpu/gpu_win.c`) and build-time DXBC Shader Model 5.0 shader compilation (`impossible_add_shader`, using `restat`-friendly `SYMBOLIC` dependency evaluation) via `cmake/ImpossibleSDK.cmake` are verified by `CxxProofSample`, `TiersReader`, `PrivateNameBoundary`, `Shaders`, `GpuLoaderAndShippingConsumer`, `EffectiveTier`, and `TestBuildPath`).

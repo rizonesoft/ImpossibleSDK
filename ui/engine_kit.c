@@ -39,6 +39,7 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_REPEAT_BUTTON == (int)IM_TEMPLATE_REPEAT_
 _Static_assert((int)IM_ENGINE_TEMPLATE_TOGGLE_BUTTON == (int)IM_TEMPLATE_TOGGLE_BUTTON, "template id mismatch: TOGGLE_BUTTON");
 _Static_assert((int)IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON == (int)IM_TEMPLATE_HYPERLINK_BUTTON, "template id mismatch: HYPERLINK_BUTTON");
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_BAR == (int)IM_TEMPLATE_SCROLL_BAR, "template id mismatch: SCROLL_BAR");
+_Static_assert((int)IM_ENGINE_TEMPLATE_CALENDAR_VIEW == (int)IM_TEMPLATE_CALENDAR_VIEW, "template id mismatch: CALENDAR_VIEW");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;

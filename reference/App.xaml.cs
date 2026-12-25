@@ -316,6 +316,16 @@ public partial class App : Application
             ApplyCaptionFont(VisualTreeHelper.GetChild(root, i), family);
     }
 
+    /// <summary>The header and the names of the days, whose styles give them XamlAutoFontFamily, in the fixture font of their own weight.</summary>
+    private static void ApplyCalendarFont(DependencyObject root, bool header = false)
+    {
+        header = header || root is Button { Name: "HeaderButton" };
+        if (root is TextBlock label && (header || label.Name.StartsWith("WeekDay", StringComparison.Ordinal)))
+            label.FontFamily = new FontFamily(label.FontWeight.Weight >= 600 ? "ms-appx:///fonts/selawksb.ttf#Selawik Semibold" : "ms-appx:///fonts/selawk.ttf#Selawik");
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); ++i)
+            ApplyCalendarFont(VisualTreeHelper.GetChild(root, i), header);
+    }
+
     private static async Task RunContrastFourControlsProbeAsync(Window window, Grid canvas, string folder, string? casesPath)
     {
         const uint SPI_GETHIGHCONTRAST = 0x0042;
@@ -984,6 +994,33 @@ public partial class App : Application
         return el;
     }
 
+    /// <summary>A CalendarView in English and in one font, with the days and marks that a case names. Its days are drawn in fonts of their own.</summary>
+    private static void SetCalendar(string caseId, CalendarView days, JsonElement val)
+    {
+        static DateTimeOffset Noon(string? day) => new(DateTime.ParseExact(day!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).AddHours(12));
+        List<DateTimeOffset> Days(string name) => val.TryGetProperty(name, out var list) ? list.EnumerateArray().Select(d => Noon(d.GetString())).ToList() : new();
+        days.Language = "en-US";
+        days.FirstDayOfWeek = Windows.Globalization.DayOfWeek.Sunday;
+        days.DayItemFontFamily = days.MonthYearItemFontFamily = days.FirstOfMonthLabelFontFamily = days.FirstOfYearDecadeLabelFontFamily = new FontFamily("ms-appx:///fonts/selawk.ttf#Selawik");
+        if (val.TryGetProperty("weeks", out var weeks)) days.NumberOfWeeksInView = weeks.GetInt32();
+        if (val.TryGetProperty("labels", out var labels)) days.IsGroupLabelVisible = labels.GetBoolean();
+        if (val.TryGetProperty("selection", out var how)) days.SelectionMode = Enum.Parse<CalendarViewSelectionMode>(how.GetString()!);
+        var blocked = Days("blocked").Select(d => d.Date).ToHashSet();
+        var busy = val.TryGetProperty("busy", out var colors)
+            ? colors.EnumerateObject().ToDictionary(d => Noon(d.Name).Date, d => d.Value.EnumerateArray().Select(c => ParseColor(caseId, "Calendar.busy", c.GetString()!)).ToList()) : new();
+        days.CalendarViewDayItemChanging += (_, e) =>
+        {
+            if (blocked.Contains(e.Item.Date.Date)) e.Item.IsBlackout = true;
+            if (busy.TryGetValue(e.Item.Date.Date, out var marks)) e.Item.SetDensityColors(marks);
+        };
+        foreach (var day in Days("chosen")) days.SelectedDates.Add(day);
+        days.Loaded += (_, _) =>
+        {
+            if (val.TryGetProperty("shown", out var shown)) days.SetDisplayDate(Noon(shown.GetString()));
+            if (val.TryGetProperty("mode", out var mode)) days.DisplayMode = Enum.Parse<CalendarViewDisplayMode>(mode.GetString()!);
+        };
+    }
+
     private static void ApplyProperty(string caseId, FrameworkElement el, string prop, JsonElement val, double scaleFactor)
     {
         switch (prop)
@@ -1064,6 +1101,9 @@ public partial class App : Application
                 };
                 break;
             }
+            case "Calendar" when el is CalendarView days:
+                SetCalendar(caseId, days, val);
+                break;
             case "Title" when el is TitleBar title:
                 title.Title = val.GetString() ?? "";
                 break;
@@ -2277,8 +2317,9 @@ public partial class App : Application
                 continue;
             }
             // Measure caption parts from the physical left edge. CreateElement
-            // applies the requested flow to the bar itself.
-            var frameFlow = spec.Control == "TitleBar" ? FlowDirection.LeftToRight : flowDir;
+            // applies the requested flow to the control itself. A mirrored frame
+            // that is drawn into a larger picture ("render-target") gives an empty one.
+            var frameFlow = spec.Control is "TitleBar" or "CalendarView" ? FlowDirection.LeftToRight : flowDir;
             int logicalW = spec.Frame.Width;
             int logicalH = spec.Frame.Height;
             int pixelW = (int)Math.Round(logicalW * scale);
@@ -2327,10 +2368,10 @@ public partial class App : Application
                 };
                 captureTarget = innerFrame;
             }
-            else if (nativeScaleMatch || spec.Control == "TitleBar")
+            else if (nativeScaleMatch || spec.Control is "TitleBar" or "CalendarView")
             {
                 // A scaled Viewbox wider than the client is clipped by the root.
-                // Keep the caption at its full logical width and have WinUI
+                // Keep a caption or a calendar at its full logical width and have WinUI
                 // rasterize it directly into the requested pixel dimensions.
                 scaleMode = !nativeScaleMatch ? "render-target" : Math.Abs(scale - 1.0) < 1e-6 ? "native-1x" : "native-dpi";
                 element = CreateElement(spec, 1.0, pendingStates);
@@ -2422,6 +2463,11 @@ public partial class App : Application
                 ApplyCaptionFont(caption, caption.FontFamily);
                 caption.UpdateLayout();
             }
+            if (element is CalendarView)
+            {
+                ApplyCalendarFont(element);
+                element.UpdateLayout();
+            }
             // Capture the idle frame on both hosts before moving focus into Search.
             // Pair the SDK idle render with automation before the script moves focus.
             var idleCaption = hostedCaption ? Dump.DumpAutomation(innerFrame, element, 1.0, 1.0) : null;
@@ -2436,6 +2482,7 @@ public partial class App : Application
             var (pixels, width, height) = scaleMode == "render-target"
                 ? await CaptureSettledAsync(captureTarget, spec.Id, pixelW, pixelH)
                 : await CaptureSettledAsync(captureTarget, spec.Id);
+            if (spec.Script is { Count: > 0 } && spec.Script[^1].Stay) Script.MoveMouse(window, canvas, 8, 8);
             string file = $"{spec.Id}.bgra";
             File.WriteAllBytes(Path.Combine(folder, file), pixels);
 
@@ -2490,6 +2537,10 @@ public partial class App : Application
             if (element is Microsoft.UI.Xaml.Controls.Primitives.RangeBase rbEl)
             {
                 entry["range_value"] = rbEl.Value;
+            }
+            if (element is CalendarView)
+            {
+                entry["today"] = (DateTime.Today - new DateTime(1970, 1, 1)).Days;
             }
             if (element is Slider slEl)
             {

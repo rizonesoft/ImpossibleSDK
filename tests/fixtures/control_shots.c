@@ -16,6 +16,7 @@
 #include "controls/menu.h"
 #include "controls/content_dialog.h"
 #include "controls/scroll_bar.h"
+#include "../../samples/gallery/calendar_view.h"
 #include "menu_flyout.h"
 #include "font.h"
 #include "text.h"
@@ -92,7 +93,7 @@ bool gallery_page_title_bar(im_surface *surface, const im_font *font, im_allocat
                             const im_title_bar_options *example, im_engine_state *actual,
                             bool (*inspect)(im_title_bar *bar));
 
-static uint8_t shot_arena[4 * 1024 * 1024];
+static uint8_t shot_arena[32 * 1024 * 1024]; /* nothing in it is freed, and a calendar at 300 % takes three layers */
 static size_t shot_arena_used = 0;
 
 static void *sa_alloc(void *ctx, size_t size) {
@@ -1302,6 +1303,54 @@ static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_
     return ok;
 }
 
+static bool load_bold(const char *name, im_font *bold) {
+    static uint8_t bold_buf[1536*1024];
+    wchar_t path[512];
+    if (!utf8_to_utf16_checked(name,path,512)) return false;
+    HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file==INVALID_HANDLE_VALUE) return false;
+    DWORD bytes=0;
+    BOOL read=ReadFile(file,bold_buf,sizeof(bold_buf),&bytes,NULL);
+    CloseHandle(file);
+    return read && bytes && im_font_init(bold,bold_buf,bytes);
+}
+
+/* Every peer of the calendar in the order of the tree, a line each: how deep it is, its role, state and patterns, its place in 16.16 DIPs and its name. */
+typedef struct calendar_dump { HANDLE out; im_allocator alloc; } calendar_dump;
+
+static bool dump_peers(HANDLE out, const im_peer_tree *tree, im_peer_id id, int depth) {
+    im_peer_info info;
+    char name[256], line[384];
+    size_t len = 0, at = 0;
+    if (im_peer_get_info(tree, id, &info) != IM_PEER_OK || im_peer_compute_name(tree, id, name, sizeof name, &len) != IM_PEER_OK) return false;
+    uint32_t patterns = 0u;
+    for (uint32_t one = 1u; one <= IM_PAT_TEXT; one <<= 1) if (im_peer_supports_pattern(tree, id, one)) patterns |= one;
+    const int64_t numbers[] = {depth, info.role, info.effective_state_flags, patterns, info.bounds.left, info.bounds.top, info.bounds.right, info.bounds.bottom};
+    for (size_t i = 0; i < sizeof numbers / sizeof numbers[0]; i++) {
+        uint64_t value = (uint64_t)(numbers[i] < 0 ? -numbers[i] : numbers[i]);
+        char digits[24];
+        int count = 0;
+        do digits[count++] = (char)('0' + value % 10u); while (value /= 10u);
+        if (numbers[i] < 0) line[at++] = '-';
+        while (count) line[at++] = digits[--count];
+        line[at++] = ' ';
+    }
+    for (size_t i = 0; name[i] && at + 1u < sizeof line; i++) line[at++] = name[i];
+    line[at++] = '\n';
+    if (!write_all(out, line, at)) return false;
+    for (im_peer_id child = info.first_child; child != IM_PEER_NONE; child = info.next_sibling)
+        if (!dump_peers(out, tree, child, depth + 1) || im_peer_get_info(tree, child, &info) != IM_PEER_OK) return false;
+    return true;
+}
+
+static bool inspect_calendar(im_calendar_view *view, void *context) {
+    const calendar_dump *dump = context;
+    im_peer_tree tree;
+    im_peer_id id;
+    if (im_peer_tree_init(&tree, dump->alloc) != IM_PEER_OK) return false;
+    return im_calendar_view_create_peer(view, &tree, IM_PEER_NONE, &id) == IM_PEER_OK && dump_peers(dump->out, &tree, id, 0);
+}
+
 static int emit_control_file(HANDLE out) {
     wchar_t wpath[512];
     if (!extract_arg_after(L"--control-file", wpath, 512)) return 3;
@@ -1347,6 +1396,8 @@ static int emit_control_file(HANDLE out) {
     unsigned menu_count = 0, key_count = 0;
     int menu_keys[32];
     bool menu_dump = false, scroll_dump = false;
+    char calendar_look[32] = "";
+    int calendar_today = 0;
     int scroll_size[2] = {0}, scroll_view[3] = {0, 0, 100};
     lv_shot_items lv_items;
     lv_items.count = 0;
@@ -1436,6 +1487,8 @@ static int emit_control_file(HANDLE out) {
             button_steps++;
         }
         else if (str_eq_c(k, "button_dump")) { if (!str_eq_c(v, "1")) return 3; button_look_of.dump = true; }
+        else if (str_eq_c(k, "calendar_look")) { if (!copy_str_checked(calendar_look, sizeof(calendar_look), v)) return 3; }
+        else if (str_eq_c(k, "calendar_today")) { if (!parse_int_c(v, &calendar_today)) return 3; }
         else if (str_eq_c(k, "scroll_dump")) { if (!str_eq_c(v, "1")) return 3; scroll_dump = true; }
         else if (str_eq_c(k, "scroll_w")) { if (!parse_int_c(v, &scroll_size[0])) return 3; }
         else if (str_eq_c(k, "scroll_h")) { if (!parse_int_c(v, &scroll_size[1])) return 3; }
@@ -1500,7 +1553,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || button_look)) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || str_eq_c(kind, "CalendarView") || button_look)) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1513,7 +1566,7 @@ static int emit_control_file(HANDLE out) {
     if (!str_eq_c(halign_s, "Center") && !str_eq_c(halign_s, "Left") && !str_eq_c(halign_s, "Right")) return 3;
     if (scale_pct < 50 || scale_pct > 400) return 3;
     if (frame_w < 1 || frame_h < 1 || frame_w > (str_eq_c(kind, "TitleBar") ? 2400 :
-        str_eq_c(kind,"ContentDialog") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind, "MenuFlyout") ? 360 : 256)) return 3;
+        str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "CalendarView") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "CalendarView") ? 1200 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind, "MenuFlyout") ? 360 : 256)) return 3;
     if ((size_t)frame_w * (size_t)frame_h > sizeof(big_pixels) / sizeof(big_pixels[0])) return 3;
     if (ctrl_w < 1 || ctrl_h < 1) return 3;
 
@@ -1626,16 +1679,8 @@ static int emit_control_file(HANDLE out) {
         im_listview_draw(&lv, &s, bounds_dip, 1000u);
         im_listview_destroy(&lv);
     } else if (str_eq_c(kind, "ContentDialog")) {
-        static uint8_t bold_buf[1536*1024];
         im_font bold;
-        wchar_t path[512];
-        if (!font_ptr || lv_items.count!=3 || !utf8_to_utf16_checked(semibold_path,path,512)) return 3;
-        HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-        if (file==INVALID_HANDLE_VALUE) return 3;
-        DWORD bytes=0;
-        BOOL read=ReadFile(file,bold_buf,sizeof(bold_buf),&bytes,NULL);
-        CloseHandle(file);
-        if (!read || !bytes || !im_font_init(&bold,bold_buf,bytes)) return 3;
+        if (!font_ptr || lv_items.count!=3 || !load_bold(semibold_path,&bold)) return 3;
         im_fixed body=im_font_scale_units(font_ptr,font_ptr->metrics.ascent-font_ptr->metrics.descent,14*IM_ONE);
         im_fixed head=im_font_scale_units(&bold,bold.metrics.ascent-bold.metrics.descent,20*IM_ONE);
         /* WinUI rounds the desired size up at the reference host's 100% DPI. */
@@ -1703,6 +1748,20 @@ static int emit_control_file(HANDLE out) {
         s.layers = &layers;
         const bool drawn = gallery_page_scroll_view(&s, bounds_dip, scroll_size[0] * IM_ONE, scroll_size[1] * IM_ONE, view, 0xFFC04010u, 0xFF2060A0u,
                                                     known ? "NoIndicator" : state_s, rtl, scroll_dump ? inspect_scroll_view : NULL);
+        im_layer_destroy(&layers);
+        s.layers = NULL;
+        if (!drawn) return 1;
+    } else if (str_eq_c(kind, "CalendarView")) {
+        static im_calendar_names names;
+        im_font bold;
+        if (!font_ptr || !load_bold(semibold_path, &bold)) return 3;
+        const im_calendar_fonts fonts = {.body = font_ptr, .semibold = &bold, .alloc = alloc};
+        calendar_dump dump = {out, alloc};
+        im_calendar_names_default(&names, IM_CALENDAR_GREGORIAN);
+        im_layer_ctx layers;
+        if (!im_layer_init(&layers, &s, alloc, 0u)) return 1;
+        s.layers = &layers;
+        const bool drawn = gallery_page_calendar_view(&s, bounds_dip, &fonts, &names, calendar_look, calendar_today, rtl, inspect_calendar, &dump);
         im_layer_destroy(&layers);
         s.layers = NULL;
         if (!drawn) return 1;

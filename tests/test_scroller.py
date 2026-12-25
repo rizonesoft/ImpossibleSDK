@@ -500,6 +500,99 @@ class Scroller(unittest.TestCase):
         s.say("down", 10000)
         self.assertEqual((s.say("up", 0, 0, 10010), s.y, s.busy), (0, 1900, False))
 
+    def test_a_change_as_in_the_older_view(self):
+        """1.35 ms a unit and never less than 180, on the curve 0.1,0.5 0.2,1; tests/test_control_calendar_view.py holds it against real WinUI."""
+        def curve(part):
+            low, high = 0.0, 1.0
+            for _ in range(60):
+                t = (low + high) / 2
+                low, high = (t, high) if 3 * (1 - t)**2 * t * .1 + 3 * (1 - t) * t * t * .2 + t**3 < part else (low, t)
+            return 3 * (1 - low)**2 * low * .5 + 3 * (1 - low) * low * low + low**3
+        s = self.one
+        for start, to, lasts in ((1000, 1400, 540), (1000, 950, 180), (0, 5000, 2565)):
+            s.to(0, start)
+            ends = min(to, 1900)
+            self.assertTrue(s.say("change", 1, fixed(to), 100))
+            for ms in range(0, lasts, 7):
+                s.say("step", 100 + ms)
+                self.near(s.y, start + (ends - start) * curve(ms / lasts), .05 + abs(ends - start) / 500, (start, to, ms))
+                self.assertTrue(s.busy)
+            s.say("step", 100 + lasts)
+            self.assertEqual((s.y, s.busy), (ends, False))
+            self.assertFalse(s.say("change", 1, fixed(ends), 9000))
+        s.say("set", 0, 1, 0, 1, 1)
+        s.say("change", 1, fixed(30), 0)
+        self.assertEqual((s.y, s.busy), (30, False))
+
+    def test_a_notch_of_the_older_view_is_a_part_of_the_viewport(self):
+        s = self.one
+        s.say("older", fixed(.15), 0)
+        s.to(0, 500)
+        s.say("set", 0, 1, 0, 1, 1)
+        for turned, ends in ((-120, 515), (120, 500), (-240, 530), (-60, 537.5)):
+            s.say("wheel", 0, turned, 0, 0, 0, 0, 0, 0)
+            self.near(s.y, ends, .01)
+
+    def test_a_throw_of_the_older_view_slows_evenly(self):
+        s = self.one
+        s.say("older", 0, fixed(2100))
+
+        def throw(start, velocity):
+            s.to(0, start)
+            s.say("down", 1000)
+            s.say("drag", 0, 0)
+            s.say("up", 0, fixed(velocity), 1000)
+            seen = [s.y]
+            for ms in range(1016, 5000, 16):
+                s.say("step", ms)
+                seen.append(s.y)
+            self.assertFalse(s.busy)
+            return seen
+
+        for velocity in (-1050, 700, -21):
+            way, lasts = velocity * abs(velocity) / 4200, abs(velocity) / 2.1
+            for n, at in enumerate(throw(1000, velocity)):
+                self.near(at, 1000 - way * (1 - max(0, 1 - 16 * n / lasts)**2), .6, (velocity, n))
+        self.assertEqual((throw(1800, -2100)[-1], throw(100, 2100)[-1]), (1900, 0))  # the edge ends it
+        # Points that are optional take a throw whose way they change by a third at most, and nothing else.
+        s.say("snap", 1, 0, 0, fixed(100), 0, fixed(1900))
+        s.say("reach", 1, fixed(1 / 3))
+        self.near(throw(1000, -1050)[-1], 1300, .01)         # 262.5 on its own: 300 is 14 percent more
+        self.near(throw(1000, -630)[-1], 1100, .01)          # 94.5
+        self.near(throw(1000, -480)[-1], 1000 + 480**2 / 4200, .6)  # 54.9: neither 0 nor 100 is near enough
+        s.to(0, 1040)
+        self.assertEqual(s.y, 1040)
+        s.say("wheel", 0, -120, 0, 0, 0, 0, 0, 9000)
+        s.say("step", 12000)
+        self.near(s.y, 1088, .01)
+        s.say("set", 0, 1, 0, 1, 1)
+        self.assertEqual(throw(1000, -1050)[-1], 1000)
+
+    def test_content_that_is_counted_from_another_place(self):
+        """What is under way goes on as if nothing had happened, with other numbers."""
+        def seen(by):
+            s = self.one
+            s.say("init")
+            s.size(200, 100, 1000, 9000)
+            s.say("older", 0, fixed(2100))
+            found = []
+            for begin in (lambda: s.say("change", 1, fixed(s.y + 500), 100), lambda: s.say("wheel", 0, -240, 0, 0, 0, 0, 0, 100),
+                          lambda: (s.say("down", 90), s.say("up", 0, fixed(-900), 100))):
+                s.to(0, 4000)
+                begin()
+                s.say("step", 150)
+                s.say("recount", 1, fixed(by))
+                for ms in range(160, 3000, 20):
+                    s.say("step", ms)
+                    found.append(round(s.y - by, 3))
+                self.assertFalse(s.busy)
+            return found
+        still = seen(0)
+        self.assertGreater(len(set(still)), 40)
+        for by in (-2500, 700):
+            for a, b in zip(still, seen(by)):
+                self.near(a, b, .01)
+
     def test_beyond_the_edge(self):
         s = self.one
         for sign, edge in ((1, 0), (-1, 1900)):

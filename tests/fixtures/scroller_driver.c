@@ -28,7 +28,11 @@ int main(void) {
             for (int i = 6; i < n && i < 70; i++) values[view][a[0]][i - 6] = (im_fixed)a[i];
             im_scroller_snap snap = {values[view][a[0]], n > 6 ? (size_t)(n - 6) : 0, (im_fixed)a[2], (im_fixed)a[3], (im_fixed)a[4], (im_fixed)a[5], (im_scroller_align)a[1]};
             im_scroller_set_snap(s, (int)a[0], &snap);
-        } else if (!strcmp(word, "snapped")) r = im_scroller_snapped(s, (int)a[0], (im_fixed)a[1]);
+        } else if (!strcmp(word, "older")) { s->notch = (im_fixed)a[0]; s->brake = (im_fixed)a[1]; }
+        else if (!strcmp(word, "reach")) { im_scroller_snap snap = s->axis[a[0]].snap; snap.reach = (im_fixed)a[1]; im_scroller_set_snap(s, (int)a[0], &snap); }
+        else if (!strcmp(word, "change")) r = im_scroller_change(s, (int)a[0], (im_fixed)a[1], (uint32_t)a[2]);
+        else if (!strcmp(word, "recount")) im_scroller_recount(s, (int)a[0], (im_fixed)a[1]);
+        else if (!strcmp(word, "snapped")) r = im_scroller_snapped(s, (int)a[0], (im_fixed)a[1]);
         else if (!strcmp(word, "place")) r = im_scroller_place(s, (int)a[0], a[1]);
         else if (!strcmp(word, "to")) r = im_scroller_to(s, (im_fixed)a[0], (im_fixed)a[1], (unsigned)a[2], (uint32_t)a[3]);
         else if (!strcmp(word, "by")) r = im_scroller_by(s, (im_fixed)a[0], (im_fixed)a[1], (unsigned)a[2], (uint32_t)a[3]);

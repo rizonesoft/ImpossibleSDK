@@ -16,6 +16,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 1),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 2),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
@@ -55,7 +56,7 @@ ROADMAP_SECTION_MAP: dict[tuple[str, int], str] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 5): "D05 T01 §10",
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 6): "D05 T01 §40",
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 7): "D05 T02 §1",
-    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8): "D05 T01 §53",
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8): "D05 T01 §24",
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 9): "D05 T01 §25",
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 10): "D05 T01 §36",
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11): "D05 T01 §26",
@@ -202,6 +203,43 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3, 7): (
         "test",
         "Delivered in D01 T01 §7 (ui/controls/toggle.c).",
+    ),
+    # TODO-19 §8 (Date, Time and Calendar Pickers)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 1): (
+        "reason",
+        "The measurements are WinUI's own, in ui/template_data.c and in recordings of the real view such as reference/calendar_trace.json. Impossible OS keeps controls.md.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 2): (
+        "test",
+        "ui/controls/calendar_view.c has the grid, the three zooms, the names of 30 locales, today, and no, one, several days or a range. tests/test_control_calendar_view.py checks them and tests/test_live.py compares them with real WinUI.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 3): (
+        "test",
+        "tests/test_control_calendar_view.py holds each key of a recording of real WinUI against the view, right to left too.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 4): (
+        "need",
+        "D05 T01 §53 owns the button that opens this view in a flyout.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 5): (
+        "need",
+        "D05 T01 §53 owns the date picker with its columns.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 6): (
+        "need",
+        "D05 T01 §53 owns the time picker with its columns.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 7): (
+        "need",
+        "D05 T01 §53 owns the looping selector.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 8): (
+        "test",
+        "tests/test_control_calendar_view.py checks limits, blocked days and a view without a chosen day. The placeholder text is the picker's, D05 T01 §53.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 9): (
+        "need",
+        "D05 T01 §53 commits the pickers. D05 T01 §24 delivers the calendar view.",
     ),
     # TODO-19 §12 (Flyout and Menu Flyout)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12, 1): (

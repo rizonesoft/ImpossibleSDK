@@ -386,6 +386,23 @@ public static class CalendarTrace
                     await run.Step("Shift-Right", () => run.Key(VirtualKey.Right, false, true));
                     await run.Step("Space", () => run.Key(VirtualKey.Space));
                 });
+            foreach (var (name, set) in new (string, Action<CalendarView>)[]
+            {
+                ("weeks 2", view => view.NumberOfWeeksInView = 2), ("weeks 3", view => view.NumberOfWeeksInView = 3), ("weeks 7", view => view.NumberOfWeeksInView = 7), ("weeks 8", view => view.NumberOfWeeksInView = 8),
+                ("Monday", view => view.FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday), ("large", view => { view.Width = 500; view.Height = 520; }), ("small", view => { view.Width = 180; view.Height = 200; }),
+                ("wide", view => view.Width = 420), ("labels", view => view.IsGroupLabelVisible = true), ("German", view => view.Language = "de-DE"), ("Arabic", view => { view.Language = "ar-SA"; view.FlowDirection = FlowDirection.RightToLeft; }),
+                ("Japanese", view => { view.Language = "ja-JP"; view.CalendarIdentifier = "JapaneseCalendar"; }), ("Hebrew", view => { view.Language = "he-IL"; view.CalendarIdentifier = "HebrewCalendar"; view.FlowDirection = FlowDirection.RightToLeft; }),
+                ("Thai", view => { view.Language = "th-TH"; view.CalendarIdentifier = "ThaiCalendar"; }),
+            })
+                await With("place " + name, set, Date(2016, 5, 20), async run =>
+                {
+                    foreach (string mode in Views.Skip(1))
+                    {
+                        await Enter(run, mode);
+                        await run.Step("entered " + mode, () => Task.CompletedTask, true);
+                    }
+                }); // not the Chinese lunar calendar, with which WinUI ends the program, whatever the limits are
+            // Limits that are turned round after this end the program itself, in the next layout.
             await With("choose by the program", view => view.SelectionMode = CalendarViewSelectionMode.Multiple, Date(2016, 5, 20), async run =>
             {
                 var view = run.View;
@@ -402,24 +419,7 @@ public static class CalendarTrace
                 await Set("selection Single", () => view.SelectionMode = CalendarViewSelectionMode.Single);
                 await Set("add " + One(5, 26), () => view.SelectedDates.Add(Date(2016, 5, 26)));
                 await Set("selection None", () => view.SelectionMode = CalendarViewSelectionMode.None);
-                await Set("limits turned", () => { view.MinDate = Date(2017, 5, 10); });
             });
-            foreach (var (name, set) in new (string, Action<CalendarView>)[]
-            {
-                ("weeks 2", view => view.NumberOfWeeksInView = 2), ("weeks 3", view => view.NumberOfWeeksInView = 3), ("weeks 7", view => view.NumberOfWeeksInView = 7), ("weeks 8", view => view.NumberOfWeeksInView = 8),
-                ("Monday", view => view.FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday), ("large", view => { view.Width = 500; view.Height = 520; }), ("small", view => { view.Width = 180; view.Height = 200; }),
-                ("wide", view => view.Width = 420), ("labels", view => view.IsGroupLabelVisible = true), ("German", view => view.Language = "de-DE"), ("Arabic", view => { view.Language = "ar-SA"; view.FlowDirection = FlowDirection.RightToLeft; }),
-                ("Japanese", view => { view.Language = "ja-JP"; view.CalendarIdentifier = "JapaneseCalendar"; }), ("Hebrew", view => { view.Language = "he-IL"; view.CalendarIdentifier = "HebrewCalendar"; view.FlowDirection = FlowDirection.RightToLeft; }),
-                ("Thai", view => { view.Language = "th-TH"; view.CalendarIdentifier = "ThaiCalendar"; }), ("Chinese", view => { view.Language = "zh-CN"; view.CalendarIdentifier = "ChineseLunarCalendar"; }),
-            })
-                await With("place " + name, set, Date(2016, 5, 20), async run =>
-                {
-                    foreach (string mode in Views.Skip(1))
-                    {
-                        await Enter(run, mode);
-                        await run.Step("entered " + mode, () => Task.CompletedTask, true);
-                    }
-                });
         }
         Save();
     }

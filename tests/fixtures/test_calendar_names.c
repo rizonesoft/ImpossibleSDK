@@ -63,6 +63,7 @@ static void ask(const line *l, bool played) {
         im_add(&said, "\t");
         im_add(&said, names.digits[i]);
     }
+    im_add(&said, im_calendar_names_rtl(&names) ? "\trtl" : "\tltr");
     im_add(&said, "\nN");
     for (int i = 0; i < IM_CALENDAR_NAME_COUNT; i++) {
         im_add(&said, "\t");

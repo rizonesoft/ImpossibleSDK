@@ -26,7 +26,14 @@ typedef enum im_calendar_name {
     IM_CALENDAR_ERA = 56,            /* 5, the first for a calendar with one */
     IM_CALENDAR_PATTERN_MONTH = 61,  /* "MMMM yyyy": d, M, y and g as Windows writes them, and 'words' between quotes */
     IM_CALENDAR_PATTERN_DATE = 62,   /* "d MMMM yyyy". The day of the week is taken out when it is set. */
-    IM_CALENDAR_NAME_COUNT = 63
+    /* What a screen reader says of a view. Windows does not tell these words, so they are English until the program sets them. {0} stands
+       for the day, the number or the date. */
+    IM_CALENDAR_WORD_TODAY = 63,     /* "{0}, today" */
+    IM_CALENDAR_WORD_PREVIOUS = 64,  /* "Previous" */
+    IM_CALENDAR_WORD_NEXT = 65,      /* "Next" */
+    IM_CALENDAR_WORD_DAYS = 66,      /* "Days chosen: {0}" */
+    IM_CALENDAR_WORD_BLOCKED = 67,   /* "Not available: {0}" */
+    IM_CALENDAR_NAME_COUNT = 68
 } im_calendar_name;
 
 /* The words of one language for one calendar. Fill it with im_calendar_names_default first. */
@@ -58,9 +65,15 @@ bool im_calendar_names_set(im_calendar_names *names, int name, const char *utf8,
 /* One name, never NULL. */
 const char *im_calendar_names_get(const im_calendar_names *names, int name);
 
+/* Whether the language runs from right to left, by the first letter of its first month that has a direction. */
+bool im_calendar_names_rtl(const im_calendar_names *names);
+
 /* Write in UTF-8 what is asked about a day of the calendar. Returns the bytes of the whole text without its end; what does not
    fit in `cap` is left out by whole letters. 0 for a day outside of the calendar. */
 size_t im_calendar_write(const im_calendar_names *names, im_calendar_words what, int32_t day, char *out, size_t cap);
+
+/* Write one of the words above with `what` in place of its {0}. Returns the bytes of the whole text, as im_calendar_write does. */
+size_t im_calendar_write_word(const im_calendar_names *names, im_calendar_name word, const char *what, char *out, size_t cap);
 
 /* Write a whole number from 0 in the digits of the language. */
 size_t im_calendar_write_number(const im_calendar_names *names, int32_t number, char *out, size_t cap);

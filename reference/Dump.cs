@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
@@ -59,6 +60,8 @@ public sealed class AutomationNode
     public string? ToggleState { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExpandState { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsRaw { get; set; }
     public List<string> Patterns { get; set; } = new();
     public RectDto Rect { get; set; } = new();
     public List<AutomationNode> Children { get; set; } = new();
@@ -86,6 +89,17 @@ public static class Dump
         PatternInterface.ExpandCollapse,
         PatternInterface.Text,
     };
+
+    /// <summary>What the parts of a calendar have besides, and nothing else is asked for.</summary>
+    private static readonly PatternInterface[] CalendarPatterns =
+    {
+        PatternInterface.Grid,
+        PatternInterface.GridItem,
+        PatternInterface.Table,
+        PatternInterface.TableItem,
+        PatternInterface.ScrollItem,
+    };
+    private static bool calendar;
 
     public static LayoutNode DumpLayout(FrameworkElement frameRoot, double logicalScale = 1.0, bool includeDesiredSize = false, bool includeTextLines = false)
     {
@@ -270,6 +284,7 @@ public static class Dump
 
     public static AutomationNode DumpAutomation(FrameworkElement frameRoot, FrameworkElement targetRoot, double logicalScale = 1.0, double layoutNormalizeScale = 1.0)
     {
+        calendar = targetRoot is CalendarView;
         double hostDpi = frameRoot.XamlRoot?.RasterizationScale ?? 1.0;
         double totalScale = hostDpi * (logicalScale > 0 ? logicalScale : 1.0);
         double inv = totalScale > 0 ? 1.0 / totalScale : 1.0;
@@ -391,7 +406,7 @@ public static class Dump
         }
 
         var patterns = new List<string>();
-        foreach (var pat in KnownPatterns)
+        foreach (var pat in calendar ? KnownPatterns.Concat(CalendarPatterns) : KnownPatterns)
         {
             try
             {
@@ -416,6 +431,7 @@ public static class Dump
             Patterns = patterns,
             Rect = rect,
         };
+        if (calendar && !peer.IsControlElement()) node.IsRaw = true;
 
         if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer))
         {

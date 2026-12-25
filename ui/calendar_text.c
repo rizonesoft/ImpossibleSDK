@@ -1,5 +1,6 @@
 /* Impossible UI: the words of a calendar. The patterns are those of Windows' own locales, which WinUI's CalendarView shows too. */
 #include "calendar_text.h"
+#include "unicode.h"
 
 typedef struct { char *to; size_t cap, len; bool full; } writer;
 
@@ -43,7 +44,10 @@ static const char *const weekdays[] = {"Sunday", "Monday", "Tuesday", "Wednesday
 static const char *const weekdays_short[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 static const char *const eras[] = {"明治", "大正", "昭和", "平成", "令和"};
 
+static const char *const words[] = {"{0}, today", "Previous", "Next", "Days chosen: {0}", "Not available: {0}"};
+
 static const char *english(im_calendar calendar, int name) {
+    if (name >= IM_CALENDAR_WORD_TODAY) return words[name - IM_CALENDAR_WORD_TODAY];
     if (name < IM_CALENDAR_WEEKDAY_SHORT) {
         int month = name % IM_CALENDAR_MONTH_IN_DATE;
         if (calendar == IM_CALENDAR_CHINESE_LUNAR) return month == IM_CALENDAR_MONTH_LEAP ? "闰" : ""; /* The number and 月, by im_calendar_write. */
@@ -79,6 +83,20 @@ const char *im_calendar_names_get(const im_calendar_names *names, int name) {
     if (name < 0 || name >= IM_CALENDAR_NAME_COUNT) return "";
     if (names && names->at[name]) return &names->text[names->at[name]];
     return english(names ? names->calendar : IM_CALENDAR_GREGORIAN, name);
+}
+
+bool im_calendar_names_rtl(const im_calendar_names *names) {
+    const char *s = im_calendar_names_get(names, IM_CALENDAR_MONTH_ALONE);
+    while (*s) {
+        const unsigned char lead = (unsigned char)*s++;
+        const int more = lead < 0xC0 ? 0 : lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+        uint32_t letter = more ? lead & (0x3Fu >> more) : lead;
+        for (int i = 0; i < more && *s; i++) letter = letter << 6 | ((unsigned char)*s++ & 0x3Fu);
+        const im_bidi_class way = im_unicode_bidi_class(letter);
+        if (way == IM_BIDI_L) return false;
+        if (way == IM_BIDI_R || way == IM_BIDI_AL) return true;
+    }
+    return false;
 }
 
 static bool good(const char *s, size_t len) {
@@ -329,5 +347,18 @@ size_t im_calendar_write_number(const im_calendar_names *names, int32_t value, c
     writer w = {out, out ? cap : 0, 0, false};
     if (w.cap) out[0] = 0;
     number(&w, names, value, 1);
+    return finish(&w);
+}
+
+size_t im_calendar_write_word(const im_calendar_names *names, im_calendar_name word_name, const char *what, char *out, size_t cap) {
+    writer w = {out, out ? cap : 0, 0, false};
+    const char *text = im_calendar_names_get(names, word_name);
+    size_t at = 0;
+    while (text[at] && !(text[at] == '{' && text[at + 1] == '0' && text[at + 2] == '}')) at++;
+    put(&w, text, at);
+    if (text[at]) {
+        if (what) word(&w, what);
+        word(&w, text + at + 3);
+    }
     return finish(&w);
 }

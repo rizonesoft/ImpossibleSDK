@@ -49,7 +49,7 @@ int main(void) {
             s->zoom_enabled = a[1]; s->axis[0].enabled = a[2]; s->axis[1].enabled = a[3];
             s->axis[0].chain = s->axis[1].chain = (im_scroller_chain)a[4];
             im_scroll_view_set_rtl(v, a[5]);
-            im_scroller_snap rows = {points, 0, 0, (im_fixed)a[6], 0, INT32_MAX, IM_SCROLLER_ALIGN_NEAR};
+            im_scroller_snap rows = {points, 0, 0, (im_fixed)a[6], 0, INT32_MAX, IM_SCROLLER_ALIGN_NEAR, 0};
             im_scroller_set_snap(s, IM_SCROLLER_Y, &rows);
         } else if (!strcmp(word, "place")) {
             im_scroll_view_zoom_to(v, IM_ONE, 0, 0, false, (uint32_t)a[0]);

@@ -49,6 +49,15 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::5::7a946772` -> `D01 T01 §7` [test]: Header slot automation name binding delivered in D05 T01 §5 (ui/peer_name.c, ui/controls/toggle.c); tested in tests/test_ui.py.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::6::20d36d78` -> `D01 T01 §7` [test]: ui/controls/toggle.c exposes is_on state and raises the toggle callback once per change; tested in tests/test_ui.py.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S3::7::3fd35df4` -> `D01 T01 §7` [test]: Delivered in D01 T01 §7 (ui/controls/toggle.c).
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::1::d0cedde3` -> `D05 T01 §24` [reason]: The measurements are WinUI's own, in ui/template_data.c and in recordings of the real view such as reference/calendar_trace.json. Impossible OS keeps controls.md.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::2::836ac2ed` -> `D05 T01 §24` [test]: ui/controls/calendar_view.c has the grid, the three zooms, the names of 30 locales, today, and no, one, several days or a range. tests/test_control_calendar_view.py checks them and tests/test_live.py compares them with real WinUI.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::3::c181dc3c` -> `D05 T01 §24` [test]: tests/test_control_calendar_view.py holds each key of a recording of real WinUI against the view, right to left too.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::4::d1c90f95` -> `D05 T01 §24` [need]: D05 T01 §53 owns the button that opens this view in a flyout.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::5::99acbf59` -> `D05 T01 §24` [need]: D05 T01 §53 owns the date picker with its columns.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::6::df8889fb` -> `D05 T01 §24` [need]: D05 T01 §53 owns the time picker with its columns.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::7::0302e9d9` -> `D05 T01 §24` [need]: D05 T01 §53 owns the looping selector.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::8::653fde3e` -> `D05 T01 §24` [test]: tests/test_control_calendar_view.py checks limits, blocked days and a view without a chosen day. The placeholder text is the picker's, D05 T01 §53.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::9::50f37f42` -> `D05 T01 §24` [need]: D05 T01 §53 commits the pickers. D05 T01 §24 delivers the calendar view.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::1::3d2f4eee` -> `D05 T01 §12` [test]: tests/test_ui.py covers popup placement, light dismissal, nested content and focus restoration in PopupAndFlyoutTests.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::2::8cb762d6` -> `D05 T01 §12` [test]: tests/fixtures/menu.c verifies command changes, toggle and radio groups, separators and independent split actions.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::3::65e80bc2` -> `D05 T01 §12` [test]: tests/fixtures/menu.c checks shared check, icon, text and shortcut columns and mirrored chevrons.
@@ -285,15 +294,15 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S7::5::383f67bc` -> `D05 T02 §1`
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S7::6::68f2f8f7` -> `D05 T02 §1`
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S7::7::243eb181` -> `D05 T02 §1`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::1::d0cedde3` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::2::836ac2ed` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::3::c181dc3c` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::4::d1c90f95` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::5::99acbf59` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::6::df8889fb` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::7::0302e9d9` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::8::653fde3e` -> `D05 T01 §53`
-- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::9::50f37f42` -> `D05 T01 §53`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::1::d0cedde3` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::2::836ac2ed` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::3::c181dc3c` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::4::d1c90f95` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::5::99acbf59` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::6::df8889fb` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::7::0302e9d9` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::8::653fde3e` -> `D05 T01 §24`
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S8::9::50f37f42` -> `D05 T01 §24`
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S9::1::75a73901` -> `D05 T01 §25`
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S9::2::64cecde6` -> `D05 T01 §25`
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S9::3::b9d2c656` -> `D05 T01 §25`

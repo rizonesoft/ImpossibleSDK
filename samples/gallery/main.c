@@ -2,14 +2,17 @@
    Supports --one-frame (render one frame and exit) and --walk (automated keyboard, focus, click-to-focus,
    clipboard, and timer-wakeup walk via production im_win_event_to_input routing). */
 #include <impossible/base.h>
+#include <impossible/calendar.h>
 #include <impossible/clipboard.h>
 #include <impossible/fonts.h>
+#include <impossible/thread.h>
 #include <impossible/uia.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
 #include "controls/button.h"
 #include "buttons.h"
 #include "scroll.h"
+#include "calendar_view.h"
 #include "controls/listview.h"
 #include "controls/textbox.h"
 #include "controls/toggle.h"
@@ -1582,6 +1585,101 @@ static int run_scroll(bool one_frame) {
     return ran ? 0 : 1;
 }
 
+/* The page of samples/gallery/calendar_view.c in a window of its own. */
+typedef struct calendar_window {
+    gallery_calendar page;
+    im_host host;
+    im_win_font_buffer font_bytes[2];
+    im_font fonts[2];
+    im_calendar_names names;
+    im_appearance look;
+    im_fixed width, scale;
+    bool open, read; /* read: a screen reader can read it */
+} calendar_window;
+
+/* Days since 1970 where the user is. */
+static int32_t calendar_today(void) {
+    im_local_date date = {1970, 1, 1};
+    (void)im_clock_local_date(&date);
+    int32_t day = 0;
+    (void)im_calendar_day_of(IM_CALENDAR_GREGORIAN, &(im_calendar_date){.year = date.year, .month = date.month, .day = date.day}, &day);
+    return day;
+}
+
+/* How long the page may rest: until the next day begins, and a minute at most, for a clock that is set. */
+static uint32_t until_midnight(void) {
+    im_calendar_time at;
+    if (!im_local_time(&at) || at.hour != 23 || at.minute != 59) return 60000u;
+    return (uint32_t)(60 - at.second) * 1000u;
+}
+
+static bool calendar_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
+    calendar_window *w = context;
+    (void)tree;
+    if (peer != w->page.view.peer_id) return false; /* the parts and the days take it themselves */
+    im_calendar_view_set_focus(&w->page.view, true, true, true, im_host_now_ms(&w->host));
+    return im_window_invalidate(window, 0, 0, 4096, 4096);
+}
+
+static void calendar_paint(im_window *window, im_canvas *canvas) {
+    calendar_window *w = window->user;
+    if (!w->open) return;
+    if (!w->read && (w->read = im_uia_attach(window, &w->page.peers))) /* which needs the window to be there */
+        im_uia_set_focus_callback(window, calendar_uia_focus, w);
+    const uint32_t now = im_host_now_ms(&w->host);
+    im_appearance look;
+    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+        w->look = look;
+        gallery_calendar_look(&w->page, &look, now);
+        w->scale = 0; /* the text may take another size */
+    }
+    im_calendar_view_set_today(&w->page.view, calendar_today(), true);
+    im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width,
+                          .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f), .palette = w->look.palette, .premul_alpha = window->backdrop_active};
+    const im_fixed width = (im_fixed)(((int64_t)canvas->width << 32) / surface.scale);
+    if (width != w->width || surface.scale != w->scale) gallery_calendar_place(&w->page, w->width = width, w->scale = surface.scale, now);
+    const uint32_t ground = window->backdrop_active ? 0u : im_brush_over(&surface.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, surface.scale);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
+    (void)im_window_request_frame(window, gallery_calendar_draw(&w->page, &surface, now) ? 16u : until_midnight());
+}
+
+static bool calendar_event(im_window *window, const im_event *event) {
+    calendar_window *w = window->user;
+    im_input_event input;
+    if (!w->open || !w->scale || !im_win_event_to_input(event, &input)) return false;
+    const bool used = im_calendar_view_on_event(&w->page.view, &input, w->scale);
+    (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    return used;
+}
+
+static void calendar_tick(im_window *window) {
+    if (((calendar_window *)window->user)->open) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+}
+
+static int run_calendar(bool one_frame) {
+    static calendar_window w;
+    static const char *const families[] = {"Segoe UI", "Segoe UI Semibold"};
+    im_window window = {.title = L"Impossible UI Gallery: calendar", .width = GALLERY_CALENDAR_WIDTH, .height = GALLERY_CALENDAR_HEIGHT,
+                        .user = &w, .paint = calendar_paint, .event = calendar_event, .tick = calendar_tick};
+    im_win_host_init(&w.host, &window);
+    if (im_host_appearance(&w.host, &w.look) != IM_HOST_OK) im_appearance_defaults(&w.look);
+    bool fonts = true;
+    for (int i = 0; i < 2; i++) {
+        im_win_font_buffer *bytes = &w.font_bytes[i];
+        fonts = fonts && (im_win_fonts_find_family(families[i], bytes) || im_win_fonts_find_family("Consolas", bytes)) &&
+                im_font_init_face(&w.fonts[i], bytes->data, bytes->size, bytes->face_index);
+    }
+    (void)im_calendar_names_read(&w.names, NULL, -1); /* those of the user; what Windows does not tell is English */
+    const im_calendar_fonts all = {.body = &w.fonts[0], .semibold = &w.fonts[1], .alloc = im_host_allocator(&w.host)};
+    w.open = fonts && gallery_calendar_open(&w.page, &all, &w.look, &w.names, calendar_today());
+    const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
+    im_uia_detach(&window);
+    gallery_calendar_close(&w.page);
+    for (int i = 0; i < 2; i++) im_win_font_buffer_free(&w.font_bytes[i]);
+    if (ran && one_frame) (void)im_print("gallery --calendar: ok\n");
+    return ran ? 0 : 1;
+}
+
 int im_main(void) {
     bool one_frame = im_has_argument(L"--one-frame");
     bool walk = im_has_argument(L"--walk");
@@ -1597,6 +1695,7 @@ int im_main(void) {
     }
     if (im_has_argument(L"--buttons")) return run_buttons(one_frame);
     if (im_has_argument(L"--scroll")) return run_scroll(one_frame);
+    if (im_has_argument(L"--calendar")) return run_calendar(one_frame);
     gallery_state st = {0};
     im_window window = {
         .title = L"Impossible UI Gallery", .width = 480, .height = 420,

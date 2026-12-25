@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import calendar_window
 import scroll_bar_window
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
@@ -4793,6 +4794,14 @@ class LiveReference(unittest.TestCase):
         scroll_bar_window.check_dump(spec, dump, record)
         scroll_bar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height)
 
+    def compare_calendar_view(self, tmp, out, spec, record, colors):
+        import run as ref_run
+        width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
+        fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
+        dump, pixels = self.drawn_by_the_sdk(tmp, calendar_window.control_file(spec, width, height, colors, record["today"], fonts), width, height)
+        calendar_window.check_dump(spec, dump, record)
+        calendar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height, record)
+
     def compare_captured(self, window, cases, count, compare):
         """Capture the light and dark cases of a control, and hold each against the SDK's."""
         import run as ref_run
@@ -4811,6 +4820,9 @@ class LiveReference(unittest.TestCase):
             for row in rows:
                 with self.subTest(case=row["id"]):
                     compare(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_calendar_view(self):
+        self.compare_captured(calendar_window, "calendar_view.json", 12 * 8, self.compare_calendar_view)
 
     def test_live_scroll_bar(self):
         self.compare_captured(scroll_bar_window, "scroll_bar.json", 26*8, self.compare_scroll_bar)

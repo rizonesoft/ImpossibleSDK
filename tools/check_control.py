@@ -368,6 +368,26 @@ print(json.dumps({
     )
 
 
+def _named_by(root: pathlib.Path, test: str) -> list[str]:
+    """What a test needs beside itself, with all that needs in turn: the modules of tests/ it imports, the files it gives by their path,
+    and the programs of tests/fixtures/ and pages of samples/gallery/ it gives by their name."""
+    found, texts = [], [test]
+    while texts:
+        text = root / texts.pop()
+        if not text.is_file():
+            continue
+        said = text.read_text(encoding="utf-8")
+        named = [f"tests/{module}.py" for module in re.findall(r"^\s*(?:import|from) (\w+)", said, re.M)]
+        for word in re.findall(r"""["']([\w./-]+)["']""", said):
+            named += [word] if "/" in word else [f"tests/fixtures/{word}.c", f"samples/gallery/{word}", f"samples/gallery/{word.removesuffix('.c')}.h"]
+        for name in named:
+            if name not in found and ".." not in name and (root / name).is_file():
+                found.append(name)
+                if name.endswith(".py"):
+                    texts.append(name)
+    return found
+
+
 def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutated_c: str) -> pathlib.Path:
     """Copy minimal files needed to execute tests/test_control_<name>.py against a mutated control .c."""
     import shutil as _shutil
@@ -387,6 +407,7 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
         "icons/source/segoe-codepoints.csv",
         "fonts/selawk.ttf",
         "fonts/selawksb.ttf",
+        *_named_by(root, f"tests/test_control_{name}.py"),
     ):
         src_p = root / rel
         if not src_p.is_file():

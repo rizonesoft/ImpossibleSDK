@@ -1,0 +1,353 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "calendar_view-rest",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Normal",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      }
+    },
+    {
+      "id": "calendar_view-disabled",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Disabled",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "IsEnabled": false,
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      }
+    },
+    {
+      "id": "calendar_view-two-weeks",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "ViewChanged",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ],
+          "weeks": 2
+        }
+      }
+    },
+    {
+      "id": "calendar_view-changing",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "ViewChanging",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      }
+    },
+    {
+      "id": "calendar_view-marks",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Month",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-16",
+            "2016-05-17",
+            "2016-05-18",
+            "2016-05-26"
+          ],
+          "selection": "Multiple",
+          "blocked": [
+            "2016-05-20",
+            "2016-05-21",
+            "2016-05-27"
+          ],
+          "labels": true,
+          "busy": {
+            "2016-05-16": [
+              "FF0F7B0F",
+              "FF9D5D00",
+              "FFC42B1C"
+            ],
+            "2016-05-24": [
+              "FF0F7B0F",
+              "FF9D5D00",
+              "FFC42B1C",
+              "FF0F7B0F",
+              "FF9D5D00",
+              "FFC42B1C",
+              "FF0F7B0F",
+              "FF9D5D00",
+              "FFC42B1C",
+              "FF0F7B0F"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "calendar_view-year",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Year",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ],
+          "mode": "Year"
+        }
+      }
+    },
+    {
+      "id": "calendar_view-decade",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Decade",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ],
+          "mode": "Decade"
+        }
+      }
+    },
+    {
+      "id": "calendar_view-mirrored",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "state": "Normal",
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      }
+    },
+    {
+      "id": "calendar_view-day-hovered",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      },
+      "script": [
+        {
+          "action": "pointer_move",
+          "x": 192,
+          "y": 118,
+          "stay": true
+        }
+      ]
+    },
+    {
+      "id": "calendar_view-day-focus",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      },
+      "script": [
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Tab",
+          "use_focused": true
+        },
+        {
+          "action": "key_press",
+          "key": "Tab",
+          "use_focused": true
+        },
+        {
+          "action": "key_press",
+          "key": "Tab",
+          "use_focused": true
+        }
+      ]
+    },
+    {
+      "id": "calendar_view-header-hovered",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {
+          "shown": "2016-05-20",
+          "chosen": [
+            "2016-05-18"
+          ]
+        }
+      },
+      "script": [
+        {
+          "action": "pointer_move",
+          "x": 110,
+          "y": 25,
+          "stay": true
+        }
+      ]
+    },
+    {
+      "id": "calendar_view-today",
+      "case_group": "calendar_view",
+      "control": "CalendarView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 360,
+        "height": 376
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Calendar": {}
+      }
+    }
+  ]
+}
