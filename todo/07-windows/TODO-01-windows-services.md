@@ -1361,7 +1361,7 @@ A window with its own caption that fills its display is treated as an ordinary w
 - [ ] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
 - [ ] Commit: `win: keep caption full screen on its display when the scale changes`
 
-**Test checkpoint:** Run `python3 -m unittest tests.test_ui -v -k caption` on Windows and see the window tests of the hosted Build pass.
+**Test checkpoint:** Run `build/linux/test/test-windows.exe` (`test_caption_fullscreen_scale` in it) through `tests/test_private_desktop.py`, and see the window tests of the hosted Build pass. (Corrected 2026-12-25: no test of `tests/test_ui.py` has caption in its name.)
 
 ## 46. Interface sounds of the Windows host
 
