@@ -10999,14 +10999,17 @@ class ControlsContractTests(unittest.TestCase):
     def test_an_inventory_id_counts_in_a_table_that_the_peer_reads(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import check_control
-        table = "static const struct { const char *id, *name; } kinds[] = {\n    { IM_X_INVENTORY_ID, \"X\" },\n    { IM_Y_INVENTORY_ID, \"Y\" }\n};\n"
-        reads = check_control._reads_name
-        self.assertTrue(reads("", "desc.id = IM_X_INVENTORY_ID;", "IM_X_INVENTORY_ID"))
-        self.assertTrue(reads(table, "desc.id = kinds[x->kind].id;", "IM_X_INVENTORY_ID"))
-        self.assertFalse(reads(table, "desc.id = other[x->kind].id;", "IM_X_INVENTORY_ID"))
-        self.assertFalse(reads(table, "desc.id = kinds[x->kind].id;", "IM_Z_INVENTORY_ID"))
+        table = "static const struct { const char *inventory_id, *name; } kinds[] = {\n    { IM_X_INVENTORY_ID, \"X\" },\n    { IM_Y_INVENTORY_ID, \"Y\" }\n};\n"
+        reads = check_control._gives_inventory_id
+        self.assertTrue(reads("", "desc.inventory_id = IM_X_INVENTORY_ID;", "IM_X_INVENTORY_ID"))
+        self.assertTrue(reads(table, "desc.inventory_id = kinds[x->kind].inventory_id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.inventory_id = other[x->kind].inventory_id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.inventory_id = kinds[x->kind].inventory_id;", "IM_Z_INVENTORY_ID"))
         button = (ROOT / "ui/controls/button.c").read_text(encoding="utf-8")
-        self.assertTrue(reads(button, check_control.find_c_func_body(button, "im_button_create_peer"), "IM_BUTTON_INVENTORY_ID"))
+        peer = check_control.find_c_func_body(button, "im_button_create_peer")
+        self.assertTrue(reads(button, peer, "IM_BUTTON_INVENTORY_ID"))
+        for lost in ("NULL", "peer_kinds[btn->kind].class_name"):  # the class still comes from the table
+            self.assertFalse(reads(button, peer.replace("peer_kinds[btn->kind].inventory_id", lost), "IM_BUTTON_INVENTORY_ID"))
 
     def test_only_what_a_fault_touches_is_compiled_again(self):
         sys.path.insert(0, str(ROOT))

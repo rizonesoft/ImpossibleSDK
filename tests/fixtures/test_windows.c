@@ -1280,12 +1280,39 @@ static int test_caption_fullscreen_scale(void) {
     im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
     CHECK(w.state->pending_dpi_fit_on_restore && im_window_set_caption_fullscreen(&w, true) && im_window_set_caption_fullscreen(&w, false) &&
           GetClientRect(h, &client) && client_is(&client, 500, 400, dpi), "a size that was owed before full screen comes after it");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    im_win_test_fail_next_invalidate(2);
+    CHECK(!im_window_set_caption_fullscreen(&w, true) && !w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore &&
+          im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) &&
+          client_is(&client, 500, 400, dpi), "and after a full screen that Windows refused");
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before a refused way out");
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    im_win_test_fail_next_invalidate(2);
+    CHECK(!im_window_set_caption_fullscreen(&w, false) && w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore,
+          "a display that is owed stays owed when full screen cannot be left");
+    SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && im_window_set_caption_fullscreen(&w, false), "and is covered");
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the app chooses a size");
+    w.event = wider_on_scale;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    w.event = hear_scale;
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && im_window_last_error(&w) == IM_WINDOW_OK && w.width == 400 && w.height == 241,
+          "a size that the app chooses in full screen leaves the display covered");
+    CHECK(!im_window_set_client_size(&w, 100, 100) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE, "and has the limits of every size");
+    CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 400, 241, dpi) &&
+          w.state->logical_width == 400 && w.state->logical_height == 241, "and is there afterwards");
     im_window_close(&w);
 
     for (int way = 0; way < 3; way++) { /* The app closes the window when it hears of the scale, or at the end of a pop-up on either way. */
         int open = im_window_open_count();
         im_window gone = {.title = L"Gone", .width = 360, .height = 280, .min_width = 248, .min_height = 200, .paint = simple_paint,
-                          .event = close_at_scale};
+                          .event = way ? NULL : close_at_scale}; /* With a pop-up its end alone can close the window. */
         menu.user = &gone;
         menu.on_dismiss = close_on_dismiss;
         CHECK(im_window_open(&gone, false) && im_window_set_caption(&gone, 32, caption_all_client) &&

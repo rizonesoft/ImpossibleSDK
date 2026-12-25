@@ -2642,6 +2642,8 @@ dispatch:
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
         if (window->state == st && st && st->instance_id == sid && st->caption_fullscreen) {
             cover_display(window, handle);
+            /* The display can have as many pixels as before. Then no size changes, which ends a pop-up of the old scale elsewhere. */
+            if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) im_win_popup_dismiss_for_owner(window);
         } else if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
             if (window->state == st && st && st->instance_id == sid) {
                 st->pending_dpi_fit_on_restore = true;
@@ -3364,6 +3366,15 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
+    if (st->caption_fullscreen) { /* It covers its display until it leaves full screen, and has this size then. */
+        st->caption_restore_client = (SIZE){width_dip, height_dip};
+        st->caption_restore_dpi = 0;
+        st->size_choice_gen++;
+        window->width = width_dip;
+        window->height = height_dip;
+        window->last_error = IM_WINDOW_OK;
+        return true;
+    }
     RECT prev_outer = {0, 0, 0, 0};
     if (!GetWindowRect(handle, &prev_outer)) {
         window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
@@ -3959,6 +3970,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
     uint32_t changes = st->dpi_change_gen, choices = st->size_choice_gen;
     st->changing_caption = true;
+    bool owed = st->pending_dpi_fit_on_restore;
     st->pending_dpi_fit_on_restore = false; /* What was owed is the display, or comes back with caption_restore_client. */
     bool ok = false;
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -3979,6 +3991,13 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
+    if (!ok && enabled && !st->caption_restore_dpi) { /* Back to a window whose size was owed, or chosen on the way. */
+        st->logical_width = st->caption_restore_client.cx;
+        st->logical_height = st->caption_restore_client.cy;
+        st->pending_dpi_fit_on_restore = true;
+    } else if (!ok && owed) {
+        st->pending_dpi_fit_on_restore = true;
+    }
     /* The bounds are those of another scale, or the way back led to a display of one. A size that a callback chose on the way stays, and
        the limits are those of now. */
     if (ok && !enabled && (scaled || st->dpi_change_gen != changes) && st->size_choice_gen == choices) {
