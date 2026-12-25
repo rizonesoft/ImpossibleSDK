@@ -1349,18 +1349,18 @@ A window with its own caption that fills its display is treated as an ordinary w
 **Needs:** windows-host, display-session
 **Surface:** no
 
-**Threat model:** Windows 11 x64, C11, C23 and C++23. A change of scale may arrive while the window is minimized, being changed, or being closed from a callback, and Windows may not tell the display or not move the window. No shared files or persistent writes.
+**Threat model:** Windows 11 x64, C11, C23 and C++23. A change of scale may arrive while the window is minimized, being changed, or being closed from a callback. No shared files or persistent writes.
 
 **Build order:**
 
 1. Check what `19debd632` built against the cases below, each with a planted fault. Done when: every case fails without the code that it stands for.
 2. Keep the window on its display and scale what is put back. Done when: the test passes for every case below.
 
-- [ ] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
-- [ ] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window has the size in DIP that it entered with after each pair of 100, 125, 150 and 200 %, at 360 by 280 DIP so that 200 % fits the 768 pixels of a hosted display. Cheaper substitute: the pixels of the old scale.
-- [ ] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
-- [ ] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display. Cheaper substitute: a try that is not repeated.
-- [ ] Tell and paint the new scale while still in full screen, and let a callback close the window on either way, in `tests/fixtures/test_windows.c`. Done when: one `IM_DPI_CHANGED` with that scale and one whole repaint come, and no window is left after a close at the event or at the end of a pop-up. Cheaper substitute: the size alone.
+- [x] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
+- [x] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window has the size in DIP that it entered with after each pair of 100, 125, 150 and 200 %, at 360 by 280 DIP so that 200 % fits the 768 pixels of a hosted display. Cheaper substitute: the pixels of the old scale.
+- [x] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
+- [x] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display. Cheaper substitute: a try that is not repeated.
+- [x] Tell and paint the new scale while still in full screen, and let a callback close the window on either way, in `tests/fixtures/test_windows.c`. Done when: one `IM_DPI_CHANGED` with that scale and one whole repaint come, and no window is left after a close at the event or at the end of a pop-up. Cheaper substitute: the size alone.
 - [ ] Commit: `win: keep caption full screen on its display when the scale changes`
 
 **Test checkpoint:** Run `build/linux/test/test-windows.exe` (`test_caption_fullscreen_scale` in it) through `tests/test_private_desktop.py`, and see the window tests of the hosted Build pass. (Corrected 2026-12-25: no test of `tests/test_ui.py` has caption in its name.)
