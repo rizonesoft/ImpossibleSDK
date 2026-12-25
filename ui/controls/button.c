@@ -137,7 +137,10 @@ static const char *visual_state_name(const im_button *btn) {
 }
 
 static bool sync_visual_state(im_button *btn, uint32_t now_ms) {
-    return im_engine_states_go_to(&btn->sm, visual_state_name(btn), now_ms);
+    const char *name = visual_state_name(btn);
+    if (name == btn->shown_state) return false;
+    btn->shown_state = name;
+    return im_engine_states_go_to(&btn->sm, name, now_ms);
 }
 
 /* Take the template of another kind or style, in the state the button is in, without a transition. */
@@ -149,8 +152,11 @@ static void take_template(im_button *btn) {
         im_engine_states_set_resource_context(&btn->sm, btn->node, btn->has_window_palette ? &btn->window_palette : NULL);
     }
     im_engine_states_set_reduced_motion(&btn->sm, btn->reduced_motion, 0u);
-    (void)im_engine_states_go_to(&btn->sm, visual_state_name(btn), 0u);
+    btn->shown_state = NULL;
+    (void)sync_visual_state(btn, 0u);
 }
+
+static void tell_peer_kind(im_button *btn);
 
 /* A callback may destroy the button: what the caller holds of it is then gone, and leave() says so. */
 typedef struct btn_guard {
@@ -319,6 +325,7 @@ void im_button_init_kind(im_button *btn, im_button_kind kind, im_button_style st
     if (!btn) return;
     for (size_t i = 0; i < sizeof(*btn); i++) ((uint8_t *)btn)[i] = 0u;
     btn->style = style;
+    if ((unsigned)kind > IM_BUTTON_KIND_HYPERLINK) kind = IM_BUTTON_KIND_STANDARD;
     btn->kind = kind;
     btn->click_mode = kind == IM_BUTTON_KIND_REPEAT ? IM_CLICK_PRESS : IM_CLICK_RELEASE;
     btn->is_enabled = true;
@@ -327,7 +334,7 @@ void im_button_init_kind(im_button *btn, im_button_kind kind, im_button_style st
     btn->repeat_delay_ms = IM_BUTTON_DEFAULT_REPEAT_DELAY_MS;
     btn->repeat_interval_ms = IM_BUTTON_DEFAULT_REPEAT_INTERVAL_MS;
     im_engine_states_init(&btn->sm, template_of(btn), palette);
-    (void)im_engine_states_go_to(&btn->sm, "Normal", 0u);
+    (void)sync_visual_state(btn, 0u);
 }
 
 /* The default button of a scope is drawn as one while no other button there has the focus. */
@@ -431,6 +438,7 @@ void im_button_attach_node(im_button *btn, im_node *node, const im_palette *wind
     if (window_palette) btn->window_palette = *window_palette;
     if (node) {
         im_engine_node_configure_focusable(node, true, true);
+        if (!btn->is_enabled || !btn->command_can_run) im_engine_node_set_enabled(node, false);
     }
     im_engine_states_set_resource_context(&btn->sm, node, window_palette);
 }
@@ -496,6 +504,7 @@ void im_button_set_repeat(im_button *btn, bool is_repeat, uint32_t delay_ms, uin
         btn->repeat_armed = false;
     }
     take_template(btn);
+    tell_peer_kind(btn);
 }
 
 void im_button_set_click_mode(im_button *btn, im_button_click_mode mode) {
@@ -560,7 +569,7 @@ bool im_button_set_command(im_button *btn, im_command *command, IM_CONTEXT void 
     if (!g.destroyed && btn->command == command) {
         btn->command_can_run = can_run;
         enabled_changed(btn, now_ms);
-        tell_peer_text(btn);
+        if (!g.destroyed) tell_peer_text(btn);
         if (!g.destroyed && has_peer(btn)) {
             const char *why = command ? command->description : "";
             (void)im_peer_set_help_text(btn->peer_tree, btn->peer_id, why, text_length(why));
@@ -920,13 +929,23 @@ static const im_peer_pattern_ops g_button_peer_ops = {
     .get_toggle_state = btn_peer_get_toggle_state
 };
 
+/* What automation calls each kind, and what it can do with it. */
+static const struct { const char *inventory_id, *class_name; } peer_kinds[] = {
+    { IM_BUTTON_INVENTORY_ID, "Button" },
+    { IM_REPEAT_BUTTON_INVENTORY_ID, "RepeatButton" },
+    { IM_TOGGLE_BUTTON_INVENTORY_ID, "ToggleButton" },
+    { IM_HYPERLINK_BUTTON_INVENTORY_ID, "Hyperlink" }
+};
+static im_peer_role peer_role(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : IM_ROLE_BUTTON; }
+static uint32_t peer_patterns(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_TOGGLE ? IM_PAT_TOGGLE : IM_PAT_INVOKE; }
+
+static void tell_peer_kind(im_button *btn) {
+    if (!has_peer(btn)) return;
+    (void)im_peer_set_patterns(btn->peer_tree, btn->peer_id, peer_patterns(btn), &g_button_peer_ops, btn);
+    (void)im_peer_set_class(btn->peer_tree, btn->peer_id, peer_role(btn), peer_kinds[btn->kind].class_name, peer_kinds[btn->kind].inventory_id);
+}
+
 im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
-    static const struct { const char *inventory_id, *class_name; } kinds[] = {
-        { IM_BUTTON_INVENTORY_ID, "Button" },
-        { IM_REPEAT_BUTTON_INVENTORY_ID, "RepeatButton" },
-        { IM_TOGGLE_BUTTON_INVENTORY_ID, "ToggleButton" },
-        { IM_HYPERLINK_BUTTON_INVENTORY_ID, "Hyperlink" }
-    };
     if (!btn || !tree || !out_id) return IM_PEER_ERR_INVALID;
     *out_id = IM_PEER_NONE;
     im_peer_tree *old_tree = NULL;
@@ -941,12 +960,12 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
     }
     im_peer_desc desc;
     for (size_t i = 0u; i < sizeof(desc); i++) ((unsigned char *)&desc)[i] = 0u;
-    desc.role = btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : IM_ROLE_BUTTON;
+    desc.role = peer_role(btn);
     desc.state_flags = IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | IM_PEER_STATE_KEYBOARD_FOCUSABLE |
                        (btn->is_enabled && btn->command_can_run ? IM_PEER_STATE_ENABLED : 0u);
     desc.ui_node = btn->node;
-    desc.inventory_id = kinds[btn->kind].inventory_id;
-    desc.class_name = kinds[btn->kind].class_name;
+    desc.inventory_id = peer_kinds[btn->kind].inventory_id;
+    desc.class_name = peer_kinds[btn->kind].class_name;
     desc.explicit_name = btn->name;
     size_t len = 0u;
     const char *label = shown_label(btn, &len);
@@ -955,7 +974,7 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
         desc.content_text_len = len;
     }
     if (btn->command && btn->command->description[0]) desc.help_text = btn->command->description;
-    desc.pattern_mask = btn->kind == IM_BUTTON_KIND_TOGGLE ? IM_PAT_TOGGLE : IM_PAT_INVOKE;
+    desc.pattern_mask = peer_patterns(btn);
     desc.pattern_ops = &g_button_peer_ops;
     desc.pattern_ctx = btn;
     desc.on_removed = btn_peer_on_removed;

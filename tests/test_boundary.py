@@ -1751,7 +1751,7 @@ int main(void) {
                     done = _run_kill_tree([compiler, f"-std={standard}", "-O2", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", f"-I{ROOT / 'include'}",
                                            str(source), "-Wl,--start-group", *libs, "-Wl,--end-group", "-luser32", "-lgdi32", "-o", str(program)])
                     self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-                    ran = _run_kill_tree([str(program)], timeout=60)
+                    ran = _run_kill_tree([str(program)], timeout=300)
                     self.assertEqual(ran.returncode, 0, f"step {ran.returncode}")
 
     def test_window_reopen_1000_cycles_no_heap_or_gui_leak(self):

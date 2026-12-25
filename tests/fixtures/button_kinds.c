@@ -4,6 +4,7 @@
 #include <string.h>
 #include "ui/command.h"
 #include "ui/controls/button.h"
+#include "ui/input.h"
 #include "ui/resources.h"
 #include "ui/tree.h"
 
@@ -743,6 +744,141 @@ static void test_drawing(void) {
     im_tree_destroy(&tree);
 }
 
+/* Two buttons beside each other in a panel, behind the router of a window. */
+static im_node *panel;
+static int panel_left, panel_moves;
+static uint32_t clock_ms;
+static im_node *drop;
+static bool to_buttons(im_routed_event *e, void *ctx) {
+    (void)ctx;
+    bool paint = false;
+    if (e->current_target == panel) {
+        panel_left += e->input.kind == IM_INPUT_POINTER_LEAVE;
+        panel_moves += e->input.kind == MOVE;
+        return false;
+    }
+    im_button *b = e->current_target == one.node ? &one : e->current_target == two.node ? &two : NULL;
+    if (!b) return false;
+    if (e->input.kind == IM_INPUT_POINTER_LEAVE && drop) { im_node *n = drop; drop = NULL; im_tree_destroy_subtree(n->owner_tree, n); }
+    return im_button_handle_event(b, &e->input, b->node->absolute_rect, IM_ONE, NULL, clock_ms, &paint);
+}
+static void go(im_input_router *r, im_pointer_device device, int x) {
+    im_input_event e = {.kind = MOVE, .device = device, .pointer_id = 1u, .dev_x = U(x), .dev_y = U(20), .timestamp_ms = clock_ms};
+    (void)im_input_route(r, &e);
+}
+static void test_from_one_to_another(void) {
+    im_tree tree;
+    im_input_router router;
+    CHECK(im_tree_init(&tree, heap));
+    im_node *root = tree.root = im_tree_create_node(&tree, IM_ELEM_CANVAS, "root"), *n[2];
+    panel = im_tree_create_node(&tree, IM_ELEM_CANVAS, "panel");
+    root->absolute_rect = (im_rect){0, 0, U(600), U(100)};
+    panel->absolute_rect = (im_rect){0, 0, U(300), U(100)};
+    CHECK(im_tree_append_child(&tree, root, panel) && im_input_router_init(&router, &tree, NULL, IM_ONE));
+    im_input_router_set_handler(&router, to_buttons, NULL);
+    im_button *b[2] = {&one, &two};
+    for (int i = 0; i < 2; i++) {
+        n[i] = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
+        n[i]->absolute_rect = (im_rect){U(10 + 120 * i), U(10), U(110 + 120 * i), U(42)};
+        CHECK(im_tree_append_child(&tree, panel, n[i]));
+        im_button_init_kind(b[i], IM_BUTTON_KIND_REPEAT, IM_BUTTON, &palette);
+        im_button_set_click_mode(b[i], IM_CLICK_HOVER);
+        im_button_attach_node(b[i], n[i], NULL);
+    }
+    one.on_click = two.on_click = clicked;
+    said[0] = 0;
+    panel_left = panel_moves = 0;
+    clock_ms = 0u;
+    go(&router, IM_DEVICE_MOUSE, 50);
+    LOG("click");
+    RUN(&one, 0u, 520u, "500");
+    clock_ms = 521u;
+    go(&router, IM_DEVICE_MOUSE, 170);
+    LOG("click");
+    CHECK(!one.pointer_over && two.pointer_over && im_button_visual_state(&one) == IM_REST);
+    RUN(&one, 521u, 3000u, "");
+    CHECK(!panel_left && panel_moves == 2); /* the pointer is still in the panel */
+    go(&router, IM_DEVICE_MOUSE, 115);
+    CHECK(!two.pointer_over && !panel_left);
+    go(&router, IM_DEVICE_MOUSE, 50);
+    go(&router, IM_DEVICE_TOUCH, 170); /* a finger does not take the mouse away */
+    CHECK(one.pointer_over && router.hovered == n[0]);
+    go(&router, IM_DEVICE_MOUSE, 500);
+    CHECK(!one.pointer_over && panel_left == 1 && router.hovered == root);
+    /* What the pointer comes to is gone when the one that it left has heard of it. */
+    go(&router, IM_DEVICE_MOUSE, 50);
+    drop = n[1];
+    go(&router, IM_DEVICE_MOUSE, 170);
+    CHECK(!one.pointer_over && router.hovered == panel);
+    two.node = NULL;
+    im_button_destroy(&one);
+    im_button_destroy(&two);
+    im_input_router_destroy(&router);
+    im_tree_destroy(&tree);
+}
+
+/* A button takes a kind or a state before and after it has a node and a peer. */
+static void end_from_peer(im_peer_tree *t, const im_peer_event *e, void *ctx) {
+    (void)t;
+    if (e->kind == IM_PEER_EVENT_PROPERTY_CHANGED && e->property == IM_PEER_PROP_IS_ENABLED) end_it((im_button *)ctx, NULL);
+}
+static void test_order(void) {
+    im_button *b = fresh((im_button_kind)4);
+    im_peer_tree peers;
+    im_peer_id id;
+    im_peer_info info;
+    CHECK(im_peer_tree_init(&peers, heap) == IM_PEER_OK);
+    CHECK(b->kind == IM_BUTTON_KIND_STANDARD && im_button_create_peer(b, &peers, IM_PEER_NONE, &id) == IM_PEER_OK);
+    im_button_set_repeat(b, true, 0u, 0u);
+    CHECK(im_peer_get_info(&peers, id, &info) == IM_PEER_OK && !strcmp(info.class_name, "RepeatButton") && !strcmp(info.inventory_id, "controls:RepeatButton"));
+    im_button_set_repeat(b, false, 0u, 0u);
+    CHECK(im_peer_get_info(&peers, id, &info) == IM_PEER_OK && !strcmp(info.class_name, "Button") && !strcmp(info.inventory_id, "controls:Button"));
+    im_button_destroy(b);
+    b = fresh(IM_BUTTON_KIND_TOGGLE);
+    CHECK(im_button_create_peer(b, &peers, IM_PEER_NONE, &id) == IM_PEER_OK);
+    im_button_set_repeat(b, true, 0u, 0u);
+    CHECK(im_peer_get_info(&peers, id, &info) == IM_PEER_OK && info.pattern_mask == IM_PAT_INVOKE && im_peer_invoke(&peers, id) == IM_PEER_OK);
+    LOG("click");
+    im_button_destroy(b);
+
+    /* A button that takes another template under the pointer keeps the look of one under the pointer. */
+    im_button_init_kind(&two, IM_BUTTON_KIND_REPEAT, IM_BUTTON, &palette);
+    b = fresh(IM_BUTTON_KIND_STANDARD);
+    uint32_t rest = im_engine_states_sample_color(&two.sm, "ContentPresenter", "Background", 9000u, 1u);
+    CHECK(im_button_set_hover(&two, true, 0u) && im_button_set_hover(b, true, 0u));
+    im_button_set_repeat(b, true, 0u, 0u);
+    uint32_t over = im_engine_states_sample_color(&two.sm, "ContentPresenter", "Background", 9000u, 1u);
+    CHECK(over != rest && im_engine_states_sample_color(&b->sm, "ContentPresenter", "Background", 9000u, 1u) == over);
+    im_button_destroy(b);
+    im_button_destroy(&two);
+
+    im_command c;
+    im_command_init(&c, heap);
+    im_command_set_enabled(&c, false);
+    im_tree tree;
+    CHECK(im_tree_init(&tree, heap));
+    tree.root = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
+    b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_set_command(b, &c, NULL, 0u));
+    im_button_attach_node(b, tree.root, NULL);
+    CHECK(!tree.root->is_enabled);
+    im_command_set_enabled(&c, true);
+    CHECK(tree.root->is_enabled);
+    im_command_set_enabled(&c, false);
+    im_button_destroy(b);
+    im_tree_destroy(&tree);
+
+    b = malloc(sizeof *b);
+    im_button_init_kind(b, IM_BUTTON_KIND_STANDARD, IM_BUTTON, &palette);
+    uint64_t listener = 0u;
+    CHECK(im_button_create_peer(b, &peers, IM_PEER_NONE, &id) == IM_PEER_OK && im_peer_add_listener(&peers, end_from_peer, b, &listener) == IM_PEER_OK);
+    said[0] = 0;
+    CHECK(im_button_set_command(b, &c, NULL, 0u));
+    LOG("gone");
+    im_command_destroy(&c);
+    im_peer_tree_destroy(&peers);
+}
+
 int main(int argc, char **argv) {
     static uint8_t bytes[4 << 20];
     FILE *file = argc > 1 ? fopen(argv[1], "rb") : NULL;
@@ -764,6 +900,8 @@ int main(int argc, char **argv) {
     test_peers();
     test_callbacks();
     test_drawing();
+    test_from_one_to_another();
+    test_order();
     if (!bad) puts("button kinds: ok");
     return bad != 0;
 }

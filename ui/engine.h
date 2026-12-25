@@ -193,6 +193,11 @@ static inline bool im_input_pen_is_tip(const im_input_event *ev) {
            !(ev->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER | IM_PEN_FLAG_INVERTED));
 }
 
+#ifndef IM_TOUCH_MIN_DIP
+/* The least that a finger can touch, in units, around a control that is smaller: for the router and for each control. */
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
 /* The rectangle that a finger reaches around bounds: at least `least` units wide and high, from the middle. */
 static inline im_rect im_touch_target(im_rect bounds, im_fixed least) {
     im_fixed dx = least - (bounds.right - bounds.left), dy = least - (bounds.bottom - bounds.top);

@@ -534,9 +534,6 @@ static im_node *find_focusable_ancestor(im_node *node) {
     return NULL;
 }
 
-/* The least that a finger reaches of a control, in units: a smaller one takes a touch that far around its middle. */
-#define TOUCH_TARGET (40 * IM_ONE)
-
 static bool point_inside_node(const im_node *node, im_pointer_device device, im_fixed scale, im_fixed dev_x, im_fixed dev_y,
                               im_fixed *out_lx, im_fixed *out_ly) {
     if (!node || !im_node_is_effectively_visible(node) || !im_node_is_effectively_enabled(node)) return false;
@@ -548,7 +545,7 @@ static bool point_inside_node(const im_node *node, im_pointer_device device, im_
     im_fixed h = node->absolute_rect.bottom - node->absolute_rect.top;
     if (w <= 0 || h <= 0) return false;
     im_rect box = { 0, 0, w, h };
-    if (device == IM_DEVICE_TOUCH) box = im_touch_target(box, TOUCH_TARGET);
+    if (device == IM_DEVICE_TOUCH) box = im_touch_target(box, IM_TOUCH_MIN_DIP * IM_ONE);
     return lx >= box.left && lx < box.right && ly >= box.top && ly < box.bottom;
 }
 
@@ -574,15 +571,15 @@ static bool is_pointer_event(im_input_event_kind kind) {
            kind == IM_INPUT_POINTER_UP || kind == IM_INPUT_POINTER_WHEEL;
 }
 
-/* Bubble event from start_node up to root with unbounded depth, per-target local coordinates,
+/* Bubble event from start_node up to root, or to the node before stop, with unbounded depth, per-target local coordinates,
    and observer-tracked invalidation so a handler that destroys or detaches any node during
    dispatch never causes a use-after-free. If depth > 128 and heap allocation fails, falls back
    to a zero-allocation observer-guarded parent walk so bubbling is never truncated. */
-static bool bubble_event(im_input_router *r, im_node *start_node, const im_input_event *ev,
+static bool bubble_event(im_input_router *r, im_node *start_node, const im_node *stop, const im_input_event *ev,
                          im_fixed lx, im_fixed ly) {
     if (!r || !r->handler || !start_node) return false;
     uint32_t depth = 0;
-    for (im_node *cur = start_node; cur != NULL; cur = cur->parent) depth++;
+    for (im_node *cur = start_node; cur != NULL && cur != stop; cur = cur->parent) depth++;
 
     im_node *stack_chain[128];
     im_node **chain = stack_chain;
@@ -623,7 +620,7 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
         frame.prev = r->active_dispatch;
         r->active_dispatch = &frame;
         uint32_t step = 0;
-        while (pair[0]) {
+        while (pair[0] && pair[0] != stop) {
             im_node *target = pair[0];
             if (!input_node_attached(r->tree, target)) break;
             pair[1] = target->parent;
@@ -652,7 +649,7 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
     }
 
     uint32_t idx = 0;
-    for (im_node *cur = start_node; cur != NULL && idx < depth; cur = cur->parent) {
+    for (im_node *cur = start_node; cur != NULL && cur != stop && idx < depth; cur = cur->parent) {
         chain[idx++] = cur;
     }
 
@@ -705,11 +702,31 @@ static bool bubble_event_guarded(im_input_router *r, im_node *start_node, const 
     guard.depth = 2u;
     guard.prev = r->active_dispatch;
     r->active_dispatch = &guard;
-    bool handled = bubble_event(r, start_node, ev, lx, ly);
+    bool handled = bubble_event(r, start_node, NULL, ev, lx, ly);
     r->active_dispatch = guard.prev;
     if (io_target) *io_target = slots[0];
     if (io_orig) *io_orig = slots[1];
     return handled;
+}
+
+/* The control under the pointer, and in hit the node there. */
+static im_node *owner_at(im_input_router *r, const im_input_event *ev, im_node **hit, im_fixed *lx, im_fixed *ly) {
+    *hit = r->tree && r->tree->root ? im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, lx, ly) : NULL;
+    if (*hit && !im_node_is_effectively_enabled(*hit)) *hit = NULL;
+    im_node *owner = resolve_actionable_owner(*hit);
+    return owner && im_node_is_effectively_enabled(owner) ? owner : NULL;
+}
+
+/* The pointer went from one control to another: the first one hears of it, and so does each node around it that the pointer
+   left with it, or they would stay lit. Whatever still holds the pointer hears nothing. */
+static void leave_hovered(im_input_router *r, const im_input_event *ev, const im_node *hit) {
+    im_node *left = r->hovered;
+    const im_node *still = left;
+    while (still && !input_node_in_subtree(still, hit)) still = still->parent;
+    r->hovered = NULL;
+    im_input_event gone = *ev;
+    gone.kind = IM_INPUT_POINTER_LEAVE;
+    (void)bubble_event(r, left, still, &gone, 0, 0);
 }
 
 im_node *im_input_captured_node(const im_input_router *router, uint32_t pointer_id) {
@@ -839,12 +856,14 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             return res;
         }
         im_fixed lx = 0, ly = 0;
-        im_node *hit = im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
-        if (hit && !im_node_is_effectively_enabled(hit)) hit = NULL;
-        im_node *owner = resolve_actionable_owner(hit);
-        if (owner && !im_node_is_effectively_enabled(owner)) owner = NULL;
+        im_node *hit = NULL;
+        im_node *owner = owner_at(r, ev, &hit, &lx, &ly);
         bool hover_changed = (r->hovered != owner);
         if (ev->device != IM_DEVICE_TOUCH) {
+            if (r->hovered && hover_changed) {
+                leave_hovered(r, ev, hit);
+                owner = owner_at(r, ev, &hit, &lx, &ly); /* The program may have changed what is there. */
+            }
             r->hovered = owner;
         }
         res.original_target = hit;
@@ -907,7 +926,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         guard.depth = 2u;
         guard.prev = r->active_dispatch;
         r->active_dispatch = &guard;
-        bool consumed = bubble_event(r, hit, ev, lx, ly);
+        bool consumed = bubble_event(r, hit, NULL, ev, lx, ly);
 
         im_node *live_owner = slots[0];
         im_node *live_hit = slots[1];
@@ -999,7 +1018,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         guard.prev = r->active_dispatch;
         r->active_dispatch = &guard;
 
-        bool consumed = bubble_event(r, cap, ev, lx, ly);
+        bool consumed = bubble_event(r, cap, NULL, ev, lx, ly);
         bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
                                 ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
 

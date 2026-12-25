@@ -36,6 +36,18 @@ class ButtonBesideEnlargedWinUI(unittest.TestCase):
                 with self.subTest(name, side=side), self.assertRaisesRegex(AssertionError, "pixels around the content"):
                     check_around(self.spec, picture(**{side: colour}), picture())
 
+    def test_a_level_too_much_is_noticed_wherever_it_is(self):
+        real = bytearray(picture())
+        at = (48 * 300 + 150) * 4
+        real[at:at + 3] = bytes(c + 1 for c in real[at:at + 3])
+        check_around(self.spec, bytes(real), picture())
+        for x, y in ((150, 48), (150, 5), (52, 48)):  # the fill, the ground and the fill beside a border
+            other = bytearray(picture())
+            at = (y * 300 + x) * 4
+            other[at] += 2
+            with self.subTest(x=x, y=y), self.assertRaisesRegex(AssertionError, "1 pixels around the content"):
+                check_around(self.spec, bytes(other), picture())
+
     def test_at_a_whole_scale_no_pixel_is_half_covered(self):
         spec = {**self.spec, "scale": 1, "frame": {"width": 300, "height": 96}, "properties": {"Width": 210, "Height": 48}}
         with self.assertRaisesRegex(AssertionError, "row 71"):

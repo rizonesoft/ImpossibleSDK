@@ -107,6 +107,9 @@ def _box(rect, scale, width, height, grow):
             min(width, round((rect["X"] + rect["Width"]) * scale) + grow), min(height, round((rect["Y"] + rect["Height"]) * scale) + grow))
 
 
+STRAIGHT = 1  # EDGE_LIMIT of tests/test_ui.py
+
+
 def _far(a, b):
     return max(abs(a[c] - b[c]) for c in range(3))
 
@@ -161,42 +164,42 @@ def check_pixels(spec, real, own, record):
 
 
 def check_around(spec, real, own, inside=frozenset()):
-    """All but the content. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus visual
-    ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json): the pixel of the border
-    that is half covered is not compared, nor is a focus visual, which the other scales show. The outermost pixel may be the half covered one
-    as well (the enlarged edge falls on either side of it): then two to three fifths of it
-    are what lies outside, the rest is the border, and it has no other colour."""
+    """All but the content, pixel by pixel, within the limits that tests/test_ui.py has for a button: a level on the straight sides, the
+    ground and the fill, and more only where one of the four corners, of the button or of a focus visual, is an arc of a few pixels that
+    two rasterizers smooth differently. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus
+    visual ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json): the pixel of the
+    border that is half covered is not compared, nor is a focus visual, which the other scales show. The outermost pixel may be the half
+    covered one as well (the enlarged edge falls on either side of it): then two to three fifths of it are what lies outside, the rest is
+    the border, and it has no other colour."""
     cid, scale = spec["id"], spec["scale"]
     width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
-    limits = [3] * (width * height)
-    outside = {}
-    if scale != int(scale):
-        left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
-        reach = 7 if spec["properties"].get("IsTabStop", True) else 0
-        for y in range(top - reach, height - top + reach):
-            for x in range(left - reach, width - left + reach):
-                edge = min(x - left, width - left - 1 - x, y - top, height - top - 1 - y)
-                if edge < 2:
-                    limits[y * width + x] = 24 if edge == 0 else 255
-                if edge == 0:
-                    outside[x, y] = (x + (x == width - left - 1) - (x == left), y + (y == height - top - 1) - (y == top))
+    left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
+    enlarged = scale != int(scale)
+    reach = 7 if enlarged and spec["properties"].get("IsTabStop", True) else 0
+    arc = round(5 * scale)
+
     def pixel(picture, x, y):
         return picture[(y * width + x) * 4:(y * width + x) * 4 + 3]
 
     def half_covered(x, y):
-        if (x, y) not in outside:
-            return False
-        border, beyond = pixel(own, x, y), pixel(own, *outside[x, y])
-        return any(_far(pixel(real, x, y), [a + (b - a) * share / 50 for a, b in zip(border, beyond)]) <= 8 for share in range(20, 31))
-
-    wrong = [(x, y) for y in range(height) for x in range(width) if (x, y) not in inside and
-             _far(pixel(real, x, y), pixel(own, x, y)) > limits[y * width + x] and not half_covered(x, y)]
-    # Each of the four corners, of the button and of a focus visual, is an arc of a few pixels that two rasterizers smooth differently.
-    if len(wrong) > (80 if spec.get("script") else 40) * scale:
+        beyond = pixel(own, x + (x == width - left - 1) - (x == left), y + (y == height - top - 1) - (y == top))
+        return any(_far(pixel(real, x, y), [a + (b - a) * share / 50 for a, b in zip(pixel(own, x, y), beyond)]) <= 8 for share in range(20, 31))
+    wrong, bent = [], []
+    for y in range(height):
+        for x in range(width):
+            if (x, y) in inside:
+                continue
+            across, down = min(x - left, width - left - 1 - x), min(y - top, height - top - 1 - y)
+            edge = min(across, down)
+            far = _far(pixel(real, x, y), pixel(own, x, y))
+            if far <= STRAIGHT or enlarged and (-reach <= edge < 0 or edge == 1 or edge == 0 and (far <= 24 or half_covered(x, y))):
+                continue
+            (bent if across < arc and down < arc else wrong).append((x, y))
+    if wrong or len(bent) > (80 if spec.get("script") else 40) * scale:
         rows = {}
-        for x, y in wrong:
+        for x, y in wrong or bent:
             rows.setdefault(y, []).append(x)
         most = sorted(rows, key=lambda y: -len(rows[y]))[:4]
         told = "; ".join(f"row {y}: {len(rows[y])} from {rows[y][0]}, in the middle WinUI {tuple(real[at:at + 3])} and SDK {tuple(own[at:at + 3])}"
                          for y in most for at in [(y * width + rows[y][len(rows[y]) // 2]) * 4])
-        raise AssertionError(f"{cid}: {len(wrong)} pixels around the content differ from WinUI (blue, green, red): {told}")
+        raise AssertionError(f"{cid}: {len(wrong or bent)} pixels around the content{'' if wrong else ', in the corners,'} differ from WinUI (blue, green, red): {told}")

@@ -378,7 +378,7 @@ class LiveTestBinaryLookup(unittest.TestCase):
         from menu_window import state_matrix
         cases = json.loads((ROOT / "reference/cases/menu.json").read_text())["cases"]
         specs = {s["id"]: s for s in cases if not s.get("script")}
-        self.assertEqual(len({s["id"] for s in state_matrix(specs)}), 61*12)
+        self.assertEqual(len({s["id"] for s in state_matrix(specs)}), 62*12)
         for key, spec in specs.items():
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 list(state_matrix({**specs, key: {**spec, "children": cases[0]["children"], "state": "Invalid"}}))

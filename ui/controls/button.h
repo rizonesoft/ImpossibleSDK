@@ -79,6 +79,7 @@ typedef struct im_button {
     uint32_t repeat_interval_ms;
 
     im_engine_state sm;
+    const char *shown_state;     /* the state of the template that sm is in or on its way to */
     im_node *node;
     im_palette window_palette;
     bool has_window_palette;
