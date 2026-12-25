@@ -128,14 +128,35 @@ def check_frame(spec, windows, sdk, width, height, dump):
     total = sum(abs(windows[4 * (y * width + x) + k] - sdk[4 * (y * width + x) + k])
                 for y in range(top, bottom + 1) for x in range(left, right + 1) for k in range(3))
     mean = total / (3 * bw * bh)
-    if bw <= 6 and bh <= 6 and not has_foreign_ink(spec):
+    if bw == 6 and bh == 6 and not has_foreign_ink(spec):
         # WinUI's 3 px corner bevel leaves 0% coverage on the 8 inner-corner pixels of a 6x6 dot,
-        # while the SDK's circular arc covers ~53% (22.8 levels at Light Success contrast). Check the core strictly.
-        core_total = sum(abs(windows[4 * (y * width + x) + k] - sdk[4 * (y * width + x) + k])
-                         for y in range(top + 1, bottom) for x in range(left + 1, right) for k in range(3))
-        core_mean = core_total / (3 * (bw - 2) * (bh - 2)) if bw > 2 and bh > 2 else mean
+        # while the SDK's circular arc covers ~53% (22.8 levels at Light Success contrast).
+        bevel = {(0, 1), (1, 0), (0, 4), (1, 5), (4, 0), (5, 1), (4, 5), (5, 4)}
+        cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
+        core_total = 0
+        cardinal_total = 0
+        non_bevel_total = 0
+        core_count = 0
+        for dy in range(6):
+            for dx in range(6):
+                idx = 4 * ((top + dy) * width + (left + dx))
+                diff = sum(abs(windows[idx + k] - sdk[idx + k]) for k in range(3))
+                if (dx, dy) not in bevel:
+                    non_bevel_total += diff
+                if 1 <= dx <= 4 and 1 <= dy <= 4:
+                    core_total += diff
+                    core_count += 1
+                elif (dx, dy) in cardinal:
+                    cardinal_total += diff
+        core_mean = core_total / (3 * core_count)
+        cardinal_mean = cardinal_total / (3 * len(cardinal))
+        non_bevel_mean = non_bevel_total / (3 * (36 - len(bevel)))
         if core_mean > 4:
             raise AssertionError(f"{spec['id']}: dot core differs by {core_mean:.1f} levels, limit 4")
+        if cardinal_mean > 8:
+            raise AssertionError(f"{spec['id']}: dot cardinal edges differ by {cardinal_mean:.1f} levels, limit 8")
+        if non_bevel_mean > 20:
+            raise AssertionError(f"{spec['id']}: dot non-bevel differs by {non_bevel_mean:.1f} levels, limit 20")
         limit = 25
     else:
         limit = 40 if has_foreign_ink(spec) else 20
