@@ -131,20 +131,16 @@ def check_frame(spec, windows, sdk, width, height, dump):
     if bw == 6 and bh == 6 and not has_foreign_ink(spec):
         # WinUI's 3 px corner bevel leaves 0% coverage on the 8 inner-corner pixels of a 6x6 dot,
         # while the SDK's circular arc covers ~53% (22.8 levels at Light Success contrast).
-        bevel = {(0, 1), (1, 0), (0, 4), (1, 5), (4, 0), (5, 1), (4, 5), (5, 4)}
         cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
         corners = {(0, 0), (5, 0), (0, 5), (5, 5)}
         core_total = 0
         cardinal_total = 0
         corner_total = 0
-        non_bevel_total = 0
         core_count = 0
         for dy in range(6):
             for dx in range(6):
                 idx = 4 * ((top + dy) * width + (left + dx))
                 diff = sum(abs(windows[idx + k] - sdk[idx + k]) for k in range(3))
-                if (dx, dy) not in bevel:
-                    non_bevel_total += diff
                 if 1 <= dx <= 4 and 1 <= dy <= 4:
                     core_total += diff
                     core_count += 1
@@ -155,15 +151,12 @@ def check_frame(spec, windows, sdk, width, height, dump):
         core_mean = core_total / (3 * core_count)
         cardinal_mean = cardinal_total / (3 * len(cardinal))
         corner_mean = corner_total / (3 * len(corners))
-        non_bevel_mean = non_bevel_total / (3 * (36 - len(bevel)))
         if core_mean > 4:
             raise AssertionError(f"{spec['id']}: dot core differs by {core_mean:.1f} levels, limit 4")
         if cardinal_mean > 8:
             raise AssertionError(f"{spec['id']}: dot cardinal edges differ by {cardinal_mean:.1f} levels, limit 8")
         if corner_mean > 20:
             raise AssertionError(f"{spec['id']}: dot corners differ by {corner_mean:.1f} levels, limit 20")
-        if non_bevel_mean > 20:
-            raise AssertionError(f"{spec['id']}: dot non-bevel differs by {non_bevel_mean:.1f} levels, limit 20")
         limit = 25
     else:
         limit = 40 if has_foreign_ink(spec) else 20

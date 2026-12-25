@@ -170,17 +170,20 @@ class BadgeComparison(unittest.TestCase):
         win6 = dot_frame(6, lambda x, y: bg if (x, y) in corners | bevel else fg)
         sdk6_bevel = dot_frame(6, lambda x, y: bg if (x, y) in corners else (blend(0.53) if (x, y) in bevel else fg))
         self.assertLessEqual(badge_window.check_frame(dot_spec, win6, sdk6_bevel, 20, 20, b""), 25)
-        sdk6_cardinal = dot_frame(6, lambda x, y: bg if (x, y) in corners | bevel else ((135, 189, 135, 255) if (x, y) in cardinal else fg))
-        with self.assertRaises(AssertionError):
+        sdk6_cardinal = dot_frame(6, lambda x, y: (25, 133, 25, 255) if (x, y) in cardinal else (bg if (x, y) in corners | bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot cardinal edges differ"):
             badge_window.check_frame(dot_spec, win6, sdk6_cardinal, 20, 20, b"")
-        sdk6_corner = dot_frame(6, lambda x, y: blend(0.20) if (x, y) in corners else (blend(0.45) if (x, y) in bevel else fg))
-        with self.assertRaises(AssertionError):
+        sdk6_corner = dot_frame(6, lambda x, y: blend(0.20) if (x, y) in corners else (bg if (x, y) in bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot corners differ"):
             badge_window.check_frame(dot_spec, win6, sdk6_corner, 20, 20, b"")
-        sdk6_core = dot_frame(6, lambda x, y: (100, 150, 100, 255) if (x, y) == (2, 2) else (bg if (x, y) in corners else (blend(0.53) if (x, y) in bevel else fg)))
-        with self.assertRaises(AssertionError):
+        sdk6_core = dot_frame(6, lambda x, y: (20, 128, 20, 255) if 1 <= x <= 4 and 1 <= y <= 4 else (bg if (x, y) in corners | bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot core differs"):
             badge_window.check_frame(dot_spec, win6, sdk6_core, 20, 20, b"")
+        sdk6_bevel_bad = dot_frame(6, lambda x, y: (135, 135, 135, 255) if (x, y) in bevel else (bg if (x, y) in corners else fg))
+        with self.assertRaisesRegex(AssertionError, "the badge differs"):
+            badge_window.check_frame(dot_spec, win6, sdk6_bevel_bad, 20, 20, b"")
         dot4_spec = self.specs["info_badge-Success-dot"]
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, "limit 20"):
             badge_window.check_frame(dot4_spec, dot_frame(4, lambda x, y: fg), dot_frame(4, lambda x, y: (36, 144, 36, 255)), 20, 20, b"")
 
 
