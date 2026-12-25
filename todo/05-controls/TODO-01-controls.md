@@ -996,7 +996,7 @@ Month, year and decade with one or more chosen days.
 
 > **Started:** 2026-12-25T14:48Z
 
-**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A program gives any number as a day, limits that are turned round, and more chosen or blocked days than it gave room for. Memory is the caller's: the view keeps the days as runs in the buffer that the program gives, and what does not fit is refused whole. The user's locale can lack a name or hold one that is long. A listener may end the view, change its limits or choose other days while it is told. No files, links or network.
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A program gives any number as a day, limits that are turned round, and any number of chosen days. The user's locale can lack a name or hold one that is long. A listener may end the view, change its limits or choose other days while it is told. No files, links or network.
 
 **Build order:**
 
