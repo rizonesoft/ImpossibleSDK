@@ -37,7 +37,7 @@ title: "TODO-01 -- Controls"
 | 3 | §3 | Pop-ups, flyouts and light dismissal | §1, §5, D01 T01 §12, D01 T01 §15, D07 T01 §1 | [x] |
 | 4 | §4 | Commands and data lists | §1 | [x] |
 | 5 | §5 | Automation peers and inventory ids | §1 | [x] |
-| 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [ ] |
+| 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [x] |
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
 | 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [ ] |
@@ -329,9 +329,12 @@ The single-part buttons beyond the standard one, with icon and text content.
 - [x] Answer each item of §2 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; split and drop-down buttons are owned by §32, and §2 joins the required sections in `tools/check_roadmap.py`. Done when: `python3 tools/check_roadmap.py` passes, each answer names a test, a need or a reason, and an emptied answer fails it. Cheaper substitute: a summary.
 - [x] Describe the kinds in `docs/guide/button.md`, each piece of code taken from a program that the build compiles. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: comments in the header.
 - [x] Cut a text that is too wide at the room within border and padding, from the side where reading begins, in `draw_text` of `ui/controls/button.c`. Done when: `button-LongLabel` and `button-LongLabelRtl` of `reference/cases/buttons.json` have WinUI's picture, and nothing is painted beside a button when the memory for the cut is missing. Cheaper substitute: a text over what stands beside the button.
-- [ ] Commit: `controls: repeat, toggle and hyperlink buttons`
+- [x] Commit: `controls: repeat, toggle and hyperlink buttons`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is taken back, and the pushed Build passes on Linux and Windows with every live comparison of `reference/cases/buttons.json`.
+
+> **Verified:** 2026-12-25 | §6 | 32fb8a825838b0528e3ea7eb00e9c57322cca0ac
+> **Review:** `docs/reviews/d05-t01-s6.json`
 
 ## 7. Check box
 
