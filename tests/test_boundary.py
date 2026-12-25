@@ -2045,8 +2045,11 @@ class UntypedPointerMarkers(unittest.TestCase):
         spec.loader.exec_module(site_build)
         built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
         site = site_build.Site(ROOT, built, run=False)
+        # No work list: it takes minutes on Windows, and these two pages have nothing of it.
+        site._plan, site.state = {"sections": [], "phases": {}}, lambda row: "Planned"
         site.assemble(build_examples=False)
-        self.assertEqual(site.faults, [], "\n".join(site.faults))
+        faults = [f for f in site.faults if not f.startswith("README.md: the status part")]  # it comes from the work list, and the Site job holds it
+        self.assertEqual(faults, [], "\n".join(faults))
         base_html = site.files["docs/api-base.html"]
         for sym in ("IM_MEMORY", "IM_CONTEXT"):
             m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)

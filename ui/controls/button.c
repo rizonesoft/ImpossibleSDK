@@ -243,6 +243,7 @@ static void update_repeat(im_button *btn, uint32_t now_ms) {
 }
 
 static void end_press(im_button *btn) {
+    btn->key_cancelled |= btn->key_pressed;
     btn->pointer_pressed = false;
     btn->pressed = false;
     btn->key_pressed = false;
@@ -292,6 +293,8 @@ static im_button_check next_check(const im_button *btn) {
 }
 
 /* OnClick of the kind: the new state, the click, the command as it is after the click, and the address as it is then.
+   As in WinUI (ButtonBase::OnClick), a button that its own click disables still finishes that click: a program does so
+   against a second one. What is to stop is the command, or the address.
    Returns false when the program destroyed the button. */
 static bool fire_click(im_button *btn, uint32_t now_ms, bool by_peer) {
     if (btn->kind == IM_BUTTON_KIND_TOGGLE && !change_check(btn, next_check(btn), now_ms, by_peer)) return false;
@@ -635,6 +638,10 @@ bool im_button_set_hover(im_button *btn, bool hovered, uint32_t now_ms) {
 
 static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, bool *out_repaint) {
     if (btn->click_mode == IM_CLICK_HOVER) return false;
+    if (ev->key == IM_VK_SPACE || ev->key == IM_VK_RETURN) {
+        if (ev->key_repeat && btn->key_cancelled) return true;
+        btn->key_cancelled = false;
+    }
     if (btn->kind == IM_BUTTON_KIND_REPEAT && ev->key == IM_VK_SPACE) {
         btn->repeat_by_key = true;
         update_repeat(btn, now_ms);
@@ -643,6 +650,7 @@ static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, 
         if (!btn->key_pressed) return false;
         btn->pressed = false;
         btn->key_pressed = false;
+        btn->key_cancelled = true;
         btn->repeat_by_key = false; /* or an Enter after this would click again and again */
         update_repeat(btn, now_ms);
         (void)sync_visual_state(btn, now_ms);
@@ -683,12 +691,21 @@ static im_rect on_touch(im_rect bounds) { return im_touch_target(bounds, IM_TOUC
 
 static bool on_pen(const im_input_event *ev) { return im_input_pen_is_tip(ev); }
 
+/* A finger or a pen that nothing pressed with brought the pointer here and is gone. */
+static bool contact_gone(im_button *btn, const im_input_event *ev, uint32_t now_ms, bool *out_repaint) {
+    if (btn->pointer_pressed || !btn->pointer_over || ev->device == IM_DEVICE_MOUSE || ev->pointer_id != btn->active_pointer_id) return false;
+    (void)set_over(btn, false, now_ms);
+    if (out_repaint) *out_repaint = true;
+    return true;
+}
+
 static bool on_pointer(im_button *btn, const im_input_event *ev, im_rect bounds, im_fixed scale,
                        im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
     bool ours = btn->pointer_pressed && ev->pointer_id == btn->active_pointer_id;
     im_rect target = ev->device == IM_DEVICE_TOUCH ? on_touch(bounds) : bounds;
     bool inside = rect_contains_point(target, dev_to_logical(ev->dev_x, scale), dev_to_logical(ev->dev_y, scale));
 
+    if (inside && !btn->pointer_over && !btn->pointer_pressed && ev->device != IM_DEVICE_MOUSE) btn->active_pointer_id = ev->pointer_id;
     switch (ev->kind) {
     case IM_INPUT_POINTER_LEAVE:
     case IM_INPUT_POINTER_MOVE: {
@@ -727,7 +744,7 @@ static bool on_pointer(im_button *btn, const im_input_event *ev, im_rect bounds,
     }
 
     case IM_INPUT_POINTER_UP: {
-        if (!ours) return false;
+        if (!ours) return ev->device == IM_DEVICE_TOUCH && contact_gone(btn, ev, now_ms, out_repaint); /* a pen is still over it */
         bool click = btn->pressed && !btn->key_pressed && btn->click_mode == IM_CLICK_RELEASE &&
                      (inside || btn->kind == IM_BUTTON_KIND_REPEAT);
         btn->pointer_pressed = false;
@@ -758,7 +775,7 @@ bool im_button_handle_event(im_button *btn, const im_input_event *ev, im_rect bo
         return false;
     }
     if (ev->kind == IM_INPUT_POINTER_CANCEL) {
-        if (!ours) return false;
+        if (!ours) return contact_gone(btn, ev, now_ms, out_repaint);
         btn->pointer_pressed = false;
         btn->pressed = false;
         btn->repeat_by_pointer = false;

@@ -4,6 +4,9 @@
 #include "text.h"
 
 #define U(n) ((im_fixed)((n) * IM_ONE))
+#define OPENED "Opened"
+#define REFUSED "Refused: allow links first"
+#define NOT_YET "Not opened yet"
 #define ADDRESS "https://github.com/rizonesoft/ImpossibleSDK"
 
 static size_t length(const char *text) {
@@ -19,11 +22,22 @@ static void add_one(im_button *button, IM_CONTEXT void *context) {
     im_command_notify_can_execute_changed(&page->clear);
 }
 
+/* The link's peer says what became of it, and how it can be opened, as the page does beside it. */
+static void link_says(gallery_buttons *page, const char *text, im_peer_notification_kind kind) {
+    const im_peer_id link = page->ids[GALLERY_LINK];
+    (void)im_peer_set_help_text(&page->peers, link, text, length(text));
+    (void)im_peer_raise_notification(&page->peers, link, kind, IM_NOTIFY_MOST_RECENT, text, length(text), "link");
+}
+
 static bool open_link(im_button *button, const char *address, size_t size, IM_CONTEXT void *context) {
     gallery_buttons *page = context;
     (void)button; (void)size;
-    if (page->buttons[GALLERY_TOGGLE].check != IM_BUTTON_ON) return false;
+    if (page->buttons[GALLERY_TOGGLE].check != IM_BUTTON_ON) {
+        link_says(page, REFUSED, IM_NOTIFY_ACTION_ABORTED);
+        return false;
+    }
     page->opened = address; /* a program would hand it to the system here */
+    link_says(page, OPENED, IM_NOTIFY_ACTION_COMPLETED);
     return true;
 }
 
@@ -115,7 +129,7 @@ bool gallery_buttons_open(gallery_buttons *page, im_allocator alloc, const im_pa
         ok = im_button_create_peer(&page->buttons[i], &page->peers, window, &page->ids[i]) == IM_PEER_OK &&
              im_peer_set_bounds(&page->peers, page->ids[i], page->nodes[i]->absolute_rect) == IM_PEER_OK;
     }
-    return ok;
+    return ok && im_peer_set_help_text(&page->peers, page->ids[GALLERY_LINK], NOT_YET, sizeof NOT_YET - 1u) == IM_PEER_OK;
 }
 
 /* Also for a page that did not open. */
@@ -178,7 +192,7 @@ const char *gallery_buttons_says(gallery_buttons *page, int button, char *out, s
         return out;
     case GALLERY_TOGGLE: return checks[page->buttons[GALLERY_TOGGLE].check];
     case GALLERY_LINK:
-        return link->open_result == IM_BUTTON_OPENED ? "Opened" : link->open_result == IM_BUTTON_OPEN_REFUSED ? "Refused: allow links first" : "Not opened yet";
+        return link->open_result == IM_BUTTON_OPENED ? OPENED : link->open_result == IM_BUTTON_OPEN_REFUSED ? REFUSED : NOT_YET;
     default: return im_command_can_execute(&page->clear, NULL) ? "The default button" : page->clear.description;
     }
 }

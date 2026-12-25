@@ -40,7 +40,7 @@ One type, `im_button`, is four kinds. `im_button_init_kind` picks one, and `im_b
 
 Run `gallery --buttons` to try all four. The text of every kind can have a symbol before it, and `im_button_set_name` names a symbol that stands alone for a screen reader. Keep the memory of a label, a name and an address until you set another: the button does not copy them.
 
-A repeat button ends its own repeating when your click disables it. This is the gallery's, which counts to ten:
+A repeat button ends its own repeating when your click disables it. The click that disables a button is still finished, with its command and address, as in WinUI, so you can disable a button in its click against a second one. This is the gallery's, which counts to ten:
 
 ```c from=samples/gallery/buttons.c
     page->count++;
@@ -50,9 +50,20 @@ A repeat button ends its own repeating when your click disables it. This is the 
 A hyperlink button opens nothing by itself. Your function gets the address, and what it returns stays in `open_result`, so your program can say that a link was refused:
 
 ```c from=samples/gallery/buttons.c
-    if (page->buttons[GALLERY_TOGGLE].check != IM_BUTTON_ON) return false;
+    if (page->buttons[GALLERY_TOGGLE].check != IM_BUTTON_ON) {
+        link_says(page, REFUSED, IM_NOTIFY_ACTION_ABORTED);
+        return false;
+    }
     page->opened = address; /* a program would hand it to the system here */
+    link_says(page, OPENED, IM_NOTIFY_ACTION_COMPLETED);
     return true;
+```
+
+Tell a screen reader too, with what the user can do about it. The gallery sets the link's help text and raises a notification:
+
+```c from=samples/gallery/buttons.c
+    (void)im_peer_set_help_text(&page->peers, link, text, length(text));
+    (void)im_peer_raise_notification(&page->peers, link, kind, IM_NOTIFY_MOST_RECENT, text, length(text), "link");
 ```
 
 A command of `ui/command.h` gives a button its label, its symbol and whether it can be used. While it can not, a screen reader reads the command's description as the reason. Enter reaches the default button of a scope from anywhere on the page, unless the button with the focus takes it:

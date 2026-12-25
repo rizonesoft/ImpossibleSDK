@@ -94,7 +94,8 @@ typedef struct im_button {
     bool pointer_pressed;        /* the pointer of active_pointer_id is down and belongs to this button */
     bool pressed;                /* WinUI's IsPressed: what a release clicks */
     bool key_pressed;            /* Space or Enter went down here and is not up yet */
-    uint32_t active_pointer_id;
+    bool key_cancelled;          /* such a press ended before its key came up: the key's repeats start no new one */
+    uint32_t active_pointer_id;  /* the pointer that is down, or the finger or pen that is over it */
 
     bool repeat_by_pointer;
     bool repeat_by_key;

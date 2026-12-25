@@ -25,6 +25,17 @@ static im_peer_info peer(int which) {
     CHECK(im_peer_get_info(&page.peers, page.ids[which], &info) == IM_PEER_OK);
     return info;
 }
+/* What a screen reader hears of the link, and what it finds there afterwards. */
+static char heard[64];
+static void hears(im_peer_tree *tree, const im_peer_event *e, void *ctx) {
+    (void)tree; (void)ctx;
+    if (e->kind == IM_PEER_EVENT_NOTIFICATION && e->peer == page.ids[GALLERY_LINK]) snprintf(heard, sizeof heard, "%.*s", (int)e->new_text_len, e->new_text);
+}
+static bool tells(const char *want) {
+    const bool ok = !strcmp(heard, want) && !strcmp(peer(GALLERY_LINK).help_text, want);
+    heard[0] = 0;
+    return ok && says(GALLERY_LINK, want);
+}
 static bool send(im_input_event_kind kind, uint32_t key, int x, int y, uint32_t now) {
     return gallery_buttons_input(&page, &(im_input_event){.kind = kind, .key = key, .dev_x = x * IM_ONE, .dev_y = y * IM_ONE, .timestamp_ms = now});
 }
@@ -72,12 +83,14 @@ int main(int argc, char **argv) {
 
     /* An address refused, three states in turn, and the address opened in the one that allows it. */
     im_peer_toggle_state state;
-    CHECK(says(GALLERY_LINK, "Not opened yet") && invoke(GALLERY_LINK) && says(GALLERY_LINK, "Refused: allow links first") && !page.opened);
+    uint64_t listener = 0u;
+    CHECK(im_peer_add_listener(&page.peers, hears, NULL, &listener) == IM_PEER_OK && !strcmp(peer(GALLERY_LINK).help_text, "Not opened yet"));
+    CHECK(says(GALLERY_LINK, "Not opened yet") && invoke(GALLERY_LINK) && tells("Refused: allow links first") && !page.opened);
     CHECK(toggle() && im_peer_get_toggle_state(&page.peers, page.ids[GALLERY_TOGGLE], &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_ON);
     CHECK(says(GALLERY_TOGGLE, "On: links are opened"));
-    CHECK(invoke(GALLERY_LINK) && says(GALLERY_LINK, "Opened") && page.opened && !strncmp(page.opened, "https://", 8u));
+    CHECK(invoke(GALLERY_LINK) && tells("Opened") && page.opened && !strncmp(page.opened, "https://", 8u));
     CHECK(toggle() && im_peer_get_toggle_state(&page.peers, page.ids[GALLERY_TOGGLE], &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_INDETERMINATE);
-    CHECK(says(GALLERY_TOGGLE, "Neither: links are refused") && invoke(GALLERY_LINK) && says(GALLERY_LINK, "Refused: allow links first"));
+    CHECK(says(GALLERY_TOGGLE, "Neither: links are refused") && invoke(GALLERY_LINK) && tells("Refused: allow links first"));
     CHECK(toggle() && im_peer_get_toggle_state(&page.peers, page.ids[GALLERY_TOGGLE], &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_OFF);
 
     /* Tab goes through the buttons, and Enter is the focused one's then. */

@@ -65,6 +65,10 @@ static bool key(im_button *b, im_input_event_kind kind, uint32_t vk, uint32_t no
     im_input_event e = {.kind = kind, .key = vk, .timestamp_ms = now};
     return im_button_handle_event(b, &e, BOX, IM_ONE, NULL, now, NULL);
 }
+static bool held(im_button *b, uint32_t vk, uint32_t now) { /* what a key that stays down sends again and again */
+    im_input_event e = {.kind = IM_INPUT_KEY_DOWN, .key = vk, .key_repeat = true, .timestamp_ms = now};
+    return im_button_handle_event(b, &e, BOX, IM_ONE, NULL, now, NULL);
+}
 #define DOWN IM_INPUT_POINTER_DOWN
 #define UP   IM_INPUT_POINTER_UP
 #define MOVE IM_INPUT_POINTER_MOVE
@@ -223,6 +227,20 @@ static void test_repeat(void) {
     (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 9991u);
     (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 9992u);
     LOG("");
+    /* Nor does a Space that stays down after its press was cancelled begin again: by Escape, by disabling. */
+    for (int way = 0; way < 2; way++) {
+        (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 9993u);
+        CHECK(held(b, IM_VK_SPACE, 9993u)); /* it is still its own */
+        LOG("click");
+        if (way) { im_button_set_enabled(b, false, 9994u); im_button_set_enabled(b, true, 9994u); }
+        else (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_ESCAPE, 9994u);
+        CHECK(held(b, IM_VK_SPACE, 9995u) && !b->key_pressed && !b->repeat_armed && im_button_visual_state(b) != IM_PRESSED);
+        (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 9996u);
+        LOG("");
+        (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 9997u);
+        (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 9998u);
+        LOG("click");
+    }
     /* The program's own times, and disabling. */
     im_button_set_repeat(b, true, 100u, 20u);
     (void)mouse(b, DOWN, 50, 10000u);
@@ -593,6 +611,24 @@ static void test_callbacks(void) {
     LOG("click");
     RUN(b, 0u, 2000u, "");
     im_button_destroy(b);
+    /* A click that disables its button is still finished, as WinUI does it, and there is no second one. */
+    im_command_init(&c, heap);
+    im_command_set_handlers(&c, ran, NULL, NULL, NULL);
+    b = fresh(IM_BUTTON_KIND_HYPERLINK);
+    b->on_open = open_it;
+    b->on_click = no_more;
+    takes = true;
+    CHECK(im_button_set_address(b, "a:b", 3u) && im_button_set_command(b, &c, NULL, 0u));
+    press(b);
+    LOG("click run open");
+    press(b);
+    CHECK(!im_button_click(b, 2u));
+    LOG("");
+    im_button_set_enabled(b, true, 3u);
+    press(b);
+    LOG("click run open");
+    im_button_destroy(b);
+    im_command_destroy(&c);
 }
 
 /* The pixels that the content of a button draws: what differs from the same button without any. */
@@ -787,10 +823,11 @@ static bool to_buttons(im_routed_event *e, void *ctx) {
     if (e->input.kind == IM_INPUT_POINTER_LEAVE && drop) { im_node *n = drop; drop = NULL; im_tree_destroy_subtree(n->owner_tree, n); }
     return im_button_handle_event(b, &e->input, b->node->absolute_rect, IM_ONE, NULL, clock_ms, &paint);
 }
-static void go(im_input_router *r, im_pointer_device device, int x) {
-    im_input_event e = {.kind = MOVE, .device = device, .pointer_id = 1u, .dev_x = U(x), .dev_y = U(20), .timestamp_ms = clock_ms};
+static void send(im_input_router *r, im_input_event_kind kind, im_pointer_device device, int x) {
+    im_input_event e = {.kind = kind, .pointer_valid_mask = 0xFFu, .device = device, .pointer_id = 1u, .dev_x = U(x), .dev_y = U(20), .timestamp_ms = clock_ms};
     (void)im_input_route(r, &e);
 }
+static void go(im_input_router *r, im_pointer_device device, int x) { send(r, MOVE, device, x); }
 static void test_from_one_to_another(void) {
     im_tree tree;
     im_input_router router;
@@ -830,6 +867,24 @@ static void test_from_one_to_another(void) {
     CHECK(one.pointer_over && router.hovered == n[0]);
     go(&router, IM_DEVICE_MOUSE, 500);
     CHECK(!one.pointer_over && panel_left == 1 && router.hovered == root);
+    /* A finger or a pen that is gone leaves no button that repeats, and the next one clicks again. */
+    said[0] = 0;
+    for (int way = 0; way < 6; way++) {
+        const im_pointer_device device = way < 3 ? IM_DEVICE_TOUCH : IM_DEVICE_PEN;
+        clock_ms = 10000u * (uint32_t)(way + 1);
+        if (device == IM_DEVICE_PEN) go(&router, device, 50); /* a pen is over it before it touches */
+        send(&router, DOWN, device, 50);
+        LOG("click");
+        CHECK(one.pointer_over && im_button_visual_state(&one) == IM_PRESSED);
+        RUN(&one, clock_ms, clock_ms + 520u, way == 0 ? "10500" : way == 1 ? "20500" : way == 2 ? "30500" : way == 3 ? "40500" : way == 4 ? "50500" : "60500");
+        clock_ms += 520u;
+        if (way % 3 == 0) send(&router, UP, device, 50);
+        if (way % 3 == 1) send(&router, IM_INPUT_POINTER_CANCEL, device, 50);
+        if (way % 3 == 2) { send(&router, MOVE, device, 500); send(&router, UP, device, 500); }
+        if (way == 3) { CHECK(one.pointer_over); send(&router, IM_INPUT_POINTER_LEAVE, device, 50); } /* a pen that is up is still over it */
+        CHECK(!one.pointer_over && !one.repeat_armed && im_button_visual_state(&one) == IM_REST);
+        RUN(&one, clock_ms, clock_ms + 2000u, "");
+    }
     /* What the pointer comes to is gone when the one that it left has heard of it. */
     go(&router, IM_DEVICE_MOUSE, 50);
     drop = n[1];
