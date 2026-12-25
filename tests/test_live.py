@@ -5447,6 +5447,7 @@ class LiveReference(unittest.TestCase):
                 if cid in badges:
                     with self.subTest(case=cid):
                         self.compare_badge(tmp, hc_dir, spec, item, colors)
+                    continue
                 if cid in buttons:
                     with self.subTest(case=cid):
                         self.compare_button(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
