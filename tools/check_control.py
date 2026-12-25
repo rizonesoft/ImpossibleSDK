@@ -424,12 +424,13 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
                 p_src = ROOT / "ui" / peer_c
                 if p_src.is_file():
                     _shutil.copy2(p_src, dst / "ui" / peer_c)
-    pd_src = root / "tools" / "private_desktop.py"
-    if not pd_src.is_file():
-        pd_src = ROOT / "tools" / "private_desktop.py"
-    if pd_src.is_file():
-        (dst / "tools").mkdir(parents=True, exist_ok=True)
-        _shutil.copy2(pd_src, dst / "tools" / "private_desktop.py")
+    for tool in ("private_desktop.py", "kit_objects.py"):
+        src = root / "tools" / tool
+        if not src.is_file():
+            src = ROOT / "tools" / tool
+        if src.is_file():
+            (dst / "tools").mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(src, dst / "tools" / tool)
     uni_dir = root / "parts" / "unicode"
     if not uni_dir.is_dir():
         uni_dir = ROOT / "parts" / "unicode"

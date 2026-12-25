@@ -62,6 +62,7 @@ class ScrollBarTemplate(unittest.TestCase):
 
 class ScrollBarBehaviour(unittest.TestCase):
     def test_scroll_bar(self):
+        import kit_objects
         import private_desktop
 
         cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
@@ -70,9 +71,8 @@ class ScrollBarBehaviour(unittest.TestCase):
         unicode_dir = ROOT / "parts/unicode"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("bar.exe" if os.name == "nt" else "bar")
-            command = [cc, "-std=c23", "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
-                       *(str(ROOT / "ui" / path) for path in sources),
-                       str(unicode_dir / "unicode.c"), str(unicode_dir / "unicode_data.c"),
+            kit = [*(ROOT / "ui" / path for path in sources), unicode_dir / "unicode.c", unicode_dir / "unicode_data.c"]
+            command = [cc, "-std=c23", *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit, td, ["-std=c23"]),
                        str(ROOT / "samples/gallery/scroll_bar.c"), str(ROOT / "tests/fixtures/scroll_bar.c"),
                        *(() if os.name == "nt" else ("-lm",)), "-o", str(exe)]
             for cmd in (command, [str(exe)]):

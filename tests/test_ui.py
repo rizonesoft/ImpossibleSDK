@@ -11021,19 +11021,20 @@ class ControlsContractTests(unittest.TestCase):
             return real(command, **more)
 
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder) / "root"
+            root, kept = Path(folder) / "root", Path(folder) / "kept"
             for part in ("ui", "parts/unicode", "tests/fixtures", "samples/gallery"):
                 shutil.copytree(ROOT / part, root / part)
             changed = root / "ui/controls/button.c"
-            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.subprocess, "run", counted), \
-                    mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=folder):
+            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
+                    mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=str(kept)):
                 (Path(folder) / "out").mkdir()
+                kept.mkdir()
                 control.built("button_kinds", Path(folder) / "out")
                 first = len(made)
                 made.clear()
                 changed.write_text(changed.read_text(encoding="utf-8") + "\nint im_changed_here;\n", encoding="utf-8")
                 control.built("button_kinds", Path(folder) / "out")
-                self.assertEqual(sorted(Path(p).as_posix().rsplit("root/", 1)[1] for p in made), ["tests/fixtures/button_kinds.c", "ui/controls/button.c"])
+                self.assertEqual(sorted(Path(p).as_posix().rsplit("root/", 1)[1] for p in made), ["ui/controls/button.c"])
                 self.assertGreater(first, 20)
                 made.clear()
                 header = root / "ui/engine.h"

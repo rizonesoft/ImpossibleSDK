@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/winui"))
 import templates
 sys.path.insert(0, str(ROOT / "tools"))
+import kit_objects
 import private_desktop
 
 
@@ -77,8 +78,7 @@ class MenuBehaviour(unittest.TestCase):
         sources.extend(str(unicode_dir / name) for name in ("unicode.c", "unicode_data.c"))
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("menu.exe" if os.name == "nt" else "menu")
-            command = [cc, "-I", str(ROOT), "-I", str(ROOT / "ui"), "-I", str(unicode_dir),
-                       *sources, str(ROOT / "tests/fixtures/menu.c"), "-o", str(exe)]
+            command = [cc, *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, sources, td), str(ROOT / "tests/fixtures/menu.c"), "-o", str(exe)]
             for cmd in (command, [str(exe), str(ROOT / "fonts/selawk.ttf")]):
                 result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
