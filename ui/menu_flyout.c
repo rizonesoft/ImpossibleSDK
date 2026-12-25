@@ -291,10 +291,11 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
     }
 }
 
-void im_menu_flyout_set_palette(im_menu_flyout *f, const im_palette *palette) {
-    if (!f || !palette) return;
+bool im_menu_flyout_set_palette(im_menu_flyout *f, const im_palette *palette) {
+    if (!f || !palette || (unsigned)palette->theme > IM_CONTRAST) return false;
     f->options.palette = *palette;
     for (size_t i=0; i<f->depth; ++i) f->levels[i]->menu.options.palette = *palette;
+    return true;
 }
 
 void im_menu_flyout_close(im_menu_flyout *f) {
@@ -409,14 +410,19 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         if (!again) break;
     }
     im_menu *m = &level->menu;
-    im_menu_options options = f->options;
+    /* A submenu looks like the menu it opens from, whatever the application has set for the next opening since. */
+    im_menu_options options = d ? f->levels[d-1]->menu.options : f->options;
     int64_t width = (int64_t)f->work.right - f->work.left;
     int64_t height = (int64_t)f->work.bottom - f->work.top;
     if (width <= 0 || height <= 0) goto fail;
     if (width < options.max_width) options.max_width = (im_fixed)width;
     if (height < options.max_height) options.max_height = (im_fixed)height;
-    if (d) options.keyboard_open = f->keyed;
+    if (d) {
+        options.keyboard_open = f->keyed;
+        options.pointer_open = !f->keyed;
+    }
     /* The pop-up paints the ground of a level, acrylic or solid, and blends it in as the level opens. */
+    if (options.live_acrylic && !d) options.fallback_light = options.fallback_dark = 0;
     options.live_acrylic = true;
     if (!im_menu_show(m,&options,level->items,count,level->rows,action,level)) goto fail;
     if (!bind_keys(level)) goto fail;
@@ -442,8 +448,7 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         .initial_focus_peer=m->focus>=count ? IM_PEER_NONE :
             (!d && options.pointer_open && m->items[m->focus].kind==IM_MENU_SPLIT) ? m->peer : m->rows[m->focus].peer,
         .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level,
-        .palette=&m->options.palette,.fallback_light=f->options.live_acrylic ? 0u : options.fallback_light,
-        .fallback_dark=f->options.live_acrylic ? 0u : options.fallback_dark
+        .palette=&m->options.palette,.fallback_light=options.fallback_light,.fallback_dark=options.fallback_dark
     };
     if (!im_popup_mgr_open(f->manager,&desc,f->now_ms,&level->popup) ||
         !im_popup_mgr_is_open(f->manager,level->popup)) goto fail;

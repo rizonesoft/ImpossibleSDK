@@ -213,7 +213,7 @@ static int check_ground_and_opening(im_menu_options o) {
     for (int k=0; k<4; ++k) {
         static const uint32_t want[4] = {0x2b323c,0x102030,0x2b323c,0xf9fbfd};
         static const int next[4] = {1,2,1,0};
-        im_menu_flyout_set_palette(&f,&palettes[next[k]]);
+        CHECK(im_menu_flyout_set_palette(&f,&palettes[next[k]]));
         CHECK(shoot(&manager,palettes[0],shot) && shot[spot] == want[k]);
         CHECK(f.levels[0]->menu.focus == 2 && f.levels[0]->menu.offset == D(20) && f.options.palette.theme == palettes[next[k]].theme);
     }
@@ -254,17 +254,36 @@ static int check_ground_and_opening(im_menu_options o) {
     CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && menu->focus == 1 && !menu->offset);
     CHECK(shoot(&manager,palettes[0],plain) && !memcmp(plain,shot,sizeof(shot)));
     /* The key that opens a submenu shows its focus. The pointer that opens it does not. */
-    menu->focus = 3;
+    key.key = IM_VK_DOWN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && im_menu_flyout_input(&f,&key,IM_ONE) && menu->focus == 3);
+    /* Where the left side of the frame of this row is. */
+    im_rect row = menu->rows[3].bounds;
+    int mark = ((f.levels[0]->bounds.top+(row.top+row.bottom)/2-menu->offset)/IM_ONE)*SHOT_W+f.levels[0]->bounds.left/IM_ONE+2;
+    CHECK(shoot(&manager,palettes[0],plain) && plain[mark] != 0xf9fbfd);
+    im_fixed place = menu->offset;
+    f.options.fallback_light = 0xff0000ff; /* for the next opening */
     key.key = IM_VK_RIGHT;
     CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2 && f.levels[1]->menu.keyboard);
-    f.options.fallback_light = 0xfff9fbfd;
-    CHECK(shoot(&manager,palettes[0],shot));
     im_rect low = f.levels[1]->bounds;
-    CHECK(shot[(low.top/IM_ONE+14)*SHOT_W+low.right/IM_ONE-10] == 0xf9fbfd);
+    int inner = (low.top/IM_ONE+14)*SHOT_W+low.right/IM_ONE-10;
+    int child_mark = (low.top/IM_ONE+(low.bottom-low.top)/(2*IM_ONE))*SHOT_W+low.left/IM_ONE+2;
+    /* One frame at a time, in the submenu now. A new theme reaches both levels and moves neither. */
+    for (int k=0; k<4; ++k) {
+        static const uint32_t want[4] = {0xf9fbfd,0x2b323c,0x102030,0xf9fbfd};
+        static const int next[4] = {0,1,2,0};
+        CHECK(im_menu_flyout_set_palette(&f,&palettes[next[k]]) && shoot(&manager,palettes[0],shot));
+        CHECK(shot[inner] == want[k] && shot[child_mark] != want[k] && shot[mark] == want[k]);
+        CHECK(menu->focus == 3 && menu->offset == place && f.levels[1]->menu.focus == 0 && f.depth == 2);
+    }
+    im_palette wrong = palettes[1];
+    wrong.theme = (im_theme)3;
+    CHECK(!im_menu_flyout_set_palette(&f,&wrong) && !im_menu_flyout_set_palette(&f,NULL));
+    CHECK(shoot(&manager,palettes[0],shot) && shot[inner] == 0xf9fbfd && f.options.palette.theme == IM_LIGHT);
     /* The item takes its frame back with the key that closes the submenu, and without it under a pointer. */
-    menu->keyboard = false;
     key.key = IM_VK_LEFT;
-    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 1 && menu->keyboard && menu->focus == 3);
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 1 && menu->focus == 3);
+    CHECK(shoot(&manager,palettes[0],shot) && !memcmp(plain,shot,sizeof(shot)));
+    f.options.fallback_light = 0xfff9fbfd;
     im_menu_flyout_close(&f);
     key.key = 0x5d;
     CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1);
@@ -282,9 +301,19 @@ static int check_ground_and_opening(im_menu_options o) {
     CHECK(shoot(&manager,palettes[0],shot) && memcmp(plain,shot,sizeof(shot)));
     /* Opened by a pointer, the first arrow shows the frame, and so does the submenu that a key opens. */
     menu = &f.levels[0]->menu;
-    menu->focus = 3;
+    over.timestamp_ms = 800;
+    over.dev_x = f.levels[0]->bounds.left+more.left+D(8);
+    over.dev_y = f.levels[0]->bounds.top+more.top+D(4);
+    CHECK(im_menu_flyout_input(&f,&over,IM_ONE) && im_menu_flyout_tick(&f,f.levels[0]->popup,1300) && f.depth == 2);
+    CHECK(!menu->keyboard && !f.levels[1]->menu.keyboard);
+    key.key = IM_VK_LEFT;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 1 && menu->keyboard && menu->focus == 3);
     key.key = IM_VK_RIGHT;
-    CHECK(!menu->keyboard && im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2 && f.levels[1]->menu.keyboard);
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2 && f.levels[1]->menu.keyboard);
+    im_menu_flyout_close(&f);
+    /* A program that sets both flags has a pointer opening. */
+    f.options.keyboard_open = f.options.pointer_open = true;
+    CHECK(im_menu_flyout_open(&f,at,1400) && !f.levels[0]->menu.keyboard);
     im_menu_flyout_close(&f);
 
     /* Enter runs the first command at once, however many rows before it cannot be chosen. */

@@ -59,7 +59,8 @@ typedef struct im_menu_options {
     bool pointer_open;
     /* Retain WinUI's inner touch minimum even when the viewport clips split buttons. */
     bool keep_touch_minimum;
-    /* Set when a key opens the menu: the first enabled item then shows its focus frame at once. The context handler sets it for you. */
+    /* Set when a key opens the menu: the first enabled item then shows its focus frame at once. The context handler sets it for you.
+       It does nothing together with pointer_open. */
     bool keyboard_open;
     /* 0xAARRGGBB of the presenter and its scroll edges while acrylic is not drawn, in a light and a dark palette, zero for the
        theme's own. Each menu copies its own as it opens. A contrast theme takes neither. */
