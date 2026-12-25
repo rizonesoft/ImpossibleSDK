@@ -524,6 +524,7 @@ Pictures between programs, through the SDK's own readers and writers.
 - [ ] Refuse a picture beyond the caller's limit or with wrong sizes in `src/clipboard_picture.c`. Done when: planted blocks are refused before any allocation. Cheaper substitute: trusting the header.
 - [ ] Take and give pictures in drags in `src/drag_picture.c`. Done when: another program receives one and gives one. Cheaper substitute: the clipboard only.
 - [ ] Make the bytes only when they are asked for in `src/clipboard_picture.c`. Done when: copying a 100 megapixel picture returns at once. Cheaper substitute: at copying.
+- [ ] Copy and paste without holding up the window in `include/impossible/clipboard.h`: while another program holds the clipboard, the program is told and asks again from its own timer. Done when: `tests/fixtures/test_clipboard_isolated.c` holds the clipboard for a second and no call on the window's thread takes 16 ms. Cheaper substitute: waiting half a second.
 - [ ] Commit: `windows: pictures on the clipboard and in drags`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

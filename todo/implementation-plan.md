@@ -236,7 +236,7 @@ Sections: 127 | Checklist items: 1234
 
 ### Phase 4: Formats and services
 
-Sections: 49 | Checklist items: 269
+Sections: 49 | Checklist items: 270
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -278,7 +278,7 @@ Sections: 49 | Checklist items: 269
 | [ ]    | D07 T01 §13 | Sound recording                                    | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                                   | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links                | windows-host                  | 7     |
-| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags             | windows-host, display-session | 6     |
+| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags             | windows-host, display-session | 7     |
 | [ ]    | D07 T01 §18 | Durable document saving                            | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                            | windows-host                  | 3     |
 | [ ]    | D07 T01 §46 | Interface sounds of the Windows host               | windows-host                  | 5     |
@@ -371,4 +371,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 133/307 verified sections, 74 ready to run now.
 
-Checklist: 859/2212 items completed (includes Commit items).
+Checklist: 859/2213 items completed (includes Commit items).

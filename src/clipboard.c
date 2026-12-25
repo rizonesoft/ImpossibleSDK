@@ -109,8 +109,7 @@ static HGLOBAL make_block(size_t size, int fail_stage) {
 }
 
 static void free_block(HGLOBAL block) {
-    GlobalFree(block);
-    InterlockedDecrement(&g_blocks);
+    if (!GlobalFree(block)) InterlockedDecrement(&g_blocks); /* it answers with the block when it could not */
 }
 
 /* On success the block is Windows', and on a refusal it is still the SDK's. */

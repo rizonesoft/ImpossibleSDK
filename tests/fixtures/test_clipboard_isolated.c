@@ -302,6 +302,7 @@ static int without_slots(void) {
         CHECK(!copy_kind(NULL, kind, "new", 3), "no copy is made");
         CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "and the error says why");
         CHECK(!GetOpenClipboardWindow() && has_text("old"), "the text of before is still there");
+        CHECK(!im_win_clipboard_test_blocks(), "and the block that was made is freed");
     }
     CHECK(FlsFree(last) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "a slot that is free later changes nothing");
     im_print("clipboard without slots OK\n");
