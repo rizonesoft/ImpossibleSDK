@@ -1,10 +1,11 @@
 """The comparison of a button with real WinUI on pictures made here, where no window is needed."""
+import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from button_window import check_around, check_pixels  # noqa: E402
+from button_window import check_around, check_pixels, state_matrix  # noqa: E402
 
 GROUND, BORDER, FILL = (32, 32, 32, 255), (210, 161, 67, 255), (120, 90, 40, 255)
 
@@ -67,6 +68,22 @@ class ButtonBesideEnlargedWinUI(unittest.TestCase):
             with self.subTest(x=x, y=y), self.assertRaisesRegex(AssertionError, "a corner is broken"):
                 check_around({**self.spec, "scale": 1, "frame": {"width": 300, "height": 96}, "properties": {"Width": 210, "Height": 48}},
                              bytes(real), picture())
+
+
+class Matrix(unittest.TestCase):
+    """What the `live` job compares: test_live_buttons takes the light and the dark frames, and
+    test_live_first_four_controls_and_listview_selection_match_sdk those of a contrast theme."""
+    cases = json.loads((Path(__file__).resolve().parents[1] / "reference/cases/buttons.json").read_text(encoding="utf-8"))["cases"]
+
+    def test_28_cases_are_336_frames(self):
+        frames = list(state_matrix({one["id"]: one for one in self.cases}))
+        themes = [one["theme"] for one in frames]
+        self.assertEqual((len(frames) // 12, len(themes) - themes.count("Contrast"), themes.count("Contrast")), (28, 224, 112))
+
+    def test_a_missing_case_is_noticed(self):
+        for gone in ("button-LongLabel", next(one["id"] for one in self.cases if one.get("state"))):
+            with self.subTest(gone=gone), self.assertRaises(AssertionError):
+                list(state_matrix({one["id"]: one for one in self.cases if one["id"] != gone}))
 
 
 class ContentBesideWinUI(unittest.TestCase):
