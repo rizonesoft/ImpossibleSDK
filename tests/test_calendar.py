@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import calendars
 import private_desktop
 
+BUILD = pathlib.Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" if os.name == "nt" else "linux"))
 NAMES = list(calendars.CALENDARS)
 GREGORIAN, JULIAN, JAPANESE, KOREAN, TAIWAN, THAI, HEBREW, HIJRI, UM_AL_QURA, PERSIAN, CHINESE = range(11)
 # Here Windows.Globalization.Calendar is wrong: it begins the Chinese years 1985 and 2015 a month early, on the 13th month of the year
@@ -121,13 +122,12 @@ class Calendars(unittest.TestCase):
         self.assertEqual([a.split(",")[8] for a in self.ask([("d", GREGORIAN, day) for day in (0, 3, -4, -1, 20812, -134774, 2932896)])], ["4", "0", "0", "3", "5", "1", "5"])
 
 
+@unittest.skipUnless(os.name == "nt" or private_desktop._is_wsl(), "the names come from Windows")
 class Names(unittest.TestCase):
     """src/calendar.c and ui/calendar_text.c against the words of Windows.Globalization, which WinUI's own CalendarView shows."""
-    EXE = ROOT / "build/test/test-calendar-names.exe"
-
     def setUp(self):
-        self.exe = next((exe for exe in (self.EXE, ROOT / "build/linux/test/test-calendar-names.exe") if exe.is_file()), None)
-        self.assertTrue(self.exe, "test-calendar-names.exe is not built")
+        self.exe = BUILD / "test" / "test-calendar-names.exe"
+        self.assertTrue(self.exe.is_file(), f"{self.exe} is not built")
 
     def ask(self, questions, kernel=()):
         """[(first line, its words, the names, the words of each day)] for each (locale, calendar, days)."""

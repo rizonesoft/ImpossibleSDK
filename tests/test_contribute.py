@@ -970,7 +970,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
             contribute.finish(folder, self.root / "A", proves)
         self.assertEqual(asked, [(f"runs?branch={seen[0]}&per_page=100",), ("runs/5/cancel", "--method", "POST"), ("runs/7/cancel", "--method", "POST")])
 
-    ALL = ["live (1/3)", "live (2/3)", "live (3/3)", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
+    ALL = ["live (1/3)", "live (2/3)", "live (3/3)", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 5)) for i in range(1, count + 1))]
 
     def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):
         """One reply of GitHub: its two runs, and how those jobs of Build stand that are not green."""

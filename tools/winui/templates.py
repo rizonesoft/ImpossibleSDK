@@ -1025,6 +1025,7 @@ OWNER_NAMESPACE = {
     "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "CalendarView": "using:Microsoft.UI.Xaml.Controls",
+    "CalendarViewBaseItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "CalendarViewDayItem": "using:Microsoft.UI.Xaml.Controls",
     "CalendarPanel": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
