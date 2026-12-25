@@ -61,9 +61,12 @@ typedef struct im_menu_options {
     bool keep_touch_minimum;
     /* Set when a key opens the menu: the first enabled item then shows its focus frame at once. The context handler sets it for you. */
     bool keyboard_open;
-    /* 0xAARRGGBB of a menu flyout while acrylic is not drawn, in a light and a dark palette, zero for the theme's own. Each level
-       copies both as it opens. A contrast theme takes neither. A host with a popup layer of its own paints the ground itself. */
+    /* 0xAARRGGBB of the presenter and its scroll edges while acrylic is not drawn, in a light and a dark palette, zero for the
+       theme's own. Each menu copies its own as it opens. A contrast theme takes neither. */
     uint32_t fallback_light, fallback_dark;
+    /* Set when something else paints the ground of the menu, so that the presenter stays transparent. For a menu flyout, which
+       lets its pop-up paint acrylic or the colour above, it says that the ground is always acrylic. */
+    bool live_acrylic;
 } im_menu_options;
 
 /* Rectangles are in unscrolled presenter coordinates. Absent parts are empty. */
