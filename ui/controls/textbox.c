@@ -1995,6 +1995,7 @@ static im_peer_result tb_peer_text_get_visible(im_peer_tree *tree, im_peer_id pe
     if (im_peer_get_info(tree, peer, &info) != IM_PEER_OK) return IM_PEER_ERR_REMOVED;
     im_fixed cl = 0, ct = 0, cr = 0, cb = 0, scale = IM_ONE;
     tb_peer_viewport(tb, info.bounds, &cl, &ct, &cr, &cb, &scale);
+    if (cr <= cl || cb <= ct) return IM_PEER_OK;
     im_fixed cb_in = (cb > ct) ? (cb - 1) : ct;
     const im_fixed xs[4] = { cl, cr, cl, cr };
     const im_fixed ys[4] = { ct, ct, cb_in, cb_in };

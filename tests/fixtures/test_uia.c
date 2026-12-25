@@ -2274,12 +2274,101 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     rcnt = 99u;
                     if (im_peer_text_get_visible_range(mtree, mid, &evs, &eve) != IM_PEER_OK ||
                         im_peer_text_get_bounding_rects(mtree, mid, 5u, 9u, rbuf, 4u, &rcnt) != IM_PEER_OK ||
-                        rcnt != 0u || eve > 4u) {
+                        rcnt != 0u || evs != 0u || eve != 4u) {
                         fprintf(stderr, "Exact-height multiline visible mismatch: vis=[%u,%u) row1_rcnt=%u\n",
                                 evs, eve, rcnt);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
+                    /* Zero-height clipped viewport returns empty visible range matching 0 rects. */
+                    im_peer_set_bounds(mtree, mid, (im_rect){ 0, 0, 200 * IM_ONE, mpad[1] + mpad[3] });
+                    evs = 99u; eve = 99u; rcnt = 99u;
+                    if (im_peer_text_get_visible_range(mtree, mid, &evs, &eve) != IM_PEER_OK ||
+                        im_peer_text_get_bounding_rects(mtree, mid, 0u, 9u, rbuf, 4u, &rcnt) != IM_PEER_OK ||
+                        evs != 0u || eve != 0u || rcnt != 0u) {
+                        fprintf(stderr, "Zero-height multiline visible mismatch: vis=[%u,%u) rcnt=%u\n",
+                                evs, eve, rcnt);
+                        im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
                     im_peer_set_bounds(mtree, mid, (im_rect){ 0, 0, 200 * IM_ONE, 80 * IM_ONE });
+
+                    /* Font-backed multiline ScrollIntoView(FALSE) on LF and CRLF line ranges keeps preceding line visible. */
+                    {
+                        char wdir[MAX_PATH], fpath[MAX_PATH];
+                        unsigned char *fdata = NULL;
+                        long fsize = 0L;
+                        im_font ffont = {0};
+                        UINT wlen = GetWindowsDirectoryA(wdir, (UINT)sizeof(wdir));
+                        const char *fnames[2] = { "\\Fonts\\segoeui.ttf", "\\Fonts\\arial.ttf" };
+                        for (int fi = 0; fi < 2 && !fdata; fi++) {
+                            if (wlen == 0u || wlen + strlen(fnames[fi]) + 1u > sizeof(fpath)) break;
+                            snprintf(fpath, sizeof(fpath), "%s%s", wdir, fnames[fi]);
+                            FILE *fp = fopen(fpath, "rb");
+                            if (!fp) continue;
+                            if (fseek(fp, 0L, SEEK_END) == 0) {
+                                long sz = ftell(fp);
+                                if (sz > 0L && fseek(fp, 0L, SEEK_SET) == 0) {
+                                    unsigned char *buf = (unsigned char *)malloc((size_t)sz);
+                                    if (buf && fread(buf, 1u, (size_t)sz, fp) == (size_t)sz) {
+                                        fdata = buf;
+                                        fsize = sz;
+                                    } else {
+                                        free(buf);
+                                    }
+                                }
+                            }
+                            fclose(fp);
+                        }
+                        if (!fdata || !im_font_init_face(&ffont, fdata, (size_t)fsize, 0u)) {
+                            fprintf(stderr, "Font-backed ScrollIntoView test: Segoe UI/Arial unavailable\n");
+                            free(fdata);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                        im_textbox ftb;
+                        im_peer_id fid = IM_PEER_NONE;
+                        if (!im_textbox_init(&ftb, test_allocator(), NULL, &mpal)) {
+                            free(fdata);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                        im_textbox_set_font(&ftb, &ffont, 0);
+                        ftb.accepts_return = true;
+                        if (im_textbox_create_peer(&ftb, mtree, f->root, &fid) != IM_PEER_OK) {
+                            im_textbox_destroy(&ftb);
+                            free(fdata);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                        const char *cases[2] = { "Line0\nLine1\nLine2", "Line0\r\nLine1\r\nLine2" };
+                        const uint32_t ends[2] = { 6u, 7u };
+                        for (int ci = 0; ci < 2; ci++) {
+                            im_textbox_set_text(&ftb, cases[ci], strlen(cases[ci]), 0u);
+                            im_peer_set_bounds(mtree, fid, (im_rect){ 0, 0, 200 * IM_ONE, 120 * IM_ONE });
+                            uint32_t fvs = 0u, fve = 0u;
+                            rcnt = 0u;
+                            if (im_peer_text_get_visible_range(mtree, fid, &fvs, &fve) != IM_PEER_OK ||
+                                im_peer_text_get_bounding_rects(mtree, fid, 0u, 5u, rbuf, 4u, &rcnt) != IM_PEER_OK ||
+                                !ftb.para_valid || ftb.para.line_count < 3u || ftb.para.lines[0].height <= 0) {
+                                fprintf(stderr, "Font-backed ScrollIntoView[%d]: para_valid=%d lines=%u rcnt=%u\n",
+                                        ci, ftb.para_valid, ftb.para.line_count, rcnt);
+                                im_peer_remove(mtree, fid); im_textbox_destroy(&ftb); free(fdata);
+                                im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                            }
+                            im_fixed one_line_h = ftb.para.lines[0].height;
+                            im_peer_set_bounds(mtree, fid, (im_rect){ 0, 0, 200 * IM_ONE, mpad[1] + one_line_h + mpad[3] });
+                            ftb.scroll_y = (int64_t)one_line_h * 2;
+                            rcnt = 0u;
+                            if (im_peer_text_scroll_into_view(mtree, fid, 0u, ends[ci], false) != IM_PEER_OK ||
+                                ftb.scroll_y != 0 ||
+                                im_peer_text_get_bounding_rects(mtree, fid, 0u, 5u, rbuf, 4u, &rcnt) != IM_PEER_OK ||
+                                rcnt < 1u) {
+                                fprintf(stderr, "Font-backed ScrollIntoView[%d] failed: scroll_y=%lld rcnt=%u\n",
+                                        ci, (long long)ftb.scroll_y, rcnt);
+                                im_peer_remove(mtree, fid); im_textbox_destroy(&ftb); free(fdata);
+                                im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                            }
+                        }
+                        im_peer_remove(mtree, fid);
+                        im_textbox_destroy(&ftb);
+                        free(fdata);
+                    }
 
                     /* Multiline ScrollIntoView(FALSE) scrolls to end and agrees with rects and visible range. */
                     mtb.accepts_return = true;
