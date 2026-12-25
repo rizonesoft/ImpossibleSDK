@@ -179,4 +179,10 @@ def check_around(spec, real, own, inside=frozenset()):
              _far(real[(y * width + x) * 4:(y * width + x) * 4 + 3], own[(y * width + x) * 4:(y * width + x) * 4 + 3]) > limits[y * width + x]]
     # Each of the four corners, of the button and of a focus visual, is an arc of a few pixels that two rasterizers smooth differently.
     if len(wrong) > (80 if spec.get("script") else 40) * scale:
-        raise AssertionError(f"{cid}: {len(wrong)} pixels around the content differ from WinUI, from {wrong[0]} on")
+        rows = {}
+        for x, y in wrong:
+            rows.setdefault(y, []).append(x)
+        most = sorted(rows, key=lambda y: -len(rows[y]))[:4]
+        told = "; ".join(f"row {y}: {len(rows[y])} from {rows[y][0]}, in the middle WinUI {tuple(real[at:at + 3])} and SDK {tuple(own[at:at + 3])}"
+                         for y in most for at in [(y * width + rows[y][len(rows[y]) // 2]) * 4])
+        raise AssertionError(f"{cid}: {len(wrong)} pixels around the content differ from WinUI (blue, green, red): {told}")
