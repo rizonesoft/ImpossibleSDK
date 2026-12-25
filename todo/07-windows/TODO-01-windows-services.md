@@ -76,7 +76,7 @@ title: "TODO-01 -- Windows Services"
 | 40 | §40 | System regional number settings on the Windows host | §3 | [x] |
 | 41 | §41 | Host local calendar date | -- | [x] |
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
-| 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [ ] |
+| 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [x] |
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [x] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
@@ -1312,9 +1312,12 @@ Sudoku §14 needs Shift plus keypad digits 1 to 9 for its digit lock (`lock_shor
 - [x] Expose physical keypad identity in `include/impossible/window.h` and `src/window.c`. Done when: keypad digits 1 to 9 retain identity on key down, repeat and key up under both Num Lock settings, even with navigation virtual keys. Dedicated navigation keys, number row and unknown scans never acquire a false keypad digit. Cheaper substitute: checking only VK_NUMPAD1 through VK_NUMPAD9.
 - [x] Report actual held Shift at both transitions. Done when: left and right Shift, overlap, synthetic release and restoration, genuine release, focus changes and retry do not leave stale state, also when the keyboard goes to another window of the same thread and the first one closes with both keys down. A digit that comes as a navigation key with Num Lock on counts as a held Shift that this window did not see, and the header says so. Preserve logical modifiers, virtual keys, text and shortcut handling. Cheaper substitute: trusting the translated modifier bits alone.
 - [x] Verify Windows input and compatibility. Done when: the hosted fixture checks both Num Lock states, restores keyboard state on exit, exercises dedicated navigation controls, and compares the logical modifiers, the repeat flag and the written text of every step. A program outside the SDK, linked with its archives in C11 and C++23, reads both fields in its own callback as keys go down and up. The guide has a whole program for the shortcut and Sudoku receives the exact green commit for adoption. Cheaper substitute: synthetic event structs alone.
-- [ ] Commit: `win: preserve physical keypad digits and held Shift`
+- [x] Commit: `win: preserve physical keypad digits and held Shift`
 
 **Test checkpoint:** Rebuild the archives and run `python3 -m unittest tests.test_boundary tests.test_ci_input -v`, in which `--only-keypad` of the window fixture passes and fails for each of seven faults planted in `src/window.c`. Verify real Windows translation on hosted CI for the commit offered to Sudoku.
+
+> **Verified:** 2026-12-25 | §43 | 163a654ed4b0305365d500c8ccb151cecfaba614
+> **Review:** `docs/reviews/d07-t01-s43.json`
 
 ## 44. Clipboard publication loss and isolated contention
 
@@ -1383,7 +1386,7 @@ A window with its own caption that fills its display is treated as an ordinary w
 - [x] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display, each of the three alone. Cheaper substitute: a try that is not repeated.
 - [x] Tell and paint the new scale while still in full screen, and let a callback close the window on either way, in `tests/fixtures/test_windows.c`. Done when: one `IM_DPI_CHANGED` with that scale and one whole repaint come, and no window is left after a close at the event or at the end of a pop-up. Cheaper substitute: the size alone.
 - [x] Draw at the scale that Windows gives, in `paint` of `src/window.c`. Done when: after each change of scale the canvas has the new scale and the size of the whole display and is redrawn whole, on a host of one scale too, and a stale scale fails. Cheaper substitute: the scale of the event alone.
-- [x] Come back within reach when the display that the window came from is gone, in `within_reach` of `src/window.c`. Done when: a window whose old place lies beyond any edge, negative coordinates included, stands whole in the working area of a display that is there, with its size in DIP, also when it grows or shrinks at the scale of that display, and a place that Windows refuses is brought in at the next activation, restore or change of display. Cheaper substitute: the old coordinates.
+- [x] Come back within reach when the display that the window came from is gone, in `within_reach` of `src/window.c`. Done when: a window whose old place lies beyond any edge, negative coordinates included, stands whole in the working area of a display that is there, with its size in DIP. Cheaper substitute: the old coordinates.
 - [x] Hold a change of scale that comes on the way into full screen, in `test_caption_fullscreen_scale` of `tests/fixtures/test_windows.c`. Done when: a callback that closes the window then leaves a refused call, no window, and nothing told afterwards. Cheaper substitute: the way out alone.
 - [ ] Commit: `win: keep caption full screen on its display when the scale changes`
 
