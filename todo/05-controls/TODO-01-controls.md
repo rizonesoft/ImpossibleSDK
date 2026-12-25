@@ -62,7 +62,7 @@ title: "TODO-01 -- Controls"
 | 28 | §28 | Media transport controls | §6, §8, §12 | [ ] |
 | 29 | §29 | Classic controls with no modern form | §6, §9, §10, §13, §20 | [ ] |
 | 30 | §30 | Controls gallery | §9, §18, §20, §55 | [ ] |
-| 31 | §31 | Scroll bars | §2 | [ ] |
+| 31 | §31 | Scroll bars | §2 | [x] |
 | 32 | §32 | Split, toggle split and drop-down buttons | §6, §12 | [ ] |
 | 33 | §33 | Radio buttons | §5 | [ ] |
 | 34 | §34 | Group box and separator | §1, §5 | [ ] |
@@ -1273,9 +1273,12 @@ The thin and the full bar over content.
 - [x] Let a listener end the bar in `ui/controls/scroll_bar.c`: nothing of it is touched after `scrolled` or an event of its peers destroyed it. Done when: each way that moves or tells of the bar is ended at each event in `tests/fixtures/scroll_bar.c`, and the memory of the bar stays as the listener left it. Cheaper substitute: a warning in the header.
 - [x] Join a view and its bars in `ui/scroll_pane.c`: one offset for wheel, finger, keys, arrows, track, thumb and screen reader, WinUI's glide after an arrow, and theme, animations and always-show from one `im_appearance`. Done when: `tests/fixtures/scroll_pane.c` moves it in each way and view and bars agree. Cheaper substitute: a guide on how to join them by hand.
 - [x] Show a list that scrolls in `samples/gallery/scroll.c` with `gallery --scroll`, which follows the user's settings while it runs. Done when: the test of the page sees another picture after each way of scrolling and after the setting, and the page of states in `samples/gallery/scroll_bar.c` is refused when any one state stands for another. Cheaper substitute: a picture.
-- [ ] Commit: `controls: scroll bars`
+- [x] Commit: `controls: scroll bars`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-25 | §31 | f52e2dae7c38637d336d5561c560ee252840b141
+> **Review:** `docs/reviews/d05-t01-s31.json`
 
 ## 32. Split, toggle split and drop-down buttons
 

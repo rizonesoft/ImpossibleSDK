@@ -4194,6 +4194,29 @@ class Drawing(unittest.TestCase):
                                        capture_output=True, timeout=300)
         self.assertEqual((ours.returncode, len(ours.stdout)), (0, width * height * 4), ours.stderr)
 
+    def test_the_menu_of_the_gallery_stands_on_the_ground_of_its_pop_up(self):
+        """An event goes through the flyout and the pop-up paints: only the picture that is held against WinUI's presenter goes without its ground."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from menu_window import state_matrix
+        spec = next(s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json")) if s["id"] == "menu-PointerOver-Light-100")
+        width, height = spec["frame"]["width"], spec["frame"]["height"]
+        pictures = []
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            source = Path(tmp) / "menu.txt"
+            for extra in ([], ["menu_dump=1"]):
+                font = ref_run.to_win_path(ROOT / "fonts/selawk.ttf")
+                source.write_text("\n".join([*self._spec_to_control_file_kv(spec, width, height, ["FF000000"] * 7, [f"font={font}"]), *extra, ""]), encoding="utf-8")
+                ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--control-file", ref_run.to_win_path(source)],
+                                           capture_output=True, timeout=300)
+                self.assertEqual(ours.returncode, 0, ours.stderr)
+                pictures.append(ours.stdout[-4 * width * height:])
+        page, presenter = ([shot[4 * (y * width + 20):][:3] for y in range(height)] for shot in pictures)
+        empty = presenter[-1]
+        self.assertEqual(presenter[2], empty, "the presenter alone has no ground above its first row")
+        self.assertNotEqual(page[2], empty, "the pop-up has painted none")
+        self.assertNotEqual(page[0], page[2], "the pop-up has no edge")
+
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
         ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=300, check=True).stdout

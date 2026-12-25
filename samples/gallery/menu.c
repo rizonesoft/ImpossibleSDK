@@ -36,12 +36,14 @@ bool gallery_page_menu(im_surface *surface, const im_menu_options *options, cons
     im_menu_flyout flyout={.manager=&manager,.source=items,.count=count,.options=*options,
         .work={0,0,900*IM_ONE,700*IM_ONE}};
     /* The menu opens in the corner of the surface, so a point of an event is one of the menu. The flyout takes the events and the
-       pop-up paints, as in an application. */
+       pop-up paints its ground, edge and shadow under the rows, as in an application. Who inspects the menu holds it against a
+       capture of WinUI's presenter alone, which has none of the three. */
     bool ok=im_menu_flyout_open(&flyout,(im_rect){0},0);
     for (size_t i=0; ok && i<event_count; ++i)
         ok=flyout.depth && im_menu_flyout_input(&flyout,&events[i],surface->scale);
     if (ok && flyout.depth) {
-        ok=im_popup_manager_paint(&manager,surface,flyout.work,1000) && (!inspect || inspect(&flyout.levels[0]->menu));
+        im_menu *menu=&flyout.levels[0]->menu;
+        ok=inspect ? im_menu_draw(menu,surface,0,0,1000) && inspect(menu) : im_popup_manager_paint(&manager,surface,flyout.work,1000);
     } else ok=false;
     im_menu_flyout_close(&flyout);
     im_popup_manager_destroy(&manager);

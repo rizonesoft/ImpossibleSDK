@@ -144,7 +144,7 @@ Sections: 127 | Checklist items: 1238
 | [x]    | D05 T01 §27 | Title bar                                             | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §28 | Media transport controls                              | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §29 | Classic controls with no modern form                  | windows-host, display-session | 10    |
-| [ ]    | D05 T01 §31 | Scroll bars                                           | windows-host, display-session | 15    |
+| [x]    | D05 T01 §31 | Scroll bars                                           | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §32 | Split, toggle split and drop-down buttons             | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §33 | Radio buttons                                         | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §34 | Group box and separator                               | windows-host, display-session | 6     |
@@ -370,6 +370,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 136/308 verified sections, 72 ready to run now.
+Progress: 137/308 verified sections, 72 ready to run now.
 
-Checklist: 883/2219 items completed (includes Commit items).
+Checklist: 885/2219 items completed (includes Commit items).

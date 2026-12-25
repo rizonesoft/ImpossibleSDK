@@ -640,9 +640,15 @@ def _sum(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _dated(row, text):
+    """Whether a paragraph names a commit together with the folder that the file is from."""
+    folder = re.escape(Path(row["from"]).parent.as_posix())
+    return any(re.search(r"\b[0-9a-f]{40}\b", part) and re.search(rf"(?<![\w.-]){folder}(?![\w-])", part) for part in re.split(r"\n[ \t\r]*\n", text))
+
+
 def together(family, row, root):
     """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
-    SHA-256 of each and the one commit of the owner that they are from, which is so only when all of them move at once."""
+    SHA-256 of each or the one commit of the owner that they are from, which is so only when all of them move at once."""
     at = _beside(row, root) if row["kind"] == "copy" else None
     if not at:
         return [row]
@@ -650,7 +656,7 @@ def together(family, row, root):
     for one in family.data["rows"]:
         file = Path(root) / one["to"]
         if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
-                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and _sum(file) in text:
+                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and (_sum(file) in text or _dated(one, text)):
             found.append(one)
     return found if row in found else [row]
 
@@ -668,22 +674,35 @@ def take_together(family, rows, root):
     for row in rows:
         take(family, row, root)
 
-    def follow(line):
-        def new(old):
-            same = [to for to, one in was.items() if one == old[0]]
-            if len({_sum(root / to) for to in same}) > 1:  # the same picture before, and not any more
-                same = [to for to in same if Path(to).name in line]
-                if len(same) != 1:
-                    raise RuntimeError(f"{at.relative_to(root).as_posix()} does not say which file a sum is of")
-            return _sum(root / same[0])
-        return re.sub("|".join(was.values()), new, line) if was else line
-    text = "".join(map(follow, before.splitlines(keepends=True)))
-    if text == before:
+    told = at.relative_to(root).as_posix() if at else ""
+
+    def names(words, *any_of):
+        return any(re.search(rf"(?<![\w.-]){re.escape(one)}(?![\w-])", words) for one in any_of)
+
+    def one_place(places, what):
+        """A README.md may tell of its past with the same sum or commit. Only the one place that says what is so now is written."""
+        if len(places) != 1:
+            raise RuntimeError(f"{told} says {what} in {len(places) or 'no'} places, and one is needed that can be brought up to date")
+        return places[0]
+    lines, new = before.splitlines(keepends=True), {}
+    for to, old in was.items():
+        if old in before and _sum(root / to) != old:
+            here = one_place([i for i, line in enumerate(lines) for _ in range(line.count(old)) if names(line, Path(to).name)], f"the sum of {Path(to).name}")
+            if new.setdefault((here, old), _sum(root / to)) != _sum(root / to):
+                raise RuntimeError(f"{told} does not say which file a sum is of")
+    for (here, old), now in new.items():
+        lines[here] = lines[here].replace(old, now)
+    if not new and not any(_dated(row, before) and _sum(root / row["to"]) != was[row["to"]] for row in files):
         return paths
     if named:
         if len(source) != 1:
-            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
-        text = text.replace(*source, owner.commit)
+            raise RuntimeError(f"{told} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
+        parts, (old,) = re.split(r"(\n[ \t\r]*\n)", "".join(lines)), source
+        of = {word for row in files for word in (Path(row["from"]).parent.as_posix(), Path(row["from"]).name, Path(row["to"]).name)} | {owner.name}
+        here = one_place([i for i, part in enumerate(parts) for _ in range(part.count(old)) if names(part, *of) or owner.name in part.replace(" ", "")], f"the commit {old[:8]}")
+        parts[here] = parts[here].replace(old, owner.commit)
+        lines = parts
+    text = "".join(lines)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
 

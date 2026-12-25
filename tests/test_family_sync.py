@@ -466,6 +466,43 @@ class Repair(Case):
             self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png")), ([], 1, "6"))
             self.assertIn(f"identity/one.png, taken from Owner, with identity/two.png: identity/README.md names {wrong[:8]}, and not one commit of Owner", self.left[0])
 
+    def test_repair_leaves_the_history_that_a_text_tells(self):
+        """A README.md may name the same commit and the same sum for what was. Only the row and the paragraph that say what is so now are written."""
+        one = hashlib.sha256(b"1").hexdigest()
+        first = self.commit("Owner", {"art/one.png": "1"})
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"})
+        now = "Copied from `art/` of Owner at {}.\n\n| `one.png` | `{}` |\n"
+        past = f"\n## History\n\nThe first drawing was approved at {first}.\nIts sum was `{one}`, read by hand.\n"
+        self.commit("Taker", {"identity/one.png": "1", "identity/README.md": now.format(first, one) + past})
+        newer = self.commit("Owner", {"art/one.png": "2"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+        self.assertEqual(self.shown("identity/README.md").strip(), (now.format(newer, hashlib.sha256(b"2").hexdigest()) + past).strip())
+        # Where two places could be the one, or none is, nothing is written and a person is told.
+        two = hashlib.sha256(b"2").hexdigest()
+        self.commit("Owner", {"art/one.png": "3"})
+        for text, why in ((now.format(newer, two) + f"\nRelease 1 had `one.png` with `{two}`.\n", "the sum of one.png in 2 places"),
+                          (now.format(newer, two) + f"\nRelease 1 took `one.png` from {newer}.\n", "the commit " + newer[:8] + " in 2 places"),
+                          (now.format(f"{newer}, as it was at {newer}", two), "the commit " + newer[:8] + " in 2 places"),
+                          (now.format(newer, two).replace("`one.png`", "the icon"), "the sum of one.png in no places"),
+                          (f"| `one.png` | `{two}` |\n\nThe drawing of {newer}.\n", "the commit " + newer[:8] + " in no places")):
+            with self.subTest(why=why, text=text):
+                self.commit("Taker", {"identity/README.md": text}, onto=True)
+                self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png"), self.shown("identity/README.md").strip()), ([], 1, "2", text.strip()))
+                self.assertIn(why, self.left[0])
+
+    def test_repair_takes_the_commit_along_where_no_sum_is_told(self):
+        text = "The banners are copies of `art/banners/` of Owner at `{}`.\n\nThe icon is from `art/icons/one.png`, always the newest.\n"
+        first = self.commit("Owner", {"art/banners/a.png": "a", "art/banners/b.png": "b", "art/icons/one.png": "1"})
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{Path(name).name}.png"}
+                              for name in ("banners/a", "banners/b", "icons/one")]
+        self.commit("Taker", {"identity/a.png": "a", "identity/b.png": "b", "identity/one.png": "1", "identity/README.md": text.format(first)})
+        self.commit("Owner", {"art/icons/one.png": "2"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))  # the icon alone says nothing of a commit
+        self.assertEqual((self.shown("identity/one.png"), self.shown("identity/README.md").strip()), ("2", text.format(first).strip()))
+        newer = self.commit("Owner", {"art/banners/a.png": "aa", "art/banners/b.png": "bb"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))  # both in one commit
+        self.assertEqual((self.shown("identity/a.png"), self.shown("identity/b.png"), self.shown("identity/README.md").strip()), ("aa", "bb", text.format(newer).strip()))
+
     def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
         sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))
         self.commit("Owner", {"art/one.png": "one", "art/two.png": "two"})
