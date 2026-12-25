@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import scroll_bar_window
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
 
@@ -74,6 +75,182 @@ def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
         win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
         asc = typo_asc if (fs_sel & 0x80) else win_asc
     return asc * px_size / upem
+
+
+class ScrollBarComparison(unittest.TestCase):
+    """The checks that hold the SDK's scroll bar against a capture refuse a difference that a person would see."""
+
+    def setUp(self):
+        cases = json.loads((ROOT / "reference/cases/scroll_bar.json").read_text(encoding="utf-8"))["cases"]
+        self.specs = {case["id"]: case for case in cases}
+
+    def test_every_case_stands_in_the_matrix(self):
+        rows = list(scroll_bar_window.state_matrix(self.specs))
+        self.assertEqual((len(rows), len({r["id"] for r in rows})), (26 * 12, 26 * 12))
+        for gone in ("scroll_bar-disabled", "scroll_bar-lying-mirrored"):
+            with self.assertRaises(AssertionError):
+                list(scroll_bar_window.state_matrix({k: v for k, v in self.specs.items() if k != gone}))
+
+    def test_a_moved_part_and_another_tree_are_refused(self):
+        spec = {**self.specs["scroll_bar-lying-0"], "scale": 1.0}
+        part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Horizontal {part}",
+                  "IsEnabled": True, "Patterns": [] if part == "Thumb" else ["Invoke"]}
+                 for part in part_labels]
+
+        def record(left=28, y=10, parts=parts, mode="native-1x", empty=False, root_type="ScrollBar", root_name="Horizontal",
+                   enabled=True, rtl=False, patterns=("RangeValue",), drop_root=None, range_value=0.0, drop_range=False):
+            sd_x, si_x = (164, 0) if rtl else (0, 164)
+            children = [] if empty else [
+                {"Name": "HorizontalSmallDecrease", "Rect": {"X": sd_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
+                {"Name": "HorizontalThumb", "Rect": {"X": left, "Y": y + 3, "Width": 30, "Height": 6}, "Children": []},
+                {"Name": "HorizontalSmallIncrease", "Rect": {"X": si_x, "Y": y, "Width": 12, "Height": 12}, "Children": []},
+            ]
+            auto = {"ControlType": root_type, "Name": root_name, "IsEnabled": enabled, "Patterns": list(patterns),
+                    "Children": parts}
+            if drop_root:
+                auto.pop(drop_root, None)
+            out = {"scale_mode": mode, "layout": {"Name": "", "Rect": {"Width": 176}, "Children": children},
+                   "automation": auto}
+            if not drop_range:
+                out["range_value"] = range_value
+            return out
+
+        def dump(left=28.0, zero_thumb=False, name=b"Horizontal", role=15, flags=(1 | (1 << 10)),
+                 inv=b"classic-controls:ScrollBar", val=0, most=300, small=10, large=100, ro=0, child_role=None,
+                 child_pat=None, child_name=None, child_flags=None, large_dec=None, large_inc=None):
+            places = [0.0] * 24
+            places[0:4] = (0, 10, 12, 22)
+            if large_dec is not None:
+                places[4:8] = large_dec
+            places[8:12] = (0, 0, 0, 0) if zero_thumb else (left, 10, left + 30, 22)
+            if large_inc is not None:
+                places[12:16] = large_inc
+            places[16:20] = (164, 10, 176, 22)
+            buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), role, flags))
+            buf += name.ljust(32, b"\0") + inv.ljust(32, b"\0")
+            buf += struct.pack("<6ii", val * 65536, 0, most * 65536, small * 65536, large * 65536, ro, 5)
+            for i, p in enumerate(part_labels):
+                cr = (28 if p == "Thumb" else 1) if child_role is None else child_role
+                cp = (0 if p == "Thumb" else 1) if child_pat is None else child_pat
+                cf = (1 | (1 << 10)) if child_flags is None else child_flags
+                cn = f"Horizontal {p}".encode() if child_name is None else child_name
+                buf += struct.pack("<iII", cr, cf, cp) + cn.ljust(32, b"\0")
+            return bytes(buf)
+
+        scroll_bar_window.check_dump(spec, dump(), record())
+        scroll_bar_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), record(left=176 - 58, rtl=True))
+        scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record(mode="viewbox-vector"))
+        disabled_parts = [{**p, "IsEnabled": False} for p in parts]
+        cleared_pat_parts = [{**p, "Patterns": []} for p in parts]
+        thumb_invoke_parts = [{**p, "Patterns": ["Invoke"]} if p["ControlType"] == "Thumb" else p for p in parts]
+        for bad in (
+            (dump(29), record()),
+            (dump(zero_thumb=True), record()),
+            (dump(large_dec=(12, 10, 142, 22)), record()),
+            (dump(), record(empty=True)),
+            (dump(), record(y=12)),
+            (dump(), record(root_type="Button")),
+            (dump(), record(root_name="Vertical")),
+            (dump(), record(enabled=False)),
+            (dump(), record(patterns=())),
+            (dump(), record(drop_root="ControlType")),
+            (dump(), record(drop_root="Name")),
+            (dump(), record(drop_root="IsEnabled")),
+            (dump(), record(drop_root="Patterns")),
+            (dump(), record(range_value=1.0)),
+            (dump(), record(drop_range=True)),
+            (dump(), record(parts=disabled_parts)),
+            (dump(), record(parts=cleared_pat_parts)),
+            (dump(), record(parts=thumb_invoke_parts)),
+            (dump(name=b"Vertical"), record()),
+            (dump(role=999), record()),
+            (dump(role=0), record()),
+            (dump(flags=1), record()),
+            (dump(inv=b"other:Control"), record()),
+            (dump(val=10), record()),
+            (dump(most=200), record()),
+            (dump(small=1), record()),
+            (dump(large=50), record()),
+            (dump(ro=1), record()),
+            (dump(child_role=1), record()),
+            (dump(child_pat=0), record()),
+            (dump(child_name=b"Wrong"), record()),
+            (dump(child_flags=1), record()),
+            (dump(child_flags=(1 << 10)), record()),
+            (dump()[:-1], record()),
+            (dump(), record(parts=parts[:4])),
+            (dump(), record(parts=[])),
+        ):
+            with self.assertRaises(AssertionError):
+                scroll_bar_window.check_dump(spec, *bad)
+        with self.assertRaises(AssertionError):  # at its own scale WinUI places to half a pixel
+            scroll_bar_window.check_dump({**spec, "scale": 2.0}, dump(28.5), record())
+        spec_max = {**self.specs["scroll_bar-lying-300"], "scale": 1.0}
+        scroll_bar_window.check_dump(spec_max, dump(val=300), record(range_value=300.0))
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec_max, dump(val=300, large_inc=(142, 10, 164, 22)), record(range_value=300.0))
+
+    def test_disabled_scroll_bar_dump_uses_effective_child_flags(self):
+        spec = {**self.specs["scroll_bar-disabled"], "scale": 1.0}
+        part_labels = ("Small Decrease", "Large Decrease", "Thumb", "Large Increase", "Small Increase")
+        parts = [{"ControlType": "Thumb" if part == "Thumb" else "Button", "Name": f"Vertical {part}",
+                  "IsEnabled": part == "Thumb", "Patterns": [] if part == "Thumb" else ["Invoke"]}
+                 for part in part_labels]
+        record = {
+            "scale_mode": "native-1x",
+            "range_value": 100.0,
+            "layout": {"Name": "", "Rect": {"Width": 32, "Height": 160}, "Children": [
+                {"Name": "VerticalSmallDecrease", "Rect": {"X": 10, "Y": 0, "Width": 12, "Height": 12}, "Children": []},
+                {"Name": "VerticalThumb", "Rect": {"X": 13, "Y": 44, "Width": 6, "Height": 34}, "Children": []},
+                {"Name": "VerticalSmallIncrease", "Rect": {"X": 10, "Y": 148, "Width": 12, "Height": 12}, "Children": []},
+            ]},
+            "automation": {"ControlType": "ScrollBar", "Name": "Vertical", "IsEnabled": False,
+                           "Patterns": ["RangeValue"], "Children": parts},
+        }
+
+        def make_dump(thumb_flags=(1 << 10)):
+            places = [0.0] * 24
+            places[0:4] = (10, 0, 22, 12)
+            places[8:12] = (10, 44, 22, 78)
+            places[16:20] = (10, 148, 22, 160)
+            buf = bytearray(struct.pack("<24iiI", *(int(v * 65536) for v in places), 15, (1 << 10)))
+            buf += b"Vertical".ljust(32, b"\0") + b"classic-controls:ScrollBar".ljust(32, b"\0")
+            buf += struct.pack("<6ii", 100 * 65536, 0, 300 * 65536, 10 * 65536, 100 * 65536, 1, 5)
+            for p in part_labels:
+                cr = 28 if p == "Thumb" else 1
+                cp = 0 if p == "Thumb" else 1
+                cf = thumb_flags if p == "Thumb" else (1 << 10)
+                buf += struct.pack("<iII", cr, cf, cp) + f"Vertical {p}".encode().ljust(32, b"\0")
+            return bytes(buf)
+
+        scroll_bar_window.check_dump(spec, make_dump(), record)
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(thumb_flags=(1 | (1 << 10))), record)
+        bad_btn_parts = [{**p, "IsEnabled": True} if p["ControlType"] == "Button" and p["Name"].endswith("Small Decrease") else p for p in parts]
+        bad_btn_rec = {**record, "automation": {**record["automation"], "Children": bad_btn_parts}}
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(), bad_btn_rec)
+        bad_thumb_parts = [{**p, "IsEnabled": False} if p["ControlType"] == "Thumb" else p for p in parts]
+        bad_thumb_rec = {**record, "automation": {**record["automation"], "Children": bad_thumb_parts}}
+        with self.assertRaises(AssertionError):
+            scroll_bar_window.check_dump(spec, make_dump(), bad_thumb_rec)
+
+    def test_a_frame_of_another_place_or_colour_is_refused(self):
+        spec = self.specs["scroll_bar-grown"]
+
+        def frame(left=10, right=16, ink=(138, 138, 138), ground=243):
+            data = bytearray(bytes((ground, ground, ground, 255)) * (32 * 48))
+            for y in range(8, 40):
+                for x in range(left, right):
+                    data[4 * (y * 32 + x):4 * (y * 32 + x) + 3] = bytes(ink)
+            return bytes(data)
+        self.assertEqual(scroll_bar_window.check_frame(spec, frame(), frame(), 32, 48), 0)
+        self.assertEqual(scroll_bar_window.check_frame(spec, frame(right=10), frame(right=10), 32, 48), 0)
+        for bad in (frame(left=12, right=18), frame(right=18), frame(ink=(120, 120, 120)), frame(ground=230), frame(right=10),
+                    frame()[:-4]):
+            with self.assertRaises(AssertionError):
+                scroll_bar_window.check_frame(spec, frame(), bad, 32, 48)
 
 
 class LiveTestBinaryLookup(unittest.TestCase):
@@ -4599,6 +4776,45 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_dialog(tmp, out, specs[row["id"]], row, palette)
 
+    def drawn_by_the_sdk(self, tmp, text, width, height):
+        """What control-shots writes for a control file: the facts before the pixels, and the pixels."""
+        import run as ref_run
+
+        source = Path(tmp) / "control.txt"
+        source.write_text(text, encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        offset = -4*width*height
+        return run.stdout[:offset], run.stdout[offset:]
+
+    def compare_scroll_bar(self, tmp, out, spec, record, colors):
+        width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
+        dump, pixels = self.drawn_by_the_sdk(tmp, scroll_bar_window.control_file(spec, width, height, colors), width, height)
+        scroll_bar_window.check_dump(spec, dump, record)
+        scroll_bar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height)
+
+    def compare_captured(self, window, cases, count, compare):
+        """Capture the light and dark cases of a control, and hold each against the SDK's."""
+        import run as ref_run
+
+        specs = {s["id"]: s for s in window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases" / cases))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), count)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="controls-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            rows = manifest["cases"]
+            self.assertCountEqual([row["id"] for row in rows], specs.keys())
+            palette = [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                             "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    compare(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_scroll_bar(self):
+        self.compare_captured(scroll_bar_window, "scroll_bar.json", 26*8, self.compare_scroll_bar)
+
     def compare_scroll(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -5055,6 +5271,10 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(buttons), 26*4)
             contrast.update(buttons)
+            bars = {s["id"]: s for s in scroll_bar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_bar.json"))
+                    if s["theme"] == "Contrast"}
+            self.assertEqual(len(bars), 26*4)
+            contrast.update(bars)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5139,6 +5359,10 @@ class LiveReference(unittest.TestCase):
                 if cid in scrolls:
                     with self.subTest(case=cid):
                         self.compare_scroll(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in bars:
+                    with self.subTest(case=cid):
+                        self.compare_scroll_bar(tmp, hc_dir, spec, item, colors)
                     continue
                 self.assertEqual(item["state"], spec["state"], cid)
                 w, h = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))

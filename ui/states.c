@@ -173,6 +173,11 @@ static uint32_t default_base_color(const im_state_machine *sm, const char *targe
     return 0u;
 }
 
+/* An animation with a BeginTime leaves its target alone until then, for a user without animations too: a wait is not a motion. */
+static bool entry_waits(const im_state_entry *e, uint32_t now_ms) {
+    return e->kind == IM_SENTRY_ANIM && e->anim && e->anim->begin_ms && im_anim_elapsed_ms(e->start_ms, now_ms) < e->anim->begin_ms;
+}
+
 static bool entry_eval_value(const im_state_machine *sm, const im_state_entry *e, uint32_t now_ms, im_template_value *out_val) {
     if (!sm || !e || !out_val) return false;
     bool rm = sm->reduced_motion || e->snapped;
@@ -197,6 +202,21 @@ static bool entry_eval_value(const im_state_machine *sm, const im_state_entry *e
     }
     case IM_SENTRY_ANIM: {
         if (!e->anim) return false;
+        if (entry_waits(e, now_ms)) {
+            if (e->anim->kind == IM_ANIM_OBJECT_KEYFRAMES) {
+                if (e->setter_val.kind == IM_TVAL_NONE) return false;
+                return resolve_binding(sm, &e->setter_val, out_val);
+            }
+            if (e->anim->kind == IM_ANIM_COLOR_KEYFRAMES) {
+                *out_val = (im_template_value){IM_TVAL_COLOR, (int32_t)e->start_argb, (int32_t)e->start_argb, (int32_t)e->start_argb, -1, NULL, NULL};
+                return true;
+            }
+            if (e->anim->kind == IM_ANIM_DOUBLE || e->anim->kind == IM_ANIM_DOUBLE_KEYFRAMES) {
+                *out_val = (im_template_value){IM_TVAL_FIXED, e->start_fixed, 0, 0, 0, NULL, NULL};
+                return true;
+            }
+            return false;
+        }
         if (e->anim->kind == IM_ANIM_OBJECT_KEYFRAMES) {
             im_template_value raw;
             if (!im_anim_eval_object(e->anim, sm->tables.keyframes, e->start_ms, now_ms, rm, &raw)) {
@@ -229,7 +249,9 @@ static bool entry_eval_value(const im_state_machine *sm, const im_state_entry *e
 }
 
 static bool entry_is_active(const im_state_machine *sm, const im_state_entry *e, uint32_t now_ms) {
-    if (!sm || !e || sm->reduced_motion || e->snapped) return false;
+    if (!sm || !e) return false;
+    if (entry_waits(e, now_ms)) return true;
+    if (sm->reduced_motion || e->snapped) return false;
     if (e->duration_ms == 0u) return false;
     return im_anim_elapsed_ms(e->start_ms, now_ms) < e->duration_ms;
 }
@@ -864,8 +886,8 @@ const char *im_states_current(const im_state_machine *sm, uint32_t group_index) 
 }
 
 bool im_states_is_animating(const im_state_machine *sm, uint32_t now_ms) {
-    if (!sm || sm->reduced_motion) return false;
-    if (sm->has_bg_transition && im_brush_transition_is_active(&sm->bg_transition, now_ms, false)) {
+    if (!sm) return false;
+    if (sm->has_bg_transition && !sm->reduced_motion && im_brush_transition_is_active(&sm->bg_transition, now_ms, false)) {
         return true;
     }
     for (uint32_t i = 0; i < sm->entry_count; i++) {
@@ -874,7 +896,7 @@ bool im_states_is_animating(const im_state_machine *sm, uint32_t now_ms) {
     uint32_t gc = sm->tmpl ? sm->tmpl->group_count : 0u;
     if (gc > IM_MAX_STATE_GROUPS) gc = IM_MAX_STATE_GROUPS;
     for (uint32_t g = 0; g < gc; g++) {
-        if (!sm->group_trans_snapped[g] && sm->group_trans_dur_ms[g] > 0u &&
+        if (!sm->reduced_motion && !sm->group_trans_snapped[g] && sm->group_trans_dur_ms[g] > 0u &&
             im_anim_elapsed_ms(sm->group_start_ms[g], now_ms) < sm->group_trans_dur_ms[g]) {
             return true;
         }

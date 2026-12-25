@@ -79,6 +79,7 @@ ELEMENT_KINDS = {
     "Path": "IM_ELEM_PATH",
     "Canvas": "IM_ELEM_CANVAS",
     "Viewbox": "IM_ELEM_VIEWBOX",
+    "RepeatButton": "IM_ELEM_REPEAT_BUTTON",
     "UniformGrid": "IM_ELEM_UNIFORM_GRID",
     "WrapPanel": "IM_ELEM_WRAP_PANEL",
     "RelativePanel": "IM_ELEM_RELATIVE_PANEL",
@@ -191,12 +192,14 @@ PROP_ELEMENT_TAGS = {
     "Border.Clip",
     "Border.RenderTransform",
     "ContentPresenter.BackgroundTransition",
+    "FontIcon.RenderTransform",
     "Grid.ColumnDefinitions",
     "Grid.RenderTransform",
     "Grid.Resources",
     "Grid.RowDefinitions",
     "Rectangle.RenderTransform",
     "RectangleGeometry.Transform",
+    "Thumb.RenderTransform",
     "Thumb.Template",
     "ContentControl.Template",
     "VisualStateManager.VisualStateGroups",
@@ -226,7 +229,7 @@ KEYFRAME_KINDS = {
 
 ANIMATION_ATTRS = {
     "DoubleAnimation": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "From", "To", "EnableDependentAnimation"},
-    "DoubleAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
+    "DoubleAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "RepeatBehavior", "Duration", "EnableDependentAnimation"},
     "ObjectAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration"},
     "ColorAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
     "RepositionThemeAnimation": {"TargetName", "Duration", "FromHorizontalOffset", "FromVerticalOffset"},
@@ -432,6 +435,8 @@ ELEMENT_OWN_PROPS = {
         "VerticalSnapPointsType", "ZoomMode", "ZoomSnapPoints", "ZoomSnapPointsType",
     },
     "Thumb": CONTROL_PROPS,
+    "RepeatButton": CONTENT_CONTROL_PROPS | {"Interval", "Delay"},
+    "ScrollBar": CONTROL_PROPS,
     "ToggleSwitch": CONTROL_PROPS | {
         "Header", "HeaderPlacement", "HeaderTemplate", "IsOn",
         "OffContent", "OffContentTemplate", "OnContent", "OnContentTemplate",
@@ -536,6 +541,7 @@ ELEMENT_TYPES = {
     "Button": {"Button", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "ScrollViewer": {"ScrollViewer", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "Thumb": {"Thumb", "Control", "FrameworkElement", "UIElement"},
+    "RepeatButton": {"RepeatButton", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "ToggleSwitch": {"ToggleSwitch", "Control", "FrameworkElement", "UIElement"},
     "TextBox": {"TextBox", "Control", "FrameworkElement", "UIElement"},
     "ListView": {"ListView", "ListViewBase", "Selector", "ItemsControl", "Control", "FrameworkElement", "UIElement"},
@@ -618,6 +624,7 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle", "RepeatButton", "IM_TEMPLATE_REPEAT_BUTTON"),
     ("controls/dev/CommonStyles/ToggleButton_themeresources.xaml", "DefaultToggleButtonStyle", "ToggleButton", "IM_TEMPLATE_TOGGLE_BUTTON"),
     ("controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml", "DefaultHyperlinkButtonStyle", "HyperlinkButton", "IM_TEMPLATE_HYPERLINK_BUTTON"),
+    ("controls/dev/CommonStyles/ScrollBar_themeresources.xaml", "DefaultScrollBarStyle", "ScrollBar", "IM_TEMPLATE_SCROLL_BAR"),
 ]
 
 
@@ -779,6 +786,9 @@ def parse_xaml(text, filename):
                     raise TemplateError(f"{filename}:{base_line}: ScrollPresenter must use the namespace of its assembly, {OWNER_NAMESPACE[el_local]!r}")
             elif el_local == "ScrollPresenter" and el_ns == OWNER_NAMESPACE[el_local]:
                 pass  # the one element of these templates that the presentation namespace does not hold
+            elif el_ns == "using:Microsoft.UI.Xaml.Controls.Primitives" and el_local in ("CornerRadiusFilterConverter", "CornerRadiusToThicknessConverter"):
+                # Read with its page; Compiler.converters takes the filters, and a binding with the other stays refused.
+                el_local = "primitives:" + el_local
             else:
                 raise TemplateError(f"{filename}:{base_line}: unsupported element namespace {el_ns!r} for {el_local!r}")
         else:
@@ -976,6 +986,7 @@ OWNER_NAMESPACE = {
     "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
+    "RepeatButton": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "Shape": "using:Microsoft.UI.Xaml.Shapes",
     "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
@@ -1039,7 +1050,7 @@ def clean_target_property(prop, file, line):
         valid_head = is_valid_qualified_member(owner, member)
         valid_tail = (sub_owner is None) or (
             sub_owner == "SolidColorBrush" and sub_member == "Color" and member in BRUSH_PROPS
-        )
+        ) or (sub_owner == "ScaleTransform" and sub_member in ("ScaleX", "ScaleY") and member == "RenderTransform")
         if valid_head and valid_tail:
             return raw
     raise TemplateError(f"{file}:{line}: unknown TargetProperty {prop!r}")
@@ -1396,7 +1407,23 @@ class Compiler:
         self.keyframes = []
         self.path_segs = []
         self.dash_values = []
-        self.local_resources = {}  # nested style keys inside Grid.Resources
+        self.local_resources = {}  # nested style and template keys inside Grid.Resources
+        self.converters = {}
+
+    def read_converters(self, page):
+        """Take the CornerRadiusFilterConverters of a page: {key: (1 for the top left corner or 2 for the bottom right, scale)}."""
+        for node in page.children:
+            if node.tag != "primitives:CornerRadiusFilterConverter":
+                continue
+            node.visit()
+            key, corner, scale = node.take("Key"), node.take("Filter"), node.take("Scale", "1")
+            corners = {"TopLeftValue": 1, "BottomRightValue": 2}
+            if corner in ("Top", "Right", "Bottom", "Left"):
+                continue  # a corner radius, not a number: a binding with it is refused where it stands
+            if not key or key in self.converters or corner not in corners:
+                raise TemplateError(f"{node.file}:{node.line}: unsupported converter {key!r} with the filter {corner!r}")
+            self.converters[key] = (corners[corner], parse_fixed(scale, node.file, node.line))
+            verify_fully_consumed(node)
 
     def resolve_string_resource(self, key, file, line):
         if self.res_dict is None:
@@ -1508,12 +1535,17 @@ class Compiler:
                 mode_map = {"OneWay": "IM_BIND_ONE_WAY", "TwoWay": "IM_BIND_TWO_WAY", "OneTime": "IM_BIND_ONE_TIME"}
                 mode = "IM_BIND_ONE_WAY"
                 fallback = None
+                converter = (0, 0)
                 seen_params = set()
                 for tok in tokens:
                     if "=" in tok:
                         k, v = [x.strip() for x in tok.split("=", 1)]
                         if k == "Converter":
-                            raise TemplateError(f"{file}:{line}: unsupported converter {v!r} in Binding")
+                            found = self.converters.get(v.removeprefix("{StaticResource ").removesuffix("}"))
+                            if found is None or converter != (0, 0):
+                                raise TemplateError(f"{file}:{line}: unsupported converter {v!r} in Binding")
+                            converter = found
+                            continue
                         if k in seen_params or (k == "Path" and path is not None):
                             raise TemplateError(f"{file}:{line}: duplicate Binding parameter {k!r}")
                         seen_params.add(k)
@@ -1540,7 +1572,9 @@ class Compiler:
                             raise TemplateError(f"{file}:{line}: unexpected Binding token {tok!r}")
                 if path is not None:
                     parse_binding_path(path, file, line)
-                return {"kind": "IM_TVAL_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "source": source, "mode": mode, "text": path or "", "fallback": fallback}
+                if converter != (0, 0) and path != "CornerRadius":
+                    raise TemplateError(f"{file}:{line}: a corner converter on {path!r}")
+                return {"kind": "IM_TVAL_BINDING", "a": 0, "b": 0, "c": converter[0], "d": converter[1], "source": source, "mode": mode, "text": path or "", "fallback": fallback}
 
             if head in ("ThemeResource", "StaticResource"):
                 key = rest.removeprefix("ResourceKey=").strip()
@@ -1789,6 +1823,10 @@ class Compiler:
                 raise TemplateError(f"{node.file}:{node.attr_line('Direction')}: unknown Direction {raw_dir!r}")
             direction = dir_map[raw_dir]
         node.take("EnableDependentAnimation")
+        repeat = node.take("RepeatBehavior")
+        if repeat is not None and (repeat != "Forever" or len({c.attrs.get("Value") for c in node.children}) != 1):
+            # An endless animation of one value is that value held; the engine has no other repetition.
+            raise TemplateError(f"{node.file}:{node.attr_line('RepeatBehavior')}: unsupported RepeatBehavior {repeat!r}")
 
         kf_start = len(self.keyframes)
         allowed_kfs = ANIMATION_KEYFRAMES.get(node.tag, set())
@@ -2052,6 +2090,12 @@ class Compiler:
                                     raise TemplateError(f"{res_node.file}:{res_node.line}: missing or duplicate implicit style target")
                                 implicit_targets.add(target)
                                 self.local_resources[("implicit", target)] = nested_idx
+                        elif res_node.tag == "ControlTemplate":
+                            rk = res_node.take("Key")
+                            if not rk or rk in self.local_resources:
+                                raise TemplateError(f"{res_node.file}:{res_node.line}: missing or duplicate template key")
+                            self.local_resources[rk] = self.compile_control_template(
+                                res_node, key=rk, target_type=res_node.attrs.get("TargetType", ""), style_setters=(0, 0), enum_id=None)
                         else:
                             raise TemplateError(f"{res_node.file}:{res_node.line}: unknown resource element {res_node.tag!r}")
 
@@ -2568,10 +2612,13 @@ def compile_checkout(checkout):
         brushes, values, _left = res_mod.collect(res_dict)
         compiler = Compiler(res_dict=res_dict, brushes=brushes, values=values)
 
+        corners = "controls/dev/CommonStyles/CornerRadius_themeresources.xaml"
+        compiler.read_converters(parse_xaml((root / corners).read_text(encoding="utf-8"), corners))
         parsed_cache = {}
         for rel_path, style_key, target_type, enum_id in TARGET_STYLES:
             if rel_path not in parsed_cache:
                 parsed_cache[rel_path] = parse_xaml((root / rel_path).read_text(encoding="utf-8"), rel_path)
+                compiler.read_converters(parsed_cache[rel_path])
             doc = parsed_cache[rel_path]
             found = None
             for node in doc.children:
@@ -2600,7 +2647,7 @@ def format_val_c(v):
     if kind == "IM_TVAL_ICON":
         return f"{{{kind}, {v['text']}, 0, 0, 0, NULL, NULL}}"
     if kind == "IM_TVAL_BINDING":
-        return f"{{{kind}, {v['source']}, {v['mode']}, 0, 0, {c_str(v['text'])}, {c_str(v['fallback'])}}}"
+        return f"{{{kind}, {v['source']}, {v['mode']}, {v['c']}, {v['d']}, {c_str(v['text'])}, {c_str(v['fallback'])}}}"
     if kind == "IM_TVAL_COLOR":
         return f"{{{kind}, (int32_t)0x{v['a'] & 0xFFFFFFFF:08X}u, (int32_t)0x{v['b'] & 0xFFFFFFFF:08X}u, (int32_t)0x{v['c'] & 0xFFFFFFFF:08X}u, {v['d']}, {c_str(v['text'])}, NULL}}"
     return f"{{{kind}, {v['a']}, {v['b']}, {v['c']}, {v['d']}, {c_str(v['text'])}, {c_str(v['fallback'])}}}"

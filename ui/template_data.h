@@ -33,7 +33,8 @@ typedef enum im_template_id {
     IM_TEMPLATE_REPEAT_BUTTON = 26,
     IM_TEMPLATE_TOGGLE_BUTTON = 27,
     IM_TEMPLATE_HYPERLINK_BUTTON = 28,
-    IM_TEMPLATE_COUNT = 29
+    IM_TEMPLATE_SCROLL_BAR = 36,
+    IM_TEMPLATE_COUNT = 37
 } im_template_id;
 
 /* Top-level compiled templates table. */
