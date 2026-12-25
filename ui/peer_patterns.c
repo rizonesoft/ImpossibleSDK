@@ -1104,3 +1104,161 @@ im_peer_result im_peer_text_set_selection(im_peer_tree *tree, im_peer_id id, uin
     im_peer_dispatch_leave(tree);
     return r;
 }
+
+static im_peer_result im_peer_text_get_runs_impl(im_peer_tree *tree, im_peer_id id, im_peer_text_run *out_runs,
+                                                 uint32_t cap, uint32_t *out_count) {
+    if (!out_runs && cap > 0u) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_runs) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_runs(tree, id, slot->pattern_ctx, out_runs, cap, out_count);
+}
+
+im_peer_result im_peer_text_get_runs(im_peer_tree *tree, im_peer_id id, im_peer_text_run *out_runs,
+                                     uint32_t cap, uint32_t *out_count) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_runs_impl(tree, id, out_runs, cap, out_count);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_get_line_range_impl(im_peer_tree *tree, im_peer_id id, uint32_t byte_offset,
+                                                       uint32_t *out_start, uint32_t *out_end) {
+    if (!out_start || !out_end) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_line_range) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_line_range(tree, id, slot->pattern_ctx, byte_offset, out_start, out_end);
+}
+
+im_peer_result im_peer_text_get_line_range(im_peer_tree *tree, im_peer_id id, uint32_t byte_offset,
+                                           uint32_t *out_start, uint32_t *out_end) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_line_range_impl(tree, id, byte_offset, out_start, out_end);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_get_bounding_rects_impl(im_peer_tree *tree, im_peer_id id, uint32_t start, uint32_t end,
+                                                           im_rect *out_rects, uint32_t cap, uint32_t *out_count) {
+    if (!out_rects && cap > 0u) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_bounding_rects) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_bounding_rects(tree, id, slot->pattern_ctx, start, end, out_rects, cap, out_count);
+}
+
+im_peer_result im_peer_text_get_bounding_rects(im_peer_tree *tree, im_peer_id id, uint32_t start, uint32_t end,
+                                               im_rect *out_rects, uint32_t cap, uint32_t *out_count) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_bounding_rects_impl(tree, id, start, end, out_rects, cap, out_count);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_offset_from_point_impl(im_peer_tree *tree, im_peer_id id, im_fixed x, im_fixed y,
+                                                          uint32_t *out_offset) {
+    if (!out_offset) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_offset_from_point) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_offset_from_point(tree, id, slot->pattern_ctx, x, y, out_offset);
+}
+
+im_peer_result im_peer_text_offset_from_point(im_peer_tree *tree, im_peer_id id, im_fixed x, im_fixed y,
+                                              uint32_t *out_offset) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_offset_from_point_impl(tree, id, x, y, out_offset);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_get_caret_impl(im_peer_tree *tree, im_peer_id id, uint32_t *out_offset, bool *out_active) {
+    if (!out_offset || !out_active) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_caret) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_caret(tree, id, slot->pattern_ctx, out_offset, out_active);
+}
+
+im_peer_result im_peer_text_get_caret(im_peer_tree *tree, im_peer_id id, uint32_t *out_offset, bool *out_active) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_caret_impl(tree, id, out_offset, out_active);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_get_composition_impl(im_peer_tree *tree, im_peer_id id,
+                                                        uint32_t *out_comp_start, uint32_t *out_comp_end,
+                                                        uint32_t *out_target_start, uint32_t *out_target_end,
+                                                        bool *out_active) {
+    if (!out_comp_start || !out_comp_end || !out_target_start || !out_target_end || !out_active) {
+        return IM_PEER_ERR_INVALID;
+    }
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_composition) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_composition(tree, id, slot->pattern_ctx,
+                                                   out_comp_start, out_comp_end,
+                                                   out_target_start, out_target_end, out_active);
+}
+
+im_peer_result im_peer_text_get_composition(im_peer_tree *tree, im_peer_id id,
+                                            uint32_t *out_comp_start, uint32_t *out_comp_end,
+                                            uint32_t *out_target_start, uint32_t *out_target_end,
+                                            bool *out_active) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_composition_impl(tree, id, out_comp_start, out_comp_end,
+                                                           out_target_start, out_target_end, out_active);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_get_visible_range_impl(im_peer_tree *tree, im_peer_id id,
+                                                          uint32_t *out_start, uint32_t *out_end) {
+    if (!out_start || !out_end) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_visible_range) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_visible_range(tree, id, slot->pattern_ctx, out_start, out_end);
+}
+
+im_peer_result im_peer_text_get_visible_range(im_peer_tree *tree, im_peer_id id,
+                                              uint32_t *out_start, uint32_t *out_end) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_visible_range_impl(tree, id, out_start, out_end);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
+static im_peer_result im_peer_text_scroll_into_view_impl(im_peer_tree *tree, im_peer_id id,
+                                                         uint32_t start, uint32_t end, bool align_to_top) {
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_scroll_into_view) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_scroll_into_view(tree, id, slot->pattern_ctx, start, end, align_to_top);
+}
+
+im_peer_result im_peer_text_scroll_into_view(im_peer_tree *tree, im_peer_id id,
+                                             uint32_t start, uint32_t end, bool align_to_top) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_scroll_into_view_impl(tree, id, start, end, align_to_top);
+    im_peer_dispatch_leave(tree);
+    return r;
+}

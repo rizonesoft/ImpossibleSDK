@@ -93,7 +93,7 @@ class Station(unittest.TestCase):
     def test_two_runs_at_the_same_time_have_two_stations(self):
         python = private_desktop.find_windows_python()
         meet = ("import pathlib,sys,time;a,b=map(pathlib.Path,sys.argv[1:]);a.touch();end=time.monotonic()+30\n"
-                "while not b.exists():\n assert time.monotonic()<end;time.sleep(.05)\n")
+                "while not b.exists():\n if time.monotonic()>end:sys.exit(9)\n time.sleep(.05)\n")
         with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor() as both:
             a, b = (private_desktop._wsl_to_win(Path(folder)) + os.sep.replace("/", "\\") + name for name in "ab")
             runs = list(both.map(lambda files: private_station.run([*python, "-c", meet + SAY, *files], capture_output=True,
@@ -115,6 +115,50 @@ class Station(unittest.TestCase):
             size = mark.stat().st_size
             time.sleep(1)
             self.assertEqual(mark.stat().st_size, size, "and it ended with it")
+
+    @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
+    def test_what_outlives_the_program_ends_with_the_run(self):
+        python = private_desktop.find_windows_python()
+        with tempfile.TemporaryDirectory() as folder:
+            mark = Path(folder, "mark.txt")
+            tick = "import sys,time\nfor i in range(300):\n open(sys.argv[1],'a').write('.');time.sleep(.1)"
+            code = ("import os,subprocess,sys,time;quiet=subprocess.DEVNULL\n"
+                    "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],stdin=quiet,stdout=quiet,stderr=quiet)\n"
+                    "while not os.path.exists(sys.argv[2]):time.sleep(.05)\n")
+            done = private_station.run([*python, "-c", code, tick, private_desktop._wsl_to_win(mark)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            size = mark.stat().st_size
+            time.sleep(1)
+            self.assertEqual(mark.stat().st_size, size, "the program that it left behind has ended")
+
+    @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
+    def test_runs_one_after_another_leave_no_station_and_no_handle(self):
+        code = '''import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+import private_station
+kernel, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "user32"))
+kernel.GetCurrentProcess.restype = user.OpenWindowStationW.restype = ctypes.c_void_p
+def want(ok, *said):  # not assert, which python -O leaves out
+    if not ok:
+        sys.exit(repr(said))
+def handles():
+    count = ctypes.c_ulong()
+    want(kernel.GetProcessHandleCount(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.byref(count)), 'no count')
+    return count.value
+def run():
+    done = private_station.run([sys.executable, "-c", "import os;print(os.environ['IMPOSSIBLE_PRIVATE_STATION'])"], capture_output=True, text=True)
+    want(done.returncode == 0, done)
+    name = done.stdout.strip()
+    want(name and not user.OpenWindowStationW(name, False, 2) and ctypes.get_last_error() == 2, name, ctypes.get_last_error())
+run(); run()
+before = handles()
+for _ in range(4): run()
+want(handles() <= before, before, handles())
+print("clean")
+'''
+        done = private_desktop.run([*private_desktop.find_windows_python(), "-c", code, private_desktop._wsl_to_win(ROOT / "tools")],
+                                   capture_output=True, text=True, timeout=300)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "clean"), done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

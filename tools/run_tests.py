@@ -230,13 +230,13 @@ def run(tests, modules, env=None, most=None, took=None, shard=None):
 
 
 def learn(run):
-    """Write tests/times.json from the log of a full Build on GitHub, by which the shards and the order are dealt."""
+    """Write tests/times.json from the log of a full Build on GitHub, by which the shards, the live tests and the order are dealt."""
     log = subprocess.run(["gh", "run", "view", run, "--log"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", timeout=600).stdout
-    found = {"linux": {}, "windows": {}}
+    found = {"linux": {}, "windows": {}, "live": {name: int(seconds) for name, seconds in re.findall(r"^live \([^\n]*? time: (test_\w+) (\d+)\s*$", log, re.M)}}
     for system, name, seconds in re.findall(r"^build \((windows|ubuntu)-latest[^\n]*? time: (test_\w+\.\w+) (\d+)\s*$", log, re.M):
         found["windows" if system == "windows" else "linux"][name] = int(seconds)
     if not all(found.values()):
-        raise SystemExit(f"run_tests: run {run} is no full Build of both systems")
+        raise SystemExit(f"run_tests: run {run} is no full Build of both systems and the live tests")
     url = subprocess.run(["gh", "run", "view", run, "--json", "url", "--jq", ".url"], cwd=ROOT, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     new = TIMES.with_suffix(".new")
     new.write_text(json.dumps({"from": url, **{host: dict(sorted(took.items())) for host, took in found.items()}}, indent=2) + "\n", encoding="utf-8", newline="\n")

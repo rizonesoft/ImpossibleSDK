@@ -25,6 +25,7 @@ typedef struct gallery_buttons {
     const char *opened; /* the address that was opened last, or NULL */
     uint32_t now;
     bool repaint;
+    bool moving; /* a colour was on its way at the last tick */
 } gallery_buttons;
 
 bool gallery_buttons_open(gallery_buttons *page, im_allocator alloc, const im_palette *palette, const im_font *font);

@@ -77,7 +77,7 @@ title: "TODO-01 -- Windows Services"
 | 41 | §41 | Host local calendar date | -- | [x] |
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
 | 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [ ] |
-| 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
+| 44 | §44 | Clipboard publication loss and isolated contention | §2 | [x] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
 | 47 | §47 | Paint a window at once | §1, §36 | [x] |
@@ -524,6 +524,7 @@ Pictures between programs, through the SDK's own readers and writers.
 - [ ] Refuse a picture beyond the caller's limit or with wrong sizes in `src/clipboard_picture.c`. Done when: planted blocks are refused before any allocation. Cheaper substitute: trusting the header.
 - [ ] Take and give pictures in drags in `src/drag_picture.c`. Done when: another program receives one and gives one. Cheaper substitute: the clipboard only.
 - [ ] Make the bytes only when they are asked for in `src/clipboard_picture.c`. Done when: copying a 100 megapixel picture returns at once. Cheaper substitute: at copying.
+- [ ] Copy and paste without holding up the window in `include/impossible/clipboard.h`: while another program holds the clipboard, the program is told and asks again from its own timer. Done when: `tests/fixtures/test_clipboard_isolated.c` holds the clipboard for a second and no call on the window's thread takes 16 ms. Cheaper substitute: waiting half a second.
 - [ ] Commit: `windows: pictures on the clipboard and in drags`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
@@ -1317,6 +1318,10 @@ Sudoku §14 needs Shift plus keypad digits 1 to 9 for its digit lock (`lock_shor
 
 ## 44. Clipboard publication loss and isolated contention
 
+> **Started:** 2026-12-25T07:20Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T15:20Z; its review chain is kept as `docs/reviews/07-windows/D07-T01-s44-chain1.md`. The reason: a contribution brought the code to main without a record of its reviews, so the new chain reviews all of it from the start. The holder and the planted failures stand in `tests/fixtures/test_clipboard_isolated.c`, a program of its own, so that `test_clipboard.c` keeps its limits.
+
 **Requested-by:** impossible/calculator 1797878640076239-0ef456
 
 Calculator D01 T02 §13 needs to distinguish a failed copy that left the previous data intact from a failed publication after clearing. A private desktop shares the interactive window station's clipboard.
@@ -1327,21 +1332,35 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 
 **Threat model:** Windows x64, C23, C++23 and Python 3. Other processes may hold the clipboard. Never read, clear or overwrite operator data in tests, including on startup failure or timeout.
 
+**Also expected:** No memory for a block, no slot to keep the error of a thread, and Windows taking the private format and refusing its text. A copy whose result cannot be kept is refused before anything is cleared. `IM_CLIPBOARD_ERR_PARTIAL` is not `IM_CLIPBOARD_ERR_LOST`. No test asks a program on a person's station to write, not even to see that it refuses.
+
 **Build order:**
 
 1. Isolate the Windows clipboard fixtures. Done when: both clients use one disposable window station and a timed holder can release or remain busy.
 2. Distinguish publication failures and prove recovery. Done when: the caller can determine the fate of the old text and retry successfully.
 
-- [ ] Provide a reusable app test launcher alongside `tools/private_desktop.py`. Done when: a separate window station and desktop host both processes, setup fails closed and timeout or exit cleans up the whole process tree and handles.
-- [ ] Add a timed holder to `tests/fixtures/test_clipboard.c`. Done when: readiness signals an acquired lock, a one-second hold releases and a persistent hold lasts through the client's retry deadline.
-- [ ] Extend `im_clipboard_last_error` in `include/impossible/clipboard.h` and `src/clipboard.c`. Done when: a distinct cleared-but-unpublished result follows successful emptying and failed publication, existing error values remain stable and a successful retry resets the error. Cheaper substitute: a generic failure leaves the user unaware of data loss.
-- [ ] Inject faults around `EmptyClipboard` and `SetClipboardData` in `tests/fixtures/test_clipboard.c`. Done when: readback proves the previous value survives failure before clearing and is absent after publication loss, with the correct error and no leaked allocation or lock. Cheaper substitute: checking only a return value cannot prove data ownership.
-- [ ] Exercise copy and paste in `tests/test_ui.py` and document the launcher and result for apps. Done when: both real holds run in isolation, timeout is bounded and a subsequent successful copy and paste returns the exact Unicode text. Cheaper substitute: mocked contention cannot prove the station is isolated.
-- [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
+- [x] Provide a reusable app test launcher alongside `tools/private_desktop.py`. Done when: a separate window station and desktop host both processes, setup fails closed and timeout or exit cleans up the whole process tree and handles.
+- [x] Add a timed holder to `tests/fixtures/test_clipboard_isolated.c`. Done when: readiness signals an acquired lock, a one-second hold releases and a persistent hold lasts through the client's retry deadline.
+- [x] Extend `im_clipboard_last_error` in `include/impossible/clipboard.h` and `src/clipboard.c`. Done when: a distinct cleared-but-unpublished result follows successful emptying and failed publication, existing error values remain stable and a successful retry resets the error. Cheaper substitute: a generic failure leaves the user unaware of data loss.
+- [x] Inject faults around `EmptyClipboard` and `SetClipboardData` in `tests/fixtures/test_clipboard_isolated.c`. Done when: readback proves the previous value survives failure before clearing and is absent after publication loss, with the correct error and no leaked allocation or lock. Cheaper substitute: checking only a return value cannot prove data ownership.
+- [x] Exercise copy and paste in `tests/test_ui.py` and document the launcher and result for apps. Done when: both real holds run in isolation, timeout is bounded and a subsequent successful copy and paste returns the exact Unicode text. Cheaper substitute: mocked contention cannot prove the station is isolated.
+- [x] Count the blocks of a copy that are still the SDK's in `src/clipboard.c`. Done when: after every planted failure in `tests/fixtures/test_clipboard_isolated.c`, allocation included, none is left, and a planted missing free fails the test.
+- [x] Hold the numbers of the errors in `tests/fixtures/test_clipboard_isolated.c` and `tests/fixtures/header_cxx.cpp`. Done when: a changed number does not compile in C23 nor in C++23.
+- [x] Ask the test programs without the launcher on a station that is thrown away, in `tests/test_ui.py`. Done when: a removed guard writes over a text of the test and fails it, and never over a person's.
+- [x] Prove in `tests/test_private_station.py` that a run leaves nothing. Done when: a program that outlives its parent ends with the run, the station is gone after it, and six runs one after another leave no handle.
+- [x] Show in `docs/guide/text-and-files.md` what a program says after each result. Done when: the example is compiled and run by the test, tries a held clipboard again a bounded number of times, and tells a kept text from a lost one.
+- [x] Commit: `win: report clipboard publication loss and isolate contention tests`
 
-**Test checkpoint:** Run `python3 -m unittest tests.test_ui.ClipboardTests -v` on Windows and verify both processes use the isolated station.
+**Test checkpoint:** Build `test/test-clipboard.exe` and `test/test-clipboard-isolated.exe` from the candidate, then run `python3 -m unittest -v tests.test_ui.ClipboardTests tests.test_private_station` on Windows and verify both processes use the isolated station.
+
+> **Verified:** 2026-12-25 | §44 | 84b2d030f053752cc11f02501120bcaf2c6400c7
+> **Review:** `docs/reviews/d07-t01-s44.json`
 
 ## 45. Caption full screen across a change of scale
+
+> **Started:** 2026-12-25T05:25Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-25T01:22Z; its review chain is kept as `docs/reviews/07-windows/D07-T01-s45-chain1.md`. The reason: the first code (`19debd632`, 03:22) was older than the review of the plan (04:58), which the stamp refuses. That code, its repairs and its tests are on main, and the new chain reviews all of it from the start.
 
 A window with its own caption that fills its display is treated as an ordinary window when the scale changes: `WM_DPICHANGED` in `src/window.c` leaves out only `fullscreen` and `preview`, so `fit_client_for_dpi` gives it its size in DIP. At a change from 150 % to 100 % a display 1920 pixels wide gets a window of 1280, and leaving full screen puts back the pixels of the old scale. Found while the contribution on the change of scale was repaired (Heliograph 1797960482485017-e339c7); a first try with its test is commit `d0a967cd` in the history of that branch.
 
@@ -1351,6 +1370,8 @@ A window with its own caption that fills its display is treated as an ordinary w
 
 **Threat model:** Windows 11 x64, C11, C23 and C++23. A change of scale may arrive while the window is minimized, being changed, or being closed from a callback. No shared files or persistent writes.
 
+**Also expected:** the display of the window may be taken away while it is in full screen, and displays may lie at negative coordinates. The strongest competitor here is Microsoft Edge, whose window comes back to a display that is there; this one also keeps its size in DIP.
+
 **Build order:**
 
 1. Check what `19debd632` built against the cases below, each with a planted fault. Done when: every case fails without the code that it stands for.
@@ -1359,8 +1380,11 @@ A window with its own caption that fills its display is treated as an ordinary w
 - [x] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
 - [x] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window has the size in DIP that it entered with after each pair of 100, 125, 150 and 200 %, at 360 by 280 DIP so that 200 % fits the 768 pixels of a hosted display. Cheaper substitute: the pixels of the old scale.
 - [x] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
-- [x] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display. Cheaper substitute: a try that is not repeated.
+- [x] Keep what Windows refused in `cover_display` of `src/window.c`. Done when: a display that is not told and a window that is not moved are each owed, and covered at the next activation, restore or change of display, each of the three alone. Cheaper substitute: a try that is not repeated.
 - [x] Tell and paint the new scale while still in full screen, and let a callback close the window on either way, in `tests/fixtures/test_windows.c`. Done when: one `IM_DPI_CHANGED` with that scale and one whole repaint come, and no window is left after a close at the event or at the end of a pop-up. Cheaper substitute: the size alone.
+- [x] Draw at the scale that Windows gives, in `paint` of `src/window.c`. Done when: after each change of scale the canvas has the new scale and the size of the whole display and is redrawn whole, on a host of one scale too, and a stale scale fails. Cheaper substitute: the scale of the event alone.
+- [x] Come back within reach when the display that the window came from is gone, in `within_reach` of `src/window.c`. Done when: a window whose old place lies beyond any edge, negative coordinates included, stands whole in the working area of a display that is there, with its size in DIP, also when it grows or shrinks at the scale of that display, and a place that Windows refuses is brought in at the next activation, restore or change of display. Cheaper substitute: the old coordinates.
+- [x] Hold a change of scale that comes on the way into full screen, in `test_caption_fullscreen_scale` of `tests/fixtures/test_windows.c`. Done when: a callback that closes the window then leaves a refused call, no window, and nothing told afterwards. Cheaper substitute: the way out alone.
 - [ ] Commit: `win: keep caption full screen on its display when the scale changes`
 
 **Test checkpoint:** Run `build/linux/test/test-windows.exe` (`test_caption_fullscreen_scale` in it) through `tests/test_private_desktop.py`, and see the window tests of the hosted Build pass. (Corrected 2026-12-25: no test of `tests/test_ui.py` has caption in its name.)

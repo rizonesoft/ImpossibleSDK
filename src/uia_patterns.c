@@ -1225,6 +1225,7 @@ void im_uia_init_pattern_vtables(im_uia_provider *p) {
     p->p_drop_target.lpVtbl    = (IDropTargetProviderVtbl *)&g_drp_vtbl;
     p->p_window.lpVtbl         = (IWindowProviderVtbl *)&g_winp_vtbl;
     p->p_transform.lpVtbl      = (ITransformProviderVtbl *)&g_xform_vtbl;
+    im_uia_init_text_vtables(p);
 }
 
 HRESULT im_uia_get_pattern_interface(im_uia_provider *p, PATTERNID pattern_id, IUnknown **out_unk) {
@@ -1254,9 +1255,16 @@ HRESULT im_uia_get_pattern_interface(im_uia_provider *p, PATTERNID pattern_id, I
         { UIA_DropTargetPatternId,      IM_PAT_DROP_TARGET,      &p->p_drop_target },
         { UIA_WindowPatternId,          IM_PAT_WINDOW,           &p->p_window },
         { UIA_TransformPatternId,       IM_PAT_TRANSFORM,        &p->p_transform },
+        { UIA_TextPatternId,            IM_PAT_TEXT,             &p->p_text },
+        { UIA_TextPattern2Id,           IM_PAT_TEXT,             &p->p_text },
+        { UIA_TextEditPatternId,        IM_PAT_TEXT,             &p->p_text_edit },
     };
+    bool is_password = ((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u;
     for (size_t i = 0u; i < sizeof(table) / sizeof(table[0]); i++) {
         if (table[i].pid == pattern_id) {
+            if ((table[i].bit == IM_PAT_TEXT) && is_password) {
+                return S_OK; /* Hide text/text2/textedit patterns completely on password peers. */
+            }
             if ((info.pattern_mask & table[i].bit) != 0u) {
                 im_uia_prov_addref(p);
                 *out_unk = (IUnknown *)table[i].iface;

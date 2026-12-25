@@ -100,6 +100,11 @@
 #include "transition.h"
 #include "tree.h"
 
+/* Programs that were built before keep the numbers that they were built with. */
+static_assert(IM_CLIPBOARD_OK == 0 && IM_CLIPBOARD_ERR_INVALID == 1 && IM_CLIPBOARD_ERR_BUSY == 2 && IM_CLIPBOARD_ERR_NO_DATA == 3 &&
+              IM_CLIPBOARD_ERR_MALFORMED == 4 && IM_CLIPBOARD_ERR_TOO_LARGE == 5 && IM_CLIPBOARD_ERR_OUT_OF_MEMORY == 6 &&
+              IM_CLIPBOARD_ERR_PARTIAL == 7 && IM_CLIPBOARD_ERR_SYSTEM == 8 && IM_CLIPBOARD_ERR_LOST == 9);
+
 void im_cxx_header_probe(size_t bytes) {
     im_free(im_alloc(bytes));
 }

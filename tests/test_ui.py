@@ -4452,7 +4452,7 @@ class Drawing(unittest.TestCase):
         import button_window as bw
         inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
         rows = [r for r in bw.state_matrix(inputs) if r["scale"] == 2]
-        self.assertEqual(len(rows), 26 * 3)
+        self.assertEqual(len(rows), 28 * 3)
         for node in (n for spec in inputs.values() for n in bw._nodes(spec) if n["control"] == "PathIcon"):
             self.assertEqual((node["properties"]["Width"], node["properties"]["Data"]), bw.symbol(1))
         colors = ["FF0078D4", "FF4CC2FF", "FF60CDFF", "FF99EBFF", "FF005FB8", "FF003E92", "FF001A68"]
@@ -10001,11 +10001,6 @@ class ClipboardTests(unittest.TestCase):
             r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
-            # Direct mutating invocations MUST be refused by the executable outside tools/private_station.py.
-            for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
-                r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 on a person's station: {r_ref.stdout}{r_ref.stderr}")
-                self.assertIn("REFUSED:", r_ref.stdout)
         else:
             # Ordinary Ubuntu Linux: compile and run the shared pure test body against src/clipboard_parse.h.
             cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
@@ -10049,8 +10044,35 @@ class ClipboardTests(unittest.TestCase):
         for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
             done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=300)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
-        refused = private_desktop.run([exe], env=env, capture_output=True, text=True, timeout=300)
-        self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)
+
+    def test_a_program_that_was_not_started_by_the_launcher_writes_nothing(self):
+        """Asked on a station that is thrown away, with its name left out or another one given. So a program that does not refuse
+        writes over a text of this test, and never over what a person copied."""
+        if not self._can_run_win_exe():
+            self.skipTest("needs Windows")
+        code = '''import os, pathlib, subprocess, sys, tempfile
+pure, isolated = sys.argv[1:]
+def want(ok, *said):  # not assert, which python -O leaves out
+    if not ok:
+        sys.exit(repr(said))
+def run(exe, *args, **changed):
+    env = {k: v for k, v in {**os.environ, **changed}.items() if v}
+    done = subprocess.run([exe, *args], env=env, capture_output=True, text=True, timeout=60)
+    return done.returncode, done.stdout
+want(run(pure, "--try-set-text", "kept")[0] == 0, "the station has a clipboard")
+for name in ("", "another", "WinSta0"):
+    for command in ([pure, "--live-clipboard"], [pure, "--try-set-text", "nope"], [isolated], [isolated, "--without-slots"]):
+        code, said = run(*command, IMPOSSIBLE_PRIVATE_STATION=name)
+        want((code, said[:8]) == (77, "REFUSED:"), name, command[1:], code, said)
+with tempfile.TemporaryDirectory() as folder:
+    text = pathlib.Path(folder, "text.txt")
+    want(run(pure, "--read-text-file", str(text))[0] == 0 and text.read_text(encoding="utf-8") == "kept", "the text of before is there")
+print("refused")
+'''
+        test = self._build_dir() / "test"
+        programs = [private_desktop._wsl_to_win(test / f"{name}.exe") for name in ("test-clipboard", "test-clipboard-isolated")]
+        done = private_station.run([*private_desktop.find_windows_python(), "-c", code, *programs], capture_output=True, text=True, timeout=300)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "refused"), done.stdout + done.stderr)
 
     def test_clipboard_live_windows_roundtrips(self):
         """All of it on a station of its own: this process starts itself again there, and what that one starts is there too."""

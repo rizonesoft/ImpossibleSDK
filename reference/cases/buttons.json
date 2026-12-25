@@ -614,6 +614,48 @@
       ]
     },
     {
+      "id": "button-LongLabel",
+      "case_group": "button",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Content": "Restore every setting of this window",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "IsTabStop": false
+      }
+    },
+    {
+      "id": "button-LongLabelRtl",
+      "case_group": "button",
+      "control": "Button",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Content": "Restore every setting of this window",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "IsTabStop": false
+      }
+    },
+    {
       "id": "repeat_button-Focus",
       "case_group": "repeat_button",
       "control": "RepeatButton",

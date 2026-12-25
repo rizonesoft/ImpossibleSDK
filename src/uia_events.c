@@ -110,6 +110,67 @@ void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEX
     case IM_PEER_EVENT_WINDOW_CLOSED:
         (void)api->raise_event(&prov->simple, UIA_Window_WindowClosedEventId);
         break;
+    case IM_PEER_EVENT_TEXT_CHANGED: {
+        bool is_pw = ev->is_password;
+        if (!is_pw) {
+            im_peer_info pi;
+            if (im_peer_get_info(tree, target, &pi) != IM_PEER_OK ||
+                ((pi.state_flags | pi.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {
+                is_pw = true;
+            }
+        }
+        if (is_pw) break; /* Suppress text/text-edit notifications on password peers. */
+        HRESULT hr_tc = api->raise_event(&prov->simple, UIA_Text_TextChangedEventId);
+#ifdef IM_UIA_TEST_HOOKS
+        if (SUCCEEDED(hr_tc)) im_uia_test_record_text_changed();
+#else
+        (void)hr_tc;
+#endif
+        /* TextEditTextChanged only applies to active edit categories; plain typing (NONE) emits TextChanged only. */
+        if (api->raise_text_edit && ev->text_edit_kind != IM_PEER_TEXT_EDIT_NONE) {
+            const char *txt = ev->new_text;
+            size_t tlen = ev->new_text_len;
+            SAFEARRAY *sa = api->sa_create_vec(VT_BSTR, 0, (txt && tlen > 0u) ? 1u : 0u);
+            if (sa) {
+                bool ok_sa = true;
+                if (txt && tlen > 0u) {
+                    BSTR bs = im_uia_utf8_to_bstr(txt, tlen);
+                    if (bs) {
+                        LONG idx = 0;
+                        ok_sa = SUCCEEDED(api->sa_put(sa, &idx, bs));
+                        api->sys_free(bs);
+                    } else {
+                        ok_sa = false;
+                    }
+                }
+                if (ok_sa) {
+                    HRESULT hr_te = api->raise_text_edit(&prov->simple, (enum TextEditChangeType)ev->text_edit_kind, sa);
+#ifdef IM_UIA_TEST_HOOKS
+                    if (SUCCEEDED(hr_te)) im_uia_test_record_text_edit((int32_t)ev->text_edit_kind, (int32_t)tlen);
+#else
+                    (void)hr_te;
+#endif
+                }
+                api->sa_destroy(sa);
+            }
+        }
+        break;
+    }
+    case IM_PEER_EVENT_TEXT_SELECTION_CHANGED: {
+        if (ev->is_password) break; /* Honor snapshot captured before earlier listeners ran. */
+        im_peer_info pi;
+        if (im_peer_get_info(tree, target, &pi) != IM_PEER_OK ||
+            ((pi.state_flags | pi.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {
+            break;
+        }
+        HRESULT hr_ts = api->raise_event(&prov->simple, UIA_Text_TextSelectionChangedEventId);
+#ifdef IM_UIA_TEST_HOOKS
+        if (SUCCEEDED(hr_ts)) im_uia_test_record_text_sel_changed();
+#else
+        (void)hr_ts;
+#endif
+        break;
+    }
     case IM_PEER_EVENT_STRUCTURE_CHILD_ADDED:
         /* Per MSDN UiaRaiseStructureChangedEvent, runtime ID is NULL for all types except ChildRemoved. */
         (void)api->raise_struct(&prov->simple, StructureChangeType_ChildAdded, NULL, 0);

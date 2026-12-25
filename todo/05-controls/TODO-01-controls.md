@@ -37,7 +37,7 @@ title: "TODO-01 -- Controls"
 | 3 | §3 | Pop-ups, flyouts and light dismissal | §1, §5, D01 T01 §12, D01 T01 §15, D07 T01 §1 | [x] |
 | 4 | §4 | Commands and data lists | §1 | [x] |
 | 5 | §5 | Automation peers and inventory ids | §1 | [x] |
-| 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [ ] |
+| 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [x] |
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
 | 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [ ] |
@@ -314,7 +314,7 @@ The single-part buttons beyond the standard one, with icon and text content.
 - [x] Draw every state of the three kinds from the template in `ui/controls/button.c`, with 20 cases in `reference/cases/buttons.json`. Done when: `test_live_buttons` compares 240 frames (100, 150, 200 and 300 percent, light, dark and contrast) with real WinUI within the limits of `tests/test_ui.py`, text included, and a planted wrong brush fails it. With the six cases of content and focus below the matrix has 26 cases and 312 frames: `tests/test_live.py` `test_live_buttons` compares the 208 light and dark ones and `test_live_first_four_controls_and_listview_selection_match_sdk` the 104 of a contrast theme, and `tests/test_control_button.py` holds the matrix and the template. Cheaper substitute: one theme.
 - [x] Draw text, a symbol, and a symbol beside text in `ui/controls/button.c`: 16 units and a gap of 8 as WinUI's guidance lays them, and an icon alone centred with its name on the peer. Done when: cases with a symbol alone and with a symbol and text are equal to real WinUI in rectangles and pixels, and the frames with the keyboard's focus of each kind too. Cheaper substitute: text only.
 - [x] Underline a hyperlink's text under a contrast theme or where the resource `HyperlinkUnderlineVisible` is set, as `HyperLinkButton_Partial.cpp:197` does, in `ui/controls/button.c`. Done when: the contrast frames are equal, and a test sets the resource in a light theme and finds the line. Cheaper substitute: contrast only.
-- [x] Repeat after 500 ms and then every 33 ms, stop at the first tick with the pointer outside, start with the delay again when it returns after that (a pointer that is back before the tick loses nothing, as in `RepeatButton_Partial.cpp:493` and `:550`), and end on release, lost focus and disabling, in `ui/controls/button.c`. Done when: a script with a virtual clock gives the clicks of `RepeatButton_Partial.cpp`, with exact times, among them more than two in 1 second, none outside and none after disabling, for the default and for a program's own delay and interval. Press is the click mode of a repeat button from its start and clicks at once, Space repeats, Enter clicks once, Hover repeats while the pointer is over it and ends when a finger lifts, a contact is cancelled or a pen leaves, and Release clicks at the release and at each tick (`RepeatButton_Partial.cpp:29`, `:212`, `:327`, `:537`). The 250 ms of `tests/fixtures/test_controls.c` and its clock go to 500 in the same change. Cheaper substitute: one click.
+- [x] Repeat after 500 ms and then every 33 ms, stop at the first tick with the pointer outside, start with the delay again when it returns after that (a pointer that is back before the tick loses nothing, as in `RepeatButton_Partial.cpp:493` and `:550`), and end on release, lost focus (not in Hover mode, which `RepeatButton::OnLostFocus` leaves alone) and disabling, in `ui/controls/button.c`. Done when: a script with a virtual clock gives the clicks of `RepeatButton_Partial.cpp`, with exact times, among them more than two in 1 second, none outside and none after disabling, for the default and for a program's own delay and interval. Press is the click mode of a repeat button from its start and clicks at once, Space repeats, Enter clicks once, Hover repeats while the pointer is over it and ends when a finger lifts, a contact is cancelled or a pen leaves, and Release clicks at the release and at each tick (`RepeatButton_Partial.cpp:29`, `:212`, `:327`, `:537`). The 250 ms of `tests/fixtures/test_controls.c` and its clock go to 500 in the same change. Cheaper substitute: one click.
 - [x] Toggle off, on and, for three states, on to indeterminate to off, before the click is told, in `ui/controls/button.c`. Done when: a script of clicks and set states gives the events that real WinUI records (`checked`, `unchecked`, `indeterminate`, `click`, in order), a state set again to the same value tells nothing, and `reference/Script.cs` records `Indeterminate` too and takes its handler off at the end. Cheaper substitute: two states.
 - [x] Open a hyperlink's address after its click through a function of the program, in `ui/controls/button.c`; the address is read after the click event, as `HyperLinkButton_Partial.cpp:166` does. Done when: the recording function gets the address once for each click by pointer, key and automation, none without an address or after the click event cleared it, and a program reads whether the last opening worked, was refused or had no function, and a second try after a refusal works. An address that is not UTF-8, has a control character or is longer than 2,048 bytes is refused as it is set and the one before it stays; 2,048 is taken. Cheaper substitute: a click event.
 - [x] Give a scope one default and one cancel button in `ui/controls/button.h`: Enter reaches the default unless a focused button or the content takes it, Escape the cancel one, and a disabled button gets neither. Done when: the scripts of a scope match the rule of `ContentDialog_Partial.cpp:1751`, and the default button is drawn with the accent style while no other button of the scope has the focus. A role can be moved and cleared, and the button that had it gets its own style back. A focused button that is also the default clicks once for one Enter, a key that the content took reaches neither, and a scope survives a click that destroys it. Cheaper substitute: focus only.
@@ -328,9 +328,13 @@ The single-part buttons beyond the standard one, with icon and text content.
 - [x] Add the page `samples/gallery/buttons.c`. Done when: a test opens the page and works each example through its peer: a repeat that stops, three states in turn, an address refused and then opened, with the refusal and what to do about it told to a screen reader and kept as the peer's help text, a command that says why it is not available and comes back. Cheaper substitute: a screenshot.
 - [x] Answer each item of §2 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; split and drop-down buttons are owned by §32, and §2 joins the required sections in `tools/check_roadmap.py`. Done when: `python3 tools/check_roadmap.py` passes, each answer names a test, a need or a reason, and an emptied answer fails it. Cheaper substitute: a summary.
 - [x] Describe the kinds in `docs/guide/button.md`, each piece of code taken from a program that the build compiles. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: comments in the header.
-- [ ] Commit: `controls: repeat, toggle and hyperlink buttons`
+- [x] Cut a text that is too wide at the room within border and padding, from the side where reading begins, in `draw_text` of `ui/controls/button.c`. Done when: `button-LongLabel` and `button-LongLabelRtl` of `reference/cases/buttons.json` have WinUI's picture, and nothing is painted beside a button when the memory for the cut is missing. Cheaper substitute: a text over what stands beside the button.
+- [x] Commit: `controls: repeat, toggle and hyperlink buttons`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is taken back, and the pushed Build passes on Linux and Windows with every live comparison of `reference/cases/buttons.json`.
+
+> **Verified:** 2026-12-25 | §6 | 32fb8a825838b0528e3ea7eb00e9c57322cca0ac
+> **Review:** `docs/reviews/d05-t01-s6.json`
 
 ## 7. Check box
 
@@ -1223,7 +1227,7 @@ A program that shows every control, for people and for tests.
 - [ ] Switch disabled, right-to-left, theme, accent, contrast, text size and scale per page in `samples/gallery/options.c`. Done when: each switch changes the page at once. Cheaper substitute: the window.
 - [ ] Hold each state still in a strip in `samples/gallery/strip.c`. Done when: the matrix reads every state without input. Cheaper substitute: live only.
 - [ ] Open a page and state from the command line in `samples/gallery/main.c`. Done when: `gallery button/pressed` shows it. Cheaper substitute: by hand.
-- [ ] Show the source that makes each example in `samples/gallery/source.c`. Done when: the text equals the compiled file. Cheaper substitute: typed again.
+- [ ] Show the source that makes each example in `samples/gallery/source.c`, one action away from the example, by keyboard too. Done when: the text equals the compiled file, and a test opens the source of each kind of button with one press of Enter and leaves it with Escape. Cheaper substitute: typed again.
 - [ ] Work by keyboard and by touch alone in `tests/test_gallery.py`. Done when: two scripts visit every page made so far. Cheaper substitute: pointer.
 - [ ] Answer each item of §25 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: the gallery`
@@ -1231,6 +1235,10 @@ A program that shows every control, for people and for tests.
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 
 ## 31. Scroll bars
+
+> **Started:** 2026-12-25T07:20Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T18:31Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s31-chain1.md`. The reason: a contribution brought the code to main without a record of its reviews, so the new chain reviews all of it from the start. `tests/state_matrix.json` does not exist: the state matrix is `reference/cases/scroll_bar.json`, as for the scroll view. Nothing read the user's setting to always show scroll bars, which is an item below.
 
 The thin and the full bar over content.
 
@@ -1243,23 +1251,25 @@ The thin and the full bar over content.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
 
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. The setting of the user can be missing or hold any value. A listener may end the bar while it scrolls. No files, links or network.
+
 **Build order:**
 
 1. Compile the template and lay it out in `ui/controls/scroll_bar.c`. Done when: the rectangles equal real WinUI's dump.
 2. Add states, behaviour and the peer in `ui/controls/scroll_bar.c`. Done when: the recorded script and the automation dump are equal.
 3. Show it in `samples/gallery/scroll_bar.c`. Done when: the state matrix row passes.
 
-- [ ] Compile into `ui/template_data.c` the template `ScrollBar` of `controls/dev/CommonStyles/ScrollBar_themeresources.xaml` (states Normal, Disabled, TouchIndicator, MouseIndicator, NoIndicator, Collapsed, Expanded, ExpandedWithoutAnimation, CollapsedWithoutAnimation). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
-- [ ] Draw every state from the theme data in `ui/controls/scroll_bar.c`, with its cases in `reference/cases/scroll_bar.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Grow from the thin line when the pointer nears, after the recorded time, and shrink in `ui/controls/scroll_bar.c`. Done when: timed frames match. Cheaper substitute: always full.
-- [ ] Size and place the thumb with its least length in `ui/controls/scroll_bar.c`. Done when: 1,000 random ratios equal real WinUI. Cheaper substitute: proportion only.
-- [ ] Page by the track, step by arrows and drag, returning when dragged far in `ui/controls/scroll_bar.c`. Done when: scripts equal real WinUI. Cheaper substitute: drag.
-- [ ] Lie over content without changing its width, or beside it when asked in `ui/controls/scroll_bar.c`. Done when: text does not reflow. Cheaper substitute: beside.
-- [ ] Follow the user's always-show setting in `ui/controls/scroll_bar.c`. Done when: both settings match. Cheaper substitute: one.
-- [ ] Give the automation peer in `ui/controls/scroll_bar.c`: ScrollBar with RangeValue, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
-- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/scroll_bar.c`. Done when: `tools/check_control.py scroll_bar` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/scroll_bar.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §9 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [x] Compile into `ui/template_data.c` the template `ScrollBar` of `controls/dev/CommonStyles/ScrollBar_themeresources.xaml` (states Normal, Disabled, TouchIndicator, MouseIndicator, NoIndicator, Collapsed, Expanded, ExpandedWithoutAnimation, CollapsedWithoutAnimation). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
+- [x] Draw every state from the theme data in `ui/controls/scroll_bar.c`, with its cases in `reference/cases/scroll_bar.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
+- [x] Grow from the thin line when the pointer nears, after the recorded time, and shrink in `ui/controls/scroll_bar.c`. Done when: timed frames match. Cheaper substitute: always full.
+- [x] Size and place the thumb with its least length in `ui/controls/scroll_bar.c`. Done when: 1,000 random ratios equal real WinUI. Cheaper substitute: proportion only.
+- [x] Page by the track, step by arrows and drag, returning when dragged far in `ui/controls/scroll_bar.c`. Done when: scripts equal real WinUI. Cheaper substitute: drag.
+- [x] Lie over content without changing its width, or beside it when asked in `ui/controls/scroll_bar.c`. Done when: text does not reflow. Cheaper substitute: beside.
+- [ ] Follow the user's always-show setting in `ui/controls/scroll_bar.c`, and read it (`DynamicScrollbars` under `Control Panel\Accessibility`, as `UISettings.AutoHideScrollBars` does) into `im_appearance` in `src/appearance.c`. Done when: both settings match, a missing or strange value means that bars hide, and a change of the setting while the program runs is told as a change of appearance. Cheaper substitute: a flag that each program has to fill in itself.
+- [x] Give the automation peer in `ui/controls/scroll_bar.c`: ScrollBar with RangeValue, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
+- [x] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/scroll_bar.c`. Done when: `tools/check_control.py scroll_bar` passes every point of the contract. Cheaper substitute: left to right only.
+- [x] Add the page `samples/gallery/scroll_bar.c` and its rows in `reference/cases/scroll_bar.json`. Done when: the page shows each state and `test_live_scroll_bar` passes. Cheaper substitute: a screenshot.
+- [x] Answer each item of §9 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: scroll bars`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

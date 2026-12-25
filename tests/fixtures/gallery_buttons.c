@@ -101,6 +101,26 @@ int main(int argc, char **argv) {
     (void)send(IM_INPUT_KEY_UP, 13u, 0, 0, 6020u);
     CHECK(page.count == 2);
 
+    /* The picture stands still only when the colours are where they go. */
+    static uint32_t still[GALLERY_BUTTONS_WIDTH * GALLERY_BUTTONS_HEIGHT];
+    im_surface last = {.pixels = still, .width = GALLERY_BUTTONS_WIDTH, .height = GALLERY_BUTTONS_HEIGHT, .stride = GALLERY_BUTTONS_WIDTH,
+                       .scale = IM_ONE, .palette = look.palette};
+    uint32_t t = 6500u, frames = 0u;
+    CHECK(send(IM_INPUT_POINTER_MOVE, 0u, 100, 84, t));
+    gallery_buttons_draw(&page, &last, t);
+    while (gallery_buttons_next(&page, t, &delay) && frames < 100u) {
+        t += delay;
+        if (!gallery_buttons_tick(&page, t)) continue;
+        frames++;
+        memset(still, 0, sizeof still);
+        gallery_buttons_draw(&page, &last, t);
+    }
+    CHECK(frames > 2u && frames < 100u);
+    last.pixels = pixels;
+    gallery_buttons_draw(&page, &last, t + 5000u);
+    CHECK(!memcmp(still, pixels, sizeof still));
+    memset(pixels, 0, sizeof pixels);
+
     im_surface surface = {.pixels = pixels, .width = GALLERY_BUTTONS_WIDTH, .height = GALLERY_BUTTONS_HEIGHT, .stride = GALLERY_BUTTONS_WIDTH,
                           .scale = IM_ONE, .palette = look.palette};
     gallery_buttons_draw(&page, &surface, 7000u);

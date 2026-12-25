@@ -54,6 +54,8 @@ typedef HRESULT (WINAPI *im_uia_raise_prop_fn)(IRawElementProviderSimple *, PROP
 typedef HRESULT (WINAPI *im_uia_raise_struct_fn)(IRawElementProviderSimple *, enum StructureChangeType, int *, int);
 typedef HRESULT (WINAPI *im_uia_raise_notify_fn)(IRawElementProviderSimple *, enum NotificationKind,
                                                  enum NotificationProcessing, BSTR, BSTR);
+typedef HRESULT (WINAPI *im_uia_raise_text_edit_fn)(IRawElementProviderSimple *, enum TextEditChangeType, SAFEARRAY *);
+typedef HRESULT (WINAPI *im_uia_reserved_val_fn)(IUnknown **);
 typedef HRESULT (WINAPI *im_uia_disconnect_fn)(IRawElementProviderSimple *);
 typedef HRESULT (WINAPI *im_uia_disconnect_all_fn)(void);
 
@@ -73,6 +75,9 @@ typedef struct im_uia_api {
     im_uia_raise_prop_fn raise_prop;
     im_uia_raise_struct_fn raise_struct;
     im_uia_raise_notify_fn raise_notify; /* optional on Windows 10 < 1709 */
+    im_uia_raise_text_edit_fn raise_text_edit; /* optional on Windows < 8.1 */
+    im_uia_reserved_val_fn reserved_mixed;
+    im_uia_reserved_val_fn reserved_not_supported;
     im_uia_disconnect_fn disconnect;
     im_uia_disconnect_all_fn disconnect_all;
     im_ole_sys_alloc_len_fn sys_alloc_len;
@@ -165,6 +170,8 @@ struct im_uia_provider {
     IDropTargetProvider p_drop_target;
     IWindowProvider p_window;
     ITransformProvider p_transform;
+    ITextProvider2 p_text;
+    ITextEditProvider p_text_edit;
 
     LONG refcount;
     im_uia_bridge *bridge;
@@ -203,6 +210,7 @@ double im_uia_fixed_to_double(im_fixed fx);
 extern const IRawElementProviderFragmentVtbl     g_im_uia_fragment_vtbl;
 extern const IRawElementProviderFragmentRootVtbl g_im_uia_fragment_root_vtbl;
 void im_uia_init_pattern_vtables(im_uia_provider *prov);
+void im_uia_init_text_vtables(im_uia_provider *prov);
 HRESULT im_uia_get_pattern_interface(im_uia_provider *prov, PATTERNID pattern_id, IUnknown **out_unk);
 HRESULT im_uia_queue_async_invoke(im_uia_provider *prov);
 void im_uia_dispatch_async_invoke(im_uia_bridge *bridge, uint64_t token);
@@ -227,6 +235,14 @@ void im_uia_test_record_notify(void);
 int32_t im_uia_test_get_notify_count(void);
 void im_uia_test_record_focus_event(void);
 int32_t im_uia_test_get_focus_event_count(void);
+void im_uia_test_record_text_changed(void);
+int32_t im_uia_test_get_text_changed_count(void);
+void im_uia_test_record_text_sel_changed(void);
+int32_t im_uia_test_get_text_sel_changed_count(void);
+void im_uia_test_record_text_edit(int32_t kind, int32_t len);
+int32_t im_uia_test_get_text_edit_count(void);
+int32_t im_uia_test_get_last_text_edit_kind(void);
+int32_t im_uia_test_get_last_text_edit_len(void);
 uint32_t im_uia_test_deferred_disc_pending(void);
 uint32_t im_uia_test_deferred_disc_completed(void);
 #endif

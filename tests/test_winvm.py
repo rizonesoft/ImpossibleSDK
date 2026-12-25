@@ -52,20 +52,22 @@ class LivePass(unittest.TestCase):
         job = workflow[workflow.index("\n  live:\n"):]
         self.assertIn("run: python reference/live_job.py\n", job)
         self.assertNotIn("continue-on-error", job)
-        self.assertIn('part: ["1/2", "2/2"]\n', job)
+        self.assertIn('part: ["1/3", "2/3", "3/3"]\n', job)
         self.assertIn("IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}\n", job)
 
-    def test_every_live_test_is_in_one_half_and_the_halves_are_alike(self):
+    def test_every_live_test_is_in_one_part_and_the_parts_are_alike(self):
         sys.path[:0] = [str(ROOT / "reference"), str(ROOT / "tests")]
         import live_job
         import test_live
         suite = unittest.defaultTestLoader.loadTestsFromModule(test_live)
         whole = [test.id() for test in live_job.dealt(suite, "1/1")]
-        halves = [[test.id() for test in live_job.dealt(suite, f"{part}/2")] for part in (1, 2)]
-        self.assertEqual(sorted(whole), sorted(halves[0] + halves[1]))
-        self.assertEqual(set(live_job.TOOK) - {name.rpartition(".")[2] for name in whole}, set())  # a name that is gone deals nothing
-        first, second = (sum(live_job.TOOK.get(name.rpartition(".")[2], live_job.SHORT) for name in half) for half in halves)
-        self.assertLess(abs(first + live_job.CAPTURE - second), 60)
+        parts = [[test.id() for test in live_job.dealt(suite, f"{part}/3")] for part in (1, 2, 3)]
+        self.assertEqual(sorted(whole), sorted(name for part in parts for name in part))
+        known = live_job.took()
+        self.assertGreater(len(known), 40)
+        loads = [sum(known.get(name.rpartition(".")[2], live_job.NEW) for name in part) for part in parts]
+        loads[0] += live_job.CAPTURE
+        self.assertLess(max(loads), min(loads) * 1.25)
         with self.assertRaises(ValueError):
             live_job.dealt(suite, "3/2")
 
@@ -92,15 +94,16 @@ class LivePass(unittest.TestCase):
         with mock.patch.object(live_job, "differences", return_value=[]), \
                 mock.patch.dict(os.environ, {"CI": "true", "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}), \
                 mock.patch.dict(sys.modules, {"test_live": mock.Mock(), "test_ci_input": mock.Mock()}), \
-                mock.patch("sys.stdout"):
+                mock.patch("sys.stdout", io.StringIO()) as said:
             for case, want in ((Passes, 0), (Skips, 1)):
                 suite = unittest.TestSuite([case("test_it")])
                 with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite):
                     self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), want)
+            self.assertIn("time: test_it 0\n", said.getvalue())
             suite, run = unittest.TestSuite([Passes("test_it")]), mock.Mock()
-            with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite), mock.patch.dict(os.environ, IMPOSSIBLE_LIVE_PART="2/2"):
+            with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite), mock.patch.dict(os.environ, IMPOSSIBLE_LIVE_PART="2/3"):
                 self.assertEqual(live_job.live_pass(run, "Reference.exe"), 0)
-            run.run_reference.assert_not_called()  # the first half captures the store
+            run.run_reference.assert_not_called()  # the first machine captures the store
 
     def test_one_named_test_runs_alone_and_a_wrong_name_is_refused(self):
         sys.path.insert(0, str(ROOT / "reference"))

@@ -160,13 +160,15 @@ bool gallery_buttons_input(gallery_buttons *page, const im_input_event *event) {
 }
 
 bool gallery_buttons_tick(gallery_buttons *page, uint32_t now) {
-    bool again = false;
+    bool again = page->moving; /* the picture in which a change of colour has ended is still to be drawn */
+    page->moving = false;
     page->now = now;
     for (int i = 0; i < GALLERY_BUTTONS; i++) {
         bool paint = false;
-        again |= im_button_step_repeat(&page->buttons[i], now, &paint) || paint || im_engine_states_is_animating(&page->buttons[i].sm, now);
+        again |= im_button_step_repeat(&page->buttons[i], now, &paint) || paint;
+        page->moving |= im_engine_states_is_animating(&page->buttons[i].sm, now);
     }
-    return again;
+    return again || page->moving;
 }
 
 bool gallery_buttons_next(const gallery_buttons *page, uint32_t now, uint32_t *delay) {
@@ -208,7 +210,7 @@ void gallery_buttons_draw(gallery_buttons *page, im_surface *surface, uint32_t n
         if (!page->font) continue;
         char room[8];
         const char *text = gallery_buttons_says(page, i, room, sizeof room);
-        const im_text_style style = {.font = page->font, .font_size = scaled(U(14), surface->scale), .max_width = scaled(U(GALLERY_BUTTONS_WIDTH - 224), surface->scale),
+        const im_text_style style = {.font = page->font, .font_size = scaled(im_value(&surface->palette, IM_VALUE_ControlContentThemeFontSize)[0], surface->scale), .max_width = scaled(U(GALLERY_BUTTONS_WIDTH - 224), surface->scale),
                                      .wrap = IM_TEXT_NO_WRAP, .color = ink, .kerning = true};
         im_text_layout layout;
         if (!im_text_layout_build(&layout, page->alloc, text, length(text), &style)) continue;

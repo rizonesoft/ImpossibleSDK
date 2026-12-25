@@ -142,6 +142,7 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/uia.c"
         "${IMPOSSIBLE_SDK_DIR}/src/uia_fragment.c"
         "${IMPOSSIBLE_SDK_DIR}/src/uia_patterns.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/uia_text.c"
         "${IMPOSSIBLE_SDK_DIR}/src/uia_events.c"
         "${IMPOSSIBLE_SDK_DIR}/src/thread.c"
         "${IMPOSSIBLE_SDK_DIR}/src/worker.c"

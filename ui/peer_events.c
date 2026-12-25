@@ -96,7 +96,9 @@ im_peer_result im_peer_raise_event(im_peer_tree *tree, const im_peer_event *ev) 
             if (((ps->state_flags | im_peer_effective_flags(tree, ps)) & IM_PEER_STATE_PASSWORD) != 0u) {
                 stable.is_password = true;
             }
-        } else if (ev->kind == IM_PEER_EVENT_PROPERTY_CHANGED && ev->property == IM_PEER_PROP_VALUE) {
+        } else if ((ev->kind == IM_PEER_EVENT_PROPERTY_CHANGED && ev->property == IM_PEER_PROP_VALUE) ||
+                   ev->kind == IM_PEER_EVENT_TEXT_CHANGED ||
+                   ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED) {
             stable.is_password = true; /* Fail closed if peer is already removed before dispatch. */
         }
     }

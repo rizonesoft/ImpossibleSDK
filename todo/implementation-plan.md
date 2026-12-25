@@ -102,7 +102,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1221
+Sections: 127 | Checklist items: 1234
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -122,7 +122,7 @@ Sections: 126 | Checklist items: 1221
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
 | [x]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 20    |
+| [x]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
 | [x]    | D05 T01 §12 | Menu flyout and context menu                          | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 17    |
@@ -191,6 +191,7 @@ Sections: 126 | Checklist items: 1221
 | [ ]    | D05 T02 §23 | Pop-up and tooltip store polish                       | windows-host, display-session | 2     |
 | [ ]    | D05 T02 §24 | WinUI flyout event timing in the live probe           | windows-host, display-session | 4     |
 | [ ]    | D05 T02 §25 | Menu presenter fallback and opening focus             | windows-host, display-session | 7     |
+| [ ]    | D05 T02 §26 | A control that a listener ends as its peer is made    | none                          | 4     |
 | [ ]    | D05 T03 §1  | Message box                                           | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
@@ -230,12 +231,12 @@ Sections: 126 | Checklist items: 1221
 | [x]    | D07 T01 §41 | Host local calendar date                              | windows-host                  | 5     |
 | [x]    | D07 T01 §42 | Windows host services for screensavers                | windows-host, display-session | 13    |
 | [ ]    | D07 T01 §43 | Physical keypad digits and held Shift                 | windows-host, display-session | 4     |
-| [ ]    | D07 T01 §44 | Clipboard publication loss and isolated contention    | windows-host                  | 6     |
-| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 6     |
+| [x]    | D07 T01 §44 | Clipboard publication loss and isolated contention    | windows-host                  | 11    |
+| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 9     |
 
 ### Phase 4: Formats and services
 
-Sections: 49 | Checklist items: 269
+Sections: 49 | Checklist items: 270
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -277,7 +278,7 @@ Sections: 49 | Checklist items: 269
 | [ ]    | D07 T01 §13 | Sound recording                                    | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                                   | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links                | windows-host                  | 7     |
-| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags             | windows-host, display-session | 6     |
+| [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags             | windows-host, display-session | 7     |
 | [ ]    | D07 T01 §18 | Durable document saving                            | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                            | windows-host                  | 3     |
 | [ ]    | D07 T01 §46 | Interface sounds of the Windows host               | windows-host                  | 5     |
@@ -368,6 +369,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 132/306 verified sections, 69 ready to run now.
+Progress: 134/307 verified sections, 73 ready to run now.
 
-Checklist: 834/2199 items completed (includes Commit items).
+Checklist: 860/2213 items completed (includes Commit items).

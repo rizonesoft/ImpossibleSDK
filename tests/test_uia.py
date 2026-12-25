@@ -33,6 +33,7 @@ def _sdk_uia_sources():
         str(ROOT / "src/uia_fragment.c"),
         str(ROOT / "src/uia_patterns.c"),
         str(ROOT / "src/uia_events.c"),
+        str(ROOT / "src/uia_text.c"),
     ]
 
 
@@ -42,7 +43,7 @@ def _compile_test_uia(out_exe, extra_defines=None, uia_sources=None):
     cflags = [
         "-std=c23", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
         "-DNTDDI_VERSION=0x0A000002", "-DIM_UIA_TEST_HOOKS",
-        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}",
+        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts/unicode'}",
     ]
     if extra_defines:
         cflags.extend(extra_defines)
@@ -166,6 +167,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
             self.skipTest("requires Windows host or WSL")
         src_uia = (ROOT / "src/uia.c").read_text(encoding="utf-8")
         src_ev = (ROOT / "src/uia_events.c").read_text(encoding="utf-8")
+        src_txt = (ROOT / "src/uia_text.c").read_text(encoding="utf-8")
 
         mutations = [
             (
@@ -198,6 +200,44 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 src_uia,
                 "    return LoadLibraryW(path);",
                 "    return NULL;",
+                "client-full",
+            ),
+            (
+                "break_text_password_check",
+                "uia_text.c",
+                src_txt,
+                "    if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {\n        return E_ACCESSDENIED;\n    }",
+                "    if (false) {\n        return E_ACCESSDENIED;\n    }",
+                "client-full",
+            ),
+            (
+                "break_text_font_name_attr",
+                "uia_text.c",
+                src_txt,
+                "        const char *fn = run->font_name ? run->font_name : \"\";",
+                "        const char *fn = \"WrongFont\";",
+                "client-full",
+            ),
+            (
+                "break_text_word_trailing_space",
+                "uia_text.c",
+                src_txt,
+                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n"
+                "            while (cur < len) {\n"
+                "                uint32_t n2 = cur;\n"
+                "                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);\n"
+                "                if (!is_horiz_space(c2)) break;\n"
+                "                cur = n2;\n"
+                "            }",
+                "            /* planted fault: drop trailing spaces */",
+                "client-full",
+            ),
+            (
+                "break_text_link_attr",
+                "uia_text.c",
+                src_txt,
+                "        /* Per UIA spec, LinkAttributeId is VT_UNKNOWN containing destination ITextRangeProvider, or NULL. */\n        if (!run->is_link) {",
+                "        if (true) {",
                 "client-full",
             ),
         ]

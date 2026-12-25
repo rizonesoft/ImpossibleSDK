@@ -4996,7 +4996,7 @@ class LiveReference(unittest.TestCase):
         from button_window import state_matrix
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
                  if s["theme"] != "Contrast"}
-        self.assertEqual(len(specs), 26*8)
+        self.assertEqual(len(specs), 28*8)
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="buttons-") as tmp:
             out = Path(tmp) / "out"
             ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
@@ -5395,7 +5395,7 @@ class LiveReference(unittest.TestCase):
             from button_window import state_matrix as button_matrix
             buttons = {s["id"]: s for s in button_matrix(ref_run.load_case_specs(ROOT / "reference/cases/buttons.json"))
                        if s["theme"] == "Contrast"}
-            self.assertEqual(len(buttons), 26*4)
+            self.assertEqual(len(buttons), 28*4)
             contrast.update(buttons)
             bars = {s["id"]: s for s in scroll_bar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_bar.json"))
                     if s["theme"] == "Contrast"}
