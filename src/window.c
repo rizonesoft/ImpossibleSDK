@@ -3949,12 +3949,23 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     return settle(window, ok);
 }
 
-/* The display that a window stood on may be gone. When no display shows its title bar, it comes to the one that it covers now. */
-static RECT within_reach(HWND handle, RECT place, int title) {
+/* Whether a hand can take a window by its title bar: all of its height and enough of its width are in the working area of a display. The
+   display that the window stood on may be gone, or show a few pixels of it only. */
+static bool within_reach(RECT place, int title, int hold) {
     RECT bar = {place.left, place.top, place.right, place.top + (title > 0 ? title : 1)};
     MONITORINFO monitor = {.cbSize = sizeof(monitor)};
-    if (MonitorFromRect(&bar, MONITOR_DEFAULTTONULL) ||
-        !GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return place;
+    HMONITOR nearest = MonitorFromRect(&bar, MONITOR_DEFAULTTONULL);
+    if (!nearest || !GetMonitorInfoW(nearest, &monitor)) return false;
+    const RECT *work = &monitor.rcWork;
+    LONG left = bar.left > work->left ? bar.left : work->left, right = bar.right < work->right ? bar.right : work->right;
+    LONG need = bar.right - bar.left < hold ? bar.right - bar.left : hold;
+    return right - left >= need && bar.top >= work->top && bar.bottom <= work->bottom;
+}
+
+/* The same size in the working area of the display that the window covers now, from its top left corner when it is larger. */
+static RECT brought_in(HWND handle, RECT place) {
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return place;
     const RECT *work = &monitor.rcWork;
     LONG width = place.right - place.left, height = place.bottom - place.top;
     LONG left = place.left + width > work->right ? work->right - width : place.left;
@@ -3976,6 +3987,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     if ((style & (WS_MINIMIZE | WS_MAXIMIZE)) || !GetWindowRect(handle, &before)) return false;
     RECT target = st->caption_restore_bounds;
     LONG_PTR next = st->caption_restore_style;
+    bool away = false;
     if (enabled) {
         MONITORINFO monitor = {.cbSize = sizeof(monitor)};
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
@@ -3986,7 +3998,8 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
     } else {
-        target = within_reach(handle, target, dip_to_px(st->caption_height, st->current_dpi));
+        away = !within_reach(target, dip_to_px(st->caption_height, st->current_dpi), dip_to_px(120, st->current_dpi));
+        if (away) target = brought_in(handle, target);
     }
     SIZE client = st->caption_restore_client;
     bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
@@ -4035,6 +4048,13 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
                 st->pending_dpi_fit_on_restore = true;
             }
         }
+    }
+    RECT placed;
+    if (ok && away && GetWindowRect(handle, &placed)) { /* It may have grown at the scale of this display. */
+        RECT in = brought_in(handle, placed);
+        if (in.left != placed.left || in.top != placed.top)
+            SetWindowPos(handle, NULL, in.left, in.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;

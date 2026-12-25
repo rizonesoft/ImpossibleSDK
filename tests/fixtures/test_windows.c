@@ -1251,21 +1251,36 @@ static int test_caption_fullscreen_scale(void) {
           w.state->logical_width == 500, "the way back leads to a display of another scale");
     SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
 
-    /* The display that the window came from is gone, on each side of what there is: its title bar comes back within reach. */
-    static const POINT away[] = {{-30000, -20000}, {30000, 20000}, {-30000, 100}, {100, -20000}};
-    for (int side = 0; side < 4; side++) {
-        for (int crossed = 0; crossed < 2; crossed++) {
-            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    /* The display that the window came from is gone, on each side of what there is, or shows a few pixels of the title bar: the window comes
+       back whole, also when it grows at the scale of the display that is left. */
+    const RECT work = monitor.rcWork;
+    const POINT away[] = {{-30000, -20000}, {30000, 20000}, {-30000, 100}, {100, -20000}, {work.left - 350, work.top + 40},
+                          {work.right - 20, work.top + 40}, {work.left + 40, work.top - 20}, {work.left + 40, work.bottom - 6}};
+    static const int ways[][2] = {{144, 144}, {144, 96}, {96, 144}, {96, 192}};
+    for (int side = 0; side < 8; side++) {
+        for (int way = 0; way < 4; way++) {
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(ways[way][0], ways[way][0]), (LPARAM)&part);
             CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen before a display is gone");
             RECT *back = &w.state->caption_restore_bounds;
             *back = (RECT){away[side].x, away[side].y, away[side].x + back->right - back->left, away[side].y + back->bottom - back->top};
-            if (crossed) SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+            const RECT middle = {(back->left + back->right) / 2, back->top + 16, (back->left + back->right) / 2 + 1, back->top + 17};
+            HMONITOR beside = MonitorFromRect(&middle, MONITOR_DEFAULTTONULL);
+            if (beside && beside != MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)) { /* This host has a display there, so nothing is gone. */
+                CHECK(im_window_set_caption_fullscreen(&w, false), "left again");
+                continue;
+            }
+            if (ways[way][1] != ways[way][0]) SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(ways[way][1], ways[way][1]), (LPARAM)&part);
             CHECK(im_window_set_caption_fullscreen(&w, false) && GetWindowRect(h, &now) && GetClientRect(h, &client) &&
-                  client_is(&client, 360, 280, crossed ? other : dpi), "it has its size in DIP");
-            CHECK(now.left >= monitor.rcWork.left && now.top >= monitor.rcWork.top && now.right <= monitor.rcWork.right &&
-                  now.bottom <= monitor.rcWork.bottom, "and stands whole on a display that is there");
+                  client_is(&client, 360, 280, ways[way][1]), "it has its size in DIP");
+            CHECK(now.left >= work.left && now.top >= work.top && now.right <= work.right && now.bottom <= work.bottom,
+                  "and stands whole on a display that is there");
         }
     }
+    /* A window that a hand put half beyond an edge stays there. */
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    CHECK(im_window_set_client_size(&w, 360, 280) && SetWindowPos(h, NULL, work.right - 180, work.top + 40, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) &&
+          im_window_set_caption_fullscreen(&w, true) && im_window_set_caption_fullscreen(&w, false) && GetWindowRect(h, &now) &&
+          now.left == work.right - 180 && now.top == work.top + 40, "half beyond an edge is within reach");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
     CHECK(im_window_set_client_size(&w, 500, 400), "as before the displays went");
 
