@@ -69,7 +69,6 @@ class DialogTemplates(unittest.TestCase):
 
 class DialogBehaviour(unittest.TestCase):
     def test_dialog(self):
-        import json
         import shutil
         import tempfile
         sys.path.insert(0, str(ROOT / "tools"))
@@ -80,8 +79,6 @@ class DialogBehaviour(unittest.TestCase):
         self.assertIsNotNone(cc)
         cxx = os.environ.get("CXX") or shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
         self.assertIsNotNone(cxx)
-        sources = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]
-        unicode_dir = ROOT / "parts/unicode"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("dialog.exe" if os.name == "nt" else "dialog")
             cpp = Path(td) / "consumer.cpp"
@@ -100,10 +97,8 @@ extern "C" bool dialog_cpp_consumer() {
     return !owner.current && d.result == IM_DIALOG_RESULT_PRIMARY;
 }
 """, encoding="utf-8")
-            consumer = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "ui"),
-                        "-I", str(unicode_dir), "-c", str(cpp), "-o", str(obj)]
-            kit = [*(ROOT / "ui" / path for path in sources), unicode_dir / "unicode.c", unicode_dir / "unicode_data.c"]
-            command = [cc, "-std=c23", str(obj), *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit, td, ["-std=c23"]),
+            consumer = [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", *kit_objects.includes(ROOT), "-c", str(cpp), "-o", str(obj)]
+            command = [cc, "-std=c23", str(obj), *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit_objects.kit(ROOT), td, ["-std=c23"]),
                        str(ROOT / "samples/gallery/content_dialog.c"), str(ROOT / "tests/fixtures/content_dialog.c"), "-o", str(exe)]
             for cmd in (consumer, command, [str(exe), str(ROOT / "fonts/selawk.ttf"), str(ROOT / "fonts/selawksb.ttf")]):
                 result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)

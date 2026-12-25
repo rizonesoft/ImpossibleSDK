@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 import private_desktop
 import private_station
+import kit_objects
 import ui_sources
 
 sys.path.insert(0, str(ROOT / "tests"))
@@ -73,6 +75,10 @@ class Portable(unittest.TestCase):
 
     def test_it_builds_as_the_os_builds_and_calls_nothing(self):
         self.assertEqual(self._portable_unresolved_symbols(ROOT / "ui", ROOT / "parts.json"), set())
+
+    def test_the_tests_build_the_kit_with_every_part_it_needs(self):
+        row = next(p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"] if p["name"] == "ui")
+        self.assertEqual(list(kit_objects.PARTS), row["depends"])
 
     def test_ui_sources_manifest_enforces_rules_and_rejects_hostile_inputs(self):
         manifest = ui_sources.load_ui_sources(ROOT / "ui", ROOT / "parts.json")
@@ -977,6 +983,85 @@ class Generated(unittest.TestCase):
                 "STATE CollapsedWithoutAnimation: setters=2 anims=14",
                 "TRANSITION Expanded -> Collapsed dur=0ms anims=14",
             ],
+            "WeekDayNameStyle (TextBlock)": [],
+            "HeaderNavigationButtonStyle (Button)": [
+                "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=Text",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=3 anims=0",
+                "STATE Pressed: setters=2 anims=0",
+                "STATE Disabled: setters=1 anims=0",
+            ],
+            "NavigationButtonStyle (Button)": [
+                "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=Text",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=3 anims=0",
+                "STATE Pressed: setters=2 anims=0",
+                "STATE Disabled: setters=1 anims=0",
+            ],
+            "ScrollViewerStyle (ScrollViewer)": [],
+            "DefaultCalendarViewStyle (CalendarView)": [
+                "ELEM[0] parent=-1 IM_ELEM_BORDER name=-",
+                "ELEM[1] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[2] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[3] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[4] parent=1 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[5] parent=1 IM_ELEM_GRID name=-",
+                "ELEM[6] parent=5 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[7] parent=5 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[8] parent=5 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[9] parent=5 IM_ELEM_BUTTON name=HeaderButton",
+                "ELEM[10] parent=5 IM_ELEM_BUTTON name=PreviousButton",
+                "ELEM[11] parent=5 IM_ELEM_BUTTON name=NextButton",
+                "ELEM[12] parent=1 IM_ELEM_BORDER name=-",
+                "ELEM[13] parent=1 IM_ELEM_GRID name=Views",
+                "ELEM[14] parent=13 IM_ELEM_RECTANGLE_GEOMETRY name=-",
+                "ELEM[15] parent=13 IM_ELEM_BORDER name=BackgroundLayer",
+                "ELEM[16] parent=15 IM_ELEM_SCALE_TRANSFORM name=BackgroundTransform",
+                "ELEM[17] parent=13 IM_ELEM_GRID name=MonthView",
+                "ELEM[18] parent=17 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[19] parent=17 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[20] parent=17 IM_ELEM_SCALE_TRANSFORM name=MonthViewTransform",
+                "ELEM[21] parent=17 IM_ELEM_GRID name=WeekDayNames",
+                "ELEM[22] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[23] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[24] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[25] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[26] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[27] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[28] parent=21 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[29] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay1",
+                "ELEM[30] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay2",
+                "ELEM[31] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay3",
+                "ELEM[32] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay4",
+                "ELEM[33] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay5",
+                "ELEM[34] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay6",
+                "ELEM[35] parent=21 IM_ELEM_TEXT_BLOCK name=WeekDay7",
+                "ELEM[36] parent=17 IM_ELEM_SCROLL_VIEWER name=MonthViewScrollViewer",
+                "ELEM[37] parent=36 IM_ELEM_CALENDAR_PANEL name=MonthViewPanel",
+                "ELEM[38] parent=13 IM_ELEM_SCROLL_VIEWER name=YearViewScrollViewer",
+                "ELEM[39] parent=38 IM_ELEM_SCALE_TRANSFORM name=YearViewTransform",
+                "ELEM[40] parent=38 IM_ELEM_CALENDAR_PANEL name=YearViewPanel",
+                "ELEM[41] parent=13 IM_ELEM_SCROLL_VIEWER name=DecadeViewScrollViewer",
+                "ELEM[42] parent=41 IM_ELEM_SCALE_TRANSFORM name=DecadeViewTransform",
+                "ELEM[43] parent=41 IM_ELEM_CALENDAR_PANEL name=DecadeViewPanel",
+                "GROUP CommonStates: states=2 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE Disabled: setters=0 anims=7",
+                "GROUP HeaderButtonStates: states=2 transitions=0",
+                "STATE ViewChanged: setters=0 anims=0",
+                "STATE ViewChanging: setters=0 anims=1",
+                "GROUP DisplayModeStates: states=3 transitions=4",
+                "STATE Month: setters=0 anims=0",
+                "STATE Year: setters=0 anims=3",
+                "STATE Decade: setters=0 anims=3",
+                "TRANSITION Month -> Year dur=0ms anims=8",
+                "TRANSITION Year -> Month dur=0ms anims=11",
+                "TRANSITION Year -> Decade dur=0ms anims=10",
+                "TRANSITION Decade -> Year dur=0ms anims=13",
+            ],
+            "CalendarViewDayItem (CalendarViewDayItem)": [],
         }
         self.assertEqual(blocks, expected_inventory)
 
@@ -2087,6 +2172,10 @@ class TemplateCompiler(unittest.TestCase):
             "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "CalendarView": "using:Microsoft.UI.Xaml.Controls",
+            "CalendarViewBaseItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "CalendarViewDayItem": "using:Microsoft.UI.Xaml.Controls",
+            "CalendarPanel": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
             "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
@@ -3455,7 +3544,8 @@ class ReferenceHarness(unittest.TestCase):
             control_targets = ("ContentControl", "ContentDialog", "InfoBadge", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
-                               "RepeatButton", "ToggleButton", "HyperlinkButton")
+                               "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
+                               "CalendarViewDayItem", "TextBlock")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4204,6 +4294,41 @@ class Drawing(unittest.TestCase):
             ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--control-file", ref_run.to_win_path(source)],
                                        capture_output=True, timeout=300)
         self.assertEqual((ours.returncode, len(ours.stdout)), (0, width * height * 4), ours.stderr)
+
+    def test_the_menu_of_the_gallery_stands_on_the_ground_of_its_pop_up(self):
+        """The menu opens as in an application, with an event and without one, and the pop-up paints: only the picture that is held against WinUI's presenter goes without its ground."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from menu_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json"))}
+        for state in ("Normal", "PointerOver"):
+            with self.subTest(state):
+                self._gallery_menu_ground(ref_run, specs[f"menu-{state}-Light-100"])
+
+    def _gallery_menu_ground(self, ref_run, spec):
+        width, height = spec["frame"]["width"], spec["frame"]["height"]
+        pictures = []
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            source = Path(tmp) / "menu.txt"
+            for extra in ([], ["menu_dump=1"]):
+                font = ref_run.to_win_path(ROOT / "fonts/selawk.ttf")
+                source.write_text("\n".join([*self._spec_to_control_file_kv(spec, width, height, ["FF000000"] * 7, [f"font={font}"]), *extra, ""]), encoding="utf-8")
+                ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--control-file", ref_run.to_win_path(source)],
+                                           capture_output=True, timeout=300)
+                self.assertEqual(ours.returncode, 0, ours.stderr)
+                pictures.append(ours.stdout[-4 * width * height:])
+        page, presenter = ([shot[4 * (y * width + 20):][:3] for y in range(height)] for shot in pictures)
+        empty = presenter[-1]
+        self.assertEqual(presenter[2], empty, "the presenter alone has no ground above its first row")
+        self.assertNotEqual(page[2], empty, "the pop-up has painted none")
+        self.assertNotEqual(page[0], page[2], "the pop-up has no edge")
+        # The rows stand on that ground: the text, its symbol and the fill of the item under the pointer.
+        page, presenter = (struct.unpack(f"<{width * height}I", shot) for shot in pictures)
+        inner = [y * width + x for y in range(6, height - 6) for x in range(6, width - 6)]
+        ground = page[2 * width + 20]
+        drawn = [at for at in inner if presenter[at] != presenter[-1]]
+        self.assertGreater(len(drawn), 200)
+        self.assertGreater(sum(page[at] != ground for at in drawn), len(drawn) * 9 // 10, "the pop-up has no rows")
 
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
@@ -10625,6 +10750,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--buttons", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --buttons: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--scroll", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --scroll: ok", page.stdout)
 
         caption = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--title-bar", "--walk-caption", "--one-frame"],
@@ -11055,7 +11183,7 @@ class ControlsContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             root, kept = Path(folder) / "root", Path(folder) / "kept"
-            for part in ("ui", "parts/unicode", "tests/fixtures", "samples/gallery"):
+            for part in ("ui", "parts/calendar", "parts/unicode", "tests/fixtures", "samples/gallery"):
                 shutil.copytree(ROOT / part, root / part)
             changed = root / "ui/controls/button.c"
             with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
@@ -11748,6 +11876,14 @@ class ControlsContractTests(unittest.TestCase):
             r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_gl.returncode, 0, "gallery page without im_<name>_init(...) call must fail [gallery_page]")
             self.assertIn("[gallery_page]", r_gl.stderr)
+            # A page that opens the control through its flyout is one only while that flyout starts the control.
+            g_path.write_text(orig_g.replace("im_sample_widget_init(&ctl);", "(void)ctl; im_sample_widget_flyout_open();"), encoding="utf-8")
+            flyout_path = tr / "ui" / "sample_widget_flyout.c"
+            for body, whole in (("/* im_sample_widget_init(&ctl); */", False), ("im_sample_widget_init(&ctl);", True)):
+                flyout_path.write_text("void im_sample_widget_flyout_open(void) { " + body + " }\n", encoding="utf-8")
+                r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+                self.assertEqual("[gallery_page]" not in r_gl.stderr, whole, r_gl.stderr)
+            flyout_path.unlink()
             g_path.write_text(orig_g, encoding="utf-8")
 
             # Finding #7: --all audit detects orphaned .h file without .c AND missing shipped Phase-1 controls.
@@ -12084,9 +12220,7 @@ class AutomationPeerTests(unittest.TestCase):
             exe = td_p / ("driver.exe" if os.name == "nt" else "driver")
             drv.write_text(driver_src, encoding="utf-8")
             sources = [
-                *[f"ui/{s}" for s in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]],
-                "parts/unicode/unicode.c",
-                "parts/unicode/unicode_data.c",
+                *(Path(s).relative_to(ROOT).as_posix() for s in kit_objects.kit(ROOT)),
                 *(extra_sources or []),
             ]
             objs: list[str] = []
@@ -12095,8 +12229,7 @@ class AutomationPeerTests(unittest.TestCase):
                 obj = td_p / f"u{idx}.o"
                 wflags = ["-Wall", "-Wextra", "-Werror"] if rel.startswith("ui/peer") else ["-Wall"]
                 rc = subprocess.run(
-                    [c_cc, "-std=c11", *wflags, "-I", str(ROOT / "ui"),
-                     "-I", str(ROOT / "parts" / "unicode"), "-c", str(ROOT / rel), "-o", str(obj)],
+                    [c_cc, "-std=c11", *wflags, *kit_objects.includes(ROOT), "-c", str(ROOT / rel), "-o", str(obj)],
                     capture_output=True, text=True, timeout=300,
                 )
                 self.assertEqual(rc.returncode, 0, f"compile {rel} failed:\n{rc.stdout}\n{rc.stderr}")
@@ -12104,7 +12237,7 @@ class AutomationPeerTests(unittest.TestCase):
             std_flag = "-std=c++23" if cxx else "-std=c11"
             link_cmd = [
                 cc, std_flag, "-Wall", "-Wextra", "-Werror",
-                "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
+                *kit_objects.includes(ROOT),
                 str(drv), *objs, "-o", str(exe),
             ]
             rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=300)
@@ -14268,10 +14401,7 @@ class BidiTests(unittest.TestCase):
                 srcs.append(str(overrides[rel]))
             else:
                 srcs.append(str(ROOT / "ui" / rel))
-        srcs.extend([
-            str(ROOT / "parts" / "unicode" / "unicode.c"),
-            str(ROOT / "parts" / "unicode" / "unicode_data.c"),
-        ])
+        srcs.extend(kit_objects.parts(ROOT))
         return srcs
 
     def _compile_and_run_bidi(self, td: Path, name: str, overrides: dict[str, Path] | None = None):
@@ -14280,7 +14410,7 @@ class BidiTests(unittest.TestCase):
         exe = td / f"{name}{suffix}"
         cmd = [
             cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             str(ROOT / "tests" / "fixtures" / "test_bidi.c"),
             *self._ui_sources(overrides),
             "-o", str(exe),
@@ -14402,7 +14532,7 @@ class CommandsAndListsTests(unittest.TestCase):
     def _compile_obj(self, cc: str, src: Path, obj: Path):
         cmd = [
             cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", f"-I{ROOT / 'parts' / 'unicode'}",
+            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             "-c", str(src), "-o", str(obj),
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
@@ -14439,10 +14569,10 @@ class CommandsAndListsTests(unittest.TestCase):
                 o = obj_dir / f"{rel.replace('/', '_')}.o"
                 self._compile_obj(cc, ROOT / "ui" / rel, o)
                 base_objs[rel] = o
-            for uni_rel in ("unicode.c", "unicode_data.c"):
-                o = obj_dir / f"uni_{uni_rel}.o"
-                self._compile_obj(cc, ROOT / "parts" / "unicode" / uni_rel, o)
-                base_objs[f"__uni_{uni_rel}__"] = o
+            for part in map(Path, kit_objects.parts(ROOT)):
+                o = obj_dir / f"part_{part.name}.o"
+                self._compile_obj(cc, part, o)
+                base_objs[f"__part_{part.name}__"] = o
 
             ok_run = self._link_and_run(cc, td, "test_cmd_lists_ok", base_objs)
             self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)

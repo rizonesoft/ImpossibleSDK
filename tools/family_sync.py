@@ -3,12 +3,13 @@
 
     python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone, unreachable, or in part
     python3 tools/family_sync.py check        the same, and exit code 1 when a row is not in step
+    python3 tools/family_sync.py site NAME    the website of one repository, every file of it read and every fault named
     python3 tools/family_sync.py repair DIR --repository OWNER/NAME [--pins --proof COMMAND ...]
                                               put right what this one repository is behind in, on its main branch
 
 A repository is read at the newest commit of its main branch, never in its working tree, where unreleased work stands.
 Where the checkout beside this one has that commit it is read there, otherwise in a copy of its own in the cache.
-A website with `turns` is too large to be read at once: what was read of it fits, and in part is no pass.
+A website with `turns` is too large to be read at once every day: what was read of it fits, and in part is no pass. `site` reads it whole.
 Only repair writes, and only into the one checkout it is given. When nobody answers, the last good copy is read and that is said.
 """
 import argparse
@@ -40,7 +41,7 @@ KEYS = {"copy": {"from"}, "pin": {"from"}, "made": {"from"}, "live": set(), "doc
 DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
-TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
+TAKEN = (".svg", ".png", ".ico", ".cur", ".ani", ".jpg", ".wav", ".mp3", ".ogg", ".flac", ".ttf", ".otf", ".woff2")
 MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -95,9 +96,10 @@ def check_rows(data):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
-        place = (str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key", ["commit"] if kind == "pin" else None)))
+        # A website is one place, whoever's repository a row compares it with.
+        place = ("" if kind == "live" else str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key", ["commit"] if kind == "pin" else None)))
         if place in seen:
-            faults.append(f"{where}: {row['consumer']} {row['to']} has a row already")
+            faults.append(f"{where}: {row['to'] if kind == 'live' else row['consumer'] + ' ' + row['to']} has a row already")
         seen.add(place)
     for i, folder in enumerate(owned):
         if not isinstance(folder, dict) or set(folder) != {"owner", "path"} or not word(folder["owner"]) or folder["owner"] not in public or not safe(folder["path"]):
@@ -256,6 +258,7 @@ class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
         self.there = there or web.there
+        self.whole = False  # every file of a website is read, and every fault is told
         self.partly = []  # what repair() could look at in part only
         self.on_github = os.environ.get("GITHUB_ACTIONS") == "true"
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -334,7 +337,7 @@ class Family:
         """The files that this look reads: all of them, unless the row says that the website is too large for that. Then it is the
         first page, the page for what is not there, and those whose day it is, so that every file has its turn. GitHub refuses a
         computer that asks for thousands of files, so away from its own machines the look is those two pages alone."""
-        if not most or len(files) <= most:
+        if self.whole or not most or len(files) <= most:
             return files
         names, days = sorted(files), -(-len(files) // (most - 2))
         turn = names[self.now.toordinal() % days::days] if self.on_github else []
@@ -412,15 +415,21 @@ class Family:
                     gone |= set() if consumer.has(urllib.parse.unquote(found[1]).rstrip("/")) else {href}
                 elif href.startswith(("https://", "http://")):
                     asked.add(href)
-        # To edit a file of GitHub needs a signed-in reader, so the file itself is asked for. The two hosts are only named, to connect early.
-        asked = sorted({re.sub(r"^(https://github\.com/[^/]+/[^/]+)/edit/", r"\1/blob/", h) for h in asked if h.rstrip("/") not in ("https://fonts.googleapis.com", "https://fonts.gstatic.com")})
+        # To edit a file of GitHub needs a signed-in reader, so the file itself is asked for. A page of settings answers 404 to all but its owners,
+        # whether it is there or not, so nobody asks for one. The two hosts are only named, to connect early.
+        asked = sorted({re.sub(r"^(https://github\.com/[^/]+/[^/]+)/edit/", r"\1/blob/", h) for h in asked
+                        if h.rstrip("/") not in ("https://fonts.googleapis.com", "https://fonts.gstatic.com") and not SETTINGS.match(h)})
         with ThreadPoolExecutor(6) as pool:
             answers = list(zip(asked, pool.map(self.there, asked)))
         gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
         silent = [url for url, status in answers if status in (0, 429) or status >= 500]
-        part = f"{len(look)} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
-        said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}" if old else "", f"links that lead nowhere: {', '.join(gone[:3])}" if gone else "",
-                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else "", part]
+        read = len(look) - len(unknown) if "from" not in row else len(files)  # one that was not asked for, or gave no answer, was not read
+        part = f"{read} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
+        few = None if self.whole else 3
+        mute = [line for line in unknown if not line.endswith(program_pages.NOT_ASKED)]
+        said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:few])}" if old else "", f"links that lead nowhere: {', '.join(gone[:few])}" if gone else "",
+                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(mute[:few])}{f"; the other {len(unknown) - len(mute)} were not asked for" if self.whole and len(mute) < len(unknown) else ''}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
+                part or (f"{read if unknown else 'all'} {'of ' if unknown else ''}{len(files)} files were read" if self.whole and "from" not in row else "")]
         return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
@@ -581,6 +590,21 @@ class Family:
         return [(name, files[0][0] if len(files) == 1 else into or ".", owner, files[0][1] if len(files) == 1 else there or ".", len(files))
                 for (name, into, owner, there), files in sorted(folders.items())]
 
+    def unread_sites(self):
+        """(name, website, what is wrong) for each website of the family without the one row that compares it with the repository of its member."""
+        rows, found = [(r["consumer"], r["to"].lower()) for r in self.data["rows"] if r["kind"] == "live"], []
+        for m in self.data["members"]:
+            if not m["site"]:
+                continue
+            of = [taker for taker, to in rows if to == m["site"].lower()]
+            if not m["repository"]:
+                found.append((m["name"], m["site"], "nobody can compare this website, since its member names no public repository: write it there, or take the address out until there is one"))
+            elif (name := m["repository"].removeprefix(OWNER)) not in of:
+                found.append((name, m["site"], "no row compares this website, and one has to: record if its repository builds the site again and compares it, names if its tool only lists the files"))
+            elif len(of) > 1:
+                found.append((name, m["site"], f"{len(of)} rows compare this website, of {', '.join(sorted(of))}, and only that of {name} is right"))
+        return found
+
     def private_pins(self):
         """The programs beside this repository that the public list does not name. They are shown here and never published."""
         rows, named = [], {r["consumer"].lower() for r in self.data["rows"] if r["kind"] == "pin"}
@@ -595,9 +619,12 @@ class Family:
         with ThreadPoolExecutor(8) as pool:
             said = [(row, *answer) for row, answer in zip(rows, pool.map(self.judge, rows))]
         said += [({"kind": "copy", "owner": o, "from": f, "consumer": c, "to": p}, "no row", f"{n} taken, and the map does not say so") for c, p, o, f, n in self.without_row()]
+        said += [({"kind": "live", "owner": name, "consumer": name, "to": site}, "no row", why) for name, site, why in self.unread_sites()]
         return said + [({"kind": "copy", "owner": n, "from": "", "consumer": n, "to": "every file"}, "unreachable", "nobody looked for copies that the map does not name") for n in sorted(self.silent)]
 
 
+# GitHub's pages of settings: of an organisation, of a repository and of whoever is signed in.
+SETTINGS = re.compile(r"https://github\.com/(?:organizations/[^/?#]+/|[^/?#]+/[^/?#]+/)?settings(?=[/?#]|$)")
 TITLE = "What this repository takes from others is not in step"
 
 
@@ -631,50 +658,104 @@ def _sum(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _dated(row, text):
+    """Whether a paragraph names a commit together with the folder that the file is from."""
+    folder = re.escape(Path(row["from"]).parent.as_posix())
+    return any(re.search(r"\b[0-9a-f]{40}\b", part) and re.search(rf"(?<![\w.-]){folder}(?![\w-])", part) for part in re.split(r"\n[ \t\r]*\n", text))
+
+
+# What a README.md says is so now of the files beside it stands in fields, which a reader does not see:
+#     | `one.png` | <!-- family sum one.png -->`0f3c...`<!-- /family --> |
+#     from commit <!-- family commit one.png two.png -->`4b1d...`<!-- /family -->
+# <!-- family past one.png --> says that the text names this file and its values only for what was.
+FIELD = re.compile(r"<!-- family past((?: [^\s<>]+)+) -->|<!-- family (sum|commit)((?: [^\s<>]+)+) -->(.*?)<!-- /family -->", re.S)
+
+
+def fields(text):
+    """{(sum, commit or past, file name): where its value stands, or None for past}. An error names what a person has to put right."""
+    found = {}
+    for field in FIELD.finditer(text):
+        kind, names, value = field[2] or "past", field[1] or field[3], None
+        if kind != "past":
+            values = list(re.finditer(rf"(?<![0-9a-f])[0-9a-f]{{{64 if kind == 'sum' else 40}}}(?![0-9a-f])", field[4]))
+            if len(values) != 1 or "<!-- family" in field[4]:
+                raise RuntimeError(f"has no single {kind} between <!-- family {kind}{names} --> and <!-- /family -->")
+            value = tuple(field.start(4) + at for at in values[0].span())
+        for name in names.split():
+            if (kind, name) in found:
+                raise RuntimeError(f"has two fields for the {kind} of {name}")
+            found[kind, name] = value
+    if text.count("<!-- family ") != sum(1 for _ in FIELD.finditer(text)):
+        raise RuntimeError("has a <!-- family --> field that is not whole")
+    return found
+
+
+def _named(row, root):
+    """The names of the files that the README.md beside a copy has fields for, but not for what was. A text with a wrong field has none here:
+    take_together says what is wrong with it."""
+    at = _beside(row, root)
+    try:
+        return {name for (kind, name) in fields(at.read_bytes().decode("utf-8")) if kind != "past"} if at else set()
+    except (RuntimeError, UnicodeDecodeError):
+        return set()
+
+
 def together(family, row, root):
-    """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
-    SHA-256 of each and the one commit of the owner that they are from, which is so only when all of them move at once."""
-    at = _beside(row, root) if row["kind"] == "copy" else None
-    if not at:
+    """The rows that are taken in one commit with this one, itself among them: all whose sum or commit the same README.md has a field for.
+    One commit may be told for all of them, and that is so only when they move at once."""
+    names = _named(row, root) if row["kind"] == "copy" else set()
+    if Path(row["to"]).name not in names:
         return [row]
-    text, found = at.read_bytes().decode("utf-8"), []
-    for one in family.data["rows"]:
+
+    def with_it(one):
         file = Path(root) / one["to"]
-        if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
-                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and _sum(file) in text:
-            found.append(one)
+        return one["kind"] == "copy" and Path(one["to"]).name in names and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
+            and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink()
+    found = [one for one in family.data["rows"] if with_it(one)]
     return found if row in found else [row]
 
 
 def take_together(family, rows, root):
-    """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
+    """Write the files of these rows, with their sums and their commit in the fields of the README.md beside them. The paths that may have changed."""
     root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
-    files = [row for row in rows if at and (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
+    files = [row for row in rows if (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
-    before = at.read_bytes().decode("utf-8") if at else ""
-    # One commit that is named there is the one that these very files are from. Another one says something else and stays.
-    named = set(re.findall(r"\b[0-9a-f]{40}\b", before))
-    source = {commit for commit in named
-              if _within(owner.folder, commit, owner.commit) and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
+    before, told = at.read_bytes().decode("utf-8") if at else "", (Path(rows[0]["to"]).parent / "README.md").as_posix()
+    try:
+        there = fields(before)
+    except RuntimeError as wrong:
+        raise RuntimeError(f"{told} {wrong}") from None
+    places = {}  # {(from, to): (which value, the rows it is told of)}
+    for row in files:
+        name = Path(row["to"]).name
+        mine = [kind for kind in ("sum", "commit", "past") if (kind, name) in there]
+        if not mine and (was[row["to"]] in before or _dated(row, before)):
+            raise RuntimeError(f"{told} names the sum or the commit of {row['to']} outside of a field, and <!-- family past {name} --> does not say that this is history")
+        for kind in mine:
+            if kind != "past":
+                places.setdefault(there[kind, name], (kind, []))[1].append(row)
+    for kind in ("sum", "commit"):  # a value that is told of a file which does not move now would be wrong of that one afterwards
+        for (which, name), span in there.items():
+            if which == kind and span in places and name not in {Path(row["to"]).name for row in places[span][1]}:
+                raise RuntimeError(f"{told} tells one {kind} of {name} and of {places[span][1][0]['to']}, and the two are not taken together")
+    for (start, end), (which, of) in places.items():
+        value = before[start:end]
+        if which == "sum" and any(was[row["to"]] != value for row in of):
+            raise RuntimeError(f"{told} gives {value[:8]} as the sum of {of[0]['to']}, and the file here has another one")
+        if which == "commit" and not (_within(owner.folder, value, owner.commit)
+                                      and all(owner.id(row["from"], value) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in of)):
+            raise RuntimeError(f"{told} names {value[:8]}, and that is not a commit of {owner.name} that all of these files are from")
     for row in rows:
         take(family, row, root)
-
-    def follow(line):
-        def new(old):
-            same = [to for to, one in was.items() if one == old[0]]
-            if len({_sum(root / to) for to in same}) > 1:  # the same picture before, and not any more
-                same = [to for to in same if Path(to).name in line]
-                if len(same) != 1:
-                    raise RuntimeError(f"{at.relative_to(root).as_posix()} does not say which file a sum is of")
-            return _sum(root / same[0])
-        return re.sub("|".join(was.values()), new, line) if was else line
-    text = "".join(map(follow, before.splitlines(keepends=True)))
+    text = before
+    for (start, end), (which, of) in sorted(places.items(), reverse=True):
+        sums = {_sum(root / row["to"]) for row in of}
+        if which == "sum" and len(sums) != 1:
+            raise RuntimeError(f"{told} does not say which file a sum is of")
+        if any(_sum(root / row["to"]) != was[row["to"]] for row in of):
+            text = text[:start] + (sums.pop() if which == "sum" else owner.commit) + text[end:]
     if text == before:
         return paths
-    if named:
-        if len(source) != 1:
-            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
-        text = text.replace(*source, owner.commit)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
 
@@ -818,16 +899,16 @@ def move_pin(family, row, root, proof):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "check", "repair"])
-    parser.add_argument("checkout", nargs="?", type=Path)
+    parser.add_argument("command", choices=["status", "check", "site", "repair"])
+    parser.add_argument("checkout", nargs="?", type=Path, metavar="DIR or NAME")
     parser.add_argument("--repository", help="OWNER/NAME of the checkout")
     parser.add_argument("--pins", action="store_true", help="move the pins, and nothing else")
     parser.add_argument("--proof", nargs=argparse.REMAINDER, help="the command that has to pass with each change; the last option")
     parser.add_argument("--public", action="store_true", help="only what the published list names")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the states to this file, for the website")
     args = parser.parse_args()
-    if (args.command == "repair") != bool(args.checkout and args.repository):
-        parser.error("repair needs a checkout and --repository, and the others need neither")
+    if (args.command == "repair") != bool(args.repository) or (args.command in ("repair", "site")) != bool(args.checkout):
+        parser.error("repair needs a checkout and --repository, site needs the name of a repository, and the others need neither")
     if args.command == "repair":
         import program_repair
         family = Family(load(), beside=None)
@@ -843,6 +924,16 @@ def main():
         program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown))  # nobody answered, so nobody looked
     family = Family(load())
+    if args.command == "site":
+        rows = [row for row in family.data["rows"] if row["kind"] == "live" and row["consumer"].lower() == str(args.checkout).lower()]
+        if not rows:
+            parser.error(f"{args.checkout} has no website in site/family.json. These have: {', '.join(sorted({row['consumer'] for row in family.data['rows'] if row['kind'] == 'live'}))}")
+        family.whole = True
+        family.open({name for row in rows for name in (row["owner"], row["consumer"])})
+        said = [(row, *family.judge(row)) for row in rows]
+        for row, word, more in said:
+            print(f"{word}: {row['to']}: {more}")
+        return int(any(word != "in step" for _, word, _ in said))
     said = family.status(private=not args.public)
     if args.json:
         args.json.write_text(json.dumps({"looked": f"{family.now:%Y-%m-%dT%H:%MZ}", "rows": [{"consumer": row["consumer"], "to": row["to"], "state": word, "owner": row["owner"], "kind": row["kind"]} for row, word, _ in said]}, indent=1) + "\n", encoding="utf-8")

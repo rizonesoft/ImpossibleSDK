@@ -1,6 +1,7 @@
 """Push proof for work records and the Build that covers their code."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -46,9 +47,12 @@ class BuildScope(unittest.TestCase):
         run = dict(head_sha=code, head_branch="main", event="push", status="completed",
                    conclusion="success", id=10, html_url="https://example.invalid/10")
         jobs = [dict(name=f"live ({part}/3)", conclusion="success") for part in (1, 2, 3)]
-        for os_name, count in (("windows-latest", 4), ("ubuntu-latest", 2)):
-            jobs.extend(dict(name=f"build ({os_name}, cache, {i+1}/{count})", conclusion="success")
-                        for i in range(count))
+        matrix = re.findall(r'- os: (\S+)\n\s+tools: .*\n\s+shard: "(\d+/\d+)"', (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8"))
+        self.assertEqual(len(matrix), 7)  # the jobs that the workflow starts are those that a proof asks for, each shard of each system once
+        for os_name in ("windows-latest", "ubuntu-latest"):
+            shards = [shard for name, shard in matrix if name == os_name]
+            self.assertEqual(shards, [f"{i + 1}/{len(shards)}" for i in range(len(shards))])
+        jobs.extend(dict(name=f"build ({name}, cache, {shard})", conclusion="success") for name, shard in matrix)
         def prove(runs, checks=jobs):
             def api(path):
                 if path.endswith("/jobs"):

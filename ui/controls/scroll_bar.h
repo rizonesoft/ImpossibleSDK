@@ -29,6 +29,7 @@ extern "C" {
 /* RepeatButton: how long a press waits before it goes on, and how fast it goes on. */
 #define IM_SCROLL_BAR_DELAY_MS 500u
 #define IM_SCROLL_BAR_INTERVAL_MS 50u
+#define IM_SCROLL_BAR_LOOK_MS 500u     /* xcpcore.cpp, MIN_POINTER_REPLAY_PERIOD_IN_MS: how often it is asked what lies under a pointer that is still */
 
 /* How the bar is shown: not at all, the line that touch shows, or the one that the mouse can use. */
 typedef enum im_scroll_bar_mode {
@@ -77,8 +78,11 @@ typedef struct im_scroll_bar {
     im_fixed drag_from, drag_value;
     uint32_t press_ms;         /* when the held button was pressed (or re-entered) */
     uint32_t next_ms;          /* when a held button goes on */
+    uint32_t look_ms;          /* when it was last asked what lies under the pointer */
     void (*scrolled)(struct im_scroll_bar *ctl, im_fixed value, IM_CONTEXT void *ctx);
+    im_scroll_bar_part moved_by; /* while `scrolled` runs: the button that moved the bar, pressed by a pointer or by a screen reader; nothing for the thumb and for a value that a screen reader set */
     IM_CONTEXT void *ctx;
+    bool *ended;               /* set while a listener is told: whether it destroyed the bar */
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
     im_scroll_bar_child children[IM_SCROLL_BAR_PART_COUNT];
@@ -90,7 +94,7 @@ const char *im_template_scroll_bar(void);
 /* Initialize a bar from 0 to 1 that is not shown yet, as WinUI's own begins. */
 void im_scroll_bar_init(im_scroll_bar *ctl, const im_palette *palette, bool horizontal);
 
-/* Remove the automation peer and let go of the pointer. */
+/* Remove the automation peer and let go of the pointer. `scrolled` and a listener of the peers may do this, and free the bar. */
 void im_scroll_bar_destroy(im_scroll_bar *ctl);
 
 /* Follow the theme. Returns true when something has to be painted. */
@@ -102,7 +106,7 @@ void im_scroll_bar_set_enabled(im_scroll_bar *ctl, bool enabled, uint32_t now_ms
 /* Show nothing, the line of touch or the bar of the mouse. A bar that is always shown does not follow this. */
 void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_t now_ms);
 
-/* Follow the user's setting to always show scroll bars. */
+/* Follow the user's setting to always show scroll bars: always_show_scroll_bars of im_appearance. */
 void im_scroll_bar_set_always_show(im_scroll_bar *ctl, bool always_show, uint32_t now_ms);
 
 /* Honour the user's reduced animation: grow and shrink at once, after the same wait. */

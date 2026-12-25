@@ -1,5 +1,4 @@
 """ui/controls/scroll_view.c on the kit's engine; the movement itself is held in test_scroller.py and test_scroll_trace.py."""
-import json
 import os
 import pathlib
 import shutil
@@ -20,14 +19,13 @@ def built(name, folder, *language):
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         raise AssertionError("C compiler required to execute the scroll view control test")
-    folder, parts = pathlib.Path(folder), ROOT / "parts" / "unicode"
+    folder = pathlib.Path(folder)
     # Arithmetic that C leaves open ends the program, where the compiler can see to that without a library.
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
     if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
         watch = []
-    sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
-    sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
-    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c"}.get(name)
+    sources = [*map(pathlib.Path, kit_objects.kit(ROOT)), ROOT / "tests" / "fixtures" / f"{name}.c"]
+    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
 
@@ -52,7 +50,7 @@ class TestControlScrollView(unittest.TestCase):
     def test_scroll_view_states_input_painting_and_peer(self):
         with tempfile.TemporaryDirectory() as folder:
             ran = private_desktop.run([str(built("scroll_view", folder))], capture_output=True, text=True, timeout=300)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 
 if __name__ == "__main__":

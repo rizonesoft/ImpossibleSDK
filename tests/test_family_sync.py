@@ -21,6 +21,7 @@ import program_pages
 DAY = 86400
 NOW = datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
 MEMBER = {"short": "XX", "header": False, "kind": "family", "line": "A repository", "site": None}
+GH = "https://github.com/"
 DATA = {
     "members": [{**MEMBER, "name": name, "repository": f"https://github.com/rizonesoft/{name}"} for name in ("Owner", "Taker")],
     "owned": [{"owner": "Owner", "path": "art"}],
@@ -90,6 +91,40 @@ class Case(unittest.TestCase):
 class Map(unittest.TestCase):
     def test_rows_of_this_repository_are_right(self):
         family_sync.load()
+
+    def test_every_website_of_the_family_has_the_one_row_that_compares_it(self):
+        family = family_sync.Family(family_sync.load(), beside=None)
+        real = family.data
+        self.assertEqual(family.unread_sites(), [])
+        for at, row in enumerate(real["rows"]):
+            if row["kind"] == "live":
+                rest = real["rows"][:at] + real["rows"][at + 1:]
+                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": "Sudoku", "consumer": "Sudoku"}]):
+                    family.data = {**real, "rows": [*rest, *more]}
+                    self.assertEqual(family_sync.check_rows(family.data), [])  # nothing else stops it
+                    ((name, site, why),) = family.unread_sites()
+                    self.assertEqual((name, site), (row["consumer"], row["to"]))
+                    self.assertIn("no row compares this website", why)
+
+    def test_a_website_has_one_row_whoever_it_is_compared_with(self):
+        real = family_sync.load()
+        row = next(r for r in real["rows"] if r["kind"] == "live")
+        for second in (row, {**row, "owner": "Sudoku", "consumer": "Sudoku"}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
+            data = {**real, "rows": [*real["rows"], second]}
+            self.assertTrue(any("has a row already" in fault or "is no path" in fault for fault in family_sync.check_rows(data)), second)
+        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": "Sudoku", "consumer": "Sudoku"}]}, beside=None)
+        ((name, site, why),) = family.unread_sites()  # a map that nobody checked says it too
+        self.assertEqual((name, site), (row["consumer"], row["to"]))
+        self.assertIn(f"only that of {name} is right", why)
+
+    def test_a_website_without_a_public_repository_is_told(self):
+        real = family_sync.load()
+        early = {**next(m for m in real["members"] if m["site"]), "name": "Impossible Early", "site": "https://early.impossibleos.co/", "repository": None}
+        data = {**real, "members": [*real["members"], early]}
+        self.assertEqual((program_pages.check_family(data), family_sync.check_rows(data)), ([], []))
+        ((name, site, why),) = family_sync.Family(data, beside=None).unread_sites()
+        self.assertEqual((name, site), ("Impossible Early", "https://early.impossibleos.co/"))
+        self.assertIn("names no public repository", why)
 
     def test_rows_that_break_a_rule_are_refused_by_name(self):
         for change, says in (
@@ -282,6 +317,20 @@ class Rows(Case):
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": "art", "consumer": "Taker", "to": "deep/down", "part": True}]
         self.assertEqual(self.odd(), [("deep/down", "gone")])  # art/set/1.svg is no art/1.svg: a row that is wrong is not hidden either
 
+    def test_every_kind_of_art_is_missed_when_it_has_no_row(self):
+        kinds = ("svg", "png", "ico", "cur", "ani", "jpg", "wav", "ttf")
+        self.commit("Owner", {f"art/{kind}/new.{kind}": f"bytes of {kind}" for kind in kinds})
+        self.commit("Taker", {f"{kind}/new.{kind}": f"bytes of {kind}" for kind in kinds})
+        self.assertEqual(sorted(self.odd()), sorted((f"{kind}/new.{kind}", "no row") for kind in kinds))
+
+    def test_a_website_that_nothing_compares_is_said_with_its_repository_and_what_to_write(self):
+        self.data["members"][1]["site"] = "https://taker.example/"
+        self.assertEqual(self.odd(), [("https://taker.example/", "no row")])
+        row, _, more = self.family.status()[-1]
+        self.assertEqual((row["kind"], row["consumer"]), ("live", "Taker"))
+        for word in ("record if", "names if"):
+            self.assertIn(word, more)
+
     def test_rows_that_are_missing_are_found_in_the_folders_that_a_repository_owns_too(self):
         self.data["owned"].append({"owner": "Taker", "path": "mine"})
         self.commit("Taker", {"mine/own.svg": "of the taker", "mine/taken.svg": "a", "mine/LOUD.PNG": "x"})
@@ -394,7 +443,8 @@ class Repair(Case):
 
     def test_repair_takes_the_sum_and_the_commit_of_a_picture_along(self):
         def words(one, two, commit):
-            return f"From Owner at {commit}.\n\n| `one.png` | `{hashlib.sha256(one).hexdigest()}` |\n| `two.png` | `{hashlib.sha256(two).hexdigest()}` |\n"
+            return (f"From Owner at <!-- family commit one.png two.png -->{commit}<!-- /family -->.\n\n| `one.png` | <!-- family sum one.png -->`{hashlib.sha256(one).hexdigest()}`<!-- /family --> |\n"
+                    f"| `two.png` | <!-- family sum two.png -->`{hashlib.sha256(two).hexdigest()}`<!-- /family --> |\n")
         first = self.commit("Owner", {"art/one.png": "1", "art/two.png": "2"})
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
         self.commit("Taker", {"identity/one.png": "1", "identity/two.png": "2", "identity/README.md": words(b"1", b"2", first)})
@@ -403,7 +453,7 @@ class Repair(Case):
                  "commit = re.search('[0-9a-f]{40}', t)[0]\n"
                  "for n in ('one', 'two'):\n"
                  "    data = p.Path(f'identity/{n}.png').read_bytes()\n"
-                 "    assert f'`{n}.png` | `' + hashlib.sha256(data).hexdigest() + '`' in t\n"
+                 "    assert f'{n}.png -->`' + hashlib.sha256(data).hexdigest() + '`' in t\n"
                  "    assert subprocess.check_output(['git', '-C', sys.argv[1], 'show', f'{commit}:art/{n}.png']) == data", str(self.root / "Owner.git")]
         self.assertEqual(self.repair(proof=proof), ([], []))
         self.commit("Owner", {"else.txt": "x"})
@@ -439,10 +489,80 @@ class Repair(Case):
         for wrong in (first, other, "0" * 40):
             self.commit("Taker", {"identity/README.md": words(b"6", b"4", wrong)}, onto=True)
             self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png")), ([], 1, "6"))
-            self.assertIn(f"identity/one.png, taken from Owner, with identity/two.png: identity/README.md names {wrong[:8]}, and not one commit of Owner", self.left[0])
+            self.assertIn(f"identity/one.png, taken from Owner, with identity/two.png: identity/README.md names {wrong[:8]}, and that is not a commit of Owner", self.left[0])
+
+    def test_repair_leaves_the_history_that_a_text_tells(self):
+        """A README.md may name the same commit and the same sum for what was, in the very words of what is. Only a field, which no prose has by itself, is written."""
+        one, two = (hashlib.sha256(data).hexdigest() for data in (b"1", b"2"))
+        first = self.commit("Owner", {"art/one.png": "1"})
+        prose = "Copied from `art/` of Owner at {}.\n\n| `one.png` | `{}` |\n"
+        now = "Copied from `art/` of Owner at <!-- family commit one.png -->{}<!-- /family -->.\n\n| `one.png` | <!-- family sum one.png -->`{}`<!-- /family --> |\n"
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"})
+        past = "\n## History\n\nThe first drawing was approved at {0}.\nIts sum was `{1}`, read by hand.\n\n".format(first, one) + prose.format(first, one)
+        for text in (now + past, past.strip() + "\n\n" + now):  # before and after what is so now
+            self.commit("Taker", {"identity/one.png": "1", "identity/README.md": text.replace("{}", first, 1).replace("{}", one, 1)}, onto=True)
+            newer = self.commit("Owner", {"art/one.png": "2"})
+            self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+            self.assertEqual(self.shown("identity/README.md").strip(), text.replace("{}", newer, 1).replace("{}", two, 1).strip())
+            self.commit("Owner", {"art/one.png": "1"})
+            self.repair()
+            first = self.git(self.root / "Owner.git", "rev-parse", "main").strip()
+            past = past.replace(past.split("approved at ")[1][:40], first)
+        # Where a field is there twice, is not whole or tells something else than what is here, and where the text names a value outside of
+        # every field, nothing is written and a person is told: a text that only tells of the past is such a one, whatever its words are.
+        newer = self.commit("Owner", {"art/one.png": "2"})
+        self.repair()
+        self.commit("Owner", {"art/one.png": "3"})
+        outside = "names the sum or the commit of identity/one.png outside of a field"
+        for text, why in ((now.format(newer, two) * 2, "has two fields for the commit of one.png"), (now.format(newer, one), f"gives {one[:8]} as the sum of identity/one.png"),
+                          (now.format(newer, "none"), "has no single sum between"), (now.format(newer, f"{two}` `{one}"), "has no single sum between"),
+                          (now.format(newer, two).replace("<!-- /family --> |", "|"), "field that is not whole"),
+                          (now.format(newer, two).replace("<!-- /family -->.", "."), "has no single commit between"),
+                          (now.format(newer, two).replace("sum one.png", "sum one.png two.png"), "tells one sum of two.png and of identity/one.png"),
+                          (prose.format(newer, two), outside), (f"The drawing of `art/` at {newer}.\n", outside), (f"Release 1 had `{two}`.\n", outside)):
+            with self.subTest(why=why, text=text):
+                self.commit("Taker", {"identity/README.md": text}, onto=True)
+                self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png"), self.shown("identity/README.md").strip()), ([], 1, "2", text.strip()))
+                self.assertIn(why, self.left[0])
+        # A person who read it says so in the text: then the picture is taken and the history stays, byte for byte.
+        history = "<!-- family past one.png -->\n" + prose.format(newer, two)
+        self.commit("Taker", {"identity/README.md": history}, onto=True)
+        self.assertEqual((len(self.repair()[0]), self.left, self.shown("identity/one.png"), self.shown("identity/README.md").strip()), (1, [], "3", history.strip()))
+
+    def test_repair_leaves_the_words_of_the_programs_where_they_tell_of_the_past(self):
+        """The sentences and rows that Minesweeper, Calculator and Sudoku have for what is, under a heading for what was."""
+        names = ("banner-dark.png", "banner-light.png", "social-preview.png")
+        told = {"minesweeper": "The banners of the README, `banner-light.png` and `banner-dark.png` (2560 x 720), and `social-preview.png` (1280 x 640), which the owner sets by hand under Settings of the repository on GitHub, are copies of `identity/programs/minesweeper/` of Impossible Brand at `{}`; its `docs/program-banners.md` says how they are made.\n",
+                "calculator": "The banners and `social-preview.png` are copied from `identity/programs/calculator/` of Impossible Brand at commit {}, under the same names.\n\n| Picture | SHA-256 |\n|---|---|\n" + "".join(f"| `identity/{name}` | `{{}}` |\n" for name in names),
+                "sudoku": "The banners and the picture for links are copies too, from `identity/programs/sudoku/` of [Impossible Brand](https://github.com/rizonesoft/ImpossibleBrand) at commit `{}`; its `docs/program-banners.md` says how they are made.\n\n| File | SHA-256 |\n|---|---|\n" + "".join(f"| `{name}` | `{{}}` |\n" for name in names)}
+        field = "Now at <!-- family commit " + " ".join(names) + " -->`{}`<!-- /family -->.\n" + "".join(f"{name}: <!-- family sum {name} -->`{{}}`<!-- /family -->\n" for name in names)
+        for program, text in told.items():
+            with self.subTest(program=program):
+                made = {f"identity/programs/{program}/{name}": f"{program} {name}" for name in names}
+                first = self.commit("Owner", made)
+                sums = [hashlib.sha256(data.encode()).hexdigest() for data in made.values()]
+                self.data["rows"] = [{"kind": "copy", "owner": "Owner", "from": path, "consumer": "Taker", "to": "identity/" + path.rpartition("/")[2]} for path in made]
+                was = "## History\n\n" + text.format(first, *sums)
+                self.commit("Taker", {**{"identity/" + path.rpartition("/")[2]: data for path, data in made.items()}, "identity/README.md": was + "\n" + field.format(first, *sums)}, onto=True)
+                newer = self.commit("Owner", {path: data + " again" for path, data in made.items()})
+                self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+                now = field.format(newer, *(hashlib.sha256((data + " again").encode()).hexdigest() for data in made.values()))
+                self.assertEqual(self.shown("identity/README.md").strip(), (was + "\n" + now).strip())
+
+    def test_repair_takes_the_commit_along_where_no_sum_is_told(self):
+        text = "The banners are copies of `art/banners/` of Owner at <!-- family commit a.png b.png -->`{}`<!-- /family -->.\n\nThe icon is from `art/icons/one.png`, always the newest.\n"
+        first = self.commit("Owner", {"art/banners/a.png": "a", "art/banners/b.png": "b", "art/icons/one.png": "1"})
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{Path(name).name}.png"} for name in ("banners/a", "banners/b", "icons/one")]
+        self.commit("Taker", {"identity/a.png": "a", "identity/b.png": "b", "identity/one.png": "1", "identity/README.md": text.format(first)})
+        self.commit("Owner", {"art/icons/one.png": "2"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))  # the icon alone says nothing of a commit
+        self.assertEqual((self.shown("identity/one.png"), self.shown("identity/README.md").strip()), ("2", text.format(first).strip()))
+        newer = self.commit("Owner", {"art/banners/a.png": "aa", "art/banners/b.png": "bb"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))  # both in one commit
+        self.assertEqual((self.shown("identity/a.png"), self.shown("identity/b.png"), self.shown("identity/README.md").strip()), ("aa", "bb", text.format(newer).strip()))
 
     def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
-        sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))
+        sums = "".join(f"<!-- family sum {name}.png -->`{hashlib.sha256(name.encode()).hexdigest()}`<!-- /family -->\n" for name in ("one", "two"))
         self.commit("Owner", {"art/one.png": "one", "art/two.png": "two"})
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
         self.commit("Taker", {"identity/one.png": "one", "identity/two.png": "two", "identity/README.md": sums})
@@ -809,6 +929,37 @@ class Docs(Case):
                         words.append(self.one(get=get, there=lambda url: 200)[0])
             self.assertEqual(sorted(words), ["changed"] + ["in part"] * 6, name)
 
+        def whole(name="taker"):
+            """The command that reads all of it at once, from the computer of a person too."""
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}), mock.patch.object(family_sync, "Family", lambda *_: self.family), mock.patch.object(family_sync, "load", lambda: self.data), \
+                    mock.patch.object(sys, "argv", ["family_sync.py", "site", name]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                return family_sync.main(), out.getvalue().strip()
+        wrong.clear()
+        asked.clear()
+        self.one(get=get, there=lambda url: 200)
+        self.assertEqual(whole(), (0, "in step: https://taker.example/: all 302 files were read"))
+        self.assertLessEqual(set(every) - {"404.html"}, set(asked))
+        wrong.update(f"{n:03}.svg" for n in range(0, 300, 50))  # each of them is named, where the daily line has three
+        code, text = whole()
+        self.assertEqual((code, [name for name in every if name in text]), (1, sorted(wrong)))
+        self.assertIn("6 of 302 files", text)
+        # Where the website stops to answer, the rest is not asked for, and what was not read is not said to be.
+        real, silent = get, []
+
+        def tired(url, token=None):
+            if url.endswith(".svg") or ".svg?" in url:
+                silent.append(url)
+                return 0, b""
+            return real(url)
+        self.one(get=tired, there=lambda url: 200)
+        code, text = whole()
+        self.assertEqual((code, "all 302" in text, "not asked for, because" in text), (1, False, False), text[:300])
+        self.assertRegex(text, r"nobody answered for 30[0-2] of 302 files: .*; the other 2\d\d were not asked for; [0-2] of 302 files were read$")
+        self.assertLess(len(silent), 100)
+        with self.assertRaises(SystemExit):
+            whole("Nobody")
+
     def test_docs_website_that_says_nothing_is_not_asked_for_every_file(self):
         asked = []
         old, unknown = program_pages.published({f"{n}.html": "x" for n in range(500)}, "https://taker.example/", lambda url, token=None: asked.append(url) or (0, b""))
@@ -861,7 +1012,9 @@ class Docs(Case):
         self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/b.html"))
         # A page that the first one links has links of its own.
         for link, says in (("https://gone.example/x", "https://gone.example/x"), ("https://gone.example/edit/x", "https://gone.example/edit/x"), ("https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com/css2?family=X"),
-                           ("https://github.com/rizonesoft/Other/edit/main/gone.md", "https://github.com/rizonesoft/Other/blob/main/gone.md"), ("https://github.com/rizonesoft/Taker/edit/main/new.txt", ""), ("https://fonts.googleapis.com", ""), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
+                           ("https://github.com/rizonesoft/Other/edit/main/gone.md", "https://github.com/rizonesoft/Other/blob/main/gone.md"), ("https://github.com/rizonesoft/Taker/edit/main/new.txt", ""), ("https://fonts.googleapis.com", ""),
+                           (f"{GH}organizations/other/settings/rules", ""), (f"{GH}other/tool/settings#danger", ""), (f"{GH}settings/profile", ""), (f"{GH}other/tool/settings.md", f"{GH}other/tool/settings.md"),
+                           (f"{GH}other/settings", f"{GH}other/settings"), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
                            ("https://github.com/rizonesoft/Taker/blob/main/away.c", "https://github.com/rizonesoft/Taker/blob/main/away.c"),
                            ("https://github.com/rizonesoft/Taker/blob/main/new.txt#L1", ""), ("a", ""), ("../docs/a.html", ""), ("../", "")):
             with self.subTest(link):
@@ -869,7 +1022,8 @@ class Docs(Case):
                 pages["docs/a.html"] = f'<a href="{link}">x</a>'.encode()
                 files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items() if name != "site.json"}
                 pages["site.json"] = json.dumps({"commit": head, "files": files}).encode()
-                lost[:] = ["https://gone.example/x", "https://gone.example/edit/x", "https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com", "https://github.com/rizonesoft/Other/blob/main/gone.md"]
+                lost[:] = ["https://gone.example/x", "https://gone.example/edit/x", "https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com", "https://github.com/rizonesoft/Other/blob/main/gone.md",
+                           *(GH + page for page in ("organizations/other/settings/rules", "other/tool/settings#danger", "settings/profile", "other/tool/settings.md", "other/settings"))]
                 self.assertEqual(look(), ("changed", f"links that lead nowhere: {says}") if says else ("in step", ""))
         lost.clear()
         publish(head)

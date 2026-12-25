@@ -1,6 +1,6 @@
 """The scroll bar: what the template compiler takes from the pinned WinUI, and the control without a window."""
-import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -47,6 +47,15 @@ class ScrollBarTemplate(unittest.TestCase):
         for filename, data in templates.emit(compiler).items():
             self.assertEqual((ROOT / "ui" / filename).read_text(encoding="utf-8"), data)
 
+    def test_a_held_button_repeats_at_the_interval_of_the_template(self):
+        checkout = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
+        xaml = (checkout / "controls/dev/CommonStyles/ScrollBar_themeresources.xaml").read_text(encoding="utf-8-sig")
+        buttons = re.findall(r"<RepeatButton\b[^>]*>", xaml)
+        self.assertEqual(len(buttons), 8)
+        ours = re.search(r"IM_SCROLL_BAR_INTERVAL_MS\W+(\d+)", (ROOT / "ui/controls/scroll_bar.h").read_text(encoding="utf-8"))[1]
+        self.assertEqual({re.search(r'\bInterval="(\d+)"', button)[1] for button in buttons}, {ours})
+        self.assertFalse([button for button in buttons if re.search(r"\bDelay=", button)], "so the delay is the one that a RepeatButton comes with")
+
     def test_a_begin_time_is_kept(self):
         self.assertEqual(compiled(GRID.format(FADE.format('BeginTime="00:00:00.40"'))).anims[0]["begin_ms"], 400)
         self.assertEqual(compiled(GRID.format(FADE.format(""))).anims[0]["begin_ms"], 0)
@@ -67,12 +76,9 @@ class ScrollBarBehaviour(unittest.TestCase):
 
         cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
         self.assertIsNotNone(cc)
-        sources = json.loads((ROOT / "ui/sources.json").read_text(encoding="utf-8"))["portable"]
-        unicode_dir = ROOT / "parts/unicode"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("bar.exe" if os.name == "nt" else "bar")
-            kit = [*(ROOT / "ui" / path for path in sources), unicode_dir / "unicode.c", unicode_dir / "unicode_data.c"]
-            command = [cc, "-std=c23", *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit, td, ["-std=c23"]),
+            command = [cc, "-std=c23", *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit_objects.kit(ROOT), td, ["-std=c23"]),
                        str(ROOT / "samples/gallery/scroll_bar.c"), str(ROOT / "tests/fixtures/scroll_bar.c"),
                        *(() if os.name == "nt" else ("-lm",)), "-o", str(exe)]
             for cmd in (command, [str(exe)]):

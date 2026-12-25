@@ -286,9 +286,10 @@ bool im_menu_show(im_menu *m, const im_menu_options *o, const im_menu_item *item
                    .generation=m->generation+1,.open=true,.focus=SIZE_MAX,.hover=SIZE_MAX,.pressed=SIZE_MAX,
                    .expanded=SIZE_MAX,.pending=SIZE_MAX,.delay_ms=400};
     m->focus = selectable(m,SIZE_MAX,1);
-    if (o->touch && m->focus<count && items[m->focus].kind==IM_MENU_SPLIT) m->focus=SIZE_MAX;
-    if (m->focus != SIZE_MAX) reveal(m,m->focus);
     m->keyboard = o->keyboard_open && !o->pointer_open;
+    /* A finger leaves a split item without focus. A key gives it, in a menu that has the size for touch too. */
+    if (o->touch && !m->keyboard && m->focus<count && items[m->focus].kind==IM_MENU_SPLIT) m->focus=SIZE_MAX;
+    if (m->focus != SIZE_MAX) reveal(m,m->focus);
     return true;
 }
 

@@ -1,8 +1,10 @@
 /* Gallery page for ScrollBar: each state of an upright and a lying bar, at the beginning, the middle and the end of its range. */
 #include "ui/controls/scroll_bar.h"
 
-/* Draws the bars and returns how many there are, or 0 when one could not be drawn. */
-int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_allocator alloc, bool rtl) {
+/* Draws the bars and returns how many there are, or 0 when one could not be drawn or was not what `inspect` wants. That is called for
+   each one once it is drawn, with the number of its state, 0, 1 or 2 for the beginning, the middle and the end, and whether it lies. */
+int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_allocator alloc, bool rtl,
+                            bool (*inspect)(const im_scroll_bar *bar, int state, int place, bool lying)) {
     enum { REST, GROWN, LINE, NONE, DISABLED, GROWN_STILL, SHRUNK_STILL, STATES };
     int count = 0;
     for (int state = 0; state < STATES; ++state) {
@@ -31,7 +33,7 @@ int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_a
                 }
                 im_scroll_bar_set_always_show(&bar, state == GROWN || state == DISABLED, 0u);
                 im_scroll_bar_set_enabled(&bar, state != DISABLED, 0u);
-                bool drawn = im_scroll_bar_draw(&bar, surface, alloc, 1000u);
+                bool drawn = im_scroll_bar_draw(&bar, surface, alloc, 1000u) && (!inspect || inspect(&bar, state, place, lying != 0));
                 im_scroll_bar_destroy(&bar);
                 if (!drawn) return 0;
                 ++count;

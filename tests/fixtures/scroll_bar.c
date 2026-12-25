@@ -10,7 +10,8 @@
 #define D(n) ((im_fixed)((n) * IM_ONE))
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "check %d: %s\n", __LINE__, #x); return 1; } } while (0)
 
-int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_allocator alloc, bool rtl);
+int gallery_page_scroll_bar(const im_palette *palette, im_surface *surface, im_allocator alloc, bool rtl,
+                            bool (*inspect)(const im_scroll_bar *bar, int state, int place, bool lying));
 
 static void *allocate(void *ctx, size_t size) { (void)ctx; return malloc(size); }
 static void *resize(void *ctx, void *p, size_t old, size_t size) { (void)ctx; (void)old; return realloc(p, size); }
@@ -182,20 +183,34 @@ static int pressing(void) {
     (void)send(&b, IM_INPUT_POINTER_MOVE, 60, 245, 1560);
     CHECK(im_scroll_bar_step(&b, 1700) && b.value == D(30)); /* beside the button it stops */
     (void)send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 1800);
-    CHECK(im_scroll_bar_step(&b, 2299) && b.value == D(30) && im_scroll_bar_step(&b, 2300) && b.value == D(40));
-    /* Leaving while holding an arrow stops repeating; re-entering waits DELAY_MS again. */
+    CHECK(im_scroll_bar_step(&b, 1849) && b.value == D(30) && im_scroll_bar_step(&b, 1850) && b.value == D(40));
+    /* Leaving while holding an arrow stops repeating, and one interval after the return it goes on. */
     CHECK(send(&b, IM_INPUT_POINTER_LEAVE, 0, 0, 2310) && !b.over && b.hot == IM_SCROLL_BAR_NOTHING);
     CHECK(im_scroll_bar_step(&b, 3500) && b.value == D(40));
     CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 3600) && b.hot == IM_SCROLL_BAR_SMALL_INCREASE);
-    CHECK(im_scroll_bar_step(&b, 4099) && b.value == D(40) && im_scroll_bar_step(&b, 4100) && b.value == D(50));
+    CHECK(im_scroll_bar_step(&b, 3649) && b.value == D(40) && im_scroll_bar_step(&b, 3650) && b.value == D(50));
     CHECK(!im_scroll_bar_is_dragging(&b) && send(&b, IM_INPUT_POINTER_UP, 106, 245, 4110));
     (void)im_scroll_bar_step(&b, 9000);
     CHECK(b.value == D(50));
-    /* The track moves by a page, until the thumb has come to the pointer. */
+    /* Away and back before the first repetition: that one comes when it would have. */
     made(&b, false);
-    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 160, 1000) && b.value == D(100));
+    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 245, 1000) && send(&b, IM_INPUT_POINTER_MOVE, 60, 245, 1200) && send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 1350));
+    CHECK(im_scroll_bar_step(&b, 1499) && b.value == D(10) && im_scroll_bar_step(&b, 1500) && b.value == D(20));
+    CHECK(send(&b, IM_INPUT_POINTER_UP, 106, 245, 1510));
+    /* The track moves by a page, until it is asked again what lies under the pointer, every 500 ms, and that is the thumb. */
+    made(&b, false);
+    CHECK(im_scroll_bar_set_range(&b, 0, D(3000), D(100)));
+    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 110, 1000) && b.value == D(100));
     for (uint32_t t = 1500; t < 4000; t += 50) (void)im_scroll_bar_step(&b, t);
-    CHECK(b.value == D(200));
+    CHECK(b.value == D(1100) && b.pressed == IM_SCROLL_BAR_LARGE_INCREASE);
+    (void)send(&b, IM_INPUT_POINTER_UP, 106, 110, 4000);
+    /* A pointer that moves is over the thumb at once. */
+    im_scroll_bar_set_value(&b, 0);
+    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 110, 5000) && im_scroll_bar_set_value(&b, D(1000)) && send(&b, IM_INPUT_POINTER_MOVE, 106, 111, 5100));
+    CHECK(im_scroll_bar_step(&b, 5500) && b.value == D(1000));
+    (void)send(&b, IM_INPUT_POINTER_UP, 106, 111, 5510);
+    made(&b, false);
+    im_scroll_bar_set_value(&b, D(200));
     (void)send(&b, IM_INPUT_POINTER_UP, 106, 160, 4000);
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 64, 5000) && b.value == D(100) && send(&b, IM_INPUT_POINTER_UP, 106, 64, 5001));
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 52, 5100) && b.value == D(90) && send(&b, IM_INPUT_POINTER_UP, 106, 52, 5101));
@@ -228,6 +243,11 @@ static int pressing(void) {
     CHECK(im_scroll_bar_step(&b, 2200) && b.value == D(30));
     t_ev.kind = IM_INPUT_POINTER_UP;
     CHECK(im_scroll_bar_on_event(&b, &t_ev, IM_ONE, 2210));
+    /* The largest places: the lengths stay in their type, and the thumb is on its track. */
+    im_scroll_bar_set_enabled(&b, true, 0);
+    im_scroll_bar_layout(&b, (im_rect){D(100), D(-20000), D(112), D(20000)}, IM_ONE);
+    im_rect far;
+    CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_THUMB, &far) && far.top >= D(-16000) && far.bottom <= D(16000) && far.bottom > far.top);
     /* The ends of the numbers: a page past the last one stops there. */
     im_scroll_bar_set_enabled(&b, true, 0);
     CHECK(im_scroll_bar_set_range(&b, 0, INT32_MAX, D(100)) && im_scroll_bar_set_changes(&b, INT32_MAX, INT32_MAX));
@@ -467,17 +487,244 @@ static int contrast_track_and_thumb(void) {
     return 0;
 }
 
+/* A listener that destroys the bar. Its memory is then filled, so that a write to it shows; a read of it goes wrong by itself. */
+static im_scroll_bar *doomed;
+static int endings, wait_for;
+
+static void end_it(void) {
+    if (!doomed || wait_for-- > 0) return;
+    im_scroll_bar *b = doomed;
+    doomed = NULL;
+    ++endings;
+    im_scroll_bar_destroy(b);
+    memset(b, 0xA5, sizeof(*b));
+}
+
+static void end_when_scrolled(im_scroll_bar *bar, im_fixed value, IM_CONTEXT void *ctx) {
+    (void)bar;
+    (void)value;
+    (void)ctx;
+    end_it();
+}
+
+static void end_when_told(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
+    (void)tree;
+    (void)ev;
+    (void)ctx;
+    end_it();
+}
+
+static bool untouched(const im_scroll_bar *b) {
+    for (size_t i = 0; i < sizeof(*b); ++i)
+        if (((const unsigned char *)b)[i] != 0xA5) return false;
+    return true;
+}
+
+/* Every way that moves the bar or tells of it, ended by the application's own listener and by each event of the automation peers. */
+static int listeners(void) {
+    enum { ARROW, REPEAT, TRACK, DRAG, SET_RANGE, SET_VALUE, LAYOUT, MODE, DISABLE, MIRROR, AUTOMATION_VALUE, AUTOMATION_PRESS, WAYS };
+    for (int way = 0; way < WAYS; ++way) {
+        int ended = 0;
+        for (int event = -1; event < 40; ++event) {
+            im_peer_tree tree;
+            im_peer_id id, parts[8];
+            uint32_t count = 0;
+            uint64_t listener;
+            im_scroll_bar b;
+            made(&b, false);
+            CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK && im_scroll_bar_create_peer(&b, &tree, IM_PEER_NONE, &id) == IM_PEER_OK);
+            CHECK(im_peer_get_children(&tree, id, parts, 8, &count) == IM_PEER_OK && count == 5);
+            (void)im_scroll_bar_set_value(&b, D(100));
+            if (way == REPEAT) send(&b, IM_INPUT_POINTER_DOWN, 106, 244, 1000);
+            if (way == DRAG) send(&b, IM_INPUT_POINTER_DOWN, 106, 130, 1000);
+            endings = 0;
+            wait_for = event;
+            doomed = &b;
+            if (event < 0) b.scrolled = end_when_scrolled;
+            else CHECK(im_peer_add_listener(&tree, end_when_told, NULL, &listener) == IM_PEER_OK);
+            im_peer_result said = IM_PEER_OK;
+            switch (way) {
+            case ARROW: CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 244, 1000)); break;
+            case REPEAT: CHECK(im_scroll_bar_step(&b, 1500) == !endings); break;
+            case TRACK: CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 230, 1000)); break;
+            case DRAG: CHECK(send(&b, IM_INPUT_POINTER_MOVE, 106, 140, 1010)); break;
+            case SET_RANGE: CHECK(im_scroll_bar_set_range(&b, 0, D(90), D(100))); break;
+            case SET_VALUE: CHECK(im_scroll_bar_set_value(&b, D(200))); break;
+            case LAYOUT: im_scroll_bar_layout(&b, (im_rect){D(100), D(50), D(112), D(350)}, IM_ONE); break;
+            case MODE: im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_TOUCH_INDICATOR, 0); break;
+            case DISABLE: im_scroll_bar_set_enabled(&b, false, 0); break;
+            case MIRROR: im_scroll_bar_set_rtl(&b, true); break;
+            case AUTOMATION_VALUE: said = im_peer_range_set_value(&tree, id, D(200)); break;
+            case AUTOMATION_PRESS: said = im_peer_invoke(&tree, parts[4]); break;
+            }
+            doomed = NULL;
+            if (endings) {
+                CHECK(untouched(&b));
+                CHECK(way < AUTOMATION_VALUE || said == IM_PEER_ERR_REMOVED);
+                ++ended;
+            } else {
+                CHECK(said == IM_PEER_OK && !b.ended && b.moved_by == IM_SCROLL_BAR_NOTHING);
+                im_scroll_bar_destroy(&b);
+            }
+            im_peer_tree_destroy(&tree);
+        }
+        printf("way %d ended %d times\n", way, ended);
+        CHECK(ended || way == MODE || way == MIRROR);
+    }
+    return 0;
+}
+
+/* The bar is ended by each event that tells of its peers as they are made: the one who made it hears that it is gone. */
+static int born(void) {
+    int ended = 0;
+    for (int event = 0; event < 40; ++event) {
+        im_peer_tree tree;
+        im_peer_id root, id = IM_PEER_NONE;
+        uint32_t count = 0;
+        uint64_t listener;
+        im_scroll_bar b;
+        made(&b, false);
+        const im_peer_desc window = {.role = IM_ROLE_WINDOW, .class_name = "W"};
+        CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK && im_peer_create(&tree, IM_PEER_NONE, &window, &root) == IM_PEER_OK);
+        CHECK(im_peer_add_listener(&tree, end_when_told, NULL, &listener) == IM_PEER_OK);
+        endings = 0;
+        wait_for = event;
+        doomed = &b;
+        const im_peer_result said = im_scroll_bar_create_peer(&b, &tree, root, &id);
+        doomed = NULL;
+        CHECK(im_peer_get_children(&tree, root, NULL, 0, &count) == IM_PEER_OK || endings);
+        if (endings) {
+            CHECK(untouched(&b) && said == IM_PEER_ERR_REMOVED && !id && !count);
+            ++ended;
+        } else {
+            CHECK(said == IM_PEER_OK && id && !b.ended);
+            im_scroll_bar_destroy(&b);
+        }
+        im_peer_tree_destroy(&tree);
+    }
+    printf("while it was made: ended %d times\n", ended);
+    CHECK(ended > 5); /* itself, and each of its five parts */
+    return 0;
+}
+
+/* Which button moved the bar is known while the listener runs, and only then. */
+static im_scroll_bar_part heard_part;
+static void hear_part(im_scroll_bar *bar, im_fixed value, IM_CONTEXT void *ctx) {
+    (void)value;
+    (void)ctx;
+    heard_part = bar->moved_by;
+}
+
+static int movers(void) {
+    im_scroll_bar b;
+    made(&b, false);
+    b.scrolled = hear_part;
+    send(&b, IM_INPUT_POINTER_DOWN, 106, 244, 0);
+    CHECK(heard_part == IM_SCROLL_BAR_SMALL_INCREASE && !b.moved_by);
+    send(&b, IM_INPUT_POINTER_UP, 106, 244, 0);
+    send(&b, IM_INPUT_POINTER_DOWN, 106, 230, 0);
+    CHECK(heard_part == IM_SCROLL_BAR_LARGE_INCREASE && !b.moved_by);
+    send(&b, IM_INPUT_POINTER_UP, 106, 230, 0);
+    im_rect thumb;
+    CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_THUMB, &thumb));
+    const double y = (thumb.top + thumb.bottom) / 2 / 65536.0;
+    send(&b, IM_INPUT_POINTER_DOWN, 106, y, 0);
+    send(&b, IM_INPUT_POINTER_MOVE, 106, y - 10, 0);
+    CHECK(heard_part == IM_SCROLL_BAR_NOTHING);
+    im_scroll_bar_destroy(&b);
+    return 0;
+}
+
+/* What each example of the page has to be, by the order in which it shows them. */
+static const struct {
+    const char *common, *indicator, *conscious;
+    im_scroll_bar_mode mode;
+    bool full;  /* its thumb is the grown one, 6 across, and not the line of 2 */
+    bool still; /* it comes without an animation */
+} wanted[7] = {
+    {"Normal", "MouseIndicator", "Collapsed", IM_SCROLL_BAR_MOUSE_INDICATOR, false, false},
+    {"Normal", "MouseIndicator", "Expanded", IM_SCROLL_BAR_MOUSE_INDICATOR, true, false},
+    {"Normal", "TouchIndicator", "Collapsed", IM_SCROLL_BAR_TOUCH_INDICATOR, false, false},
+    {"Normal", "NoIndicator", "Collapsed", IM_SCROLL_BAR_NO_INDICATOR, false, false},
+    {"Disabled", "MouseIndicator", "Collapsed", IM_SCROLL_BAR_MOUSE_INDICATOR, false, false},
+    {"Normal", "MouseIndicator", "ExpandedWithoutAnimation", IM_SCROLL_BAR_MOUSE_INDICATOR, true, true},
+    {"Normal", "MouseIndicator", "CollapsedWithoutAnimation", IM_SCROLL_BAR_MOUSE_INDICATOR, false, true},
+};
+static im_surface *shown_on;
+static bool mirrored;
+static int asked_for[7]; /* which state stands in for which: a wrong picture has to be refused */
+static size_t ink_of[7];
+
+#define WANT(x) do { if (!(x)) { if (!quiet) fprintf(stderr, "example %d %d %d: %s\n", state, place, lying, #x); return false; } } while (0)
+static bool quiet;
+
+static bool as_wanted(const im_scroll_bar *b, int state, int place, bool lying) {
+    const int as = asked_for[state];
+    WANT(in_state(b, 0, wanted[as].common) && in_state(b, 1, wanted[as].indicator) && in_state(b, 2, wanted[as].conscious));
+    WANT(b->mode == wanted[as].mode && b->reduced_motion == wanted[as].still && b->horizontal == lying && b->flow_rtl == mirrored);
+    WANT(b->value == D(150 * place) && b->is_enabled == (strcmp(wanted[as].common, "Disabled") != 0));
+    im_rect ink = {0}, thumb;
+    const bool seen = im_scroll_bar_thumb_ink(b, 1000u, &ink);
+    const im_fixed across = lying ? ink.bottom - ink.top : ink.right - ink.left;
+    if (wanted[as].mode == IM_SCROLL_BAR_MOUSE_INDICATOR) WANT(seen && across == (wanted[as].full ? D(6) : D(2)));
+    /* The thumb stands at the beginning, in the middle or at the end; from the right where it lies and is mirrored. */
+    WANT(im_scroll_bar_part_rect(b, IM_SCROLL_BAR_THUMB, &thumb));
+    const im_fixed before = lying ? thumb.left - b->bounds.left : thumb.top - b->bounds.top;
+    const im_fixed after = lying ? b->bounds.right - thumb.right : b->bounds.bottom - thumb.bottom;
+    const int stands = before == after ? 1 : before < after ? 0 : 2;
+    WANT(stands == (lying && mirrored ? 2 - place : place));
+    /* What is painted in its place: nothing for the hidden one, nor for the disabled one, whose thumb WinUI fades out. */
+    size_t ink_here = 0;
+    for (int y = b->bounds.top >> 15; y < b->bounds.bottom >> 15; ++y)
+        for (int x = b->bounds.left >> 15; x < b->bounds.right >> 15; ++x) ink_here += shown_on->pixels[y * shown_on->stride + x] != 0xFF808080u;
+    WANT((ink_here == 0) == (wanted[as].mode == IM_SCROLL_BAR_NO_INDICATOR || !strcmp(wanted[as].common, "Disabled")));
+    ink_of[state] += ink_here;
+    /* A copy is clicked where the mirrored arrow is, and touched beside the bar: it moves that way, or not at all. */
+    im_scroll_bar copy = *b;
+    im_rect arrow;
+    const bool works = b->is_enabled && wanted[as].mode == IM_SCROLL_BAR_MOUSE_INDICATOR;
+    WANT(im_scroll_bar_part_rect(&copy, IM_SCROLL_BAR_SMALL_INCREASE, &arrow));
+    if (lying) WANT((arrow.left == b->bounds.left) == mirrored);
+    (void)im_scroll_bar_set_value(&copy, D(100));
+    const double x = (arrow.left + arrow.right) / 2 / 65536.0, y = (arrow.top + arrow.bottom) / 2 / 65536.0;
+    WANT(send(&copy, IM_INPUT_POINTER_DOWN, x, y, 0) == works && (copy.value > D(100)) == works);
+    im_scroll_bar_set_enabled(&copy, false, 0u);
+    copy = *b;
+    (void)im_scroll_bar_set_value(&copy, D(100));
+    const im_input_event finger = {.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(lying ? x : x - 14), .dev_y = D(lying ? y - 14 : y)};
+    WANT(im_scroll_bar_on_event(&copy, &finger, IM_ONE, 0) == works && (copy.value > D(100)) == works);
+    return true;
+}
+
+/* The page is refused as soon as any one of its states is another one than it says. */
+static int substitutes(im_surface *s, const im_palette *p) {
+    quiet = true;
+    for (int state = 0; state < 7; ++state)
+        for (int other = 0; other < 7; ++other) {
+            if (other == state) continue;
+            asked_for[state] = other;
+            for (size_t i = 0; i < sizeof(canvas) / 4; ++i) canvas[i] = 0xFF808080u;
+            CHECK(gallery_page_scroll_bar(p, s, heap, mirrored, as_wanted) == 0);
+            asked_for[state] = state;
+        }
+    quiet = false;
+    return 0;
+}
+
 static int page(void) {
+    for (int state = 0; state < 7; ++state) asked_for[state] = state;
     for (int theme = 0; theme < 3; ++theme) {
         for (int rtl = 0; rtl < 2; ++rtl) {
             im_palette p = {.theme = (im_theme)theme};
             for (int i = 0; i < IM_SLOT_COUNT; ++i) p.slot[i] = 0xFF000000u | (uint32_t)(0x203040 + i * 0x0B0503);
             im_surface s = {.pixels = canvas, .width = 1320, .height = 520, .stride = 1320, .scale = 2 * IM_ONE, .palette = p};
             for (size_t i = 0; i < sizeof(canvas) / 4; ++i) canvas[i] = 0xFF808080u;
-            CHECK(gallery_page_scroll_bar(&p, &s, heap, rtl != 0) == 42);
-            size_t ink = 0;
-            for (size_t i = 0; i < sizeof(canvas) / 4; ++i) ink += canvas[i] != 0xFF808080u;
-            CHECK(ink > 3000);
+            shown_on = &s;
+            mirrored = rtl != 0;
+            memset(ink_of, 0, sizeof(ink_of));
+            CHECK(gallery_page_scroll_bar(&p, &s, heap, mirrored, as_wanted) == 42);
+            CHECK(ink_of[1] > ink_of[0] && ink_of[5] > ink_of[6]); /* a grown bar covers more than one at rest */
+            if (substitutes(&s, &p)) return 1;
         }
     }
     return 0;
@@ -488,5 +735,5 @@ int main(void) {
     im_scroll_bar_destroy(NULL);
     CHECK(!strcmp(im_template_scroll_bar(), im_templates[IM_TEMPLATE_SCROLL_BAR].key));
     return ratios() || places() || growing() || pressing() || dragging() || automation() || arrows() ||
-           contrast_track_and_thumb() || page();
+           contrast_track_and_thumb() || listeners() || born() || movers() || page();
 }

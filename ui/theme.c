@@ -65,6 +65,7 @@ void im_appearance_defaults(im_appearance *out) {
     out->caret_blink_ms = IM_APPEARANCE_DEFAULT_CARET_BLINK_MS;
     out->double_click_ms = IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS;
     out->scroll_lines = IM_APPEARANCE_DEFAULT_SCROLL_LINES;
+    out->always_show_scroll_bars = false;
 }
 
 bool im_appearance_equal(const im_appearance *a, const im_appearance *b) {
@@ -79,7 +80,8 @@ bool im_appearance_equal(const im_appearance *a, const im_appearance *b) {
            a->reduced_animation == b->reduced_animation &&
            a->caret_blink_ms == b->caret_blink_ms &&
            a->double_click_ms == b->double_click_ms &&
-           a->scroll_lines == b->scroll_lines;
+           a->scroll_lines == b->scroll_lines &&
+           a->always_show_scroll_bars == b->always_show_scroll_bars;
 }
 
 im_fixed im_scale_text_size(im_fixed base_size, uint32_t text_scale_percent) {

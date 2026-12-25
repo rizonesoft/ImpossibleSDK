@@ -15,6 +15,10 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import kit_objects
+
 X_NS = "{http://schemas.microsoft.com/winfx/2006/xaml}"
 
 CONTRACT_POINTS = (
@@ -431,11 +435,10 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
         if src.is_file():
             (dst / "tools").mkdir(parents=True, exist_ok=True)
             _shutil.copy2(src, dst / "tools" / tool)
-    uni_dir = root / "parts" / "unicode"
-    if not uni_dir.is_dir():
-        uni_dir = ROOT / "parts" / "unicode"
-    if uni_dir.is_dir():
-        _shutil.copytree(uni_dir, dst / "parts" / "unicode", dirs_exist_ok=True)
+    for part in kit_objects.PARTS:
+        part_dir = next((at / "parts" / part for at in (root, ROOT) if (at / "parts" / part).is_dir()), None)
+        if part_dir:
+            _shutil.copytree(part_dir, dst / "parts" / part, dirs_exist_ok=True)
     winui_src_dir = root / "tools" / "winui"
     if not winui_src_dir.is_dir():
         winui_src_dir = ROOT / "tools" / "winui"
@@ -746,11 +749,13 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
     else:
         g_clean = strip_c_comments(gallery_path.read_text(encoding="utf-8"))
         g_body = find_c_func_body(g_clean, rf"gallery_page_{re.escape(name)}")
-        if (
-            f"ui/controls/{name}.h" not in g_clean
-            or not _is_nonempty_body(g_body)
-            or not re.search(rf"\bim_{re.escape(name)}_init\s*\(", g_body or "")
-        ):
+        starts = rf"\bim_{re.escape(name)}_init\s*\("
+        shown = bool(re.search(starts, g_body or ""))
+        # A control that an application opens through its flyout is shown that way too: then the flyout is what starts it.
+        flyout = root / "ui" / f"{name}_flyout.c"
+        if not shown and flyout.is_file() and re.search(rf"\bim_{re.escape(name)}_flyout_open\s*\(", g_body or ""):
+            shown = bool(re.search(starts, strip_c_comments(flyout.read_text(encoding="utf-8"))))
+        if f"ui/controls/{name}.h" not in g_clean or not _is_nonempty_body(g_body) or not shown:
             failures.append(
                 ("gallery_page", f"samples/gallery/{name}.c must include ui/controls/{name}.h and invoke im_{name}_init(...) in gallery_page_{name}")
             )

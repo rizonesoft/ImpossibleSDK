@@ -189,20 +189,28 @@ static void test_repeat(void) {
     (void)mouse(b, DOWN, 50, 1000u);
     LOG("click");
     RUN(b, 1000u, 1600u, "1500 1533 1566 1599");
-    /* Outside the button nothing clicks and it stays pressed; the delay begins again when the pointer returns. */
+    /* Outside the button nothing clicks and it stays pressed; it goes on one interval after the pointer returned. */
     (void)mouse(b, MOVE, 300, 1601u);
     CHECK(im_button_visual_state(b) == IM_PRESSED);
     RUN(b, 1601u, 2000u, "");
     (void)mouse(b, MOVE, 50, 2000u);
-    RUN(b, 2000u, 2540u, "2500 2533");
+    RUN(b, 2000u, 2110u, "2033 2066 2099");
     /* A pointer that is back before the next tick loses nothing: RepeatButton_Partial.cpp:493 leaves a running timer as it is, and
        only the tick outside stops it. */
-    (void)mouse(b, MOVE, 300, 2541u);
-    (void)mouse(b, MOVE, 50, 2550u);
-    RUN(b, 2551u, 2600u, "2566 2599");
-    (void)mouse(b, UP, 50, 2601u);
+    (void)mouse(b, MOVE, 300, 2111u);
+    (void)mouse(b, MOVE, 50, 2120u);
+    RUN(b, 2121u, 2200u, "2132 2165 2198");
+    (void)mouse(b, UP, 50, 2201u);
     LOG("");
-    RUN(b, 2601u, 4000u, "");
+    /* The next press waits the whole delay again, and so does a pointer that is back before the first repetition. */
+    (void)mouse(b, DOWN, 50, 2210u);
+    LOG("click");
+    (void)mouse(b, MOVE, 300, 2300u);
+    (void)mouse(b, MOVE, 50, 2400u);
+    RUN(b, 2401u, 2760u, "2710 2743");
+    (void)mouse(b, UP, 50, 2761u);
+    LOG("");
+    RUN(b, 2762u, 4000u, "");
     /* Space repeats, Enter clicks once, and a lost focus ends it. */
     (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 5000u);
     LOG("click");

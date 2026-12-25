@@ -35,7 +35,9 @@ typedef enum im_template_id {
     IM_TEMPLATE_HYPERLINK_BUTTON = 28,
     IM_TEMPLATE_INFO_BADGE = 29,
     IM_TEMPLATE_SCROLL_BAR = 37,
-    IM_TEMPLATE_COUNT = 38
+    IM_TEMPLATE_CALENDAR_VIEW = 42,
+    IM_TEMPLATE_CALENDAR_DAY = 43,
+    IM_TEMPLATE_COUNT = 44
 } im_template_id;
 
 /* Top-level compiled templates table. */

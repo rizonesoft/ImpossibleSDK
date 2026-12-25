@@ -172,7 +172,7 @@ def kits(root, name, goal, conclave):
     write(root / ".conclave/unattended.json", json.dumps(profile, indent=2) + "\n")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8").split("\n")
     line = next(i for i, text in enumerate(agents) if text.startswith("Not stated yet:"))
-    agents[line] = AGENTS.format(goal=goal)
+    agents[line] = AGENTS.format(goal=goal) + "\n" + ART.rstrip("\n")
     write(root / "AGENTS.md", "\n".join(agents))
     listed = subprocess.run(["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z"], capture_output=True, check=True).stdout
     for file in (root / n for n in listed.decode().split("\0") if n):

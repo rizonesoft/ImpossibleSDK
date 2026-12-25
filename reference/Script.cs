@@ -510,6 +510,13 @@ public static class Script
         SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE);
     }
 
+    /// <summary>The left button goes down or up at a place of the target.</summary>
+    internal static void MouseButton(Window window, FrameworkElement target, double x, double y, bool down)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
+        SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE | (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP));
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct POINTER_PEN_INFO
     {

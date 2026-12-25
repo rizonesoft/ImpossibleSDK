@@ -1973,6 +1973,7 @@ class UntypedPointerMarkers(unittest.TestCase):
                 ("png", "png.h", [f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"]),
                 ("host", "host.h", [f"-I{ROOT / 'ui'}"]),
                 ("unicode", "unicode.h", [f"-I{ROOT / 'parts/unicode'}"]),
+                ("calendar", "calendar.h", [f"-I{ROOT / 'parts/calendar'}"]),
             ]
             for pname, hdr, pflags in part_specs:
                 arrangements = [

@@ -64,6 +64,7 @@ typedef struct im_appearance {
     uint32_t caret_blink_ms;   /* caret blink period in ms; 0 or IM_APPEARANCE_CARET_STEADY means steady */
     uint32_t double_click_ms;  /* maximum interval in ms between clicks of a double-click */
     uint32_t scroll_lines;     /* wheel scroll lines per detent; 0 = off, IM_APPEARANCE_SCROLL_PAGE = page */
+    bool always_show_scroll_bars; /* the user has Windows always show scroll bars */
 } im_appearance;
 
 /* Fill out with deterministic host-independent defaults (Dark theme, 100% text, animations on, 530ms caret, 500ms dblclick, 3 lines). */

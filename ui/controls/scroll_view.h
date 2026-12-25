@@ -71,6 +71,7 @@ typedef struct im_scroll_view {
     bool dragging_bar;
     bool hiding;               /* the bars begin to leave IM_SCROLL_VIEW_HIDE_MS after hide_ms */
     uint32_t hide_ms;
+    bool *ended;               /* set while a listener is told: whether it destroyed the view */
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
 } im_scroll_view;

@@ -33,6 +33,7 @@ typedef struct im_window_state {
     SIZE caption_restore_client; /* in DIP, at caption_restore_dpi */
     int caption_restore_dpi; /* 0: the bounds do not have that size */
     bool reach_owed, reach_away; /* The window left full screen for a place out of reach, and Windows refused to bring it in. */
+    bool reach_known;            /* reach_place was read. Otherwise Windows refused it, it is where the last message saw the window, and the next occasion looks wherever that is. */
     POINT reach_place;           /* A window that is no longer there was put elsewhere since, and stays there. */
     unsigned caption_faults; /* Per-window test injection. */
     HWND host_parent;
@@ -254,6 +255,7 @@ void im_win_test_set_dpi_override(int dpi);
 void im_win_test_set_frame_drift(int px);
 /* Every window counts as held against an edge of the screen. */
 void im_win_test_set_snapped(bool snapped);
+void im_win_test_set_reach_faults(unsigned looks); /* Bit n fails the look n from now at where a window stands that left full screen. */
 void im_win_test_set_dpi_fit_faults(int fail_window_rect, int fail_client_rect,
                                     int fail_set_window_pos, int frame_delta_pass0);
 void im_win_test_set_cancel_capture_faults(bool fail_release, bool fail_cursor);

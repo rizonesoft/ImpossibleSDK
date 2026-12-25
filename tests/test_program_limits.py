@@ -589,7 +589,8 @@ class LateWindow(unittest.TestCase):
                 said = ["it draws without end while nothing happens" if line.startswith("it draws") else line.split(":")[0] for line in words(found, names)]
                 self.assertEqual(said, [limits.SAID[name]], found)
                 if each:  # one for each action from 101 to 1,000, and from 601 on for --late
-                    self.assertAlmostEqual(found[name], each, delta=each * 0.05, msg=found)
+                    # A heap gives out the room that it already has before it asks Windows for more: 80 KB of it on one computer of GitHub.
+                    self.assertAlmostEqual(found[name], each, delta=max(each * 0.05, 128 if name == "memory_growth_kb" else 0), msg=found)
 
     def test_resources_a_little_work_while_nothing_happens_is_seen_below_the_limit_too(self):
         for how in ("--murmur", "--brief"):  # 1 ms in each of the 10 seconds, by one thread or by one after the other that ends

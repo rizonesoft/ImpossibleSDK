@@ -74,6 +74,22 @@ void im_scroll_bar_init(im_scroll_bar *ctl, const im_palette *palette, bool hori
     sync(ctl, 0u);
 }
 
+/* A listener may destroy the bar, and free it: nothing of it is touched after one, unless survived() says that it is still there. */
+typedef struct telling {
+    bool ended, *outer;
+} telling;
+
+static void tell(im_scroll_bar *c, telling *t) {
+    *t = (telling){.outer = c->ended};
+    c->ended = &t->ended;
+}
+
+static bool survived(im_scroll_bar *c, telling *t) {
+    if (!t->ended) c->ended = t->outer;
+    else if (t->outer) *t->outer = true;
+    return !t->ended;
+}
+
 static void let_go(im_scroll_bar *c) {
     c->pressed = IM_SCROLL_BAR_NOTHING;
     c->hot = IM_SCROLL_BAR_NOTHING;
@@ -84,6 +100,8 @@ void im_scroll_bar_destroy(im_scroll_bar *ctl) {
     if (!ctl) return;
     im_peer_tree *tree = ctl->peer_tree;
     im_peer_id id = ctl->peer_id;
+    if (ctl->ended) *ctl->ended = true;
+    ctl->ended = NULL;
     let_go(ctl);
     ctl->over = false;
     ctl->scrolled = NULL;
@@ -101,18 +119,24 @@ static uint32_t peer_flags(const im_scroll_bar *c) {
     return IM_PEER_STATE_CONTROL_ELEMENT | (c->is_enabled ? IM_PEER_STATE_ENABLED : 0u);
 }
 
-/* The parts are there for the mouse only, and the thumb where there is something to scroll. */
-static void tell_parts(im_scroll_bar *c) {
-    if (!c->peer_tree) return;
-    for (int part = IM_SCROLL_BAR_SMALL_DECREASE; part < IM_SCROLL_BAR_PART_COUNT; ++part) {
+/* What the bar and its parts are to a screen reader. The parts are there for the mouse only, and the thumb where there is something
+   to scroll. False when a listener destroyed the bar. */
+static bool tell_parts(im_scroll_bar *c) {
+    if (!c->peer_tree) return true;
+    telling t;
+    tell(c, &t);
+    (void)im_peer_set_state_flags(c->peer_tree, c->peer_id, peer_flags(c));
+    if (!t.ended) (void)im_peer_set_bounds(c->peer_tree, c->peer_id, c->bounds);
+    for (int part = IM_SCROLL_BAR_SMALL_DECREASE; !t.ended && part < IM_SCROLL_BAR_PART_COUNT; ++part) {
         im_rect r = {0};
         bool there = im_scroll_bar_part_rect(c, (im_scroll_bar_part)part, &r), thumb = part == IM_SCROLL_BAR_THUMB;
         /* VerticalThumb stays enabled in WinUI: its states follow the bar, and its own flag does not. */
         uint32_t flags = c->is_enabled || thumb ? IM_PEER_STATE_ENABLED : 0u;
         if (shown(c) == IM_SCROLL_BAR_MOUSE_INDICATOR && (there || !thumb)) flags |= IM_PEER_STATE_CONTROL_ELEMENT;
         (void)im_peer_set_bounds(c->peer_tree, c->children[part].id, r);
-        (void)im_peer_set_state_flags(c->peer_tree, c->children[part].id, flags);
+        if (!t.ended) (void)im_peer_set_state_flags(c->peer_tree, c->children[part].id, flags);
     }
+    return survived(c, &t);
 }
 
 void im_scroll_bar_set_enabled(im_scroll_bar *ctl, bool enabled, uint32_t now_ms) {
@@ -123,25 +147,29 @@ void im_scroll_bar_set_enabled(im_scroll_bar *ctl, bool enabled, uint32_t now_ms
         ctl->over = false;
     }
     sync(ctl, now_ms);
-    if (ctl->peer_tree) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
-    tell_parts(ctl);
+    (void)tell_parts(ctl);
 }
 
-void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_t now_ms) {
-    if (!ctl || (unsigned)mode > IM_SCROLL_BAR_MOUSE_INDICATOR) return;
-    ctl->mode = mode;
+/* After what is shown may have changed. */
+static void show(im_scroll_bar *ctl, uint32_t now_ms) {
     if (shown(ctl) != IM_SCROLL_BAR_MOUSE_INDICATOR) {
         let_go(ctl);
         ctl->over = false;
     }
     sync(ctl, now_ms);
-    tell_parts(ctl);
+    (void)tell_parts(ctl);
+}
+
+void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_t now_ms) {
+    if (!ctl || (unsigned)mode > IM_SCROLL_BAR_MOUSE_INDICATOR || ctl->mode == mode) return;
+    ctl->mode = mode;
+    show(ctl, now_ms);
 }
 
 void im_scroll_bar_set_always_show(im_scroll_bar *ctl, bool always_show, uint32_t now_ms) {
-    if (!ctl) return;
+    if (!ctl || ctl->always_show == always_show) return;
     ctl->always_show = always_show;
-    im_scroll_bar_set_mode(ctl, ctl->mode, now_ms);
+    show(ctl, now_ms);
 }
 
 void im_scroll_bar_set_reduced_motion(im_scroll_bar *ctl, bool reduced, uint32_t now_ms) {
@@ -163,22 +191,27 @@ void im_scroll_bar_set_rtl(im_scroll_bar *ctl, bool rtl) {
     if (!ctl || ctl->flow_rtl == rtl) return;
     ctl->flow_rtl = rtl;
     rebase_drag(ctl);
-    tell_parts(ctl);
+    (void)tell_parts(ctl);
 }
 
-static bool move_to(im_scroll_bar *c, im_fixed value, bool tell) {
+/* False when a listener destroyed the bar. */
+static bool move_to(im_scroll_bar *c, im_fixed value, bool tell_app, bool *out_changed) {
     value = clamped(value, c->minimum, c->maximum);
-    if (value == c->value) return false;
+    const bool changed = value != c->value;
+    if (out_changed) *out_changed = changed;
+    if (!changed) return true;
     im_fixed old = c->value;
     c->value = value;
+    telling t;
+    tell(c, &t);
     if (c->peer_tree) {
         im_peer_event e = {.kind = IM_PEER_EVENT_PROPERTY_CHANGED, .peer = c->peer_id,
                            .property = IM_PEER_PROP_RANGE_VALUE, .old_int = old, .new_int = value};
         (void)im_peer_raise_event(c->peer_tree, &e);
-        tell_parts(c);
+        if (!t.ended) (void)tell_parts(c);
     }
-    if (tell && c->scrolled) c->scrolled(c, c->value, c->ctx);
-    return true;
+    if (!t.ended && tell_app && c->scrolled) c->scrolled(c, c->value, c->ctx);
+    return survived(c, &t);
 }
 
 bool im_scroll_bar_set_range(im_scroll_bar *ctl, im_fixed minimum, im_fixed maximum, im_fixed viewport) {
@@ -187,8 +220,10 @@ bool im_scroll_bar_set_range(im_scroll_bar *ctl, im_fixed minimum, im_fixed maxi
     ctl->minimum = minimum;
     ctl->maximum = maximum;
     ctl->viewport = viewport;
-    if (!move_to(ctl, ctl->value, false)) tell_parts(ctl);
+    bool moved = false;
+    if (!move_to(ctl, ctl->value, false, &moved)) return true;
     if (changed) rebase_drag(ctl);
+    if (changed && !moved) (void)tell_parts(ctl);
     return true;
 }
 
@@ -200,18 +235,27 @@ bool im_scroll_bar_set_changes(im_scroll_bar *ctl, im_fixed small_change, im_fix
 }
 
 bool im_scroll_bar_set_value(im_scroll_bar *ctl, im_fixed value) {
-    return ctl && move_to(ctl, value, false);
+    bool changed = false;
+    if (ctl) (void)move_to(ctl, value, false, &changed);
+    return changed;
+}
+
+/* An edge no further out than 16,000 units, as in a scroll view, so that no length of the bar leaves its type. */
+static im_fixed within(im_fixed edge) {
+    const im_fixed most = 16000 * IM_ONE;
+    return edge > most ? most : edge < -most ? -most : edge;
 }
 
 void im_scroll_bar_layout(im_scroll_bar *ctl, im_rect bounds, im_fixed scale) {
     if (!ctl || scale <= 0 || bounds.right < bounds.left || bounds.bottom < bounds.top) return;
+    bounds = (im_rect){within(bounds.left), within(bounds.top), within(bounds.right), within(bounds.bottom)};
     bool changed = ctl->scale != scale || ctl->bounds.left != bounds.left || ctl->bounds.top != bounds.top ||
                    ctl->bounds.right != bounds.right || ctl->bounds.bottom != bounds.bottom;
+    if (!changed) return;
     ctl->bounds = bounds;
     ctl->scale = scale;
-    if (changed) rebase_drag(ctl);
-    if (ctl->peer_tree) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, bounds);
-    tell_parts(ctl);
+    rebase_drag(ctl);
+    (void)tell_parts(ctl);
 }
 
 void im_scroll_bar_split(im_rect place, bool horizontal, bool beside, bool rtl, const im_palette *palette,
@@ -486,14 +530,25 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
     return ok;
 }
 
-int im_scroll_bar_activate(im_scroll_bar *ctl, im_scroll_bar_part part) {
-    if (!ctl || !ctl->is_enabled) return 0;
+/* False when a listener destroyed the bar. */
+static bool step_by(im_scroll_bar *ctl, im_scroll_bar_part part, bool *out_changed) {
+    if (out_changed) *out_changed = false;
+    if (!ctl->is_enabled) return true;
     bool more = part == IM_SCROLL_BAR_SMALL_INCREASE || part == IM_SCROLL_BAR_LARGE_INCREASE;
     bool page = part == IM_SCROLL_BAR_LARGE_DECREASE || part == IM_SCROLL_BAR_LARGE_INCREASE;
-    if (!more && !page && part != IM_SCROLL_BAR_SMALL_DECREASE) return 0;
+    if (!more && !page && part != IM_SCROLL_BAR_SMALL_DECREASE) return true;
     int64_t to = (int64_t)ctl->value + (more ? 1 : -1) * (int64_t)(page ? ctl->large_change : ctl->small_change);
     to = to < ctl->minimum ? ctl->minimum : to > ctl->maximum ? ctl->maximum : to;
-    return move_to(ctl, (im_fixed)to, true);
+    ctl->moved_by = part;
+    if (!move_to(ctl, (im_fixed)to, true, out_changed)) return false;
+    ctl->moved_by = IM_SCROLL_BAR_NOTHING;
+    return true;
+}
+
+int im_scroll_bar_activate(im_scroll_bar *ctl, im_scroll_bar_part part) {
+    bool changed = false;
+    if (ctl) (void)step_by(ctl, part, &changed);
+    return changed;
 }
 
 /* A finger needs more room than the bar is wide. */
@@ -540,13 +595,13 @@ static void rebase_drag(im_scroll_bar *c) {
 }
 
 /* ScrollBar::OnThumbDragDelta: the value goes as far along its range as the thumb goes along its room. */
-static void drag(im_scroll_bar *c) {
+static void drag(im_scroll_bar *c) { /* The last thing that is done with the bar: a listener may have ended it. */
     im_fixed at, length, room = length_of(c) - 2 * value_of(c, IM_VALUE_ScrollBarSize);
     if (!thumb_place(c, &at, &length) || room <= length) return;
     int64_t far = room - length, moved = (int64_t)c->at - c->drag_from;
     moved = moved < -far ? -far : moved > far ? far : moved;
     int64_t to = c->drag_value + moved * range_of(c) / far;
-    (void)move_to(c, (im_fixed)(to < c->minimum ? c->minimum : to > c->maximum ? c->maximum : to), true);
+    (void)move_to(c, (im_fixed)(to < c->minimum ? c->minimum : to > c->maximum ? c->maximum : to), true, NULL);
 }
 
 static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale, uint32_t now_ms) {
@@ -569,18 +624,20 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         c->at = c->drag_from = along(c, x, y);
         c->drag_value = c->value;
         c->over = true;
-        c->press_ms = now_ms;
+        c->press_ms = c->look_ms = now_ms;
         c->next_ms = now_ms + IM_SCROLL_BAR_DELAY_MS;
         sync(c, now_ms);
-        if (hit != IM_SCROLL_BAR_THUMB) (void)im_scroll_bar_activate(c, hit);
+        if (hit != IM_SCROLL_BAR_THUMB) (void)step_by(c, hit, NULL);
         return true;
     case IM_INPUT_POINTER_MOVE:
         c->at_x = clamp_i64(x);
         c->at_y = clamp_i64(y);
         c->at = along(c, x, y);
+        /* Back on the button. While the pointer was away a repetition fell due, and WinUI makes it within an interval of the return:
+           not at once, and not after the whole delay again. reference/bar_trace.json has it for six lengths of being away. */
         if (held && c->pressed != IM_SCROLL_BAR_THUMB && hit == c->pressed && c->hot != hit) {
             c->press_ms = now_ms;
-            c->next_ms = now_ms + IM_SCROLL_BAR_DELAY_MS; /* back on the button: it waits again */
+            if ((int32_t)(now_ms - c->next_ms) >= 0) c->next_ms = now_ms + IM_SCROLL_BAR_INTERVAL_MS;
         }
         c->hot = hit;
         c->over = over;
@@ -650,11 +707,18 @@ bool im_scroll_bar_is_dragging(const im_scroll_bar *ctl) {
 bool im_scroll_bar_step(im_scroll_bar *ctl, uint32_t now_ms) {
     if (!ctl) return false;
     bool button = ctl->pressed != IM_SCROLL_BAR_NOTHING && ctl->pressed != IM_SCROLL_BAR_THUMB;
-    /* RepeatButton::TickCallback: only while the pointer is over the button, and the thumb comes to it at last. */
+    /* The thumb of a held track comes to a pointer that lies still. WinUI finds that out when it next asks, and pages on until then:
+       reference/bar_trace.json has how far. A pointer that left the bar stays away. */
+    if (button && ctl->hot != IM_SCROLL_BAR_NOTHING && now_ms - ctl->look_ms >= IM_SCROLL_BAR_LOOK_MS) {
+        ctl->look_ms = now_ms;
+        ctl->hot = part_at(ctl, ctl->at_x, ctl->at_y, ctl->pressed_touch);
+    }
+    /* RepeatButton::TickCallback: only while the pointer is over the button. */
     if (button && (int32_t)(now_ms - ctl->next_ms) >= 0) {
-        bool there = ctl->hot == ctl->pressed && part_at(ctl, ctl->at_x, ctl->at_y, ctl->pressed_touch) == ctl->pressed;
-        if (there) (void)im_scroll_bar_activate(ctl, ctl->pressed);
-        ctl->next_ms = now_ms + (there ? IM_SCROLL_BAR_INTERVAL_MS : IM_SCROLL_BAR_DELAY_MS);
+        if (ctl->hot == ctl->pressed) {
+            if (!step_by(ctl, ctl->pressed, NULL)) return false;
+            ctl->next_ms = now_ms + IM_SCROLL_BAR_INTERVAL_MS;
+        }
     }
     return ctl->pressed != IM_SCROLL_BAR_NOTHING || im_engine_states_is_animating(&ctl->sm, now_ms);
 }
@@ -676,9 +740,11 @@ static im_peer_result range_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     if (value < c->minimum || value > c->maximum) return IM_PEER_ERR_OUT_OF_RANGE;
     im_fixed old = c->value;
     c->value = value; /* the tree itself tells its clients */
-    tell_parts(c);
-    if (value != old && c->scrolled) c->scrolled(c, value, c->ctx);
-    return IM_PEER_OK;
+    telling t;
+    tell(c, &t);
+    (void)tell_parts(c);
+    if (!t.ended && value != old && c->scrolled) c->scrolled(c, value, c->ctx);
+    return survived(c, &t) ? IM_PEER_OK : IM_PEER_ERR_REMOVED;
 }
 
 static void removed(im_peer_tree *tree, im_peer_id id, IM_CONTEXT void *ctx) {
@@ -693,11 +759,10 @@ static im_peer_result press(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void
     im_scroll_bar_child *child = ctx;
     (void)tree;
     (void)peer;
-    (void)im_scroll_bar_activate(child->bar, (im_scroll_bar_part)(child - child->bar->children));
-    return IM_PEER_OK;
+    return step_by(child->bar, (im_scroll_bar_part)(child - child->bar->children), NULL) ? IM_PEER_OK : IM_PEER_ERR_REMOVED;
 }
 
-static im_peer_result create_parts(im_scroll_bar *c, im_peer_tree *tree, im_peer_id id) {
+static im_peer_result create_parts(im_scroll_bar *c, im_peer_tree *tree, im_peer_id id, const bool *ended) {
     static const im_peer_pattern_ops ops = {.invoke = press};
     static const struct { const char *name, *id; } said[2][IM_SCROLL_BAR_PART_COUNT] = {
         {{NULL, NULL}, {"Vertical Small Decrease", "VerticalSmallDecrease"},
@@ -718,8 +783,11 @@ static im_peer_result create_parts(im_scroll_bar *c, im_peer_tree *tree, im_peer
             .explicit_name = said[c->horizontal][part].name, .automation_id = said[c->horizontal][part].id,
             .pattern_mask = thumb ? 0u : IM_PAT_INVOKE,
             .pattern_ops = thumb ? NULL : &ops, .pattern_ctx = &c->children[part]};
-        im_peer_result r = im_peer_create(tree, id, &desc, &c->children[part].id);
+        im_peer_id made = IM_PEER_NONE;
+        im_peer_result r = im_peer_create(tree, id, &desc, &made);
+        if (*ended) return IM_PEER_ERR_REMOVED;
         if (r != IM_PEER_OK) return r;
+        c->children[part].id = made;
     }
     return IM_PEER_OK;
 }
@@ -736,15 +804,17 @@ im_peer_result im_scroll_bar_create_peer(im_scroll_bar *ctl, im_peer_tree *tree,
     im_peer_desc desc = {
         .role = IM_ROLE_SCROLLBAR, .class_name = "ScrollBar", .inventory_id = IM_SCROLL_BAR_INVENTORY_ID,
         .explicit_name = name, .bounds = ctl->bounds, .state_flags = peer_flags(ctl),
-        .pattern_mask = IM_PAT_RANGE_VALUE, .pattern_ops = &ops, .pattern_ctx = ctl, .on_removed = removed
+        .pattern_mask = IM_PAT_RANGE_VALUE, .pattern_ops = &ops, .pattern_ctx = ctl, .on_removed = removed,
+        .owner_tree = &ctl->peer_tree, .owner_id = &ctl->peer_id /* set before a listener hears of it, which may destroy the bar */
     };
+    telling t;
+    tell(ctl, &t);
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
-    if (r == IM_PEER_OK && (r = create_parts(ctl, tree, id)) != IM_PEER_OK) (void)im_peer_remove(tree, id);
+    if (r == IM_PEER_OK && !t.ended && (r = create_parts(ctl, tree, id, &t.ended)) != IM_PEER_OK && !t.ended) (void)im_peer_remove(tree, id);
+    if (!survived(ctl, &t)) return IM_PEER_ERR_REMOVED;
     if (r != IM_PEER_OK) return r;
-    ctl->peer_tree = tree;
-    ctl->peer_id = id;
-    tell_parts(ctl);
+    if (!tell_parts(ctl)) return IM_PEER_ERR_REMOVED;
     *out_id = id;
     return IM_PEER_OK;
 }

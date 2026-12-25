@@ -142,6 +142,87 @@ static bool even_edge(const uint32_t *pixels, const im_menu_level *level, bool d
     return ink > 3;
 }
 
+/* A command that is asked whether it can run while a menu opens. It reads the options of its application and sets them for the next opening. */
+typedef struct asked {
+    im_menu_flyout *flyout;
+    bool touch, pointer, keyboard;
+} asked;
+
+static bool set_for_next(const im_command *command, void *param, void *ctx) {
+    (void)command;
+    (void)param;
+    asked *a = ctx;
+    a->touch = a->flyout->options.touch;
+    a->pointer = a->flyout->options.pointer_open;
+    a->keyboard = a->flyout->options.keyboard_open;
+    a->flyout->options.keyboard_open = false;
+    a->flyout->options.pointer_open = a->flyout->options.touch = true;
+    return true;
+}
+
+static int check_device_of_an_opening(im_menu_options o) {
+    im_menu_item item = {.label="Copy"};
+    im_command command;
+    CHECK(im_command_init_standard(&command,o.alloc,IM_STD_CMD_COPY));
+    im_popup_manager manager;
+    im_popup_manager_init(&manager,o.alloc,1024*1024,NULL,IM_PEER_NONE);
+    im_menu_binding binding = {.item=&item,.command=&command};
+    o.touch = o.pointer_open = o.keyboard_open = false;
+    im_menu_flyout f = {.manager=&manager,.options=o,.work={0,0,D(SHOT_W),D(SHOT_H)},.source=&item,.count=1,.bindings=&binding,.binding_count=1};
+    asked a = {.flyout=&f};
+    im_command_set_handlers(&command,execute,NULL,set_for_next,&a);
+    im_menu_context context;
+    im_menu_context_init(&context,&f,(im_rect){0});
+    im_input_event key = {.kind=IM_INPUT_KEY_DOWN,.key=0x5d};
+    CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1);
+    CHECK(!a.touch && !a.pointer && !a.keyboard); /* It saw what the application had set, and not the device of this opening. */
+    CHECK(f.levels[0]->menu.keyboard && !f.levels[0]->menu.options.touch);
+    im_menu_flyout_close(&f);
+    CHECK(f.options.touch && f.options.pointer_open && !f.options.keyboard_open); /* And what it set stays for the next one. */
+    im_popup_manager_destroy(&manager);
+    im_command_destroy(&command);
+    return 0;
+}
+
+bool gallery_page_menu(im_surface *surface, const im_menu_options *options, const im_menu_item *items,
+                       size_t count, const im_input_event *events, size_t event_count,
+                       bool (*inspect)(im_menu *menu));
+
+/* The page of the gallery: a level that a late key opened is there, and a picture that is not whole is none. */
+static int check_gallery_page(im_menu_options o) {
+    static uint32_t whole[SHOT_W*SHOT_H], shot[SHOT_W*SHOT_H];
+    im_menu_item inside = {.label="Inside"}, item = {.kind=IM_MENU_SUBMENU,.label="More",.children=&inside,.count=1};
+    o.reduced_motion = false;
+    o.keyboard_open = true;
+    im_input_event right = {.kind=IM_INPUT_KEY_DOWN,.key=IM_VK_RIGHT};
+    im_surface s = {.pixels=whole,.width=SHOT_W,.height=SHOT_H,.stride=SHOT_W,.scale=IM_ONE,.palette=o.palette};
+    for (int i=0; i<SHOT_W*SHOT_H; ++i) whole[i] = 0xff808080;
+    CHECK(gallery_page_menu(&s,&o,&item,1,&right,1,NULL));
+    s.pixels = shot;
+    for (int late=0; late<3; ++late) {
+        right.timestamp_ms = late == 0 ? 1600 : late == 1 ? 900 : UINT32_MAX-200;
+        for (int i=0; i<SHOT_W*SHOT_H; ++i) shot[i] = 0xff808080;
+        CHECK(gallery_page_menu(&s,&o,&item,1,&right,1,NULL) && !memcmp(whole,shot,sizeof(shot)));
+    }
+    size_t refused = 0;
+    for (size_t k=1; k<=512; ++k) {
+        failures fault = {.fail_at=k};
+        im_menu_options poor = o;
+        poor.alloc = (im_allocator){fault_alloc,fault_resize,fault_release,&fault};
+        for (int i=0; i<SHOT_W*SHOT_H; ++i) shot[i] = 0xff808080;
+        bool painted = gallery_page_menu(&s,&poor,&item,1,&right,1,NULL);
+        CHECK(!fault.live && (!painted || !memcmp(whole,shot,sizeof(shot))));
+        if (!painted) ++refused;
+        if (fault.call < k) {
+            CHECK(painted);
+            break;
+        }
+        CHECK(k < 512);
+    }
+    CHECK(refused > 3);
+    return 0;
+}
+
 /* The ground of a menu with acrylic, without it and in a contrast theme, and the focus frame of the first item. */
 static int check_ground_and_opening(im_menu_options o) {
     static uint32_t shot[SHOT_W*SHOT_H], plain[SHOT_W*SHOT_H];
@@ -333,12 +414,70 @@ static int check_ground_and_opening(im_menu_options o) {
     CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && invoked == 12);
     im_menu_flyout_close(&f);
     invoked = 0;
-    /* A menu with nothing to choose opens without a frame. */
+    /* A menu with nothing to choose opens without a frame: a key and a pointer give the same picture, and Enter runs nothing. */
     list[11].disabled = true;
     key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=900};
     CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1 && f.levels[0]->menu.focus == SIZE_MAX);
     CHECK(shoot(&manager,palettes[0],shot));
+    key.key = IM_VK_RETURN;
+    (void)im_menu_flyout_input(&f,&key,IM_ONE);
+    key.kind = IM_INPUT_KEY_UP;
+    (void)im_menu_flyout_input(&f,&key,IM_ONE);
+    CHECK(f.depth == 1 && !invoked);
     im_menu_flyout_close(&f);
+    im_menu_context_init(&context,&f,at);
+    press = (im_input_event){.kind=IM_INPUT_SECONDARY_DOWN,.device=IM_DEVICE_MOUSE,.dev_x=at.left,.dev_y=at.bottom,.timestamp_ms=950};
+    (void)im_menu_context_input(&context,&press,IM_ONE);
+    press.kind = IM_INPUT_SECONDARY_UP;
+    CHECK(im_menu_context_input(&context,&press,IM_ONE) && f.depth == 1 && shoot(&manager,palettes[0],plain));
+    CHECK(!memcmp(plain,shot,sizeof(shot)));
+    im_menu_flyout_close(&f);
+
+    /* A finger opens the menu and a key its submenu: the split item that is first there has the frame, and Enter runs it at once. */
+    im_menu_item inside[2] = {{.kind=IM_MENU_SPLIT,.label="Inside",.children=&child,.count=1},{.label="After"}};
+    list[1] = (im_menu_item){.kind=IM_MENU_SUBMENU,.label="Under",.children=inside,.count=2};
+    im_input_event hold = {.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_TOUCH,.pointer_id=9,.dev_x=D(20),.dev_y=D(20),.timestamp_ms=1000};
+    (void)im_menu_context_input(&context,&hold,IM_ONE);
+    CHECK(im_menu_context_frame(&context,1500) && f.depth == 1 && f.levels[0]->menu.options.touch);
+    hold.kind = IM_INPUT_POINTER_UP;
+    hold.timestamp_ms = 1550;
+    (void)im_menu_context_input(&context,&hold,IM_ONE);
+    key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=IM_VK_RIGHT,.timestamp_ms=1600};
+    CHECK(f.levels[0]->menu.focus == 1 && im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2);
+    menu = &f.levels[1]->menu;
+    CHECK(menu->options.touch && menu->keyboard && menu->focus == 0);
+    low = f.levels[1]->bounds;
+    child_mark = ((low.top+(menu->rows[0].bounds.top+menu->rows[0].bounds.bottom)/2)/IM_ONE)*SHOT_W+low.left/IM_ONE+2;
+    CHECK(shoot(&manager,palettes[0],shot) && shot[child_mark] != 0xf9fbfd);
+    key.key = IM_VK_RETURN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && !invoked);
+    key.kind = IM_INPUT_KEY_UP;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && invoked == 1);
+    im_menu_flyout_close(&f);
+
+    /* The device of a context opening is gone with it, whether the menu opened or not: the application's own opening is as it set it. */
+    f.options.touch = f.options.pointer_open = f.options.keyboard_open = false;
+    for (int turn=0; turn<4; ++turn) {
+        f.count = turn&1 ? 0 : 12;
+        if (turn<2) {
+            key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=2000};
+            CHECK(im_menu_context_input(&context,&key,IM_ONE) == !(turn&1));
+        } else {
+            hold.kind = IM_INPUT_POINTER_DOWN;
+            hold.timestamp_ms = 2000;
+            (void)im_menu_context_input(&context,&hold,IM_ONE);
+            (void)im_menu_context_frame(&context,2500);
+            hold.kind = IM_INPUT_POINTER_UP;
+            hold.timestamp_ms = 2550;
+            (void)im_menu_context_input(&context,&hold,IM_ONE);
+        }
+        CHECK(f.depth == !(turn&1));
+        im_menu_flyout_close(&f);
+        f.count = 12;
+        CHECK(!f.options.touch && !f.options.pointer_open && !f.options.keyboard_open);
+        CHECK(im_menu_flyout_open(&f,at,2600) && !f.levels[0]->menu.keyboard && !f.levels[0]->menu.options.touch);
+        im_menu_flyout_close(&f);
+    }
     im_popup_manager_destroy(&manager);
     return 0;
 }
@@ -1650,6 +1789,7 @@ int main(int argc, char **argv) {
     }
     CHECK(failed>=3);
     CHECK(!test_fallback_and_opening_focus(&font, o.alloc));
+    CHECK(!check_device_of_an_opening(o) && !check_gallery_page(o));
     im_command_destroy(&toggle);
     free(data);
     return 0;

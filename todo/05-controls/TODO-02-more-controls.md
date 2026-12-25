@@ -52,8 +52,8 @@ title: "TODO-02 -- More Controls"
 | 21 | §21 | Layout panel and monochrome overlay | T01 §20, D01 T01 §10 | [ ] |
 | 22 | §22 | All controls accepted | §1, §2, §4, §5, §6, §7, §8, §9, §10, §11, §12, §13, §16, §17, §19, §20, §21, T03 §2, T03 §5, T03 §6, T03 §7, T03 §8, T03 §9, T01 §7, T01 §10, T01 §14, T01 §16, T01 §18, T01 §19, T01 §21, T01 §22, T01 §24, T01 §25, T01 §26, T01 §27, T01 §28, T01 §29, T01 §30, T01 §31, T01 §32, T01 §33, T01 §34, T01 §35, T01 §36, T01 §38, T01 §39, T01 §40, T01 §41, T01 §42, T01 §43, T01 §45, T01 §46, T01 §48, T01 §50, T01 §51, T01 §52, T01 §53, T01 §54, D07 T01 §3, D07 T01 §8, D07 T01 §9, D01 T01 §16, D01 T01 §18, D01 T02 §7, D01 T02 §12, D01 T02 §13 | [ ] |
 | 23 | §23 | Pop-up and tooltip store polish | T01 §3, T01 §14 | [ ] |
-| 24 | §24 | WinUI flyout event timing in the live probe | T01 §3 | [ ] |
-| 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [ ] |
+| 24 | §24 | WinUI flyout event timing in the live probe | T01 §3 | [x] |
+| 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [x] |
 | 26 | §26 | A control that a listener ends as its peer is made | T01 §6 | [ ] |
 
 ## 1. Text block, rich text block and links
@@ -778,6 +778,8 @@ Follow-up polish for `D05 T01 §5` (automation peer live control-type/event pari
 
 Build 50581557674 failed intermittently at the Bottom placement on efeae1b. The previous build passed. ProbePopupFlyoutAsync continues even when its 500 ms delay wins the race with Opened or Closed. Investigate foreground and focus conditions as well as event timing before changing the probe.
 
+> **Started:** 2026-12-24T23:18Z
+
 **Corrected 2026-12-25:** The cause, read in the pinned WinUI (`dxaml/xcp/dxaml/lib/FlyoutBase_partial.cpp`): `Opened` is raised as the presenter loads (`OnPresenterLoaded`), and it does not ask whether the window is active. `ShowAt` while another flyout is still open or closing only stages the new one, and `OnPresenterUnloaded` opens it after the old one raised `Closed`. So a slow close of Top, after which the probe went on, used up the half second of Bottom: the second flyout is the first that can fail like this. The log of the failed job (156075630719) names only the missing `Opened`, so the order is proven with planted late and absent events and with a trace of times, focus and front window in every run.
 
 **Threat model:** The reference program on Windows x64 and Python 3 in the `live` job, one window, one thread, a busy machine. The planted events come from the case file of the test. The probe writes only into its own result, ends every wait after 15 seconds, and leaves the window with the children it had. No product code changes.
@@ -791,12 +793,15 @@ Build 50581557674 failed intermittently at the Bottom placement on efeae1b. The 
 1. Trace placement and focus event ordering. Done when: the failure can be attributed to the missed event or incorrect foreground state.
 2. Correct the probe and verify it. Done when: delayed events succeed in order, missing events fail explicitly and all four placements still match WinUI.
 
-- [ ] Reproduce the failure in `reference/App.xaml.cs` with event timestamps and focus observations. Done when: each step stands in a trace with its time, the focused element and the front window, a planted late `Closed` of Top shows that Bottom is shown only after it, a failed assertion prints the trace, and the repair commit names the mechanism and says that the log of the old job does not prove it was this one. Cheaper substitute: rerunning a failed job without diagnosis.
-- [ ] Make `ProbePopupFlyoutAsync` wait for real Opened before measuring and real Closed before the next placement or focus check. Done when: a wait of 15 seconds at most identifies the missing event and placement, nothing is shown or measured after it, and on every exit, a failed measurement among them, the flyout is closed and the window has its children back in their order. Cheaper substitute: sleeping longer.
-- [ ] Cover delayed and absent events in `tests/test_live.py` and the reference probe. Done when: late events beyond 500 ms are honoured in their order, a missing `Opened` and a missing `Closed` fail in a placement and in the focus cycle, the case after them passes in the same window, and the focus is asserted by name (the anchor before, the button inside, the anchor after), where no focus and any other focus are refused. Cheaper substitute: suppressing the failed assertion.
-- [ ] Commit: `reference: wait for WinUI flyout lifecycle events`
+- [x] Reproduce the failure in `reference/App.xaml.cs` with event timestamps and focus observations. Done when: each step stands in a trace with its time, the focused element and the front window, a planted late `Closed` of Top shows that Bottom is shown only after it, a failed assertion prints the trace, and the repair commit names the mechanism and says that the log of the old job does not prove it was this one. Cheaper substitute: rerunning a failed job without diagnosis.
+- [x] Make `ProbePopupFlyoutAsync` wait for real Opened before measuring and real Closed before the next placement or focus check. Done when: a wait of 15 seconds at most identifies the missing event and placement, nothing is shown or measured after it, and on every exit, a failed measurement among them, the flyout is closed and the window has its children back in their order. Cheaper substitute: sleeping longer.
+- [x] Cover delayed and absent events in `tests/test_live.py` and the reference probe. Done when: late events beyond 500 ms are honoured in their order, a missing `Opened` and a missing `Closed` fail in a placement and in the focus cycle, the case after them passes in the same window, and the focus is asserted by name (the anchor before, the button inside, the anchor after), where no focus and any other focus are refused. Cheaper substitute: suppressing the failed assertion.
+- [x] Commit: `reference: wait for WinUI flyout lifecycle events`
 
 **Test checkpoint:** `python3 -m unittest tests.test_live.LiveReference.test_live_popup_flyout_matches_winui -v` passes in the Windows live environment and the candidate's build.yml live job is green.
+
+> **Verified:** 2026-12-25 | §24 | 2bca534a1e7d55f129db6adeab476ca2f8fa496f
+> **Review:** `docs/reviews/d05-t02-s24.json`
 
 ## 25. Menu presenter fallback and opening focus
 
@@ -811,24 +816,34 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 **Treatment:** Retain WinUI focus, material and system contrast across the presenter and its scroll edges.
 **Chrome:** The gallery window hosts the existing menu flyout.
 
+> **Started:** 2026-12-25T11:57Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-25T00:04Z; its review chain is kept as `docs/reviews/05-controls/D05-T02-s25-chain1.md`.
+
 **Threat model:** Portable C23 and C++23, Windows x64 and WSL. Menu options belong to one instance. Theme transitions and input changes must not leak state between menus.
 
 **Corrected 2026-12-25:** `ui/controls/menu.c` does not own the ground. Its presenter brush is transparent in light and dark, and `ui/popup.c` draws acrylic or the solid colour under it, so the colours go from `im_menu_options` into `im_popup_desc` and `ui/popup.c` picks one as it paints. The scroll edges were filled with the same transparent brush, so rows showed through under the arrows. The rows now end where an edge begins, and an edge shows the ground of the menu whatever it is. That holds for the theme's own colours too: the ground stays as it was, only the rows under an arrow are gone. In WinUI (`FlyoutBase::OnPresenterLoaded`, `MenuFlyoutPresenter::SetInitialFocus` at the pinned commit) the first enabled item takes the focus state of the device that opened the menu, and a submenu takes programmatic focus, whose frame follows the last input. Opening by key is a new option, `keyboard_open`, because a menu that an application opens without saying how must look as before.
+
+**Corrected after the plan review of 2026-12-25:** The device that opens a menu belongs to that opening. A context opening wrote it into the options of the application, where the next opening found it; now those options are as the application left them. A submenu that a key opens in a menu that a finger opened has the size for touch and the focus of a key. The page of the gallery opened the flyout and then went round it, so the pop-up that owns the ground never drew there; it takes its events through the flyout and paints through the pop-up manager now. The page is a picture that a caller asks for, and the running example is the live window of `tests/test_live.py`. The menu to beat is WinUI's own `MenuFlyout`.
 
 **Build order:**
 
 1. Expose per-menu solid fallback options. Done when: default, custom, contrast and material rendering remain distinct.
 2. Prove keyboard opening and scrolling. Done when: the initial focus visual matches WinUI and neither scroll edge changes colour unexpectedly.
 
-- [ ] Add optional light and dark fallback colours to `im_menu_options` in `ui/controls/menu.h` and document their lifetime. Done when: zero initialization keeps existing rendering and separate menus can choose different colours. Cheaper substitute: global overrides affect unrelated menus.
-- [ ] Resolve the presenter in `ui/popup.c` and both scroll edges in `ui/controls/menu.c`. Done when: the Calculator fixture paints `#2b323c` dark and `#f9fbfd` light on solid fallback, preserves live acrylic and system contrast, and keeps the selection on theme changes. Cheaper substitute: painting over the menu obscures its contents and material.
-- [ ] Carry a keyboard opening from `im_menu_context_input` through `ui/menu_flyout.c` to the presenter, and the last input to submenus and back. Done when: one menu opened by key and by mouse in turn shows the frame only by key, and a submenu closed by key gives the frame back to its item. Cheaper substitute: a flag that is never cleared shows the frame after a click.
-- [ ] Add `im_menu_flyout_set_palette` in `ui/menu_flyout.c` and give the pop-up the palette of its menu. Done when: every open level goes from light to dark to contrast and back with its focus and scroll place kept, over a surface that still has the old palette. Cheaper substitute: closing the menu loses the place of the user.
-- [ ] Verify initial keyboard focus in `tests/test_control_menu.py` and the real presenter in `tests/test_live.py`. Done when: the SDK focus visual matches WinUI before the first arrow, skips disabled items as appropriate and distinguishes pointer opening. Cheaper substitute: a focus index cannot prove the visual is drawn.
-- [ ] Exercise the overrides in `tests/test_control_menu.py`. Done when: samples at the top, middle and bottom of a scrolling menu cover both edges and show unchanged default, contrast and live material paths. Cheaper substitute: a single central pixel misses edge seams.
-- [ ] Commit: `controls: support app menu fallbacks and verify opening focus`
+- [x] Add optional light and dark fallback colours to `im_menu_options` in `ui/controls/menu.h` and document their lifetime. Done when: zero initialization keeps existing rendering and separate menus can choose different colours. Cheaper substitute: global overrides affect unrelated menus.
+- [x] Resolve the presenter in `ui/popup.c` and both scroll edges in `ui/controls/menu.c`. Done when: the Calculator fixture paints `#2b323c` dark and `#f9fbfd` light on solid fallback, preserves live acrylic and system contrast, and keeps the selection on theme changes. Cheaper substitute: painting over the menu obscures its contents and material.
+- [x] Carry a keyboard opening from `im_menu_context_input` through `ui/menu_flyout.c` to the presenter, and the last input to submenus and back. Done when: one menu opened by key and by mouse in turn shows the frame only by key, and a submenu closed by key gives the frame back to its item. A context opening, refused or not, leaves the options of the application alone, and a key that opens a submenu after a finger gives its first item the frame and Enter at once, a split item too. Cheaper substitute: a flag that is never cleared shows the frame after a click.
+- [x] Add `im_menu_flyout_set_palette` in `ui/menu_flyout.c` and give the pop-up the palette of its menu. Done when: every open level goes from light to dark to contrast and back with its focus and scroll place kept, over a surface that still has the old palette. Cheaper substitute: closing the menu loses the place of the user.
+- [x] Send the events of `samples/gallery/menu.c` through the flyout and paint it through the pop-up manager. Done when: the picture of an open menu has the ground, the edge and the shadow of its pop-up, and `test_live_menu_presenters` still matches WinUI in every state, with the presenter alone as WinUI's capture has it. Cheaper substitute: a page that draws the root presenter alone.
+- [x] Verify initial keyboard focus in `tests/test_control_menu.py` and the real presenter in `tests/test_live.py`. Done when: the SDK focus visual matches WinUI before the first arrow, skips disabled items as appropriate and distinguishes pointer opening. Cheaper substitute: a focus index cannot prove the visual is drawn.
+- [x] Exercise the overrides in `tests/test_control_menu.py`. Done when: samples at the top, middle and bottom of a scrolling menu cover both edges and show unchanged default, contrast and live material paths. Cheaper substitute: a single central pixel misses edge seams.
+- [x] Commit: `controls: support app menu fallbacks and verify opening focus`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_control_menu -v` and check the hosted live menu presenter and key tests on the candidate.
+
+> **Verified:** 2026-12-25 | §25 | 5968566c58d841e99ee3c1fdd9bc69517e4e31f7
+> **Review:** `docs/reviews/d05-t02-s25.json`
 
 ## 26. A control that a listener ends as its peer is made
 

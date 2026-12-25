@@ -1,0 +1,114 @@
+{
+  "ref": "D05 T02 \u00a724",
+  "title": "WinUI flyout event timing in the live probe",
+  "implementation_sha": "2bca534a1e7d55f129db6adeab476ca2f8fa496f",
+  "date": "2026-12-25",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/05-controls/D05-T02-s24.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "gh run view 51794457095 (Build of 2bca534a1, all ten jobs) -> success",
+    "tests/test_live.py lifecycle case in live 3/3 of Build 51794457095 -> passed"
+  ],
+  "completion": {
+    "report": "docs/reviews/05-controls/D05-T02-s24.md",
+    "verdict": "reconciled",
+    "candidate": "2bca534a1e7d55f129db6adeab476ca2f8fa496f",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/05-controls/D05-T02-s24.md",
+    "candidate": "34d18dc7ef92522840d254fa8234878108abda54",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "34d18dc7ef92522840d254fa8234878108abda54",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-25T11:54:00Z",
+      "candidate": "163a654ed4b0305365d500c8ccb151cecfaba614",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-25T13:38:31Z",
+      "candidate": "f21a5a4623dde1c4db5f29cf93af096d4afb7ae5",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-25T14:19:45Z",
+      "candidate": "2bca534a1e7d55f129db6adeab476ca2f8fa496f",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
