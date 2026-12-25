@@ -56,9 +56,6 @@ typedef enum im_calendar_view_way {
 /* Choose, add or take away one day, as a click does, with everything that follows. False when it is refused. */
 bool im_calendar_view_take_day(im_calendar_view *ctl, int32_t day, im_calendar_view_way way, uint32_t now_ms);
 
-/* Use a part, or a month or a year, as a click does. False when it is off. */
-bool im_calendar_view_use(im_calendar_view *ctl, im_calendar_part part, int32_t item, bool by_key, uint32_t now_ms);
-
 /* What the peer of the view itself does. */
 extern const im_peer_pattern_ops im_calendar_view_peer_ops;
 /* A tree let a peer of the view go. */

@@ -360,6 +360,17 @@ class Choosing(Calendar):
         v = self.view().say("tapday", 1000, TODAY).say("state").say("block", 2000, 0, TODAY, TODAY).say("state")
         self.assertEqual(self.told(replay.steps_said(v.run())[1][1]), [([], [[TODAY] * 2])])
 
+    def test_the_program_does_what_a_click_does(self):
+        header, following, item = 0, 2, 3
+        v = self.view().say("template", 1).say("activate", 2, item, TODAY + 1).say("state").say("activate", 1000, following, 0).say("at", 3000).say("state").say("activate", 4000, header, 0).say("state")
+        v.say("activate", 5000, item, replay.day(2016, 3, 9)).say("state").say("activate", 6000, item, 2**31 - 1).say("activate", 6001, 4, TODAY).say("activate", 6002, -1, TODAY)
+        v.say("enable", 7000, 0).say("activate", 7001, item, TODAY)
+        said = v.run()
+        self.assertEqual([one["template"] for one in said if "template" in one], [1])
+        self.assertEqual([one["activate"] for one in said if "activate" in one], [1, 1, 1, 1, 0, 0, 0, 0])
+        day, page, year, month = (one[0] for one in replay.steps_said(said)[:4])
+        self.assertEqual((day["chosen"], page["header"], year["mode"], month["mode"], month["header"]), ([[TODAY + 1] * 2], "June 2016", 1, 0, "March 2016"))
+
     def test_limits(self):
         v = self.view().say("focus", 2, 1, 1, 1).say("select", 2, 2).say("tapday", 1000, TODAY).say("tapday", 2000, TODAY + 9).say("state")
         v.say("limits", 3000, TODAY + 5, TODAY + 40).say("state").say("limits", 4000, TODAY + 30, TODAY + 30).say("state").say("limits", 5000, TODAY + 31, TODAY + 30).say("state")

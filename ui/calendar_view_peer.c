@@ -258,10 +258,12 @@ static im_peer_result invoke(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT voi
     im_calendar_view *ctl = ctx;
     (void)tree;
     for (int i = 0; i < 3; i++)
-        if (ctl->part_peers[i] == peer) return im_calendar_view_use(ctl, (im_calendar_part)i, -1, true, ctl->clock) ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
+        if (ctl->part_peers[i] == peer) return im_calendar_view_activate(ctl, (im_calendar_part)i, 0, ctl->clock) ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
     const int32_t item = item_of(ctl, peer);
     if (item < 0 || ctl->peer_zoom == IM_CALENDAR_ZOOM_MONTH) return IM_PEER_ERR_REMOVED;
-    return im_calendar_view_use(ctl, IM_CALENDAR_PART_ITEM, item, true, ctl->clock) ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
+    const im_calendar_items items = im_calendar_view_items(ctl, ctl->zoom);
+    const int32_t day = im_calendar_items_day(&items, item);
+    return im_calendar_view_activate(ctl, IM_CALENDAR_PART_ITEM, day < ctl->least ? ctl->least : day, ctl->clock) ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
 }
 
 static const im_peer_pattern_ops unit_ops = {

@@ -391,6 +391,8 @@ static void run_command(const char *line) {
         answer("choose", im_calendar_view_choose(view, days, (size_t)(n - 1) / 2, now));
     } else if (IS("show")) im_calendar_view_show(view, (int32_t)a[1], now);
     else if (IS("zoom")) answer("zoom", im_calendar_view_set_zoom(view, (im_calendar_zoom)a[1], now));
+    else if (IS("activate")) answer("activate", im_calendar_view_activate(view, (im_calendar_part)a[1], (int32_t)a[2], now));
+    else if (IS("template")) answer("template", !strcmp(im_template_calendar_view(), IM_CALENDAR_VIEW_TEMPLATE_KEY));
     else if (IS("focus")) im_calendar_view_set_focus(view, a[1], a[2], a[3], now);
     else if (IS("key") || IS("keyup")) {
         e.kind = IS("key") ? IM_INPUT_KEY_DOWN : IM_INPUT_KEY_UP;

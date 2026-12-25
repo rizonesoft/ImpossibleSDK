@@ -268,6 +268,10 @@ int64_t im_calendar_view_chosen_days(const im_calendar_view *ctl);
 /* Show a day without choosing it: its page begins the view. The nearest one that the limits have, for a day outside. */
 void im_calendar_view_show(im_calendar_view *ctl, int32_t day, uint32_t now_ms);
 
+/* Do what Space does on a part: the header zooms out, an arrow turns the page, and an item is the day, the month or the year that
+   holds `day`, which counts for nothing else. False when that part is off or the day can not be chosen. */
+bool im_calendar_view_activate(im_calendar_view *ctl, im_calendar_part part, int32_t day, uint32_t now_ms);
+
 /* Go to a month, a year or ten years with the day last shown in it. False for a number that is no zoom. */
 bool im_calendar_view_set_zoom(im_calendar_view *ctl, im_calendar_zoom zoom, uint32_t now_ms);
 

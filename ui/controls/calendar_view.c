@@ -812,9 +812,11 @@ bool im_calendar_view_take_day(im_calendar_view *ctl, int32_t day, im_calendar_v
     return took;
 }
 
-bool im_calendar_view_use(im_calendar_view *ctl, im_calendar_part part, int32_t item, bool by_key, uint32_t now_ms) {
-    if (refuses(ctl)) return false;
-    const bool did = use(ctl, part, item, by_key, now_ms);
+bool im_calendar_view_activate(im_calendar_view *ctl, im_calendar_part part, int32_t day, uint32_t now_ms) {
+    if (!ctl || (unsigned)part > IM_CALENDAR_PART_ITEM || refuses(ctl)) return false;
+    if (part == IM_CALENDAR_PART_ITEM && (day < ctl->least || day > ctl->most)) return false;
+    const im_calendar_items items = im_calendar_view_items(ctl, ctl->zoom);
+    const bool did = use(ctl, part, im_calendar_items_find(&items, day), true, now_ms);
     settle(ctl, now_ms);
     return did;
 }
