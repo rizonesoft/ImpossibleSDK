@@ -356,7 +356,7 @@ class Program:
 
     def spot(self, index):
         """All 96 fields of the window in turn, each far from the one before."""
-        y, x = divmod(index * 41 % 96, 12)
+        y, x = divmod(index * 29 % 96, 12)
         return ((2 * y + 1) * self.height // 16) << 16 | ((2 * x + 1) * self.width // 24)
 
     def ticking(self):
