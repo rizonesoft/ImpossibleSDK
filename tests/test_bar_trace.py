@@ -110,8 +110,9 @@ class TestAsWinUIDid(unittest.TestCase):
 
     def presses(self, clicks, run):
         """For each press of a run its clicks: (how far the value went, ms since the click or the act before it, whether that was an act)."""
-        acts = [act["at"] for act in run["acts"]]
-        downs = [act["at"] for act in run["acts"] if act["what"] == "down"]
+        at_of = (lambda act: round(act["at"])) if all(isinstance(at, int) for at, _ in clicks) else (lambda act: act["at"])  # ours acts at whole milliseconds
+        acts = [at_of(act) for act in run["acts"]]
+        downs = [at_of(act) for act in run["acts"] if act["what"] == "down"]
         out = [[] for _ in downs]
         before = run["value"]
         for n, (at, value) in enumerate(clicks):

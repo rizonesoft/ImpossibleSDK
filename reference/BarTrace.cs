@@ -143,7 +143,7 @@ public static class BarTrace
         for (int i = 0; i < 1000; i++)
         {
             double height = random.Next(60, 1000) / 2.0, most = Math.Round(Math.Pow(10, random.NextDouble() * 4), 3);
-            double viewport = i % 10 == 0 ? 0 : Math.Round(most * Math.Pow(10, random.NextDouble() * 3 - 2), 3);
+            double viewport = i % 10 == 0 ? 0 : Math.Min(32000, Math.Round(most * Math.Pow(10, random.NextDouble() * 3 - 2), 3)); // a 16.16 number holds no more than 32,767
             double value = i % 25 == 0 ? most : Math.Round(random.NextDouble() * most, 3);
             one.Height = height;
             one.Value = 0;

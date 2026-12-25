@@ -139,10 +139,11 @@ void gallery_scroll_look(gallery_scroll *page, const im_appearance *look, uint32
 void gallery_scroll_place(gallery_scroll *page, im_fixed width, im_fixed height, im_fixed scale, uint32_t now) {
     im_scroll_pane_layout(&page->pane, place_of(width, height), U(GALLERY_LINE_WIDTH), U(GALLERY_LINES * GALLERY_LINE_HEIGHT), scale, now);
     (void)im_peer_set_bounds(&page->peers, page->list, page->pane.view.bounds);
+    place_lines(page);
 }
 ```
 
-Give each input event to `im_scroll_pane_on_event`, then call `im_scroll_pane_step`. While that returns true, ask for another frame and step again. To paint, call `im_scroll_pane_begin`, draw your content from `im_scroll_view_origin`, and call `im_scroll_pane_end`. For a screen reader, call `im_scroll_pane_create_peer` once. Run `gallery --scroll` to try it with a list of 40 lines.
+Give each input event to `im_scroll_pane_on_event`, then call `im_scroll_pane_step`. While that returns true, ask for another frame and step again. To paint, call `im_scroll_pane_begin`, draw your content from `im_scroll_view_origin`, and call `im_scroll_pane_end`. For a screen reader, call `im_scroll_pane_create_peer` once, and hang the peers of your content below it: the page does that for each of its lines, and `place_lines` moves them with the content. Lay a text out once for a scale and draw it from then on, as the page does. Run `gallery --scroll` to try it with a list of 40 lines.
 
 ### When do I use a scroll bar on its own?
 
