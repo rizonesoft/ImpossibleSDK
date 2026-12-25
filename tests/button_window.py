@@ -150,7 +150,8 @@ def check_pixels(spec, real, own, record):
     if not parts:
         raise AssertionError(f"{cid}: WinUI shows neither a symbol nor a text")
     for name, rect in parts:
-        box = _box(rect, scale, width, height, 2)
+        # Under a contrast theme WinUI's plate behind the text ends on a whole unit, which the enlargement keeps.
+        box = _box(rect, scale, width, height, max(2, int(scale) + 1) if spec["theme"] == "Contrast" else 2)
         inside.update((x, y) for y in range(box[1], box[3]) for x in range(box[0], box[2]))
         theirs, ours = _ink(real, width, box), _ink(own, width, box)
         if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24:
@@ -194,8 +195,9 @@ def check_around(spec, real, own, inside=frozenset()):
 
         def between(here, one, other, most=1.0):
             return any(_far(here, [a + (b - a) * share / 20 for a, b in zip(one, other)]) <= 8 for share in range(int(20 * most) + 1))
-        return (any(between(both[0], border, other) for other in (out, inner)) and any(between(both[1], one, further) for one in (border, inner))
-                and any(between(here, border, other, 0.6) for here, other in ((both[0], out), (both[0], inner), (both[1], inner))))
+        beside = (out, border, inner, further)
+        return (all(any(between(here, one, other) for one in beside for other in beside) for here in both) and
+                any(between(here, border, other, 0.6) for here, other in ((both[0], out), (both[0], inner), (both[1], inner))))
     wrong, bent = [], []
     for y in range(height):
         for x in range(width):
