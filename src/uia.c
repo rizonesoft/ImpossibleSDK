@@ -32,6 +32,11 @@ static int32_t g_uia_bstr_calls = 0;
 static int32_t g_uia_sa_calls = 0;
 static LONG g_uia_notify_count = 0;
 static LONG g_uia_focus_event_count = 0;
+static LONG g_uia_text_changed_count = 0;
+static LONG g_uia_text_sel_changed_count = 0;
+static LONG g_uia_text_edit_count = 0;
+static LONG g_uia_last_text_edit_kind = 0;
+static LONG g_uia_last_text_edit_len = 0;
 
 void im_uia_set_test_hooks(const im_uia_test_hooks *hooks) {
     if (hooks) {
@@ -43,6 +48,11 @@ void im_uia_set_test_hooks(const im_uia_test_hooks *hooks) {
     g_uia_sa_calls = 0;
     __atomic_store_n(&g_uia_notify_count, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_uia_focus_event_count, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_text_changed_count, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_text_sel_changed_count, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_text_edit_count, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_last_text_edit_kind, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_last_text_edit_len, 0, __ATOMIC_RELEASE);
 }
 
 void im_uia_reset_api_for_test(void) {
@@ -69,6 +79,33 @@ void im_uia_test_record_focus_event(void) {
 int32_t im_uia_test_get_focus_event_count(void) {
     return (int32_t)__atomic_load_n(&g_uia_focus_event_count, __ATOMIC_ACQUIRE);
 }
+
+void im_uia_test_record_text_changed(void) {
+    __atomic_add_fetch(&g_uia_text_changed_count, 1, __ATOMIC_RELAXED);
+}
+int32_t im_uia_test_get_text_changed_count(void) {
+    return (int32_t)__atomic_load_n(&g_uia_text_changed_count, __ATOMIC_ACQUIRE);
+}
+void im_uia_test_record_text_sel_changed(void) {
+    __atomic_add_fetch(&g_uia_text_sel_changed_count, 1, __ATOMIC_RELAXED);
+}
+int32_t im_uia_test_get_text_sel_changed_count(void) {
+    return (int32_t)__atomic_load_n(&g_uia_text_sel_changed_count, __ATOMIC_ACQUIRE);
+}
+void im_uia_test_record_text_edit(int32_t kind, int32_t len) {
+    __atomic_store_n(&g_uia_last_text_edit_kind, kind, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_uia_last_text_edit_len, len, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&g_uia_text_edit_count, 1, __ATOMIC_RELAXED);
+}
+int32_t im_uia_test_get_text_edit_count(void) {
+    return (int32_t)__atomic_load_n(&g_uia_text_edit_count, __ATOMIC_ACQUIRE);
+}
+int32_t im_uia_test_get_last_text_edit_kind(void) {
+    return (int32_t)__atomic_load_n(&g_uia_last_text_edit_kind, __ATOMIC_ACQUIRE);
+}
+int32_t im_uia_test_get_last_text_edit_len(void) {
+    return (int32_t)__atomic_load_n(&g_uia_last_text_edit_len, __ATOMIC_ACQUIRE);
+}
 #endif
 
 static void uia_load_dlls(im_uia_api *tmp) {
@@ -83,6 +120,9 @@ static void uia_load_dlls(im_uia_api *tmp) {
         void *f6 = (void *)GetProcAddress(uia, "UiaRaiseNotificationEvent");
         void *f7 = (void *)GetProcAddress(uia, "UiaDisconnectProvider");
         void *f8 = (void *)GetProcAddress(uia, "UiaDisconnectAllProviders");
+        void *f9 = (void *)GetProcAddress(uia, "UiaRaiseTextEditTextChangedEvent");
+        void *f10 = (void *)GetProcAddress(uia, "UiaGetReservedMixedAttributeValue");
+        void *f11 = (void *)GetProcAddress(uia, "UiaGetReservedNotSupportedValue");
         tmp->return_raw = (im_uia_return_raw_fn)f0;
         tmp->host_from_hwnd = (im_uia_host_from_hwnd_fn)f1;
         tmp->clients_listening = (im_uia_clients_listening_fn)f2;
@@ -92,6 +132,9 @@ static void uia_load_dlls(im_uia_api *tmp) {
         tmp->raise_notify = (im_uia_raise_notify_fn)f6;
         tmp->disconnect = (im_uia_disconnect_fn)f7;
         tmp->disconnect_all = (im_uia_disconnect_all_fn)f8;
+        tmp->raise_text_edit = (im_uia_raise_text_edit_fn)f9;
+        tmp->reserved_mixed = (im_uia_reserved_val_fn)f10;
+        tmp->reserved_not_supported = (im_uia_reserved_val_fn)f11;
     }
     HMODULE ole = im_win_load_system_dll(L"oleaut32.dll");
     if (ole) {
@@ -813,6 +856,9 @@ HRESULT STDMETHODCALLTYPE im_uia_prov_qi(im_uia_provider *prov, REFIID riid, voi
         { &IID_IDropTargetProvider,      &prov->p_drop_target },
         { &IID_IWindowProvider,          &prov->p_window },
         { &IID_ITransformProvider,       &prov->p_transform },
+        { &IID_ITextProvider,            &prov->p_text },
+        { &IID_ITextProvider2,           &prov->p_text },
+        { &IID_ITextEditProvider,        &prov->p_text_edit },
     };
     for (size_t i = 0u; i < sizeof(pat_map) / sizeof(pat_map[0]); i++) {
         if (IsEqualIID(riid, pat_map[i].iid)) {

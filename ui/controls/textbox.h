@@ -119,6 +119,12 @@ typedef struct im_textbox {
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
     bool suppress_peer_value_ev;
+    uint32_t last_peer_sel_anchor;
+    uint32_t last_peer_sel_active;
+    bool has_peer_sel_snapshot;
+    uint32_t comp_start;
+    uint32_t comp_end;
+    bool comp_active;
 } im_textbox;
 
 /* Convert a UTF-8 byte offset within utf8[0..len] into a WinUI UTF-16 code-unit index. */
@@ -154,6 +160,12 @@ void im_textbox_selection_utf16(const im_textbox *tb, uint32_t *out_start, uint3
 
 /* Set selection in UTF-8 byte offsets (snapped to UTF-8 scalar/cluster boundaries). */
 void im_textbox_set_selection_utf8(im_textbox *tb, uint32_t anchor, uint32_t active);
+
+/* Update active IME composition text (replaces active composition or selection) and emit TextEdit Composition event. */
+bool im_textbox_set_composition(im_textbox *tb, const char *utf8, size_t len, uint32_t now_ms);
+
+/* Commit IME composition text (replaces active composition or selection) and emit TextEdit CompositionFinalized event. */
+bool im_textbox_commit_composition(im_textbox *tb, const char *utf8, size_t len, uint32_t now_ms);
 
 /* Enable or disable the TextBox, cancelling active selection drag and hiding DeleteButton when disabled. */
 void im_textbox_set_enabled(im_textbox *tb, bool enabled, uint32_t now_ms);
