@@ -811,13 +811,15 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 
 **Threat model:** Portable C23 and C++23, Windows x64 and WSL. Menu options belong to one instance. Theme transitions and input changes must not leak state between menus.
 
+**Corrected 2026-12-25:** `ui/controls/menu.c` does not own the ground. Its presenter brush is transparent in light and dark, and `ui/popup.c` draws acrylic or the solid colour under it, so the colours go from `im_menu_options` into `im_popup_desc` and `ui/popup.c` picks one as it paints. The scroll edges were filled with the same transparent brush, so rows showed through under the arrows. The rows now end where an edge begins, and an edge shows the ground of the menu whatever it is. That holds for the theme's own colours too: the ground stays as it was, only the rows under an arrow are gone. In WinUI (`FlyoutBase::OnPresenterLoaded`, `MenuFlyoutPresenter::SetInitialFocus` at the pinned commit) the first enabled item takes the focus state of the device that opened the menu, and a submenu takes programmatic focus, whose frame follows the last input. Opening by key is a new option, `keyboard_open`, because a menu that an application opens without saying how must look as before.
+
 **Build order:**
 
 1. Expose per-menu solid fallback options. Done when: default, custom, contrast and material rendering remain distinct.
 2. Prove keyboard opening and scrolling. Done when: the initial focus visual matches WinUI and neither scroll edge changes colour unexpectedly.
 
 - [ ] Add optional light and dark fallback colours to `im_menu_options` in `ui/controls/menu.h` and document their lifetime. Done when: zero initialization keeps existing rendering and separate menus can choose different colours. Cheaper substitute: global overrides affect unrelated menus.
-- [ ] Resolve the presenter and both scroll edges together in `ui/controls/menu.c`. Done when: the Calculator fixture paints `#2b323c` dark and `#f9fbfd` light on solid fallback, preserves live acrylic and system contrast, and restores the selection on theme changes. Cheaper substitute: painting over the menu obscures its contents and material.
+- [ ] Resolve the presenter in `ui/popup.c` and both scroll edges in `ui/controls/menu.c`. Done when: the Calculator fixture paints `#2b323c` dark and `#f9fbfd` light on solid fallback, preserves live acrylic and system contrast, and keeps the selection on theme changes. Cheaper substitute: painting over the menu obscures its contents and material.
 - [ ] Verify initial keyboard focus in `tests/test_control_menu.py` and the real presenter in `tests/test_live.py`. Done when: the SDK focus visual matches WinUI before the first arrow, skips disabled items as appropriate and distinguishes pointer opening. Cheaper substitute: a focus index cannot prove the visual is drawn.
 - [ ] Exercise the overrides in `tests/test_control_menu.py`. Done when: samples at the top, middle and bottom of a scrolling menu cover both edges and show unchanged default, contrast and live material paths. Cheaper substitute: a single central pixel misses edge seams.
 - [ ] Commit: `controls: support app menu fallbacks and verify opening focus`
