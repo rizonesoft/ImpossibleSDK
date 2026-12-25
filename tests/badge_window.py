@@ -1,4 +1,5 @@
 """How a badge of the SDK is held against the capture of a real one."""
+from collections import Counter
 import math
 import struct
 
@@ -126,28 +127,43 @@ def _check_contrast_plate(spec, windows, sdk, width, height, box, dump):
         far = _far(s_ink, ground)
         if far < 100:
             raise AssertionError(f"{spec['id']}: foreign symbol ink too dim: SDK {tuple(s_ink)} on {tuple(ground)}")
-        o_way = [s_ink[k] - ground[k] for k in range(3)]
-        o_len2 = sum(c * c for c in o_way)
-        def _off_axis(p):
-            t = max(0.0, min(1.0, sum((p[k] - ground[k]) * o_way[k] for k in range(3)) / o_len2)) if o_len2 else 0.0
-            return max(abs(p[k] - (ground[k] + t * o_way[k])) for k in range(3))
+        t_way = [t_ink[k] - ground[k] for k in range(3)]
+        t_len2 = sum(c * c for c in t_way)
+        def _off_ref_ray(p):
+            t = max(0.0, sum((p[k] - ground[k]) * t_way[k] for k in range(3)) / t_len2) if t_len2 else 0.0
+            return max(abs(p[k] - (ground[k] + t * t_way[k])) for k in range(3))
         s_vals = list(s_seen.values())
-        off = max(_off_axis(p) for p in s_vals)
-        if off > 8:
+        off = max(_off_ref_ray(p) for p in s_vals)
+        if off > 12:
             raise AssertionError(f"{spec['id']}: plate pixel off ground-to-ink line by {off:.1f} levels")
         plate_px = sum(_far(p, ground) <= 24 for p in s_vals)
         if plate_px * 8 < len(s_seen):
             raise AssertionError(f"{spec['id']}: plate ground covers too little of inner: {plate_px} of {len(s_seen)}")
         bg_px = [p for p in s_vals if _far(p, ground) * 2 < far]
-        bg_mode = max(set(bg_px), key=bg_px.count) if bg_px else None
-        if bg_mode is None or _far(bg_mode, ground) > 24 or _off_axis(bg_mode) > 8:
+        bg_counts = Counter(bg_px)
+        bg_top = max(bg_counts.values()) if bg_counts else 0
+        bg_modes = [p for p, c in bg_counts.items() if c == bg_top]
+        bg_mode = max(bg_modes, key=lambda p: (_far(p, ground), p)) if bg_modes else None
+        if bg_mode is None or _far(bg_mode, ground) > 24 or _off_ref_ray(bg_mode) > 12:
             raise AssertionError(f"{spec['id']}: plate ground differs from window color: SDK {tuple(bg_mode) if bg_mode else None}, ground {tuple(ground)}")
-        all_mode = max(set(s_vals), key=s_vals.count)
-        if _far(all_mode, ground) > 24 and _far(all_mode, s_ink) > 24:
-            raise AssertionError(f"{spec['id']}: plate dominated by mid-tone {tuple(all_mode)} (ground {tuple(ground)}, ink {tuple(s_ink)})")
-        t_way = [t_ink[k] - ground[k] for k in range(3)]
+        edges = (
+            ("top", [s_seen[(x, iy0)] for x in range(ix0, ix1)]),
+            ("bottom", [s_seen[(x, iy1 - 1)] for x in range(ix0, ix1)]),
+            ("left", [s_seen[(ix0, y)] for y in range(iy0, iy1)]),
+            ("right", [s_seen[(ix1 - 1, y)] for y in range(iy0, iy1)]),
+        )
+        for edge_name, edge_px in edges:
+            if not any(_far(p, ground) <= 24 for p in edge_px):
+                raise AssertionError(f"{spec['id']}: contrast plate inset on {edge_name} edge (no ground pixels on perimeter)")
+        all_counts = Counter(s_vals)
+        all_top = max(all_counts.values())
+        bad_mode = next((p for p in sorted(p for p, c in all_counts.items() if c == all_top)
+                         if _far(p, ground) > 24 and _far(p, s_ink) > 24), None)
+        if bad_mode is not None:
+            raise AssertionError(f"{spec['id']}: plate dominated by mid-tone {tuple(bad_mode)} (ground {tuple(ground)}, ink {tuple(s_ink)})")
+        o_way = [s_ink[k] - ground[k] for k in range(3)]
         t_len, o_len = math.hypot(*t_way), math.hypot(*o_way)
-        if t_len > 0 and o_len > 0 and sum(t_way[k] * o_way[k] for k in range(3)) / (t_len * o_len) < 0.90:
+        if t_len > 0 and o_len > 0 and sum(t_way[k] * o_way[k] for k in range(3)) / (t_len * o_len) < 0.98:
             raise AssertionError(f"{spec['id']}: foreign symbol ink hue differs: SDK {tuple(s_ink)}, WinUI {tuple(t_ink)}")
         marks = [at for at, p in s_seen.items() if _far(p, ground) * 7 > far * 4]
         if len(marks) * 10 > len(s_seen) * 8:

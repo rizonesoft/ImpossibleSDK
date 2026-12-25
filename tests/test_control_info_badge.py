@@ -256,7 +256,7 @@ class BadgeContrastCompare(unittest.TestCase):
             badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(single_corner=True)), w, h, dump)
         with self.assertRaisesRegex(AssertionError, "plate ground"):
             badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(plate_col=(100, 100, 100))), w, h, dump)
-        with self.assertRaisesRegex(AssertionError, "ink hue"):
+        with self.assertRaisesRegex(AssertionError, "off ground-to-ink|ink hue"):
             badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(ink_col=(255, 32, 32))), w, h, dump)
         # Round 2 negative control 1: off-axis discolored plate background (56, 8, 8).
         off_axis_bg = make_sym_badge(plate_col=(56, 8, 8))
@@ -272,7 +272,7 @@ class BadgeContrastCompare(unittest.TestCase):
             for x in range(44, 52):
                 if not (46 <= x < 50 and 26 <= y < 30):
                     self._put(mid_flood, w, x, y, (180, 180, 180))
-        with self.assertRaisesRegex(AssertionError, "mid-tone|floods"):
+        with self.assertRaisesRegex(AssertionError, "mid-tone|floods|inset on"):
             badge_window.check_frame(spec, bytes(good), bytes(mid_flood), w, h, dump)
         # Round 2 negative control 3: missing WinUI reference symbol (blank 8x8 inner plate).
         blank_win = bytearray(good)
@@ -281,6 +281,30 @@ class BadgeContrastCompare(unittest.TestCase):
                 self._put(blank_win, w, x, y, bg)
         with self.assertRaisesRegex(AssertionError, "WinUI reference symbol"):
             badge_window.check_frame(spec, bytes(blank_win), bytes(good), w, h, dump)
+        # Round 3 negative control 1: equal-frequency tie (24 ground, 24 mid-tone, 16 ink) must deterministically fail.
+        tied = make_sym_badge()
+        changed = 0
+        for y in range(25, 32):
+            for x in range(44, 52):
+                if (x, y) in ((44, 31), (51, 31), (44, 25), (51, 25)):
+                    continue
+                if not (46 <= x < 50 and 26 <= y < 30) and changed < 24:
+                    self._put(tied, w, x, y, (180, 180, 180))
+                    changed += 1
+        with self.assertRaisesRegex(AssertionError, "mid-tone"):
+            badge_window.check_frame(spec, bytes(good), bytes(tied), w, h, dump)
+        # Round 3 negative control 2: inset 6x6 plate (perimeter replaced with pill color) must fail.
+        inset = make_sym_badge()
+        for y in range(24, 32):
+            for x in range(44, 52):
+                if x in (44, 51) or y in (24, 31):
+                    self._put(inset, w, x, y, pill)
+        with self.assertRaisesRegex(AssertionError, "inset on"):
+            badge_window.check_frame(spec, bytes(good), bytes(inset), w, h, dump)
+        # Round 3 negative control 3: tinted SDK ink (240, 128, 128) against reference (240, 240, 240) must fail.
+        tinted = make_sym_badge(ink_col=(240, 128, 128))
+        with self.assertRaisesRegex(AssertionError, "off ground-to-ink|ink hue"):
+            badge_window.check_frame(spec, bytes(good), bytes(tinted), w, h, dump)
 
     def test_contrast_letter_300_narrow_plate_without_empty_window(self):
         # 300% FontIcon ("!") badge: 3 DIP wide = 9 px plate == _unlike's 3-DIP window (side = 9).
