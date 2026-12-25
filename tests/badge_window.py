@@ -1,10 +1,127 @@
 """How a badge of the SDK is held against the capture of a real one."""
+import math
 import struct
+
+import button_window
 
 STYLES = ("Default", "Attention", "Informational", "Success", "Caution", "Critical")
 CORNERS = (("Top", "Right"), ("Top", "Left"), ("Bottom", "Right"), ("Bottom", "Left"))
 DUMP = 4 * 8 + 4 + 32 + 4 + 32 + 32
 IDS = 34
+
+
+def _far(a, b):
+    return max(abs(a[k] - b[k]) for k in range(3))
+
+
+def _check_contrast_dot(spec, windows, sdk, width, box):
+    """Under a contrast theme WinUI omits the faintest outer-corner arc pixels (matching button_window.py)."""
+    left, top, right, bottom = box
+    bw, bh = right - left + 1, bottom - top + 1
+    ground = windows[:3]
+    contrast = max(_far(sdk[4 * (y * width + x):4 * (y * width + x) + 3], ground)
+                   for y in range(top, bottom + 1) for x in range(left, right + 1))
+    cx, cy, r = (bw - 1) / 2.0, (bh - 1) / 2.0, max(bw, bh) / 2.0
+    total = kept = 0
+    core_total = core_count = cardinal_total = cardinal_count = 0
+    cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
+    for dy in range(bh):
+        for dx in range(bw):
+            idx = 4 * ((top + dy) * width + (left + dx))
+            wpx, spx = windows[idx:idx + 3], sdk[idx:idx + 3]
+            outer_corner = ((dx - cx) ** 2 + (dy - cy) ** 2) > (r - 0.6) ** 2
+            if outer_corner and _far(wpx, ground) <= 8 and _far(spx, ground) <= 0.8 * contrast:
+                continue
+            diff = sum(abs(wpx[k] - spx[k]) for k in range(3))
+            total += diff
+            kept += 1
+            if bw == 6 and bh == 6:
+                if 1 <= dx <= 4 and 1 <= dy <= 4:
+                    core_total += diff
+                    core_count += 1
+                elif (dx, dy) in cardinal:
+                    cardinal_total += diff
+                    cardinal_count += 1
+    if kept * 5 < bw * bh * 3:
+        raise AssertionError(f"{spec['id']}: too few dot pixels compared ({kept} of {bw * bh})")
+    if bw == 6 and bh == 6:
+        core_mean = core_total / (3 * core_count)
+        cardinal_mean = cardinal_total / (3 * cardinal_count)
+        if core_mean > 4:
+            raise AssertionError(f"{spec['id']}: dot core differs by {core_mean:.1f} levels, limit 4")
+        if cardinal_mean > 8:
+            raise AssertionError(f"{spec['id']}: dot cardinal edges differ by {cardinal_mean:.1f} levels, limit 8")
+    mean = total / (3 * kept)
+    if mean > 20:
+        raise AssertionError(f"{spec['id']}: the badge differs by {mean:.1f} levels, limit 20")
+    return mean
+
+
+def _check_contrast_plate(spec, windows, sdk, width, height, box, dump):
+    """Under a contrast theme compare pill pixels outside the plate directly, and letters/icons on their plate."""
+    left, top, right, bottom = box
+    ground = windows[:3]
+    scale = spec["scale"]
+    vals = struct.unpack_from("<8i", dump)
+    is_value = badge_of(spec).get("state", "Value") == "Value"
+    y_shift = 0.5 if is_value else 0.0
+    pl_dip = (vals[0] + vals[4]) / 65536
+    pt_dip = (vals[1] + vals[5]) / 65536 + y_shift
+    pr_dip = (vals[0] + vals[6]) / 65536
+    pb_dip = (vals[1] + vals[7]) / 65536 + y_shift
+    px0 = max(0, math.floor(pl_dip * scale))
+    py0 = max(0, math.floor(pt_dip * scale))
+    px1 = min(width, math.ceil(pr_dip * scale))
+    py1 = min(height, math.ceil(pb_dip * scale))
+    band = (max(0, px0 - 1), max(0, py0 - 1), min(width, px1 + 1), min(height, py1 + 1))
+    outer_total = outer_count = 0
+    for y in range(top, bottom + 1):
+        for x in range(left, right + 1):
+            if band[0] <= x < band[2] and band[1] <= y < band[3]:
+                continue
+            idx = 4 * (y * width + x)
+            outer_total += sum(abs(windows[idx + k] - sdk[idx + k]) for k in range(3))
+            outer_count += 1
+    if outer_count == 0:
+        raise AssertionError(f"{spec['id']}: no pill pixels outside contrast plate")
+    outer_mean = outer_total / (3 * outer_count)
+    if outer_mean > 20:
+        raise AssertionError(f"{spec['id']}: pill outside plate differs by {outer_mean:.1f} levels, limit 20")
+    less = int(scale >= 3)
+    side = max(2, round(3 * scale))
+    ix0 = max(0, math.ceil(pl_dip * scale) + less)
+    ix1 = min(width, math.floor(pr_dip * scale) - less)
+    if ix1 - ix0 < side:
+        ix0, ix1 = px0, px1
+    iy0 = max(0, math.ceil(pt_dip * scale) + less)
+    iy1 = min(height, math.floor(pb_dip * scale) - less)
+    if iy1 - iy0 < side:
+        iy0, iy1 = py0, py1
+    inner = (ix0, iy0, ix1, iy1)
+    if inner[2] <= inner[0] or inner[3] <= inner[1]:
+        inner = (px0, py0, px1, py1)
+    for label, buf in (("WinUI", windows), ("SDK", sdk)):
+        plate_px = sum(_far(buf[4 * (y * width + x):4 * (y * width + x) + 3], ground) <= 24
+                       for y in range(inner[1], inner[3]) for x in range(inner[0], inner[2]))
+        if plate_px == 0:
+            raise AssertionError(f"{spec['id']}: {label} has no contrast plate behind content")
+    theirs = button_window._ink(windows, width, inner)
+    ours = button_window._ink(sdk, width, inner)
+    if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24 or _far(ours[1], ours[0]) < 24:
+        raise AssertionError(f"{spec['id']}: no ink on contrast plate: WinUI {theirs}, own {ours}")
+    if has_foreign_ink(spec):
+        if _far(ours[1], ours[0]) < 100:
+            raise AssertionError(f"{spec['id']}: foreign symbol ink too dim: SDK {tuple(ours[1])} on {tuple(ours[0])}")
+        return outer_mean
+    if _far(theirs[1], ours[1]) > 40:
+        raise AssertionError(f"{spec['id']}: plate ink color differs: SDK {tuple(ours[1])}, WinUI {tuple(theirs[1])}")
+    if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(2, round(scale)):
+        raise AssertionError(f"{spec['id']}: plate ink box differs: SDK {ours[2]}, WinUI {theirs[2]}")
+    enough = button_window.UNLIKE.get(scale, 0.30)
+    unlike = button_window._unlike(windows, theirs, sdk, ours, width, inner, scale, enough)
+    if unlike > enough:
+        raise AssertionError(f"{spec['id']}: content strokes differ from WinUI: {unlike:.2f}, limit {enough}")
+    return outer_mean
 
 
 def state_matrix(specs):
@@ -124,6 +241,12 @@ def check_frame(spec, windows, sdk, width, height, dump):
     if any(abs(a - b) > 1 for a, b in zip(theirs[0], ours[0])):
         raise AssertionError(f"{spec['id']}: ink SDK {ours[0]}, WinUI {theirs[0]}")
     left, top, right, bottom = theirs[0]
+    if spec["theme"] == "Contrast":
+        state = badge_of(spec).get("state", "Value")
+        if state == "Dot":
+            return _check_contrast_dot(spec, windows, sdk, width, theirs[0])
+        if state in ("Value", "FontIcon") or has_foreign_ink(spec):
+            return _check_contrast_plate(spec, windows, sdk, width, height, theirs[0], dump)
     bw, bh = right - left + 1, bottom - top + 1
     total = sum(abs(windows[4 * (y * width + x) + k] - sdk[4 * (y * width + x) + k])
                 for y in range(top, bottom + 1) for x in range(left, right + 1) for k in range(3))

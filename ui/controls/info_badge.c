@@ -68,6 +68,11 @@ static im_fixed grown(im_fixed v, unsigned percent) {
     return (im_fixed)(((int64_t)v * percent + 50) / 100);
 }
 
+static im_fixed letter_line_height(const im_font *font, im_fixed size) {
+    int32_t units = (int32_t)font->metrics.ascent - (int32_t)font->metrics.descent + (int32_t)font->metrics.line_gap;
+    return im_font_scale_units(font, units > 0 ? units : font->hhea_height, size);
+}
+
 static im_text_style style_for(const im_info_badge_options *o, im_fixed size) {
     return (im_text_style){.font = o->font, .font_size = size, .wrap = IM_TEXT_NO_WRAP, .kerning = true,
                            .line_height = im_font_scale_units(o->font, o->font->hhea_height, size)};
@@ -90,9 +95,12 @@ static bool measure(im_info_badge *b) {
         if (!o->font || !b->text_len || !o->alloc.alloc || !o->alloc.realloc || !o->alloc.free) return false;
         /* A font icon is 20 units until its box scales it. */
         im_text_style t = style_for(o, value ? number_size(o) : 20 * IM_ONE);
+        if (letter) t.line_height = 0;
         if (!im_text_layout_measure(o->alloc, b->text, b->text_len, &t, &w, &h)) return false;
-        w = whole(w);
-        h = whole(h);
+        if (value) {
+            w = whole(w);
+            h = whole(h);
+        }
         if (w <= 0 || h <= 0) return false;
     } else if (!dot) {
         w = h = 20 * IM_ONE;
@@ -128,6 +136,7 @@ static bool measure(im_info_badge *b) {
     b->width = width;
     b->height = height;
     im_fixed x = left + (width - across - w) / 2, y = top + (room > h ? (room - h) / 2 : 0);
+    if (letter && width > across + w) x = whole(x);
     b->content = (im_rect){x, y, x + w, y + h};
     return true;
 }
@@ -222,16 +231,6 @@ static im_fixed clamp_fixed(int64_t v) {
 /* Each brush has its own colour in the contrast theme, so no kind needs a rule of its own there. */
 _Static_assert(IM_THEME_HIGH_CONTRAST == IM_CONTRAST, "the contrast theme moved");
 
-static void draw_plate(im_surface *s, int64_t left, int64_t top, int64_t right, int64_t bottom, uint32_t bg) {
-    int64_t mask = ~(int64_t)(IM_ONE - 1);
-    int64_t pl = left & mask;
-    int64_t pt = top & mask;
-    int64_t pr = (right + IM_ONE - 1) & mask;
-    int64_t pb = (bottom + IM_ONE - 1) & mask;
-    im_fixed fl = clamp_fixed(pl), ft = clamp_fixed(pt), fr = clamp_fixed(pr), fb = clamp_fixed(pb);
-    if (fr > fl && fb > ft) im_fill_argb(s, (im_rect){fl, ft, fr, fb}, (im_radii){0}, bg);
-}
-
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     if (!badge || !surface || !surface->pixels || surface->scale <= 0) return false;
     if (badge->width <= 0) return true;
@@ -250,38 +249,36 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
         im_icon_id icon = icon_of(o);
         if (icon == IM_ICON_NONE) return true;
         if (o->palette.theme == IM_CONTRAST && o->symbol) {
-            if (s.transform) {
-                im_fill_argb(&s, c, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
-            } else {
-                draw_plate(&s, pixels64(c.left, s.scale), pixels64(c.top, s.scale),
-                           pixels64(c.right, s.scale), pixels64(c.bottom, s.scale),
-                           o->palette.slot[IM_SLOT_COLOR_WINDOW]);
-            }
+            im_rect plate = s.transform ? c : (im_rect){pixels(c.left, s.scale), pixels(c.top, s.scale),
+                                                        pixels(c.right, s.scale), pixels(c.bottom, s.scale)};
+            if (plate.right > plate.left && plate.bottom > plate.top)
+                im_fill_argb(&s, plate, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
             ink = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
         }
         return im_icon_draw(&s, o->alloc, icon, IM_ICON_REGULAR, c, ink, ink, o->flow_rtl);
     }
     im_fixed size = number_size(o);
     if (o->value < 0) {
-        im_fixed line = whole(im_font_scale_units(o->font, o->font->hhea_height, 20 * IM_ONE));
+        im_fixed line = whole(letter_line_height(o->font, 20 * IM_ONE));
         size = (im_fixed)((int64_t)20 * IM_ONE * (c.bottom - c.top) / line);
     }
     im_text_style t = style_for(o, s.transform ? size : pixels(size, s.scale));
+    if (o->value < 0) t.line_height = 0;
     t.color = ink;
     im_text_layout text;
     if (!im_text_layout_build(&text, o->alloc, badge->text, badge->text_len, &t)) return false;
     im_fixed tx = s.transform ? c.left : pixels(c.left, s.scale);
     im_fixed ty = s.transform ? c.top : pixels(c.top, s.scale);
     if (o->palette.theme == IM_CONTRAST) {
-        if (s.transform) {
-            im_fixed pr = clamp_fixed((int64_t)tx + (int64_t)text.width);
-            im_fixed pb = clamp_fixed((int64_t)ty + (int64_t)text.height);
-            if (pr > tx && pb > ty)
-                im_fill_argb(&s, (im_rect){tx, ty, pr, pb}, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
-        } else {
-            draw_plate(&s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
-                       (int64_t)ty + (int64_t)text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
-        }
+        /* WinUI paints the contrast plate across the text element's layout box, shifted 0.5 DIP down for Value badges. */
+        int64_t half = o->value >= 0 ? (s.transform ? IM_ONE / 2 : pixels64(IM_ONE / 2, s.scale)) : 0;
+        int64_t pl = s.transform ? (int64_t)c.left : pixels64(c.left, s.scale);
+        int64_t pt = (s.transform ? (int64_t)c.top : pixels64(c.top, s.scale)) + half;
+        int64_t pr = s.transform ? (int64_t)c.right : pixels64(c.right, s.scale);
+        int64_t pb = (s.transform ? (int64_t)c.bottom : pixels64(c.bottom, s.scale)) + half;
+        im_fixed fl = clamp_fixed(pl), ft = clamp_fixed(pt), fr = clamp_fixed(pr), fb = clamp_fixed(pb);
+        if (fr > fl && fb > ft)
+            im_fill_argb(&s, (im_rect){fl, ft, fr, fb}, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
         t.color = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
     }
     bool ok = im_text_layout_draw(&s, o->alloc, &text, &t, tx, ty);

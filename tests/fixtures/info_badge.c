@@ -82,6 +82,7 @@ static int sizes(void) {
     CHECK(b.content.left == D(4) && b.content.top == D(4) && b.content.right == D(12) && b.content.bottom == D(12));
     o.icon = IM_ICON_NONE;
     CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "FontIcon") && b.height == D(16) && b.text[0] == '!');
+    CHECK(b.content.left == D(7) && b.content.right - b.content.left == D(3));
     o.letter = 0;
     o.symbol = true;
     static const char *const symbols[] = {"Dot", "FontIcon", "FontIcon", "Icon", "Icon", "Icon"};
@@ -331,6 +332,7 @@ static int automation(void) {
     CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && !b.tree && !b.peer); /* the owner went first */
     im_info_badge_destroy(&b);
     im_peer_tree_destroy(&tree);
+
     CHECK(!heap.live);
     return 0;
 }
@@ -353,6 +355,7 @@ static int page(void) {
             if (theme != IM_CONTRAST) CHECK(seen[3] != seen[4] && seen[4] != seen[5] && seen[2] != seen[3]);
         }
     }
+
     CHECK(!heap.live);
     return 0;
 }
@@ -420,9 +423,7 @@ static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fi
         int64_t t = ((int64_t)c.top * scale + IM_ONE / 2) / IM_ONE;
         int64_t r = ((int64_t)c.right * scale + IM_ONE / 2) / IM_ONE;
         int64_t bt = ((int64_t)c.bottom * scale + IM_ONE / 2) / IM_ONE;
-        int64_t mask = ~(int64_t)(IM_ONE - 1);
-        im_rect pr = {(im_fixed)(l & mask), (im_fixed)(t & mask),
-                      (im_fixed)((r + IM_ONE - 1) & mask), (im_fixed)((bt + IM_ONE - 1) & mask)};
+        im_rect pr = {(im_fixed)l, (im_fixed)t, (im_fixed)r, (im_fixed)bt};
         im_fill_argb(&sr, pr, (im_radii){0}, plate_argb);
     }
     CHECK(im_icon_draw(&sr, b->options.alloc, icon, IM_ICON_REGULAR, c, fg_argb, fg_argb, b->options.flow_rtl));
@@ -492,9 +493,9 @@ static int contrast_backplate(void) {
         for (size_t k = 0; k < 64u * 64u; ++k) pixels[k] = 0xFF123456u;
         CHECK(im_info_badge_draw(&b, &s));
         int x0 = (b.bounds.left + b.content.left) / IM_ONE;
-        int y0 = (b.bounds.top + b.content.top) / IM_ONE;
-        int x1 = (b.bounds.left + b.content.right + IM_ONE - 1) / IM_ONE;
-        int y1 = (b.bounds.top + b.content.bottom + IM_ONE - 1) / IM_ONE;
+        int y0 = (b.bounds.top + b.content.top + IM_ONE / 2 + IM_ONE - 1) / IM_ONE;
+        int x1 = (b.bounds.left + b.content.right) / IM_ONE;
+        int y1 = (b.bounds.top + b.content.bottom + IM_ONE / 2) / IM_ONE;
         CHECK(!check_plate_box(pixels, 64, 64, 64, x0, y0, x1, y1, 0x102030u, 0x123456u, 0x00C0FFu, true, true));
         im_info_badge_destroy(&b);
     }
@@ -608,15 +609,17 @@ static int contrast_backplate(void) {
                          b.bounds.left + b.content.right, b.bounds.top + b.content.bottom};
             im_fixed sz = im_value(&p, IM_VALUE_InfoBadgeValueFontSize)[0];
             if (o.value < 0) {
-                im_fixed line = (im_fixed)(((int64_t)im_font_scale_units(&font, font.hhea_height, 20 * IM_ONE) + IM_ONE - 1) / IM_ONE * IM_ONE);
+                int32_t units = (int32_t)font.metrics.ascent - (int32_t)font.metrics.descent + (int32_t)font.metrics.line_gap;
+                im_fixed line = (im_fixed)(((int64_t)im_font_scale_units(&font, units > 0 ? units : font.hhea_height, 20 * IM_ONE) + IM_ONE - 1) / IM_ONE * IM_ONE);
                 sz = (im_fixed)((int64_t)20 * IM_ONE * (c.bottom - c.top) / line);
             }
             im_text_style ts = {.font = &font, .font_size = sz, .wrap = IM_TEXT_NO_WRAP, .kerning = true,
-                                .line_height = im_font_scale_units(&font, font.hhea_height, sz),
+                                .line_height = o.value < 0 ? 0 : im_font_scale_units(&font, font.hhea_height, sz),
                                 .color = p.slot[IM_SLOT_COLOR_WINDOW_TEXT]};
             im_text_layout lay;
             CHECK(im_text_layout_build(&lay, o.alloc, b.text, b.text_len, &ts));
-            im_fill_argb(&sr, (im_rect){c.left, c.top, c.left + lay.width, c.top + lay.height},
+            im_fixed half = o.value >= 0 ? IM_ONE / 2 : 0;
+            im_fill_argb(&sr, (im_rect){c.left, c.top + half, c.right, c.bottom + half},
                          (im_radii){0}, p.slot[IM_SLOT_COLOR_WINDOW]);
             CHECK(im_text_layout_draw(&sr, o.alloc, &lay, &ts, c.left, c.top));
             im_text_layout_destroy(&lay);
@@ -673,6 +676,48 @@ static int contrast_backplate(void) {
             }
         }
         im_info_badge_destroy(&b);
+    }
+
+    /* 6. Contrast Value badge at 150% and 300%: top rounded pill cap retains pill fill ink (not erased by plate). */
+    {
+        const im_fixed scales[] = {IM_ONE * 3 / 2, IM_ONE * 3};
+        for (size_t i = 0; i < 2; ++i) {
+            im_fixed sc = scales[i];
+            int cw = 128, ch = 128;
+            static uint32_t cap_buf[128 * 128];
+            for (int k = 0; k < cw * ch; ++k) cap_buf[k] = 0xFF123456u;
+            im_info_badge b;
+            im_info_badge_init(&b);
+            im_info_badge_options o = plain();
+            o.palette = p;
+            o.kind = IM_INFO_BADGE_CRITICAL;
+            o.value = 7;
+            CHECK(im_info_badge_update(&b, &o, 0));
+            im_rect owner = {D(10), D(10), D(10) + b.width, D(10) + b.height};
+            CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+            im_surface s = {cap_buf, cw, ch, cw, p, sc, NULL, NULL, NULL, false};
+            CHECK(im_info_badge_draw(&b, &s));
+            int top_y = (int)(((int64_t)b.bounds.top * sc + IM_ONE / 2) / IM_ONE / IM_ONE);
+            int left_x = (int)(((int64_t)b.bounds.left * sc + IM_ONE / 2) / IM_ONE / IM_ONE);
+            int right_x = (int)(((int64_t)b.bounds.right * sc + IM_ONE / 2) / IM_ONE / IM_ONE);
+            bool saw_cap_fill = false, saw_plate = false, cap_erased = false;
+            for (int x = left_x; x < right_x; ++x) {
+                uint32_t rgb = cap_buf[top_y * cw + x] & 0xFFFFFFu;
+                if (rgb == 0x102030u) cap_erased = true;
+                else if (rgb != 0x123456u) saw_cap_fill = true;
+            }
+            int plate_y = (int)(((int64_t)(b.bounds.top + b.content.top + IM_ONE) * sc + IM_ONE / 2) / IM_ONE / IM_ONE);
+            for (int x = left_x; plate_y < ch && x < right_x; ++x) {
+                if ((cap_buf[plate_y * cw + x] & 0xFFFFFFu) == 0x102030u) saw_plate = true;
+            }
+            if (cap_erased || !saw_cap_fill || !saw_plate) {
+                fprintf(stderr, "cap check scale=%d top_y=%d plate_y=%d erased=%d cap=%d plate=%d\n",
+                        sc, top_y, plate_y, cap_erased, saw_cap_fill, saw_plate);
+                im_info_badge_destroy(&b);
+                return 1;
+            }
+            im_info_badge_destroy(&b);
+        }
     }
 
     CHECK(!heap.live);

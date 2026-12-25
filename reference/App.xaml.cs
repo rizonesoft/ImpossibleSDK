@@ -2217,12 +2217,12 @@ public partial class App : Application
 
     private static SvgImageSource? captionIcon, searchIcon, badgeIcon;
 
-    private static async Task<SvgImageSource> LoadCaptionIcon(string name, double scale, bool dark, int size = 16)
+    private static async Task<SvgImageSource> LoadCaptionIcon(string name, double scale, bool dark, int size = 16, string? color = null)
     {
         string file = name + (scale * size > 18 ? ".20.svg" : ".svg");
         using var source = typeof(App).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException(file);
         using var reader = new StreamReader(source);
-        var xml = reader.ReadToEnd().Replace("currentColor", dark ? "white" : "black");
+        var xml = reader.ReadToEnd().Replace("currentColor", color ?? (dark ? "white" : "black"));
         using var bytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
         var image = new SvgImageSource { RasterizePixelWidth = (int)Math.Round(size * scale) };
         var status = await image.SetSourceAsync(bytes.AsRandomAccessStream());
@@ -2288,8 +2288,15 @@ public partial class App : Application
             if (HasBadge(spec))
             {
                 // The symbol of a badge is 8 units high, and stands on the accent colour: black in the dark theme.
+                // Under a contrast theme, InfoBadgeForeground is HighlightText (COLOR_HIGHLIGHTTEXT = 14).
                 bool dark = theme == ElementTheme.Dark || (theme == ElementTheme.Default && canvas.ActualTheme == ElementTheme.Dark);
-                badgeIcon = await LoadCaptionIcon("Calculator", scale, !dark, 8);
+                string? ink = null;
+                if (contrastGround.HasValue)
+                {
+                    uint hc = GetSysColor(14);
+                    ink = $"#{hc & 0xFF:X2}{(hc >> 8) & 0xFF:X2}{(hc >> 16) & 0xFF:X2}";
+                }
+                badgeIcon = await LoadCaptionIcon("Calculator", scale, !dark, 8, ink);
             }
             bool isProbe = string.Equals(spec.CaseGroup, "probe", StringComparison.Ordinal);
             // When hostDpi matches spec.Scale (native-dpi), render innerFrame directly at logicalW x logicalH so
