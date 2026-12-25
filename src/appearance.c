@@ -307,6 +307,13 @@ bool im_win_read_appearance_with_ops(const im_win_appearance_ops *explicit_ops,
         call_reg_get_value(ops, HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM",
                            L"ColorPrevalence", RRF_RT_REG_DWORD, NULL, &prevalence, &size) == ERROR_SUCCESS &&
         size == sizeof(prevalence) && prevalence != 0;
+    /* As UISettings.AutoHideScrollBars: bars hide, unless the value is there and says that they do not. */
+    DWORD hides = 1;
+    size = sizeof(hides);
+    snap.always_show_scroll_bars =
+        call_reg_get_value(ops, HKEY_CURRENT_USER, L"Control Panel\\Accessibility",
+                           L"DynamicScrollbars", RRF_RT_REG_DWORD, NULL, &hides, &size) == ERROR_SUCCESS &&
+        size == sizeof(hides) && hides == 0;
     snap.transparency_enabled = trans;
     snap.text_scale_percent = text_scale;
     snap.reduced_animation = (client_anim == FALSE);

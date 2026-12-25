@@ -84,6 +84,7 @@
 #include "placement.h"
 #include "popup.h"
 #include "resources.h"
+#include "scroll_pane.h"
 #include "scroller.h"
 #include "selection_model.h"
 #include "shadow.h"

@@ -102,7 +102,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 127 | Checklist items: 1234
+Sections: 127 | Checklist items: 1237
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -143,7 +143,7 @@ Sections: 127 | Checklist items: 1234
 | [x]    | D05 T01 §27 | Title bar                                             | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §28 | Media transport controls                              | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §29 | Classic controls with no modern form                  | windows-host, display-session | 10    |
-| [ ]    | D05 T01 §31 | Scroll bars                                           | windows-host, display-session | 12    |
+| [ ]    | D05 T01 §31 | Scroll bars                                           | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §32 | Split, toggle split and drop-down buttons             | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §33 | Radio buttons                                         | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §34 | Group box and separator                               | windows-host, display-session | 6     |
@@ -371,4 +371,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 134/307 verified sections, 73 ready to run now.
 
-Checklist: 860/2213 items completed (includes Commit items).
+Checklist: 864/2216 items completed (includes Commit items).

@@ -393,6 +393,8 @@ typedef struct mock_win_settings {
     bool fail_scale;
     bool absent_scale;
     DWORD scale_val;
+    LONG bars_answer; /* of DynamicScrollbars: ERROR_FILE_NOT_FOUND, ERROR_UNSUPPORTED_TYPE and so on */
+    DWORD bars_val;
     bool fail_anim;
     BOOL anim_enabled;
     UINT caret_ms;
@@ -437,6 +439,13 @@ static LONG mock_reg_get(void *u, HKEY key, LPCWSTR subkey, LPCWSTR val, DWORD f
         if (m->fail_scale) return ERROR_ACCESS_DENIED;
         if (m->absent_scale) return ERROR_FILE_NOT_FOUND;
         *(DWORD *)data = m->scale_val;
+        *pcb = sizeof(DWORD);
+        return 0;
+    }
+    if (mock_w_eq(val, L"DynamicScrollbars")) {
+        if (!mock_w_eq(subkey, L"Control Panel\\Accessibility") || key != HKEY_CURRENT_USER || flags != RRF_RT_REG_DWORD) return ERROR_INVALID_PARAMETER;
+        if (m->bars_answer) return m->bars_answer;
+        *(DWORD *)data = m->bars_val;
         *pcb = sizeof(DWORD);
         return 0;
     }
@@ -1049,6 +1058,22 @@ int im_main(void) {
         if (!snap.transparency_enabled || snap.text_scale_percent != 100u || snap.scroll_lines != 0u) return 150;
         ms.absent_trans = false;
         ms.absent_scale = false;
+
+        /* Scroll bars hide, unless the user's value is there and is 0. A change of it is a change of the appearance. */
+        static const struct { LONG answer; DWORD value; bool always; } bars[] = {
+            {ERROR_SUCCESS, 0u, true}, {ERROR_SUCCESS, 1u, false}, {ERROR_SUCCESS, 7u, false}, {ERROR_FILE_NOT_FOUND, 0u, false},
+            {ERROR_UNSUPPORTED_TYPE, 0u, false}, {ERROR_MORE_DATA, 0u, false}, {ERROR_ACCESS_DENIED, 0u, false}};
+        im_appearance hiding;
+        ms.bars_val = 1u;
+        if (!im_win_read_appearance_with_ops(&ops, &hiding, &accent_fb)) return 210;
+        for (size_t i = 0; i < sizeof(bars) / sizeof(bars[0]); i++) {
+            ms.bars_answer = bars[i].answer;
+            ms.bars_val = bars[i].value;
+            if (!im_win_read_appearance_with_ops(&ops, &snap, &accent_fb) || snap.always_show_scroll_bars != bars[i].always) return 211;
+            if (im_appearance_equal(&snap, &hiding) == bars[i].always) return 212;
+        }
+        ms.bars_answer = ERROR_SUCCESS;
+        ms.bars_val = 1u;
 
         /* Individual read failures return false cleanly. */
         ms.fail_scale = true;

@@ -625,7 +625,11 @@ static bool set_over(im_button *btn, bool over, uint32_t now_ms) {
         btn->repeat_by_pointer = over && im_button_is_enabled(btn);
     }
     /* A repeat button that the pointer leaves finds out at its next tick, as RepeatButton::OnPointerExited has it. */
+    bool back = over && !hover && btn->repeat_by_pointer && !btn->repeat_armed;
     if (hover || over) update_repeat(btn, now_ms);
+    /* Such a tick took the delay away for this press: a real RepeatButton goes on within one interval of the pointer's return
+       (reference/bar_trace.json, "repeats"). */
+    if (back) btn->repeat_next_ms = now_ms + btn->repeat_interval_ms;
     (void)sync_visual_state(btn, now_ms);
     return true;
 }

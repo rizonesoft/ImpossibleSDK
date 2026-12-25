@@ -59,6 +59,7 @@
     "placement.c",
     "popup.c",
     "resources.c",
+    "scroll_pane.c",
     "scroller.c",
     "selection_model.c",
     "shadow.c",

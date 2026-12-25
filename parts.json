@@ -102,6 +102,7 @@
         "ui/placement.c",
         "ui/popup.c",
         "ui/resources.c",
+        "ui/scroll_pane.c",
         "ui/scroller.c",
         "ui/selection_model.c",
         "ui/shadow.c",

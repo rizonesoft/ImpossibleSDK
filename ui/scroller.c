@@ -325,6 +325,12 @@ static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion mot
     return true;
 }
 
+bool im_scroller_push(im_scroller *s, int axis, im_fixed to, uint32_t now_ms) {
+    if (!s || axis < 0 || axis > 1) return false;
+    im_scroller_step(s, now_ms);
+    return free_to(s, axis) && push(s, axis, (int64_t)to - heading(&s->axis[axis]), IM_SCROLLER_DECAY, now_ms);
+}
+
 bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms) {
     if (!s) return false;
     im_scroller_step(s, now_ms);

@@ -138,10 +138,11 @@ void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_
         im_scroller_stop(&ctl->scroller);
         im_gesture_init(&ctl->gesture, 0u);
     }
-    if (has_peer(ctl)) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
     if (ctl->auto_hide) leave(ctl, now_ms);
     else im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
+    /* The last thing that is done with the view: a listener may destroy it. */
+    if (has_peer(ctl)) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
 }
 
 bool im_scroll_view_set_density(im_scroll_view *ctl, int density) {
@@ -562,12 +563,12 @@ im_peer_result im_scroll_view_create_peer(im_scroll_view *ctl, im_peer_tree *tre
     desc.pattern_ops = &peer_ops;
     desc.pattern_ctx = ctl;
     desc.on_removed = peer_removed;
+    desc.owner_tree = &ctl->peer_tree; /* set before a listener hears of it, which may destroy the view */
+    desc.owner_id = &ctl->peer_id;
+    im_scroll_view_destroy(ctl); /* leaves the peer of another tree */
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
     if (r != IM_PEER_OK) return r;
-    im_scroll_view_destroy(ctl); /* leaves the peer of another tree */
-    ctl->peer_tree = tree;
-    ctl->peer_id = id;
     *out_id = id;
     return IM_PEER_OK;
 }

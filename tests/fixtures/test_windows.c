@@ -1,6 +1,7 @@
 /* D07 T01 s1: multi-window lifecycle, callback-reentrant close, isolated draw failure,
    owned non-activating pop-ups, multi-monitor mixed-DPI placement, named errors, frame controls, and icons. */
 #include <impossible/base.h>
+#include <impossible/appearance.h>
 #include <impossible/pointer.h>
 #include <impossible/window.h>
 #include <impossible/win_host.h>
@@ -5416,6 +5417,7 @@ static bool read_dwm_dark_attr(HWND hwnd, BOOL *out_val) {
 typedef struct theme_mode_app_ctx {
     DWORD accent_caption;
     DWORD light_theme;
+    bool bars_stay; /* the user has Windows always show scroll bars */
     bool high_contrast;
     bool fail_accent;
     bool fail_accent_palette_only;
@@ -5432,6 +5434,11 @@ static LONG tm_fake_reg_get(void *user, HKEY key, LPCWSTR subkey, LPCWSTR value,
     if (wcs_contains(value, L"ColorPrevalence") && subkey && wcs_contains(subkey, L"DWM")) {
         if (type) *type = REG_DWORD;
         if (data && *pcb >= sizeof(DWORD)) *(DWORD *)data = ctx->accent_caption;
+        *pcb = sizeof(DWORD);
+        return ERROR_SUCCESS;
+    }
+    if (wcs_contains(value, L"DynamicScrollbars")) {
+        if (data && *pcb >= sizeof(DWORD)) *(DWORD *)data = ctx->bars_stay ? 0u : 1u;
         *pcb = sizeof(DWORD);
         return ERROR_SUCCESS;
     }
@@ -5924,6 +5931,27 @@ static int test_native_frame_theme_mode(void) {
     im_window_close(&rep);
     w.event = NULL;
     w.user = NULL;
+
+    /* Scroll bars that the user wants to see always, turned on and off while the window is open: it is told once each time. */
+    im_window bars = {.title = L"ThemeBars", .width = 180, .height = 120, .paint = tm_paint, .event = tm_event};
+    tm_event_ctx heard = {0};
+    bars.user = &heard;
+    if (!im_window_open(&bars, false)) {
+        write_str("theme_mode: open for the scroll bars failed\n");
+        im_win_set_appearance_ops(NULL); return 1;
+    }
+    for (int turn = 0; turn < 2; turn++) {
+        im_appearance now_is;
+        app.bars_stay = turn == 0;
+        heard = (tm_event_ctx){0};
+        SendMessageW(bars.state->native, WM_SETTINGCHANGE, 0, 0);
+        SendMessageW(bars.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (heard.theme_events != 1 || !im_appearance_read_window(&bars, &now_is) || now_is.always_show_scroll_bars != app.bars_stay) {
+            write_str("theme_mode: the user's scroll bars were not told\n");
+            im_window_close(&bars); im_win_set_appearance_ops(NULL); return 1;
+        }
+    }
+    im_window_close(&bars);
 
     /* Reopen persistence: DARK retained across close and reopen. */
     if (!im_window_set_theme_mode(&w, IM_WINDOW_THEME_DARK)) {

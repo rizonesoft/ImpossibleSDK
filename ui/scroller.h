@@ -169,6 +169,10 @@ bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, unsigned how, uint32
 /* Go on by a distance from where the view is, or from where it is going. False when nothing had to move. */
 bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms);
 
+/* Go to an offset as an arrow or the track of a scroll bar takes the view there: with a velocity that dies away, and to a snap point
+   where there are some. False when nothing had to move or the user may not move it. */
+bool im_scroller_push(im_scroller *s, int axis, im_fixed to, uint32_t now_ms);
+
 /* Zoom so that the content under (x, y) of the viewport stays there, as far as the edges let it. */
 bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);
 

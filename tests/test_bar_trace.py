@@ -1,0 +1,103 @@
+"""ui/controls/scroll_bar.c does with a held button and with its thumb what a real ScrollBar did, by reference/bar_trace.json."""
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
+from test_control_scroll_view import built
+
+ONE = 65536
+LATE = 45  # ms: the clock of Windows rounds the interval of 50 up to 62.5, and the recorded program answers a little later; a late click makes the next gap shorter
+HELD = {"arrow_held", "arrow_left", "arrow_click", "arrow_left_early", "arrow_left_early_long", "track_held", "track_moving",
+        *(f"arrow_away_{ms}" for ms in (30, 150, 250, 600, 900, 1400)), *(f"arrow_twice_{held}_{gone}" for held in (200, 800) for gone in (100, 900))}
+
+
+class TestAsWinUIDid(unittest.TestCase):
+    """`python3 tools/winvm/live.py --bar-trace <file>` records it again."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.trace = json.loads((ROOT / "reference/bar_trace.json").read_text(encoding="utf-8"))
+        cls.runs = {run["name"]: run for run in cls.trace["runs"]}
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.exe = built("bar_replay", folder.name)
+
+    def play(self, run):
+        """([(ms, value) that ours told], [(value, top and length of the thumb) at the start and after each act])."""
+        acts = [f"act {round(act['at'])} {act['wait']} {act['what']} {round(act['x'] * ONE)} {round(act['y'] * ONE)}" for act in run["acts"]]
+        said = subprocess.run([self.exe], input="\n".join([f"bar {run['value'] * ONE:.0f} {run['most'] * ONE:.0f} {run['viewport'] * ONE:.0f}", *acts]) + "\n",
+                              capture_output=True, text=True, check=True, timeout=60).stdout.split("\n")
+        rows = [line.split() for line in said if line]
+        return ([(int(at), int(value) / ONE) for word, at, value in (row for row in rows if row[0] == "told")],
+                [tuple(int(n) / ONE for n in row[1:]) for row in rows if row[0] == "stands"])
+
+    def test_all_was_recorded(self):
+        self.assertEqual((self.trace["scale"], self.trace["width"], self.trace["height"]), (1, 12, 200))
+        self.assertEqual((HELD | {"thumb"}) - set(self.runs), set())
+        self.assertEqual(sum(name.startswith("place_") for name in self.runs), 10)
+
+    def test_where_the_thumb_stands(self):
+        """WinUI puts it on whole pixels, and ours is within half of one."""
+        for name, run in self.runs.items():
+            with self.subTest(name):
+                _, stands = self.play(run)
+                self.assertAlmostEqual(stands[0][0], run["value"], delta=0.001)
+                for ours, theirs in zip(stands[0][1:], run["thumb"]):
+                    self.assertAlmostEqual(ours, theirs, delta=1)
+
+    def test_the_thumb_follows_the_pointer(self):
+        """Along the bar, to its side, beyond an end and back: the same value after each step, and none after it was let go."""
+        run = self.runs["thumb"]
+        told, stands = self.play(run)
+        for act, (value, top, length) in zip(run["acts"], stands[1:], strict=True):
+            with self.subTest(what=act["what"], x=act["x"], y=act["y"]):
+                self.assertAlmostEqual(value, act["value"], delta=0.01)
+                self.assertAlmostEqual(top, act["thumb"][0], delta=1)
+                self.assertAlmostEqual(length, act["thumb"][1], delta=1)
+        self.assertEqual([round(value) for _, value in told], [round(value) for _, value, kind in run["told"] if kind == 5])
+
+    def presses(self, clicks, run):
+        """For each press of a run its clicks: (how far the value went, ms since the click or the act before it, whether that was an act)."""
+        acts = [act["at"] for act in run["acts"]]
+        downs = [act["at"] for act in run["acts"] if act["what"] == "down"]
+        out = [[] for _ in downs]
+        before = run["value"]
+        for n, (at, value) in enumerate(clicks):
+            act, click = max(a for a in acts if a <= at), clicks[n - 1][0] if n else -1
+            out[sum(down <= at for down in downs) - 1].append((round(value - before), at - max(act, click), act > click))
+            before = value
+        return out
+
+    def test_a_held_button(self):
+        """The same steps, each as long after what came before it as WinUI took: at once for a press, the whole delay for its first
+        repetition, an interval for the others, and no more than an interval after a pointer that comes back."""
+        for name in sorted(HELD):
+            run = self.runs[name]
+            ours, theirs = self.presses(self.play(run)[0], run), self.presses([(at, value) for at, value, _ in run["told"]], run)
+            for press, (our, their) in enumerate(zip(ours, theirs, strict=True)):
+                with self.subTest(name, press=press):
+                    self.assertGreaterEqual(len(our), len(their) - {"track_held": 4, "track_moving": 1}.get(name, 0))
+                    for n, ((step, after, _), (their_step, their_after, act)) in enumerate(zip(our, their)):
+                        self.assertEqual(step, their_step)
+                        self.assertLessEqual(-50 if n and act else -20, their_after - after, (n, after, their_after))
+                        self.assertLessEqual(their_after - after, LATE, (n, after, their_after))
+
+    def test_a_held_track_stops_under_the_pointer(self):
+        """WinUI looks where the pointer is when the pointer moves, so its track runs on past one that lies still: to the end, or to the
+        next move. Ours looks before each step, as the scroll bars of Windows itself do."""
+        for name, further in (("track_held", 4), ("track_moving", 1)):
+            with self.subTest(name):
+                run = self.runs[name]
+                told, stands = self.play(run)
+                value, top, length = stands[-1]
+                self.assertTrue(top <= run["acts"][-1]["y"] <= top + length)
+                self.assertEqual(run["told"][-1][1] - value, further * 100)
+
+
+if __name__ == "__main__":
+    unittest.main()

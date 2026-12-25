@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
+<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
 # Drawing
 
 How do you draw Windows 11's shapes and colours? Describe your canvas as a surface, then fill shapes with the brushes of the theme.
@@ -127,11 +127,30 @@ Return `IM_DIALOG_DEFER` from a click or closing notification to wait for an asy
 
 ## How do I add a scroll bar?
 
-Put an `im_scroll_bar` from `ui/controls/scroll_bar.h` over your content. Initialize it once with `im_scroll_bar_init`. Tell it what there is to scroll with `im_scroll_bar_set_range`: the least value, the greatest value and the size of the visible part. `im_scroll_bar_split` gives you the rectangles of the content and the bar. The bar lies over the content unless you ask for it beside the content, so text does not wrap again when the bar appears.
+Use an `im_scroll_pane` from `ui/scroll_pane.h`. It joins a scroll view and its two scroll bars, so wheel, touch, keys, arrows, track, thumb and a screen reader all move the same offset. Initialize it with `im_scroll_pane_init`, and give it the size of your content whenever the window or the content changes. The bars lie over the content, so text does not wrap again when a bar appears.
 
-The bar is a thin line until the pointer is over it. It then grows, and it shrinks again after the pointer has left. Call `im_scroll_bar_set_mode` with the mouse indicator when a mouse moves over the content, and with the touch indicator while a finger scrolls. Pass the Windows setting that always shows scroll bars to `im_scroll_bar_set_always_show`.
+The pane also follows the user. `im_appearance` says whether Windows always shows scroll bars (`always_show_scroll_bars`), whether animations are off, and which theme is on. Pass it at the start and again when your window gets `IM_THEME_CHANGED`:
 
-Give each pointer event to `im_scroll_bar_on_event`. Set `scrolled` to hear about a new value that the user chose. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. Paint with `im_scroll_bar_draw` after the content. People who use a screen reader get the value and each button through `im_scroll_bar_create_peer`. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
+```c from=samples/gallery/scroll.c
+void gallery_scroll_look(gallery_scroll *page, const im_appearance *look, uint32_t now) {
+    im_scroll_pane_set_appearance(&page->pane, look, now);
+}
+
+void gallery_scroll_place(gallery_scroll *page, im_fixed width, im_fixed height, im_fixed scale, uint32_t now) {
+    im_scroll_pane_layout(&page->pane, place_of(width, height), U(GALLERY_LINE_WIDTH), U(GALLERY_LINES * GALLERY_LINE_HEIGHT), scale, now);
+    (void)im_peer_set_bounds(&page->peers, page->list, page->pane.view.bounds);
+}
+```
+
+Give each input event to `im_scroll_pane_on_event`, then call `im_scroll_pane_step`. While that returns true, ask for another frame and step again. To paint, call `im_scroll_pane_begin`, draw your content from `im_scroll_view_origin`, and call `im_scroll_pane_end`. For a screen reader, call `im_scroll_pane_create_peer` once. Run `gallery --scroll` to try it with a list of 40 lines.
+
+### When do I use a scroll bar on its own?
+
+Use an `im_scroll_bar` from `ui/controls/scroll_bar.h` when you scroll something that is no `im_scroll_view`. Tell it what there is to scroll with `im_scroll_bar_set_range`: the least value, the greatest value and the size of the visible part. `im_scroll_bar_split` gives you the rectangles of the content and the bar, over the content or beside it.
+
+The bar is a thin line until the pointer is over it. It then grows, and it shrinks again after the pointer has left. Call `im_scroll_bar_set_mode` with the mouse indicator when a mouse moves over the content, and with the touch indicator while a finger scrolls. Pass `always_show_scroll_bars` to `im_scroll_bar_set_always_show`.
+
+Set `scrolled` to hear about a new value that the user chose. While it runs, `moved_by` names the button that moved the bar, or is `IM_SCROLL_BAR_NOTHING` for the thumb and for a screen reader. Your function may destroy the bar and free it. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
 
 ## Can Impossible OS take it?
 

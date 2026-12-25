@@ -4,7 +4,7 @@ include(cmake/ImpossibleSDK.cmake)
 
 impossible_add_program(hello-console CONSOLE TIER 0 SOURCES samples/console/main.c)
 impossible_add_program(hello-window WINDOW TIER 1 SOURCES samples/window/main.c)
-impossible_add_program(gallery WINDOW TIER 2 SOURCES samples/gallery/main.c samples/gallery/buttons.c)
+impossible_add_program(gallery WINDOW TIER 2 SOURCES samples/gallery/main.c samples/gallery/buttons.c samples/gallery/scroll.c)
 impossible_add_program(hello-gpu WINDOW GPU TIER 6 SOURCES samples/gpu/main.c)
 impossible_add_program(selftest CONSOLE TIER 0 SOURCES tests/fixtures/selftest.c)
 impossible_add_test_program(held-file CONSOLE TIER 0 SOURCES tests/fixtures/held_file.c)

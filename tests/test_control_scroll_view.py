@@ -27,7 +27,7 @@ def built(name, folder, *language):
         watch = []
     sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
     sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
-    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c"}.get(name)
+    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
 
@@ -52,7 +52,7 @@ class TestControlScrollView(unittest.TestCase):
     def test_scroll_view_states_input_painting_and_peer(self):
         with tempfile.TemporaryDirectory() as folder:
             ran = private_desktop.run([str(built("scroll_view", folder))], capture_output=True, text=True, timeout=300)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 
 if __name__ == "__main__":

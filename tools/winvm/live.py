@@ -7,6 +7,7 @@
     python3 tools/winvm/live.py --wait     the same, trying again every 2 minutes while the answer is not now
     python3 tools/winvm/live.py --native-dpi FILE   the cases of reference/native-dpi.json at 100 % and 150 %, written to FILE
     python3 tools/winvm/live.py --scroll-trace FILE  where a real ScrollView stands after each input (reference/scroll_trace.json)
+    python3 tools/winvm/live.py --bar-trace FILE     what a real ScrollBar does with a held button and its thumb (reference/bar_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -45,7 +46,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "bar": 1}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
@@ -331,12 +332,14 @@ def main(argv=None):
     parser.add_argument("--only", action="append", default=[], metavar="TEST", help="the live tests whose name holds this")
     parser.add_argument("--native-dpi", type=Path, metavar="FILE")
     parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
+    parser.add_argument("--bar-trace", type=Path, metavar="FILE")
     parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
     given = parser.parse_args(argv)
-    if not given.scroll_trace:
+    kind, file = ("bar", given.bar_trace) if given.bar_trace else ("scroll", given.scroll_trace)
+    if not file:
         return turns(given)
-    for part in range(given.from_part, PARTS["scroll"] + 1):
-        code = turns(given, ("scroll", part, given.scroll_trace))
+    for part in range(given.from_part, PARTS[kind] + 1):
+        code = turns(given, (kind, part, file))
         if code:
             print(f"part {part} is missing: go on with --from-part {part}")
             return code
