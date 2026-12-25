@@ -1,0 +1,46 @@
+"""The comparison of a button with real WinUI on pictures made here, where no window is needed."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from button_window import check_around  # noqa: E402
+
+GROUND, BORDER, FILL = (32, 32, 32, 255), (210, 161, 67, 255), (120, 90, 40, 255)
+
+
+def picture(bottom=BORDER, top=BORDER, side=300, high=96):
+    """A button of 210 x 48 pixels, 140 x 32 at 150 %, in the middle of its frame, with a border of a pixel."""
+    rows = []
+    for y in range(high):
+        for x in range(side):
+            edge = min(x - 45, 254 - x, y - 24, 71 - y)
+            rows.append(bytes(GROUND if edge < 0 else FILL if edge > 0 else bottom if y == 71 else top if y == 24 else BORDER))
+    return b"".join(rows)
+
+
+class ButtonBesideEnlargedWinUI(unittest.TestCase):
+    spec = {"id": "one", "scale": 1.5, "frame": {"width": 200, "height": 64}, "properties": {"Width": 140, "Height": 32}}
+
+    def test_the_outermost_pixel_is_whole_or_half_covered(self):
+        check_around(self.spec, picture(), picture())
+        for share in (0.4, 0.5, 0.6):
+            colour = tuple(round(a + (b - a) * share) for a, b in zip(BORDER, GROUND))
+            for side in ("bottom", "top"):
+                with self.subTest(share=share, side=side):
+                    check_around(self.spec, picture(**{side: colour}), picture())
+
+    def test_a_border_that_is_not_there_or_has_another_colour_is_noticed(self):
+        for name, colour in (("no border", GROUND), ("a quarter", (76, 64, 41, 255)), ("another colour", (67, 161, 210, 255))):
+            for side in ("bottom", "top"):
+                with self.subTest(name, side=side), self.assertRaisesRegex(AssertionError, "pixels around the content"):
+                    check_around(self.spec, picture(**{side: colour}), picture())
+
+    def test_at_a_whole_scale_no_pixel_is_half_covered(self):
+        spec = {**self.spec, "scale": 1, "frame": {"width": 300, "height": 96}, "properties": {"Width": 210, "Height": 48}}
+        with self.assertRaisesRegex(AssertionError, "row 71"):
+            check_around(spec, picture(bottom=(121, 96, 49, 255)), picture())
+
+
+if __name__ == "__main__":
+    unittest.main()

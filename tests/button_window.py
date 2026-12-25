@@ -163,10 +163,13 @@ def check_pixels(spec, real, own, record):
 def check_around(spec, real, own, inside=frozenset()):
     """All but the content. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus visual
     ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json): the pixel of the border
-    that is half covered is not compared, nor is a focus visual, which the other scales show."""
+    that is half covered is not compared, nor is a focus visual, which the other scales show. The outermost pixel may be the half covered one
+    as well (the enlarged edge falls on either side of it): then two to three fifths of it
+    are what lies outside, the rest is the border, and it has no other colour."""
     cid, scale = spec["id"], spec["scale"]
     width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
     limits = [3] * (width * height)
+    outside = {}
     if scale != int(scale):
         left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
         reach = 7 if spec["properties"].get("IsTabStop", True) else 0
@@ -175,8 +178,19 @@ def check_around(spec, real, own, inside=frozenset()):
                 edge = min(x - left, width - left - 1 - x, y - top, height - top - 1 - y)
                 if edge < 2:
                     limits[y * width + x] = 24 if edge == 0 else 255
+                if edge == 0:
+                    outside[x, y] = (x + (x == width - left - 1) - (x == left), y + (y == height - top - 1) - (y == top))
+    def pixel(picture, x, y):
+        return picture[(y * width + x) * 4:(y * width + x) * 4 + 3]
+
+    def half_covered(x, y):
+        if (x, y) not in outside:
+            return False
+        border, beyond = pixel(own, x, y), pixel(own, *outside[x, y])
+        return any(_far(pixel(real, x, y), [a + (b - a) * share / 50 for a, b in zip(border, beyond)]) <= 8 for share in range(20, 31))
+
     wrong = [(x, y) for y in range(height) for x in range(width) if (x, y) not in inside and
-             _far(real[(y * width + x) * 4:(y * width + x) * 4 + 3], own[(y * width + x) * 4:(y * width + x) * 4 + 3]) > limits[y * width + x]]
+             _far(pixel(real, x, y), pixel(own, x, y)) > limits[y * width + x] and not half_covered(x, y)]
     # Each of the four corners, of the button and of a focus visual, is an arc of a few pixels that two rasterizers smooth differently.
     if len(wrong) > (80 if spec.get("script") else 40) * scale:
         rows = {}
