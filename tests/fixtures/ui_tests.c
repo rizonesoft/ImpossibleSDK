@@ -1796,6 +1796,71 @@ static int test_visual_states_and_animation(void) {
         if (im_states_sample_color(&sm, "ContentPresenter", "Background", 220u, 0u) != want_pr) return 289;
     }
 
+    /* 11. BeginTime: nothing changes before it, also for a user without animations and over the wrap of the clock. */
+    {
+        im_palette pal = {IM_DARK, {0}};
+        static const im_template_anim late_anims[] = {
+            {.kind = IM_ANIM_DOUBLE, .target_name = "Box", .target_property = "Width", .duration_ms = 100, .has_to = true,
+             .to_val = {IM_TVAL_FIXED, 8 * IM_ONE, 0, 0, 0, NULL, NULL}, .begin_ms = 400},
+        };
+        static const im_template_state late_states[] = {{"A", 0, 0, 0, 0}, {"B", 0, 0, 0, 1}};
+        static const im_template_group late_groups[] = {{"G", 0, 2, 0, 0}};
+        static const im_template late = {"Late", "Grid", 0, 0, 0, 0, 0, 1};
+        im_template_tables tables = {NULL, NULL, NULL, late_groups, late_states, NULL, late_anims, NULL, NULL, 0u, NULL, 0u};
+        for (int still = 0; still < 2; ++still) {
+            for (uint32_t from = 1000u; from; from = from == 1000u ? 0xFFFFFF00u : 0u) {
+                im_state_machine sm;
+                im_states_init_custom(&sm, &late, &tables, &pal);
+                im_states_set_reduced_motion(&sm, still != 0, from);
+                if (!im_states_go_to(&sm, "B", from)) return 300;
+                im_fixed before = im_states_sample_fixed(&sm, "Box", "Width", from, 2 * IM_ONE);
+                if (!im_states_is_animating(&sm, from + 399u)) return 301;
+                if (im_states_sample_fixed(&sm, "Box", "Width", from + 399u, 2 * IM_ONE) != before || before == 8 * IM_ONE) return 302;
+                im_fixed half = im_states_sample_fixed(&sm, "Box", "Width", from + 450u, 2 * IM_ONE);
+                if (still ? half != 8 * IM_ONE : !(half > before && half < 8 * IM_ONE)) return 303;
+                if (im_states_is_animating(&sm, from + 450u) != !still) return 304;
+                if (im_states_sample_fixed(&sm, "Box", "Width", from + 500u, 2 * IM_ONE) != 8 * IM_ONE) return 305;
+                if (im_states_is_animating(&sm, from + 500u)) return 306;
+            }
+        }
+        /* Delayed color and object animations must hold state A's captured starting value during BeginTime. */
+        static const im_template_setter co_setters[] = {
+            {"Box", "Fill", {IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFF102030u, (int32_t)0xFF102030u, -1, NULL, NULL}},
+            {"Box", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+        };
+        static const im_template_anim co_anims[] = {
+            {.kind = IM_ANIM_COLOR_KEYFRAMES, .target_name = "Box", .target_property = "Fill", .begin_ms = 400, .kf_start = 0, .kf_count = 1},
+            {.kind = IM_ANIM_OBJECT_KEYFRAMES, .target_name = "Box", .target_property = "Visibility", .begin_ms = 400, .kf_start = 1, .kf_count = 1},
+        };
+        static const im_template_keyframe co_all_kfs[] = {
+            {IM_KF_LINEAR_COLOR, 100, {IM_TVAL_COLOR, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, -1, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_DISCRETE, 0, {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}, {0, 0, 0, 0}},
+        };
+        static const im_template_state co_states[] = {{"A", 0, 2, 0, 0}, {"B", 0, 0, 0, 2}};
+        static const im_template_group co_groups[] = {{"G", 0, 2, 0, 0}};
+        static const im_template co_tmpl = {"LateCO", "Grid", 0, 0, 0, 0, 0, 1};
+        im_template_tables co_tables = {.setters = co_setters, .groups = co_groups, .states = co_states,
+                                        .anims = co_anims, .keyframes = co_all_kfs};
+        for (int still = 0; still < 2; ++still) {
+            for (uint32_t from = 1000u; from; from = from == 1000u ? 0xFFFFFF00u : 0u) {
+                im_state_machine sm;
+                im_template_value vis;
+                im_states_init_custom(&sm, &co_tmpl, &co_tables, &pal);
+                if (!im_states_go_to(&sm, "A", from)) return 307;
+                im_states_set_reduced_motion(&sm, still != 0, from);
+                if (!im_states_go_to(&sm, "B", from)) return 308;
+                if (im_states_sample_color(&sm, "Box", "Fill", from + 399u, 0xFFFFFFFFu) != 0xFF102030u) return 309;
+                if (!im_states_sample_value(&sm, "Box", "Visibility", from + 399u, &vis) || !str_eq(vis.text, "Visible")) return 310;
+                uint32_t mid_c = im_states_sample_color(&sm, "Box", "Fill", from + 450u, 0xFFFFFFFFu);
+                if (still ? mid_c != 0xFFD0E0F0u : (mid_c == 0xFF102030u || mid_c == 0xFFD0E0F0u)) return 311;
+                if (!im_states_sample_value(&sm, "Box", "Visibility", from + 450u, &vis) || !str_eq(vis.text, "Collapsed")) return 312;
+                if (im_states_sample_color(&sm, "Box", "Fill", from + 500u, 0xFFFFFFFFu) != 0xFFD0E0F0u) return 313;
+                if (!im_states_sample_value(&sm, "Box", "Visibility", from + 500u, &vis) || !str_eq(vis.text, "Collapsed")) return 314;
+                if (im_states_is_animating(&sm, from + 500u)) return 315;
+            }
+        }
+    }
+
     return 0;
 }
 

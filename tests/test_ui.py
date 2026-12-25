@@ -19,6 +19,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if o
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 import private_desktop
+import private_station
 import ui_sources
 
 sys.path.insert(0, str(ROOT / "tests"))
@@ -825,6 +826,109 @@ class Generated(unittest.TestCase):
                 "STATE ScrollBarSeparatorExpandedWithoutAnimation: setters=0 anims=1",
                 "STATE ScrollBarSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
                 "TRANSITION ScrollBarSeparatorExpanded -> ScrollBarSeparatorCollapsed dur=0ms anims=1",
+            ],
+            "RepeatButtonTemplate (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "GROUP CommonStates: states=1 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+            ],
+            "HorizontalIncrementTemplate (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "ELEM[1] parent=0 IM_ELEM_FONT_ICON name=Arrow",
+                "ELEM[2] parent=1 IM_ELEM_SCALE_TRANSFORM name=ScaleTransform",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=1",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=1",
+            ],
+            "HorizontalDecrementTemplate (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "ELEM[1] parent=0 IM_ELEM_FONT_ICON name=Arrow",
+                "ELEM[2] parent=1 IM_ELEM_SCALE_TRANSFORM name=ScaleTransform",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=1",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=1",
+            ],
+            "VerticalIncrementTemplate (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "ELEM[1] parent=0 IM_ELEM_FONT_ICON name=Arrow",
+                "ELEM[2] parent=1 IM_ELEM_SCALE_TRANSFORM name=ScaleTransform",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=1",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=1",
+            ],
+            "VerticalDecrementTemplate (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "ELEM[1] parent=0 IM_ELEM_FONT_ICON name=Arrow",
+                "ELEM[2] parent=1 IM_ELEM_SCALE_TRANSFORM name=ScaleTransform",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=1",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=1",
+            ],
+            "VerticalThumbTemplate (Thumb)": [
+                "ELEM[0] parent=-1 IM_ELEM_RECTANGLE name=ThumbVisual",
+                "GROUP CommonStates: states=2 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE Disabled: setters=0 anims=2",
+            ],
+            "HorizontalThumbTemplate (Thumb)": [
+                "ELEM[0] parent=-1 IM_ELEM_RECTANGLE name=ThumbVisual",
+                "GROUP CommonStates: states=2 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE Disabled: setters=0 anims=2",
+            ],
+            "DefaultScrollBarStyle (ScrollBar)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
+                "ELEM[1] parent=0 IM_ELEM_GRID name=HorizontalRoot",
+                "ELEM[2] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[4] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[5] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[6] parent=1 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[7] parent=1 IM_ELEM_RECTANGLE name=HorizontalTrackRect",
+                "ELEM[8] parent=1 IM_ELEM_REPEAT_BUTTON name=HorizontalSmallDecrease",
+                "ELEM[9] parent=1 IM_ELEM_REPEAT_BUTTON name=HorizontalLargeDecrease",
+                "ELEM[10] parent=1 IM_ELEM_THUMB name=HorizontalThumb",
+                "ELEM[11] parent=10 IM_ELEM_TRANSLATE_TRANSFORM name=HorizontalThumbTransform",
+                "ELEM[12] parent=1 IM_ELEM_REPEAT_BUTTON name=HorizontalLargeIncrease",
+                "ELEM[13] parent=1 IM_ELEM_REPEAT_BUTTON name=HorizontalSmallIncrease",
+                "ELEM[14] parent=0 IM_ELEM_GRID name=HorizontalPanningRoot",
+                "ELEM[15] parent=14 IM_ELEM_BORDER name=HorizontalPanningThumb",
+                "ELEM[16] parent=0 IM_ELEM_GRID name=VerticalRoot",
+                "ELEM[17] parent=16 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[18] parent=16 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[19] parent=16 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[20] parent=16 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[21] parent=16 IM_ELEM_ROW_DEFINITION name=-",
+                "ELEM[22] parent=16 IM_ELEM_RECTANGLE name=VerticalTrackRect",
+                "ELEM[23] parent=16 IM_ELEM_REPEAT_BUTTON name=VerticalSmallDecrease",
+                "ELEM[24] parent=16 IM_ELEM_REPEAT_BUTTON name=VerticalLargeDecrease",
+                "ELEM[25] parent=16 IM_ELEM_THUMB name=VerticalThumb",
+                "ELEM[26] parent=25 IM_ELEM_TRANSLATE_TRANSFORM name=VerticalThumbTransform",
+                "ELEM[27] parent=16 IM_ELEM_REPEAT_BUTTON name=VerticalLargeIncrease",
+                "ELEM[28] parent=16 IM_ELEM_REPEAT_BUTTON name=VerticalSmallIncrease",
+                "ELEM[29] parent=0 IM_ELEM_GRID name=VerticalPanningRoot",
+                "ELEM[30] parent=29 IM_ELEM_BORDER name=VerticalPanningThumb",
+                "GROUP CommonStates: states=2 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE Disabled: setters=9 anims=0",
+                "GROUP ScrollingIndicatorStates: states=3 transitions=0",
+                "STATE TouchIndicator: setters=4 anims=0",
+                "STATE MouseIndicator: setters=6 anims=0",
+                "STATE NoIndicator: setters=2 anims=22",
+                "GROUP ConsciousStates: states=4 transitions=1",
+                "STATE Collapsed: setters=2 anims=0",
+                "STATE Expanded: setters=8 anims=14",
+                "STATE ExpandedWithoutAnimation: setters=8 anims=14",
+                "STATE CollapsedWithoutAnimation: setters=2 anims=14",
+                "TRANSITION Expanded -> Collapsed dur=0ms anims=14",
             ],
         }
         self.assertEqual(blocks, expected_inventory)
@@ -1939,6 +2043,7 @@ class TemplateCompiler(unittest.TestCase):
             "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
             "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "RepeatButton": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
             "Path": "using:Microsoft.UI.Xaml.Shapes",
@@ -3302,7 +3407,8 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollView", "ScrollViewer")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "RepeatButton",
+                               "ScrollBar", "ScrollView", "ScrollViewer")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -9438,6 +9544,10 @@ class IconSet(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, f"{lang} add={add}")
                     size[lang, add], maps[lang, add] = exe.stat().st_size, link_map.read_text(encoding="utf-8", errors="replace")
         for lang in ("c", "cpp"):
+            # What ui/icon.c put in such a program before the second part came (3026b6c05, the flags of the library): 9,302 bytes.
+            code = sum(int(m[1], 16) for m in re.finditer(r"^\s*[0-9a-f]{8} ([0-9a-f]{8})\s+\d+\s+[^\n]*\bicon\.c\.obj\)?:\(", maps[lang, False], re.M))
+            self.assertGreater(code, 5000, lang)
+            self.assertLessEqual(code, 9302, f"{lang}: a program without the second part pays for it")
             self.assertNotIn("icon_more_data", maps[lang, False])
             self.assertIn("icon_more_data", maps[lang, True])
         cost = size["c", True] - size["c", False]
@@ -9723,14 +9833,14 @@ class ClipboardTests(unittest.TestCase):
 
         if self._can_run_win_exe():
             # Default mode is strictly pure: zero desktop clipboard access.
-            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
+            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
             r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
-            # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
+            # Direct mutating invocations MUST be refused by the executable outside tools/private_station.py.
             for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
                 r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 without opt-in: {r_ref.stdout}{r_ref.stderr}")
+                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 on a person's station: {r_ref.stdout}{r_ref.stderr}")
                 self.assertIn("REFUSED:", r_ref.stdout)
         else:
             # Ordinary Ubuntu Linux: compile and run the shared pure test body against src/clipboard_parse.h.
@@ -9766,15 +9876,32 @@ class ClipboardTests(unittest.TestCase):
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 self.assertIn("linux clipboard pure OK", rr.stdout)
 
+    def test_a_lost_copy_and_a_held_clipboard(self):
+        """On a station without a screen, so also on the computer of a person: nobody's clipboard is touched."""
+        if not self._can_run_win_exe():
+            self.skipTest("needs Windows")
+        exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard-isolated.exe")
+        env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
+        for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
+            done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=300)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
+        refused = private_desktop.run([exe], env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)
+
     def test_clipboard_live_windows_roundtrips(self):
+        """All of it on a station of its own: this process starts itself again there, and what that one starts is there too."""
         import time
-        if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
-            self.assertEqual(
-                os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
-                "hosted windows-latest CI must enable IMPOSSIBLE_LIVE_CLIPBOARD=1 and never skip live clipboard tests",
-            )
-        if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1":
-            self.skipTest("live clipboard tests run only on hosted windows-latest CI with IMPOSSIBLE_LIVE_CLIPBOARD=1")
+        if os.name != "nt":
+            self.skipTest("needs a Windows Python")
+        station = os.environ.get("IMPOSSIBLE_PRIVATE_STATION")
+        if not station:
+            here = [sys.executable, "-m", "unittest", f"tests.test_ui.{type(self).__name__}.{self._testMethodName}"]
+            done = private_station.run(here, cwd=ROOT, timeout=300, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertRegex(done.stderr, r"Ran 1 test in .*\n\nOK\s*$", "it ran there, and was not skipped")
+            return
+        self.assertEqual(private_desktop.current_window_station_name(), station, "the launcher put this process there")
+        self.assertNotEqual(station.lower(), "winsta0")
         exe = self._build_dir() / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
 
@@ -9826,14 +9953,17 @@ class ClipboardTests(unittest.TestCase):
             self.assertEqual(dst_f.read_text(encoding="utf-8"), big_text)
 
             # 3. Bidirectional Windows PowerShell 5.1 file-list interop with multiple non-ASCII paths in order.
-            f1 = tdp / "alpha_caf\u00e9.txt"
+            f1 = tdp / "alpha's caf\u00e9.txt"
             f2 = tdp / "beta_\u6587\u6863.txt"
             f1.write_text("one", encoding="utf-8")
             f2.write_text("two", encoding="utf-8")
             want_paths = [str(f1), str(f2)]
 
+            def quoted(path):  # a name of a person can have an apostrophe, and so their folder
+                return "'" + str(path).replace("'", "''") + "'"
+
             ps_set = tdp / "set_files.ps1"
-            ps_set.write_text(f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n", encoding="utf-8-sig")
+            ps_set.write_text(f"Set-Clipboard -Path @({quoted(f1)}, {quoted(f2)})\n", encoding="utf-8-sig")
             rp1 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -9853,7 +9983,7 @@ class ClipboardTests(unittest.TestCase):
             ps_get.write_text(
                 f"$items = Get-Clipboard -Format FileDropList\n"
                 f"$lines = $items | ForEach-Object {{ $_.FullName }}\n"
-                f"[System.IO.File]::WriteAllLines('{str(ps_out)}', $lines, [System.Text.UTF8Encoding]::new($false))\n",
+                f"[System.IO.File]::WriteAllLines({quoted(ps_out)}, $lines, [System.Text.UTF8Encoding]::new($false))\n",
                 encoding="utf-8-sig",
             )
             rp2 = subprocess.run(

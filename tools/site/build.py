@@ -80,6 +80,7 @@ class Site:
         self.status = json.loads(self.read("site/status.json"))
         self.files, self.pages, self.faults, self.fences = {}, [], [], []
         self.sizes, self.outward = {}, set()
+        self.whole = False    # whether the history was seen to be there, all of it
         if len(self.project["tiers"]) != len(self.tiers):
             raise Drift("project.json: one line of `tiers` for each tier of abi/tiers.json")
         self.commit = self.git("rev-parse", "HEAD")
@@ -243,8 +244,9 @@ class Site:
 
     def freshness(self, page, sources):
         """Whether the files a page describes changed after the page did."""
-        if self.git("rev-parse", "--is-shallow-repository") == "true":
+        if not self.whole and self.git("rev-parse", "--is-shallow-repository") == "true":
             raise Drift("this copy of the history is cut short: fetch all of it")
+        self.whole = True
         if self.git("status", "--porcelain", "--", page):
             return "Up to date"
         return "Review needed" if changed_since(self.git, page, [s for s in sources if (self.root / s).exists()]) else "Up to date"

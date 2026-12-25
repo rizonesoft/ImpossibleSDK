@@ -59,6 +59,12 @@ typedef struct im_menu_options {
     bool pointer_open;
     /* Retain WinUI's inner touch minimum even when the viewport clips split buttons. */
     bool keep_touch_minimum;
+    /* Optional solid ARGB presenter and scroll-edge fallback colours (0 keeps the theme brush)
+       used outside high contrast when live acrylic is unavailable. Copied by value on show;
+       each menu owns its own options. */
+    uint32_t fallback_light, fallback_dark;
+    /* True when live acrylic is painted behind the presenter, keeping the presenter transparent. */
+    bool live_acrylic;
 } im_menu_options;
 
 /* Rectangles are in unscrolled presenter coordinates. Absent parts are empty. */

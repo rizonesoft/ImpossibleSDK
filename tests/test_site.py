@@ -42,6 +42,36 @@ class Declared(unittest.TestCase):
             self.assertEqual(asked.call_count, 3)
 
 
+class Changed(unittest.TestCase):
+    def test_the_history_is_asked_once_for_all_that_a_page_describes(self):
+        # Once for each file was 217 starts of git for one site, and the tests build it 50 times.
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import pages
+        with tempfile.TemporaryDirectory() as folder:
+            asked = []
+
+            def git(*command):
+                asked.append(command)
+                return subprocess.run(["git", "-c", "core.hooksPath=/nowhere", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *command], cwd=folder,
+                                      check=True, capture_output=True, text=True, encoding="utf-8", timeout=300).stdout.strip()
+
+            git("init", "-q")
+            names = ("one.c", "one.cpp", "part/two.c", "partly.c", "caf\u00e9.c", "same.c")
+            for name in ("page.md", *names):
+                Path(folder, name).parent.mkdir(exist_ok=True)
+                Path(folder, name).write_text('<!-- page: reviewed="2026-01-02" -->\n' if name == "page.md" else "1", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "x")
+            sources = ["one.c", "part", "partly.c", "caf\u00e9.c", "same.c"]
+            self.assertEqual(pages.changed_since(git, "page.md", sources), [])
+            for name in names[:-1]:
+                if name != "partly.c":
+                    Path(folder, name).write_text("2", encoding="utf-8")
+            asked.clear()
+            self.assertEqual(pages.changed_since(git, "page.md", sources), ["one.c", "part", "caf\u00e9.c"])
+            self.assertEqual(sum("diff" in command for command in asked), 1)
+
+
 @unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
 class Site(unittest.TestCase):
     @classmethod
@@ -538,6 +568,8 @@ class Answers(unittest.TestCase):
                         if stop.wait(0.05):
                             return
                 self.send_response(404 if self.path.startswith("/gone") else 200)
+                if "of" in self.path:  # how much of it there would be
+                    self.send_header("Content-Length", self.path.rpartition("of")[2])
                 self.end_headers()
                 for _ in range(200 if self.path.endswith("slow") else 1):
                     try:
@@ -566,6 +598,9 @@ class Answers(unittest.TestCase):
                         self.assertEqual(web.get(base + path), (0, b""))
                         self.assertLess(web.time.monotonic() - began, 5)
             self.assertEqual(web.get(base + "/gone"), (404, b"x" * 1000))
+            for path, answer in (("/of1000", (200, b"x" * 1000)), ("/of5000", (0, b"")), ("/gone-of5000", (0, b""))):  # one that is cut off is none
+                with self.subTest(path):
+                    self.assertEqual(web.get(base + path), answer)
 
     def test_a_certificate_that_is_not_good_is_an_answer(self):
         sys.path.insert(0, str(ROOT / "tools/site"))
@@ -578,6 +613,23 @@ class Answers(unittest.TestCase):
         look = "import sys; sys.path.insert(0, 'tools'); import family_sync, program_pages, program_repair, program_site; print({'live', 'build'} & set(sys.modules))"
         done = subprocess.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "set()"), done.stderr)
+
+    def test_another_site_and_no_look_are_told_apart(self):
+        """program-site.yml excuses a site that a newer commit published meanwhile, and nothing else."""
+        spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")
+        live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(live)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for name in ("index.html", "404.html", "CNAME"):
+                Path(folder, name).write_bytes(b"new")
+            args = mock.Mock(what=Path(folder), base="https://a.example", wait=-1)
+            for home, away, code in (((200, b"new"), (404, b"new"), 0), ((200, b"old"), (404, b"new"), 3), ((404, b""), (404, b"new"), 3),
+                                     ((0, b""), (0, b""), 1), ((200, b"old"), (0, b""), 1), ((503, b""), (404, b"new"), 1)):
+                with self.subTest((home, away)), mock.patch.object(live, "get", lambda url: away if "nothing-is-here" in url else home):
+                    self.assertEqual(live.same(args), code)
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 1)
 
     def test_links_that_nobody_answers_for_are_no_pass(self):
         spec = importlib.util.spec_from_file_location("site_live", ROOT / "tools/site/live.py")

@@ -15,6 +15,7 @@
     "controls/content_dialog.c",
     "controls/listview.c",
     "controls/menu.c",
+    "controls/scroll_bar.c",
     "controls/scroll_view.c",
     "controls/textbox.c",
     "controls/title_bar.c",

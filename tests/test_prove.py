@@ -94,7 +94,7 @@ class KillTree(unittest.TestCase):
                         mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
                         mock.patch.object(private_desktop, "_wsl_to_win", side_effect=str), \
                         mock.patch.object(private_desktop, "find_windows_python", return_value=["py.exe"]), \
-                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=(1, "token", [])), \
+                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=("1", "token", [])), \
                         mock.patch.object(subprocess, "Popen", return_value=child):
                     private_desktop.popen(["/mnt/c/program.exe"])
                 os.close(w_fd)
@@ -174,19 +174,19 @@ class WindowsLocalStage(unittest.TestCase):
                 prove.cleanup_stage(stage)
             self.assertFalse(stage.exists())
 
-    def test_windows_scratch_root_reads_local_toml(self):
+    @unittest.skipIf(os.name == "nt", "a proof starts in WSL")
+    def test_the_copy_goes_where_the_repository_says_and_nowhere_when_no_disk_of_windows_is_there(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo = root / "repo"
+            repo, custom = Path(tmp, "repo"), Path(tmp, "custom-scratch")
             (repo / ".conclave").mkdir(parents=True)
-            custom_scratch = root / "custom-scratch"
-            (repo / ".conclave/local.toml").write_text(
-                f'[paths]\nscratch = "{custom_scratch.as_posix()}"\n',
-                encoding="utf-8",
-            )
-            resolved = prove.windows_scratch_root(repo)
-            self.assertEqual(resolved, custom_scratch)
-            self.assertTrue(resolved.is_dir())
+            (repo / ".conclave/local.toml").write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
+            self.enterContext(mock.patch("windows_capture.is_wsl", return_value=True))  # a hosted Linux runs this test too
+            with mock.patch("windows_capture.is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
+                prove.windows_scratch_root(repo)
+            self.assertFalse(custom.exists())
+            with mock.patch("windows_capture.is_local_windows_drive_dir", return_value=True):
+                self.assertEqual(prove.windows_scratch_root(repo), custom)
+            self.assertTrue(custom.is_dir())
 
     @unittest.skipIf(os.name == "nt", "the folder is chosen in WSL")
     def test_windows_scratch_root_passes_over_a_linux_folder_under_mnt(self):
@@ -195,8 +195,8 @@ class WindowsLocalStage(unittest.TestCase):
             linux, windows = Path(tmp) / "r", Path(tmp) / "c"
             linux.mkdir()
             windows.mkdir()
-            spelled = {str(linux): r"\\wsl.localhost\Ubuntu\mnt\r\scratch", str(windows): r"C:\Windows\Temp"}
-            with mock.patch.object(prove, "_read_scratch_setting", return_value=None), \
+            spelled = {str(Path(tmp)): r"\\wsl.localhost\Ubuntu\tmp", str(linux): r"\\wsl.localhost\Ubuntu\mnt\r\scratch", str(windows): r"C:\Windows\Temp"}
+            with mock.patch.object(windows_capture, "_read_local_toml_scratch", return_value=None), \
                     mock.patch.object(windows_capture, "SCRATCH", (linux, windows)), \
                     mock.patch.object(windows_capture, "is_wsl", return_value=True), \
                     mock.patch.object(private_desktop, "_wsl_to_win", side_effect=spelled.__getitem__):
@@ -204,14 +204,6 @@ class WindowsLocalStage(unittest.TestCase):
                 windows.rmdir()
                 with self.assertRaisesRegex(SystemExit, "no folder on a drive of Windows"):
                     prove.windows_scratch_root(tmp)
-
-    def test_from_windows_path_skips_wslpath_on_native_windows(self):
-        with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(
-            prove.subprocess, "run", side_effect=AssertionError("wslpath must not run on Windows")
-        ):
-            self.assertEqual(prove._from_windows_path(r"C:\Users\runneradmin\scratch"), Path(r"C:\Users\runneradmin\scratch"))
-            self.assertEqual(prove._from_windows_path("C:/Users/runneradmin/scratch"), Path("C:/Users/runneradmin/scratch"))
-            self.assertEqual(prove._from_windows_path(r"\\server\share\scratch"), Path(r"\\server\share\scratch"))
 
     def test_git_safe_dir_prefixes_only_unc_paths(self):
         self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")
@@ -297,6 +289,9 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        until = time.monotonic() + 10
+        while b"sleep(120)" not in Path(f"/proc/{child.pid}/cmdline").read_bytes() and time.monotonic() < until:
+            time.sleep(0.01)  # Popen can return a moment before the new program has its command line
         self.end(child.pid, "<not told>")
         self.assertIsNone(child.poll())
         self.end(child.pid, "sleep(120)")
