@@ -872,7 +872,7 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
         (btn->underline || contrast)) {
         const im_text_line *line = &layout.lines[0];
         im_fixed thick = im_font_scale_units(btn->font, btn->font->metrics.underline_thickness, style.font_size);
-        if (thick < IM_ONE) thick = IM_ONE; /* a line under text is never thinner than a pixel */
+        if (thick < 1) thick = 1; /* thinner than a pixel is a fainter pixel, as WinUI draws it */
         im_rect under;
         under.left = left + line->x;
         under.right = under.left + line->width;

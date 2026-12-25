@@ -720,6 +720,21 @@ static void test_drawing(void) {
         if (row > line) line = row;
     }
     CHECK(with.bottom > without.bottom && near(line, without.right - without.left, 6));
+    /* The line has the font's own thickness, a third of a pixel at 100 %: a fainter pixel and not a whole one. */
+    b->underline = false;
+    const ink small = content_ink(b, U(1));
+    int letters = 0, under = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) { b->underline = true; (void)content_ink(b, U(1)); }
+        for (int y = pass ? small.bottom + 1 : small.top; y <= (pass ? small.bottom + 3 : small.bottom); y++)
+            for (int x = small.left; x <= small.right; x++) {
+                const uint32_t p = shown[y * WIDE + x];
+                const int blue = (int)(p & 0xFFu) - (int)((p >> 16) & 0xFFu);
+                int *most = pass ? &under : &letters;
+                if (blue > *most) *most = blue;
+            }
+    }
+    CHECK(under * 5 > letters && under * 2 < letters);
     im_button_destroy(b);
     /* The text is in the middle of the room within the padding, 5 units above and 6 below. Its letters stand on a line that is
        rounded to a pixel: 16 + 1 + 5 units, and the 15.1 of the part above that line. */

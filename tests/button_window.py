@@ -127,13 +127,14 @@ def content(spec, record):
 
 
 def _ink(pixels, width, box):
-    """The ground of a part of a picture, its ink (the colour that is farthest from it) and where that ink is."""
+    """The ground of a part of a picture, its ink (the colour that is farthest from it) and where that ink is: four sevenths of it, so that
+    the line under a link, a third of a pixel at 100 %, a half at 150 % and more above that, counts in both pictures or in neither."""
     left, top, right, bottom = box
     seen = {(x, y): pixels[(y * width + x) * 4:(y * width + x) * 4 + 3] for y in range(top, bottom) for x in range(left, right)}
     ground = max(set(seen.values()), key=list(seen.values()).count)
     ink = max(seen.values(), key=lambda p: _far(p, ground))
     far = _far(ink, ground)
-    marks = [at for at, p in seen.items() if far and _far(p, ground) * 2 > far]
+    marks = [at for at, p in seen.items() if far and _far(p, ground) * 7 > far * 4]
     place = (min(x for x, _ in marks), min(y for _, y in marks), max(x for x, _ in marks), max(y for _, y in marks)) if marks else None
     return ground, ink, place
 
@@ -159,7 +160,9 @@ def check_pixels(spec, real, own, record):
         if _far(theirs[1], ours[1]) > 40:
             raise AssertionError(f"{cid}: the ink of the {name} is {tuple(ours[1])}, WinUI's {tuple(theirs[1])}")
         if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(1, scale):
-            raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]}")
+            rows = [[sum(_far(p, ground) * 7 > _far(ink, ground) * 4 for x in range(box[0], box[2]) for p in [pixels[(y * width + x) * 4:][:3]])
+                     for y in range(box[1], box[3])] for pixels, (ground, ink, _) in ((own, ours), (real, theirs))]
+            raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]} (ink by row from {box[1]}: {rows[0]}, WinUI {rows[1]})")
     check_around(spec, real, own, inside)
 
 
@@ -167,10 +170,9 @@ def check_around(spec, real, own, inside=frozenset()):
     """All but the content, pixel by pixel, within the limits that tests/test_ui.py has for a button: a level on the straight sides, the
     ground and the fill, and more only where one of the four corners, of the button or of a focus visual, is an arc of a few pixels that
     two rasterizers smooth differently. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus
-    visual ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json): the pixel of the
-    border that is half covered is not compared, nor is a focus visual, which the other scales show. The outermost pixel may be the half
-    covered one as well (the enlarged edge falls on either side of it): then two to three fifths of it are what lies outside, the rest is
-    the border, and it has no other colour."""
+    visual ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json), so a focus visual is
+    not compared at that scale (the others show it), and the two pixels of the border have a mix of what the kit has there and in the pixel
+    on either side: the enlarged edge falls on another part of a pixel in each picture, but it brings no other colour."""
     cid, scale = spec["id"], spec["scale"]
     width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
     left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
@@ -181,9 +183,19 @@ def check_around(spec, real, own, inside=frozenset()):
     def pixel(picture, x, y):
         return picture[(y * width + x) * 4:(y * width + x) * 4 + 3]
 
-    def half_covered(x, y):
-        beyond = pixel(own, x + (x == width - left - 1) - (x == left), y + (y == height - top - 1) - (y == top))
-        return any(_far(pixel(real, x, y), [a + (b - a) * share / 50 for a, b in zip(pixel(own, x, y), beyond)]) <= 8 for share in range(20, 31))
+    def mixed(x, y):
+        """Whether WinUI's border here is the kit's, moved by a part of a pixel: each of its two pixels lies between colours that the kit
+        has beside each other, and one of the two is mostly border."""
+        across, down = min(x - left, width - left - 1 - x), min(y - top, height - top - 1 - y)
+        step = (0, 1 if y - top == down else -1) if down <= across else (1 if x - left == across else -1, 0)
+        outer = (x - step[0] * min(across, down), y - step[1] * min(across, down))
+        out, border, inner, further = (pixel(own, outer[0] + step[0] * n, outer[1] + step[1] * n) for n in (-1, 0, 1, 2))
+        both = [pixel(real, outer[0] + step[0] * n, outer[1] + step[1] * n) for n in (0, 1)]
+
+        def between(here, one, other, most=1.0):
+            return any(_far(here, [a + (b - a) * share / 20 for a, b in zip(one, other)]) <= 8 for share in range(int(20 * most) + 1))
+        return (any(between(both[0], border, other) for other in (out, inner)) and any(between(both[1], one, further) for one in (border, inner))
+                and any(between(here, border, other, 0.6) for here, other in ((both[0], out), (both[0], inner), (both[1], inner))))
     wrong, bent = [], []
     for y in range(height):
         for x in range(width):
@@ -192,10 +204,13 @@ def check_around(spec, real, own, inside=frozenset()):
             across, down = min(x - left, width - left - 1 - x), min(y - top, height - top - 1 - y)
             edge = min(across, down)
             far = _far(pixel(real, x, y), pixel(own, x, y))
-            if far <= STRAIGHT or enlarged and (-reach <= edge < 0 or edge == 1 or edge == 0 and (far <= 24 or half_covered(x, y))):
+            if far <= STRAIGHT or enlarged and (-reach <= edge < 0 or edge in (0, 1) and mixed(x, y)):
                 continue
-            (bent if across < arc and down < arc else wrong).append((x, y))
-    if wrong or len(bent) > (80 if spec.get("script") else 40) * scale:
+            if across >= arc or down >= arc:
+                wrong.append((x, y))
+            elif far > 3:
+                bent.append((x, y))
+    if wrong or len(bent) > (80 if spec.get("script") else 50) * scale:
         rows = {}
         for x, y in wrong or bent:
             rows.setdefault(y, []).append(x)

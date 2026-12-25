@@ -9,13 +9,13 @@ from button_window import check_around  # noqa: E402
 GROUND, BORDER, FILL = (32, 32, 32, 255), (210, 161, 67, 255), (120, 90, 40, 255)
 
 
-def picture(bottom=BORDER, top=BORDER, side=300, high=96):
+def picture(bottom=BORDER, top=BORDER, side=300, high=96, second=FILL):
     """A button of 210 x 48 pixels, 140 x 32 at 150 %, in the middle of its frame, with a border of a pixel."""
     rows = []
     for y in range(high):
         for x in range(side):
             edge = min(x - 45, 254 - x, y - 24, 71 - y)
-            rows.append(bytes(GROUND if edge < 0 else FILL if edge > 0 else bottom if y == 71 else top if y == 24 else BORDER))
+            rows.append(bytes(GROUND if edge < 0 else second if y in (25, 70) and edge == 1 else FILL if edge > 0 else bottom if y == 71 else top if y == 24 else BORDER))
     return b"".join(rows)
 
 
@@ -29,6 +29,12 @@ class ButtonBesideEnlargedWinUI(unittest.TestCase):
             for side in ("bottom", "top"):
                 with self.subTest(share=share, side=side):
                     check_around(self.spec, picture(**{side: colour}), picture())
+
+    def test_a_border_that_begins_further_in_is_whole_in_the_next_pixel(self):
+        quarter = tuple(round(b + (a - b) / 4) for a, b in zip(BORDER, GROUND))
+        check_around(self.spec, picture(bottom=quarter, top=quarter, second=BORDER), picture())
+        with self.assertRaisesRegex(AssertionError, "pixels around the content"):
+            check_around(self.spec, picture(second=(67, 161, 210, 255)), picture())
 
     def test_a_border_that_is_not_there_or_has_another_colour_is_noticed(self):
         for name, colour in (("no border", GROUND), ("a quarter", (76, 64, 41, 255)), ("another colour", (67, 161, 210, 255))):
