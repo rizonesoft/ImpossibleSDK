@@ -1317,6 +1317,10 @@ Sudoku §14 needs Shift plus keypad digits 1 to 9 for its digit lock (`lock_shor
 
 ## 44. Clipboard publication loss and isolated contention
 
+> **Started:** 2026-12-25T07:20Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T15:20Z; its review chain is kept as `docs/reviews/07-windows/D07-T01-s44-chain1.md`. The reason: a contribution brought the code to main without a record of its reviews, so the new chain reviews all of it from the start. The holder and the planted failures stand in `tests/fixtures/test_clipboard_isolated.c`, a program of its own, so that `test_clipboard.c` keeps its limits.
+
 **Requested-by:** impossible/calculator 1797878640076239-0ef456
 
 Calculator D01 T02 §13 needs to distinguish a failed copy that left the previous data intact from a failed publication after clearing. A private desktop shares the interactive window station's clipboard.
@@ -1332,11 +1336,11 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 1. Isolate the Windows clipboard fixtures. Done when: both clients use one disposable window station and a timed holder can release or remain busy.
 2. Distinguish publication failures and prove recovery. Done when: the caller can determine the fate of the old text and retry successfully.
 
-- [ ] Provide a reusable app test launcher alongside `tools/private_desktop.py`. Done when: a separate window station and desktop host both processes, setup fails closed and timeout or exit cleans up the whole process tree and handles.
-- [ ] Add a timed holder to `tests/fixtures/test_clipboard.c`. Done when: readiness signals an acquired lock, a one-second hold releases and a persistent hold lasts through the client's retry deadline.
-- [ ] Extend `im_clipboard_last_error` in `include/impossible/clipboard.h` and `src/clipboard.c`. Done when: a distinct cleared-but-unpublished result follows successful emptying and failed publication, existing error values remain stable and a successful retry resets the error. Cheaper substitute: a generic failure leaves the user unaware of data loss.
-- [ ] Inject faults around `EmptyClipboard` and `SetClipboardData` in `tests/fixtures/test_clipboard.c`. Done when: readback proves the previous value survives failure before clearing and is absent after publication loss, with the correct error and no leaked allocation or lock. Cheaper substitute: checking only a return value cannot prove data ownership.
-- [ ] Exercise copy and paste in `tests/test_ui.py` and document the launcher and result for apps. Done when: both real holds run in isolation, timeout is bounded and a subsequent successful copy and paste returns the exact Unicode text. Cheaper substitute: mocked contention cannot prove the station is isolated.
+- [x] Provide a reusable app test launcher alongside `tools/private_desktop.py`. Done when: a separate window station and desktop host both processes, setup fails closed and timeout or exit cleans up the whole process tree and handles.
+- [x] Add a timed holder to `tests/fixtures/test_clipboard_isolated.c`. Done when: readiness signals an acquired lock, a one-second hold releases and a persistent hold lasts through the client's retry deadline.
+- [x] Extend `im_clipboard_last_error` in `include/impossible/clipboard.h` and `src/clipboard.c`. Done when: a distinct cleared-but-unpublished result follows successful emptying and failed publication, existing error values remain stable and a successful retry resets the error. Cheaper substitute: a generic failure leaves the user unaware of data loss.
+- [x] Inject faults around `EmptyClipboard` and `SetClipboardData` in `tests/fixtures/test_clipboard_isolated.c`. Done when: readback proves the previous value survives failure before clearing and is absent after publication loss, with the correct error and no leaked allocation or lock. Cheaper substitute: checking only a return value cannot prove data ownership.
+- [x] Exercise copy and paste in `tests/test_ui.py` and document the launcher and result for apps. Done when: both real holds run in isolation, timeout is bounded and a subsequent successful copy and paste returns the exact Unicode text. Cheaper substitute: mocked contention cannot prove the station is isolated.
 - [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_ui.ClipboardTests -v` on Windows and verify both processes use the isolated station.

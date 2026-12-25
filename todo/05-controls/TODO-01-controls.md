@@ -1233,6 +1233,10 @@ A program that shows every control, for people and for tests.
 
 ## 31. Scroll bars
 
+> **Started:** 2026-12-25T07:20Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T18:31Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s31-chain1.md`. The reason: a contribution brought the code to main without a record of its reviews, so the new chain reviews all of it from the start. `tests/state_matrix.json` does not exist: the state matrix is `reference/cases/scroll_bar.json`, as for the scroll view. Nothing read the user's setting to always show scroll bars, which is an item below.
+
 The thin and the full bar over content.
 
 **Phase:** 3
@@ -1244,23 +1248,25 @@ The thin and the full bar over content.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
 
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. The setting of the user can be missing or hold any value. A listener may end the bar while it scrolls. No files, links or network.
+
 **Build order:**
 
 1. Compile the template and lay it out in `ui/controls/scroll_bar.c`. Done when: the rectangles equal real WinUI's dump.
 2. Add states, behaviour and the peer in `ui/controls/scroll_bar.c`. Done when: the recorded script and the automation dump are equal.
 3. Show it in `samples/gallery/scroll_bar.c`. Done when: the state matrix row passes.
 
-- [ ] Compile into `ui/template_data.c` the template `ScrollBar` of `controls/dev/CommonStyles/ScrollBar_themeresources.xaml` (states Normal, Disabled, TouchIndicator, MouseIndicator, NoIndicator, Collapsed, Expanded, ExpandedWithoutAnimation, CollapsedWithoutAnimation). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
-- [ ] Draw every state from the theme data in `ui/controls/scroll_bar.c`, with its cases in `reference/cases/scroll_bar.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Grow from the thin line when the pointer nears, after the recorded time, and shrink in `ui/controls/scroll_bar.c`. Done when: timed frames match. Cheaper substitute: always full.
-- [ ] Size and place the thumb with its least length in `ui/controls/scroll_bar.c`. Done when: 1,000 random ratios equal real WinUI. Cheaper substitute: proportion only.
-- [ ] Page by the track, step by arrows and drag, returning when dragged far in `ui/controls/scroll_bar.c`. Done when: scripts equal real WinUI. Cheaper substitute: drag.
-- [ ] Lie over content without changing its width, or beside it when asked in `ui/controls/scroll_bar.c`. Done when: text does not reflow. Cheaper substitute: beside.
-- [ ] Follow the user's always-show setting in `ui/controls/scroll_bar.c`. Done when: both settings match. Cheaper substitute: one.
-- [ ] Give the automation peer in `ui/controls/scroll_bar.c`: ScrollBar with RangeValue, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
-- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/scroll_bar.c`. Done when: `tools/check_control.py scroll_bar` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/scroll_bar.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §9 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [x] Compile into `ui/template_data.c` the template `ScrollBar` of `controls/dev/CommonStyles/ScrollBar_themeresources.xaml` (states Normal, Disabled, TouchIndicator, MouseIndicator, NoIndicator, Collapsed, Expanded, ExpandedWithoutAnimation, CollapsedWithoutAnimation). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
+- [x] Draw every state from the theme data in `ui/controls/scroll_bar.c`, with its cases in `reference/cases/scroll_bar.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
+- [x] Grow from the thin line when the pointer nears, after the recorded time, and shrink in `ui/controls/scroll_bar.c`. Done when: timed frames match. Cheaper substitute: always full.
+- [x] Size and place the thumb with its least length in `ui/controls/scroll_bar.c`. Done when: 1,000 random ratios equal real WinUI. Cheaper substitute: proportion only.
+- [x] Page by the track, step by arrows and drag, returning when dragged far in `ui/controls/scroll_bar.c`. Done when: scripts equal real WinUI. Cheaper substitute: drag.
+- [x] Lie over content without changing its width, or beside it when asked in `ui/controls/scroll_bar.c`. Done when: text does not reflow. Cheaper substitute: beside.
+- [ ] Follow the user's always-show setting in `ui/controls/scroll_bar.c`, and read it (`DynamicScrollbars` under `Control Panel\Accessibility`, as `UISettings.AutoHideScrollBars` does) into `im_appearance` in `src/appearance.c`. Done when: both settings match, a missing or strange value means that bars hide, and a change of the setting while the program runs is told as a change of appearance. Cheaper substitute: a flag that each program has to fill in itself.
+- [x] Give the automation peer in `ui/controls/scroll_bar.c`: ScrollBar with RangeValue, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
+- [x] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/scroll_bar.c`. Done when: `tools/check_control.py scroll_bar` passes every point of the contract. Cheaper substitute: left to right only.
+- [x] Add the page `samples/gallery/scroll_bar.c` and its rows in `reference/cases/scroll_bar.json`. Done when: the page shows each state and `test_live_scroll_bar` passes. Cheaper substitute: a screenshot.
+- [x] Answer each item of §9 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: scroll bars`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

@@ -54,6 +54,7 @@ title: "TODO-02 -- More Controls"
 | 23 | §23 | Pop-up and tooltip store polish | T01 §3, T01 §14 | [ ] |
 | 24 | §24 | WinUI flyout event timing in the live probe | T01 §3 | [ ] |
 | 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [ ] |
+| 26 | §26 | A control that a listener ends as its peer is made | T01 §6 | [ ] |
 
 ## 1. Text block, rich text block and links
 
@@ -828,6 +829,28 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 - [ ] Commit: `controls: support app menu fallbacks and verify opening focus`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_control_menu -v` and check the hosted live menu presenter and key tests on the candidate.
+
+## 26. A control that a listener ends as its peer is made
+
+`im_peer_create` tells of a new peer before the control has its id. When a listener ends the control there, the peer stays in the tree and points at memory that is gone. The round of D05 T01 §6 found this on 2026-12-25 (`docs/reviews/05-controls/D05-T01-s6.md`, finding 3) and repaired it for the buttons with `owner_tree` and `owner_id` of `im_peer_desc`; twelve other calls have the same window.
+
+**Phase:** 3
+**Needs:** none
+**Surface:** no
+
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A listener may end the control, its tree or a sibling while the peer is made. No files, links or network.
+
+**Build order:**
+
+1. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
+2. End each control from a listener in one test. Done when: the test fails for each control whose fields are left out.
+
+- [ ] Hand over the two fields in `ui/controls/textbox.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `scroll_view.c`, `scroll_bar.c`, `title_bar.c` and `content_dialog.c`. Done when: `rg "im_peer_create\(" ui/controls` shows no call without them, or a comment says why it needs none. Cheaper substitute: the text box alone.
+- [ ] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`. Cheaper substitute: a check after the control's memory was read.
+- [ ] Hold it in one test over all controls, in `tests/fixtures/test_controls.c`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
+- [ ] Commit: `controls: a control that ends as its peer is made takes the peer along`
+
+**Test checkpoint:** The kit's fixtures with address sanitizer, and `python3 tools/check_control.py --all`.
 
 ## Verification
 
