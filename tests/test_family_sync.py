@@ -91,6 +91,17 @@ class Map(unittest.TestCase):
     def test_rows_of_this_repository_are_right(self):
         family_sync.load()
 
+    def test_every_website_of_the_family_has_the_one_row_that_compares_it(self):
+        family = family_sync.Family(family_sync.load(), beside=None)
+        all_rows = family.data["rows"]
+        self.assertEqual(family.unread_sites(), [])
+        for at, row in enumerate(all_rows):
+            if row["kind"] == "live":
+                rest = all_rows[:at] + all_rows[at + 1:]
+                for more, count in (([], 0), ([{**row, "to": "https://other.example/"}], 0), ([{**row, "consumer": "Sudoku"}], 0), ([row, row], 2)):
+                    family.data = {**family.data, "rows": [*rest, *more]}
+                    self.assertEqual(family.unread_sites(), [(row["consumer"], row["to"], count)])
+
     def test_rows_that_break_a_rule_are_refused_by_name(self):
         for change, says in (
             ({"owner": "Nobody"}, "rows[0].owner: \"Nobody\" is no public"), ({"consumer": "Secret"}, "rows[0].consumer: \"Secret\" is no public"),
@@ -281,6 +292,20 @@ class Rows(Case):
         self.assertIn(("deep/down", "no row", "2 taken, and the map does not say so"), self.said())  # one line for a folder of them
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": "art", "consumer": "Taker", "to": "deep/down", "part": True}]
         self.assertEqual(self.odd(), [("deep/down", "gone")])  # art/set/1.svg is no art/1.svg: a row that is wrong is not hidden either
+
+    def test_every_kind_of_art_is_missed_when_it_has_no_row(self):
+        kinds = ("svg", "png", "ico", "cur", "ani", "jpg", "wav", "ttf")
+        self.commit("Owner", {f"art/{kind}/new.{kind}": f"bytes of {kind}" for kind in kinds})
+        self.commit("Taker", {f"{kind}/new.{kind}": f"bytes of {kind}" for kind in kinds})
+        self.assertEqual(sorted(self.odd()), sorted((f"{kind}/new.{kind}", "no row") for kind in kinds))
+
+    def test_a_website_that_nothing_compares_is_said_with_its_repository_and_what_to_write(self):
+        self.data["members"][1]["site"] = "https://taker.example/"
+        self.assertEqual(self.odd(), [("https://taker.example/", "no row")])
+        row, _, more = self.family.status()[-1]
+        self.assertEqual((row["kind"], row["consumer"]), ("live", "Taker"))
+        for word in ("record if", "names if"):
+            self.assertIn(word, more)
 
     def test_rows_that_are_missing_are_found_in_the_folders_that_a_repository_owns_too(self):
         self.data["owned"].append({"owner": "Taker", "path": "mine"})

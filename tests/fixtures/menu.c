@@ -333,12 +333,70 @@ static int check_ground_and_opening(im_menu_options o) {
     CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && invoked == 12);
     im_menu_flyout_close(&f);
     invoked = 0;
-    /* A menu with nothing to choose opens without a frame. */
+    /* A menu with nothing to choose opens without a frame: a key and a pointer give the same picture, and Enter runs nothing. */
     list[11].disabled = true;
     key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=900};
     CHECK(im_menu_context_input(&context,&key,IM_ONE) && f.depth == 1 && f.levels[0]->menu.focus == SIZE_MAX);
     CHECK(shoot(&manager,palettes[0],shot));
+    key.key = IM_VK_RETURN;
+    (void)im_menu_flyout_input(&f,&key,IM_ONE);
+    key.kind = IM_INPUT_KEY_UP;
+    (void)im_menu_flyout_input(&f,&key,IM_ONE);
+    CHECK(f.depth == 1 && !invoked);
     im_menu_flyout_close(&f);
+    im_menu_context_init(&context,&f,at);
+    press = (im_input_event){.kind=IM_INPUT_SECONDARY_DOWN,.device=IM_DEVICE_MOUSE,.dev_x=at.left,.dev_y=at.bottom,.timestamp_ms=950};
+    (void)im_menu_context_input(&context,&press,IM_ONE);
+    press.kind = IM_INPUT_SECONDARY_UP;
+    CHECK(im_menu_context_input(&context,&press,IM_ONE) && f.depth == 1 && shoot(&manager,palettes[0],plain));
+    CHECK(!memcmp(plain,shot,sizeof(shot)));
+    im_menu_flyout_close(&f);
+
+    /* A finger opens the menu and a key its submenu: the split item that is first there has the frame, and Enter runs it at once. */
+    im_menu_item inside[2] = {{.kind=IM_MENU_SPLIT,.label="Inside",.children=&child,.count=1},{.label="After"}};
+    list[1] = (im_menu_item){.kind=IM_MENU_SUBMENU,.label="Under",.children=inside,.count=2};
+    im_input_event hold = {.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_TOUCH,.pointer_id=9,.dev_x=D(20),.dev_y=D(20),.timestamp_ms=1000};
+    (void)im_menu_context_input(&context,&hold,IM_ONE);
+    CHECK(im_menu_context_frame(&context,1500) && f.depth == 1 && f.levels[0]->menu.options.touch);
+    hold.kind = IM_INPUT_POINTER_UP;
+    hold.timestamp_ms = 1550;
+    (void)im_menu_context_input(&context,&hold,IM_ONE);
+    key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=IM_VK_RIGHT,.timestamp_ms=1600};
+    CHECK(f.levels[0]->menu.focus == 1 && im_menu_flyout_input(&f,&key,IM_ONE) && f.depth == 2);
+    menu = &f.levels[1]->menu;
+    CHECK(menu->options.touch && menu->keyboard && menu->focus == 0);
+    low = f.levels[1]->bounds;
+    child_mark = ((low.top+(menu->rows[0].bounds.top+menu->rows[0].bounds.bottom)/2)/IM_ONE)*SHOT_W+low.left/IM_ONE+2;
+    CHECK(shoot(&manager,palettes[0],shot) && shot[child_mark] != 0xf9fbfd);
+    key.key = IM_VK_RETURN;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && !invoked);
+    key.kind = IM_INPUT_KEY_UP;
+    CHECK(im_menu_flyout_input(&f,&key,IM_ONE) && invoked == 1);
+    im_menu_flyout_close(&f);
+
+    /* The device of a context opening is gone with it, whether the menu opened or not: the application's own opening is as it set it. */
+    f.options.touch = f.options.pointer_open = f.options.keyboard_open = false;
+    for (int turn=0; turn<4; ++turn) {
+        f.count = turn&1 ? 0 : 12;
+        if (turn<2) {
+            key = (im_input_event){.kind=IM_INPUT_KEY_DOWN,.key=0x5d,.timestamp_ms=2000};
+            CHECK(im_menu_context_input(&context,&key,IM_ONE) == !(turn&1));
+        } else {
+            hold.kind = IM_INPUT_POINTER_DOWN;
+            hold.timestamp_ms = 2000;
+            (void)im_menu_context_input(&context,&hold,IM_ONE);
+            (void)im_menu_context_frame(&context,2500);
+            hold.kind = IM_INPUT_POINTER_UP;
+            hold.timestamp_ms = 2550;
+            (void)im_menu_context_input(&context,&hold,IM_ONE);
+        }
+        CHECK(f.depth == !(turn&1));
+        im_menu_flyout_close(&f);
+        f.count = 12;
+        CHECK(!f.options.touch && !f.options.pointer_open && !f.options.keyboard_open);
+        CHECK(im_menu_flyout_open(&f,at,2600) && !f.levels[0]->menu.keyboard && !f.levels[0]->menu.options.touch);
+        im_menu_flyout_close(&f);
+    }
     im_popup_manager_destroy(&manager);
     return 0;
 }

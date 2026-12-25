@@ -62,12 +62,13 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 26 | §26 | Facts, family list and README of a program | -- | [x] |
 | 27 | §27 | Real screenshots of a program | §26 | [x] |
 | 28 | §28 | Website of a program | §26, §27 | [x] |
-| 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
+| 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [x] |
 | 30 | §30 | One map of what repositories take from each other | §26 | [x] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [x] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
 | 33 | §33 | Memory that a plain window keeps at first | §24 | [x] |
 | 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
+| 35 | §35 | Brand's own copies of the art leave the family list | §34 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -965,9 +966,12 @@ What the pages say and what the program is may part ways. A check in every build
 - [x] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
 - [x] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
 - [x] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
-- [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
+- [x] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
+
+> **Verified:** 2026-12-25 | §29 | 32b7e19c7fb0af9c9659ec5fdb0f3e48d83cf6d0
+> **Review:** `docs/reviews/d01-t01-s29.json`
 
 ## 30. One map of what repositories take from each other
 
@@ -1095,19 +1099,43 @@ Icons, cursors, wallpapers and sounds are products of their own since 2026-12-23
 
 **Threat model:** Only `site/family.json`, the template of `tools/new_app.py` and the guide are written here. Another repository changes itself, in its own lane, and a message to it is a request and no order. A row that is added before the website can answer it would open an issue every day that nobody there can close.
 
+**Corrected after the plan review of 2026-12-25:** A website without a row was nobody's fault to find, so `tools/family_sync.py` now holds the list of members against the rows. A row with `record` trusts the list that a website carries; that is right only where the repository builds its site again on a schedule and compares every file, so that workflow is named here for each: `site-live.yml` of Impossible OS (`scripts/site/verify_live.py`), of Brand (`tools/repo_drift.py`) and of Fonts (`tools/site_live.py`). The rows of Brand's own copies are taken out in §35, when Brand has removed the files.
+
 **Build order:**
 
 1. Name the source of the icon in the rules of a new program. Done when: a program made by `tools/new_app.py` says it.
 2. Ask the lanes, and take each row when its owner answers. Done when: every member with a website has a `live` row.
 
-- [ ] Name Impossible Icons, Cursors, Wallpapers and Sounds as the source of their files in the rules that `tools/new_app.py` writes. Done when: `tests/test_new_app.py` finds the four in a new program. Cheaper substitute: the guide alone.
-- [ ] Ask Impossible OS, Brand, Fonts and Iodine for a complete `site.json` and the commit on the first page, and add the `live` row of each to `site/family.json`. Done when: `python3 tools/family_sync.py status` judges the website of every member that has one. Cheaper substitute: the status code of the first page.
-- [ ] Ask Fonts to take its wallpapers from ImpossibleWallpapers, and move the pin in `site/family.json` with it. Done when: that row is in step with ImpossibleWallpapers as its owner. Cheaper substitute: a pin on the old commit of Brand.
-- [ ] Ask Calculator, Minesweeper, Sudoku and Screensavers to take the icon from ImpossibleIcons and to say so in their plans, and Screensavers for the row of its website. Done when: each has answered with a commit, listed in the run file. Cheaper substitute: the rows here alone.
-- [ ] Take the rows of Brand's own copies of the art out of `site/family.json` when Brand removes them. Done when: no row names a file that is gone. Cheaper substitute: rows that stay red.
+- [x] Name Impossible Icons, Cursors, Wallpapers and Sounds with the address of each in the `AGENTS.md` and the brief that `tools/new_app.py --kits` writes. Done when: `tests/test_new_app.py` reads both written files and finds each kind of art beside its own repository. Without `--kits` no rules are written, and `docs/guide/own-program.md` says it. Cheaper substitute: the guide alone.
+- [x] Hold the members against the rows in `Family.unread_sites` of `tools/family_sync.py`. Done when: a member whose website has no `live` row, one with another address or repository, or two, is said by name with what to write, and `tests/test_family_sync.py` fails for each. Cheaper substitute: a list by hand.
+- [x] Add the `live` rows of Impossible OS, Brand and Fonts to `site/family.json`. Done when: every website of a member has its one row, and `family_sync.py` has compared each of the three once with no file missing, changed or behind, with the answer in the run file. Cheaper substitute: the status code of the first page.
+- [x] Ask Fonts to take its wallpapers from ImpossibleWallpapers, and move the pin in `site/family.json` with it. Done when: that row is in step with ImpossibleWallpapers as its owner. Cheaper substitute: a pin on the old commit of Brand.
+- [x] Ask Calculator, Minesweeper, Sudoku and Screensavers to take the icon from ImpossibleIcons and to say so. Done when: at the main of each its own words name Impossible Icons as the source, and both sizes of the icon are the bytes that ImpossibleIcons has now, listed in the run file. Cheaper substitute: the answer alone.
 - [ ] Commit: `site: every website of the family is held against its repository`
 
-**Test checkpoint:** `python3 -m unittest tests.test_family_sync tests.test_new_app` exits 0, and a new program without the four names fails.
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync tests.test_new_app` exits 0, a new program without the four names fails, and so does a family list without one of the rows.
+
+## 35. Brand's own copies of the art leave the family list
+
+Brand keeps its copies of the icons, cursors and wallpapers until section 10 of its `D04 T02`. Eight rows of `site/family.json` hold those copies against their owners until then.
+
+**Requested-by:** cadence/oliver-grant 1798054262631837-ccf8ea, point 4; split from §34 on 2026-12-25.
+
+**Phase:** 1
+**Needs:** third-party
+**Surface:** no
+
+**Threat model:** Only `site/family.json` is written here. A row that goes before the files lets the copies grow old, and one that stays after them opens an issue every day.
+
+**Build order:**
+
+1. Wait for Brand's commit. Done when: its main has none of the folders.
+2. Take the rows out. Done when: the list has no row for a file that is gone.
+
+- [ ] Take the rows of `ImpossibleBrand` whose owner is ImpossibleIcons, ImpossibleCursors or ImpossibleWallpapers and whose files are gone out of `site/family.json`. Done when: `python3 tools/family_sync.py status` says `gone` and `no row` for nothing of ImpossibleBrand. Cheaper substitute: rows that stay red.
+- [ ] Commit: `site: the art that Brand gave away has no row there`
+
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and `family_sync.py status` names no copy of Brand.
 
 ## Verification
 

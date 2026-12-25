@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -61,7 +62,10 @@ class Art(unittest.TestCase):
                 (root / path).write_text(text)
             with mock.patch.object(new_app.subprocess, "run"):
                 new_app.kits(root, "Demo", "A goal.", root)
-            self.assertIn(new_app.ART, (root / "docs/unattended-prompt.md").read_text(encoding="utf-8"))
+            for rules in ("AGENTS.md", "docs/unattended-prompt.md"):  # every agent reads the first, and an unattended run the second too
+                written = (root / rules).read_text(encoding="utf-8")
+                for kind, name in (("icon", "Icons"), ("pointers", "Cursors"), ("pictures of the desktop", "Wallpapers"), ("sounds", "Sounds")):
+                    self.assertRegex(written, rf"{kind} (comes )?from Impossible {name} \({re.escape(members[f'Impossible {name}'])}\)")
 
 
 class Stopped(unittest.TestCase):

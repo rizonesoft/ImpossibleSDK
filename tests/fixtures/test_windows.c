@@ -1340,6 +1340,36 @@ static int test_caption_fullscreen_scale(void) {
                   "it stands whole on the display, or where it was put since");
         }
     }
+    /* Windows does not say where the window stands: at the way out, after the move it refused, and at the first occasion. Full screen that
+       is refused in between forgets nothing either. */
+    for (int look = 0; look < 4; look++) {
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(96, 96), (LPARAM)&part);
+        CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen before a place that is not told");
+        RECT *back = &w.state->caption_restore_bounds;
+        *back = (RECT){30000, 20000, 30000 + back->right - back->left, 20000 + back->bottom - back->top};
+        crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+        crossing_held = true;
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(192, 192), (LPARAM)&part);
+        im_win_test_set_reach_faults(look == 0 ? 1u : look == 1 ? 2u : 0u);
+        CHECK(im_window_set_caption_fullscreen(&w, false) && w.state->reach_owed && w.state->reach_known == (look != 0), "the place is owed");
+        crossing_held = false;
+        SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+        CHECK(GetWindowRect(h, &now) && (now.right > work.right || now.bottom > work.bottom), "it is not brought in yet");
+        CHECK(look == 0 || (w.state->reach_place.x == now.left && w.state->reach_place.y == now.top), "the last place that was told is kept");
+        if (look == 2) {
+            im_win_test_set_reach_faults(2u); /* The occasion sees the window, and the look that would settle it is refused. */
+            SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+            CHECK(w.state->reach_owed && w.state->reach_known, "a look that is refused leaves it owed");
+        } else if (look == 3) {
+            im_win_test_fail_next_invalidate(2);
+            CHECK(!im_window_set_caption_fullscreen(&w, true) && !w.state->caption_fullscreen && w.state->reach_owed, "full screen is refused, and it is owed still");
+        }
+        im_win_test_set_reach_faults(0);
+        SetWindowPos(h, NULL, work.right - 60, work.bottom - 20, 0, 0, look ? SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE : SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+        CHECK(GetWindowRect(h, &now) && !w.state->reach_owed && now.left >= work.left && now.top >= work.top && now.right <= work.right &&
+              now.bottom <= work.bottom, "the next occasion brings it in");
+    }
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
     CHECK(im_window_set_client_size(&w, 500, 400), "as before the displays went");
 

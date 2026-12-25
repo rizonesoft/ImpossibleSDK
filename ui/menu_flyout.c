@@ -621,10 +621,16 @@ static bool request_menu(im_menu_context *context, im_menu_trigger origin, im_re
         context->requesting = false;
         if (handled || context->flyout != f || f->generation != generation) return true;
     }
+    /* The device belongs to this opening. The next one of the application finds what the application has set. */
+    im_menu_options set = f->options;
     f->options.touch = touch;
     f->options.pointer_open = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
     f->options.keyboard_open = !f->options.pointer_open;
-    return im_menu_flyout_open(f,anchor,now);
+    bool opened = im_menu_flyout_open(f,anchor,now);
+    f->options.touch = set.touch;
+    f->options.pointer_open = set.pointer_open;
+    f->options.keyboard_open = set.keyboard_open;
+    return opened;
 }
 
 static void context_gesture(const im_gesture_event *event, IM_CONTEXT void *ctx) {

@@ -40,7 +40,7 @@ KEYS = {"copy": {"from"}, "pin": {"from"}, "made": {"from"}, "live": set(), "doc
 DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
-TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
+TAKEN = (".svg", ".png", ".ico", ".cur", ".ani", ".jpg", ".wav", ".mp3", ".ogg", ".flac", ".ttf", ".otf", ".woff2")
 MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -581,6 +581,12 @@ class Family:
         return [(name, files[0][0] if len(files) == 1 else into or ".", owner, files[0][1] if len(files) == 1 else there or ".", len(files))
                 for (name, into, owner, there), files in sorted(folders.items())]
 
+    def unread_sites(self):
+        """The websites of the family that no row compares, or more than one. A row has the address and the repository of its member."""
+        rows = [(r["consumer"], r["to"]) for r in self.data["rows"] if r["kind"] == "live"]
+        named = [(m["repository"].removeprefix(OWNER), m["site"]) for m in self.data["members"] if m["site"] and m["repository"]]
+        return [(name, site, rows.count((name, site))) for name, site in named if rows.count((name, site)) != 1]
+
     def private_pins(self):
         """The programs beside this repository that the public list does not name. They are shown here and never published."""
         rows, named = [], {r["consumer"].lower() for r in self.data["rows"] if r["kind"] == "pin"}
@@ -595,6 +601,9 @@ class Family:
         with ThreadPoolExecutor(8) as pool:
             said = [(row, *answer) for row, answer in zip(rows, pool.map(self.judge, rows))]
         said += [({"kind": "copy", "owner": o, "from": f, "consumer": c, "to": p}, "no row", f"{n} taken, and the map does not say so") for c, p, o, f, n in self.without_row()]
+        said += [({"kind": "live", "owner": name, "consumer": name, "to": site}, "no row",
+                  f"{n or 'no'} rows compare this website, and one has to: record if its repository builds the site again and compares it, names if its tool only lists the files")
+                 for name, site, n in self.unread_sites()]
         return said + [({"kind": "copy", "owner": n, "from": "", "consumer": n, "to": "every file"}, "unreachable", "nobody looked for copies that the map does not name") for n in sorted(self.silent)]
 
 

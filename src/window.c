@@ -618,6 +618,12 @@ void im_win_test_set_dpi_override(int dpi) {
     g_dpi_override = dpi;
 }
 
+static unsigned g_reach_faults;
+
+void im_win_test_set_reach_faults(unsigned looks) {
+    g_reach_faults = looks;
+}
+
 void im_win_test_set_dpi_fit_faults(int fail_window_rect, int fail_client_rect,
                                     int fail_set_window_pos, int frame_delta_pass0) {
     g_dpi_fit_fail_window_rect = fail_window_rect;
@@ -808,26 +814,42 @@ static bool brought_in(HWND handle, RECT place, RECT *in) {
     return true;
 }
 
+static bool reach_look(HWND handle, RECT *placed) {
+    bool refused = g_reach_faults & 1u;
+    g_reach_faults >>= 1;
+    return !refused && GetWindowRect(handle, placed);
+}
+
 /* Brings a window that left full screen within reach at the size that it has now. What Windows refuses is owed, and so is a look at the size
-   that is still owed itself. */
+   that is still owed itself. A place that Windows does not tell changes nothing of what was owed. */
 static void settle_reach(im_window *window, HWND handle, bool away) {
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
     RECT placed, in, now;
+    if (!reach_look(handle, &placed)) {
+        if (!st->reach_owed) {
+            st->reach_owed = true;
+            st->reach_away = away;
+            st->reach_known = false;
+        }
+        return;
+    }
     st->reach_owed = false;
-    if (!GetWindowRect(handle, &placed)) return;
     bool there = !away && within_reach(st, placed);
     if (!there && brought_in(handle, placed, &in)) {
         there = in.left == placed.left && in.top == placed.top;
         if (!there) {
             SetWindowPos(handle, NULL, in.left, in.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (!window_is_live(window) || window->state != st || st->instance_id != sid) return;
-            there = GetWindowRect(handle, &now) && now.left == in.left && now.top == in.top;
-            placed = now;
+            if (reach_look(handle, &now)) {
+                there = now.left == in.left && now.top == in.top;
+                placed = now;
+            }
         }
     }
     st->reach_owed = !there || st->pending_dpi_fit_on_restore;
     st->reach_away = away || !there;
+    st->reach_known = true;
     st->reach_place = (POINT){placed.left, placed.top};
 }
 
@@ -836,8 +858,9 @@ static void retry_reach(im_window *window, HWND handle) {
     im_window_state *st = window->state;
     RECT placed;
     if (!st->reach_owed || st->changing_caption || st->caption_fullscreen ||
-        (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MINIMIZE | WS_MAXIMIZE)) || !GetWindowRect(handle, &placed)) return;
-    if (placed.left == st->reach_place.x && placed.top == st->reach_place.y) settle_reach(window, handle, st->reach_away);
+        (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MINIMIZE | WS_MAXIMIZE)) || !reach_look(handle, &placed)) return;
+    if (!st->reach_known) settle_reach(window, handle, false); /* Somebody may have moved it since: only what is out of reach is brought in. */
+    else if (placed.left == st->reach_place.x && placed.top == st->reach_place.y) settle_reach(window, handle, st->reach_away);
     else st->reach_owed = false;
 }
 
@@ -4037,7 +4060,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     if ((style & (WS_MINIMIZE | WS_MAXIMIZE)) || !GetWindowRect(handle, &before)) return false;
     RECT target = st->caption_restore_bounds;
     LONG_PTR next = st->caption_restore_style;
-    bool away = false;
+    bool away = false, reach = st->reach_owed;
     if (enabled) {
         MONITORINFO monitor = {.cbSize = sizeof(monitor)};
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
@@ -4077,6 +4100,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
+    if (!ok && enabled) st->reach_owed = reach; /* It stands where it stood, and what was owed there still is. */
     if (!ok && enabled && !st->caption_restore_dpi) { /* Back to a window whose size was owed, or chosen on the way. */
         st->logical_width = st->caption_restore_client.cx;
         st->logical_height = st->caption_restore_client.cy;

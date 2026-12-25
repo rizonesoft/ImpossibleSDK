@@ -35,12 +35,13 @@ bool gallery_page_menu(im_surface *surface, const im_menu_options *options, cons
     im_popup_manager_init(&manager,options->alloc,1024*1024,&tree,IM_PEER_NONE);
     im_menu_flyout flyout={.manager=&manager,.source=items,.count=count,.options=*options,
         .work={0,0,900*IM_ONE,700*IM_ONE}};
-    bool ok=im_menu_flyout_open(&flyout,(im_rect){400*IM_ONE,0,401*IM_ONE,IM_ONE},0);
+    /* The menu opens in the corner of the surface, so a point of an event is one of the menu. The flyout takes the events and the
+       pop-up paints, as in an application. */
+    bool ok=im_menu_flyout_open(&flyout,(im_rect){0},0);
     for (size_t i=0; ok && i<event_count; ++i)
-        ok=flyout.depth && im_menu_input(&flyout.levels[0]->menu,&events[i],surface->scale);
+        ok=flyout.depth && im_menu_flyout_input(&flyout,&events[i],surface->scale);
     if (ok && flyout.depth) {
-        im_menu *menu=&flyout.levels[0]->menu;
-        ok=im_menu_draw(menu,surface,0,0,1000) && (!inspect || inspect(menu));
+        ok=im_popup_manager_paint(&manager,surface,flyout.work,1000) && (!inspect || inspect(&flyout.levels[0]->menu));
     } else ok=false;
     im_menu_flyout_close(&flyout);
     im_popup_manager_destroy(&manager);
