@@ -831,6 +831,7 @@ static void settle_reach(im_window *window, HWND handle, bool away) {
             st->reach_owed = true;
             st->reach_away = away;
             st->reach_known = false;
+            st->reach_place = (POINT){st->normal_rect.left, st->normal_rect.top}; /* Where the last message saw it. */
         }
         return;
     }
@@ -859,8 +860,9 @@ static void retry_reach(im_window *window, HWND handle) {
     RECT placed;
     if (!st->reach_owed || st->changing_caption || st->caption_fullscreen ||
         (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MINIMIZE | WS_MAXIMIZE)) || !reach_look(handle, &placed)) return;
-    if (!st->reach_known) settle_reach(window, handle, false); /* Somebody may have moved it since: only what is out of reach is brought in. */
-    else if (placed.left == st->reach_place.x && placed.top == st->reach_place.y) settle_reach(window, handle, st->reach_away);
+    bool still = placed.left == st->reach_place.x && placed.top == st->reach_place.y;
+    /* Somebody may have moved a window whose place was not told: then only what is out of reach is brought in. */
+    if (still || !st->reach_known) settle_reach(window, handle, still && st->reach_away);
     else st->reach_owed = false;
 }
 

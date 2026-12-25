@@ -41,9 +41,10 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ani", ".jpg", ".wav", ".mp3", ".ogg", ".flac", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review", "told"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
+_FIELD = re.compile(r"\{(sum|commit)\}")
 
 
 class Unreachable(Exception):
@@ -82,6 +83,9 @@ def check_rows(data):
         for name in ("key", "args", "names"):
             if name in row and not (isinstance(row[name], list) and row[name] and all(isinstance(k, str) and k for k in row[name])):
                 faults.append(f"{where}.{name}: must be a list of words")
+        if "told" in row and not (isinstance(row["told"], list) and all(word(t) and len(_FIELD.findall(t)) == 1 and len(_FIELD.sub("", t).strip()) >= 8 and "\n" not in t for t in row["told"])):
+            faults.append(f"{where}.told: is a list of the very words in the README.md beside the copy that say what is so now, each with {{sum}} or {{commit}} once in place of the value, "
+                          "and it is empty where that text only tells of the past")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
         if kind == "live" and sum(key in row for key in ("from", "names", "record")) != 1 or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
@@ -659,62 +663,62 @@ def _dated(row, text):
 
 
 def together(family, row, root):
-    """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
-    SHA-256 of each or the one commit of the owner that they are from, which is so only when all of them move at once."""
-    at = _beside(row, root) if row["kind"] == "copy" else None
-    if not at:
+    """The rows that are taken in one commit with this one, itself among them: all whose sum or commit the same README.md tells.
+    One commit may be told for all of them, and that is so only when they move at once."""
+    if row["kind"] != "copy" or not row.get("told"):
         return [row]
-    text, found = at.read_bytes().decode("utf-8"), []
-    for one in family.data["rows"]:
+
+    def with_it(one):
         file = Path(root) / one["to"]
-        if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
-                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and (_sum(file) in text or _dated(one, text)):
-            found.append(one)
+        return one["kind"] == "copy" and one.get("told") and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
+            and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink()
+    found = [one for one in family.data["rows"] if with_it(one)]
     return found if row in found else [row]
+
+
+def _told(rows, text, told):
+    """Where the README.md says what is so now, {(from, to): (which value, the rows it is told of)}, in the very words that the rows of the
+    family give for it. Whatever else it says, also of the same file with the same value, is of the past or of something else."""
+    found = {}
+    for row in rows:
+        for words in row.get("told", []):
+            which = _FIELD.search(words)[1]
+            before, after = (re.escape(part) for part in words.split("{" + which + "}"))
+            places = [m.span(1) for m in re.finditer(rf"{before}([0-9a-f]{{{64 if which == 'sum' else 40}}}){after}", text)]
+            if len(places) != 1:
+                raise RuntimeError(f"{told} has {len(places) or 'no'} places that say \"{words}\", and the row of {row['to']} needs one")
+            found.setdefault(places[0], (which, []))[1].append(row)
+    return found
 
 
 def take_together(family, rows, root):
     """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
     root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
-    files = [row for row in rows if at and (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
+    files = [row for row in rows if (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
-    before = at.read_bytes().decode("utf-8") if at else ""
-    # One commit that is named there is the one that these very files are from. Another one says something else and stays.
-    named = set(re.findall(r"\b[0-9a-f]{40}\b", before))
-    source = {commit for commit in named
-              if _within(owner.folder, commit, owner.commit) and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
+    before, told = at.read_bytes().decode("utf-8") if at else "", (Path(rows[0]["to"]).parent / "README.md").as_posix()
+    for row in files:
+        if "told" not in row and (was[row["to"]] in before or _dated(row, before)):
+            raise RuntimeError(f"{told} names the sum or the commit of {row['to']}, and its row does not say in told which words say what is so now")
+    places = _told(rows, before, told)
+    for (start, end), (which, of) in places.items():
+        value = before[start:end]
+        if which == "sum" and any(was.get(row["to"]) != value for row in of):
+            raise RuntimeError(f"{told} gives {value[:8]} as the sum of {of[0]['to']}, and the file here has another one")
+        if which == "commit" and not (_within(owner.folder, value, owner.commit)
+                                      and all(owner.id(row["from"], value) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in of)):
+            raise RuntimeError(f"{told} names {value[:8]}, and that is not a commit of {owner.name} that all of these files are from")
     for row in rows:
         take(family, row, root)
-
-    told = at.relative_to(root).as_posix() if at else ""
-
-    def names(words, *any_of):
-        return any(re.search(rf"(?<![\w.-]){re.escape(one)}(?![\w-])", words) for one in any_of)
-
-    def one_place(places, what):
-        """A README.md may tell of its past with the same sum or commit. Only the one place that says what is so now is written."""
-        if len(places) != 1:
-            raise RuntimeError(f"{told} says {what} in {len(places) or 'no'} places, and one is needed that can be brought up to date")
-        return places[0]
-    lines, new = before.splitlines(keepends=True), {}
-    for to, old in was.items():
-        if old in before and _sum(root / to) != old:
-            here = one_place([i for i, line in enumerate(lines) for _ in range(line.count(old)) if names(line, Path(to).name)], f"the sum of {Path(to).name}")
-            if new.setdefault((here, old), _sum(root / to)) != _sum(root / to):
-                raise RuntimeError(f"{told} does not say which file a sum is of")
-    for (here, old), now in new.items():
-        lines[here] = lines[here].replace(old, now)
-    if not new and not any(_dated(row, before) and _sum(root / row["to"]) != was[row["to"]] for row in files):
+    text = before
+    for (start, end), (which, of) in sorted(places.items(), reverse=True):
+        sums = {_sum(root / row["to"]) for row in of}
+        if which == "sum" and len(sums) != 1:
+            raise RuntimeError(f"{told} does not say which file a sum is of")
+        if any(_sum(root / row["to"]) != was[row["to"]] for row in of):
+            text = text[:start] + (sums.pop() if which == "sum" else owner.commit) + text[end:]
+    if text == before:
         return paths
-    if named:
-        if len(source) != 1:
-            raise RuntimeError(f"{told} names {', '.join(sorted(c[:8] for c in named))}, and not one commit of {owner.name} that all of these files are from")
-        parts, (old,) = re.split(r"(\n[ \t\r]*\n)", "".join(lines)), source
-        of = {word for row in files for word in (Path(row["from"]).parent.as_posix(), Path(row["from"]).name, Path(row["to"]).name)} | {owner.name}
-        here = one_place([i for i, part in enumerate(parts) for _ in range(part.count(old)) if names(part, *of) or owner.name in part.replace(" ", "")], f"the commit {old[:8]}")
-        parts[here] = parts[here].replace(old, owner.commit)
-        lines = parts
-    text = "".join(lines)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
 

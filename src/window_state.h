@@ -33,7 +33,7 @@ typedef struct im_window_state {
     SIZE caption_restore_client; /* in DIP, at caption_restore_dpi */
     int caption_restore_dpi; /* 0: the bounds do not have that size */
     bool reach_owed, reach_away; /* The window left full screen for a place out of reach, and Windows refused to bring it in. */
-    bool reach_known;            /* reach_place was read. Windows refused it otherwise, and the next occasion looks wherever the window is. */
+    bool reach_known;            /* reach_place was read. Otherwise Windows refused it, it is where the last message saw the window, and the next occasion looks wherever that is. */
     POINT reach_place;           /* A window that is no longer there was put elsewhere since, and stays there. */
     unsigned caption_faults; /* Per-window test injection. */
     HWND host_parent;
