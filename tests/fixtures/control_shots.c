@@ -15,6 +15,7 @@
 #include "../../samples/gallery/caption_dump.h"
 #include "controls/menu.h"
 #include "controls/content_dialog.h"
+#include "controls/info_badge.h"
 #include "controls/scroll_bar.h"
 #include "menu_flyout.h"
 #include "font.h"
@@ -1031,6 +1032,66 @@ static bool render_dialog(im_surface *surface, im_dialog_options *options, im_di
     return ok;
 }
 
+/* The badge of a case: in the middle of the frame, or in a corner of an element of 80 by 40 there (corner 0 to 3).
+   Before its pixels come its bounds and its content in 16.16 DIPs, its state, and the role and name of its peer. */
+typedef struct badge_shot { int kind, value, letter, symbol, corner, width, height; } badge_shot;
+
+static bool render_badge(HANDLE out, im_surface *s, im_info_badge_options o, const badge_shot *shot, const char *state) {
+    im_info_badge badge;
+    im_info_badge_init(&badge);
+    im_fixed w = (im_fixed)((int64_t)s->width * IM_ONE * IM_ONE / s->scale), h = (im_fixed)((int64_t)s->height * IM_ONE * IM_ONE / s->scale);
+    o.kind = (im_info_badge_kind)shot->kind;
+    o.value = shot->value;
+    o.letter = (uint32_t)shot->letter;
+    o.symbol = shot->symbol != 0;
+    o.width = shot->width * IM_ONE;
+    o.height = shot->height * IM_ONE;
+    if (!im_info_badge_update(&badge, &o, 0)) return false;
+    if (shot->corner >= 0) {
+        static const im_fixed margin[4] = {2 * IM_ONE, 3 * IM_ONE, 4 * IM_ONE, 5 * IM_ONE};
+        im_rect owner = {w / 2 - 40 * IM_ONE, h / 2 - 20 * IM_ONE, w / 2 + 40 * IM_ONE, h / 2 + 20 * IM_ONE};
+        if (!im_info_badge_attach(&badge, owner, (im_info_badge_corner)shot->corner, margin)) return false;
+    } else {
+        im_rect at = {(w - badge.width) / 2, (h - badge.height) / 2, w, h};
+        if (!im_info_badge_attach(&badge, at, o.flow_rtl ? IM_INFO_BADGE_TOP_END : IM_INFO_BADGE_TOP_START, NULL)) return false;
+    }
+    im_state_machine sm;
+    for (size_t k = 0; k < sizeof(sm); ++k) ((unsigned char *)&sm)[k] = badge.states.opaque[k];
+    const char *entered = im_states_current(&sm, 0);
+    if (!entered || !str_eq_c(entered, state)) return false;
+    im_peer_tree tree;
+    im_peer_id owner, id;
+    im_peer_desc desc = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail", .state_flags = IM_PEER_STATE_ENABLED};
+    if (im_peer_tree_init(&tree, o.alloc) != IM_PEER_OK) return false;
+    char name[32] = "", owner_name[32] = "", inv[32] = "";
+    size_t len = 0, owner_len = 0;
+    bool ok = im_peer_create(&tree, IM_PEER_NONE, &desc, &owner) == IM_PEER_OK &&
+        im_info_badge_create_peer(&badge, &tree, owner, &id) == IM_PEER_OK &&
+        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK &&
+        im_info_badge_name_owner(&badge, &tree, owner, "Mail", 4) == IM_PEER_OK &&
+        im_peer_compute_name(&tree, owner, owner_name, sizeof(owner_name), &owner_len) == IM_PEER_OK;
+    im_peer_info info;
+    ok = ok && im_peer_get_info(&tree, id, &info) == IM_PEER_OK;
+    uint32_t state_flags = ok ? info.state_flags : 0u;
+    if (ok && info.inventory_id) {
+        size_t i = 0;
+        while (i + 1 < sizeof(inv) && info.inventory_id[i]) {
+            inv[i] = info.inventory_id[i];
+            ++i;
+        }
+        inv[i] = 0;
+    }
+    int32_t role = ok && info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT ? info.role : IM_ROLE_NONE;
+    im_rect rects[2] = {badge.bounds, badge.content};
+    ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) && write_all(out, name, sizeof(name)) &&
+        write_all(out, &state_flags, sizeof(state_flags)) && write_all(out, owner_name, sizeof(owner_name)) &&
+        write_all(out, inv, sizeof(inv)) && im_info_badge_draw(&badge, s);
+    im_info_badge_destroy(&badge);
+    im_peer_tree_destroy(&tree);
+    return ok;
+}
+
+
 /* A button of ui/controls/button.h in a state, as a program leaves it there, and what its peer says. */
 typedef struct button_shot { const char *kind, *state, *label, *name; int symbol, focus, check; bool rtl, dump; } button_shot;
 
@@ -1341,6 +1402,7 @@ static int emit_control_file(HANDLE out) {
     char font_path[512] = "", semibold_path[512]="", dialog_name[256]="";
     dialog_shot dialog={.out=out};
     int dialog_default=0, dialog_full=0, dialog_secondary=1;
+    badge_shot badge = {.value = IM_INFO_BADGE_NO_VALUE, .corner = -1};
     bar_shot bar_case = {.small_change = 10, .large_change = 100, .enabled = 1, .time_ms = 10000};
     im_menu_item menu[16] = {0}, child[] = {{.label="Child"},{.label="Other"}};
     char hints[16][128];
@@ -1402,6 +1464,13 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k,"dialog_default")) { if (!parse_int_c(v,&dialog_default) || dialog_default<0 || dialog_default>3) return 3; }
         else if (str_eq_c(k,"dialog_full")) { if (!parse_int_c(v,&dialog_full) || dialog_full<0 || dialog_full>1) return 3; }
         else if (str_eq_c(k,"dialog_secondary")) { if (!parse_int_c(v,&dialog_secondary) || dialog_secondary<0 || dialog_secondary>1) return 3; }
+        else if (str_eq_c(k, "badge_kind")) { if (!parse_int_c(v, &badge.kind)) return 3; }
+        else if (str_eq_c(k, "badge_value")) { if (!parse_int_c(v, &badge.value)) return 3; }
+        else if (str_eq_c(k, "badge_letter")) { if (!parse_int_c(v, &badge.letter)) return 3; }
+        else if (str_eq_c(k, "badge_symbol")) { if (!parse_int_c(v, &badge.symbol)) return 3; }
+        else if (str_eq_c(k, "badge_corner")) { if (!parse_int_c(v, &badge.corner)) return 3; }
+        else if (str_eq_c(k, "badge_width")) { if (!parse_int_c(v, &badge.width)) return 3; }
+        else if (str_eq_c(k, "badge_height")) { if (!parse_int_c(v, &badge.height)) return 3; }
         else if (str_eq_c(k, "bar_lying")) { if (!parse_int_c(v, &bar_case.lying) || bar_case.lying < 0 || bar_case.lying > 1) return 3; }
         else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most) || bar_case.most < 0 || bar_case.most > 16384) return 3; }
         else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view) || bar_case.view < 0 || bar_case.view > 16384) return 3; }
@@ -1500,7 +1569,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || button_look)) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "InfoBadge") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || button_look)) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1658,6 +1727,10 @@ static int emit_control_file(HANDLE out) {
         options.buttons[1].disabled=!dialog_secondary;
         im_dialog_paint paint={.alloc=alloc,.body=font_ptr,.semibold=&bold,.text_scale=100};
         if (!render_dialog(&s,&options,&paint,&dialog,str_eq_c(state_s,"DialogHidden"))) return 1;
+    } else if (str_eq_c(kind, "InfoBadge")) {
+        im_info_badge_options options = {.alloc = alloc, .palette = pal, .font = font_ptr, .text_scale = 100, .flow_rtl = rtl,
+                                         .icon = icon ? IM_ICON_CALCULATOR : IM_ICON_NONE};
+        if (!render_badge(out, &s, options, &badge, state_s)) return 1;
     } else if (str_eq_c(kind, "ScrollBar")) {
         if (!render_bar(out, &s, alloc, &bar_case, rtl, state_s)) return 1;
     } else if (str_eq_c(kind, "MenuFlyout")) {

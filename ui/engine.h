@@ -83,7 +83,8 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_REPEAT_BUTTON = 26,
     IM_ENGINE_TEMPLATE_TOGGLE_BUTTON = 27,
     IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON = 28,
-    IM_ENGINE_TEMPLATE_SCROLL_BAR = 36
+    IM_ENGINE_TEMPLATE_INFO_BADGE = 29,
+    IM_ENGINE_TEMPLATE_SCROLL_BAR = 37
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
