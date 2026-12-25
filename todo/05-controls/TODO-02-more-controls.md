@@ -119,6 +119,7 @@ Pictures and icons as elements: Image, FontIcon, SymbolIcon, PathIcon, ImageIcon
 - [ ] Give the automation peer in `ui/controls/image.c`: Image, named by the program or kept out of the tree, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
 - [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/image.c`. Done when: `tools/check_control.py image` passes every point of the contract. Cheaper substitute: left to right only.
 - [ ] Add the page `samples/gallery/image.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
+- [ ] Run the ordered checkpoint of `D01 T02 §16` whole, `python3 tools/build.py` with its tests, as one job on one checkout that has the icon elements too (reconciliation 3 of that section, gap 3). Done when: the run file has the commit, the four commands in order and exit 0 of each. Cheaper substitute: the Build on GitHub alone.
 - [ ] Commit: `controls: image and icon elements`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
