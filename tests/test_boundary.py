@@ -1643,6 +1643,117 @@ int im_main(void) {
             rr = _run_kill_tree([str(mut_hexe), "--only-mouse-buttons"], timeout=300)
             self.assertEqual(rr.returncode, 14, f"host secondary-button mutation must fail exit 14, got {rr.returncode}: {rr.stdout}{rr.stderr}")
 
+    def test_keypad_digits_and_held_shift_planted_faults(self):
+        """Each rule for a keypad digit and a held Shift is taken out of src/window.c in turn, and the fixture tells of it."""
+        if not _windows_host_available():
+            self.skipTest("needs Windows host")
+        cc = str(_pinned_cc())
+        flags = ["-std=c23", "-O2", "-fno-builtin", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}"]
+        source = (ROOT / "src/window.c").read_text(encoding="utf-8")
+        faults = {
+            "as it is": None,
+            "a separate key passes for the keypad": ("    if ((info & (1L << 24)) != 0) return 0;\n    for (unsigned i = 0; i < 9; ++i) {", "    for (unsigned i = 0; i < 9; ++i) {"),
+            "any key at the place": ("if (scan == pad[i].scan && (key == VK_NUMPAD1 + i || key == pad[i].navigation))", "if (scan == pad[i].scan)"),
+            "the translated Shift alone": ("        return logical || st->shift_held != 0;\n    }\n    if (logical) {", "        return logical;\n    }\n    return logical;\n    if (logical) {"),
+            "a genuine release while the digit repeats": ("            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);", "            (void)0;"),
+            "one Shift let go is both": ("            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);", "            st->shift_held = 0;"),
+            "Num Lock off counts as on": ("st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;", "st->shift_feigned = key < VK_NUMPAD0;"),
+            "a Shift let go for good comes back": ("            st->shift_released = 0; /* what", "            /* what"),
+            "Shift outlives its digit": ("        st->shift_feigned = false; /* Windows gives", "        /* Windows gives"),
+            "a key goes up as another press": ("(im_event){.kind = IM_KEY_UP, ", "(im_event){.kind = IM_KEY_DOWN, "),
+            "a release that comes first tells nothing": ("(down ? !repeat : first)", "down && !repeat"),
+            "lost focus keeps Shift": ("    st->shift_held = st->shift_released = st->shift_digit = 0;\n    st->shift_feigned = st->shift_known = false;", "    (void)st;"),
+        }
+        with tempfile.TemporaryDirectory(prefix="im_keypad_mut_") as folder:
+            tmp = Path(folder)
+            shared = []
+            for name in ("src/pointer.c", "src/appearance.c", "src/settings.c", "src/popup.c", "src/start.c", "src/mem.c", "src/chkstk.S",
+                         "src/file.c", "src/text.c", "src/host.c", "tests/fixtures/test_windows.c"):
+                shared.append(str(tmp / (Path(name).stem + ".o")))
+                done = _run_kill_tree([cc, *flags, "-c", str(ROOT / name), "-o", shared[-1]], timeout=300)
+                self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            for n, (label, fault) in enumerate(faults.items()):
+                with self.subTest(label):
+                    text = source
+                    if fault:
+                        self.assertEqual(source.count(fault[0]), 1, "the place of the fault is not in src/window.c")
+                        text = source.replace(*fault)
+                    (tmp / f"window{n}.c").write_text(text, encoding="utf-8")
+                    program = tmp / f"keypad{n}.exe"
+                    done = _run_kill_tree([cc, *flags, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,windows", str(tmp / f"window{n}.c"),
+                                           *shared, *_ui_static_libs(), "-lkernel32", "-luser32", "-lgdi32", "-o", str(program)], timeout=300)
+                    self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+                    ran = _run_kill_tree([str(program), "--only-keypad"], timeout=300)
+                    self.assertEqual(ran.returncode, 23 if fault else 0, ran.stdout + ran.stderr)
+                    self.assertEqual("mismatch" in ran.stdout + ran.stderr, bool(fault))
+
+    def test_a_program_reads_the_keypad_digit_and_shift(self):
+        """A program outside the SDK, linked with its archives, gets both fields in its own callback as the key goes down and up."""
+        if not _windows_host_available():
+            self.skipTest("needs Windows host")
+        cc = str(_pinned_cc())
+        cxx = str(Path(cc).with_name(Path(cc).name.replace("clang", "clang++")))
+        built = Path(os.environ.get("IMPOSSIBLE_BUILD") or (ROOT / "build" / bootstrap.host()))
+        libs = [*(str(built / f"libImpossible{name}.a") for name in ("SDK", "UI", "Parts")), str(built / "generated/libim_win.a")]
+        code = """#include <windows.h>
+#include <impossible/window.h>
+static im_event got;
+static int count;
+static void paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
+static bool event(im_window *w, const im_event *e) {
+    (void)w;
+    if (e->kind == IM_KEY_DOWN || e->kind == IM_KEY_UP) { got = *e; ++count; }
+    return true;
+}
+static BOOL CALLBACK first(HWND h, LPARAM to) { *(HWND *)to = h; return FALSE; }
+/* A shortcut as a program writes it: Shift and a keypad digit, whatever Windows made of the key. */
+static int locked_digit(const im_event *e) { return e->physical_shift ? e->keypad_digit : 0; }
+int main(void) {
+    static const struct { WPARAM key; LPARAM info; BYTE num, shift; int digit; bool held; int shortcut; } steps[] = {
+        {VK_NUMPAD7, 0x00470001, 1, 0, 7, false, 0}, {VK_NUMPAD7, 0xC0470001, 1, 0, 7, false, 0},
+        {VK_SHIFT, 0x002A0001, 1, 0x80, 0, true, 0}, {VK_SHIFT, 0xC02A0001, 1, 0, 0, false, 0},
+        {VK_HOME, 0x00470001, 1, 0, 7, true, 7}, {VK_HOME, 0xC0470001, 1, 0, 7, true, 7},
+        {VK_SHIFT, 0x002A0001, 1, 0x80, 0, true, 0}, {VK_HOME, 0x01470001, 1, 0x80, 0, true, 0}, {VK_HOME, 0xC1470001, 1, 0x80, 0, true, 0},
+        {VK_SHIFT, 0xC02A0001, 1, 0, 0, false, 0},
+        {VK_HOME, 0x00470001, 0, 0x80, 7, true, 7}, {VK_HOME, 0xC0470001, 0, 0x80, 7, true, 7},
+        {VK_HOME, 0x00470001, 0, 0, 7, false, 0}, {VK_HOME, 0xC0470001, 0, 0, 7, false, 0},
+        {'7', 0x00080001, 1, 0, 0, false, 0}, {'7', 0xC0080001, 1, 0, 0, false, 0}
+    };
+    static im_window w;
+    BYTE keys[256];
+    HWND h = NULL;
+    w.title = L"Keypad";
+    w.width = w.height = 90;
+    w.paint = paint;
+    w.event = event;
+    if (!im_window_open(&w, false)) return 100;
+    EnumThreadWindows(GetCurrentThreadId(), first, (LPARAM)&h);
+    if (!h || !GetKeyboardState(keys)) return 101;
+    for (int i = 0; i < (int)(sizeof steps / sizeof steps[0]); ++i) {
+        keys[VK_NUMLOCK] = steps[i].num;
+        keys[VK_SHIFT] = steps[i].shift;
+        keys[VK_CONTROL] = keys[VK_MENU] = 0;
+        if (!SetKeyboardState(keys)) return 102;
+        count = 0;
+        SendMessageW(h, (steps[i].info & 0x80000000) ? WM_KEYUP : WM_KEYDOWN, steps[i].key, steps[i].info);
+        if (count != 1 || got.kind != ((steps[i].info & 0x80000000) ? IM_KEY_UP : IM_KEY_DOWN) || got.keypad_digit != steps[i].digit || got.physical_shift != steps[i].held || locked_digit(&got) != steps[i].shortcut) return i + 1;
+    }
+    return im_window_close(&w) ? 0 : 103;
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="im_keypad_") as folder:
+            for compiler, standard, name in ((cc, "c11", "a.c"), (cxx, "c++23", "b.cpp")):
+                with self.subTest(standard=standard):
+                    source = Path(folder) / name
+                    source.write_text(code, encoding="utf-8")
+                    program = source.with_suffix(".exe")
+                    done = _run_kill_tree([compiler, f"-std={standard}", "-O2", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", f"-I{ROOT / 'include'}",
+                                           str(source), "-Wl,--start-group", *libs, "-Wl,--end-group", "-luser32", "-lgdi32", "-o", str(program)])
+                    self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+                    ran = _run_kill_tree([str(program)], timeout=300)
+                    self.assertEqual(ran.returncode, 0, f"step {ran.returncode}")
+
     def test_window_reopen_1000_cycles_no_heap_or_gui_leak(self):
         if not _windows_host_available():
             self.skipTest("needs Windows host")
@@ -1934,8 +2045,11 @@ class UntypedPointerMarkers(unittest.TestCase):
         spec.loader.exec_module(site_build)
         built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
         site = site_build.Site(ROOT, built, run=False)
+        # No work list: it takes minutes on Windows, and these two pages have nothing of it.
+        site._plan, site.state = {"sections": [], "phases": {}}, lambda row: "Planned"
         site.assemble(build_examples=False)
-        self.assertEqual(site.faults, [], "\n".join(site.faults))
+        faults = [f for f in site.faults if not f.startswith("README.md: the status part")]  # it comes from the work list, and the Site job holds it
+        self.assertEqual(faults, [], "\n".join(faults))
         base_html = site.files["docs/api-base.html"]
         for sym in ("IM_MEMORY", "IM_CONTEXT"):
             m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)

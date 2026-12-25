@@ -372,9 +372,16 @@ static bool keypad_round(win_rec *r, bool num) {
             const im_event *e[2] = {&r->last_pad_down, &r->last_pad_up};
             for (int k = 0; k < 2; ++k) {
                 int key = !wide && num && !shift ? VK_NUMPAD1 + i : navigation[i % 9];
-                if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) || e[k]->key != key)
+                /* Windows keeps Shift from a keypad digit with Num Lock on, and from no other key. */
+                uint32_t mods = shift && (wide || !num) ? IM_MOD_SHIFT : 0u;
+                if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) || e[k]->key != key ||
+                    e[k]->mods != mods || e[k]->key_repeat)
                     return keypad_failed(k ? "wrong up" : "wrong down", num, shift, i, e[k]);
             }
+            /* The bare digit writes itself once; navigation writes nothing. */
+            int written = !wide && num && !shift ? 1 : 0;
+            if (r->text_len != written || (written && r->text_cps[0] != (uint32_t)('1' + i)))
+                return keypad_failed("wrong text", num, shift, i, e[0]);
             if (shift && !send_scan(side, false, true)) return keypad_failed("Shift not released", num, shift, i, e[1]);
         }
         rec_reset(r);

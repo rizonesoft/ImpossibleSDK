@@ -39,10 +39,6 @@ CONTRACT_POINTS = (
 PHASE1_DEFERRED_OBLIGATIONS: dict[str, dict[str, str]] = {
     ctrl: {
         "states": "D05 T01 §55",
-        "keyboard": "D05 T01 §6",
-        "pointer": "D05 T01 §6",
-        "touch": "D05 T01 §6",
-        "pen": "D05 T01 §6",
         "mirroring": "D05 T01 §55",
         "density": "D05 T01 §55",
         "themes": "D05 T01 §55",
@@ -136,6 +132,14 @@ def has_raw_color_literal(c_source: str) -> list[str]:
             continue
         bad.append(tok)
     return bad
+
+
+def _gives_inventory_id(c_clean: str, body: str, name: str) -> bool:
+    """Whether this body names the id, or sets inventory_id from that field of a constant table that holds it, as a control of several kinds does."""
+    if re.search(rf"\b{re.escape(name)}\b", body):
+        return True
+    tables = re.findall(r"\bstatic\s+const\b[^;={}]*(?:\{[^{}]*\}\s*)?(\w+)\s*\[[^\]]*\]\s*=\s*\{(.*?)\}\s*;", c_clean, re.S)
+    return any(re.search(rf"\b{re.escape(name)}\b", held) and re.search(rf"\binventory_id\s*=\s*{re.escape(table)}\s*\[[^;,]*\]\s*\.\s*inventory_id\b", body) for table, held in tables)
 
 
 def find_c_func_body(c_clean: str, pattern: str) -> str | None:
@@ -261,6 +265,9 @@ def _replace_c_func_body(c_source: str, func_name: str, new_body: str) -> str | 
 RUN_LIMIT = 600  # seconds for the tests of one control, with others at work beside them
 
 
+_objects = None  # where the tests that this process runs keep the objects of sources that no planted fault touches
+
+
 def _run_control_unittest(test_path: pathlib.Path) -> tuple[bool, set[str], set[str], int, int]:
     """Run unittest module at test_path in an isolated subprocess.
 
@@ -305,7 +312,12 @@ print(json.dumps({
 """
     import shutil as _shutil
 
+    global _objects
     env = os.environ.copy()
+    if not env.get("IMPOSSIBLE_TEST_OBJECTS"):
+        import tempfile as _tempfile
+        _objects = _objects or _tempfile.TemporaryDirectory(prefix="im_objects_")
+        env["IMPOSSIBLE_TEST_OBJECTS"] = _objects.name
     winui_dir = str(ROOT / "tools" / "winui")
     env["PYTHONPATH"] = winui_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if not (env.get("CC") or _shutil.which("cc") or _shutil.which("clang") or _shutil.which("gcc")):
@@ -412,12 +424,13 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
                 p_src = ROOT / "ui" / peer_c
                 if p_src.is_file():
                     _shutil.copy2(p_src, dst / "ui" / peer_c)
-    pd_src = root / "tools" / "private_desktop.py"
-    if not pd_src.is_file():
-        pd_src = ROOT / "tools" / "private_desktop.py"
-    if pd_src.is_file():
-        (dst / "tools").mkdir(parents=True, exist_ok=True)
-        _shutil.copy2(pd_src, dst / "tools" / "private_desktop.py")
+    for tool in ("private_desktop.py", "kit_objects.py"):
+        src = root / "tools" / tool
+        if not src.is_file():
+            src = ROOT / "tools" / tool
+        if src.is_file():
+            (dst / "tools").mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(src, dst / "tools" / tool)
     uni_dir = root / "parts" / "unicode"
     if not uni_dir.is_dir():
         uni_dir = ROOT / "parts" / "unicode"
@@ -684,7 +697,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
         _is_nonempty_body(peer_fn)
         and bool(re.search(r"\bim_peer_create\s*\(", peer_fn or ""))
         and role_ok
-        and bool(re.search(rf"\bIM_{re.escape(upper)}_INVENTORY_ID\b", peer_fn or ""))
+        and _gives_inventory_id(c_clean, peer_fn, f"IM_{upper}_INVENTORY_ID")
     )
     if not inv_id_match or not has_peer:
         failures.append(("automation", f"missing active IM_{upper}_INVENTORY_ID in .h or real im_{name}_create_peer calling im_peer_create in .c"))

@@ -387,9 +387,7 @@ bool im_title_bar_focus(im_title_bar *bar, im_title_part part, uint32_t now) {
 
 bool im_title_bar_activate(im_title_bar *ctl) {
     if (!ctl || ctl->focus > IM_TITLE_PANE || !ctl->buttons[ctl->focus].is_enabled) return false;
-    im_input_event enter = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN};
-    return im_button_handle_event(&ctl->buttons[ctl->focus], &enter, ctl->layout.parts[ctl->focus],
-                                  IM_ONE, NULL, 0, NULL);
+    return im_button_click(&ctl->buttons[ctl->focus], 0);
 }
 
 static bool on_key(im_title_bar *bar, const im_input_event *ev) {
@@ -399,9 +397,7 @@ static bool on_key(im_title_bar *bar, const im_input_event *ev) {
         if (ev->mods & (IM_INPUT_MOD_CTRL | IM_INPUT_MOD_SHIFT)) return false;
         if (ev->key_repeat) return true;
         /* An accelerator invokes the action without moving keyboard focus. */
-        im_input_event enter = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN};
-        return im_button_handle_event(&bar->buttons[0], &enter, bar->layout.parts[0],
-                                      IM_ONE, NULL, ev->timestamp_ms, NULL);
+        return im_button_click(&bar->buttons[0], ev->timestamp_ms);
     }
     if (ev->kind == IM_INPUT_KEY_DOWN && ev->key == IM_VK_TAB && !(ev->mods & IM_INPUT_MOD_CTRL)) {
         int step = ev->mods & IM_INPUT_MOD_SHIFT ? -1 : 1;

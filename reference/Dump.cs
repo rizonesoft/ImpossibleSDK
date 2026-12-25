@@ -417,7 +417,7 @@ public static class Dump
             Rect = rect,
         };
 
-        if (menu)
+        if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer))
         {
             if (patterns.Contains("Toggle"))
                 node.ToggleState = ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)peer.GetPattern(PatternInterface.Toggle)).ToggleState.ToString();

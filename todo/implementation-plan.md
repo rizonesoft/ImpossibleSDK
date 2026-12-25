@@ -102,14 +102,14 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 126 | Checklist items: 1214
+Sections: 126 | Checklist items: 1221
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
 | [x]    | D01 T02 §7  | Variable fonts                                        | windows-host                  | 5     |
 | [x]    | D01 T02 §8  | Font fallback                                         | windows-host                  | 5     |
 | [x]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 15    |
-| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 11    |
+| [x]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 11    |
 | [ ]    | D01 T02 §9  | Right-to-left and mixed direction text                | windows-host, display-session | 6     |
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
@@ -165,10 +165,10 @@ Sections: 126 | Checklist items: 1214
 | [ ]    | D05 T01 §52 | Two-pane view and splitter                            | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §54 | Status bar                                            | windows-host, display-session | 8     |
-| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 8     |
+| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §30 | Controls gallery                                      | windows-host, display-session | 8     |
 | [ ]    | D05 T02 §1  | Text block, rich text block and links                 | windows-host, display-session | 15    |
-| [ ]    | D05 T02 §2  | Image and icon elements                               | windows-host, display-session | 11    |
+| [ ]    | D05 T02 §2  | Image and icon elements                               | windows-host, display-session | 12    |
 | [ ]    | D05 T02 §3  | Animated icons                                        | windows-host, display-session | 10    |
 | [ ]    | D05 T02 §4  | Animated visuals                                      | windows-host, display-session | 10    |
 | [ ]    | D05 T02 §5  | Swipe control                                         | windows-host, display-session | 11    |
@@ -190,7 +190,7 @@ Sections: 126 | Checklist items: 1214
 | [ ]    | D05 T02 §21 | Layout panel and monochrome overlay                   | windows-host, display-session | 5     |
 | [ ]    | D05 T02 §23 | Pop-up and tooltip store polish                       | windows-host, display-session | 2     |
 | [ ]    | D05 T02 §24 | WinUI flyout event timing in the live probe           | windows-host, display-session | 4     |
-| [ ]    | D05 T02 §25 | Menu presenter fallback and opening focus             | windows-host, display-session | 5     |
+| [ ]    | D05 T02 §25 | Menu presenter fallback and opening focus             | windows-host, display-session | 7     |
 | [ ]    | D05 T03 §1  | Message box                                           | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
@@ -231,11 +231,11 @@ Sections: 126 | Checklist items: 1214
 | [x]    | D07 T01 §42 | Windows host services for screensavers                | windows-host, display-session | 13    |
 | [ ]    | D07 T01 §43 | Physical keypad digits and held Shift                 | windows-host, display-session | 4     |
 | [ ]    | D07 T01 §44 | Clipboard publication loss and isolated contention    | windows-host                  | 6     |
-| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 4     |
+| [ ]    | D07 T01 §45 | Caption full screen across a change of scale          | windows-host, display-session | 6     |
 
 ### Phase 4: Formats and services
 
-Sections: 49 | Checklist items: 268
+Sections: 49 | Checklist items: 269
 
 | Status | Reference   | Deliverable                                        | Needs                         | Items |
 | ------ | ----------- | -------------------------------------------------- | ----------------------------- | ----- |
@@ -286,7 +286,7 @@ Sections: 49 | Checklist items: 268
 | [ ]    | D09 T06 §2  | The level that Windows does not tell               | windows-host                  | 6     |
 | [ ]    | D09 T06 §3  | Animation, material and shadow follow the level    | windows-host                  | 5     |
 | [ ]    | D09 T06 §4  | Caches follow the level                            | none                          | 4     |
-| [ ]    | D09 T06 §5  | The limits hold on a small machine                 | windows-host                  | 5     |
+| [ ]    | D09 T06 §5  | The limits hold on a small machine                 | windows-host                  | 6     |
 | [ ]    | D09 T06 §6  | Guide of the levels, and the programs hear of them | none                          | 3     |
 
 ### Phase 5: Printing
@@ -368,6 +368,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 131/306 verified sections, 70 ready to run now.
+Progress: 132/306 verified sections, 69 ready to run now.
 
-Checklist: 809/2191 items completed (includes Commit items).
+Checklist: 834/2199 items completed (includes Commit items).

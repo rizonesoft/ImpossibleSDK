@@ -34,6 +34,11 @@ extern "C" {
 #define IM_VK_INSERT 0x2D
 #define IM_VK_DELETE 0x2E
 
+#ifndef IM_TOUCH_MIN_DIP
+/* The least that a finger can touch, in units, around a control that is smaller. */
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
 /* Edit category used for typing coalescing in the undo stack. */
 typedef enum im_textbox_edit_kind {
     IM_TB_EDIT_NONE = 0,

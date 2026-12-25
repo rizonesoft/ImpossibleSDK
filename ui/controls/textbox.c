@@ -1220,47 +1220,28 @@ static bool tb_hit_pos(im_textbox *tb, im_rect bounds, im_fixed scale, im_fixed 
     return true;
 }
 
-bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect bounds, im_fixed scale,
-                             im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
-    if (out_repaint) *out_repaint = false;
-    if (!tb || !ev) return false;
+static im_rect on_touch(im_rect bounds) { return im_touch_target(bounds, IM_TOUCH_MIN_DIP * IM_ONE); }
 
-    if (ev->kind == IM_INPUT_FOCUS_LOST) {
-        tb->pointer_over = false;
-        tb->pointer_selecting = false;
-        tb->delete_btn_over = false;
-        tb->delete_btn_pressed = false;
-        im_caret_blink_set_focus(&tb->blink, tb->host, false, now_ms);
-        tb_sync_states(tb, now_ms);
-        if (out_repaint) *out_repaint = true;
-        return false;
-    }
-    if (ev->kind == IM_INPUT_POINTER_CANCEL) {
-        if ((tb->pointer_selecting || tb->delete_btn_pressed) && ev->pointer_id != tb->active_pointer_id) {
-            return false;
-        }
-        bool had = tb->pointer_selecting || tb->delete_btn_pressed;
-        tb->pointer_selecting = false;
-        tb->delete_btn_pressed = false;
-        tb_sync_states(tb, now_ms);
-        if (had && out_repaint) *out_repaint = true;
-        return had;
-    }
+/* The barrel button of a pen is its right button, and the eraser is no tip: neither presses. */
+static bool on_pen(const im_input_event *ev) { return im_input_pen_is_tip(ev); }
 
-    if (!tb_is_enabled(tb)) return false;
-
+static bool on_pointer(im_textbox *tb, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                       im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
     im_fixed lx = tb_dev_to_logical(ev->dev_x, scale);
     im_fixed ly = tb_dev_to_logical(ev->dev_y, scale);
+    im_rect target = ev->device == IM_DEVICE_TOUCH ? on_touch(bounds) : bounds;
     im_rect del_r = im_textbox_delete_button_rect(tb, bounds);
 
     switch (ev->kind) {
+    case IM_INPUT_POINTER_LEAVE:
     case IM_INPUT_POINTER_MOVE: {
-        bool inside = tb_rect_contains(bounds, lx, ly);
-        bool over_del = tb->delete_btn_visible && tb_rect_contains(del_r, lx, ly);
+        bool moved = ev->kind == IM_INPUT_POINTER_MOVE;
+        bool inside = moved && tb_rect_contains(target, lx, ly);
+        bool over_del = moved && tb->delete_btn_visible && tb_rect_contains(del_r, lx, ly);
         bool ch = (tb->pointer_over != inside) || (tb->delete_btn_over != over_del);
         tb->pointer_over = inside;
         tb->delete_btn_over = over_del;
-        if (tb->pointer_selecting && ev->pointer_id == tb->active_pointer_id) {
+        if (moved && tb->pointer_selecting && ev->pointer_id == tb->active_pointer_id) {
             im_caret_pos pos;
             if (tb_hit_pos(tb, bounds, scale, lx, ly, &pos)) {
                 tb->nav.active = pos;
@@ -1276,7 +1257,8 @@ bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect b
     }
 
     case IM_INPUT_POINTER_DOWN: {
-        if (!tb_rect_contains(bounds, lx, ly)) return false;
+        if (ev->device == IM_DEVICE_PEN && !on_pen(ev)) return false;
+        if (!tb_rect_contains(target, lx, ly)) return false;
         if (focus && tb->node) {
             bool destroyed = false;
             bool *prev = tb->in_callback_destroyed;
@@ -1334,6 +1316,7 @@ bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect b
     }
 
     case IM_INPUT_POINTER_UP: {
+        if (ev->device == IM_DEVICE_TOUCH) tb->pointer_over = false;
         if (tb->delete_btn_pressed && ev->pointer_id == tb->active_pointer_id) {
             bool inside_del = tb->delete_btn_visible && tb_rect_contains(del_r, lx, ly);
             tb->delete_btn_pressed = false;
@@ -1354,6 +1337,13 @@ bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect b
         return false;
     }
 
+    default:
+        return false;
+    }
+}
+
+static bool on_key(im_textbox *tb, const im_input_event *ev, im_rect bounds, im_fixed scale, uint32_t now_ms, bool *out_repaint) {
+    switch (ev->kind) {
     case IM_INPUT_TEXT: {
         if (tb->focused && !tb->blink.focused) {
             im_caret_blink_set_focus(&tb->blink, tb->host, true, now_ms);
@@ -1489,6 +1479,41 @@ bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect b
     default:
         return false;
     }
+}
+
+bool im_textbox_handle_event(im_textbox *tb, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                             im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
+    if (out_repaint) *out_repaint = false;
+    if (!tb || !ev) return false;
+
+    if (ev->kind == IM_INPUT_FOCUS_LOST) {
+        tb->pointer_over = false;
+        tb->pointer_selecting = false;
+        tb->delete_btn_over = false;
+        tb->delete_btn_pressed = false;
+        im_caret_blink_set_focus(&tb->blink, tb->host, false, now_ms);
+        tb_sync_states(tb, now_ms);
+        if (out_repaint) *out_repaint = true;
+        return false;
+    }
+    if (ev->kind == IM_INPUT_POINTER_CANCEL) {
+        if ((tb->pointer_selecting || tb->delete_btn_pressed) && ev->pointer_id != tb->active_pointer_id) {
+            return false;
+        }
+        bool had = tb->pointer_selecting || tb->delete_btn_pressed;
+        tb->pointer_selecting = false;
+        tb->delete_btn_pressed = false;
+        tb_sync_states(tb, now_ms);
+        if (had && out_repaint) *out_repaint = true;
+        return had;
+    }
+
+    if (!tb_is_enabled(tb)) return false;
+
+    if (ev->kind == IM_INPUT_KEY_DOWN || ev->kind == IM_INPUT_KEY_UP || ev->kind == IM_INPUT_TEXT) {
+        return on_key(tb, ev, bounds, scale, now_ms, out_repaint);
+    }
+    return on_pointer(tb, ev, bounds, scale, focus, now_ms, out_repaint);
 }
 
 bool im_textbox_step_timers(im_textbox *tb, uint32_t now_ms, bool *out_repaint) {

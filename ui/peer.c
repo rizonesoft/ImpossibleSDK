@@ -760,6 +760,16 @@ im_peer_result im_peer_set_inventory_id(im_peer_tree *tree, im_peer_id id, const
     return im_peer_str_set(tree->alloc, &slot->inventory_id, utf8, len, NULL);
 }
 
+im_peer_result im_peer_set_class(im_peer_tree *tree, im_peer_id id, im_peer_role role, const char *class_name, const char *inventory_id) {
+    im_peer_slot *slot = NULL;
+    im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
+    if (r != IM_PEER_OK) return r;
+    r = im_peer_str_set(tree->alloc, &slot->class_name, class_name, 0u, NULL);
+    if (r == IM_PEER_OK) r = im_peer_str_set(tree->alloc, &slot->inventory_id, inventory_id, 0u, NULL);
+    if (r == IM_PEER_OK) slot->role = role;
+    return r;
+}
+
 im_peer_result im_peer_set_item_status(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len) {
     im_peer_slot *slot = NULL;
     im_peer_result r = im_peer_resolve_slot(tree, id, &slot);

@@ -3,9 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "engine.h"
 #include "icon_data.h"
-#include "input.h"
-#include "tree.h"
 
 #ifdef __cplusplus
 extern "C" {

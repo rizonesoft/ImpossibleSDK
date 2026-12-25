@@ -15,6 +15,7 @@
 #include "accelerator.h"
 #include "access_key.h"
 #include "command.h"
+#include "input.h"
 #include "icon.h"
 #include "list.h"
 #include "list_view_model.h"

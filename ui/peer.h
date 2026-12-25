@@ -730,6 +730,9 @@ im_peer_result im_peer_set_automation_id(im_peer_tree *tree, im_peer_id id, cons
 /* Set a peer's source-qualified inventory id (e.g. "controls:Button"). */
 im_peer_result im_peer_set_inventory_id(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len);
 
+/* Set what a peer says it is, for a control that became another kind: its role, its class name and its inventory id. */
+im_peer_result im_peer_set_class(im_peer_tree *tree, im_peer_id id, im_peer_role role, const char *class_name, const char *inventory_id);
+
 /* Set a peer's ItemStatus, ItemType, AcceleratorKey, or AccessKey metadata. */
 im_peer_result im_peer_set_item_status(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len);
 

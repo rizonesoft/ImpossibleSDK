@@ -445,31 +445,29 @@ static bool lv_apply_row_click(im_listview *lv, uint32_t idx, uint32_t mods, boo
     }
 }
 
-bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect bounds, im_fixed scale,
-                              im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
-    (void)now_ms;
-    if (out_repaint) *out_repaint = false;
-    if (!lv || !ev) return false;
-
-    if (ev->kind == IM_INPUT_FOCUS_LOST || ev->kind == IM_INPUT_POINTER_CANCEL) {
-        if (ev->kind == IM_INPUT_POINTER_CANCEL && (lv->pointer_pressed || lv->touch_dragging) &&
-            ev->pointer_id != lv->active_pointer_id) {
-            return false;
-        }
-        bool had = lv->pointer_pressed || lv->touch_dragging;
-        lv->pointer_pressed = false;
-        lv->touch_dragging = false;
+/* A finger that moves drags the rows; one that stays is a tap. The rows are IM_TOUCH_MIN_DIP high and lie on each other,
+   so a finger always reaches the one under it. */
+_Static_assert(IM_LISTVIEW_DEFAULT_ROW_HEIGHT_DIP >= IM_TOUCH_MIN_DIP, "a row is a touch target");
+static bool on_touch(im_listview *lv, im_fixed ly, im_fixed vp_h, bool *out_repaint) {
+    int64_t dy64 = (int64_t)ly - (int64_t)lv->touch_start_y;
+    int64_t abs_dy64 = dy64 < 0 ? -dy64 : dy64;
+    if (!lv->touch_dragging && abs_dy64 >= (int64_t)(4 * IM_ONE)) {
+        lv->touch_dragging = true;
         lv->pressed_index = IM_LISTVIEW_NO_INDEX;
-        if (ev->kind == IM_INPUT_FOCUS_LOST) {
-            lv->hovered_index = IM_LISTVIEW_NO_INDEX;
-            return false;
-        }
-        if (had && out_repaint) *out_repaint = true;
-        return had;
     }
+    if (!lv->touch_dragging) return false;
+    lv->scroll_y = lv->touch_start_scroll_y - dy64;
+    lv_clamp_scroll(lv, vp_h);
+    if (out_repaint) *out_repaint = true;
+    return true;
+}
 
-    if (!lv_is_enabled(lv)) return false;
+/* The barrel button of a pen is its right button, and the eraser is no tip: neither presses. */
+static bool on_pen(const im_input_event *ev) { return im_input_pen_is_tip(ev); }
 
+static bool on_pointer(im_listview *lv, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                       im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
+    (void)now_ms;
     im_fixed lx = lv_dev_to_logical(ev->dev_x, scale);
     im_fixed ly = lv_dev_to_logical(ev->dev_y, scale);
     im_fixed vp_h = bounds.bottom - bounds.top;
@@ -501,21 +499,12 @@ bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect
         return true;
     }
 
+    case IM_INPUT_POINTER_LEAVE:
     case IM_INPUT_POINTER_MOVE: {
-        bool inside = lv_rect_contains(bounds, lx, ly);
-        if (lv->pointer_pressed && ev->pointer_id == lv->active_pointer_id && ev->device == IM_DEVICE_TOUCH) {
-            int64_t dy64 = (int64_t)ly - (int64_t)lv->touch_start_y;
-            int64_t abs_dy64 = dy64 < 0 ? -dy64 : dy64;
-            if (!lv->touch_dragging && abs_dy64 >= (int64_t)(4 * IM_ONE)) {
-                lv->touch_dragging = true;
-                lv->pressed_index = IM_LISTVIEW_NO_INDEX;
-            }
-            if (lv->touch_dragging) {
-                lv->scroll_y = lv->touch_start_scroll_y - dy64;
-                lv_clamp_scroll(lv, vp_h);
-                if (out_repaint) *out_repaint = true;
-                return true;
-            }
+        bool inside = ev->kind == IM_INPUT_POINTER_MOVE && lv_rect_contains(bounds, lx, ly);
+        if (ev->kind == IM_INPUT_POINTER_MOVE && lv->pointer_pressed && ev->pointer_id == lv->active_pointer_id &&
+            ev->device == IM_DEVICE_TOUCH && on_touch(lv, ly, vp_h, out_repaint)) {
+            return true;
         }
         uint32_t next_hover = inside ? lv_hit_row(lv, bounds, ly) : IM_LISTVIEW_NO_INDEX;
         if (next_hover != lv->hovered_index) {
@@ -526,6 +515,7 @@ bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect
     }
 
     case IM_INPUT_POINTER_DOWN: {
+        if (ev->device == IM_DEVICE_PEN && !on_pen(ev)) return false;
         if (!lv_rect_contains(bounds, lx, ly)) return false;
         if (focus && lv->node) {
             bool destroyed = false;
@@ -557,6 +547,7 @@ bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect
         lv->pointer_pressed = false;
         lv->touch_dragging = false;
         lv->pressed_index = IM_LISTVIEW_NO_INDEX;
+        if (ev->device == IM_DEVICE_TOUCH) lv->hovered_index = IM_LISTVIEW_NO_INDEX;
         if (!was_drag && lv_rect_contains(bounds, lx, ly)) {
             uint32_t up_idx = lv_hit_row(lv, bounds, ly);
             if (up_idx != IM_LISTVIEW_NO_INDEX && up_idx == pressed) {
@@ -574,6 +565,16 @@ bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect
         return true;
     }
 
+    default:
+        return false;
+    }
+}
+
+static bool on_key(im_listview *lv, const im_input_event *ev, im_rect bounds, uint32_t now_ms, bool *out_repaint) {
+    (void)now_ms;
+    im_fixed vp_h = bounds.bottom - bounds.top;
+
+    switch (ev->kind) {
     case IM_INPUT_KEY_DOWN: {
         if (lv->row_count == 0u) return false;
         bool ctrl = (ev->mods & IM_INPUT_MOD_CTRL) != 0u;
@@ -642,6 +643,37 @@ bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect
     default:
         return false;
     }
+}
+
+bool im_listview_handle_event(im_listview *lv, const im_input_event *ev, im_rect bounds, im_fixed scale,
+                              im_focus_manager *focus, uint32_t now_ms, bool *out_repaint) {
+    (void)now_ms;
+    if (out_repaint) *out_repaint = false;
+    if (!lv || !ev) return false;
+
+    if (ev->kind == IM_INPUT_FOCUS_LOST || ev->kind == IM_INPUT_POINTER_CANCEL) {
+        if (ev->kind == IM_INPUT_POINTER_CANCEL && (lv->pointer_pressed || lv->touch_dragging) &&
+            ev->pointer_id != lv->active_pointer_id) {
+            return false;
+        }
+        bool had = lv->pointer_pressed || lv->touch_dragging;
+        lv->pointer_pressed = false;
+        lv->touch_dragging = false;
+        lv->pressed_index = IM_LISTVIEW_NO_INDEX;
+        if (ev->kind == IM_INPUT_FOCUS_LOST) {
+            lv->hovered_index = IM_LISTVIEW_NO_INDEX;
+            return false;
+        }
+        if (had && out_repaint) *out_repaint = true;
+        return had;
+    }
+
+    if (!lv_is_enabled(lv)) return false;
+
+    if (ev->kind == IM_INPUT_KEY_DOWN || ev->kind == IM_INPUT_KEY_UP || ev->kind == IM_INPUT_TEXT) {
+        return on_key(lv, ev, bounds, now_ms, out_repaint);
+    }
+    return on_pointer(lv, ev, bounds, scale, focus, now_ms, out_repaint);
 }
 
 void im_listview_draw(im_listview *lv, im_surface *surface, im_rect bounds, uint32_t now_ms) {

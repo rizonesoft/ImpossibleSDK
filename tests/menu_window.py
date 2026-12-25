@@ -19,6 +19,7 @@ def state_matrix(specs):
     }
     expected = {(control, state, False) for control, names in required.items() for state in names.split()}
     expected.add(("MenuFlyoutItem", "Normal", True))
+    expected.add(("MenuFlyoutItem", "KeyboardFocus", False))    # opened by a key, before the first arrow
     actual = {(s["children"][0]["control"], s["state"],
                any(r["control"] == "MenuFlyoutSeparator" for r in s["children"])) for s in specs.values()}
     if actual != expected or len({s["id"] for s in specs.values()}) != len(specs) or len(specs) != len(expected):

@@ -80,7 +80,10 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_CONTENT_DIALOG = 23,
     IM_ENGINE_TEMPLATE_SCROLL_VIEW = 24,
     IM_ENGINE_TEMPLATE_SCROLL_VIEWER = 25,
-    IM_ENGINE_TEMPLATE_SCROLL_BAR = 33
+    IM_ENGINE_TEMPLATE_REPEAT_BUTTON = 26,
+    IM_ENGINE_TEMPLATE_TOGGLE_BUTTON = 27,
+    IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON = 28,
+    IM_ENGINE_TEMPLATE_SCROLL_BAR = 36
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
@@ -183,6 +186,25 @@ typedef struct im_input_event {
     bool wheel_is_precise;       /* true for high-resolution wheel or precision touchpad sub-detent deltas */
     bool key_repeat;             /* true on IM_INPUT_KEY_DOWN when the key was already down before the message */
 } im_input_event;
+
+/* Whether a pen touches with its tip: its barrel button is the secondary button, and neither its eraser nor its other end presses. */
+static inline bool im_input_pen_is_tip(const im_input_event *ev) {
+    return !(ev->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS) ||
+           !(ev->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER | IM_PEN_FLAG_INVERTED));
+}
+
+#ifndef IM_TOUCH_MIN_DIP
+/* The least that a finger can touch, in units, around a control that is smaller: for the router and for each control. */
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
+/* The rectangle that a finger reaches around bounds: at least `least` units wide and high, from the middle. */
+static inline im_rect im_touch_target(im_rect bounds, im_fixed least) {
+    im_fixed dx = least - (bounds.right - bounds.left), dy = least - (bounds.bottom - bounds.top);
+    if (dx > 0) { bounds.left -= dx / 2; bounds.right = bounds.left + least; }
+    if (dy > 0) { bounds.top -= dy / 2; bounds.bottom = bounds.top + least; }
+    return bounds;
+}
 
 /* Validate that an opaque state buffer of storage_bytes with storage_align satisfies the active engine. */
 bool im_engine_state_validate(size_t storage_bytes, size_t storage_align);

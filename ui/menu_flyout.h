@@ -59,6 +59,7 @@ typedef struct im_menu_flyout {
     uint32_t now_ms;
     size_t depth;
     bool preparing;
+    bool keyed; /* The last input was a key: a submenu that opens, and the item that takes the focus back, show their frame. */
 } im_menu_flyout;
 
 /* Origin of a context request, before placement adjusts its logical anchor. */
@@ -89,6 +90,10 @@ bool im_menu_context_frame(im_menu_context *context, uint32_t now_ms);
 
 /* Open an attached menu. The anchor and work area share the popup manager's coordinate system. */
 bool im_menu_flyout_open(im_menu_flyout *flyout, im_rect anchor, uint32_t now_ms);
+
+/* Give an open menu and its submenus the colours of a new theme, and the next opening too. Focus, selection and scroll place stay.
+   Returns false, with nothing changed, for a palette without a valid theme. */
+bool im_menu_flyout_set_palette(im_menu_flyout *flyout, const im_palette *palette);
 
 /* Dismiss all descendants, restore owner focus and unsubscribe command observers. */
 void im_menu_flyout_close(im_menu_flyout *flyout);

@@ -372,6 +372,7 @@ public partial class App : Application
             results["highlight"] = GetSysColor(13);
             results["highlight_text"] = GetSysColor(14);
             results["gray_text"] = GetSysColor(17);
+            results["link"] = GetSysColor(26);
 
             var items = new (string id, FrameworkElement el, int w, int h)[]
             {
@@ -1068,6 +1069,9 @@ public partial class App : Application
                 searchSlot.Children.Add(new Image { Source = searchIcon, Width = 16, Height = 16, IsHitTestVisible = false,
                     HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,0,8,0) });
                 contentBar.Content = searchSlot;
+                break;
+            case "AutomationProperties.Name":
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(el, val.GetString() ?? "");
                 break;
             case "Content":
                 if (el is ContentControl cc) cc.Content = val.GetString() ?? "";
@@ -2459,6 +2463,11 @@ public partial class App : Application
             {
                 entry["is_checked"] = tbEl.IsChecked;
             }
+            if (element.GetType() is var kind && (kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.RepeatButton) ||
+                kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton) || kind == typeof(HyperlinkButton)))
+            {
+                entry["peer_class"] = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element).GetClassName();
+            }
             if (element is Microsoft.UI.Xaml.Controls.Primitives.RangeBase rbEl)
             {
                 entry["range_value"] = rbEl.Value;
@@ -2542,7 +2551,7 @@ public partial class App : Application
             }
             if (string.Equals(spec.CaseGroup, "popup_flyout", StringComparison.Ordinal))
             {
-                entry["popup_flyout"] = await ProbePopupFlyoutAsync(innerFrame);
+                entry["popup_flyout"] = await ProbePopupFlyoutAsync(window, innerFrame, spec.Items);
             }
             if (hostedCaption)
             {
@@ -5088,90 +5097,139 @@ public partial class App : Application
         };
     }
 
-    private static async Task<Dictionary<string, object?>> ProbePopupFlyoutAsync(Grid innerFrame)
+    /// <summary>
+    /// The sides of four flyouts and where the focus goes. Every step waits for the event of WinUI itself: until 2026-12-25 it went on
+    /// after half a second, and on a busy machine a flyout that opened later was told as one that never did. An event that does not
+    /// come in 15 seconds ends the probe with its name, its flyout and all that happened before it, and the window is left as it was. A test
+    /// plants what it wants to see: "late Opened Bottom" passes that event on after 900 ms, "no Closed Left" never, "no Closed Left in 2"
+    /// waits for it 2 seconds only, and "throw Right" fails while that flyout is measured.
+    /// </summary>
+    private static async Task<Dictionary<string, object?>> ProbePopupFlyoutAsync(Window window, Grid innerFrame, IList<string>? plants)
     {
         var prevChildren = innerFrame.Children.ToList();
-        innerFrame.Children.Clear();
         var host = new Canvas { Width = 640, Height = 440 };
         var anchor = new Button { Content = "Anchor", Width = 100, Height = 36 };
         Canvas.SetLeft(anchor, 270);
         Canvas.SetTop(anchor, 200);
         host.Children.Add(anchor);
-        innerFrame.Children.Add(host);
-        innerFrame.UpdateLayout();
-        await Task.Delay(30);
 
-        var placements = new List<Dictionary<string, object?>>();
-        var modes = new (string Name, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode Mode)[]
-        {
-            ("Top", Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top),
-            ("Bottom", Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom),
-            ("Left", Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Left),
-            ("Right", Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Right),
-        };
-        foreach (var m in modes)
-        {
-            var innerBtn = new Button { Content = "Inside", Width = 96, Height = 32 };
-            var flyout = new Flyout { Content = innerBtn, Placement = m.Mode };
-            var openedTcs = new TaskCompletionSource<bool>();
-            var closedTcs = new TaskCompletionSource<bool>();
-            flyout.Opened += (_, _) => openedTcs.TrySetResult(true);
-            flyout.Closed += (_, _) => closedTcs.TrySetResult(true);
-            flyout.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Placement = m.Mode });
-            await Task.WhenAny(openedTcs.Task, Task.Delay(500));
-            await Task.Delay(40);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var trace = new List<string>();
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        string Focused() => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(innerFrame.XamlRoot) is ContentControl on ? on.Content?.ToString() ?? "" : "none";
+        void Note(string what) => trace.Add($"{sw.ElapsedMilliseconds} ms {what}, focus {Focused()}, " +
+            (GetForegroundWindow() == hwnd ? "in front" : $"{Script.InFront()} in front"));
 
-            var aPt = anchor.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
-            var fPt = innerBtn.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
-            placements.Add(new Dictionary<string, object?>
+        bool Planted(string what) => plants?.Any(plant => plant == what || plant == what + " in 2") == true;
+
+        // One flyout: opened, looked at while it is open, and closed.
+        async Task Show(string name, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode mode, Button inside, List<string>? told, Action look)
+        {
+            var flyout = new Flyout { Content = inside, Placement = mode };
+            TaskCompletionSource Event(string which)
             {
-                ["mode"] = m.Name,
-                ["anchor_left"] = (int)Math.Round(aPt.X),
-                ["anchor_top"] = (int)Math.Round(aPt.Y),
-                ["anchor_right"] = (int)Math.Round(aPt.X + anchor.ActualWidth),
-                ["anchor_bottom"] = (int)Math.Round(aPt.Y + anchor.ActualHeight),
-                ["flyout_left"] = (int)Math.Round(fPt.X),
-                ["flyout_top"] = (int)Math.Round(fPt.Y),
-                ["flyout_right"] = (int)Math.Round(fPt.X + innerBtn.ActualWidth),
-                ["flyout_bottom"] = (int)Math.Round(fPt.Y + innerBtn.ActualHeight),
-                ["opened"] = openedTcs.Task.IsCompleted,
-            });
-            flyout.Hide();
-            await Task.WhenAny(closedTcs.Task, Task.Delay(500));
-            await Task.Delay(25);
+                var came = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                async void Tell(object? sender, object args)
+                {
+                    Note($"{which} {name}");
+                    if (Planted($"no {which} {name}")) return;
+                    if (Planted($"late {which} {name}"))
+                    {
+                        await Task.Delay(900);
+                        Note($"{which} {name} passed on late");
+                    }
+                    told?.Add(which.ToLowerInvariant());
+                    came.TrySetResult();
+                }
+                if (which == "Opened") flyout.Opened += Tell; else flyout.Closed += Tell;
+                return came;
+            }
+            async Task Until(TaskCompletionSource came, string which)
+            {
+                int seconds = plants?.Contains($"no {which} {name} in 2") == true ? 2 : 15;
+                if (await Task.WhenAny(came.Task, Task.Delay(seconds * 1000)) != came.Task)
+                {
+                    Note($"no {which} {name}");
+                    throw new TimeoutException($"flyout {name}: no {which} in {seconds} s");
+                }
+            }
+            var opened = Event("Opened");
+            var closed = Event("Closed");
+            try
+            {
+                Note($"ShowAt {name}");
+                flyout.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Placement = mode });
+                await Until(opened, "Opened");
+                await Task.Delay(40);
+                Note($"look {name}");
+                if (Planted($"throw {name}")) throw new InvalidOperationException($"flyout {name}: planted");
+                look();
+                Note($"Hide {name}");
+                flyout.Hide();
+                await Until(closed, "Closed");
+                await Task.Delay(40);
+            }
+            finally
+            {
+                flyout.Hide();
+            }
         }
 
-        // Interaction & focus log: focus anchor -> open flyout -> focus moves inside -> hide -> closed fires -> focus returns.
+        var placements = new List<Dictionary<string, object?>>();
         var focusEvents = new List<string>();
-        anchor.Focus(FocusState.Programmatic);
-        await Task.Delay(20);
-        var focusBtn = new Button { Content = "FocusItem", Width = 96, Height = 32 };
-        var focusFlyout = new Flyout { Content = focusBtn, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
-        var fOpenTcs = new TaskCompletionSource<bool>();
-        var fCloseTcs = new TaskCompletionSource<bool>();
-        focusFlyout.Opened += (_, _) => { focusEvents.Add("opened"); fOpenTcs.TrySetResult(true); };
-        focusFlyout.Closed += (_, _) => { focusEvents.Add("closed"); fCloseTcs.TrySetResult(true); };
-        focusFlyout.ShowAt(anchor);
-        await Task.WhenAny(fOpenTcs.Task, Task.Delay(500));
-        await Task.Delay(40);
-        var focusedWhileOpen = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(innerFrame.XamlRoot);
-        bool focusMovedIn = ReferenceEquals(focusedWhileOpen, focusBtn) || !ReferenceEquals(focusedWhileOpen, anchor);
-        focusFlyout.Hide();
-        await Task.WhenAny(fCloseTcs.Task, Task.Delay(500));
-        await Task.Delay(40);
-        var focusedAfterClose = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(innerFrame.XamlRoot);
-        bool focusReturned = ReferenceEquals(focusedAfterClose, anchor);
-
-        innerFrame.Children.Clear();
-        foreach (var ch in prevChildren) innerFrame.Children.Add(ch);
-
-        return new Dictionary<string, object?>
+        var result = new Dictionary<string, object?> { ["placements"] = placements, ["focus_events"] = focusEvents, ["trace"] = trace };
+        try
         {
-            ["placements"] = placements,
-            ["focus_events"] = focusEvents,
-            ["focus_moved_in"] = focusMovedIn,
-            ["focus_returned"] = focusReturned,
-        };
+            innerFrame.Children.Clear();
+            innerFrame.Children.Add(host);
+            innerFrame.UpdateLayout();
+            await Task.Delay(30);
+            foreach (var mode in new[] { Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom,
+                                         Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Left, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Right })
+            {
+                var inside = new Button { Content = "Inside", Width = 96, Height = 32 };
+                await Show(mode.ToString(), mode, inside, null, () =>
+                {
+                    var aPt = anchor.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+                    var fPt = inside.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+                    placements.Add(new Dictionary<string, object?>
+                    {
+                        ["mode"] = mode.ToString(),
+                        ["anchor_left"] = (int)Math.Round(aPt.X),
+                        ["anchor_top"] = (int)Math.Round(aPt.Y),
+                        ["anchor_right"] = (int)Math.Round(aPt.X + anchor.ActualWidth),
+                        ["anchor_bottom"] = (int)Math.Round(aPt.Y + anchor.ActualHeight),
+                        ["flyout_left"] = (int)Math.Round(fPt.X),
+                        ["flyout_top"] = (int)Math.Round(fPt.Y),
+                        ["flyout_right"] = (int)Math.Round(fPt.X + inside.ActualWidth),
+                        ["flyout_bottom"] = (int)Math.Round(fPt.Y + inside.ActualHeight),
+                    });
+                });
+            }
+
+            // Focus the anchor, open: the focus moves inside; close: it returns. The three are told by the text of what has it.
+            anchor.Focus(FocusState.Programmatic);
+            await Task.Delay(20);
+            var focusBtn = new Button { Content = "FocusItem", Width = 96, Height = 32 };
+            var focus = new List<string> { Focused() };
+            result["focus"] = focus;
+            await Show("Focus", Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom, focusBtn, focusEvents, () => focus.Add(Focused()));
+            focus.Add(Focused());
+        }
+        catch (Exception why)
+        {
+            result["failed"] = why.Message;
+        }
+        finally
+        {
+            innerFrame.Children.Clear();
+            foreach (var ch in prevChildren) innerFrame.Children.Add(ch);
+        }
+        int Open() => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(innerFrame.XamlRoot).Count;
+        for (int n = 0; n < 100 && Open() > 0; ++n) await Task.Delay(50);
+        result["popups_left"] = Open();
+        result["restored"] = innerFrame.Children.SequenceEqual(prevChildren);
+        return result;
     }
 
     /// <summary>

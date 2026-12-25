@@ -1,4 +1,5 @@
 """Impossible UI draws what it should, and stays something the OS can take."""
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -492,6 +493,41 @@ class Generated(unittest.TestCase):
                 "STATE ReorderedPlaceholder: setters=0 anims=1",
                 "STATE DragOver: setters=0 anims=1",
                 "TRANSITION * -> NotDragging dur=200ms anims=0",
+            ],
+            "DefaultRepeatButtonStyle (RepeatButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
+                "ELEM[1] parent=0 IM_ELEM_BRUSH_TRANSITION name=-",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=3",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=3",
+            ],
+            "DefaultToggleButtonStyle (ToggleButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
+                "ELEM[1] parent=0 IM_ELEM_BRUSH_TRANSITION name=-",
+                "GROUP CommonStates: states=12 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=3",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=3",
+                "STATE Checked: setters=0 anims=4",
+                "STATE CheckedPointerOver: setters=0 anims=4",
+                "STATE CheckedPressed: setters=0 anims=4",
+                "STATE CheckedDisabled: setters=0 anims=3",
+                "STATE Indeterminate: setters=0 anims=3",
+                "STATE IndeterminatePointerOver: setters=0 anims=3",
+                "STATE IndeterminatePressed: setters=0 anims=3",
+                "STATE IndeterminateDisabled: setters=0 anims=3",
+            ],
+            "DefaultHyperlinkButtonStyle (HyperlinkButton)": [
+                "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
+                "ELEM[1] parent=0 IM_ELEM_BRUSH_TRANSITION name=-",
+                "GROUP CommonStates: states=4 transitions=0",
+                "STATE Normal: setters=0 anims=0",
+                "STATE PointerOver: setters=0 anims=3",
+                "STATE Pressed: setters=0 anims=3",
+                "STATE Disabled: setters=0 anims=3",
             ],
             "DefaultToolTipStyle (ToolTip)": [
                 "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=LayoutRoot",
@@ -3407,8 +3443,8 @@ class ReferenceHarness(unittest.TestCase):
             )
             control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
-                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "RepeatButton",
-                               "ScrollBar", "ScrollView", "ScrollViewer")
+                               "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
+                               "RepeatButton", "ToggleButton", "HyperlinkButton")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4142,6 +4178,22 @@ class Drawing(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_probe_crispness(r4_s15_case, upscaled)
 
+    def test_every_menu_of_the_reference_is_drawn_at_its_largest(self):
+        # The live comparison is the only other place that notices a picture larger than control-shots draws.
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from menu_window import state_matrix
+        tallest = max((s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/menu.json")) if s["scale"] == 3),
+                      key=lambda s: s["frame"]["height"])
+        width, height = tallest["frame"]["width"] * 3, tallest["frame"]["height"] * 3
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            source = Path(tmp) / "menu.txt"
+            source.write_text("\n".join([*self._spec_to_control_file_kv(tallest, width, height, ["FF000000"] * 7,
+                                                                         [f"font={ref_run.to_win_path(ROOT / 'fonts/selawk.ttf')}"]), ""]), encoding="utf-8")
+            ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), "--control-file", ref_run.to_win_path(source)],
+                                       capture_output=True, timeout=300)
+        self.assertEqual((ours.returncode, len(ours.stdout)), (0, width * height * 4), ours.stderr)
+
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
         ours = private_desktop.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=300, check=True).stdout
@@ -4381,6 +4433,107 @@ class Drawing(unittest.TestCase):
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
                                             ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
+
+    def test_every_button_frame_is_drawn_and_a_wrong_one_is_noticed(self):
+        """All that the live comparison asks for, before a real button has to be there, and what that comparison refuses."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        import button_window as bw
+        inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
+        rows = [r for r in bw.state_matrix(inputs) if r["scale"] == 2]
+        self.assertEqual(len(rows), 26 * 3)
+        for node in (n for spec in inputs.values() for n in bw._nodes(spec) if n["control"] == "PathIcon"):
+            self.assertEqual((node["properties"]["Width"], node["properties"]["Data"]), bw.symbol(1))
+        colors = ["FF0078D4", "FF4CC2FF", "FF60CDFF", "FF99EBFF", "FF005FB8", "FF003E92", "FF001A68"]
+        contrast = ["FF000000", "FFFFFFFF", "FF000000", "FFFFFF00", "FF1AEBFF", "FF000000", "FF3FF23F"]
+        shown = {}
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            def draw(row):
+                path = Path(folder) / (row["id"] + ".txt")
+                kv = self._spec_to_control_file_kv(row, 400, 128, contrast if row["theme"] == "Contrast" else colors,
+                                                   ["font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf")])
+                path.write_text("\n".join([*kv, *bw.lines(row, "8080FF"), ""]), encoding="utf-8")
+                return private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)],
+                                           capture_output=True, timeout=300)
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                every = list(pool.map(draw, rows))
+            for row, done in zip(rows, every):
+                self.assertEqual(done.returncode, 0, row["id"])
+                shown[row["id"]] = done.stdout[-400 * 128 * 4:]
+                self.assertEqual(done.stdout[:-400 * 128 * 4].count(b"\0"), 7, row["id"])
+            plain = {**next(r for r in rows if r["id"] == "repeat_button-Normal-Dark-200"), "properties": {"Width": 140, "Height": 32}}
+            empty = draw(plain).stdout[-400 * 128 * 4:]
+        by_id = {row["id"]: row for row in rows}
+        # Where the text of a repeat button stands, as WinUI's record of the layout would say it.
+        text = {"Type": "TextBlock", "Name": "", "Rect": {"X": 74, "Y": 22, "Width": 52, "Height": 20}, "Children": []}
+        record = {"layout": {"Type": "Grid", "Name": "", "Rect": {}, "Children": [text]}}
+        for theme in ("Dark", "Light", "Contrast"):
+            name = f"repeat_button-Normal-{theme}-200"
+            real = shown[name]
+            bw.check_pixels(by_id[name], real, real, record)
+            wrong = [f"repeat_button-{state}-{theme}-200" for state in ("PointerOver", "Pressed", "Disabled", "Focus")]
+            wrong.append(f"toggle_button-Checked-{theme}-200")
+            for other in wrong:
+                with self.subTest(theme=theme, other=other), self.assertRaises(AssertionError):
+                    bw.check_pixels(by_id[name], real, shown[other], record)
+        real = shown["repeat_button-Normal-Dark-200"]
+        for name, other in (("moved 3 pixels", real[-12:] + real[:-12]), ("no text", empty)):
+            with self.subTest(name), self.assertRaises(AssertionError):
+                bw.check_pixels(by_id["repeat_button-Normal-Dark-200"], real, other, record)
+
+    def test_button_beside_stored_winui_at_every_scale(self):
+        """What the live comparison asks of the pixels around the content, on real pictures: a button of the kit passes at every scale, and one
+        that is hovered, or a pixel away, does not."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from button_window import check_around
+        folder = ROOT / "tests/reference"
+        names = [f"button-Normal-{theme}{scale}" for theme in ("Dark", "Light") for scale in ("", "-s150", "-s200", "-s300")]
+        rows = {c["id"]: c for c in ref_run.open_reference_manifest(folder)["cases"]}
+        manifest, frames = ref_run.read_reference_snapshot(folder, filenames=[rows[n]["file"] for n in names])
+        accents = [manifest["accents"][k] for k in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3", "AccentDark1", "AccentDark2", "AccentDark3")]
+        specs = ref_run.load_case_specs(ROOT / "reference/cases/button.json")
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as tmp:
+            for name in names:
+                spec, row = specs[name], rows[name]
+                shots = []
+                for state in ("Normal", "PointerOver"):
+                    path = Path(tmp) / "one.txt"
+                    path.write_text("\n".join([*self._spec_to_control_file_kv({**spec, "state": state}, row["width"], row["height"], accents, []), ""]), encoding="utf-8")
+                    done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)], capture_output=True, timeout=300)
+                    self.assertEqual(done.returncode, 0, name)
+                    shots.append(done.stdout[-row["width"] * row["height"] * 4:])
+                real = frames[row["file"]]
+                check_around(spec, real, shots[0])
+                for other in (shots[1], shots[0][row["width"] * 4:] + shots[0][:row["width"] * 4]):
+                    with self.subTest(name), self.assertRaises(AssertionError):
+                        check_around(spec, real, other)
+
+    def test_button_input_is_told_as_the_script_goes(self):
+        """The four scripts of the live comparison on the kit's buttons, with what the pinned source says of each step."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        from button_window import check_script, script_lines
+        specs = {k: v for k, v in ref_run.load_case_specs(ROOT / "reference/cases/buttons.json").items() if k.startswith("buttons-script-")}
+        self.assertEqual(len(specs), 4)
+        # Mouse, Space, Enter, finger and pen click; the barrel button, another key, Escape and leaving do not. A repeat button clicks as it goes down.
+        clicks = {"RepeatButton": [0, 2, 3, 4, 5, 8, 11, 14, 17, 20]}
+        toggles = ["Checked", "Indeterminate", "Unchecked"] * 2
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "script.txt"
+            for name, spec in specs.items():
+                kind, want = spec["control"], []
+                for n, step in enumerate(clicks.get(kind, [0, 2, 3, 4, 5, 23])):
+                    want += [{"Step": f"{step}:x", "Event": e} for e in ([toggles[n]] if kind == "ToggleButton" else []) + ["Click"]]
+                path.write_text("\n".join([*self._spec_to_control_file_kv(spec, 200, 64, ["FF000000"] * 7, []), *script_lines(spec), ""]), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)],
+                                           capture_output=True, timeout=300)
+                self.assertEqual(done.returncode, 0, name)
+                record = {"is_checked": False, "script_log": {"Events": want, "FinalState": {"focused": "x"}}}
+                check_script(spec, done.stdout, record)
+                record["script_log"]["Events"] = want[:-1]
+                with self.assertRaises(AssertionError):
+                    check_script(spec, done.stdout, record)
 
     def test_title_bar_requires_the_actual_state(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -10436,6 +10589,10 @@ class FirstFourControls(unittest.TestCase):
         )
         self.assertEqual(gof.returncode, 0, gof.stdout + gof.stderr)
 
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--buttons", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --buttons: ok", page.stdout)
+
         caption = private_desktop.run(
             [str(BUILD / "gallery.exe"), "--title-bar", "--walk-caption", "--one-frame"],
             capture_output=True, text=True, timeout=300,
@@ -10680,7 +10837,7 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
             "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
             "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
@@ -10838,6 +10995,52 @@ class ControlsAudit(unittest.TestCase):
 
 class ControlsContractTests(unittest.TestCase):
     """Unconditional verification for D05 T01 S1: pinned inventory, control contract, scaffolding, WinUI coverage, and OS roadmap mapping."""
+
+    def test_an_inventory_id_counts_in_a_table_that_the_peer_reads(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        table = "static const struct { const char *inventory_id, *name; } kinds[] = {\n    { IM_X_INVENTORY_ID, \"X\" },\n    { IM_Y_INVENTORY_ID, \"Y\" }\n};\n"
+        reads = check_control._gives_inventory_id
+        self.assertTrue(reads("", "desc.inventory_id = IM_X_INVENTORY_ID;", "IM_X_INVENTORY_ID"))
+        self.assertTrue(reads(table, "desc.inventory_id = kinds[x->kind].inventory_id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.inventory_id = other[x->kind].inventory_id;", "IM_X_INVENTORY_ID"))
+        self.assertFalse(reads(table, "desc.inventory_id = kinds[x->kind].inventory_id;", "IM_Z_INVENTORY_ID"))
+        button = (ROOT / "ui/controls/button.c").read_text(encoding="utf-8")
+        peer = check_control.find_c_func_body(button, "im_button_create_peer")
+        self.assertTrue(reads(button, peer, "IM_BUTTON_INVENTORY_ID"))
+        for lost in ("NULL", "peer_kinds[btn->kind].class_name"):  # the class still comes from the table
+            self.assertFalse(reads(button, peer.replace("peer_kinds[btn->kind].inventory_id", lost), "IM_BUTTON_INVENTORY_ID"))
+
+    def test_only_what_a_fault_touches_is_compiled_again(self):
+        sys.path.insert(0, str(ROOT))
+        from tests import test_control_scroll_view as control
+        real, made = subprocess.run, []
+
+        def counted(command, **more):
+            made.extend(str(part) for part in command if str(part).endswith(".c") and "-c" in command)
+            return real(command, **more)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, kept = Path(folder) / "root", Path(folder) / "kept"
+            for part in ("ui", "parts/unicode", "tests/fixtures", "samples/gallery"):
+                shutil.copytree(ROOT / part, root / part)
+            changed = root / "ui/controls/button.c"
+            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
+                    mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=str(kept)):
+                (Path(folder) / "out").mkdir()
+                kept.mkdir()
+                control.built("button_kinds", Path(folder) / "out")
+                first = len(made)
+                made.clear()
+                changed.write_text(changed.read_text(encoding="utf-8") + "\nint im_changed_here;\n", encoding="utf-8")
+                control.built("button_kinds", Path(folder) / "out")
+                self.assertEqual(sorted(Path(p).as_posix().rsplit("root/", 1)[1] for p in made), ["ui/controls/button.c"])
+                self.assertGreater(first, 20)
+                made.clear()
+                header = root / "ui/engine.h"
+                header.write_text(header.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+                control.built("button_kinds", Path(folder) / "out")
+                self.assertEqual(len(made), first)
 
     def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
         sys.path.insert(0, str(ROOT / "tools"))
@@ -11729,7 +11932,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 71 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -11747,6 +11950,7 @@ class ControlsContractTests(unittest.TestCase):
                 "tests/test_control_title_bar.py", "tests/test_live.py", "tests/fixtures/test_windows.c",
                 "tests/fixtures/menu.c", "tests/test_control_menu.py",
                 "ui/controls/content_dialog.c", "tests/fixtures/content_dialog.c", "tests/test_control_content_dialog.py",
+                "ui/controls/button.h", "tests/fixtures/button_kinds.c", "tests/test_control_button.py",
             ):
                 dst = tr / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -11786,6 +11990,17 @@ class ControlsContractTests(unittest.TestCase):
             )
             self.assertNotEqual(r3.returncode, 0, "missing required S3 answer must fail check_roadmap.py")
             self.assertIn("missing detailed answer", r3.stderr)
+
+            # An answer whose text is taken out, in the button family -> fails.
+            emptied = re.sub(r"(?m)^(- `[^`]*-19-fluent-component-library\.md::S2::4::[^`]*` -> `[^`]*` \[test\]:) .*$", r"\1 ", orig_ans)
+            self.assertNotEqual(emptied, orig_ans)
+            ans_path.write_text(emptied, encoding="utf-8")
+            r_empty = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
+                capture_output=True, text=True, timeout=300,
+            )
+            self.assertNotEqual(r_empty.returncode, 0, "an emptied answer must fail check_roadmap.py")
+            self.assertIn("::S2::4::", r_empty.stderr)
 
             # Fault 4: swap two detailed answer bodies while keeping keys -> fails.
             lines_orig = orig_ans.splitlines()

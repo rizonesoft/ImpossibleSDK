@@ -277,6 +277,11 @@ static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im
     }
 
     if (eff_dip.right <= eff_dip.left || eff_dip.bottom <= eff_dip.top) return;
+    im_surface dressed = *surface;
+    if (e->desc.palette) {
+        dressed.palette = *e->desc.palette;
+        surface = &dressed;
+    }
     int64_t slide_y = ((int64_t)(IM_ONE - prog) * (int64_t)(8 * IM_ONE) + (IM_ONE / 2)) >> 16;
     im_rect r = {
         (im_fixed)(((int64_t)eff_dip.left * (int64_t)dpi) >> 16),
@@ -292,7 +297,13 @@ static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im
     im_shadow_cache *sc = mgr->shadow_cache_ready ? &mgr->shadow_cache : NULL;
     (void)im_shadow_draw(surface, sc, r, rr, elev);
 
-    if (e->desc.use_acrylic && alpha_scale == 255u) {
+    bool acrylic = e->desc.use_acrylic && host_trans && surface->palette.theme != IM_CONTRAST;
+    uint32_t own = acrylic || surface->palette.theme == IM_CONTRAST ? 0u
+                 : surface->palette.theme == IM_LIGHT ? e->desc.fallback_light : e->desc.fallback_dark;
+    if (own) {
+        uint32_t fa = ((own >> 24) * alpha_scale + 127u) / 255u;
+        im_fill_argb(surface, r, rr, (fa << 24) | (own & 0x00FFFFFFu));
+    } else if (e->desc.use_acrylic && alpha_scale == 255u) {
         (void)im_material_draw(surface, NULL, r, rr, IM_MATERIAL_ACRYLIC_IN_APP, NULL, &surface->palette, host_trans, host_trans);
     } else {
         uint32_t fill_base = im_brush_over(&surface->palette,

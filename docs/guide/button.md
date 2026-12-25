@@ -1,4 +1,4 @@
-<!-- page: group="Impossible UI" order=1 sources=ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/listview.h,ui/sources.json,ui/draw.c,tests/test_ui.py,reference/App.xaml.cs,tests/reference/cases.json,tests/fixtures/control_shots.c,tools/winui/resources.py,reference/Menu.cs,tests/menu_window.py,ui/controls/menu.c reviewed=2026-12-23 -->
+<!-- page: group="Impossible UI" order=1 sources=ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/listview.h,ui/sources.json,ui/draw.c,tests/test_ui.py,reference/App.xaml.cs,tests/reference/cases.json,tests/fixtures/control_shots.c,tools/winui/resources.py,reference/Menu.cs,tests/menu_window.py,ui/controls/menu.c,samples/gallery/buttons.c,reference/cases/buttons.json,tests/button_window.py,tests/fixtures/button_callers.c reviewed=2026-12-25 -->
 # How a control is compared
 
 How do we know it looks like Windows 11? A small program draws the same control with real WinUI 3, and the tests compare the two pixel by pixel.
@@ -26,6 +26,53 @@ The `test_buttons_match_real_winui` test in `tests/test_ui.py` checks these limi
 ```c from=tests/fixtures/control_shots.c
                 im_draw_button(&surface, (im_rect){20 * pad, 16 * pad, 140 * pad, 48 * pad}, (im_button_style)style, (im_button_state)state);
 ```
+
+## Which kinds of button are there?
+
+One type, `im_button`, is four kinds. `im_button_init_kind` picks one, and `im_button_init` still gives the standard button.
+
+| Kind | What it does |
+| --- | --- |
+| `IM_BUTTON_KIND_STANDARD` | Clicks as the pointer, Space or Enter is let go. It has the accent and the subtle style too |
+| `IM_BUTTON_KIND_REPEAT` | Clicks as it goes down, again after 500 ms, and then every 33 ms while it is held |
+| `IM_BUTTON_KIND_TOGGLE` | Goes from off to on, and to a third state where you allow one, before it tells the click |
+| `IM_BUTTON_KIND_HYPERLINK` | Gives its address to your function after the click |
+
+Run `gallery --buttons` to try all four. The text of every kind can have a symbol before it, and `im_button_set_name` names a symbol that stands alone for a screen reader. Keep the memory of a label, a name and an address until you set another: the button does not copy them.
+
+A repeat button ends its own repeating when your click disables it. The click that disables a button is still finished, with its command and address, as in WinUI, so you can disable a button in its click against a second one. This is the gallery's, which counts to ten:
+
+```c from=samples/gallery/buttons.c
+    page->count++;
+    if (page->count == GALLERY_MOST) im_button_set_enabled(button, false, page->now); /* ends the repeating too */
+```
+
+A hyperlink button opens nothing by itself. Your function gets the address, and what it returns stays in `open_result`, so your program can say that a link was refused:
+
+```c from=samples/gallery/buttons.c
+    if (page->buttons[GALLERY_TOGGLE].check != IM_BUTTON_ON) {
+        link_says(page, REFUSED, IM_NOTIFY_ACTION_ABORTED);
+        return false;
+    }
+    page->opened = address; /* a program would hand it to the system here */
+    link_says(page, OPENED, IM_NOTIFY_ACTION_COMPLETED);
+    return true;
+```
+
+Tell a screen reader too, with what the user can do about it. The gallery sets the link's help text and raises a notification:
+
+```c from=samples/gallery/buttons.c
+    (void)im_peer_set_help_text(&page->peers, link, text, length(text));
+    (void)im_peer_raise_notification(&page->peers, link, kind, IM_NOTIFY_MOST_RECENT, text, length(text), "link");
+```
+
+A command of `ui/command.h` gives a button its label, its symbol and whether it can be used. While it can not, a screen reader reads the command's description as the reason. Enter reaches the default button of a scope from anywhere on the page, unless the button with the focus takes it:
+
+```c from=samples/gallery/buttons.c
+    im_button_scope_set_default(&page->scope, &page->buttons[GALLERY_CLEAR]); /* Enter reaches it from anywhere on the page */
+```
+
+Call `im_button_step_repeat` from your tick, and `im_button_next_delay_ms` for the time until the next one. The `live` job holds the kinds against real WinUI in every state and theme, with the same mouse, keys, finger and pen (`reference/cases/buttons.json`). In a contrast theme the text stands on a plate of the window's colour, as Windows draws it, so that it can be read on a checked button too.
 
 ## How are corners smoothed?
 

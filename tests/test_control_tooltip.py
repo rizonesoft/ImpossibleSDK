@@ -10,6 +10,7 @@ import unittest
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tools"))
+import kit_objects
 import private_desktop
 
 
@@ -24,15 +25,7 @@ def _ui_sources(root: pathlib.Path) -> list[str]:
 
 
 def _compile_args(cc: str, root: pathlib.Path, srcs: list[str], drv: pathlib.Path, exe: pathlib.Path) -> list[str]:
-    return [
-        cc,
-        "-I", str(root),
-        "-I", str(root / "ui"),
-        "-I", str(root / "parts" / "unicode"),
-        *srcs,
-        str(drv),
-        "-o", str(exe),
-    ]
+    return [cc, *kit_objects.includes(root), *kit_objects.compiled(cc, root, srcs, exe.parent), str(drv), "-o", str(exe)]
 
 
 class TestControlTooltip(unittest.TestCase):

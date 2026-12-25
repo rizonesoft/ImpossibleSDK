@@ -1157,6 +1157,184 @@ static int test_size_after_scale_change(void) {
     return 0;
 }
 
+static void size_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_client_size(user, 390, 300);
+}
+
+static void room_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_max_size(user, 1000, 700);
+}
+
+typedef struct scale_told { int times, dpi; float scale; int painted; } scale_told;
+static scale_told told;
+
+static bool hear_scale(im_window *w, const im_event *event) {
+    (void)w;
+    if (event->kind == IM_DPI_CHANGED) told = (scale_told){told.times + 1, event->dpi, event->scale, told.painted};
+    return false;
+}
+
+/* The scale of the canvas is that of Windows, which a message of the test does not change. */
+static void paint_scale(im_window *w, im_canvas *c) {
+    simple_paint(w, c);
+    told.painted += c->full_redraw;
+}
+
+static RECT real_painted;
+static float real_scale;
+
+static void paint_real_scale(im_window *w, im_canvas *c) {
+    simple_paint(w, c);
+    if (c->full_redraw) real_painted = (RECT){0, 0, c->width, c->height};
+    real_scale = c->scale;
+}
+
+static bool close_at_scale(im_window *w, const im_event *event) {
+    if (event->kind == IM_DPI_CHANGED) im_window_close(w);
+    return false;
+}
+
+/* A window with its own caption covers its display at every scale, and is as large in DIP as before when it leaves full screen. */
+static int test_caption_fullscreen_scale(void) {
+    static const int scales[] = {96, 144, 192, 120};
+    im_window w = {.title = L"Scaled", .width = 500, .height = 400, .min_width = 248, .min_height = 200, .paint = paint_scale,
+                   .event = hear_scale};
+    CHECK(im_window_open(&w, true) && im_window_set_caption(&w, 32, caption_all_client), "open Scaled");
+    HWND h = w.state->native;
+    im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true, .user = &w};
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    CHECK(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &monitor), "its display");
+    RECT all = monitor.rcMonitor, now, client, part = {all.left, all.top, all.left + 700, all.top + 500};
+    for (int from = 0; from < 4; from++)
+        for (int to = 0; to < 4; to++) {
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[from], scales[from]), (LPARAM)&part);
+            CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen at a scale");
+            UpdateWindow(h);
+            told = (scale_told){0};
+            im_win_test_reset_full_invalidates(&w);
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(scales[to], scales[to]), (LPARAM)&part);
+            CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore, "it covers the display at another scale");
+            CHECK(told.times == 1 && told.dpi == scales[to] && told.scale == (float)scales[to] / 96.0f &&
+                  im_win_test_full_invalidates(&w) > 0, "is told the new scale and paints anew, still in full screen");
+            UpdateWindow(h);
+            CHECK(told.painted == 1, "the whole of it");
+            CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 360, 280, scales[to]) &&
+                  w.width == 360 && w.height == 280 && w.state->logical_width == 360 && w.state->logical_height == 280,
+                  "and has its size in DIP afterwards");
+            CHECK(GetWindowRect(h, &now) && now.left == part.left && now.top == part.top, "where it was");
+        }
+    int dpi = 144, other = 96;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true) &&
+          im_window_set_state(&w, IM_WINDOW_MINIMIZED), "minimized from full screen");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore,
+          "a scale that changed while it was minimized leaves it on its whole display");
+    CHECK(SetWindowPos(h, NULL, all.left, all.top, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE), "a display that had another mode");
+    SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all), "is covered in its new one");
+    CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 500, 400, other), "left after both");
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the way back crosses");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    crossing_dpi = dpi;
+    CHECK(im_window_set_caption_fullscreen(&w, false) && !crossing_dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) &&
+          w.state->logical_width == 500, "the way back leads to a display of another scale");
+    SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the size is not to be had");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    CHECK(im_window_set_caption_fullscreen(&w, false) && !w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore &&
+          w.state->logical_width == 500 && im_window_last_error(&w) == IM_WINDOW_OK, "full screen is left and the exact size is owed");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) &&
+          client_is(&client, 500, 400, other), "and comes with the next change");
+
+    for (int turn = 0; turn < 3; turn++) { /* The end of a pop-up chooses a size, a limit above the old size and one below it. */
+        int next = turn % 2 ? other : dpi;
+        CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before a pop-up");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(next, next), (LPARAM)&part);
+        menu.on_dismiss = turn == 0 ? size_on_dismiss : turn == 1 ? room_on_dismiss : limit_on_dismiss;
+        CHECK(im_popup_open(&w, &menu) && im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client), "left with a pop-up");
+        CHECK(turn != 0 || client_is(&client, 390, 300, next), "the size that a pop-up's end chose stays");
+        CHECK(turn != 1 || client_is(&client, 500, 400, next), "a limit above the size of before does not change it");
+        CHECK(turn != 2 || client_is(&client, 400, 400, next), "a limit below it cuts it");
+        CHECK(w.state->max_width == (turn == 0 ? 0 : turn == 1 ? 1000 : 400), "and its limit is there");
+        CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "as before the pop-up");
+    }
+
+    for (int fault = 0; fault < 2; fault++) { /* Windows does not tell the display, or does not move the window. */
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        CHECK(im_window_set_client_size(&w, 500, 400) && im_window_set_caption_fullscreen(&w, true) &&
+              SetWindowPos(h, NULL, all.left, all.top, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE), "full screen on a display that changes");
+        im_win_test_set_dpi_fit_faults(!fault, 0, fault, 0);
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+        CHECK(GetWindowRect(h, &now) && !same_rect(&now, &all) && w.state->pending_dpi_fit_on_restore, "a display that is not covered is owed");
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        w.active = false;
+        SendMessageW(h, WM_ACTIVATE, WA_ACTIVE, 0);
+        CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && !w.state->pending_dpi_fit_on_restore, "and covered when the window is activated");
+        im_win_test_set_dpi_fit_faults(!fault, 0, fault, 0);
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        CHECK(w.state->pending_dpi_fit_on_restore && im_window_set_caption_fullscreen(&w, false) && !w.state->pending_dpi_fit_on_restore &&
+              GetClientRect(h, &client) && client_is(&client, 500, 400, dpi), "what was owed to full screen ends with it");
+    }
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(w.state->pending_dpi_fit_on_restore && im_window_set_caption_fullscreen(&w, true) && im_window_set_caption_fullscreen(&w, false) &&
+          GetClientRect(h, &client) && client_is(&client, 500, 400, dpi), "a size that was owed before full screen comes after it");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    im_win_test_fail_next_invalidate(2);
+    CHECK(!im_window_set_caption_fullscreen(&w, true) && !w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore &&
+          im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) &&
+          client_is(&client, 500, 400, dpi), "and after a full screen that Windows refused");
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before a refused way out");
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&part);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    im_win_test_fail_next_invalidate(2);
+    CHECK(!im_window_set_caption_fullscreen(&w, false) && w.state->caption_fullscreen && w.state->pending_dpi_fit_on_restore,
+          "a display that is owed stays owed when full screen cannot be left");
+    SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && im_window_set_caption_fullscreen(&w, false), "and is covered");
+
+    CHECK(im_window_set_caption_fullscreen(&w, true), "full screen before the app chooses a size");
+    w.event = wider_on_scale;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+    w.event = hear_scale;
+    CHECK(GetWindowRect(h, &now) && same_rect(&now, &all) && im_window_last_error(&w) == IM_WINDOW_OK && w.width == 400 && w.height == 241,
+          "a size that the app chooses in full screen leaves the display covered");
+    CHECK(!im_window_set_client_size(&w, 100, 100) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE, "and has the limits of every size");
+    CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 400, 241, dpi) &&
+          w.state->logical_width == 400 && w.state->logical_height == 241, "and is there afterwards");
+    im_window_close(&w);
+
+    for (int way = 0; way < 3; way++) { /* The app closes the window when it hears of the scale, or at the end of a pop-up on either way. */
+        int open = im_window_open_count();
+        im_window gone = {.title = L"Gone", .width = 360, .height = 280, .min_width = 248, .min_height = 200, .paint = simple_paint,
+                          .event = way ? NULL : close_at_scale}; /* With a pop-up its end alone can close the window. */
+        menu.user = &gone;
+        menu.on_dismiss = close_on_dismiss;
+        CHECK(im_window_open(&gone, false) && im_window_set_caption(&gone, 32, caption_all_client) &&
+              im_window_set_caption_fullscreen(&gone, true), "open Gone");
+        HWND native = gone.state->native;
+        if (way) CHECK(im_popup_open(&gone, &menu), "with a pop-up");
+        if (way == 2) CHECK(!im_window_set_caption_fullscreen(&gone, false), "closed on the way out of full screen");
+        else SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
+        CHECK(!gone.state && !IsWindow(native) && im_window_open_count() == open, "and nothing of it is left");
+    }
+    return 0;
+}
+
 static int test_max_size(void) {
     im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
     CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
@@ -1486,7 +1664,7 @@ static int test_max_size(void) {
 }
 
 static int test_frame_and_icons(void) {
-    if (test_caption_restore() || test_topmost() || test_max_size() || test_size_after_scale_change()) return 1;
+    if (test_caption_restore() || test_topmost() || test_max_size() || test_caption_fullscreen_scale() || test_size_after_scale_change()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");
@@ -4229,6 +4407,28 @@ static int test_dpi_logical_client_size(void) {
                   GetClientRect(hr, &rc) && rc.right == want_wa && rc.bottom == want_ha &&
                   wreal.state->logical_width == log_w && wreal.state->logical_height == log_h,
                   "RealDpiMove B->A returned with zero logical-size drift");
+
+            /* The same between the two displays in caption full screen: covered to the last pixel, and drawn at the scale that Windows gives. */
+            RECT was; /* The client gains the height of the title bar with a caption of its own. */
+            CHECK(im_window_set_caption(&wreal, 32, caption_all_client) && GetClientRect(hr, &was) &&
+                  im_window_set_caption_fullscreen(&wreal, true), "RealDpiMove full screen");
+            wreal.user = NULL; /* what dpi_event_cb writes to is not needed here */
+            wreal.event = NULL;
+            wreal.paint = paint_real_scale;
+            for (int turn = 0; turn < 2; turn++) {
+                int at = turn ? idx_a : idx_b, want = turn ? dpi_a : dpi_b;
+                MONITORINFO there = {.cbSize = sizeof(there)};
+                RECT outer;
+                CHECK(GetMonitorInfoW(ml.mons[at], &there), "RealDpiMove display");
+                real_painted = (RECT){0};
+                SetWindowPos(hr, NULL, ml.works[at].left + 40, ml.works[at].top + 40, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE);
+                pl_pump(hr);
+                UpdateWindow(hr);
+                CHECK(GetWindowRect(hr, &outer) && same_rect(&outer, &there.rcMonitor), "full screen covers the display it was moved to");
+                CHECK(real_scale == (float)want / 96.0f && real_painted.right == outer.right - outer.left &&
+                      real_painted.bottom == outer.bottom - outer.top, "and is drawn whole at its scale");
+            }
+            CHECK(im_window_set_caption_fullscreen(&wreal, false) && GetClientRect(hr, &rc) && same_rect(&rc, &was), "with its size in DIP afterwards");
             CHECK(im_window_close(&wreal) && im_window_open_count() == 0, "close RealDpiMove");
             write_str("real-dpi-move: ran\n");
         } else {
@@ -6298,7 +6498,7 @@ static int test_keypad_and_shift(void) {
         {VK_END, 0x4F, NUM, 1, true}, {'A', 0x1E, NUM, 0, false}, {VK_END, 0x4F, NUM, 1, true},
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false},
         /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
-        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
+        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, true}, {'A', 0x1E, NUM, 0, false},
         /* The keyboard comes here while a digit repeats, with and without Shift. */
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
@@ -6314,6 +6514,18 @@ static int test_keypad_and_shift(void) {
         /* What one digit told does not pass to the repeats of another. */
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_NUMPAD2, 0x50, NUM | REPEAT, 2, false},
         {VK_NUMPAD2, 0x50, NUM | UP, 2, false},
+        /* One Shift let go for good, then the other with a digit: the first does not come back. */
+        {0, 0, LOST | NUM, 0, false}, {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false},
+        {VK_SHIFT, R, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM, 7, true},
+        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM | REPEAT, 7, false}, {VK_HOME, 0x47, NUM | UP, 7, false},
+        {'A', 0x1E, NUM, 0, false},
+        /* Shift is never given back after the digit, as made-up input can be: it ends with the digit. */
+        {0, 0, LOST | NUM, 0, false}, {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {'A', 0x1E, NUM | UP, 0, false}, {'A', 0x1E, NUM, 0, false},
+        /* Digit after digit under one Shift that Windows gives back only at the end. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {VK_DOWN, 0x50, NUM, 2, true}, {VK_DOWN, 0x50, NUM | UP, 2, true},
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false}, {'A', 0x1E, NUM, 0, false},
         /* Num Lock off: navigation with and without Shift. */
         {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
         {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},
@@ -6352,7 +6564,7 @@ static int test_keypad_and_shift(void) {
         state[VK_SHIFT] = held ? 0x80 : 0;
         state[VK_CONTROL] = state[VK_MENU] = 0;
         state[VK_NUMLOCK] = num ? 1 : 0;
-        set_keys(state);
+        bad = !set_keys(state);
         rec.count = 0;
         if (!all && (steps[i].flags & LOST)) {
             SendMessageW(h, WM_KILLFOCUS, 0, 0);
@@ -6360,18 +6572,93 @@ static int test_keypad_and_shift(void) {
         }
         SendMessageW(h, up ? WM_KEYUP : WM_KEYDOWN, key, info);
         const im_event *e = &rec.events[0];
-        bad = rec.count != 1 || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
+        bad = bad || rec.count != 1 || e->kind != (up ? IM_KEY_UP : IM_KEY_DOWN) || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
               e->physical_shift != (!all && steps[i].shift) || e->mods != (held ? IM_MOD_SHIFT : 0u) ||
               e->key_repeat != repeat;
         if (bad) {
-            char line[] = "keypad: step 00 mismatch\n";
-            line[13] = (char)('0' + i / 10 % 10);
-            line[14] = (char)('0' + i % 10);
+            char line[] = "keypad: step 000 mismatch\n";
+            line[13] = (char)('0' + i / 100);
+            line[14] = (char)('0' + i / 10 % 10);
+            line[15] = (char)('0' + i % 10);
             write_str(line);
         }
     }
-    set_keys(saved);
+    if (!set_keys(saved)) bad = 1;
     im_window_close(&w);
+    return bad;
+}
+
+/* Shift and a digit are held while the keyboard goes from one window to another of the same thread and the first closes. */
+static int test_keypad_between_windows(void) {
+    enum { A = 0, B = 1, UP = 1, SHIFT = 4, REPEAT = 32, LEAVE = 64, CLOSE = 128, OPEN = 256 };
+    static const struct { uint8_t window, key, scan; uint16_t flags; uint8_t digit; bool shift; } steps[] = {
+        {A, VK_SHIFT, 0x2A, SHIFT, 0, true}, {A, VK_SHIFT, 0x2A, UP, 0, false}, {A, VK_END, 0x4F, 0, 1, true},
+        /* The keyboard goes to B while both are down: B learns of Shift from the digit, and A forgets it. */
+        {A, 0, 0, LEAVE, 0, false}, {B, VK_END, 0x4F, REPEAT, 1, true}, {A, VK_NUMPAD1, 0x4F, REPEAT, 1, false},
+        /* A closes before they are let go. */
+        {A, 0, 0, CLOSE, 0, false}, {B, VK_END, 0x4F, REPEAT, 1, true}, {B, VK_END, 0x4F, UP, 1, true},
+        {B, VK_SHIFT, 0x2A, SHIFT, 0, true}, {B, VK_SHIFT, 0x2A, UP, 0, false},
+        {B, VK_NUMPAD1, 0x4F, 0, 1, false}, {B, VK_NUMPAD1, 0x4F, UP, 1, false},
+        /* Back in A, opened again: nothing is left of the first time, and a new chord counts there and not in B. */
+        {B, 0, 0, LEAVE, 0, false}, {A, 0, 0, OPEN, 0, false}, {A, 'A', 0x1E, 0, 0, false},
+        {A, VK_SHIFT, 0x36, SHIFT, 0, true}, {A, VK_SHIFT, 0x36, UP, 0, false}, {A, VK_HOME, 0x47, 0, 7, true},
+        {B, 'A', 0x1E, 0, 0, false}, {A, VK_HOME, 0x47, UP, 7, true}, {A, VK_SHIFT, 0x36, SHIFT, 0, true},
+        {A, VK_SHIFT, 0x36, UP, 0, false}, {A, 'A', 0x1E, 0, 0, false}
+    };
+    kr_rec rec[2] = {0};
+    im_window w[2] = {
+        {.title = L"Keypad A", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec[0]},
+        {.title = L"Keypad B", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec[1]}
+    };
+    BYTE saved[256], state[256];
+    typedef BOOL (WINAPI *keys_fn)(PBYTE);
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    keys_fn get_keys = user ? (keys_fn)(void *)GetProcAddress(user, "GetKeyboardState") : NULL;
+    keys_fn set_keys = user ? (keys_fn)(void *)GetProcAddress(user, "SetKeyboardState") : NULL;
+    if (!get_keys || !set_keys || !get_keys(saved) || !im_window_open(&w[A], false) || !im_window_open(&w[B], false)) {
+        write_str("keypad: two windows did not open\n");
+        im_window_close(&w[A]);
+        return 1;
+    }
+    for (int i = 0; i < 256; ++i) state[i] = saved[i];
+    int bad = 0;
+    for (int i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])) && !bad; ++i) {
+        int at = steps[i].window, flags = steps[i].flags;
+        if (flags & CLOSE) { bad = !im_window_close(&w[at]); continue; }
+        if (flags & OPEN) { bad = !im_window_open(&w[at], false); continue; }
+        if (flags & LEAVE) { SendMessageW(w[at].state->native, WM_KILLFOCUS, 0, 0); continue; }
+        state[VK_SHIFT] = (flags & SHIFT) != 0 ? 0x80 : 0;
+        state[VK_CONTROL] = state[VK_MENU] = 0;
+        state[VK_NUMLOCK] = 1;
+        bad = !set_keys(state);
+        rec[at].count = 0;
+        SendMessageW(w[at].state->native, (flags & UP) ? WM_KEYUP : WM_KEYDOWN, steps[i].key,
+                     (LPARAM)(1u | (uint32_t)steps[i].scan << 16 | ((flags & (UP | REPEAT)) ? 1u << 30 : 0u) | ((flags & UP) ? 1u << 31 : 0u)));
+        const im_event *e = &rec[at].events[0];
+        bad = bad || rec[at].count != 1 || e->kind != ((flags & UP) ? IM_KEY_UP : IM_KEY_DOWN) || e->keypad_digit != steps[i].digit || e->physical_shift != steps[i].shift;
+        if (bad) {
+            char line[] = "keypad: two windows, step 00 mismatch\n";
+            line[26] = (char)('0' + i / 10);
+            line[27] = (char)('0' + i % 10);
+            write_str(line);
+        }
+    }
+    /* The keyboard comes with the digit down, and its release is the first that B hears: with Shift, and without. */
+    static const uint8_t scan[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+    static const uint8_t navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
+    for (int i = 0; i < 18 && !bad; ++i) {
+        bool shift = i < 9;
+        SendMessageW(w[B].state->native, WM_KILLFOCUS, 0, 0);
+        rec[B].count = 0;
+        SendMessageW(w[B].state->native, WM_KEYUP, shift ? navigation[i] : VK_NUMPAD1 + i - 9, (LPARAM)(1u | (uint32_t)scan[i % 9] << 16 | 3u << 30));
+        SendMessageW(w[B].state->native, WM_KEYDOWN, 'A', (LPARAM)(1u | 0x1Eu << 16));
+        const im_event *e = rec[B].events;
+        bad = rec[B].count != 2 || e[0].kind != IM_KEY_UP || e[0].keypad_digit != i % 9 + 1 || e[0].physical_shift != shift || e[1].physical_shift;
+        if (bad) write_str("keypad: two windows, release first mismatch\n");
+    }
+    if (!set_keys(saved)) bad = 1;
+    im_window_close(&w[A]);
+    im_window_close(&w[B]);
     return bad;
 }
 
@@ -7712,7 +7999,7 @@ int im_main(void) {
     if (wcs_contains(cmdline, L"--only-caption")) return test_frame_and_icons() != 0 ? 4 : 0;
     if (wcs_contains(cmdline, L"--only-mouse-buttons")) return test_mouse_buttons_and_double_click() != 0 ? 14 : 0;
     if (wcs_contains(cmdline, L"--only-key-repeat")) return test_key_repeat_delivery() != 0 ? 15 : 0;
-    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 ? 23 : 0;
+    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 || test_keypad_between_windows() != 0 ? 23 : 0;
     if (wcs_contains(cmdline, L"--only-minimize-session")) return test_minimize_and_session_lock_events() != 0 ? 16 : 0;
     if (wcs_contains(cmdline, L"--only-placement")) return test_window_placement_and_moved() != 0 ? 17 : 0;
     if (wcs_contains(cmdline, L"--only-paint-now")) return test_paint_now() != 0 ? 24 : 0;
@@ -7732,7 +8019,7 @@ int im_main(void) {
     if (test_native_frame_theme_mode() != 0) return 13;
     if (test_mouse_buttons_and_double_click() != 0) return 14;
     if (test_key_repeat_delivery() != 0) return 15;
-    if (test_keypad_and_shift() != 0) return 23;
+    if (test_keypad_and_shift() != 0 || test_keypad_between_windows() != 0) return 23;
     if (test_minimize_and_session_lock_events() != 0) return 16;
     if (test_window_placement_and_moved() != 0) return 17;
     if (test_paint_now() != 0) return 24;

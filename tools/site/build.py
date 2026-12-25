@@ -107,7 +107,7 @@ class Site:
     def tool(self, *command):
         env = {**os.environ, "COLUMNS": "100", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
         return subprocess.run([sys.executable, *command], cwd=self.root, capture_output=True, text=True, encoding="utf-8", check=True,
-                              timeout=120, env=env).stdout
+                              timeout=900, env=env).stdout  # the work list reads the history of every review: minutes on a busy Windows runner
 
     def fault(self, text):
         self.faults.append(text)

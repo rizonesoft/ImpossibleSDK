@@ -25,6 +25,11 @@ extern "C" {
 /* Sentinel index representing no row. */
 #define IM_LISTVIEW_NO_INDEX UINT32_MAX
 
+#ifndef IM_TOUCH_MIN_DIP
+/* The least that a finger can touch, in units, around a control that is smaller. */
+#define IM_TOUCH_MIN_DIP 40
+#endif
+
 /* WinUI ListViewSelectionMode. */
 typedef enum im_list_selection_mode {
     IM_LIST_SELECT_NONE = 0,

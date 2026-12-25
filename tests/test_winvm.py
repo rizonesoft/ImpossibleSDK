@@ -322,6 +322,15 @@ class LivePass(unittest.TestCase):
                  "reference/run.py", "docs/a.svg"]
         self.assertEqual(live.packed(names), ["icons/regular/Calculator.svg", "icons/regular/Search.20.svg", "icons/source/core.py", "reference/run.py", "docs/a.svg"])
 
+    def test_the_pack_holds_the_symbols_that_a_live_test_reads(self):
+        """The button tests read theirs from the tree, and stopped in the test machine before they compared a thing (2026-12-25)."""
+        import button_window
+        listed = live.files(live.ROOT)
+        names = live.packed(listed, live.symbols_said(live.ROOT, listed))
+        for ending in (".svg", ".20.svg"):
+            self.assertIn(f"icons/regular/{button_window.SYMBOL}{ending}", names)
+        self.assertLess(sum(name.startswith("icons/") and name.endswith(".svg") for name in names), 200)
+
     def test_the_other_job_brings_its_file_back(self):
         def ran(command, out):
             self.commands.append(command)
