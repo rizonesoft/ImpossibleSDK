@@ -77,7 +77,7 @@ title: "TODO-01 -- Windows Services"
 | 41 | §41 | Host local calendar date | -- | [x] |
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
 | 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [ ] |
-| 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
+| 44 | §44 | Clipboard publication loss and isolated contention | §2 | [x] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
 | 47 | §47 | Paint a window at once | §1, §36 | [x] |
@@ -1349,9 +1349,12 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 - [x] Ask the test programs without the launcher on a station that is thrown away, in `tests/test_ui.py`. Done when: a removed guard writes over a text of the test and fails it, and never over a person's.
 - [x] Prove in `tests/test_private_station.py` that a run leaves nothing. Done when: a program that outlives its parent ends with the run, the station is gone after it, and six runs one after another leave no handle.
 - [x] Show in `docs/guide/text-and-files.md` what a program says after each result. Done when: the example is compiled and run by the test, tries a held clipboard again a bounded number of times, and tells a kept text from a lost one.
-- [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
+- [x] Commit: `win: report clipboard publication loss and isolate contention tests`
 
 **Test checkpoint:** Build `test/test-clipboard.exe` and `test/test-clipboard-isolated.exe` from the candidate, then run `python3 -m unittest -v tests.test_ui.ClipboardTests tests.test_private_station` on Windows and verify both processes use the isolated station.
+
+> **Verified:** 2026-12-25 | §44 | 84b2d030f053752cc11f02501120bcaf2c6400c7
+> **Review:** `docs/reviews/d07-t01-s44.json`
 
 ## 45. Caption full screen across a change of scale
 
