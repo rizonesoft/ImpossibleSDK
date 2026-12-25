@@ -100,19 +100,11 @@ class AsWinUIDid(Calendar):
         # A second click right after the first keeps the focus on its day, and WinUI loses it.
         **{(f"choose {mode}", 3): [("focus", "", "16933")] for mode in ("None", "Single", "Multiple")},
     }
-    # This throw ended as far from one year as from the next. A finger that goes 1 % less far lands ours in the year of the real one, which is
-    # 1.6 ms of its 160.
-    BETWEEN = "throws Year", 15, "drag 20 x10", "drag 19.8 x10"
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.runs = json.loads((ROOT / "reference/calendar_trace.json").read_text(encoding="utf-8"))["runs"]
-        name, at, act, nearer = cls.BETWEEN
-        step = next(run for run in cls.runs if run["name"] == name)["steps"][at]
-        if step["act"] != act:
-            raise AssertionError(f"{name} {at} is {step['act']}")
-        step["act"] = nearer
 
     def test_every_step_ends_where_the_real_one_did(self):
         steps = 0

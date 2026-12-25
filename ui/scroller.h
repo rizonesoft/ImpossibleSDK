@@ -38,15 +38,15 @@ extern "C" {
 #define IM_SCROLLER_GLIDE_Y2 ((im_fixed)61604)
 
 /* The same for WinUI's older ScrollViewer, which CalendarView has inside: how its ChangeView goes to an offset, measured on real
-   WinUI (reference/calendar_trace.json). 1.35 ms for each unit of way, and never less than 180. A throw loses 2,100 units a second in each second,
-   and it goes to a snap point where that changes its way by a third at most. */
+   WinUI (reference/calendar_trace.json). 1.35 ms for each unit of way, and never less than 180. A throw loses 2,260 units a second in each second,
+   and it goes to a snap point where that changes its way by three eighths at most: with these all 79 recorded throws end where the real ones did. */
 #define IM_SCROLLER_CHANGE_X1 ((im_fixed)6554)
 #define IM_SCROLLER_CHANGE_Y1 ((im_fixed)32768)
 #define IM_SCROLLER_CHANGE_X2 ((im_fixed)13107)
 #define IM_SCROLLER_CHANGE_Y2 ((im_fixed)65536)
 #define IM_SCROLLER_CHANGE_MIN_MS 180u
-#define IM_SCROLLER_CHANGE_BRAKE ((im_fixed)(2100 * IM_ONE))
-#define IM_SCROLLER_CHANGE_REACH ((im_fixed)(IM_ONE / 3))
+#define IM_SCROLLER_CHANGE_BRAKE ((im_fixed)(2260 * IM_ONE))
+#define IM_SCROLLER_CHANGE_REACH ((im_fixed)(IM_ONE * 3 / 8))
 
 /* What happens at the end of the content: the outer view goes on, always or never. */
 typedef enum im_scroller_chain {
