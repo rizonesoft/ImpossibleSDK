@@ -2136,7 +2136,6 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     }
                     IUIAutomationTextRangeArray_get_Length(ovis, &ovis_n);
                     IUIAutomationTextRange *ovr = NULL;
-                    int ov_mv = 0;
                     if (ovis_n == 1 && SUCCEEDED(IUIAutomationTextRangeArray_GetElement(ovis, 0, &ovr)) && ovr) {
                         IUIAutomationTextRange *odoc = NULL;
                         int odiff = 0;
@@ -2180,6 +2179,17 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     }
                     im_textbox_set_max_length(&mtb, 0u);
 
+                    /* Over-limit 2-UTF-16-unit emoji composition must preserve selection without deleting it. */
+                    im_textbox_set_text(&mtb, "abcd", 4u, 0u);
+                    im_textbox_set_max_length(&mtb, 4u);
+                    im_textbox_set_selection_utf8(&mtb, 3u, 4u);
+                    if (im_textbox_set_composition(&mtb, "\xf0\x9f\x98\x80", 4u, 0u) ||
+                        strcmp(im_textbox_text(&mtb, &clen), "abcd") != 0 || clen != 4u) {
+                        fprintf(stderr, "Composition over-limit deleted selection: '%s' (%zu)\n", im_textbox_text(&mtb, NULL), clen);
+                        im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
+                    im_textbox_set_max_length(&mtb, 0u);
+
                     /* set_text clears active composition so commit does not corrupt UTF-8 continuation bytes */
                     im_textbox_set_text(&mtb, "a", 1u, 0u);
                     im_textbox_set_selection_utf8(&mtb, 1u, 1u);
@@ -2191,7 +2201,7 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
 
-                    /* Aliased input from im_textbox_text across buffer growth */
+                    /* Aliased input from im_textbox_text across buffer growth (byte-for-byte check). */
                     char seed60[61];
                     memset(seed60, 'q', 60u);
                     seed60[60] = '\0';
@@ -2199,13 +2209,33 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     im_textbox_set_selection_utf8(&mtb, 60u, 60u);
                     size_t alen = 0u;
                     const char *aptr = im_textbox_text(&mtb, &alen);
-                    if (!im_textbox_commit_composition(&mtb, aptr, alen, 0u) ||
-                        (im_textbox_text(&mtb, &clen), clen != 120u)) {
+                    if (!im_textbox_commit_composition(&mtb, aptr, alen, 0u)) {
+                        fprintf(stderr, "Composition aliased growth call failed\n");
+                        im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
+                    const char *gtxt = im_textbox_text(&mtb, &clen);
+                    if (clen != 120u) {
                         fprintf(stderr, "Composition aliased growth failed: len=%zu\n", clen);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
+                    for (size_t qi = 0u; qi < 120u; qi++) {
+                        if (gtxt[qi] != 'q') {
+                            fprintf(stderr, "Composition aliased growth byte %zu corrupted: 0x%02x\n", qi, (unsigned char)gtxt[qi]);
+                            im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                        }
+                    }
 
-                    /* Multiline ScrollIntoView(FALSE) scrolls to end of range */
+                    /* Overlapping non-growth aliased replacement inside live buffer. */
+                    im_textbox_set_text(&mtb, "abcdef", 6u, 0u);
+                    im_textbox_set_selection_utf8(&mtb, 1u, 3u);
+                    const char *optr = im_textbox_text(&mtb, &alen) + 2u;
+                    if (!im_textbox_commit_composition(&mtb, optr, 3u, 0u) ||
+                        strcmp(im_textbox_text(&mtb, &clen), "acdedef") != 0) {
+                        fprintf(stderr, "Composition overlapping alias failed: '%s' (%zu)\n", im_textbox_text(&mtb, NULL), clen);
+                        im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
+                    }
+
+                    /* Multiline ScrollIntoView(FALSE) scrolls to end and agrees with rects and visible range. */
                     mtb.accepts_return = true;
                     mtb.scroll_y = 0;
                     const char *ml = "L0\nL1\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9";
@@ -2214,9 +2244,13 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                     IUIAutomationTextPattern2_get_DocumentRange(uni_tp, &ur);
                     HRESULT hr_bot = IUIAutomationTextRange_ScrollIntoView(ur, FALSE);
                     IUIAutomationTextRange_Release(ur);
-                    if (FAILED(hr_bot) || mtb.scroll_y <= 0) {
-                        fprintf(stderr, "Multiline ScrollIntoView(FALSE) hr=0x%08lx scroll_y=%lld (expected >0)\n",
-                                hr_bot, (long long)mtb.scroll_y);
+                    rcnt = 0u;
+                    uint32_t mvs = 0u, mve = 0u;
+                    if (FAILED(hr_bot) || mtb.scroll_y <= 0 ||
+                        im_peer_text_get_bounding_rects(mtree, mid, 27u, 29u, rbuf, 4u, &rcnt) != IM_PEER_OK || rcnt != 1u ||
+                        im_peer_text_get_visible_range(mtree, mid, &mvs, &mve) != IM_PEER_OK || mve < 29u) {
+                        fprintf(stderr, "Multiline ScrollIntoView(FALSE) hr=0x%08lx scroll_y=%lld rcnt=%u vis=[%u,%u)\n",
+                                hr_bot, (long long)mtb.scroll_y, rcnt, mvs, mve);
                         im_peer_remove(mtree, mid); im_textbox_destroy(&mtb); goto done;
                     }
 

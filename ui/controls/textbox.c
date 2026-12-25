@@ -268,7 +268,7 @@ static void tb_notify_selection_changed(im_textbox *tb) {
     (void)im_peer_raise_event(tb->peer_tree, &ev);
 }
 
-static void tb_sync_states(im_textbox *tb, uint32_t now_ms) {
+static void tb_sync_visual_states(im_textbox *tb, uint32_t now_ms) {
     const char *common = "Normal";
     if (!tb_is_enabled(tb)) {
         common = "Disabled";
@@ -294,6 +294,10 @@ static void tb_sync_states(im_textbox *tb, uint32_t now_ms) {
         else if (tb->delete_btn_over) del_st = "PointerOver";
         (void)im_engine_states_go_to(&tb->delete_btn_sm, del_st, now_ms);
     }
+}
+
+static void tb_sync_states(im_textbox *tb, uint32_t now_ms) {
+    tb_sync_visual_states(tb, now_ms);
     tb_notify_selection_changed(tb);
 }
 
@@ -406,17 +410,20 @@ static bool tb_replace_range_ex(im_textbox *tb, uint32_t start, uint32_t end,
     size_t del_len = (size_t)(end - start);
     size_t new_len = tb->text_len - del_len + ins_len;
 
-    /* Copy aliased source bytes before mutating or freeing tb->text. */
+    /* Copy aliased source bytes before mutating or freeing tb->text using defined uintptr_t range arithmetic. */
     char *alias_buf = NULL;
     size_t alias_sz = 0u;
     const char *src = ins;
-    if (ins_len > 0u && ins && tb->text && tb->text_cap > 0u &&
-        ins >= tb->text && ins < tb->text + tb->text_cap) {
-        alias_sz = ins_len;
-        alias_buf = (char *)tb->alloc.alloc(tb->alloc.ctx, alias_sz);
-        if (!alias_buf) return false;
-        tb_memcpy(alias_buf, ins, ins_len);
-        src = alias_buf;
+    if (ins_len > 0u && ins && tb->text && tb->text_cap > 0u) {
+        uintptr_t p_ins = (uintptr_t)ins;
+        uintptr_t p_base = (uintptr_t)tb->text;
+        if (p_ins >= p_base && p_ins - p_base < tb->text_cap) {
+            alias_sz = ins_len;
+            alias_buf = (char *)tb->alloc.alloc(tb->alloc.ctx, alias_sz);
+            if (!alias_buf) return false;
+            tb_memcpy(alias_buf, ins, ins_len);
+            src = alias_buf;
+        }
     }
 
     /* Prepare undo snapshot BEFORE any buffer mutation so OOM leaves everything untouched. */
@@ -484,8 +491,12 @@ static bool tb_replace_range_ex(im_textbox *tb, uint32_t start, uint32_t end,
     im_caret_nav_init(&tb->nav, pos);
     tb_invalidate_para(tb);
     im_caret_blink_notify_activity(&tb->blink, now_ms);
-    tb_sync_states(tb, now_ms);
-    if (fire_changed) (void)tb_fire_text_changed(tb);
+    if (fire_changed) {
+        tb_sync_states(tb, now_ms);
+        (void)tb_fire_text_changed(tb);
+    } else {
+        tb_sync_visual_states(tb, now_ms);
+    }
     return true;
 }
 
@@ -630,6 +641,7 @@ static bool tb_do_cut(im_textbox *tb, uint32_t now_ms) {
     tb_commit_snapshot(tb, &snap);
     tb->last_edit_kind = IM_TB_EDIT_CUT;
     tb->coalescing_active = false;
+    tb_clear_composition(tb);
     im_caret_nav_init(&tb->nav, (im_caret_pos){ s, IM_CARET_LEADING });
     tb_invalidate_para(tb);
     im_caret_blink_notify_activity(&tb->blink, now_ms);
@@ -1008,6 +1020,7 @@ static bool tb_apply_composition(im_textbox *tb, const char *utf8, size_t len, b
     uint32_t re = tb->comp_active ? tb_clamp_pos(tb, tb->comp_end) : tb_sel_end(tb);
     if (re < rs) { uint32_t tmp = rs; rs = re; re = tmp; }
     size_t fit_len = tb_clamp_insert_len_max(tb, rs, re, utf8, len);
+    if (len > 0u && fit_len == 0u) return false;
     if (!tb_replace_range_ex(tb, rs, re, utf8, fit_len, IM_TB_EDIT_TYPE, true, now_ms, false)) {
         return false;
     }
@@ -1019,6 +1032,9 @@ static bool tb_apply_composition(im_textbox *tb, const char *utf8, size_t len, b
         tb->comp_end = comp_end;
         tb->comp_active = (comp_end > rs);
     }
+    bool destroyed = false;
+    bool *prev_guard = tb->in_callback_destroyed;
+    tb->in_callback_destroyed = &destroyed;
     if (tb->peer_tree && tb->peer_id != IM_PEER_NONE && im_peer_is_alive(tb->peer_tree, tb->peer_id)) {
         im_peer_event tev;
         for (size_t i = 0u; i < sizeof(tev); i++) ((unsigned char *)&tev)[i] = 0u;
@@ -1028,12 +1044,25 @@ static bool tb_apply_composition(im_textbox *tb, const char *utf8, size_t len, b
         tev.new_text_len = fit_len;
         tev.text_edit_kind = finalize ? IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED : IM_PEER_TEXT_EDIT_COMPOSITION;
         (void)im_peer_raise_event(tb->peer_tree, &tev);
+        if (destroyed) {
+            if (prev_guard) *prev_guard = true;
+            return true;
+        }
     }
     tb_notify_selection_changed(tb);
+    if (destroyed) {
+        if (prev_guard) *prev_guard = true;
+        return true;
+    }
     bool prev_sup = tb->suppress_peer_value_ev;
     tb->suppress_peer_value_ev = true;
     bool alive = tb_fire_text_changed(tb);
-    if (alive) tb->suppress_peer_value_ev = prev_sup;
+    if (!alive || destroyed) {
+        if (prev_guard) *prev_guard = true;
+        return true;
+    }
+    tb->suppress_peer_value_ev = prev_sup;
+    tb->in_callback_destroyed = prev_guard;
     return true;
 }
 
@@ -1159,11 +1188,32 @@ static bool tb_hit_pos(im_textbox *tb, im_rect bounds, im_fixed scale, im_fixed 
     }
     int64_t scroll_dip = tb_dev_to_logical64(tb->scroll_x, scale);
     int64_t rel_x = (int64_t)lx - (int64_t)(bounds.left + pad[0]) + scroll_dip;
+    int64_t approx_char = 8 * (int64_t)IM_ONE;
+    if (tb->accepts_return) {
+        int64_t line_h_dip = (int64_t)(tb->font_size > 0 ? tb->font_size : (14 * IM_ONE));
+        if (line_h_dip < 1) line_h_dip = 1;
+        int64_t scroll_y_dip = tb_dev_to_logical64(tb->scroll_y, scale);
+        int64_t rel_y = (int64_t)ly - (int64_t)(bounds.top + pad[1]) + scroll_y_dip;
+        int64_t row = rel_y > 0 ? rel_y / line_h_dip : 0;
+        uint32_t ls = 0u, le = 0u, cur_row = 0u;
+        while (le < (uint32_t)tb->text_len) {
+            if (tb->text[le] == '\n') {
+                if ((int64_t)cur_row == row) break;
+                cur_row++;
+                ls = le + 1u;
+            }
+            le++;
+        }
+        int64_t col = rel_x > 0 ? rel_x / approx_char : 0;
+        uint32_t line_len = le - ls;
+        uint32_t off = ls + (col > (int64_t)line_len ? line_len : (uint32_t)col);
+        *out_pos = (im_caret_pos){ tb_clamp_pos(tb, off), IM_CARET_LEADING };
+        return true;
+    }
     if (rel_x <= 0) {
         *out_pos = (im_caret_pos){ 0u, IM_CARET_LEADING };
         return true;
     }
-    int64_t approx_char = 8 * (int64_t)IM_ONE;
     int64_t est64 = rel_x / approx_char;
     uint32_t est = est64 > (int64_t)tb->text_len ? (uint32_t)tb->text_len : (uint32_t)est64;
     *out_pos = (im_caret_pos){ tb_clamp_pos(tb, est), IM_CARET_LEADING };
@@ -1886,9 +1936,43 @@ static im_peer_result tb_peer_text_get_rects(im_peer_tree *tree, im_peer_id peer
         return IM_PEER_OK;
     }
 
-    /* Headless fallback matching tb_hit_pos (8 DIP per byte inside content padding), overflow-safe. */
+    /* Headless fallback matching tb_hit_pos (8 DIP per byte, line_h_dip per line), overflow-safe. */
     int64_t scroll_dip = tb_dev_to_logical64(tb->scroll_x, scale);
     int64_t approx_char = 8 * (int64_t)IM_ONE;
+    if (tb->accepts_return) {
+        int64_t scroll_y_dip = tb_dev_to_logical64(tb->scroll_y, scale);
+        int64_t line_h_dip = (int64_t)(tb->font_size > 0 ? tb->font_size : (14 * IM_ONE));
+        if (line_h_dip < 1) line_h_dip = 1;
+        uint32_t ls = 0u, vis = 0u;
+        int64_t line_idx = 0;
+        while (ls <= (uint32_t)tb->text_len) {
+            uint32_t le = ls;
+            while (le < (uint32_t)tb->text_len && tb->text && tb->text[le] != '\n') le++;
+            uint32_t ov_s = start > ls ? start : ls;
+            uint32_t ov_e = end < le ? end : le;
+            if (ov_e > ov_s) {
+                int64_t t64 = (int64_t)ct + line_idx * line_h_dip - scroll_y_dip;
+                int64_t b64 = t64 + line_h_dip;
+                int64_t l64 = (int64_t)cl + (int64_t)(ov_s - ls) * approx_char - scroll_dip;
+                int64_t r64 = (int64_t)cl + (int64_t)(ov_e - ls) * approx_char - scroll_dip;
+                if (l64 < cl) l64 = cl;
+                if (t64 < ct) t64 = ct;
+                if (r64 > cr) r64 = cr;
+                if (b64 > cb) b64 = cb;
+                if (r64 > l64 && b64 > t64) {
+                    if (out_rects && vis < cap) {
+                        out_rects[vis] = (im_rect){ (im_fixed)l64, (im_fixed)t64, (im_fixed)r64, (im_fixed)b64 };
+                    }
+                    vis++;
+                }
+            }
+            if (le >= (uint32_t)tb->text_len) break;
+            ls = le + 1u;
+            line_idx++;
+        }
+        *out_count = (out_rects && cap < vis) ? cap : vis;
+        return IM_PEER_OK;
+    }
     int64_t l64 = (int64_t)cl + (int64_t)start * approx_char - scroll_dip;
     int64_t r64 = (int64_t)cl + (int64_t)end * approx_char - scroll_dip;
     if (l64 < cl) l64 = cl;
@@ -1952,15 +2036,18 @@ static im_peer_result tb_peer_text_scroll_into_view(im_peer_tree *tree, im_peer_
     if (vp_h < 1) vp_h = 1;
     int64_t tx = 0, ty = 0, th = 0;
     im_caret_rect rect;
+    im_caret_affinity aff = (!align_top && end > start) ? IM_CARET_TRAILING : IM_CARET_LEADING;
     if (tb->para_valid && tb->para.line_count > 0u &&
-        im_caret_rect_for_pos(&tb->para, (im_caret_pos){ target, IM_CARET_LEADING }, scale, &rect)) {
+        im_caret_rect_for_pos(&tb->para, (im_caret_pos){ target, aff }, scale, &rect)) {
         tx = (int64_t)rect.x;
         ty = (int64_t)rect.y;
         th = (int64_t)rect.height;
     } else if (tb->accepts_return) {
+        uint32_t eff = (!align_top && end > start && target > 0u && tb->text && tb->text[target - 1u] == '\n')
+                       ? (target - 1u) : target;
         int64_t line_idx = 0;
         int64_t col = 0;
-        for (uint32_t i = 0u; i < target && tb->text; i++) {
+        for (uint32_t i = 0u; i < eff && tb->text; i++) {
             if (tb->text[i] == '\n') { line_idx++; col = 0; }
             else col++;
         }
