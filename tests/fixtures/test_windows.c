@@ -1182,6 +1182,15 @@ static void paint_scale(im_window *w, im_canvas *c) {
     told.painted += c->full_redraw;
 }
 
+static RECT real_painted;
+static float real_scale;
+
+static void paint_real_scale(im_window *w, im_canvas *c) {
+    simple_paint(w, c);
+    if (c->full_redraw) real_painted = (RECT){0, 0, c->width, c->height};
+    real_scale = c->scale;
+}
+
 static bool close_at_scale(im_window *w, const im_event *event) {
     if (event->kind == IM_DPI_CHANGED) im_window_close(w);
     return false;
@@ -4398,6 +4407,28 @@ static int test_dpi_logical_client_size(void) {
                   GetClientRect(hr, &rc) && rc.right == want_wa && rc.bottom == want_ha &&
                   wreal.state->logical_width == log_w && wreal.state->logical_height == log_h,
                   "RealDpiMove B->A returned with zero logical-size drift");
+
+            /* The same between the two displays in caption full screen: covered to the last pixel, and drawn at the scale that Windows gives. */
+            RECT was; /* The client gains the height of the title bar with a caption of its own. */
+            CHECK(im_window_set_caption(&wreal, 32, caption_all_client) && GetClientRect(hr, &was) &&
+                  im_window_set_caption_fullscreen(&wreal, true), "RealDpiMove full screen");
+            wreal.user = NULL; /* what dpi_event_cb writes to is not needed here */
+            wreal.event = NULL;
+            wreal.paint = paint_real_scale;
+            for (int turn = 0; turn < 2; turn++) {
+                int at = turn ? idx_a : idx_b, want = turn ? dpi_a : dpi_b;
+                MONITORINFO there = {.cbSize = sizeof(there)};
+                RECT outer;
+                CHECK(GetMonitorInfoW(ml.mons[at], &there), "RealDpiMove display");
+                real_painted = (RECT){0};
+                SetWindowPos(hr, NULL, ml.works[at].left + 40, ml.works[at].top + 40, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE);
+                pl_pump(hr);
+                UpdateWindow(hr);
+                CHECK(GetWindowRect(hr, &outer) && same_rect(&outer, &there.rcMonitor), "full screen covers the display it was moved to");
+                CHECK(real_scale == (float)want / 96.0f && real_painted.right == outer.right - outer.left &&
+                      real_painted.bottom == outer.bottom - outer.top, "and is drawn whole at its scale");
+            }
+            CHECK(im_window_set_caption_fullscreen(&wreal, false) && GetClientRect(hr, &rc) && same_rect(&rc, &was), "with its size in DIP afterwards");
             CHECK(im_window_close(&wreal) && im_window_open_count() == 0, "close RealDpiMove");
             write_str("real-dpi-move: ran\n");
         } else {
