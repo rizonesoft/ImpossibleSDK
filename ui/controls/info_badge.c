@@ -239,7 +239,8 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     im_surface s = *surface;
     s.palette = o->palette;
     im_rect b = badge->bounds;
-    im_rect r = {pixels(b.left, s.scale), pixels(b.top, s.scale), pixels(b.right, s.scale), pixels(b.bottom, s.scale)};
+    im_rect r = s.transform ? b : (im_rect){pixels(b.left, s.scale), pixels(b.top, s.scale),
+                                            pixels(b.right, s.scale), pixels(b.bottom, s.scale)};
     im_fixed radius = (r.bottom - r.top) / 2;
     im_fill(&s, r, (im_radii){radius, radius, radius, radius}, style_of(o->kind).background);
     uint32_t ink = im_brush_over(&o->palette, IM_BRUSH_InfoBadgeForeground, 0, r.bottom, s.scale);
@@ -271,7 +272,9 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     if (!im_text_layout_build(&text, o->alloc, badge->text, badge->text_len, &t)) return false;
     im_fixed tx = pixels(c.left, s.scale), ty = pixels(c.top, s.scale);
     if (o->palette.theme == IM_CONTRAST) {
-        draw_plate(&s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
+        im_surface plate_s = s;
+        plate_s.transform = NULL;
+        draw_plate(&plate_s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
                    (int64_t)ty + (int64_t)text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
         t.color = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
     }

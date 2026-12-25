@@ -393,6 +393,7 @@ static int check_plate_box(const uint32_t *buf, int stride, int w, int h,
 
 static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fixed scale,
                               const im_transform *tr, int w, int h,
+                              enum im_brush_id bg_brush,
                               uint32_t plate_argb, uint32_t fg_argb, im_icon_id icon) {
     static uint32_t got[128 * 128], ref[128 * 128];
     if (w * h > 128 * 128) return 1;
@@ -402,8 +403,15 @@ static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fi
 
     im_rect c = {b->bounds.left + b->content.left, b->bounds.top + b->content.top,
                  b->bounds.left + b->content.right, b->bounds.top + b->content.bottom};
-    for (int k = 0; k < w * h; ++k) ref[k] = got[k];
+    for (int k = 0; k < w * h; ++k) ref[k] = 0xFF123456u;
     im_surface sr = {.pixels = ref, .width = w, .height = h, .stride = w, .palette = *p, .scale = scale, .transform = tr};
+    im_rect r_pill = tr ? b->bounds : (im_rect){
+        (im_fixed)(((int64_t)b->bounds.left * scale + IM_ONE / 2) / IM_ONE),
+        (im_fixed)(((int64_t)b->bounds.top * scale + IM_ONE / 2) / IM_ONE),
+        (im_fixed)(((int64_t)b->bounds.right * scale + IM_ONE / 2) / IM_ONE),
+        (im_fixed)(((int64_t)b->bounds.bottom * scale + IM_ONE / 2) / IM_ONE)};
+    im_fixed rad = (r_pill.bottom - r_pill.top) / 2;
+    im_fill(&sr, r_pill, (im_radii){rad, rad, rad, rad}, bg_brush);
     if (tr) {
         im_fill_argb(&sr, c, (im_radii){0}, plate_argb);
     } else {
@@ -418,8 +426,11 @@ static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fi
     }
     CHECK(im_icon_draw(&sr, b->options.alloc, icon, IM_ICON_REGULAR, c, fg_argb, fg_argb, b->options.flow_rtl));
 
-    /* Verify exact match against reference plate+glyph AND verify glyph drew visible ink distinct from plate. */
+    /* Compare every pixel on the full surface AND verify glyph drew visible ink distinct from plate. */
     int diffs = 0;
+    for (int k = 0; k < w * h; ++k) {
+        if (got[k] != ref[k]) diffs++;
+    }
     bool saw_plate = false, saw_ink = false;
     int px0, py0, px1, py1;
     if (tr) {
@@ -443,7 +454,6 @@ static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fi
     if (py1 > h) py1 = h;
     for (int y = py0; y < py1; ++y) {
         for (int x = px0; x < px1; ++x) {
-            if (got[y * w + x] != ref[y * w + x]) diffs++;
             uint32_t rgb = got[y * w + x] & 0xFFFFFFu;
             if (rgb == (plate_argb & 0xFFFFFFu)) saw_plate = true;
             else if (rgb != 0x123456u) {
@@ -489,13 +499,13 @@ static int contrast_backplate(void) {
     }
 
     /* 2. Symbol badges (Attention & Critical) at 100%, 150% fractional origin, RTL, negative origin/clip, and transformed surface. */
-    const struct { im_info_badge_kind kind; im_icon_id icon; im_fixed ox, oy, scale; bool rtl, use_tr; } sym_cases[] = {
-        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8), D(8), IM_ONE, false, false},
-        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, D(8), D(8), IM_ONE, false, false},
-        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8) + IM_ONE / 3, D(8) + IM_ONE / 4, IM_ONE * 3 / 2, false, false},
-        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, D(8) + IM_ONE / 2, D(8) + IM_ONE / 3, IM_ONE * 3 / 2, true, false},
-        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, -D(4), -D(4), IM_ONE, false, false},
-        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8), D(8), IM_ONE * 3 / 2, false, true},
+    const struct { im_info_badge_kind kind; enum im_brush_id brush; im_icon_id icon; im_fixed ox, oy, scale; bool rtl, use_tr; } sym_cases[] = {
+        {IM_INFO_BADGE_ATTENTION, IM_BRUSH_SystemFillColorAttentionBrush, IM_ICON_ASTERISK, D(8), D(8), IM_ONE, false, false},
+        {IM_INFO_BADGE_CRITICAL, IM_BRUSH_SystemFillColorCriticalBrush, IM_ICON_CANCEL, D(8), D(8), IM_ONE, false, false},
+        {IM_INFO_BADGE_ATTENTION, IM_BRUSH_SystemFillColorAttentionBrush, IM_ICON_ASTERISK, D(8) + IM_ONE / 3, D(8) + IM_ONE / 4, IM_ONE * 3 / 2, false, false},
+        {IM_INFO_BADGE_CRITICAL, IM_BRUSH_SystemFillColorCriticalBrush, IM_ICON_CANCEL, D(8) + IM_ONE / 2, D(8) + IM_ONE / 3, IM_ONE * 3 / 2, true, false},
+        {IM_INFO_BADGE_CRITICAL, IM_BRUSH_SystemFillColorCriticalBrush, IM_ICON_CANCEL, -D(6), -D(6), IM_ONE, false, false},
+        {IM_INFO_BADGE_ATTENTION, IM_BRUSH_SystemFillColorAttentionBrush, IM_ICON_ASTERISK, D(8), D(8), IM_ONE * 3 / 2, false, true},
     };
     for (size_t i = 0; i < sizeof(sym_cases) / sizeof(sym_cases[0]); ++i) {
         im_info_badge b;
@@ -510,7 +520,7 @@ static int contrast_backplate(void) {
         CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
         im_transform tr = im_transform_scale(sym_cases[i].scale, sym_cases[i].scale);
         CHECK(!compare_symbol_ref(&b, &p, sym_cases[i].scale, sym_cases[i].use_tr ? &tr : NULL,
-                                  64, 64, 0xFF102030u, 0xFFF0F0F0u, sym_cases[i].icon));
+                                  64, 64, sym_cases[i].brush, 0xFF102030u, 0xFFF0F0F0u, sym_cases[i].icon));
         im_info_badge_destroy(&b);
     }
 
@@ -529,7 +539,10 @@ static int contrast_backplate(void) {
         im_surface s = {.pixels = pixels, .width = 96, .height = 96, .stride = 96, .palette = p, .scale = IM_ONE * 3 / 2, .transform = &tr};
         for (size_t k = 0; k < 96u * 96u; ++k) pixels[k] = 0xFF123456u;
         CHECK(im_info_badge_draw(&b, &s));
-        /* If plate double-scaled to 2.25x, COLOR_WINDOW (0x102030) would appear outside the 1.5x content box. */
+        /* Neither pill nor plate may double-scale past the 1.5x bounds. */
+        int far_x = (int)((int64_t)b.bounds.right * 3 / 2 / IM_ONE) + 4;
+        int far_y = (int)((int64_t)b.bounds.bottom * 3 / 2 / IM_ONE) + 4;
+        CHECK(far_x < 96 && far_y < 96 && (pixels[far_y * 96 + far_x] & 0xFFFFFFu) == 0x123456u);
         im_rect c = {b.bounds.left + b.content.left, b.bounds.top + b.content.top,
                      b.bounds.left + b.content.right, b.bounds.top + b.content.bottom};
         int px0 = (int)(((int64_t)c.left * 3 / 2) / IM_ONE) - 1;
