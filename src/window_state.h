@@ -260,8 +260,10 @@ void im_win_test_set_cancel_capture_faults(bool fail_release, bool fail_cursor);
 void im_win_test_set_message_extra_info(bool override, LPARAM value);
 bool im_win_test_native_active_for_hwnd(const im_window *window, HWND active_hwnd);
 
-/* Test-only fault-injection hook for multi-format clipboard copy (1=prep, 2=first SetClipboardData, 3=second). */
+/* Test-only fault-injection hook for multi-format clipboard copy (1=prep, 2=first SetClipboardData, 3=second,
+   4=EmptyClipboard, 5=first allocation, 6=second), and how many blocks of a copy are still the SDK's to free. */
 void im_win_clipboard_test_fail_stage(int stage);
+int im_win_clipboard_test_blocks(void);
 
 /* Injectable low-level Windows settings seam for src/appearance.c tests (NULL members fall back to Win32). */
 typedef struct im_win_appearance_ops {

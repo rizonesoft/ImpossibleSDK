@@ -1331,6 +1331,8 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 
 **Threat model:** Windows x64, C23, C++23 and Python 3. Other processes may hold the clipboard. Never read, clear or overwrite operator data in tests, including on startup failure or timeout.
 
+**Also expected:** No memory for a block, no slot to keep the error of a thread, and Windows taking the private format and refusing its text. A copy whose result cannot be kept is refused before anything is cleared. `IM_CLIPBOARD_ERR_PARTIAL` is not `IM_CLIPBOARD_ERR_LOST`. No test asks a program on a person's station to write, not even to see that it refuses.
+
 **Build order:**
 
 1. Isolate the Windows clipboard fixtures. Done when: both clients use one disposable window station and a timed holder can release or remain busy.
@@ -1341,9 +1343,14 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 - [x] Extend `im_clipboard_last_error` in `include/impossible/clipboard.h` and `src/clipboard.c`. Done when: a distinct cleared-but-unpublished result follows successful emptying and failed publication, existing error values remain stable and a successful retry resets the error. Cheaper substitute: a generic failure leaves the user unaware of data loss.
 - [x] Inject faults around `EmptyClipboard` and `SetClipboardData` in `tests/fixtures/test_clipboard_isolated.c`. Done when: readback proves the previous value survives failure before clearing and is absent after publication loss, with the correct error and no leaked allocation or lock. Cheaper substitute: checking only a return value cannot prove data ownership.
 - [x] Exercise copy and paste in `tests/test_ui.py` and document the launcher and result for apps. Done when: both real holds run in isolation, timeout is bounded and a subsequent successful copy and paste returns the exact Unicode text. Cheaper substitute: mocked contention cannot prove the station is isolated.
+- [x] Count the blocks of a copy that are still the SDK's in `src/clipboard.c`. Done when: after every planted failure in `tests/fixtures/test_clipboard_isolated.c`, allocation included, none is left, and a planted missing free fails the test.
+- [x] Hold the numbers of the errors in `tests/fixtures/test_clipboard_isolated.c` and `tests/fixtures/header_cxx.cpp`. Done when: a changed number does not compile in C23 nor in C++23.
+- [x] Ask the test programs without the launcher on a station that is thrown away, in `tests/test_ui.py`. Done when: a removed guard writes over a text of the test and fails it, and never over a person's.
+- [x] Prove in `tests/test_private_station.py` that a run leaves nothing. Done when: a program that outlives its parent ends with the run, the station is gone after it, and six runs one after another leave no handle.
+- [x] Show in `docs/guide/text-and-files.md` what a program says after each result. Done when: the example is compiled and run by the test, tries a held clipboard again a bounded number of times, and tells a kept text from a lost one.
 - [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
 
-**Test checkpoint:** Run `python3 -m unittest tests.test_ui.ClipboardTests -v` on Windows and verify both processes use the isolated station.
+**Test checkpoint:** Build `test/test-clipboard.exe` and `test/test-clipboard-isolated.exe` from the candidate, then run `python3 -m unittest -v tests.test_ui.ClipboardTests tests.test_private_station` on Windows and verify both processes use the isolated station.
 
 ## 45. Caption full screen across a change of scale
 

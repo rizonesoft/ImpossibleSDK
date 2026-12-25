@@ -143,4 +143,22 @@ Start an `im_text` as `{0}` and add to it. When memory runs out it stays as it w
 
 ## How do I read and write the clipboard?
 
-Clipboard support lives in [clipboard.h](site:api-clipboard.html) at Tier 2, separate from Tier 1 `im_win_host_init` so Tier 1 window programs never pull Tier 2 imports. Use `im_clipboard_set_text` and `im_clipboard_get_text` for UTF-8 Unicode text, `im_clipboard_list_formats` to enumerate every offered format ID and complete name without triggering delayed rendering, `im_clipboard_get_format_size` to query one format's memory size, `im_clipboard_set_files` and `im_clipboard_get_files` for validated `CF_HDROP` file lists, `im_clipboard_set_private_with_text` and `im_clipboard_get_private` for a private format paired with a plain-text fallback, and `im_win_host_add_clipboard` to attach the Tier 2 clipboard callbacks onto an initialized `im_host` table. Busy clipboards wait a bounded time (under 1 second) before reporting `IM_CLIPBOARD_ERR_BUSY`. A copy that fails leaves the old content, but for two results of `im_clipboard_last_error`. `IM_CLIPBOARD_ERR_LOST`: Windows cleared the clipboard and refused the new content, so tell the person that both are gone. `IM_CLIPBOARD_ERR_PARTIAL`: the private format is there and its text is not. Trying again is safe. To test copy and paste without touching what a person copied, run the program with `tools/private_station.py`, which gives it and all that it starts a clipboard of their own. Malformed blocks are refused with `IM_CLIPBOARD_ERR_MALFORMED`.
+Clipboard support lives in [clipboard.h](site:api-clipboard.html) at Tier 2, separate from Tier 1 `im_win_host_init` so Tier 1 window programs never pull Tier 2 imports. Use `im_clipboard_set_text` and `im_clipboard_get_text` for UTF-8 Unicode text, `im_clipboard_list_formats` to enumerate every offered format ID and complete name without triggering delayed rendering, `im_clipboard_get_format_size` to query one format's memory size, `im_clipboard_set_files` and `im_clipboard_get_files` for validated `CF_HDROP` file lists, `im_clipboard_set_private_with_text` and `im_clipboard_get_private` for a private format paired with a plain-text fallback, and `im_win_host_add_clipboard` to attach the Tier 2 clipboard callbacks onto an initialized `im_host` table. Busy clipboards wait a bounded time (under 1 second) before reporting `IM_CLIPBOARD_ERR_BUSY`. A copy that fails leaves the old content, but for two results of `im_clipboard_last_error`. `IM_CLIPBOARD_ERR_LOST`: Windows cleared the clipboard and refused the new content, so tell the person that both are gone. `IM_CLIPBOARD_ERR_PARTIAL`: the private format is there and its text is not. Try again by yourself only after `IM_CLIPBOARD_ERR_BUSY`, and not for ever. To test copy and paste without touching what a person copied, run the program with `tools/private_station.py`, which gives it and all that it starts a clipboard of their own. Malformed blocks are refused with `IM_CLIPBOARD_ERR_MALFORMED`.
+
+This copies a text and says what became of it. Windows' own calls leave it to you to find out which of these happened:
+
+```c from=tests/fixtures/test_clipboard_isolated.c
+static const char *copy_and_say(im_window *window, const char *text, size_t length) {
+    for (int attempt = 0; attempt < 2; attempt++) { /* each waits for about half a second */
+        if (im_clipboard_set_text(window, text, length)) return "Copied.";
+        if (im_clipboard_last_error() != IM_CLIPBOARD_ERR_BUSY) break;
+    }
+    switch (im_clipboard_last_error()) {
+        case IM_CLIPBOARD_ERR_BUSY: return "Another program is using the clipboard. Try again.";
+        case IM_CLIPBOARD_ERR_LOST: return "Nothing was copied, and what was on the clipboard before is gone. Copy again.";
+        default: return "Nothing was copied. What was on the clipboard before is still there.";
+    }
+}
+```
+
+Nothing brings back what was there before an `IM_CLIPBOARD_ERR_LOST`: Windows gives a cleared clipboard to nobody. After an `IM_CLIPBOARD_ERR_PARTIAL` the private format can be pasted, so ask the person before you copy again.

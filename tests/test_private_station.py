@@ -116,6 +116,47 @@ class Station(unittest.TestCase):
             time.sleep(1)
             self.assertEqual(mark.stat().st_size, size, "and it ended with it")
 
+    @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
+    def test_what_outlives_the_program_ends_with_the_run(self):
+        python = private_desktop.find_windows_python()
+        with tempfile.TemporaryDirectory() as folder:
+            mark = Path(folder, "mark.txt")
+            tick = "import sys,time\nfor i in range(300):\n open(sys.argv[1],'a').write('.');time.sleep(.1)"
+            code = ("import os,subprocess,sys,time;quiet=subprocess.DEVNULL\n"
+                    "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],stdin=quiet,stdout=quiet,stderr=quiet)\n"
+                    "while not os.path.exists(sys.argv[2]):time.sleep(.05)\n")
+            done = private_station.run([*python, "-c", code, tick, private_desktop._wsl_to_win(mark)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            size = mark.stat().st_size
+            time.sleep(1)
+            self.assertEqual(mark.stat().st_size, size, "the program that it left behind has ended")
+
+    @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
+    def test_runs_one_after_another_leave_no_station_and_no_handle(self):
+        code = '''import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+import private_station
+kernel, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "user32"))
+kernel.GetCurrentProcess.restype = user.OpenWindowStationW.restype = ctypes.c_void_p
+def handles():
+    count = ctypes.c_ulong()
+    assert kernel.GetProcessHandleCount(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.byref(count))
+    return count.value
+def run():
+    done = private_station.run([sys.executable, "-c", "import os;print(os.environ['IMPOSSIBLE_PRIVATE_STATION'])"], capture_output=True, text=True)
+    assert done.returncode == 0, done
+    name = done.stdout.strip()
+    assert name and not user.OpenWindowStationW(name, False, 2) and ctypes.get_last_error() == 2, (name, ctypes.get_last_error())
+run(); run()
+before = handles()
+for _ in range(4): run()
+assert handles() <= before, (before, handles())
+print("clean")
+'''
+        done = private_desktop.run([*private_desktop.find_windows_python(), "-c", code, private_desktop._wsl_to_win(ROOT / "tools")],
+                                   capture_output=True, text=True, timeout=300)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "clean"), done.stdout + done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

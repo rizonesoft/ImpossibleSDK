@@ -126,6 +126,24 @@ static bool copy_kind(im_window *owner, int kind, const char *text, size_t lengt
     return im_clipboard_set_private_with_text(owner, "ImpossibleSDK.Lost", (const uint8_t *)text, length, text, length);
 }
 
+/* Programs that were built before keep the numbers that they were built with. */
+_Static_assert(IM_CLIPBOARD_OK == 0 && IM_CLIPBOARD_ERR_INVALID == 1 && IM_CLIPBOARD_ERR_BUSY == 2 && IM_CLIPBOARD_ERR_NO_DATA == 3 &&
+               IM_CLIPBOARD_ERR_MALFORMED == 4 && IM_CLIPBOARD_ERR_TOO_LARGE == 5 && IM_CLIPBOARD_ERR_OUT_OF_MEMORY == 6 &&
+               IM_CLIPBOARD_ERR_PARTIAL == 7 && IM_CLIPBOARD_ERR_SYSTEM == 8 && IM_CLIPBOARD_ERR_LOST == 9, "an error has another number");
+
+/* The example of docs/guide/text-and-files.md. */
+static const char *copy_and_say(im_window *window, const char *text, size_t length) {
+    for (int attempt = 0; attempt < 2; attempt++) { /* each waits for about half a second */
+        if (im_clipboard_set_text(window, text, length)) return "Copied.";
+        if (im_clipboard_last_error() != IM_CLIPBOARD_ERR_BUSY) break;
+    }
+    switch (im_clipboard_last_error()) {
+        case IM_CLIPBOARD_ERR_BUSY: return "Another program is using the clipboard. Try again.";
+        case IM_CLIPBOARD_ERR_LOST: return "Nothing was copied, and what was on the clipboard before is gone. Copy again.";
+        default: return "Nothing was copied. What was on the clipboard before is still there.";
+    }
+}
+
 /* What a failed copy leaves behind, and a clipboard that another program holds. */
 static int isolated(void) {
     static const char spoken[] = "1\xE2\x81\x84" "3 \xE2\x88\x92" "2 \xF0\x9F\x98\x80";
@@ -155,6 +173,21 @@ static int isolated(void) {
             CHECK(kind_is_there(kind, "again", 5), "what the second try copied is there");
         }
     }
+    /* A copy that cannot be made ready does not clear anything. */
+    for (int kind = 0; kind < 3; kind++) {
+        static const int stages[] = {5, 6, 1};
+        for (int i = 0; i < (kind == 2 ? 3 : 1); i++) { /* only a pair has a second block and a name to make ready */
+            CHECK(im_clipboard_set_text(NULL, spoken, cstr_len(spoken)), "the old text");
+            im_win_clipboard_test_fail_stage(stages[i]);
+            CHECK(!copy_kind(&owner, kind, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "no memory for the copy");
+            CHECK(!GetOpenClipboardWindow() && clipboard_is(spoken) && !im_win_clipboard_test_blocks(), "the old text survives, and no block is kept");
+        }
+    }
+    CHECK(str_eq(copy_and_say(&owner, "new", 3), "Copied.") && clipboard_is("new"), "the example says that it copied");
+    im_win_clipboard_test_fail_stage(4);
+    CHECK(copy_and_say(&owner, "other", 5)[18] == '.' && clipboard_is("new"), "or that the old text is there");
+    im_win_clipboard_test_fail_stage(2);
+    CHECK(copy_and_say(&owner, "other", 5)[18] == ',' && clipboard_is_empty(), "or that it is gone");
     im_win_clipboard_test_fail_stage(3);
     CHECK(!copy_kind(&owner, 2, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_PARTIAL,
           "the second of two formats fails: PARTIAL");
@@ -169,8 +202,8 @@ static int isolated(void) {
     for (size_t i = 0; i < LONG; i++) big[i] = 'a';
     big[LONG] = '\0';
     for (int kind = 0; kind < 3; kind++) {
-        for (int stage = 2; stage <= 4; stage++) {
-            if (stage == 3 && kind != 2) continue; /* only a pair has a second format */
+        for (int stage = 2; stage <= 6; stage++) {
+            if ((stage == 3 || stage == 6) && kind != 2) continue; /* only a pair has a second format */
             im_win_clipboard_test_fail_stage(stage);
             CHECK(!copy_kind(NULL, kind, big, LONG), "the first failure, which may keep something for good");
             CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear what a partial copy put there");
@@ -178,11 +211,12 @@ static int isolated(void) {
             for (int i = 0; i < TIMES; i++) {
                 im_win_clipboard_test_fail_stage(stage);
                 CHECK(!copy_kind(NULL, kind, big, LONG), "each planted failure is a failure");
+                CHECK(!im_win_clipboard_test_blocks(), "and every block is freed, or Windows'");
             }
             CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear it again");
             size_t after = heap_blocks();
             CHECK(before && after, "the heap can be counted");
-            CHECK(after < before + TIMES / 2, "forty failed copies keep no memory");
+            CHECK(after < before + TIMES / 2, "nor do they keep a window or a name each time");
         }
     }
     CHECK(HeapFree(GetProcessHeap(), 0, big), "free the long text");
@@ -214,7 +248,9 @@ static int isolated(void) {
               "no copy or paste gets through");
         CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !text, "both say BUSY");
         CHECK(now_ms() - start >= 400 && now_ms() - start < 1000, "both wait, for under a second");
+        CHECK(!im_win_clipboard_test_blocks(), "and keep no block");
     }
+    CHECK(copy_and_say(NULL, "no", 2)[0] == 'A', "the example says that another program has it");
     CHECK(WaitForSingleObject(holder, 0) == WAIT_TIMEOUT, "it held to the end");
     CHECK(TerminateProcess(holder, 0) && WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0, "end the holder");
     CloseHandle(holder);
