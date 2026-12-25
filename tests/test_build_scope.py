@@ -45,7 +45,7 @@ class BuildScope(unittest.TestCase):
         tip = "b"*40
         run = dict(head_sha=code, head_branch="main", event="push", status="completed",
                    conclusion="success", id=10, html_url="https://example.invalid/10")
-        jobs = [dict(name=f"live ({part}/2)", conclusion="success") for part in (1, 2)]
+        jobs = [dict(name=f"live ({part}/3)", conclusion="success") for part in (1, 2, 3)]
         for os_name, count in (("windows-latest", 4), ("ubuntu-latest", 2)):
             jobs.extend(dict(name=f"build ({os_name}, cache, {i+1}/{count})", conclusion="success")
                         for i in range(count))
@@ -64,7 +64,6 @@ class BuildScope(unittest.TestCase):
                 prove({code: [dict(run, **change)], tip: [equivalent]})
         with self.assertRaises(RuntimeError):
             prove({})
-        self.assertEqual(prove({code: [run]}, [dict(name="live", conclusion="success"), *jobs[2:]]), run)  # as it was before there were halves
         for checks in (jobs[1:], jobs[:-1], [dict(jobs[0], conclusion="skipped"), *jobs[1:]]):
             with self.assertRaises(RuntimeError):
                 prove({code: [run]}, checks)

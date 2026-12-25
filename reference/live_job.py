@@ -5,6 +5,7 @@ store's accent. Layout, automation and script logs are held exactly."""
 import json
 from itertools import zip_longest
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -116,11 +117,14 @@ def differences(fresh_dir, store):
     return found
 
 
-# Seconds on a hosted runner, from Build 51621013124. The tests drive one desktop, so they never run beside each other, and the
-# job stands on two machines. A test that is not named counts as short.
-TOOK = {"test_live_first_four_controls_and_listview_selection_match_sdk": 566, "test_live_menu_presenters": 425, "test_live_content_dialog": 350,
-        "test_live_title_bar": 231, "test_live_scroll_view": 104}
-SHORT, CAPTURE = 8, 80
+# The tests drive one desktop, so they never run beside each other, and the job stands on three machines. A test that tests/times.json
+# does not know yet counts as 10 seconds, and the first machine also captures the store.
+NEW, CAPTURE = 10, 80
+
+
+def took():
+    """{test: seconds} of the full Build that tests/times.json names."""
+    return json.loads((ROOT / "tests/times.json").read_text(encoding="utf-8"))["live"]
 
 
 def _flat(tests):
@@ -129,15 +133,16 @@ def _flat(tests):
 
 
 def dealt(suite, part):
-    """The tests of this part ("1/2") in their order. Every test is in one part, and the capture of the store is in the first."""
+    """The tests of this part ("1/3") in their order. Every test is in one part, and the capture of the store is in the first."""
     at, of = (int(number) for number in part.split("/"))
     if not 1 <= at <= of:
         raise ValueError(f"no part {part}")
     tests, loads, mine = list(_flat(suite)), [CAPTURE] + [0] * (of - 1), set()
-    took = {test.id(): TOOK.get(test.id().rpartition(".")[2], SHORT) for test in tests}
-    for name in sorted(took, key=lambda name: (-took[name], name)):
+    known = took()
+    seconds = {test.id(): known.get(test.id().rpartition(".")[2], NEW) for test in tests}
+    for name in sorted(seconds, key=lambda name: (-seconds[name], name)):
         least = loads.index(min(loads))
-        loads[least] += took[name]
+        loads[least] += seconds[name]
         if least == at - 1:
             mine.add(name)
     return unittest.TestSuite(test for test in tests if test.id() in mine)
@@ -194,6 +199,10 @@ def live_pass(run, exe, names=()):
         if s_ci is not s_live:
             tests.addTest(s_ci)
     result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(named(tests, names) if names else dealt(tests, part))
+    for test, seconds in result.collectedDurations:  # what tools/run_tests.py --times reads
+        name = re.search(r"\btest_\w+", test)
+        if name:
+            print(f"time: {name[0]} {seconds:.0f}")
     ran = result.testsRun > 0 and not result.skipped
     return 0 if not found and ran and result.wasSuccessful() else 1
 

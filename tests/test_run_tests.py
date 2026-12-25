@@ -217,11 +217,15 @@ class Runner(unittest.TestCase):
         _, said = self.run_all("test_slow")
         self.assertRegex(said, r"(?m)^time: test_slow\.T [1-9]\d*$")  # a second, or more where the machine is busy
         log = "\n".join(f"build ({system}, ~/x, 1/2)\tBuild and test\t2026-12-24T10:00:00.1Z {line}" for system, line in
-                        (("ubuntu-latest", "time: test_slow.T 12"), ("windows-latest", "time: test_slow.T 34"), ("windows-latest", "nothing"))) + "\nlive\tx\t2026Z time: test_slow.T 99\n"
+                        (("ubuntu-latest", "time: test_slow.T 12"), ("windows-latest", "time: test_slow.T 34"), ("windows-latest", "nothing"))) + "\nlive (2/3)\tx\t2026Z time: test_live_it 99\nlive (3/3)\tx\t2026Z time: test_live_so 0\n"
         done = lambda command, **_: mock.Mock(stdout="https://example.invalid/7\n" if "--json" in command else log)  # noqa: E731
         with mock.patch.object(run_tests, "TIMES", self.at / "times.json"), mock.patch.object(run_tests.subprocess, "run", done):
             run_tests.learn("7")
             self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_slow.T": 12}, {"test_slow.T": 34}))
+            self.assertEqual(run_tests.times("live"), {"test_live_it": 99, "test_live_so": 0})
+            log = log.replace("time: test_live", "test_live")  # a Build whose live tests say no times is not taken
+            with self.assertRaisesRegex(SystemExit, "no full Build"):
+                run_tests.learn("7")
 
 
 class Dealt(unittest.TestCase):
