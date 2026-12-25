@@ -266,16 +266,22 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
         im_fixed line = whole(im_font_scale_units(o->font, o->font->hhea_height, 20 * IM_ONE));
         size = (im_fixed)((int64_t)20 * IM_ONE * (c.bottom - c.top) / line);
     }
-    im_text_style t = style_for(o, pixels(size, s.scale));
+    im_text_style t = style_for(o, s.transform ? size : pixels(size, s.scale));
     t.color = ink;
     im_text_layout text;
     if (!im_text_layout_build(&text, o->alloc, badge->text, badge->text_len, &t)) return false;
-    im_fixed tx = pixels(c.left, s.scale), ty = pixels(c.top, s.scale);
+    im_fixed tx = s.transform ? c.left : pixels(c.left, s.scale);
+    im_fixed ty = s.transform ? c.top : pixels(c.top, s.scale);
     if (o->palette.theme == IM_CONTRAST) {
-        im_surface plate_s = s;
-        plate_s.transform = NULL;
-        draw_plate(&plate_s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
-                   (int64_t)ty + (int64_t)text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+        if (s.transform) {
+            im_fixed pr = clamp_fixed((int64_t)tx + (int64_t)text.width);
+            im_fixed pb = clamp_fixed((int64_t)ty + (int64_t)text.height);
+            if (pr > tx && pb > ty)
+                im_fill_argb(&s, (im_rect){tx, ty, pr, pb}, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+        } else {
+            draw_plate(&s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
+                       (int64_t)ty + (int64_t)text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+        }
         t.color = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
     }
     bool ok = im_text_layout_draw(&s, o->alloc, &text, &t, tx, ty);

@@ -2,6 +2,7 @@
 #include "controls/info_badge.h"
 #include "states.h"
 #include "template_data.h"
+#include "text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -563,7 +564,94 @@ static int contrast_backplate(void) {
         im_info_badge_destroy(&b);
     }
 
-    /* 4. Exclusions: Dot badge and caller-supplied (!o->symbol) icon draw NO COLOR_WINDOW backplate. */
+    /* 4. Transformed Value ('42') and Letter ('A') badges: 150% scale transform and (10, 6) translation transform. */
+    {
+        const struct {
+            int32_t value;
+            uint32_t letter;
+            im_fixed scale;
+            im_fixed tx_dip, ty_dip;
+            bool is_translate;
+        } text_tr_cases[] = {
+            {42, 0u, IM_ONE * 3 / 2, 0, 0, false},
+            {IM_INFO_BADGE_NO_VALUE, 'A', IM_ONE * 3 / 2, 0, 0, false},
+            {42, 0u, IM_ONE, D(10), D(6), true},
+            {IM_INFO_BADGE_NO_VALUE, 'A', IM_ONE, D(10), D(6), true},
+        };
+        static uint32_t got[128 * 128], ref[128 * 128];
+        for (size_t i = 0; i < sizeof(text_tr_cases) / sizeof(text_tr_cases[0]); ++i) {
+            im_info_badge b;
+            im_info_badge_init(&b);
+            im_info_badge_options o = plain();
+            o.palette = p;
+            o.kind = IM_INFO_BADGE_DEFAULT;
+            o.value = text_tr_cases[i].value;
+            o.letter = text_tr_cases[i].letter;
+            CHECK(im_info_badge_update(&b, &o, 0));
+            im_rect owner = {D(8), D(8), D(8) + b.width, D(8) + b.height};
+            CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+
+            im_transform tr = text_tr_cases[i].is_translate
+                ? im_transform_translate(text_tr_cases[i].tx_dip, text_tr_cases[i].ty_dip)
+                : im_transform_scale(text_tr_cases[i].scale, text_tr_cases[i].scale);
+
+            for (int k = 0; k < 96 * 96; ++k) got[k] = ref[k] = 0xFF123456u;
+            im_surface sg = {.pixels = got, .width = 96, .height = 96, .stride = 96,
+                             .palette = p, .scale = text_tr_cases[i].scale, .transform = &tr};
+            CHECK(im_info_badge_draw(&b, &sg));
+
+            im_surface sr = {.pixels = ref, .width = 96, .height = 96, .stride = 96,
+                             .palette = p, .scale = text_tr_cases[i].scale, .transform = &tr};
+            im_fixed rad = (b.bounds.bottom - b.bounds.top) / 2;
+            im_fill(&sr, b.bounds, (im_radii){rad, rad, rad, rad}, IM_BRUSH_InfoBadgeBackground);
+            im_rect c = {b.bounds.left + b.content.left, b.bounds.top + b.content.top,
+                         b.bounds.left + b.content.right, b.bounds.top + b.content.bottom};
+            im_fixed sz = im_value(&p, IM_VALUE_InfoBadgeValueFontSize)[0];
+            if (o.value < 0) {
+                im_fixed line = (im_fixed)(((int64_t)im_font_scale_units(&font, font.hhea_height, 20 * IM_ONE) + IM_ONE - 1) / IM_ONE * IM_ONE);
+                sz = (im_fixed)((int64_t)20 * IM_ONE * (c.bottom - c.top) / line);
+            }
+            im_text_style ts = {.font = &font, .font_size = sz, .wrap = IM_TEXT_NO_WRAP, .kerning = true,
+                                .line_height = im_font_scale_units(&font, font.hhea_height, sz),
+                                .color = p.slot[IM_SLOT_COLOR_WINDOW_TEXT]};
+            im_text_layout lay;
+            CHECK(im_text_layout_build(&lay, o.alloc, b.text, b.text_len, &ts));
+            im_fill_argb(&sr, (im_rect){c.left, c.top, c.left + lay.width, c.top + lay.height},
+                         (im_radii){0}, p.slot[IM_SLOT_COLOR_WINDOW]);
+            CHECK(im_text_layout_draw(&sr, o.alloc, &lay, &ts, c.left, c.top));
+            im_text_layout_destroy(&lay);
+
+            int diffs = 0;
+            bool saw_plate = false, saw_ink = false;
+            for (int k = 0; k < 96 * 96; ++k) {
+                if (got[k] != ref[k]) diffs++;
+                uint32_t rgb = got[k] & 0xFFFFFFu;
+                if (rgb == 0x102030u) saw_plate = true;
+                else if (rgb != 0x123456u && rgb != 0x00C0FFu) {
+                    int red = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, bl = rgb & 0xFF;
+                    if (red > 0x80 && g > 0x80 && bl > 0x80) saw_ink = true;
+                }
+            }
+            if (diffs || !saw_plate || !saw_ink) {
+                fprintf(stderr, "transformed text case %zu: diffs=%d plate=%d ink=%d\n",
+                        i, diffs, saw_plate, saw_ink);
+                im_info_badge_destroy(&b);
+                return 1;
+            }
+            if (text_tr_cases[i].is_translate) {
+                /* Original untranslated origin (8,8) must remain untouched canvas 0x123456. */
+                CHECK((got[10 * 96 + 10] & 0xFFFFFFu) == 0x123456u);
+            } else {
+                /* Outside 1.5x pill must remain untouched canvas 0x123456. */
+                int far_x = (int)((int64_t)b.bounds.right * 3 / 2 / IM_ONE) + 4;
+                int far_y = (int)((int64_t)b.bounds.bottom * 3 / 2 / IM_ONE) + 4;
+                CHECK(far_x < 96 && far_y < 96 && (got[far_y * 96 + far_x] & 0xFFFFFFu) == 0x123456u);
+            }
+            im_info_badge_destroy(&b);
+        }
+    }
+
+    /* 5. Exclusions: Dot badge and caller-supplied (!o->symbol) icon draw NO COLOR_WINDOW backplate. */
     for (int ex = 0; ex < 2; ++ex) {
         im_info_badge b;
         im_info_badge_init(&b);
