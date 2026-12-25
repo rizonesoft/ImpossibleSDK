@@ -1281,6 +1281,59 @@ static int test_caption_fullscreen_scale(void) {
     CHECK(im_window_set_client_size(&w, 360, 280) && SetWindowPos(h, NULL, work.right - 180, work.top + 40, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) &&
           im_window_set_caption_fullscreen(&w, true) && im_window_set_caption_fullscreen(&w, false) && GetWindowRect(h, &now) &&
           now.left == work.right - 180 && now.top == work.top + 40, "half beyond an edge is within reach");
+    /* Enough of the title bar shows at the old size, and nothing at the smaller one of the display, the leftmost of this host. */
+    {
+        RECT leftmost = all;
+        im_monitor one;
+        for (unsigned index = 0; im_window_monitor(index, &one); index++)
+            if (one.x < leftmost.left) leftmost = (RECT){one.x, one.y, one.x + one.width, one.y + one.height};
+        SetWindowPos(h, NULL, leftmost.left + 40, leftmost.top + 40, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        MONITORINFO there = {.cbSize = sizeof(there)};
+        CHECK(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &there) && same_rect(&there.rcMonitor, &leftmost), "the leftmost display");
+        const int edge = there.rcWork.left, top = there.rcWork.top + 40;
+        const RECT at = {edge + 40, top, edge + 740, top + 500};
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(192, 192), (LPARAM)&at);
+        CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen before the window shrinks");
+        RECT *back = &w.state->caption_restore_bounds;
+        *back = (RECT){edge - 450, top, edge - 450 + back->right - back->left, top + back->bottom - back->top};
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(96, 96), (LPARAM)&at);
+        CHECK(im_window_set_caption_fullscreen(&w, false) && GetWindowRect(h, &now) && GetClientRect(h, &client) && client_is(&client, 360, 280, 96),
+              "it has its size in DIP");
+        CHECK(now.left == edge && now.top == top, "and is within reach at that size");
+        SetWindowPos(h, NULL, part.left, part.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    /* Windows does not tell the display, or does not move the window: each occasion alone brings it in, unless it was put elsewhere since. */
+    for (int fault = 0; fault < 2; fault++) {
+        for (int again = 0; again < 4; again++) {
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(96, 96), (LPARAM)&part);
+            CHECK(im_window_set_client_size(&w, 360, 280) && im_window_set_caption_fullscreen(&w, true), "full screen before a refused way back");
+            RECT *back = &w.state->caption_restore_bounds;
+            *back = (RECT){30000, 20000, 30000 + back->right - back->left, 20000 + back->bottom - back->top};
+            crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+            crossing_held = fault != 0;
+            if (fault) SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(192, 192), (LPARAM)&part); /* It grows, so that it has to be moved once more. */
+            else im_win_test_set_dpi_fit_faults(2, 0, 0, 0);
+            CHECK(im_window_set_caption_fullscreen(&w, false) && w.state->reach_owed, "full screen is left and the place is owed");
+            crossing_held = false;
+            SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+            im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+            CHECK(GetWindowRect(h, &now) && (now.right > work.right || now.bottom > work.bottom), "it is not brought in yet");
+            if (again == 0) {
+                w.active = false;
+                SendMessageW(h, WM_ACTIVATE, WA_ACTIVE, 0);
+            } else if (again == 1) {
+                ShowWindow(h, SW_SHOWMINNOACTIVE);
+                ShowWindow(h, SW_SHOWNOACTIVATE);
+            } else {
+                if (again == 3) SetWindowPos(h, NULL, work.right - 180, work.top + 40, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SendMessageW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(all.right - all.left, all.bottom - all.top));
+            }
+            CHECK(GetWindowRect(h, &now) && !w.state->reach_owed, "nothing is owed any more");
+            CHECK(again == 3 ? now.left == work.right - 180 && now.top == work.top + 40
+                             : now.left >= work.left && now.top >= work.top && now.right <= work.right && now.bottom <= work.bottom,
+                  "it stands whole on the display, or where it was put since");
+        }
+    }
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&part);
     CHECK(im_window_set_client_size(&w, 500, 400), "as before the displays went");
 

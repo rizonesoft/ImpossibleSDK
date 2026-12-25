@@ -32,6 +32,8 @@ typedef struct im_window_state {
     LONG_PTR caption_restore_style;
     SIZE caption_restore_client; /* in DIP, at caption_restore_dpi */
     int caption_restore_dpi; /* 0: the bounds do not have that size */
+    bool reach_owed, reach_away; /* The window left full screen for a place out of reach, and Windows refused to bring it in. */
+    POINT reach_place;           /* A window that is no longer there was put elsewhere since, and stays there. */
     unsigned caption_faults; /* Per-window test injection. */
     HWND host_parent;
     const struct im_window_host_ops *host_ops;
