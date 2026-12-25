@@ -134,6 +134,14 @@ class BadgeContrastCompare(unittest.TestCase):
         with self.assertRaises(AssertionError):
             badge_window.check_frame(spec, bytes(win), bytes(square), w, h, dump)
 
+        # Negative control 4: bright 6x6 outer corners (RGB 200 on RGB 32) fail dot corners limit 20.
+        bright_corners = self._buf(w, h)
+        self._fill_dot(bright_corners, w, 6, 6, sdk_rows)
+        for cx, cy in ((6, 6), (11, 6), (6, 11), (11, 11)):
+            self._put(bright_corners, w, cx, cy, (200, 200, 200))
+        with self.assertRaisesRegex(AssertionError, "dot corners"):
+            badge_window.check_frame(spec, bytes(win), bytes(bright_corners), w, h, dump)
+
         # 8x8 dot (200% scale) also passes.
         w8_rows = [
             [0x20, 0x20, 0xEE, 0xE7, 0xE7, 0xEE, 0x20, 0x20],
@@ -197,6 +205,59 @@ class BadgeContrastCompare(unittest.TestCase):
             badge_window.check_frame(spec, bytes(good), bytes(make_value_badge(has_ink=False)), w, h, dump)
         with self.assertRaisesRegex(AssertionError, "pill outside plate"):
             badge_window.check_frame(spec, bytes(good), bytes(make_value_badge(pill_col=(180, 180, 180))), w, h, dump)
+
+        # Negative control 5: discolored plate background (RGB 100 except 1 pixel of RGB 32 inside inner) is caught.
+        discolored = bytearray(good)
+        kept_one = False
+        for y in range(13, 53):
+            for x in range(26, 42):
+                i = 4 * (y * w + x)
+                if discolored[i] == 32 and discolored[i + 1] == 32 and discolored[i + 2] == 32:
+                    if not kept_one:
+                        kept_one = True
+                    else:
+                        self._put(discolored, w, x, y, (100, 100, 100))
+        with self.assertRaisesRegex(AssertionError, "plate ground"):
+            badge_window.check_frame(spec, bytes(good), bytes(discolored), w, h, dump)
+
+    def test_contrast_foreign_symbol_rejects_tiny_corner_pixel(self):
+        w, h = 96, 56
+        bg, pill, fg = (32, 32, 32), (240, 240, 240), (240, 240, 240)
+        def make_sym_badge(single_corner=False, plate_col=bg, ink_col=fg, dense=False):
+            buf = self._buf(w, h, bg)
+            for y in range(20, 36):
+                for x in range(40, 56):
+                    dx, dy = x - 47.5, y - 27.5
+                    if dx * dx + dy * dy <= 7.5 * 7.5:
+                        self._put(buf, w, x, y, pill)
+            for y in range(24, 32):
+                for x in range(44, 52):
+                    self._put(buf, w, x, y, bg if (plate_col != bg and x == 44 and y == 24) else plate_col)
+            if single_corner:
+                self._put(buf, w, 44, 24, ink_col)
+            elif dense:
+                # >50% filled centered symbol (42 of 64 pixels) must NOT invert ground/ink.
+                for y in range(25, 31):
+                    for x in range(44, 51):
+                        self._put(buf, w, x, y, ink_col)
+            else:
+                for y in range(26, 30):
+                    for x in range(46, 50):
+                        self._put(buf, w, x, y, ink_col)
+            return buf
+
+        spec = {"id": "sym-100", "control": "InfoBadge", "theme": "Contrast", "scale": 1.0,
+                "style": "SuccessIconInfoBadgeStyle", "state": "Icon", "properties": {}}
+        dump = self._dump((40, 20, 56, 36), (4, 4, 12, 12))
+        good = make_sym_badge()
+        badge_window.check_frame(spec, bytes(good), bytes(good), w, h, dump)
+        badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(dense=True)), w, h, dump)
+        with self.assertRaisesRegex(AssertionError, "foreign symbol ink"):
+            badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(single_corner=True)), w, h, dump)
+        with self.assertRaisesRegex(AssertionError, "plate ground"):
+            badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(plate_col=(100, 100, 100))), w, h, dump)
+        with self.assertRaisesRegex(AssertionError, "ink hue"):
+            badge_window.check_frame(spec, bytes(good), bytes(make_sym_badge(ink_col=(255, 32, 32))), w, h, dump)
 
     def test_contrast_letter_300_narrow_plate_without_empty_window(self):
         # 300% FontIcon ("!") badge: 3 DIP wide = 9 px plate == _unlike's 3-DIP window (side = 9).

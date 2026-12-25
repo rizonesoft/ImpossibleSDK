@@ -23,14 +23,17 @@ def _check_contrast_dot(spec, windows, sdk, width, box):
                    for y in range(top, bottom + 1) for x in range(left, right + 1))
     cx, cy, r = (bw - 1) / 2.0, (bh - 1) / 2.0, max(bw, bh) / 2.0
     total = kept = 0
-    core_total = core_count = cardinal_total = cardinal_count = 0
+    core_total = core_count = cardinal_total = cardinal_count = corner_total = corner_count = 0
     cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
+    corners = {(0, 0), (bw - 1, 0), (0, bh - 1), (bw - 1, bh - 1)}
     for dy in range(bh):
         for dx in range(bw):
             idx = 4 * ((top + dy) * width + (left + dx))
             wpx, spx = windows[idx:idx + 3], sdk[idx:idx + 3]
+            is_corner = (dx, dy) in corners
             outer_corner = ((dx - cx) ** 2 + (dy - cy) ** 2) > (r - 0.6) ** 2
-            if outer_corner and _far(wpx, ground) <= 8 and _far(spx, ground) <= 0.8 * contrast:
+            max_exc = 0.25 * contrast if is_corner else 0.8 * contrast
+            if not (bw == 6 and bh == 6 and is_corner) and outer_corner and _far(wpx, ground) <= 8 and _far(spx, ground) <= max_exc:
                 continue
             diff = sum(abs(wpx[k] - spx[k]) for k in range(3))
             total += diff
@@ -42,15 +45,21 @@ def _check_contrast_dot(spec, windows, sdk, width, box):
                 elif (dx, dy) in cardinal:
                     cardinal_total += diff
                     cardinal_count += 1
+                elif is_corner:
+                    corner_total += diff
+                    corner_count += 1
     if kept * 5 < bw * bh * 3:
         raise AssertionError(f"{spec['id']}: too few dot pixels compared ({kept} of {bw * bh})")
     if bw == 6 and bh == 6:
         core_mean = core_total / (3 * core_count)
         cardinal_mean = cardinal_total / (3 * cardinal_count)
+        corner_mean = corner_total / (3 * corner_count)
         if core_mean > 4:
             raise AssertionError(f"{spec['id']}: dot core differs by {core_mean:.1f} levels, limit 4")
         if cardinal_mean > 8:
             raise AssertionError(f"{spec['id']}: dot cardinal edges differ by {cardinal_mean:.1f} levels, limit 8")
+        if corner_mean > 20:
+            raise AssertionError(f"{spec['id']}: dot corners differ by {corner_mean:.1f} levels, limit 20")
     mean = total / (3 * kept)
     if mean > 20:
         raise AssertionError(f"{spec['id']}: the badge differs by {mean:.1f} levels, limit 20")
@@ -105,14 +114,49 @@ def _check_contrast_plate(spec, windows, sdk, width, height, box, dump):
                        for y in range(inner[1], inner[3]) for x in range(inner[0], inner[2]))
         if plate_px == 0:
             raise AssertionError(f"{spec['id']}: {label} has no contrast plate behind content")
+    if has_foreign_ink(spec):
+        w_seen = {(x, y): windows[4 * (y * width + x):4 * (y * width + x) + 3]
+                  for y in range(inner[1], inner[3]) for x in range(inner[0], inner[2])}
+        s_seen = {(x, y): sdk[4 * (y * width + x):4 * (y * width + x) + 3]
+                  for y in range(inner[1], inner[3]) for x in range(inner[0], inner[2])}
+        t_ink = max(w_seen.values(), key=lambda p: _far(p, ground))
+        s_ink = max(s_seen.values(), key=lambda p: _far(p, ground))
+        far = _far(s_ink, ground)
+        if far < 100:
+            raise AssertionError(f"{spec['id']}: foreign symbol ink too dim: SDK {tuple(s_ink)} on {tuple(ground)}")
+        plate_px = sum(_far(p, ground) <= 24 for p in s_seen.values())
+        if plate_px * 8 < len(s_seen):
+            raise AssertionError(f"{spec['id']}: plate ground covers too little of inner: {plate_px} of {len(s_seen)}")
+        bg_px = [p for p in s_seen.values() if _far(p, ground) * 2 < far]
+        bg_mode = max(set(bg_px), key=bg_px.count) if bg_px else None
+        if bg_mode is None or _far(bg_mode, ground) > 24:
+            raise AssertionError(f"{spec['id']}: plate ground differs from window color: SDK {tuple(bg_mode) if bg_mode else None}, ground {tuple(ground)}")
+        t_way = [t_ink[k] - ground[k] for k in range(3)]
+        o_way = [s_ink[k] - ground[k] for k in range(3)]
+        t_len, o_len = math.hypot(*t_way), math.hypot(*o_way)
+        if t_len > 0 and o_len > 0 and sum(t_way[k] * o_way[k] for k in range(3)) / (t_len * o_len) < 0.90:
+            raise AssertionError(f"{spec['id']}: foreign symbol ink hue differs: SDK {tuple(s_ink)}, WinUI {tuple(t_ink)}")
+        marks = [at for at, p in s_seen.items() if _far(p, ground) * 7 > far * 4]
+        if len(marks) < max(3, round(3 * scale)):
+            raise AssertionError(f"{spec['id']}: foreign symbol ink coverage too small: lit {len(marks)}")
+        ox0, ox1 = min(x for x, _ in marks), max(x for x, _ in marks)
+        oy0, oy1 = min(y for _, y in marks), max(y for _, y in marks)
+        if (oy1 - oy0 + 1) < max(2, round(2 * scale)):
+            raise AssertionError(f"{spec['id']}: foreign symbol ink height too small: box {(ox0, oy0, ox1, oy1)}")
+        pw, ph = inner[2] - inner[0], inner[3] - inner[1]
+        pcx, pcy = (inner[0] + inner[2] - 1) / 2.0, (inner[1] + inner[3] - 1) / 2.0
+        ocx, ocy = (ox0 + ox1) / 2.0, (oy0 + oy1) / 2.0
+        if abs(ocx - pcx) > 0.30 * pw or abs(ocy - pcy) > 0.30 * ph:
+            raise AssertionError(f"{spec['id']}: foreign symbol ink off-center: box {(ox0, oy0, ox1, oy1)}, plate {inner}")
+        return outer_mean
     theirs = button_window._ink(windows, width, inner)
     ours = button_window._ink(sdk, width, inner)
     if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24 or _far(ours[1], ours[0]) < 24:
         raise AssertionError(f"{spec['id']}: no ink on contrast plate: WinUI {theirs}, own {ours}")
-    if has_foreign_ink(spec):
-        if _far(ours[1], ours[0]) < 100:
-            raise AssertionError(f"{spec['id']}: foreign symbol ink too dim: SDK {tuple(ours[1])} on {tuple(ours[0])}")
-        return outer_mean
+    if _far(theirs[0], ours[0]) > 2:
+        raise AssertionError(f"{spec['id']}: plate ground differs: SDK {tuple(ours[0])}, WinUI {tuple(theirs[0])}")
+    if _far(ours[0], ground) > 24:
+        raise AssertionError(f"{spec['id']}: plate ground is not window color: SDK {tuple(ours[0])}, ground {tuple(ground)}")
     if _far(theirs[1], ours[1]) > 40:
         raise AssertionError(f"{spec['id']}: plate ink color differs: SDK {tuple(ours[1])}, WinUI {tuple(theirs[1])}")
     if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(2, round(scale)):
