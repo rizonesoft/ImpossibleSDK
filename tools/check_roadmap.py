@@ -315,6 +315,31 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
         "reason",
         "Audit rule enforced continuously by tools/check_control.py instead of a one-off OS commit.",
     ),
+    # TODO-05 §9 (Overlay Scroll Bar)
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 1): (
+        "test",
+        "tests/fixtures/scroll_bar.c measures the line of 2 at rest and its 400 ms and 500 ms waits. When the content scrolls is for im_scroll_view (D05 T01 §2), which sets the mode of the bar.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 2): (
+        "test",
+        "tests/fixtures/scroll_bar.c measures the bar of 6 growing after WinUI's own times, and at once for a user without animations. The arrows are drawn by samples/gallery/scroll_bar.c.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 3): (
+        "test",
+        "tests/fixtures/scroll_bar.c checks that im_scroll_bar_split leaves the content its whole width, or puts the bar beside it when asked. Classic windows keep their own bars.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 4): (
+        "test",
+        "tests/fixtures/scroll_bar.c compares 1,000 random ranges with WinUI's sums, and checks pages, arrows and dragging. Wheel and touchpad move im_scroll_view (D05 T01 §2).",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 5): (
+        "test",
+        "tests/test_control_scroll_bar.py runs the ratios, the states with their times and the unchanged content width.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 6): (
+        "reason",
+        "A commit message of the OS repository. The SDK's own section carries its own.",
+    ),
     # TODO-05 §8 (Accessibility Stubs)
     ("08-graphics-ui-TODO-05-widget-library-core.md", 8, 1): (
         "test",
@@ -424,7 +449,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
     lines: list[str] = [
         "# OS Roadmap Answers and Section Mapping",
         "",
-        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7 and §8 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
+        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
         "",
         "## Detailed Answers (TODO-19 §1, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
         "",

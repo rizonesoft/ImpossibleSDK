@@ -15,6 +15,7 @@
 #include "controls/menu.h"
 #include "controls/content_dialog.h"
 #include "controls/info_badge.h"
+#include "controls/scroll_bar.h"
 #include "menu_flyout.h"
 #include "font.h"
 #include "text.h"
@@ -1082,6 +1083,101 @@ static bool render_badge(HANDLE out, im_surface *s, im_info_badge_options o, con
     return ok;
 }
 
+/* A scroll bar in the middle of the frame, at shot->time_ms (default 10000 ms). Before its pixels come the places of its five
+   parts and of the line of touch in 16.16 DIPs (nothing: all 0), root peer metadata/RangeValue, and five child peer slots (416 bytes). */
+typedef struct bar_shot { int lying, most, view, value, small_change, large_change, mode, width, height, enabled, time_ms; } bar_shot;
+
+static void copy_nul_pad(char dst[32], const char *src) {
+    for (size_t i = 0; i < 32; ++i) dst[i] = 0;
+    if (!src) return;
+    for (size_t i = 0; i < 31 && src[i]; ++i) dst[i] = src[i];
+}
+
+static bool render_bar(HANDLE out, im_surface *s, im_allocator alloc, const bar_shot *shot, bool rtl, const char *state) {
+    if (!shot || shot->lying < 0 || shot->lying > 1 || shot->enabled < 0 || shot->enabled > 1 || shot->mode < 0 || shot->mode > 2 ||
+        shot->width < 1 || shot->width > 16384 || shot->height < 1 || shot->height > 16384 ||
+        shot->most < 0 || shot->most > 16384 || shot->view < 0 || shot->view > 16384 || shot->value < 0 || shot->value > 16384 ||
+        shot->small_change < 0 || shot->small_change > 16384 || shot->large_change < 0 || shot->large_change > 16384 ||
+        shot->time_ms < 0 || shot->time_ms > 1000000) return false;
+    im_scroll_bar bar;
+    im_scroll_bar_init(&bar, &s->palette, shot->lying != 0);
+    im_fixed w = (im_fixed)((int64_t)s->width * IM_ONE * IM_ONE / s->scale), h = (im_fixed)((int64_t)s->height * IM_ONE * IM_ONE / s->scale);
+    im_fixed left = (w - shot->width * IM_ONE) / 2, top = (h - shot->height * IM_ONE) / 2;
+    im_scroll_bar_layout(&bar, (im_rect){left, top, left + shot->width * IM_ONE, top + shot->height * IM_ONE}, s->scale);
+    im_scroll_bar_set_rtl(&bar, rtl);
+    if (!im_scroll_bar_set_range(&bar, 0, shot->most * IM_ONE, shot->view * IM_ONE)) return false;
+    if (!im_scroll_bar_set_changes(&bar, shot->small_change * IM_ONE, shot->large_change * IM_ONE)) return false;
+    (void)im_scroll_bar_set_value(&bar, shot->value * IM_ONE);
+    im_scroll_bar_set_mode(&bar, (im_scroll_bar_mode)shot->mode, 0);
+    im_scroll_bar_set_reduced_motion(&bar, str_eq_c(state, "ExpandedWithoutAnimation") || str_eq_c(state, "CollapsedWithoutAnimation"), 0);
+    if (str_eq_c(state, "Expanded") || str_eq_c(state, "ExpandedWithoutAnimation")) {
+        im_input_event over = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = s->width * IM_ONE / 2, .dev_y = s->height * IM_ONE / 2};
+        (void)im_scroll_bar_on_event(&bar, &over, s->scale, 0);
+        bar.hot = IM_SCROLL_BAR_NOTHING;
+    }
+    im_scroll_bar_set_enabled(&bar, shot->enabled != 0, 0);
+    im_state_machine sm;
+    for (size_t k = 0; k < sizeof(sm); ++k) ((unsigned char *)&sm)[k] = bar.sm.opaque[k];
+    bool matched = false;
+    for (unsigned i = 0; i < im_templates[IM_TEMPLATE_SCROLL_BAR].group_count; ++i) {
+        const char *entered = im_states_current(&sm, i);
+        if (entered && str_eq_c(state, entered)) matched = true;
+    }
+    if (!matched) return false;
+    im_rect rects[6] = {0};
+    for (int part = IM_SCROLL_BAR_SMALL_DECREASE; part < IM_SCROLL_BAR_PART_COUNT; ++part)
+        (void)im_scroll_bar_part_rect(&bar, (im_scroll_bar_part)part, &rects[part - 1]);
+    (void)im_scroll_bar_line_rect(&bar, &rects[5]);
+    im_peer_tree tree;
+    im_peer_id id, children[5] = {0};
+    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK) return false;
+    char name[32] = "", inv[32] = "";
+    size_t len = 0;
+    uint32_t child_count_u = 0;
+    im_peer_info info;
+    im_peer_range_info range;
+    bool ok = im_scroll_bar_create_peer(&bar, &tree, IM_PEER_NONE, &id) == IM_PEER_OK &&
+        im_peer_compute_name(&tree, id, name, sizeof(name), &len) == IM_PEER_OK &&
+        im_peer_get_info(&tree, id, &info) == IM_PEER_OK &&
+        im_peer_range_get(&tree, id, &range) == IM_PEER_OK &&
+        im_peer_get_children(&tree, id, children, 5, &child_count_u) == IM_PEER_OK;
+    int32_t role = ok ? (int32_t)info.role : IM_ROLE_NONE;
+    uint32_t state_flags = ok ? info.effective_state_flags : 0u;
+    if (ok) copy_nul_pad(inv, info.inventory_id);
+    int32_t range_vals[6] = {
+        ok ? range.value : 0, ok ? range.minimum : 0, ok ? range.maximum : 0,
+        ok ? range.small_change : 0, ok ? range.large_change : 0, ok ? (range.is_read_only ? 1 : 0) : 0
+    };
+    int32_t child_count = ok ? (int32_t)child_count_u : 0;
+    struct { int32_t role; uint32_t state_flags; uint32_t pattern_mask; char name[32]; } child_slots[5];
+    for (int i = 0; i < 5; ++i) {
+        child_slots[i].role = IM_ROLE_NONE;
+        child_slots[i].state_flags = 0u;
+        child_slots[i].pattern_mask = 0u;
+        copy_nul_pad(child_slots[i].name, NULL);
+        if (ok && (uint32_t)i < child_count_u) {
+            im_peer_info cinfo;
+            size_t clen = 0;
+            if (im_peer_get_info(&tree, children[i], &cinfo) != IM_PEER_OK ||
+                im_peer_compute_name(&tree, children[i], child_slots[i].name, sizeof(child_slots[i].name), &clen) != IM_PEER_OK) {
+                ok = false;
+                break;
+            }
+            child_slots[i].role = (int32_t)cinfo.role;
+            child_slots[i].state_flags = cinfo.effective_state_flags;
+            child_slots[i].pattern_mask = im_peer_supports_pattern(&tree, children[i], IM_PAT_INVOKE) ? IM_PAT_INVOKE : 0u;
+        }
+    }
+    ok = ok && write_all(out, rects, sizeof(rects)) && write_all(out, &role, sizeof(role)) &&
+        write_all(out, &state_flags, sizeof(state_flags)) && write_all(out, name, sizeof(name)) &&
+        write_all(out, inv, sizeof(inv)) && write_all(out, range_vals, sizeof(range_vals)) &&
+        write_all(out, &child_count, sizeof(child_count)) && write_all(out, child_slots, sizeof(child_slots)) &&
+        im_scroll_bar_draw(&bar, s, alloc, (uint32_t)shot->time_ms);
+    im_scroll_bar_destroy(&bar);
+    im_peer_tree_destroy(&tree);
+    return ok;
+}
+
 static int emit_control_file(HANDLE out) {
     wchar_t wpath[512];
     if (!extract_arg_after(L"--control-file", wpath, 512)) return 3;
@@ -1117,6 +1213,7 @@ static int emit_control_file(HANDLE out) {
     dialog_shot dialog={.out=out};
     int dialog_default=0, dialog_full=0, dialog_secondary=1;
     badge_shot badge = {.value = IM_INFO_BADGE_NO_VALUE, .corner = -1};
+    bar_shot bar_case = {.small_change = 10, .large_change = 100, .enabled = 1, .time_ms = 10000};
     im_menu_item menu[16] = {0}, child[] = {{.label="Child"},{.label="Other"}};
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
@@ -1184,6 +1281,17 @@ static int emit_control_file(HANDLE out) {
         else if (str_eq_c(k, "badge_corner")) { if (!parse_int_c(v, &badge.corner)) return 3; }
         else if (str_eq_c(k, "badge_width")) { if (!parse_int_c(v, &badge.width)) return 3; }
         else if (str_eq_c(k, "badge_height")) { if (!parse_int_c(v, &badge.height)) return 3; }
+        else if (str_eq_c(k, "bar_lying")) { if (!parse_int_c(v, &bar_case.lying) || bar_case.lying < 0 || bar_case.lying > 1) return 3; }
+        else if (str_eq_c(k, "bar_most")) { if (!parse_int_c(v, &bar_case.most) || bar_case.most < 0 || bar_case.most > 16384) return 3; }
+        else if (str_eq_c(k, "bar_view")) { if (!parse_int_c(v, &bar_case.view) || bar_case.view < 0 || bar_case.view > 16384) return 3; }
+        else if (str_eq_c(k, "bar_value")) { if (!parse_int_c(v, &bar_case.value) || bar_case.value < 0 || bar_case.value > 16384) return 3; }
+        else if (str_eq_c(k, "bar_small")) { if (!parse_int_c(v, &bar_case.small_change) || bar_case.small_change < 0 || bar_case.small_change > 16384) return 3; }
+        else if (str_eq_c(k, "bar_large")) { if (!parse_int_c(v, &bar_case.large_change) || bar_case.large_change < 0 || bar_case.large_change > 16384) return 3; }
+        else if (str_eq_c(k, "bar_mode")) { if (!parse_int_c(v, &bar_case.mode) || bar_case.mode < 0 || bar_case.mode > 2) return 3; }
+        else if (str_eq_c(k, "bar_width")) { if (!parse_int_c(v, &bar_case.width) || bar_case.width < 1 || bar_case.width > 16384) return 3; }
+        else if (str_eq_c(k, "bar_height")) { if (!parse_int_c(v, &bar_case.height) || bar_case.height < 1 || bar_case.height > 16384) return 3; }
+        else if (str_eq_c(k, "bar_enabled")) { if (!parse_int_c(v, &bar_case.enabled) || bar_case.enabled < 0 || bar_case.enabled > 1) return 3; }
+        else if (str_eq_c(k, "bar_time")) { if (!parse_int_c(v, &bar_case.time_ms) || bar_case.time_ms < 0 || bar_case.time_ms > 1000000) return 3; }
         else if (str_eq_c(k,"dialog_step")) {
             int step;
             if (dialog.count>=16 || !parse_int_c(v,&step) || step<=0 || step>=1536) return 3;
@@ -1253,7 +1361,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "InfoBadge") || str_eq_c(kind,"ScrollView"))) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "InfoBadge") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar"))) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1266,7 +1374,7 @@ static int emit_control_file(HANDLE out) {
     if (!str_eq_c(halign_s, "Center") && !str_eq_c(halign_s, "Left") && !str_eq_c(halign_s, "Right")) return 3;
     if (scale_pct < 50 || scale_pct > 400) return 3;
     if (frame_w < 1 || frame_h < 1 || frame_w > (str_eq_c(kind, "TitleBar") ? 2400 :
-        str_eq_c(kind,"ContentDialog") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : 256)) return 3;
+        str_eq_c(kind,"ContentDialog") ? 1260 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "ScrollBar") ? 640 : 256)) return 3;
     if ((size_t)frame_w * (size_t)frame_h > sizeof(big_pixels) / sizeof(big_pixels[0])) return 3;
     if (ctrl_w < 1 || ctrl_h < 1) return 3;
 
@@ -1393,6 +1501,8 @@ static int emit_control_file(HANDLE out) {
         im_info_badge_options options = {.alloc = alloc, .palette = pal, .font = font_ptr, .text_scale = 100, .flow_rtl = rtl,
                                          .icon = icon ? IM_ICON_CALCULATOR : IM_ICON_NONE};
         if (!render_badge(out, &s, options, &badge, state_s)) return 1;
+    } else if (str_eq_c(kind, "ScrollBar")) {
+        if (!render_bar(out, &s, alloc, &bar_case, rtl, state_s)) return 1;
     } else if (str_eq_c(kind, "MenuFlyout")) {
         if (!font_ptr || menu_count != lv_items.count) return 3;
         for (unsigned i=0; i<menu_count; ++i) menu[i].label=lv_items.items[i];

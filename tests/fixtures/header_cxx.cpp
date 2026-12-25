@@ -44,6 +44,7 @@
 #include "controls/info_badge.h"
 #include "controls/listview.h"
 #include "controls/menu.h"
+#include "controls/scroll_bar.h"
 #include "controls/scroll_view.h"
 #include "controls/textbox.h"
 #include "controls/title_bar.h"

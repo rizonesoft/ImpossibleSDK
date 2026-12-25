@@ -80,7 +80,8 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_CONTENT_DIALOG = 23,
     IM_ENGINE_TEMPLATE_SCROLL_VIEW = 24,
     IM_ENGINE_TEMPLATE_SCROLL_VIEWER = 25,
-    IM_ENGINE_TEMPLATE_INFO_BADGE = 26
+    IM_ENGINE_TEMPLATE_INFO_BADGE = 26,
+    IM_ENGINE_TEMPLATE_SCROLL_BAR = 34
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */

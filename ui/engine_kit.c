@@ -36,6 +36,7 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_CONTENT_DIALOG == (int)IM_TEMPLATE_CONTEN
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEW == (int)IM_TEMPLATE_SCROLL_VIEW, "template id mismatch: SCROLL_VIEW");
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEWER == (int)IM_TEMPLATE_SCROLL_VIEWER, "template id mismatch: SCROLL_VIEWER");
 _Static_assert((int)IM_ENGINE_TEMPLATE_INFO_BADGE == (int)IM_TEMPLATE_INFO_BADGE, "template id mismatch: INFO_BADGE");
+_Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_BAR == (int)IM_TEMPLATE_SCROLL_BAR, "template id mismatch: SCROLL_BAR");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
