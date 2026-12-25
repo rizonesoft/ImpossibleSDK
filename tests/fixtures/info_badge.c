@@ -356,49 +356,224 @@ static int page(void) {
     return 0;
 }
 
+static int check_plate_box(const uint32_t *buf, int stride, int w, int h,
+                           int x0, int y0, int x1, int y1,
+                           uint32_t plate_rgb, uint32_t canvas_rgb, uint32_t forbid_rgb,
+                           bool require_ink, bool require_plate) {
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    bool saw_plate = false, saw_ink = false;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            uint32_t rgb = buf[y * stride + x] & 0xFFFFFFu;
+            if (rgb == canvas_rgb) {
+                fprintf(stderr, "canvas pixel exposed at (%d,%d)\n", x, y);
+                return 1;
+            }
+            if (forbid_rgb != 0xFFFFFFFFu && rgb == forbid_rgb) {
+                fprintf(stderr, "badge fill pixel %06X exposed at (%d,%d)\n", forbid_rgb, x, y);
+                return 1;
+            }
+            if (rgb == plate_rgb) saw_plate = true;
+            else if (rgb != forbid_rgb) {
+                int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, bl = rgb & 0xFF;
+                if (r > 0x80 && g > 0x80 && bl > 0x80) saw_ink = true;
+            }
+        }
+    }
+    if ((require_plate && !saw_plate) || (require_ink && !saw_ink)) {
+        fprintf(stderr, "plate=%d(need %d) ink=%d(need %d) box=%d,%d..%d,%d\n",
+                saw_plate, require_plate, saw_ink, require_ink, x0, y0, x1, y1);
+        return 1;
+    }
+    return 0;
+}
+
+static int compare_symbol_ref(const im_info_badge *b, const im_palette *p, im_fixed scale,
+                              const im_transform *tr, int w, int h,
+                              uint32_t plate_argb, uint32_t fg_argb, im_icon_id icon) {
+    static uint32_t got[128 * 128], ref[128 * 128];
+    if (w * h > 128 * 128) return 1;
+    for (int k = 0; k < w * h; ++k) got[k] = 0xFF123456u;
+    im_surface sg = {.pixels = got, .width = w, .height = h, .stride = w, .palette = *p, .scale = scale, .transform = tr};
+    CHECK(im_info_badge_draw(b, &sg));
+
+    im_rect c = {b->bounds.left + b->content.left, b->bounds.top + b->content.top,
+                 b->bounds.left + b->content.right, b->bounds.top + b->content.bottom};
+    for (int k = 0; k < w * h; ++k) ref[k] = got[k];
+    im_surface sr = {.pixels = ref, .width = w, .height = h, .stride = w, .palette = *p, .scale = scale, .transform = tr};
+    if (tr) {
+        im_fill_argb(&sr, c, (im_radii){0}, plate_argb);
+    } else {
+        int64_t l = ((int64_t)c.left * scale + IM_ONE / 2) / IM_ONE;
+        int64_t t = ((int64_t)c.top * scale + IM_ONE / 2) / IM_ONE;
+        int64_t r = ((int64_t)c.right * scale + IM_ONE / 2) / IM_ONE;
+        int64_t bt = ((int64_t)c.bottom * scale + IM_ONE / 2) / IM_ONE;
+        int64_t mask = ~(int64_t)(IM_ONE - 1);
+        im_rect pr = {(im_fixed)(l & mask), (im_fixed)(t & mask),
+                      (im_fixed)((r + IM_ONE - 1) & mask), (im_fixed)((bt + IM_ONE - 1) & mask)};
+        im_fill_argb(&sr, pr, (im_radii){0}, plate_argb);
+    }
+    CHECK(im_icon_draw(&sr, b->options.alloc, icon, IM_ICON_REGULAR, c, fg_argb, fg_argb, b->options.flow_rtl));
+
+    /* Verify exact match against reference plate+glyph AND verify glyph drew visible ink distinct from plate. */
+    int diffs = 0;
+    bool saw_plate = false, saw_ink = false;
+    int px0, py0, px1, py1;
+    if (tr) {
+        px0 = (int)(((int64_t)c.left * scale + IM_ONE / 2) / IM_ONE) / IM_ONE;
+        py0 = (int)(((int64_t)c.top * scale + IM_ONE / 2) / IM_ONE) / IM_ONE;
+        px1 = (int)(((int64_t)c.right * scale + IM_ONE / 2) / IM_ONE + IM_ONE - 1) / IM_ONE;
+        py1 = (int)(((int64_t)c.bottom * scale + IM_ONE / 2) / IM_ONE + IM_ONE - 1) / IM_ONE;
+    } else {
+        int64_t l = ((int64_t)c.left * scale + IM_ONE / 2) / IM_ONE;
+        int64_t t = ((int64_t)c.top * scale + IM_ONE / 2) / IM_ONE;
+        int64_t r = ((int64_t)c.right * scale + IM_ONE / 2) / IM_ONE;
+        int64_t bt = ((int64_t)c.bottom * scale + IM_ONE / 2) / IM_ONE;
+        px0 = (int)(l >> 16);
+        py0 = (int)(t >> 16);
+        px1 = (int)((r + IM_ONE - 1) >> 16);
+        py1 = (int)((bt + IM_ONE - 1) >> 16);
+    }
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > w) px1 = w;
+    if (py1 > h) py1 = h;
+    for (int y = py0; y < py1; ++y) {
+        for (int x = px0; x < px1; ++x) {
+            if (got[y * w + x] != ref[y * w + x]) diffs++;
+            uint32_t rgb = got[y * w + x] & 0xFFFFFFu;
+            if (rgb == (plate_argb & 0xFFFFFFu)) saw_plate = true;
+            else if (rgb != 0x123456u) {
+                int red = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, bl = rgb & 0xFF;
+                if (red > 0x80 && g > 0x80 && bl > 0x80) saw_ink = true;
+            }
+        }
+    }
+    if (diffs || !saw_plate || !saw_ink) {
+        fprintf(stderr, "symbol ref diffs=%d saw_plate=%d saw_ink=%d box=%d,%d..%d,%d\n",
+                diffs, saw_plate, saw_ink, px0, py0, px1, py1);
+        return 1;
+    }
+    return 0;
+}
+
 static int contrast_backplate(void) {
     im_palette p = {IM_CONTRAST, {0}};
     p.slot[IM_SLOT_COLOR_WINDOW] = 0xFF102030u;
     p.slot[IM_SLOT_COLOR_WINDOW_TEXT] = 0xFFF0F0F0u;
     p.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xFF00C0FFu;
     p.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xFF000000u;
-    im_info_badge_options cases[2];
-    cases[0] = plain();
-    cases[0].palette = p;
-    cases[0].value = 42;
-    cases[1] = plain();
-    cases[1].palette = p;
-    cases[1].kind = IM_INFO_BADGE_CRITICAL;
-    cases[1].symbol = true;
-    for (int i = 0; i < 2; ++i) {
+
+    /* 1. Value badge over COLOR_HIGHLIGHT (0x00C0FF): zero badge-fill or canvas pixels inside plate. */
+    {
         im_info_badge b;
         im_info_badge_init(&b);
-        CHECK(im_info_badge_update(&b, &cases[i], 0));
+        im_info_badge_options o = plain();
+        o.palette = p;
+        o.value = 42;
+        CHECK(im_info_badge_update(&b, &o, 0));
         im_rect owner = {D(8), D(8), D(8) + b.width, D(8) + b.height};
         CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
         im_surface s = {pixels, 64, 64, 64, p, IM_ONE, NULL, NULL, NULL, false};
         for (size_t k = 0; k < 64u * 64u; ++k) pixels[k] = 0xFF123456u;
         CHECK(im_info_badge_draw(&b, &s));
-        bool saw_plate = false, saw_ink = false;
         int x0 = (b.bounds.left + b.content.left) / IM_ONE;
         int y0 = (b.bounds.top + b.content.top) / IM_ONE;
         int x1 = (b.bounds.left + b.content.right + IM_ONE - 1) / IM_ONE;
         int y1 = (b.bounds.top + b.content.bottom + IM_ONE - 1) / IM_ONE;
-        for (int y = y0; y < y1; ++y) {
-            for (int x = x0; x < x1; ++x) {
-                uint32_t rgb = pixels[y * 64 + x] & 0xFFFFFFu;
-                if (rgb == 0x102030u) saw_plate = true;
-                if (rgb != 0x102030u && rgb != 0x123456u) {
-                    /* Anti-aliased foreground blended from COLOR_WINDOW toward COLOR_WINDOW_TEXT. */
-                    int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, bl = rgb & 0xFF;
-                    if (r > 0x80 && g > 0x80 && bl > 0x80) saw_ink = true;
+        CHECK(!check_plate_box(pixels, 64, 64, 64, x0, y0, x1, y1, 0x102030u, 0x123456u, 0x00C0FFu, true, true));
+        im_info_badge_destroy(&b);
+    }
+
+    /* 2. Symbol badges (Attention & Critical) at 100%, 150% fractional origin, RTL, negative origin/clip, and transformed surface. */
+    const struct { im_info_badge_kind kind; im_icon_id icon; im_fixed ox, oy, scale; bool rtl, use_tr; } sym_cases[] = {
+        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8), D(8), IM_ONE, false, false},
+        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, D(8), D(8), IM_ONE, false, false},
+        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8) + IM_ONE / 3, D(8) + IM_ONE / 4, IM_ONE * 3 / 2, false, false},
+        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, D(8) + IM_ONE / 2, D(8) + IM_ONE / 3, IM_ONE * 3 / 2, true, false},
+        {IM_INFO_BADGE_CRITICAL, IM_ICON_CANCEL, -D(4), -D(4), IM_ONE, false, false},
+        {IM_INFO_BADGE_ATTENTION, IM_ICON_ASTERISK, D(8), D(8), IM_ONE * 3 / 2, false, true},
+    };
+    for (size_t i = 0; i < sizeof(sym_cases) / sizeof(sym_cases[0]); ++i) {
+        im_info_badge b;
+        im_info_badge_init(&b);
+        im_info_badge_options o = plain();
+        o.palette = p;
+        o.kind = sym_cases[i].kind;
+        o.symbol = true;
+        o.flow_rtl = sym_cases[i].rtl;
+        CHECK(im_info_badge_update(&b, &o, 0));
+        im_rect owner = {sym_cases[i].ox, sym_cases[i].oy, sym_cases[i].ox + b.width, sym_cases[i].oy + b.height};
+        CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+        im_transform tr = im_transform_scale(sym_cases[i].scale, sym_cases[i].scale);
+        CHECK(!compare_symbol_ref(&b, &p, sym_cases[i].scale, sym_cases[i].use_tr ? &tr : NULL,
+                                  64, 64, 0xFF102030u, 0xFFF0F0F0u, sym_cases[i].icon));
+        im_info_badge_destroy(&b);
+    }
+
+    /* 3. Transformed surface must NOT double-scale the plate past the 1.5x content box. */
+    {
+        im_info_badge b;
+        im_info_badge_init(&b);
+        im_info_badge_options o = plain();
+        o.palette = p;
+        o.kind = IM_INFO_BADGE_ATTENTION;
+        o.symbol = true;
+        CHECK(im_info_badge_update(&b, &o, 0));
+        im_rect owner = {D(8), D(8), D(8) + b.width, D(8) + b.height};
+        CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+        im_transform tr = im_transform_scale(IM_ONE * 3 / 2, IM_ONE * 3 / 2);
+        im_surface s = {.pixels = pixels, .width = 96, .height = 96, .stride = 96, .palette = p, .scale = IM_ONE * 3 / 2, .transform = &tr};
+        for (size_t k = 0; k < 96u * 96u; ++k) pixels[k] = 0xFF123456u;
+        CHECK(im_info_badge_draw(&b, &s));
+        /* If plate double-scaled to 2.25x, COLOR_WINDOW (0x102030) would appear outside the 1.5x content box. */
+        im_rect c = {b.bounds.left + b.content.left, b.bounds.top + b.content.top,
+                     b.bounds.left + b.content.right, b.bounds.top + b.content.bottom};
+        int px0 = (int)(((int64_t)c.left * 3 / 2) / IM_ONE) - 1;
+        int py0 = (int)(((int64_t)c.top * 3 / 2) / IM_ONE) - 1;
+        int px1 = (int)(((int64_t)c.right * 3 / 2 + IM_ONE - 1) / IM_ONE) + 1;
+        int py1 = (int)(((int64_t)c.bottom * 3 / 2 + IM_ONE - 1) / IM_ONE) + 1;
+        for (int y = 0; y < 96; ++y) {
+            for (int x = 0; x < 96; ++x) {
+                if (x >= px0 && x < px1 && y >= py0 && y < py1) continue;
+                if ((pixels[y * 96 + x] & 0xFFFFFFu) == 0x102030u) {
+                    fprintf(stderr, "plate leaked outside 1.5x content box at (%d,%d), box=%d,%d..%d,%d\n",
+                            x, y, px0, py0, px1, py1);
+                    im_info_badge_destroy(&b);
+                    return 1;
                 }
             }
         }
-        if (!saw_plate || !saw_ink) fprintf(stderr, "case %d: saw_plate=%d saw_ink=%d box=%d,%d..%d,%d\n", i, saw_plate, saw_ink, x0, y0, x1, y1);
-        CHECK(saw_plate && saw_ink);
         im_info_badge_destroy(&b);
     }
+
+    /* 4. Exclusions: Dot badge and caller-supplied (!o->symbol) icon draw NO COLOR_WINDOW backplate. */
+    for (int ex = 0; ex < 2; ++ex) {
+        im_info_badge b;
+        im_info_badge_init(&b);
+        im_info_badge_options o = plain();
+        o.palette = p;
+        o.kind = IM_INFO_BADGE_DEFAULT;
+        if (ex == 1) o.icon = IM_ICON_ACCEPT;
+        CHECK(im_info_badge_update(&b, &o, 0));
+        im_rect owner = {D(8), D(8), D(8) + b.width, D(8) + b.height};
+        CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL));
+        im_surface s = {pixels, 64, 64, 64, p, IM_ONE, NULL, NULL, NULL, false};
+        for (size_t k = 0; k < 64u * 64u; ++k) pixels[k] = 0xFF123456u;
+        CHECK(im_info_badge_draw(&b, &s));
+        for (size_t k = 0; k < 64u * 64u; ++k) {
+            if ((pixels[k] & 0xFFFFFFu) == 0x102030u) {
+                fprintf(stderr, "exclusion %d unexpectedly drew COLOR_WINDOW plate at %zu\n", ex, k);
+                im_info_badge_destroy(&b);
+                return 1;
+            }
+        }
+        im_info_badge_destroy(&b);
+    }
+
     CHECK(!heap.live);
     return 0;
 }

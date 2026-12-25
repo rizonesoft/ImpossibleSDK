@@ -205,19 +205,31 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
     return true;
 }
 
+static int64_t pixels64(im_fixed dip, im_fixed scale) {
+    return ((int64_t)dip * scale + IM_ONE / 2) / IM_ONE;
+}
+
 static im_fixed pixels(im_fixed dip, im_fixed scale) {
-    return (im_fixed)(((int64_t)dip * scale + IM_ONE / 2) / IM_ONE);
+    return (im_fixed)pixels64(dip, scale);
+}
+
+static im_fixed clamp_fixed(int64_t v) {
+    if (v < INT32_MIN) return INT32_MIN;
+    if (v > INT32_MAX) return INT32_MAX;
+    return (im_fixed)v;
 }
 
 /* Each brush has its own colour in the contrast theme, so no kind needs a rule of its own there. */
 _Static_assert(IM_THEME_HIGH_CONTRAST == IM_CONTRAST, "the contrast theme moved");
 
-static void draw_plate(im_surface *s, im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, uint32_t bg) {
-    im_fixed pl = left & ~(IM_ONE - 1);
-    im_fixed pt = top & ~(IM_ONE - 1);
-    im_fixed pr = (right + IM_ONE - 1) & ~(IM_ONE - 1);
-    im_fixed pb = (bottom + IM_ONE - 1) & ~(IM_ONE - 1);
-    if (pr > pl && pb > pt) im_fill_argb(s, (im_rect){pl, pt, pr, pb}, (im_radii){0}, bg);
+static void draw_plate(im_surface *s, int64_t left, int64_t top, int64_t right, int64_t bottom, uint32_t bg) {
+    int64_t mask = ~(int64_t)(IM_ONE - 1);
+    int64_t pl = left & mask;
+    int64_t pt = top & mask;
+    int64_t pr = (right + IM_ONE - 1) & mask;
+    int64_t pb = (bottom + IM_ONE - 1) & mask;
+    im_fixed fl = clamp_fixed(pl), ft = clamp_fixed(pt), fr = clamp_fixed(pr), fb = clamp_fixed(pb);
+    if (fr > fl && fb > ft) im_fill_argb(s, (im_rect){fl, ft, fr, fb}, (im_radii){0}, bg);
 }
 
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
@@ -237,9 +249,13 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
         im_icon_id icon = icon_of(o);
         if (icon == IM_ICON_NONE) return true;
         if (o->palette.theme == IM_CONTRAST && o->symbol) {
-            draw_plate(&s, pixels(c.left, s.scale), pixels(c.top, s.scale),
-                       pixels(c.right, s.scale), pixels(c.bottom, s.scale),
-                       o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+            if (s.transform) {
+                im_fill_argb(&s, c, (im_radii){0}, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+            } else {
+                draw_plate(&s, pixels64(c.left, s.scale), pixels64(c.top, s.scale),
+                           pixels64(c.right, s.scale), pixels64(c.bottom, s.scale),
+                           o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+            }
             ink = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
         }
         return im_icon_draw(&s, o->alloc, icon, IM_ICON_REGULAR, c, ink, ink, o->flow_rtl);
@@ -255,7 +271,8 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     if (!im_text_layout_build(&text, o->alloc, badge->text, badge->text_len, &t)) return false;
     im_fixed tx = pixels(c.left, s.scale), ty = pixels(c.top, s.scale);
     if (o->palette.theme == IM_CONTRAST) {
-        draw_plate(&s, tx, ty, tx + text.width, ty + text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
+        draw_plate(&s, (int64_t)tx, (int64_t)ty, (int64_t)tx + (int64_t)text.width,
+                   (int64_t)ty + (int64_t)text.height, o->palette.slot[IM_SLOT_COLOR_WINDOW]);
         t.color = o->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
     }
     bool ok = im_text_layout_draw(&s, o->alloc, &text, &t, tx, ty);
