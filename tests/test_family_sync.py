@@ -443,17 +443,17 @@ class Repair(Case):
 
     def test_repair_takes_the_sum_and_the_commit_of_a_picture_along(self):
         def words(one, two, commit):
-            return f"From Owner at {commit}.\n\n| `one.png` | `{hashlib.sha256(one).hexdigest()}` |\n| `two.png` | `{hashlib.sha256(two).hexdigest()}` |\n"
+            return (f"From Owner at <!-- family commit one.png two.png -->{commit}<!-- /family -->.\n\n| `one.png` | <!-- family sum one.png -->`{hashlib.sha256(one).hexdigest()}`<!-- /family --> |\n"
+                    f"| `two.png` | <!-- family sum two.png -->`{hashlib.sha256(two).hexdigest()}`<!-- /family --> |\n")
         first = self.commit("Owner", {"art/one.png": "1", "art/two.png": "2"})
-        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png",
-                               "told": ["From Owner at {commit}.", f"| `{name}.png` | `{{sum}}` |"]} for name in ("one", "two")]
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
         self.commit("Taker", {"identity/one.png": "1", "identity/two.png": "2", "identity/README.md": words(b"1", b"2", first)})
         # The taker's own test holds each picture to its sum and to the commit that is named, as Calculator's does.
         proof = [sys.executable, "-c", "import hashlib, pathlib as p, re, subprocess, sys; t = p.Path('identity/README.md').read_text()\n"
                  "commit = re.search('[0-9a-f]{40}', t)[0]\n"
                  "for n in ('one', 'two'):\n"
                  "    data = p.Path(f'identity/{n}.png').read_bytes()\n"
-                 "    assert f'`{n}.png` | `' + hashlib.sha256(data).hexdigest() + '`' in t\n"
+                 "    assert f'{n}.png -->`' + hashlib.sha256(data).hexdigest() + '`' in t\n"
                  "    assert subprocess.check_output(['git', '-C', sys.argv[1], 'show', f'{commit}:art/{n}.png']) == data", str(self.root / "Owner.git")]
         self.assertEqual(self.repair(proof=proof), ([], []))
         self.commit("Owner", {"else.txt": "x"})
@@ -492,54 +492,47 @@ class Repair(Case):
             self.assertIn(f"identity/one.png, taken from Owner, with identity/two.png: identity/README.md names {wrong[:8]}, and that is not a commit of Owner", self.left[0])
 
     def test_repair_leaves_the_history_that_a_text_tells(self):
-        """A README.md may name the same commit and the same sum for what was. The row says in which words it tells what is so now, and nothing else is written."""
+        """A README.md may name the same commit and the same sum for what was, in the very words of what is. Only a field, which no prose has by itself, is written."""
         one, two = (hashlib.sha256(data).hexdigest() for data in (b"1", b"2"))
         first = self.commit("Owner", {"art/one.png": "1"})
-        now = "Copied from `art/` of Owner at {}.\n\n| `one.png` | `{}` |\n"
-        told = ["Copied from `art/` of Owner at {commit}.", "| `one.png` | `{sum}` |"]
-        self.data["rows"].append(row := {"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png", "told": told})
-        self.assertEqual(family_sync.check_rows(self.data), [])
-        past = (f"\n## History\n\nThe first drawing was approved at {{0}}.\nIts sum was `{{1}}`, read by hand.\nRelease 1 had `one.png` with `{{1}}`, from `art/` of Owner at {{0}}.\n"
-                "\n| Release | File | Sum |\n| 1 | `one.png` | {1} |\n").format(first, one)
-        self.commit("Taker", {"identity/one.png": "1", "identity/README.md": now.format(first, one) + past})
+        prose = "Copied from `art/` of Owner at {}.\n\n| `one.png` | `{}` |\n"
+        now = "Copied from `art/` of Owner at <!-- family commit one.png -->{}<!-- /family -->.\n\n| `one.png` | <!-- family sum one.png -->`{}`<!-- /family --> |\n"
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"})
+        past = "\n## History\n\nThe first drawing was approved at {0}.\nIts sum was `{1}`, read by hand.\n\n".format(first, one) + prose.format(first, one)
+        for text in (now + past, past.strip() + "\n\n" + now):  # before and after what is so now
+            self.commit("Taker", {"identity/one.png": "1", "identity/README.md": text.replace("{}", first, 1).replace("{}", one, 1)}, onto=True)
+            newer = self.commit("Owner", {"art/one.png": "2"})
+            self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+            self.assertEqual(self.shown("identity/README.md").strip(), text.replace("{}", newer, 1).replace("{}", two, 1).strip())
+            self.commit("Owner", {"art/one.png": "1"})
+            self.repair()
+            first = self.git(self.root / "Owner.git", "rev-parse", "main").strip()
+            past = past.replace(past.split("approved at ")[1][:40], first)
+        # Where a field is there twice, is not whole or tells something else than what is here, and where the text names a value outside of
+        # every field, nothing is written and a person is told: a text that only tells of the past is such a one, whatever its words are.
         newer = self.commit("Owner", {"art/one.png": "2"})
-        self.assertEqual((len(self.repair()[0]), self.left), (1, []))
-        self.assertEqual(self.shown("identity/README.md").strip(), (now.format(newer, two) + past).strip())
-        # Where the words are there twice or not at all, where they tell something else than what is here, and where the row
-        # does not say which words they are, nothing is written and a person is told. A text that only tells of the past is such a one.
+        self.repair()
         self.commit("Owner", {"art/one.png": "3"})
-        history = f"Release 1 had `one.png` with `{two}`, from `art/` of Owner at {newer}.\n"
-        for text, says, why in ((now.format(newer, two) * 2, told, "has 2 places that say"), (history, told, "has no places that say"),
-                                (now.format(newer, one), told, f"gives {one[:8]} as the sum of identity/one.png"),
-                                (now.format(newer, two), None, "names the sum or the commit of identity/one.png, and its row does not say"),
-                                (history, None, "names the sum or the commit of identity/one.png, and its row does not say"),
-                                (f"The drawing of `art/` at {newer}.\n", None, "names the sum or the commit of identity/one.png, and its row does not say")):
+        outside = "names the sum or the commit of identity/one.png outside of a field"
+        for text, why in ((now.format(newer, two) * 2, "has two fields for the commit of one.png"), (now.format(newer, one), f"gives {one[:8]} as the sum of identity/one.png"),
+                          (now.format(newer, "none"), "has no single sum between"), (now.format(newer, f"{two}` `{one}"), "has no single sum between"),
+                          (now.format(newer, two).replace("<!-- /family --> |", "|"), "field that is not whole"),
+                          (now.format(newer, two).replace("<!-- /family -->.", "."), "has no single commit between"),
+                          (now.format(newer, two).replace("sum one.png", "sum one.png two.png"), "tells one sum of two.png and of identity/one.png"),
+                          (prose.format(newer, two), outside), (f"The drawing of `art/` at {newer}.\n", outside), (f"Release 1 had `{two}`.\n", outside)):
             with self.subTest(why=why, text=text):
-                row.pop("told", None)
-                row.update({"told": says} if says else {})
                 self.commit("Taker", {"identity/README.md": text}, onto=True)
                 self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png"), self.shown("identity/README.md").strip()), ([], 1, "2", text.strip()))
                 self.assertIn(why, self.left[0])
-        # A person who read it says so with a row that names no words: then the picture is taken and the history stays, byte for byte.
-        row["told"] = []
+        # A person who read it says so in the text: then the picture is taken and the history stays, byte for byte.
+        history = "<!-- family past one.png -->\n" + prose.format(newer, two)
         self.commit("Taker", {"identity/README.md": history}, onto=True)
         self.assertEqual((len(self.repair()[0]), self.left, self.shown("identity/one.png"), self.shown("identity/README.md").strip()), (1, [], "3", history.strip()))
 
-    def test_the_words_that_a_readme_tells_of_now(self):
-        rows = [r for r in json.loads((ROOT / "site/family.json").read_text(encoding="utf-8"))["rows"] if "told" in r]
-        self.assertTrue(rows)
-        row = {"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"}
-        for told in ("the sum {sum}", ["a sum without a place"], ["{sum}"], ["twice {sum} and {sum}"], ["both {sum} and {commit}"], ["two lines\n{sum}"], [7]):
-            with self.subTest(told=told):
-                self.data["rows"].append(row | {"told": told})
-                self.assertIn("told: is a list of the very words", " ".join(family_sync.check_rows(self.data)))
-                self.data["rows"].pop()
-
     def test_repair_takes_the_commit_along_where_no_sum_is_told(self):
-        text = "The banners are copies of `art/banners/` of Owner at `{}`.\n\nThe icon is from `art/icons/one.png`, always the newest.\n"
+        text = "The banners are copies of `art/banners/` of Owner at <!-- family commit a.png b.png -->`{}`<!-- /family -->.\n\nThe icon is from `art/icons/one.png`, always the newest.\n"
         first = self.commit("Owner", {"art/banners/a.png": "a", "art/banners/b.png": "b", "art/icons/one.png": "1"})
-        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{Path(name).name}.png",
-                               **({"told": ["`art/banners/` of Owner at `{commit}`."]} if "banners" in name else {})} for name in ("banners/a", "banners/b", "icons/one")]
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{Path(name).name}.png"} for name in ("banners/a", "banners/b", "icons/one")]
         self.commit("Taker", {"identity/a.png": "a", "identity/b.png": "b", "identity/one.png": "1", "identity/README.md": text.format(first)})
         self.commit("Owner", {"art/icons/one.png": "2"})
         self.assertEqual((len(self.repair()[0]), self.left), (1, []))  # the icon alone says nothing of a commit
@@ -549,10 +542,9 @@ class Repair(Case):
         self.assertEqual((self.shown("identity/a.png"), self.shown("identity/b.png"), self.shown("identity/README.md").strip()), ("aa", "bb", text.format(newer).strip()))
 
     def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
-        sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))
+        sums = "".join(f"<!-- family sum {name}.png -->`{hashlib.sha256(name.encode()).hexdigest()}`<!-- /family -->\n" for name in ("one", "two"))
         self.commit("Owner", {"art/one.png": "one", "art/two.png": "two"})
-        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png",
-                               "told": [f"`{name}.png` `{{sum}}`"]} for name in ("one", "two")]
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
         self.commit("Taker", {"identity/one.png": "one", "identity/two.png": "two", "identity/README.md": sums})
         self.commit("Owner", {"art/one.png": "newer"})
         real = family_sync.prove
@@ -932,6 +924,19 @@ class Docs(Case):
         code, text = whole()
         self.assertEqual((code, [name for name in every if name in text]), (1, sorted(wrong)))
         self.assertIn("6 of 302 files", text)
+        # Where the website stops to answer, the rest is not asked for, and what was not read is not said to be.
+        real, silent = get, []
+
+        def tired(url, token=None):
+            if url.endswith(".svg") or ".svg?" in url:
+                silent.append(url)
+                return 0, b""
+            return real(url)
+        self.one(get=tired, there=lambda url: 200)
+        code, text = whole()
+        self.assertEqual((code, "all 302" in text, "not asked for, because" in text), (1, False, False), text[:300])
+        self.assertRegex(text, r"nobody answered for 30[0-2] of 302 files: .*; the other 2\d\d were not asked for; [0-2] of 302 files were read$")
+        self.assertLess(len(silent), 100)
         with self.assertRaises(SystemExit):
             whole("Nobody")
 

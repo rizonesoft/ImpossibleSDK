@@ -42,10 +42,9 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ani", ".jpg", ".wav", ".mp3", ".ogg", ".flac", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part", "review", "told"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_FIELD = re.compile(r"\{(sum|commit)\}")
 
 
 class Unreachable(Exception):
@@ -84,9 +83,6 @@ def check_rows(data):
         for name in ("key", "args", "names"):
             if name in row and not (isinstance(row[name], list) and row[name] and all(isinstance(k, str) and k for k in row[name])):
                 faults.append(f"{where}.{name}: must be a list of words")
-        if "told" in row and not (isinstance(row["told"], list) and all(word(t) and len(_FIELD.findall(t)) == 1 and len(_FIELD.sub("", t).strip()) >= 8 and "\n" not in t for t in row["told"])):
-            faults.append(f"{where}.told: is a list of the very words in the README.md beside the copy that say what is so now, each with {{sum}} or {{commit}} once in place of the value, "
-                          "and it is empty where that text only tells of the past")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
         if kind == "live" and sum(key in row for key in ("from", "names", "record")) != 1 or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
@@ -427,11 +423,13 @@ class Family:
             answers = list(zip(asked, pool.map(self.there, asked)))
         gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
         silent = [url for url, status in answers if status in (0, 429) or status >= 500]
-        part = f"{len(look)} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
+        read = len(look) - len(unknown) if "from" not in row else len(files)  # one that was not asked for, or gave no answer, was not read
+        part = f"{read} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
         few = None if self.whole else 3
+        mute = [line for line in unknown if not line.endswith(program_pages.NOT_ASKED)]
         said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:few])}" if old else "", f"links that lead nowhere: {', '.join(gone[:few])}" if gone else "",
-                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:few])}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
-                part or (f"all {len(files)} files were read" if self.whole else "")]
+                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(mute[:few])}{f"; the other {len(unknown) - len(mute)} were not asked for" if self.whole and len(mute) < len(unknown) else ''}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
+                part or (f"{read if unknown else 'all'} {'of ' if unknown else ''}{len(files)} files were read" if self.whole and "from" not in row else "")]
         return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
@@ -666,48 +664,83 @@ def _dated(row, text):
     return any(re.search(r"\b[0-9a-f]{40}\b", part) and re.search(rf"(?<![\w.-]){folder}(?![\w-])", part) for part in re.split(r"\n[ \t\r]*\n", text))
 
 
+# What a README.md says is so now of the files beside it stands in fields, which a reader does not see:
+#     | `one.png` | <!-- family sum one.png -->`0f3c...`<!-- /family --> |
+#     from commit <!-- family commit one.png two.png -->`4b1d...`<!-- /family -->
+# <!-- family past one.png --> says that the text names this file and its values only for what was.
+FIELD = re.compile(r"<!-- family past((?: [^\s<>]+)+) -->|<!-- family (sum|commit)((?: [^\s<>]+)+) -->(.*?)<!-- /family -->", re.S)
+
+
+def fields(text):
+    """{(sum, commit or past, file name): where its value stands, or None for past}. An error names what a person has to put right."""
+    found = {}
+    for field in FIELD.finditer(text):
+        kind, names, value = field[2] or "past", field[1] or field[3], None
+        if kind != "past":
+            values = list(re.finditer(rf"(?<![0-9a-f])[0-9a-f]{{{64 if kind == 'sum' else 40}}}(?![0-9a-f])", field[4]))
+            if len(values) != 1 or "<!-- family" in field[4]:
+                raise RuntimeError(f"has no single {kind} between <!-- family {kind}{names} --> and <!-- /family -->")
+            value = tuple(field.start(4) + at for at in values[0].span())
+        for name in names.split():
+            if (kind, name) in found:
+                raise RuntimeError(f"has two fields for the {kind} of {name}")
+            found[kind, name] = value
+    if text.count("<!-- family ") != sum(1 for _ in FIELD.finditer(text)):
+        raise RuntimeError("has a <!-- family --> field that is not whole")
+    return found
+
+
+def _named(row, root):
+    """The names of the files that the README.md beside a copy has fields for, but not for what was. A text with a wrong field has none here:
+    take_together says what is wrong with it."""
+    at = _beside(row, root)
+    try:
+        return {name for (kind, name) in fields(at.read_bytes().decode("utf-8")) if kind != "past"} if at else set()
+    except (RuntimeError, UnicodeDecodeError):
+        return set()
+
+
 def together(family, row, root):
-    """The rows that are taken in one commit with this one, itself among them: all whose sum or commit the same README.md tells.
+    """The rows that are taken in one commit with this one, itself among them: all whose sum or commit the same README.md has a field for.
     One commit may be told for all of them, and that is so only when they move at once."""
-    if row["kind"] != "copy" or not row.get("told"):
+    names = _named(row, root) if row["kind"] == "copy" else set()
+    if Path(row["to"]).name not in names:
         return [row]
 
     def with_it(one):
         file = Path(root) / one["to"]
-        return one["kind"] == "copy" and one.get("told") and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
+        return one["kind"] == "copy" and Path(one["to"]).name in names and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
             and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink()
     found = [one for one in family.data["rows"] if with_it(one)]
     return found if row in found else [row]
 
 
-def _told(rows, text, told):
-    """Where the README.md says what is so now, {(from, to): (which value, the rows it is told of)}, in the very words that the rows of the
-    family give for it. Whatever else it says, also of the same file with the same value, is of the past or of something else."""
-    found = {}
-    for row in rows:
-        for words in row.get("told", []):
-            which = _FIELD.search(words)[1]
-            before, after = (re.escape(part) for part in words.split("{" + which + "}"))
-            places = [m.span(1) for m in re.finditer(rf"{before}([0-9a-f]{{{64 if which == 'sum' else 40}}}){after}", text)]
-            if len(places) != 1:
-                raise RuntimeError(f"{told} has {len(places) or 'no'} places that say \"{words}\", and the row of {row['to']} needs one")
-            found.setdefault(places[0], (which, []))[1].append(row)
-    return found
-
-
 def take_together(family, rows, root):
-    """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
+    """Write the files of these rows, with their sums and their commit in the fields of the README.md beside them. The paths that may have changed."""
     root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
     files = [row for row in rows if (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
     before, told = at.read_bytes().decode("utf-8") if at else "", (Path(rows[0]["to"]).parent / "README.md").as_posix()
+    try:
+        there = fields(before)
+    except RuntimeError as wrong:
+        raise RuntimeError(f"{told} {wrong}") from None
+    places = {}  # {(from, to): (which value, the rows it is told of)}
     for row in files:
-        if "told" not in row and (was[row["to"]] in before or _dated(row, before)):
-            raise RuntimeError(f"{told} names the sum or the commit of {row['to']}, and its row does not say in told which words say what is so now")
-    places = _told(rows, before, told)
+        name = Path(row["to"]).name
+        mine = [kind for kind in ("sum", "commit", "past") if (kind, name) in there]
+        if not mine and (was[row["to"]] in before or _dated(row, before)):
+            raise RuntimeError(f"{told} names the sum or the commit of {row['to']} outside of a field, and <!-- family past {name} --> does not say that this is history")
+        for kind in mine:
+            if kind != "past":
+                places.setdefault(there[kind, name], (kind, []))[1].append(row)
+    for kind in ("sum", "commit"):  # a value that is told of a file which does not move now would be wrong of that one afterwards
+        for (which, name), span in there.items():
+            if which == kind and span in places and name not in {Path(row["to"]).name for row in places[span][1]}:
+                raise RuntimeError(f"{told} tells one {kind} of {name} and of {places[span][1][0]['to']}, and the two are not taken together")
     for (start, end), (which, of) in places.items():
         value = before[start:end]
-        if which == "sum" and any(was.get(row["to"]) != value for row in of):
+        if which == "sum" and any(was[row["to"]] != value for row in of):
             raise RuntimeError(f"{told} gives {value[:8]} as the sum of {of[0]['to']}, and the file here has another one")
         if which == "commit" and not (_within(owner.folder, value, owner.commit)
                                       and all(owner.id(row["from"], value) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in of)):

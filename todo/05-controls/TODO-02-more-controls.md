@@ -53,7 +53,7 @@ title: "TODO-02 -- More Controls"
 | 22 | §22 | All controls accepted | §1, §2, §4, §5, §6, §7, §8, §9, §10, §11, §12, §13, §16, §17, §19, §20, §21, T03 §2, T03 §5, T03 §6, T03 §7, T03 §8, T03 §9, T01 §7, T01 §10, T01 §14, T01 §16, T01 §18, T01 §19, T01 §21, T01 §22, T01 §24, T01 §25, T01 §26, T01 §27, T01 §28, T01 §29, T01 §30, T01 §31, T01 §32, T01 §33, T01 §34, T01 §35, T01 §36, T01 §38, T01 §39, T01 §40, T01 §41, T01 §42, T01 §43, T01 §45, T01 §46, T01 §48, T01 §50, T01 §51, T01 §52, T01 §53, T01 §54, D07 T01 §3, D07 T01 §8, D07 T01 §9, D01 T01 §16, D01 T01 §18, D01 T02 §7, D01 T02 §12, D01 T02 §13 | [ ] |
 | 23 | §23 | Pop-up and tooltip store polish | T01 §3, T01 §14 | [ ] |
 | 24 | §24 | WinUI flyout event timing in the live probe | T01 §3 | [x] |
-| 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [ ] |
+| 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [x] |
 | 26 | §26 | A control that a listener ends as its peer is made | T01 §6 | [ ] |
 
 ## 1. Text block, rich text block and links
@@ -838,9 +838,12 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 - [x] Send the events of `samples/gallery/menu.c` through the flyout and paint it through the pop-up manager. Done when: the picture of an open menu has the ground, the edge and the shadow of its pop-up, and `test_live_menu_presenters` still matches WinUI in every state, with the presenter alone as WinUI's capture has it. Cheaper substitute: a page that draws the root presenter alone.
 - [x] Verify initial keyboard focus in `tests/test_control_menu.py` and the real presenter in `tests/test_live.py`. Done when: the SDK focus visual matches WinUI before the first arrow, skips disabled items as appropriate and distinguishes pointer opening. Cheaper substitute: a focus index cannot prove the visual is drawn.
 - [x] Exercise the overrides in `tests/test_control_menu.py`. Done when: samples at the top, middle and bottom of a scrolling menu cover both edges and show unchanged default, contrast and live material paths. Cheaper substitute: a single central pixel misses edge seams.
-- [ ] Commit: `controls: support app menu fallbacks and verify opening focus`
+- [x] Commit: `controls: support app menu fallbacks and verify opening focus`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_control_menu -v` and check the hosted live menu presenter and key tests on the candidate.
+
+> **Verified:** 2026-12-25 | §25 | 5968566c58d841e99ee3c1fdd9bc69517e4e31f7
+> **Review:** `docs/reviews/d05-t02-s25.json`
 
 ## 26. A control that a listener ends as its peer is made
 

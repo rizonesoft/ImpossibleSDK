@@ -473,6 +473,9 @@ def about(fact, get=_get):
             for name in want if said[name] != want[name]], unknown
 
 
+NOT_ASKED = ": not asked for, because nobody answers"
+
+
 def published(files, address, get=_get, digests=False, bodies=None):
     """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
     twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes.
@@ -485,7 +488,7 @@ def published(files, address, get=_get, digests=False, bodies=None):
 
     def look(name):
         if len(silent) >= 20:
-            return None, f"{address}/{name}: not asked for, because nobody answers"
+            return None, f"{address}/{name}{NOT_ASKED}"
         missing = name == "404.html"
         status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else address_of(name)}?at={mark}")
         want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
