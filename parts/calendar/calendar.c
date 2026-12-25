@@ -185,12 +185,13 @@ bool im_calendar_day_of(im_calendar calendar, const im_calendar_date *date, int3
     for (int i = 0; i < calendars[calendar].count; i++) {
         const stretch *in = &calendars[calendar].all[i];
         int32_t year = date->year, place = date->month - 1, from, to, any;
+        const int32_t era = date->era || calendar == IM_CALENDAR_JAPANESE ? date->era : 1; /* 0 for the only one there is */
         if (year < 1 || year > 20000) return false;
         if (in->by == CHINESE) {
             if (year > 60 || date->era < 77 || date->era > 80) return false;
             year += 1863 + 60 * (date->era - 77);
         } else {
-            if (date->era != in->era) continue;
+            if (era != in->era) continue;
             year -= in->add;
         }
         if (in->by == APRIL) place = place < 12 ? (place + 9) % 12 : 12;

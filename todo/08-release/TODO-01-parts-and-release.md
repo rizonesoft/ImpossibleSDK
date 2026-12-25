@@ -51,6 +51,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
 | 17 | §17 | A full Build in 25 minutes | -- | [ ] |
 | 18 | §18 | The shares of a Build follow its measured times | §17 | [ ] |
+| 19 | §19 | The cache lets old copies of the SDK go | -- | [ ] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -474,6 +475,28 @@ Follow-up P3 from `D08 T01 §17` (`docs/reviews/08-release/D08-T01-s17.md`, gap 
 - [ ] Commit: `tools: the shares of a Build follow its measured times`
 
 **Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_contribute` exits 0.
+
+## 19. The cache lets old copies of the SDK go
+
+`tools/app_build.py` puts each SDK commit that a program builds against in `~/.cache/impossible-sdk/sdk-<commit>`, and nothing takes one away: 133 folders with 7.8 GB on 2026-12-25, on a disk that was full twice in the month.
+
+**Phase:** 6
+**Needs:** none
+**Surface:** no
+**Requested-by:** cadence/oliver-grant 1798230709329948-7a6346
+**Threat model:** builds of several programs at the same time on Windows and on Linux, each with the same cache; a build that ends in the middle; a clock that is set. A copy that a running build uses, the newest copy, and anything in the cache that is no copy of an SDK commit stay. Taking a copy away never makes a build fail.
+
+**Build order:**
+
+1. Write down when a build last took a copy, in `tools/app_build.py`. Done when: a second build of the same commit makes that time newer.
+2. Let the function that makes a new copy take the old ones away. Done when: the tests below pass on Windows and Linux.
+
+- [ ] Note the time at which a build takes a copy of the SDK, and hold a lock on that copy as long as the build runs, in `tools/app_build.py`. Done when: a build of a copy that is there renews the time, two builds hold the same copy at once, and a build that is killed leaves no lock behind. Cheaper substitute: the time of the folder, which nothing renews.
+- [ ] Take away each copy that no build took for 7 days when a new one is made, in `tools/app_build.py`. Done when: of planted copies the old ones are gone, and one that a running build holds, the newest one, one of 6 days, a compiler and a file that is no copy are there; a copy that cannot be removed is left with a word about it and the build goes on; and the test fails on the commit before this section. Cheaper substitute: a command that somebody has to run.
+- [ ] Say in the guide's page about building a program what the cache keeps and for how long. Done when: the page names the folder and the 7 days. Cheaper substitute: the comment in the code.
+- [ ] Commit: `tools: the cache lets old copies of the SDK go`
+
+**Test checkpoint:** `python3 -m unittest tests.test_apps` exits 0.
 
 ## Verification
 

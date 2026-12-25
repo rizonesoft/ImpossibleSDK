@@ -51,6 +51,27 @@ static im_fixed text_size_of(const im_calendar_view *ctl, const im_surface *s, i
     return device((im_fixed)(((int64_t)size * ctl->text_scale) >> 16), s->scale);
 }
 
+/* In a contrast theme Windows draws text in the colour of text, or of text that is disabled, whatever the control asked for, and lays a plate of
+   the window's colour under it, out to whole pixels, so that it can be read on any ground (Application.HighContrastAdjustment). */
+static uint32_t adjusted(const im_surface *s, uint32_t ink, bool enabled) {
+    return s->palette.theme == IM_CONTRAST ? s->palette.slot[enabled ? IM_SLOT_COLOR_WINDOW_TEXT : IM_SLOT_COLOR_DISABLED_TEXT] : ink;
+}
+
+/* Nor is anything half there: what a contrast theme shows at all it shows in full (ShouldOverrideRenderOpacity). */
+static im_fixed shown_by(const im_surface *s, im_fixed opacity) {
+    if (opacity <= 0) return 0;
+    return opacity >= IM_ONE || s->palette.theme == IM_CONTRAST ? IM_ONE : opacity;
+}
+
+static void draw_plate(im_surface *s, im_rect r) {
+    if (s->palette.theme != IM_CONTRAST) return;
+    r.left &= ~(IM_ONE - 1);
+    r.top &= ~(IM_ONE - 1);
+    r.right = (r.right + IM_ONE - 1) & ~(IM_ONE - 1);
+    r.bottom = (r.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
+    im_fill_argb(s, r, (im_radii){0}, s->palette.slot[IM_SLOT_COLOR_WINDOW]);
+}
+
 typedef enum text_place { TEXT_MIDDLE, TEXT_TOP } text_place;
 
 /* One line in a box of pixels, cut with an ellipsis where the box ends. */
@@ -70,6 +91,10 @@ static bool write_line(const im_calendar_view *ctl, im_surface *s, const im_font
     if (place == TEXT_MIDDLE) {
         const int64_t high = (para.height + IM_ONE - 1) & ~(int64_t)(IM_ONE - 1); /* WinUI's layout gives it whole pixels */
         y += ((box.bottom - box.top - high) / 2 + IM_ONE / 2) & ~(int64_t)(IM_ONE - 1);
+    }
+    if (para.line_count) {
+        const im_fixed from = (im_fixed)(box.left + para.lines[0].x);
+        draw_plate(s, (im_rect){from, (im_fixed)y, (im_fixed)(from + para.lines[0].width), (im_fixed)(y + para.height)});
     }
     /* A line that is lower than its font has the room below its letters all the same. */
     if (style.line_height) y += style.line_height - im_font_scale_units(font, font->metrics.ascent - font->metrics.descent, px);
@@ -170,7 +195,7 @@ static bool write_item(const im_calendar_view *ctl, im_surface *s, im_calendar_z
     const bool days = zoom == IM_CALENDAR_ZOOM_MONTH;
     const im_fixed *margin = im_value(&s->palette, days ? IM_VALUE_CalendarViewDayItemMargin : IM_VALUE_CalendarViewMonthYearItemMargin);
     const im_fixed size = *im_value(&s->palette, days ? IM_VALUE_CalendarViewDayItemFontSize : IM_VALUE_CalendarViewMonthYearItemFontSize), scale = s->scale;
-    const uint32_t ink = ink_of(s, ink_for(i));
+    const uint32_t ink = adjusted(s, ink_of(s, ink_for(i)), i->enabled);
     char text[IM_CALENDAR_NAME_MAX];
     im_rect box = grown(r, -line_width(s, 1));
     if (days) box.bottom -= snapped(device(4 * IM_ONE, scale));
@@ -243,8 +268,8 @@ static bool draw_item(const im_calendar_view *ctl, im_surface *s, im_calendar_zo
         im_stroke_argb(s, r, round_by(radius), one, ink_of(s, border));
         if (look.today && look.chosen) im_stroke_argb(s, grown(r, -one), round_by(radius - one), one, ink_of(s, IM_BRUSH_CalendarViewTodaySelectedInnerBorderBrush));
     }
-    if (look.blocked && !draw_strike(ctl, s, r, &look, *im_value(&s->palette, IM_VALUE_CalendarViewDayItemFontSize))) return false;
-    return write_item(ctl, s, zoom, r, &look);
+    /* The line lies over the text, which in a contrast theme has a plate. */
+    return write_item(ctl, s, zoom, r, &look) && (!look.blocked || draw_strike(ctl, s, r, &look, *im_value(&s->palette, IM_VALUE_CalendarViewDayItemFontSize)));
 }
 
 static bool draw_zoom(const im_calendar_view *ctl, im_surface *s, im_calendar_zoom zoom, uint32_t now_ms) {
@@ -257,7 +282,7 @@ static bool draw_zoom(const im_calendar_view *ctl, im_surface *s, im_calendar_zo
             const uint32_t ink = im_engine_states_sample_color(&ctl->sm, name, "Foreground", now_ms, ink_of(s, IM_BRUSH_CalendarViewForeground));
             const im_rect box = pixels(s, im_calendar_view_weekday_rect(ctl, column));
             ok = write_line(ctl, s, ctl->fonts.semibold, im_type_ramp(IM_TYPE_CAPTION)->font_size, box, TEXT_MIDDLE, IM_PARA_ALIGN_CENTER,
-                            im_calendar_names_get(ctl->names, IM_CALENDAR_WEEKDAY_SHORT + (ctl->first_weekday + column) % 7), ink);
+                            im_calendar_names_get(ctl->names, IM_CALENDAR_WEEKDAY_SHORT + (ctl->first_weekday + column) % 7), adjusted(s, ink, ctl->is_enabled));
         }
     const im_rect clip = pixels(s, im_calendar_view_viewport(ctl, zoom));
     if (!ok || clip.right <= clip.left || clip.bottom <= clip.top || !im_calendar_view_seen(ctl, zoom, &first, &last)) return ok;
@@ -275,10 +300,9 @@ static bool draw_zoom(const im_calendar_view *ctl, im_surface *s, im_calendar_zo
 /* A zoom on its way in or out: smaller or larger round the middle of the days, and faded as a whole. */
 static bool draw_moving(const im_calendar_view *ctl, im_surface *s, im_calendar_zoom zoom, uint32_t now_ms) {
     const im_calendar_view_parts *parts = &im_calendar_view_zooms[zoom];
-    im_fixed opacity = im_engine_states_sample_fixed(&ctl->sm, parts->layer, "Opacity", now_ms, zoom == ctl->zoom ? IM_ONE : 0);
+    const im_fixed opacity = shown_by(s, im_engine_states_sample_fixed(&ctl->sm, parts->layer, "Opacity", now_ms, zoom == ctl->zoom ? IM_ONE : 0));
     const im_fixed grow = im_engine_states_sample_fixed(&ctl->sm, parts->transform, "ScaleX", now_ms, IM_ONE);
-    if (opacity <= 0) return true;
-    if (opacity > IM_ONE) opacity = IM_ONE;
+    if (!opacity) return true;
     if (opacity == IM_ONE && grow == IM_ONE) return draw_zoom(ctl, s, zoom, now_ms);
     const im_rect under = pixels(s, im_calendar_view_under(ctl));
     /* The transform counts from the corner of its own element, which for months and years stands 2 units inside. */
@@ -312,6 +336,7 @@ static bool draw_arrow(const im_calendar_view *ctl, im_surface *s, im_rect r, bo
     const im_fixed size = text_size_of(ctl, s, *im_value(&s->palette, IM_VALUE_CalendarViewNavigationButtonFontSize));
     const int64_t x = r.left + (int64_t)(r.right - r.left) / 2, top = snapped(r.top + (r.bottom - r.top - size) / 2);
     im_path_seg segs[ARROW_SEGS] = {0};
+    draw_plate(s, (im_rect){(im_fixed)(x - size / 2), (im_fixed)top, (im_fixed)(x + size / 2), (im_fixed)(top + size)});
     for (int i = 0; i < ARROW_SEGS; i++) {
         im_fixed at[3][2];
         for (int k = 0; k < 3; k++) {
@@ -335,11 +360,12 @@ static bool draw_button(const im_calendar_view *ctl, im_surface *s, im_calendar_
     im_stroke_argb(s, r, round_by(radius), one, im_engine_states_sample_color(sm, "Text", "BorderBrush", now_ms, ink_of(s, IM_BRUSH_CalendarViewNavigationButtonBorderBrush)));
     /* At rest the three have the Foreground of the view, whatever their own resources say. */
     uint32_t ink = im_engine_states_sample_color(sm, "Text", "Foreground", now_ms, ink_of(s, IM_BRUSH_CalendarViewForeground));
+    ink = adjusted(s, ink, im_calendar_view_part_enabled(ctl, part));
     if (!header) return draw_arrow(ctl, s, r, part == IM_CALENDAR_PART_NEXT, ink);
     char text[2 * IM_CALENDAR_NAME_MAX + 8];
     (void)im_calendar_view_header(ctl, text, sizeof text);
     const im_fixed opacity = im_engine_states_sample_fixed(&ctl->sm, "HeaderButton", "Opacity", now_ms, IM_ONE);
-    ink = faded(ink, opacity < 0 ? 0 : opacity > IM_ONE ? IM_ONE : opacity);
+    ink = faded(ink, shown_by(s, opacity));
     const im_fixed *room = im_value(&s->palette, IM_VALUE_CalendarViewHeaderNavigationButtonPadding), scale = s->scale;
     const im_fixed left = ctl->flow_rtl ? room[2] : room[0], right = ctl->flow_rtl ? room[0] : room[2];
     const im_rect box = {r.left + one + device(left, scale), r.top + one + device(room[1], scale), r.right - one - device(right, scale), r.bottom - one - device(room[3], scale)};

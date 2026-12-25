@@ -24,13 +24,20 @@ def look(spec):
     return spec.get("state") or LOOKS[spec["id"].rsplit("-", 2)[0]]
 
 
-def control_file(spec, width, height, colors, today, fonts):
+def control_file(spec, width, height, colors, today, fonts, link="8080FF"):
     lines = {"kind": "CalendarView", "theme": spec["theme"], "scale_pct": round(spec["scale"] * 100), "flow": spec["flow_direction"],
              "frame_w": width, "frame_h": height, "ctrl_w": spec["frame"]["width"] - 16, "ctrl_h": spec["frame"]["height"] - 16,
              "accents": ",".join(colors), "calendar_look": look(spec), "calendar_today": today, "font": fonts[0], "semibold": fonts[1]}
     if spec["theme"] == "Contrast":
-        lines["button_link"] = "8080FF"  # the colour of links, which WinUI gives the days of other months
+        lines["button_link"] = link  # the colour of links, which WinUI gives the days of other months
     return "".join(f"{key}={value}\n" for key, value in lines.items())
+
+
+def walk(program, run):
+    """Works the window of gallery --calendar with tests/fixtures/calendar_walk.c, and refuses it with each step that went wrong."""
+    done = run([str(program), "--calendar"], capture_output=True, text=True, timeout=300)
+    if (done.returncode, done.stdout) != (0, "gallery --calendar was worked to its end\n"):
+        raise AssertionError(f"gallery --calendar, {done.returncode}: {done.stdout}{done.stderr}")
 
 
 def peers(data):
@@ -82,12 +89,12 @@ def check_dump(spec, data, record):
             raise AssertionError(f"{spec['id']}: {ours[5]!r} at {ours[4]}, WinUI's at {theirs[4]}")
 
 
-def places(node, kind, names=None):
-    """The rectangles of the peers of a kind in WinUI's tree, those with one of these names."""
-    if node["ControlType"] == kind and not node.get("IsRaw") and node["Rect"]["Width"] and (names is None or node["Name"] in names):
+def places(node, kind, names=None, raw=False):
+    """The rectangles of the peers of a kind in WinUI's tree, those with one of these names. A raw one is no part of what a screen reader reads."""
+    if node["ControlType"] == kind and bool(node.get("IsRaw")) == raw and node["Rect"]["Width"] and (names is None or node["Name"] in names):
         yield tuple(node["Rect"][k] for k in ("X", "Y", "Width", "Height"))
     for child in node["Children"]:
-        yield from places(child, kind, names)
+        yield from places(child, kind, names, raw)
 
 
 def apart(windows, sdk, width, height, scale, skipped=()):
@@ -120,8 +127,10 @@ SHAPE = .05  # .04 at most, and .08 for each bar that is missing
 SHAPE_BETWEEN = .15  # .125 at most where a bar begins between two pixels
 
 
-def shape_apart(windows, sdk, width, scale, place):
-    """The part of the pixels inside of the ring of a day that has colour in one picture and only the ground in the other. A day's corner is ground."""
+def shape_apart(windows, sdk, width, scale, place, plate=None):
+    """The part of the pixels inside of the ring of a day that has colour in one picture and only the ground in the other. A day's corner is ground.
+    The plate under the text of a contrast theme ends on whole pixels of the screen. The reference draws in a window of 100 % and enlarges that, so
+    there it ends on whole units, and the unit at its edge is left out."""
     left, top, right, bottom = (round(v * scale) for v in (place[0], place[1], place[0] + place[2], place[1] + place[3]))
     ground = [picture[4 * (top * width + left):][:3] for picture in (windows, sdk)]
     other = pixels = 0
@@ -129,6 +138,10 @@ def shape_apart(windows, sdk, width, scale, place):
     for y in range(top, bottom):
         for x in range(left, right):
             if (x + .5 - (left + right) / 2) ** 2 + (y + .5 - (top + bottom) / 2) ** 2 > radius ** 2:
+                continue
+            if plate and any(plate[0] - 1 <= x / scale < plate[2] + 1 and abs(y / scale - edge) <= 1 for edge in plate[1::2]):
+                continue
+            if plate and any(plate[1] - 1 <= y / scale < plate[3] + 1 and abs(x / scale - edge) <= 1 for edge in plate[::2]):
                 continue
             pixels += 1
             at = 4 * (y * width + x)
@@ -144,8 +157,10 @@ def check_frame(spec, windows, sdk, width, height, record):
     tree = record["automation"]
     busy = {str(int(day[-2:])) for day in spec["properties"].get("Calendar", {}).get("busy", ())}
     days = [place for place in places(tree, "DataItem", busy)] if busy else []
+    plates = list(places(tree, "Text", busy, raw=True)) if spec["theme"] == "Contrast" and record["scale_mode"] == "render-target" else []
     for place in days:
-        if (off := shape_apart(windows, sdk, width, spec["scale"], place)) > (SHAPE_BETWEEN if spec["scale"] % 1 else SHAPE):
+        plate = next(((x, y, x + w, y + h) for x, y, w, h in plates if place[0] <= x < place[0] + place[2] and place[1] <= y < place[1] + place[3]), None)
+        if (off := shape_apart(windows, sdk, width, spec["scale"], place, plate)) > (SHAPE_BETWEEN if spec["scale"] % 1 else SHAPE):
             raise AssertionError(f"{spec['id']}: {off:.0%} of the busy day at {place} has colour in one picture only")
     flat, mean = apart(windows, sdk, width, height, spec["scale"], [*places(tree, "Text"), *days])
     between = spec["scale"] % 1 or spec["properties"].get("Calendar", {}).get("mode", "Month") != "Month"

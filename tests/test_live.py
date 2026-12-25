@@ -4912,11 +4912,11 @@ class LiveReference(unittest.TestCase):
         scroll_bar_window.check_dump(spec, dump, record)
         scroll_bar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height)
 
-    def compare_calendar_view(self, tmp, out, spec, record, colors):
+    def compare_calendar_view(self, tmp, out, spec, record, colors, link="000000"):
         import run as ref_run
         width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
         fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
-        dump, pixels = self.drawn_by_the_sdk(tmp, calendar_window.control_file(spec, width, height, colors, record["today"], fonts), width, height)
+        dump, pixels = self.drawn_by_the_sdk(tmp, calendar_window.control_file(spec, width, height, colors, record["today"], fonts, link), width, height)
         calendar_window.check_dump(spec, dump, record)
         calendar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height, record)
 
@@ -4940,6 +4940,8 @@ class LiveReference(unittest.TestCase):
                     compare(tmp, out, specs[row["id"]], row, palette)
 
     def test_live_calendar_view(self):
+        import run as ref_run
+        calendar_window.walk(_test_binary("calendar-walk.exe"), lambda command, **how: ref_run.run_cmd(*command, check=False, **how))
         self.compare_captured(calendar_window, "calendar_view.json", 12 * 8, self.compare_calendar_view)
 
     def test_live_info_badge(self):
@@ -5413,6 +5415,10 @@ class LiveReference(unittest.TestCase):
                     if s["theme"] == "Contrast"}
             self.assertEqual(len(bars), 26*4)
             contrast.update(bars)
+            days = {s["id"]: s for s in calendar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/calendar_view.json"))
+                    if s["theme"] == "Contrast"}
+            self.assertEqual(len(days), 12*4)
+            contrast.update(days)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5498,6 +5504,10 @@ class LiveReference(unittest.TestCase):
                 if cid in buttons:
                     with self.subTest(case=cid):
                         self.compare_button(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
+                    continue
+                if cid in days:
+                    with self.subTest(case=cid):
+                        self.compare_calendar_view(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
                     continue
                 if cid in scrolls:
                     with self.subTest(case=cid):

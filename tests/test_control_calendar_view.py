@@ -86,24 +86,33 @@ class Calendar(unittest.TestCase):
 
 class AsWinUIDid(Calendar):
     """reference/calendar_trace.json holds what a real CalendarView did, step by step."""
-    # Where ours differs on purpose. An arrow or the header that goes off while it has the focus gives it to the days; WinUI to the first
-    # one that happens to exist, which can be out of view. A second click right after the first keeps the focus, and WinUI loses it.
-    FOCUS = {("ends Month", 7), ("ends Year", 5), ("ends Decade", 2), ("ends Decade", 3), ("zoom between limits", 2), *(("scroll Decade", n) for n in (2, 3, 4, 7, 8)),
-             *((f"choose {mode}", 3) for mode in ("None", "Single", "Multiple"))}
-    # What each of these shows is written down, so that nothing else of it can go wrong unseen. The places of the items follow from it.
+    # Where ours differs on purpose, with what WinUI shows and what ours does, so that nothing else of these steps can go wrong unseen.
     KEPT = {
         # WinUI measures one year and lets a longer name run over its circle. Ours gives ten years room, of which three fit here.
         ("place Hebrew", 2): [("offset", 148, 222.0), ("extent", 592, 814.0), ("places", 16, 12)],
         # A view that is too low for its weeks shows the week of the day in ours and the first week of the month in WinUI, where the day can not be seen.
         ("place small", 0): [("offset", 35826, 35910.0), ("viewport", 252, 100.0), ("first", "16922", "16936"), ("last", "16935", "16956"), ("places", 14, 21)],
-        # This throw came to rest between two years, nearly as far from the one as from the other.
-        ("throws Year", 15): [("offset", 3108, 2886.0)],
+        # An arrow or the header that goes off while it has the focus gives it to the days that are in view. WinUI gives it to the first item
+        # that happens to exist, which can be out of view, or to nothing.
+        **{("scroll Decade", n): [("focus", real, "2016")] for n, real in ((2, "2000"), (3, ""), (4, ""), (7, "2000"), (8, "2000"))},
+        ("ends Month", 7): [("focus", "21787", "21955")], ("ends Year", 5): [("focus", "July", "February")], ("ends Decade", 2): [("focus", "2009", "2020")],
+        ("ends Decade", 3): [("focus", "2009", "2030")], ("zoom between limits", 2): [("focus", "2009", "2010")],
+        # A second click right after the first keeps the focus on its day, and WinUI loses it.
+        **{(f"choose {mode}", 3): [("focus", "", "16933")] for mode in ("None", "Single", "Multiple")},
     }
+    # This throw ended as far from one year as from the next. A finger that goes 1 % less far lands ours in the year of the real one, which is
+    # 1.6 ms of its 160.
+    BETWEEN = "throws Year", 15, "drag 20 x10", "drag 19.8 x10"
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.runs = json.loads((ROOT / "reference/calendar_trace.json").read_text(encoding="utf-8"))["runs"]
+        name, at, act, nearer = cls.BETWEEN
+        step = next(run for run in cls.runs if run["name"] == name)["steps"][at]
+        if step["act"] != act:
+            raise AssertionError(f"{name} {at} is {step['act']}")
+        step["act"] = nearer
 
     def test_every_step_ends_where_the_real_one_did(self):
         steps = 0
@@ -115,9 +124,6 @@ class AsWinUIDid(Calendar):
             for n, (step, (ours, told, _)) in enumerate(zip(run["steps"], said)):
                 where = run["name"], n
                 found = replay.apart(run, step, ours, told)
-                if where in self.FOCUS:
-                    self.assertEqual([what for what, _, _ in found], ["focus"], (where, found))
-                    continue
                 if where in self.KEPT:
                     self.assertEqual([one for one in found if one[0] != "place"], self.KEPT[where], where)
                     continue
@@ -127,18 +133,21 @@ class AsWinUIDid(Calendar):
         self.assertGreater(steps, 350)
 
     def test_pages_and_zooms_move_as_the_real_ones(self):
-        moved = 0
+        moved = dragged = 0
         for run in self.runs:
-            if not run["name"].startswith(("scroll", "weeks", "zoom", "keys from 31 January")):
+            if not run["name"].startswith(("scroll", "throws", "weeks", "zoom", "keys from 31 January")):
                 continue
             for n, (step, (_, _, samples)) in enumerate(zip(run["steps"], replay.steps_said(replay.replay(self.program, run, True)))):
-                if step["act"].startswith("drag") or not step["frames"]:
+                if not step["frames"]:
                     continue
+                drag = step["act"].startswith("drag")
                 for what, (away, way) in replay.motion_apart(step, samples).items():
-                    moved += 1
+                    moved += not drag
+                    dragged += drag
                     with self.subTest(run["name"], step=n, act=step["act"], what=what):
-                        self.assertLessEqual(away, 2 + .03 * way if "offset" in what else .06 * max(way, 1))
+                        self.assertLessEqual(away, replay.FINGER if drag else 2 + .03 * way if "offset" in what else .06 * max(way, 1))
         self.assertGreater(moved, 120)
+        self.assertEqual(dragged, 84)
 
     def test_choices_of_the_program(self):
         """What the recorder set, one call after the other. Ours takes a whole list, so each step gives the days that are to be there."""
@@ -495,7 +504,8 @@ class Choosing(Calendar):
             self.assertEqual(plain, drawn(("marks", 1, 0), theme=theme))
             for one in (("marks", 0, 0), ("marks", 1, 1), ("today", TODAY, 0), ("today", TODAY + 1, 1), ("busy", TODAY - 3), ("block", 3, 0, TODAY - 3, TODAY - 3), ("choose", 3, TODAY - 3, TODAY - 3), ("enable", 3, 0)):
                 with self.subTest(one, theme=theme):
-                    self.assertNotEqual(plain, drawn(one, theme=theme))
+                    # Text has one colour in a contrast theme, as in WinUI, and so the days of other months look like the rest.
+                    (self.assertEqual if theme == 2 and one == ("marks", 0, 0) else self.assertNotEqual)(plain, drawn(one, theme=theme))
             year = drawn(theme=theme, zoom=1)
             self.assertNotEqual(year, drawn(("marks", 1, 1), theme=theme, zoom=1))
             self.assertNotEqual(year, drawn(("today", TODAY + 40, 1), theme=theme, zoom=1))
@@ -505,6 +515,44 @@ class Choosing(Calendar):
         v.say("fit", 1).say("at", 10).say("draw", 10, 1, ONE, str(self.folder / "long"))
         said = v.say("state").run()
         self.assertEqual((said[-2]["outside"], said[-1]["least_size"], len(said[-1]["header"])), (0, [300, 352], 85))
+
+    def test_text_can_be_read_on_any_ground_in_a_contrast_theme(self):
+        """As Windows adjusts it: text in the colour of text on a plate of the window's colour, and nothing that is half there."""
+        window, text, highlight, grey = (0x20, 0x20, 0x20), (255, 255, 255), (0xF0, 0xE3, 0x8E), (0xA6, 0xA6, 0xA6)  # blue, green, red
+        link, chosen_text = (0xFC, 0xE9, 0x75), (0x50, 0x3B, 0x26)
+
+        def drawn(*commands, at=9000, theme=2):
+            v = self.view()
+            for one in commands:
+                v.say(*one)
+            said = v.say("draw", at, theme, ONE, str(self.folder / "contrast")).run()[-1]
+            data, wide = (self.folder / "contrast").read_bytes(), said["width"]
+            return {(n % wide, n // wide): tuple(data[4 * n:4 * n + 3]) for n in range(len(data) // 4)}
+
+        plain = drawn(("at", 9000))
+        ground = [at for at, one in plain.items() if one == highlight]  # of today
+        left, top = min(x for x, _ in ground), min(y for _, y in ground)
+        self.assertEqual((max(x for x, _ in ground) - left, max(y for _, y in ground) - top), (37, 37))  # 40 with its soft edge
+        plate = [(x, y) for y in range(top + 10, top + 26) for x in range(left + 12, left + 26)]
+        off = drawn(("enable", 3, 0), ("at", 9000))
+        for name, picture, ink in (("enabled", plain, text), ("disabled", off, grey)):
+            with self.subTest(name):
+                self.assertFalse({link, chosen_text} & set(picture.values()))
+                inside = [picture[at] for at in plate]
+                self.assertGreater(inside.count(window), 60)
+                self.assertIn(ink, inside)
+                self.assertNotIn(highlight, inside)
+        self.assertNotIn(text, [off[at] for at in plate])
+        # The line through a blocked day goes over its text and the plate of it.
+        blocked = drawn(("block", 3, 0, TODAY - 3, TODAY - 3), ("at", 9000))
+        apart = [at for at in plain if plain[at] != blocked[at]]
+        x, y = (sum(at[k] for at in apart) // len(apart) for k in (0, 1))
+        self.assertGreater(sum(abs(at[0] - x) < 7 and abs(at[1] - y) < 7 for at in apart), 5)
+        # A zoom that fades in shows its text in full at once.
+        for theme, whole in ((0, False), (2, True)):
+            half = drawn(("at", 900), ("draw", 900, theme, ONE, str(self.folder / "before")), ("zoom", 1000, 1), at=1200, theme=theme)
+            with self.subTest("a zoom on its way", theme=theme):
+                self.assertEqual(max(min(one) for (x, y), one in half.items() if 2 < x < 290 and top < y < top + 100) > 250, whole)
 
 
 class Using(Calendar):
@@ -791,11 +839,12 @@ class Comparison(unittest.TestCase):
                 out[4 * (y * self.WIDTH + left):4 * (y * self.WIDTH + right)] = bytes((level, level, level, 255)) * (right - left)
         return bytes(out)
 
-    def compare(self, windows, sdk, scale=1, mode="Month"):
-        spec = {"id": "planted", "scale": scale, "properties": {"Calendar": {"busy": {"2016-05-17": []}, "mode": mode}}}
+    def compare(self, windows, sdk, scale=1, mode="Month", theme="Light", drawn="render-target", text=()):
+        spec = {"id": "planted", "theme": theme, "scale": scale, "properties": {"Calendar": {"busy": {"2016-05-17": []}, "mode": mode}}}
         left, top, width, height = self.BUSY
-        day = {"ControlType": "DataItem", "Name": "17", "Rect": {"X": left / scale, "Y": top / scale, "Width": width / scale, "Height": height / scale}, "Children": []}
-        return calendar_window.check_frame(spec, windows, sdk, self.WIDTH, self.HEIGHT, {"automation": day})
+        day = {"ControlType": "DataItem", "Name": "17", "Rect": {"X": left / scale, "Y": top / scale, "Width": width / scale, "Height": height / scale},
+               "Children": [{"ControlType": "Text", "Name": "17", "IsRaw": True, "Rect": dict(zip(("X", "Y", "Width", "Height"), at)), "Children": []} for at in text]}
+        return calendar_window.check_frame(spec, windows, sdk, self.WIDTH, self.HEIGHT, {"automation": day, "scale_mode": drawn})
 
     def test_what_differs_is_refused(self):
         letter, bar = (9, 9, 12, 21, 0), (56, 32, 80, 36, 0)
@@ -808,6 +857,15 @@ class Comparison(unittest.TestCase):
                 self.compare(real, sdk)
         with self.assertRaises(AssertionError):
             self.compare(real, real[:-4])
+
+    def test_the_plate_of_a_contrast_theme_may_end_a_unit_aside_in_an_enlarged_picture(self):
+        ground, text = (48, 4, 88, 44, 0), [(30, 8, 6, 8)]  # in units, at 200 %: 60 to 72 across and 16 to 32 down
+        real, ours = self.picture(ground, (60, 16, 72, 32, 255)), self.picture(ground, (61, 17, 71, 31, 255))
+        self.compare(real, ours, 2, theme="Contrast", text=text)
+        for what, sdk, how in (("no plate", self.picture(ground), {}), ("a plate at another place", self.picture(ground, (60, 26, 72, 42, 255)), {}),
+                               ("a window of that scale", ours, {"drawn": "native-dpi"}), ("another theme", ours, {"theme": "Dark"})):
+            with self.subTest(what), self.assertRaises(AssertionError):
+                self.compare(real, sdk, 2, text=text, **{"theme": "Contrast", **how})
 
     def test_the_years_and_a_scale_that_is_not_whole_have_more_room(self):
         real, soft = self.picture((10, 9, 12, 21, 0)), self.picture((10, 9, 12, 21, 125))

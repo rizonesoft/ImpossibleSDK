@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 127 | Checklist items: 1246
+Sections: 127 | Checklist items: 1247
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -164,7 +164,7 @@ Sections: 127 | Checklist items: 1246
 | [ ]    | D05 T01 §47 | Breadcrumb bar                                        | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §48 | Settings card and settings expander                   | windows-host, display-session | 9     |
 | [ ]    | D05 T01 §52 | Two-pane view and splitter                            | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 13    |
+| [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §54 | Status bar                                            | windows-host, display-session | 8     |
 | [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §30 | Controls gallery                                      | windows-host, display-session | 8     |
@@ -307,7 +307,7 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 14 | Checklist items: 72
+Sections: 15 | Checklist items: 76
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -325,6 +325,7 @@ Sections: 14 | Checklist items: 72
 | [x]    | D08 T01 §14 | Shared Windows capture helper for WSL test runners    | windows-host                  | 3     |
 | [ ]    | D08 T01 §15 | Bound serialized supervisor error payload to PIPE_BUF | none                          | 2     |
 | [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 3     |
+| [ ]    | D08 T01 §19 | The cache lets old copies of the SDK go               | none                          | 4     |
 
 ### Phase 7: Platform for outside toolkits
 
@@ -371,6 +372,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 142/309 verified sections, 68 ready to run now.
+Progress: 142/310 verified sections, 69 ready to run now.
 
-Checklist: 917/2230 items completed (includes Commit items).
+Checklist: 917/2235 items completed (includes Commit items).

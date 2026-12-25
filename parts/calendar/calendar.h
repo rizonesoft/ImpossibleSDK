@@ -33,7 +33,8 @@ typedef enum im_calendar_unit { IM_CALENDAR_DAY = 0, IM_CALENDAR_MONTH, IM_CALEN
 /* A day as a calendar names it. The months of a year have the numbers 1 to 12 or 13; a leap month has one of its own, so the
    month after a leap month 5 is 6, and `leap` marks the one that people call by the name of the month before it. */
 typedef struct im_calendar_date {
-    int32_t era, year, month, day;
+    int32_t era;  /* from 1; where a calendar has one era only, 0 stands for it as well */
+    int32_t year, month, day;
     bool leap;
 } im_calendar_date;
 

@@ -239,8 +239,8 @@ bool im_calendar_view_set_first_weekday(im_calendar_view *ctl, int weekday, uint
 /* Which day is today, and whether it is marked. Call it when the host says that the day has changed: a screen reader hears it with the name of the day. */
 void im_calendar_view_set_today(im_calendar_view *ctl, int32_t today, bool marked);
 
-/* Whether days of other months have their own colour, and whether the first day of a month and the first month of a year have a
-   label. WinUI's defaults are true and false. */
+/* Whether days of other months have their own colour, which no text has in a contrast theme, and whether the first day of a month
+   and the first month of a year have a label. WinUI's defaults are true and false. */
 void im_calendar_view_set_marks(im_calendar_view *ctl, bool others, bool labels);
 
 /* Days that nobody can choose, in order; the list stays the caller's and is read as long as it is set. Chosen ones among them go

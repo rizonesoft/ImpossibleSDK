@@ -107,7 +107,8 @@ class Calendars(unittest.TestCase):
                              [f"{first},{last}", *["no,-1"] * 4, *["no"] * 6], name)
         self.assertEqual(self.ask([("r", 11), ("r", -1), ("d", 11, 0), ("d", -1, 0), ("s", 11, 1, 0), ("n", 11, 1, 1, 1, 1)]), ["no", "no", "no,-1", "no,-1", "no", "no"])
         for c, date, want in ((GREGORIAN, (1, 2026, 2, 30), None), (GREGORIAN, (1, 2026, 2, 29), None), (GREGORIAN, (1, 2028, 2, 29), 21243), (GREGORIAN, (1, 1900, 2, 29), None),
-                              (JULIAN, (1, 1900, 2, 29), -25496), (GREGORIAN, (1, 2026, 13, 1), None), (GREGORIAN, (1, 2026, 0, 1), None), (GREGORIAN, (1, 2026, 1, 0), None),
+                              *((c, (0, *date), day) for c, date, day in ((GREGORIAN, (2028, 2, 29), 21243), (THAI, (2483, 4, 1), -10867), (HEBREW, (5784, 13, 29), 19998))),  # the only era
+                              (JAPANESE, (0, 5, 1, 1), None), (CHINESE, (0, 37, 12, 1), None), (GREGORIAN, (-1, 2028, 2, 29), None), (JULIAN, (1, 1900, 2, 29), -25496), (GREGORIAN, (1, 2026, 13, 1), None), (GREGORIAN, (1, 2026, 0, 1), None), (GREGORIAN, (1, 2026, 1, 0), None),
                               (GREGORIAN, (2, 2026, 1, 1), None), (GREGORIAN, (1, 1600, 12, 31), None), (GREGORIAN, (1, 10000, 1, 1), None), (GREGORIAN, (1, -2**31, 1, 1), None),
                               (GREGORIAN, (1, 2**31 - 1, 1, 1), None), (JAPANESE, (3, 64, 1, 7), 6946), (JAPANESE, (3, 64, 1, 8), None), (JAPANESE, (4, 1, 1, 7), None),
                               (JAPANESE, (4, 1, 1, 8), 6947), (JAPANESE, (4, 31, 4, 30), 18016), (JAPANESE, (5, 1, 4, 30), None), (JAPANESE, (5, 1, 5, 1), 18017),
