@@ -119,10 +119,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # An older tool does not know the proof, or ends well when it could not read the list of the family (NotLooked). The newest one
-          # stands in for it, and the proof builds the program with the SDK that it names, so what does not fit that one is refused there.
-          $tool = if ((Test-Path pinned/tools/program_repair.py) -and (Select-String -Quiet -SimpleMatch 'program_pages.NotLooked' pinned/tools/program_repair.py)) { "pinned" } else { "SDK" }
-          python "$tool/tools/program_repair.py" program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
+          # The SDK that the program names says how its pages are written, and the proof holds them to that one, so no other writes them. A tool
+          # from before NotLooked ends well when it could not read the list of the family: its answer is not taken. The step that moves the pin
+          # still runs, and writes the pages with the newer SDK as it does.
+          if (-not (Test-Path pinned/tools/program_repair.py) -or -not (Select-String -Quiet -SimpleMatch 'program_pages.NotLooked' pinned/tools/program_repair.py)) {
+            Write-Output "::error::The pages were not looked at: sdk.json names an Impossible SDK from before 2026-12-23, whose repair cannot say what it could not read. A newer pin repairs them."
+            exit 1
+          }
+          python pinned/tools/program_repair.py program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
         if: ${{ !cancelled() && steps.needs.outcome == 'success' }}  # each of these has its own issue, and one that failed says nothing about the next
         env:

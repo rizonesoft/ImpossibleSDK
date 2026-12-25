@@ -1224,12 +1224,17 @@ class Drift(Program):
                     self.assertEqual((code, len(issues)), (1, 1))
                     self.assertIn("::warning::not known: the list of the family cannot be read", said)
 
-    def test_repair_runs_with_an_sdk_from_before_the_proof_and_with_one_that_ends_well_without_the_list(self):
+    def test_pages_are_written_by_the_sdk_of_the_pin_and_by_no_other(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
         asked = re.search(r"-SimpleMatch '([^']+)' (pinned/\S+?)\)", text)
         self.assertEqual(asked[1], "program_pages.NotLooked")  # the tool of 8a4589b7 has the proof, and not this
         self.assertIn(asked[1], (ROOT / asked[2].removeprefix("pinned/")).read_text(encoding="utf-8"))  # today's tool has it, so it is used
-        self.assertNotIn("run: python pinned/", text)
+        # The proof of an older pin wants the pages as that SDK writes them, so a newer one that writes them is refused each time.
+        self.assertEqual(re.findall(r"python \S*program_repair\.py", text), ["python pinned/tools/program_repair.py"])
+        refused, used = text.index("::error::The pages were not looked at"), text.index("python pinned/tools/program_repair.py")
+        self.assertIn("exit 1", text[refused:used])
+        moved = text.index("name: The newest SDK whose Build is green")  # and the step that moves the pin runs after that failure
+        self.assertIn("if: ${{ !cancelled()", text[moved:moved + 200])
 
     def test_repair_that_nobody_answered_ends_as_failed(self):
         far, near = self.repository()

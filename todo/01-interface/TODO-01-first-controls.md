@@ -1089,6 +1089,10 @@ Icons, cursors, wallpapers and sounds are products of their own since 2026-12-23
 **Needs:** none
 **Surface:** no
 
+> **Started:** 2026-12-25T12:12Z
+
+**Corrected 2026-12-25:** All were asked on 2026-12-23 and have answered. The four names stand in the rules of a new program since `5b79326ed`, Iodine and Screensavers have their rows, and Fonts takes its wallpapers from ImpossibleWallpapers. The websites of Impossible OS, Brand and Fonts have a complete `site.json` now, so their three rows are what is left to build. Brand keeps its copies of the art until `D04 T02 §10` of its own plan and tells this repository then; its rows stay while the files do, because a row that is taken out early would let the copies grow old unseen.
+
 **Threat model:** Only `site/family.json`, the template of `tools/new_app.py` and the guide are written here. Another repository changes itself, in its own lane, and a message to it is a request and no order. A row that is added before the website can answer it would open an issue every day that nobody there can close.
 
 **Build order:**

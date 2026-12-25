@@ -811,6 +811,10 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 **Treatment:** Retain WinUI focus, material and system contrast across the presenter and its scroll edges.
 **Chrome:** The gallery window hosts the existing menu flyout.
 
+> **Started:** 2026-12-25T11:57Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-25T00:04Z; its review chain is kept as `docs/reviews/05-controls/D05-T02-s25-chain1.md`.
+
 **Threat model:** Portable C23 and C++23, Windows x64 and WSL. Menu options belong to one instance. Theme transitions and input changes must not leak state between menus.
 
 **Corrected 2026-12-25:** `ui/controls/menu.c` does not own the ground. Its presenter brush is transparent in light and dark, and `ui/popup.c` draws acrylic or the solid colour under it, so the colours go from `im_menu_options` into `im_popup_desc` and `ui/popup.c` picks one as it paints. The scroll edges were filled with the same transparent brush, so rows showed through under the arrows. The rows now end where an edge begins, and an edge shows the ground of the menu whatever it is. That holds for the theme's own colours too: the ground stays as it was, only the rows under an arrow are gone. In WinUI (`FlyoutBase::OnPresenterLoaded`, `MenuFlyoutPresenter::SetInitialFocus` at the pinned commit) the first enabled item takes the focus state of the device that opened the menu, and a submenu takes programmatic focus, whose frame follows the last input. Opening by key is a new option, `keyboard_open`, because a menu that an application opens without saying how must look as before.
