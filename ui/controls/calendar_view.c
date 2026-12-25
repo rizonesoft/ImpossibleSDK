@@ -1181,7 +1181,7 @@ void im_calendar_view_destroy(im_calendar_view *ctl) {
     im_calendar_view_leave_peers(ctl);
 }
 
-void im_calendar_view_set_listener(im_calendar_view *ctl, im_calendar_view_fn on_event, IM_CONTEXT void *ctx) {
+void im_calendar_view_set_listener(im_calendar_view *ctl, void (*on_event)(im_calendar_view *ctl, const im_calendar_event *event, IM_CONTEXT void *ctx), IM_CONTEXT void *ctx) {
     if (!ctl) return;
     ctl->on_event = on_event;
     ctl->event_ctx = ctx;

@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import badge_window
 import calendar_window
 import scroll_bar_window
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
@@ -76,6 +77,115 @@ def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
         win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
         asc = typo_asc if (fs_sel & 0x80) else win_asc
     return asc * px_size / upem
+
+
+class BadgeComparison(unittest.TestCase):
+    """The checks that hold the SDK's badge against a capture refuse a difference that a person would see."""
+
+    def setUp(self):
+        cases = json.loads((ROOT / "reference/cases/info_badge.json").read_text(encoding="utf-8"))["cases"]
+        self.specs = {case["id"]: case for case in cases}
+
+    def test_every_case_stands_in_the_matrix(self):
+        rows = list(badge_window.state_matrix(self.specs))
+        self.assertEqual(len({r["id"] for r in rows}), 26 * 12 + 8)
+        self.assertEqual(len(rows), 26 * 12 + 8)
+        for gone in ("info_badge-letter", "info_badge-corner-top-end-rtl"):
+            with self.assertRaises(AssertionError):
+                list(badge_window.state_matrix({k: v for k, v in self.specs.items() if k != gone}))
+
+    def test_a_control_file_names_what_the_case_shows(self):
+        def lines(name):
+            text = badge_window.control_file(self.specs["info_badge-" + name], 96, 56, ["FF000000"] * 7, "f.ttf")
+            return dict(line.split("=", 1) for line in text.splitlines())
+        self.assertEqual((lines("value-99999")["badge_value"], lines("dot")["badge_value"]), ("99999", "-1"))
+        self.assertEqual((lines("letter")["badge_letter"], lines("icon")["icon"]), ("33", "1"))
+        self.assertEqual((lines("Caution-symbol")["badge_kind"], lines("Caution-symbol")["badge_symbol"]), ("4", "1"))
+        self.assertEqual(lines("corner-bottom-start-rtl")["badge_corner"], "3")
+        self.assertNotIn("badge_corner", lines("value"))
+
+    def test_a_moved_or_misnamed_badge_is_refused(self):
+        spec = {**self.specs["info_badge-value-42"], "scale": 1.0}
+        node = {"Type": "InfoBadge", "Rect": {"X": 30, "Y": 20, "Width": 24, "Height": 16}, "Children": []}
+        record = {"layout": {"Type": "Grid", "Children": [node]}}
+
+        def dump(left=30, content=20, role=21, name=b"42", flags=(1 | (1 << 10)),
+                 owner_name=b"Mail, 42", inv=b"controls:InfoBadge"):
+            box = [v * 65536 for v in (left, 20, left + 24, 36, 4, 0, content, 16)]
+            return (struct.pack("<9i", *map(int, box), role) + name.ljust(32, b"\0") +
+                    struct.pack("<I", flags) + owner_name.ljust(32, b"\0") + inv.ljust(32, b"\0"))
+        badge_window.check_dump(spec, dump(), record)
+        for bad in (dump(left=31), dump(content=25), dump(role=0), dump(name=b"43"),
+                    dump(flags=0), dump(flags=1), dump(flags=1 << 10), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
+                    dump()[:-1]):
+            with self.assertRaises(AssertionError):
+                badge_window.check_dump(spec, bad, record)
+        with self.assertRaises(AssertionError):
+            badge_window.check_dump(spec, dump(), {"layout": {"Type": "Grid", "Children": []}})
+        # A mirrored layout counts from the right: 96 wide, 42 from there, is 30 from the left.
+        mirrored = {"layout": {"Type": "Grid", "Rect": {"X": 0, "Y": 0, "Width": 96, "Height": 56},
+                               "Children": [{**node, "Rect": {**node["Rect"], "X": 42}}]}}
+        badge_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), mirrored)
+        with self.assertRaises(AssertionError):
+            badge_window.check_dump(spec, dump(), mirrored)
+
+    def test_a_frame_of_another_place_size_or_colour_is_refused(self):
+        spec = self.specs["info_badge-value-42"]
+
+        def frame(left=10, right=34, ink=(200, 100, 0), ground=243):
+            data = bytearray(bytes((ground, ground, ground, 255)) * (48 * 24))
+            for y in range(4, 20):
+                for x in range(left, right):
+                    data[4 * (y * 48 + x):4 * (y * 48 + x) + 3] = bytes(ink)
+            return bytes(data)
+        self.assertEqual(badge_window.check_frame(spec, frame(), frame(), 48, 24, b""), 0)
+        for bad in (frame(left=12, right=36), frame(right=36), frame(ink=(0, 100, 200)), frame(ground=230),
+                    frame(left=10, right=10), frame()[:-4]):
+            with self.assertRaises(AssertionError):
+                badge_window.check_frame(spec, frame(), bad, 48, 24, b"")
+        # The button behind a badge in a corner is not the badge's: only what stands in its box counts.
+        corner = {**self.specs["info_badge-corner-top-end-rtl"], "scale": 1.0}
+        box = struct.pack("<4i", *(v * 65536 for v in (10, 4, 34, 20)))
+        behind = bytearray(frame())
+        behind[4 * (22 * 48 + 40):4 * (22 * 48 + 40) + 3] = bytes(3)
+        self.assertEqual(badge_window.check_frame(corner, bytes(behind), frame(), 48, 24, box), 0)
+        with self.assertRaises(AssertionError):
+            badge_window.check_frame(corner, bytes(behind), frame(ink=(0, 100, 200)), 48, 24, box)
+        # The 6x6 dot bevel exception keeps core, cardinal edges, outer corners, and non-6x6 sizes strict.
+        dot_spec = {**self.specs["info_badge-Success-dot"], "scale": 1.5}
+        bg = (255, 255, 255, 255)
+        fg = (15, 123, 15, 255)
+        bevel = {(0, 1), (1, 0), (0, 4), (1, 5), (4, 0), (5, 1), (4, 5), (5, 4)}
+        corners = {(0, 0), (5, 0), (0, 5), (5, 5)}
+        cardinal = {(0, 2), (0, 3), (5, 2), (5, 3), (2, 0), (3, 0), (2, 5), (3, 5)}
+        blend = lambda cov: tuple(round(bg[k] + (fg[k] - bg[k]) * cov) for k in range(3)) + (255,)
+
+        def dot_frame(size, fn):
+            buf = bytearray(bytes(bg) * (20 * 20))
+            for dy in range(size):
+                for dx in range(size):
+                    i = 4 * ((5 + dy) * 20 + (5 + dx))
+                    buf[i:i + 4] = bytes(fn(dx, dy))
+            return bytes(buf)
+
+        win6 = dot_frame(6, lambda x, y: bg if (x, y) in corners | bevel else fg)
+        sdk6_bevel = dot_frame(6, lambda x, y: bg if (x, y) in corners else (blend(0.53) if (x, y) in bevel else fg))
+        self.assertLessEqual(badge_window.check_frame(dot_spec, win6, sdk6_bevel, 20, 20, b""), 25)
+        sdk6_cardinal = dot_frame(6, lambda x, y: (25, 133, 25, 255) if (x, y) in cardinal else (bg if (x, y) in corners | bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot cardinal edges differ"):
+            badge_window.check_frame(dot_spec, win6, sdk6_cardinal, 20, 20, b"")
+        sdk6_corner = dot_frame(6, lambda x, y: blend(0.20) if (x, y) in corners else (bg if (x, y) in bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot corners differ"):
+            badge_window.check_frame(dot_spec, win6, sdk6_corner, 20, 20, b"")
+        sdk6_core = dot_frame(6, lambda x, y: (20, 128, 20, 255) if 1 <= x <= 4 and 1 <= y <= 4 else (bg if (x, y) in corners | bevel else fg))
+        with self.assertRaisesRegex(AssertionError, "dot core differs"):
+            badge_window.check_frame(dot_spec, win6, sdk6_core, 20, 20, b"")
+        sdk6_bevel_bad = dot_frame(6, lambda x, y: (135, 135, 135, 255) if (x, y) in bevel else (bg if (x, y) in corners else fg))
+        with self.assertRaisesRegex(AssertionError, "the badge differs"):
+            badge_window.check_frame(dot_spec, win6, sdk6_bevel_bad, 20, 20, b"")
+        dot4_spec = self.specs["info_badge-Success-dot"]
+        with self.assertRaisesRegex(AssertionError, "limit 20"):
+            badge_window.check_frame(dot4_spec, dot_frame(4, lambda x, y: fg), dot_frame(4, lambda x, y: (36, 144, 36, 255)), 20, 20, b"")
 
 
 class ScrollBarComparison(unittest.TestCase):
@@ -4777,6 +4887,14 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_dialog(tmp, out, specs[row["id"]], row, palette)
 
+    def compare_badge(self, tmp, out, spec, record, colors):
+        import run as ref_run
+
+        width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
+        dump, pixels = self.drawn_by_the_sdk(tmp, badge_window.control_file(spec, width, height, colors, ref_run.to_win_path(ROOT / "fonts/selawk.ttf")), width, height)
+        badge_window.check_dump(spec, dump, record)
+        badge_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height, dump)
+
     def drawn_by_the_sdk(self, tmp, text, width, height):
         """What control-shots writes for a control file: the facts before the pixels, and the pixels."""
         import run as ref_run
@@ -4823,6 +4941,9 @@ class LiveReference(unittest.TestCase):
 
     def test_live_calendar_view(self):
         self.compare_captured(calendar_window, "calendar_view.json", 12 * 8, self.compare_calendar_view)
+
+    def test_live_info_badge(self):
+        self.compare_captured(badge_window, "info_badge.json", 26*8 + 8, self.compare_badge)
 
     def test_live_scroll_bar(self):
         self.compare_captured(scroll_bar_window, "scroll_bar.json", 26*8, self.compare_scroll_bar)
@@ -5273,6 +5394,11 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(dialogs), 19*4)
             contrast.update(dialogs)
+            from badge_window import state_matrix as badge_matrix
+            badges = {s["id"]: s for s in badge_matrix(ref_run.load_case_specs(ROOT / "reference/cases/info_badge.json"))
+                      if s["theme"] == "Contrast"}
+            self.assertEqual(len(badges), 26*4)
+            contrast.update(badges)
             from scroll_window import real as real_scroll, state_matrix as scroll_matrix
             scrolls = {s["id"]: s for s in scroll_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json"))
                        if s["theme"] == "Contrast"}
@@ -5364,6 +5490,10 @@ class LiveReference(unittest.TestCase):
                 if cid in menus:
                     with self.subTest(case=cid):
                         self.compare_menu(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in badges:
+                    with self.subTest(case=cid):
+                        self.compare_badge(tmp, hc_dir, spec, item, colors)
                     continue
                 if cid in buttons:
                     with self.subTest(case=cid):

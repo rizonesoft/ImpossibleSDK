@@ -17,6 +17,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 2),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 8),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
@@ -240,6 +241,35 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 8, 9): (
         "need",
         "D05 T01 §53 commits the pickers. D05 T01 §24 delivers the calendar view.",
+    ),
+    # TODO-19 §11 (Rating, Person Picture and Info Badge)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 1): (
+        "reason",
+        "The SDK takes the measurements of all three from the pinned WinUI templates. The OS copies them into its own controls.md.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 2): (
+        "need",
+        "D05 T01 §26 owns the rating control, its keys, its clear gesture, read-only mode and placeholder value.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 3): (
+        "need",
+        "D05 T01 §45 owns the person picture, its initials and its badge slot.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 4): (
+        "test",
+        "tests/fixtures/info_badge.c checks the dot, the number, the short form 99+ and the icon. tests/test_live.py compares the five colours.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 5): (
+        "test",
+        "tests/fixtures/info_badge.c attaches a badge to each corner in both reading directions through im_info_badge_attach.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 6): (
+        "test",
+        "tests/fixtures/info_badge.c checks that a number joins the name of its owner. The range value of a rating ships in D05 T01 §26.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 7): (
+        "test",
+        "tests/test_control_info_badge.py covers the badge. The rating ships in D05 T01 §26 and the person picture in D05 T01 §45.",
     ),
     # TODO-19 §12 (Flyout and Menu Flyout)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12, 1): (
@@ -499,9 +529,9 @@ def generate_answers_doc(root: pathlib.Path) -> str:
     lines: list[str] = [
         "# OS Roadmap Answers and Section Mapping",
         "",
-        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
+        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
         "",
-        "## Detailed Answers (TODO-19 §1, §2, §3, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
+        "## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
         "",
     ]
 

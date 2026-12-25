@@ -50,6 +50,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
 | 17 | §17 | A full Build in 25 minutes | -- | [ ] |
+| 18 | §18 | The shares of a Build follow its measured times | §17 | [ ] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -454,6 +455,25 @@ A full `Build` takes 40 to 100 minutes on each of seven machines, and all reposi
 - [ ] Commit: `tools: a full Build in 25 minutes`
 
 **Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_prove tests.test_contribute tests.test_site` and the modules that changed exit 0 on Linux and on Windows, and a full Build on GitHub is green in 25 minutes or less.
+
+## 18. The shares of a Build follow its measured times
+
+Follow-up P3 from `D08 T01 §17` (`docs/reviews/08-release/D08-T01-s17.md`, gap 6): `tests/times.json` deals the test classes to the machines of a Build, and somebody has to run `python3 tools/run_tests.py --times <run>` to renew it. A class that has grown makes one machine take longer than the rest until then.
+
+**Phase:** 6
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Say in the summary of a full Build how far its machines were apart, in `tools/run_tests.py`. Done when: a planted class of ten times its recorded time is named with both numbers.
+2. Renew `tests/times.json` with the commit that a contribution makes, in `tools/contribute.py`. Done when: the file that lands holds the times of the last green full Build.
+
+- [ ] Name in the summary of a full Build each class whose time is more than twice, or less than half, of the one in `tests/times.json`, in `tools/run_tests.py`. Done when: a planted log with such a class names it with both times, and one without names nothing. Cheaper substitute: look at the shares by hand.
+- [ ] Renew `tests/times.json` from the last green full Build of main when `tools/contribute.py finish` builds the commits that land. Done when: a planted run with other times changes the shares in the commits that land, the same run gives the same shares twice, and a run that cannot be read leaves the file as it is. Cheaper substitute: `tools/run_tests.py --times <run>` by hand.
+- [ ] Commit: `tools: the shares of a Build follow its measured times`
+
+**Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_contribute` exits 0.
 
 ## Verification
 

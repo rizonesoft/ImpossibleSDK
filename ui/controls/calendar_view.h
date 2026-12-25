@@ -80,11 +80,6 @@ typedef struct im_calendar_event {
     int32_t blocked;           /* the first blocked day of the refused range */
 } im_calendar_event;
 
-/* The view, defined below. */
-struct im_calendar_view;
-/* Told after a change, which is made by then. It may change the view again, which is told after it returned, or destroy it. */
-typedef void (*im_calendar_view_fn)(struct im_calendar_view *ctl, const im_calendar_event *event, IM_CONTEXT void *ctx);
-
 /* What the view measures and writes its text with. The fonts stay the caller's. */
 typedef struct im_calendar_fonts {
     const im_font *body, *semibold;
@@ -170,7 +165,8 @@ typedef struct im_calendar_view {
     bool laid_out;
     bool turned;                    /* an arrow of the header was used, so the new page is announced */
     /* What the listener hears. */
-    im_calendar_view_fn on_event;
+    /* Told after a change, which is made by then. It may change the view again, which is told after it returned, or destroy it. */
+    void (*on_event)(struct im_calendar_view *ctl, const im_calendar_event *event, IM_CONTEXT void *ctx);
     IM_CONTEXT void *event_ctx;
     uint32_t clock;                 /* the time of the last call that had one, for a change that a screen reader makes */
     bool telling;
@@ -203,7 +199,7 @@ bool im_calendar_view_init(im_calendar_view *ctl, const im_palette *palette, con
 void im_calendar_view_destroy(im_calendar_view *ctl);
 
 /* Who is told what changed. NULL for nobody. */
-void im_calendar_view_set_listener(im_calendar_view *ctl, im_calendar_view_fn on_event, IM_CONTEXT void *ctx);
+void im_calendar_view_set_listener(im_calendar_view *ctl, void (*on_event)(im_calendar_view *ctl, const im_calendar_event *event, IM_CONTEXT void *ctx), IM_CONTEXT void *ctx);
 
 /* Follow the theme. Returns true when something has to be painted. */
 bool im_calendar_view_set_palette(im_calendar_view *ctl, const im_palette *palette, uint32_t now_ms);

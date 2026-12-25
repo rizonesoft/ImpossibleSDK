@@ -1,8 +1,8 @@
 # OS Roadmap Answers and Section Mapping
 
-Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
+Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
 
-## Detailed Answers (TODO-19 §1, §2, §3, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
+## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
 
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::1::93158be3` -> `D01 T01 §14` [test]: tools/check_control.py rejects raw hex colour literals in ui/controls/*.c; tested by planted fault in tests/test_ui.py.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::2::6418bfa5` -> `D01 T01 §14` [reason]: CTRL_COLOR_* belonged to the legacy OS widget header; SDK controls use compiled WinUI theme tokens from D01 T01 §2/§14.
@@ -58,6 +58,13 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::7::0302e9d9` -> `D05 T01 §24` [need]: D05 T01 §53 owns the looping selector.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::8::653fde3e` -> `D05 T01 §24` [test]: tests/test_control_calendar_view.py checks limits, blocked days and a view without a chosen day. The placeholder text is the picker's, D05 T01 §53.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::9::50f37f42` -> `D05 T01 §24` [need]: D05 T01 §53 commits the pickers. D05 T01 §24 delivers the calendar view.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::1::b2bb6698` -> `D05 T01 §26` [reason]: The SDK takes the measurements of all three from the pinned WinUI templates. The OS copies them into its own controls.md.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::2::82867b59` -> `D05 T01 §26` [need]: D05 T01 §26 owns the rating control, its keys, its clear gesture, read-only mode and placeholder value.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::3::113d0551` -> `D05 T01 §26` [need]: D05 T01 §45 owns the person picture, its initials and its badge slot.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::4::85c06bc6` -> `D05 T01 §26` [test]: tests/fixtures/info_badge.c checks the dot, the number, the short form 99+ and the icon. tests/test_live.py compares the five colours.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::5::cfbdbd32` -> `D05 T01 §26` [test]: tests/fixtures/info_badge.c attaches a badge to each corner in both reading directions through im_info_badge_attach.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::6::f64085fc` -> `D05 T01 §26` [test]: tests/fixtures/info_badge.c checks that a number joins the name of its owner. The range value of a rating ships in D05 T01 §26.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S11::7::b84bf00c` -> `D05 T01 §26` [test]: tests/test_control_info_badge.py covers the badge. The rating ships in D05 T01 §26 and the person picture in D05 T01 §45.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::1::3d2f4eee` -> `D05 T01 §12` [test]: tests/test_ui.py covers popup placement, light dismissal, nested content and focus restoration in PopupAndFlyoutTests.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::2::8cb762d6` -> `D05 T01 §12` [test]: tests/fixtures/menu.c verifies command changes, toggle and radio groups, separators and independent split actions.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S12::3::65e80bc2` -> `D05 T01 §12` [test]: tests/fixtures/menu.c checks shared check, icon, text and shortcut columns and mirrored chevrons.

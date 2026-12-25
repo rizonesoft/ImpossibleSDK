@@ -447,6 +447,8 @@ ELEMENT_OWN_PROPS = {
     **{kind: CONTROL_PROPS | {"Text", "Icon", "KeyboardAcceleratorPlacementMode", "KeyboardAcceleratorTextOverride"}
        for kind in ("MenuFlyoutItem", "ToggleMenuFlyoutItem", "controls:RadioMenuFlyoutItem",
                     "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator")},
+    "controls:InfoBadge": CONTROL_PROPS | {"Value", "IconSource"},
+    "Viewbox": {"Child", "Stretch", "StretchDirection"},
     "controls:TitleBar": CONTROL_PROPS | {"Title", "Subtitle", "IsBackButtonEnabled", "LeftHeader", "RightHeader", "Content", "IconSource", "IsBackButtonVisible", "IsPaneToggleButtonVisible", "AutoRefreshDragRegions"},
     "Button": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Flyout", "ToolTipService.ToolTip"},
     "ScrollViewer": CONTENT_CONTROL_PROPS | {
@@ -658,6 +660,7 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle", "RepeatButton", "IM_TEMPLATE_REPEAT_BUTTON"),
     ("controls/dev/CommonStyles/ToggleButton_themeresources.xaml", "DefaultToggleButtonStyle", "ToggleButton", "IM_TEMPLATE_TOGGLE_BUTTON"),
     ("controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml", "DefaultHyperlinkButtonStyle", "HyperlinkButton", "IM_TEMPLATE_HYPERLINK_BUTTON"),
+    ("controls/dev/InfoBadge/InfoBadge_themeresources.xaml", "DefaultInfoBadgeStyle", "controls:InfoBadge", "IM_TEMPLATE_INFO_BADGE"),
     ("controls/dev/CommonStyles/ScrollBar_themeresources.xaml", "DefaultScrollBarStyle", "ScrollBar", "IM_TEMPLATE_SCROLL_BAR"),
     ("controls/dev/CommonStyles/CalendarView_themeresources.xaml", "DefaultCalendarViewStyle", "CalendarView", "IM_TEMPLATE_CALENDAR_VIEW"),
     ("controls/dev/CommonStyles/CalendarView_themeresources.xaml", None, "CalendarViewDayItem", "IM_TEMPLATE_CALENDAR_DAY"),
@@ -826,6 +829,9 @@ def parse_xaml(text, filename):
                     raise TemplateError(f"{filename}:{base_line}: ScrollPresenter must use the namespace of its assembly, {OWNER_NAMESPACE[el_local]!r}")
             elif el_local == "ScrollPresenter" and el_ns == OWNER_NAMESPACE[el_local]:
                 pass  # the one element of these templates that the presentation namespace does not hold
+            elif el_ns == ns_ctrl and el_local in ("FontIconSource", "SymbolIconSource"):
+                # Read but never compiled: a style that uses one stays refused by the compiler, with its name.
+                el_local = "controls:" + el_local
             elif el_ns == "using:Microsoft.UI.Xaml.Controls.Primitives" and el_local in ("CornerRadiusFilterConverter", "CornerRadiusToThicknessConverter"):
                 # Read with its page; Compiler.converters takes the filters, and a binding with the other stays refused.
                 el_local = "primitives:" + el_local

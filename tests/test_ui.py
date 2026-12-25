@@ -870,6 +870,17 @@ class Generated(unittest.TestCase):
                 "STATE ScrollBarSeparatorCollapsedWithoutAnimation: setters=0 anims=1",
                 "TRANSITION ScrollBarSeparatorExpanded -> ScrollBarSeparatorCollapsed dur=0ms anims=1",
             ],
+            "DefaultInfoBadgeStyle (controls:InfoBadge)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=RootGrid",
+                "ELEM[1] parent=0 IM_ELEM_TEXT_BLOCK name=ValueTextBlock",
+                "ELEM[2] parent=0 IM_ELEM_VIEWBOX name=IconPresenter",
+                "ELEM[3] parent=2 IM_ELEM_CONTENT_PRESENTER name=-",
+                "GROUP DisplayKindStates: states=4 transitions=0",
+                "STATE Dot: setters=0 anims=0",
+                "STATE Icon: setters=2 anims=0",
+                "STATE FontIcon: setters=2 anims=0",
+                "STATE Value: setters=2 anims=0",
+            ],
             "RepeatButtonTemplate (RepeatButton)": [
                 "ELEM[0] parent=-1 IM_ELEM_GRID name=Root",
                 "GROUP CommonStates: states=1 transitions=0",
@@ -3531,7 +3542,7 @@ class ReferenceHarness(unittest.TestCase):
             (syn_nuget / "runtimes-framework/win-x64/native/Microsoft.ui.xaml.dll").write_bytes(
                 f"FileVersion\x003.1.8.2608 (syn-{syn_commit})\x00".encode("utf-16-le")
             )
-            control_targets = ("ContentControl", "ContentDialog", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
+            control_targets = ("ContentControl", "ContentDialog", "InfoBadge", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
                                "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
@@ -12123,7 +12134,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 80 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 87 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

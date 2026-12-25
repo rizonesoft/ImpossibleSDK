@@ -62,6 +62,7 @@
         "ui/content_dialog_host.c",
         "ui/controls/button.c",
         "ui/controls/content_dialog.c",
+        "ui/controls/info_badge.c",
         "ui/controls/listview.c",
         "ui/controls/menu.c",
         "ui/controls/scroll_bar.c",

@@ -307,7 +307,7 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 13 | Checklist items: 69
+Sections: 14 | Checklist items: 72
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -324,6 +324,7 @@ Sections: 13 | Checklist items: 69
 | [ ]    | D08 T01 §12 | Release archive                                       | windows-host                  | 6     |
 | [x]    | D08 T01 §14 | Shared Windows capture helper for WSL test runners    | windows-host                  | 3     |
 | [ ]    | D08 T01 §15 | Bound serialized supervisor error payload to PIPE_BUF | none                          | 2     |
+| [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 3     |
 
 ### Phase 7: Platform for outside toolkits
 
@@ -370,6 +371,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 142/308 verified sections, 68 ready to run now.
+Progress: 142/309 verified sections, 68 ready to run now.
 
-Checklist: 917/2227 items completed (includes Commit items).
+Checklist: 917/2230 items completed (includes Commit items).
