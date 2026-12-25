@@ -326,7 +326,7 @@ The single-part buttons beyond the standard one, with icon and text content.
 - [x] Add the page `samples/gallery/buttons.c`. Done when: a test opens the page and works each example through its peer: a repeat that stops, three states in turn, an address refused and then opened, a command that says why it is not available and comes back. Cheaper substitute: a screenshot.
 - [x] Answer each item of §2 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; split and drop-down buttons are owned by §32, and §2 joins the required sections in `tools/check_roadmap.py`. Done when: `python3 tools/check_roadmap.py` passes, each answer names a test, a need or a reason, and an emptied answer fails it. Cheaper substitute: a summary.
 - [x] Describe the kinds in `docs/guide/button.md`, each piece of code taken from a program that the build compiles. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: comments in the header.
-- [x] Commit: `controls: repeat, toggle and hyperlink buttons`
+- [ ] Commit: `controls: repeat, toggle and hyperlink buttons`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is taken back, and the pushed Build passes on Linux and Windows with every live comparison of `reference/cases/buttons.json`.
 
