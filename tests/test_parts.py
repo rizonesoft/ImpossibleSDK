@@ -1,4 +1,6 @@
 """Parts stay isolated, compile alone with OS flags, and share the portable image type."""
+import contextlib
+import io
 import json
 import os
 import platform
@@ -4786,8 +4788,17 @@ class ExportedHeaderCheck(unittest.TestCase):
             two.write_text("#pragma once\n#if __has_include(<windows.h>)\nint im_two(void);\n#endif\n", encoding="utf-8")
             checked()
             self.assertEqual(checked(), ["one.h", "two.h"])  # it can see more than what it includes
+            two.write_text("#pragma once\n#define TWO sizeof __FILE__\nint im_two(void);\n", encoding="utf-8")
+            checked()
+            self.assertEqual(checked(), ["one.h", "two.h"])  # it can see where it lies
             two.write_text("#pragma once\nint im_two(void);\n", encoding="utf-8")
             self.assertEqual(checked(), [])
+            other = mock.patch.object(header_check.bootstrap, "verify_llvm", side_effect=ValueError("another compiler in its folder"))
+            with mock.patch.object(sys, "argv", ["header_check", "--root", str(repo)]), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(header_check.main(), 0)
+                with other:
+                    self.assertEqual(header_check.main(), 1)
+            self.assertIn("another compiler in its folder", said.getvalue())
 
             with mock.patch.dict(os.environ, {"CPATH": td}):
                 self.assertEqual(len(checked()), 3)

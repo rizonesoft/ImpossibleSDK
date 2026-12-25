@@ -100,6 +100,10 @@ class LivePass(unittest.TestCase):
                 with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite):
                     self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), want)
             self.assertIn("time: test_it 0\n", said.getvalue())
+            old = mock.Mock(spec=["testsRun", "skipped", "wasSuccessful"], testsRun=1, skipped=[], wasSuccessful=lambda: True)  # of Python 3.11, which times nothing
+            with mock.patch.object(unittest.TextTestRunner, "run", return_value=old), \
+                    mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=unittest.TestSuite([Passes("test_it")])):
+                self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), 0)
             suite, run = unittest.TestSuite([Passes("test_it")]), mock.Mock()
             with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite), mock.patch.dict(os.environ, IMPOSSIBLE_LIVE_PART="2/3"):
                 self.assertEqual(live_job.live_pass(run, "Reference.exe"), 0)

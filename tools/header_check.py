@@ -1664,8 +1664,9 @@ def main():
     parser.add_argument("--list", action="store_true", help="print each checked header and declaration count")
     args = parser.parse_args()
     try:
+        bootstrap.verify_llvm(_pinned_llvm())  # an answer that is kept stands for this compiler, not for another one in its folder
         summary = check_exported_headers(args.root, args.manifest, list_decls=args.list)
-    except HeaderCheckError as err:
+    except (HeaderCheckError, ValueError, OSError) as err:
         print(f"header_check: FAIL: {err}", file=sys.stderr)
         return 1
     print(f"header_check: {len(summary)} exported headers ok")

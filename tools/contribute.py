@@ -226,13 +226,15 @@ def told(job):
 
 def proven(commit, branch, every=60, place=None):
     """Wait until GitHub has proven this commit: every run of it green, the whole Build among them. The first job that fails ends it, and
-    so does the loss of the contribution on which this one stands."""
+    so does the loss of the contribution on which this one stands. The runs of before this commit took its place are none of its proof."""
     import build_scope
+    before = set((place or {}).get("before", ()))
     deadline, shown = time.monotonic() + PROOF_LIMIT, False
     while True:
         below(place)
         try:
             runs = json.loads(github(f"runs?event=push&branch={branch}&head_sha={commit}&per_page=100"))["workflow_runs"]
+            runs = [run for run in runs if run["id"] not in before]
             jobs = {run["id"]: json.loads(github(f"runs/{run['id']}/jobs?per_page=100"))["jobs"] for run in runs}
         except (OSError, subprocess.SubprocessError, ValueError):
             runs, jobs = [], {}  # GitHub did not answer: look again
@@ -505,11 +507,18 @@ def replaced(folder, branch):
         if old == branch:
             continue
         try:
-            for run in json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]:
+            runs = json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]
+        except (OSError, subprocess.SubprocessError, ValueError):
+            continue  # its branch stays, so the next finish finds them
+        left = 0
+        for run in runs:
+            try:
                 if run["status"] != "completed":
                     github(f"runs/{run['id']}/cancel", "--method", "POST")
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass  # it only runs to its end
+            except (OSError, subprocess.SubprocessError):
+                left += 1  # mostly one that came to its end just now, which the next finish then sees
+        if left:
+            continue
         subprocess.run(["git", "push", "-q", "origin", "--delete", f"refs/heads/{old}"], cwd=SDK, capture_output=True, timeout=300)
 
 
@@ -538,12 +547,18 @@ def through(folder, head, prove):
             inside(folder, PLACE).unlink(missing_ok=True)  # nobody stands on what is built again
             place = in_line(folder, head)
             tested = place["commit"]
+            if prove is proven:  # a head that comes back can be the very commit that a newer one took the place of
+                try:
+                    old = json.loads(github(f"runs?head_sha={tested}&branch=contribute/{folder.name}/{tested[:12]}&per_page=100"))["workflow_runs"]
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    raise SystemExit("contribute: GitHub does not say which runs this commit had before; nothing is pushed, so run finish again") from None
+                place = write(folder, {**place, "before": [run["id"] for run in old]})
             git(folder, "update-ref", f"{PROVED}/{head}", tested)
             git(SDK, "push", "-q", "origin", f"{tested}:refs/heads/contribute/{folder.name}/{tested[:12]}")
-            replaced(folder, f"contribute/{folder.name}/{tested[:12]}")
             if place["below"]:
                 print(f"contribute: {tested[:12]} stands on {place['on'][:12]}, which is in line before it", flush=True)
         again = False
+        replaced(folder, f"contribute/{folder.name}/{tested[:12]}")  # also where an earlier finish was stopped before it came to this
         try:
             prove(tested, f"contribute/{folder.name}/{tested[:12]}", **({"place": place} if prove is proven else {}))
         except Gone:

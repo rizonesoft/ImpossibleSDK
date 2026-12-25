@@ -970,6 +970,48 @@ elif text != want or pathlib.Path("drifted.c").exists():
             contribute.finish(folder, self.root / "A", proves)
         self.assertEqual(asked, [(f"runs?branch={seen[0]}&per_page=100",), ("runs/5/cancel", "--method", "POST"), ("runs/7/cancel", "--method", "POST")])
 
+    def test_a_run_that_cannot_be_ended_keeps_no_other_alive_and_a_finish_that_stopped_there_ends_them_later(self):
+        folder, ended = self.started("a.c", "1"), []
+        old = f"contribute/{folder.name}/{'0' * 12}"
+        self.git(folder, "push", "-q", "origin", f"HEAD:refs/heads/{old}")
+
+        def github(path, *options):
+            if path.endswith("/cancel"):
+                ended.append(path)
+                if path == "runs/5/cancel" and len(ended) < 3:
+                    raise subprocess.CalledProcessError(1, "gh")
+            return json.dumps({"workflow_runs": [{"id": 5, "status": "in_progress"}, {"id": 6, "status": "queued"}] if old in path else []})
+
+        def stops(*_):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(contribute, "github", github):
+            with self.assertRaises(KeyboardInterrupt), mock.patch.object(contribute, "replaced", stops):
+                contribute.finish(folder, self.root / "A", PASS)  # after its push, before it ended anything
+            contribute.replaced(folder, "contribute/none")
+            self.assertEqual((ended, old in contribute.branches(folder)), (["runs/5/cancel", "runs/6/cancel"], True))
+            contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(ended[2:], ["runs/5/cancel", "runs/6/cancel"])
+        self.assertNotIn(old, self.git(self.root / "remote.git", "branch", "--list"))
+
+    def test_a_commit_that_comes_back_is_judged_by_its_new_runs(self):
+        folder, looks = self.started("a.c", "1"), []
+        old = [{**run, "id": run["id"] + 90} for run in self.look(("completed", "cancelled"))[0]]
+        now, jobs = self.look()
+
+        def github(path, *options):
+            if path.startswith("runs?head_sha="):
+                return json.dumps({"workflow_runs": old})
+            if path.startswith("runs?event="):
+                looks.append(path)
+                return json.dumps({"workflow_runs": old if len(looks) == 1 else [*now, *old]})
+            number = int(path.split("/")[1])
+            return json.dumps({"jobs": jobs[number] if number in jobs else [{"name": "x", "status": "completed", "conclusion": "cancelled"}]})
+
+        with mock.patch.object(contribute, "github", github), mock.patch.object(contribute.time, "sleep"):
+            contribute.finish(folder, self.root / "A", contribute.proven)
+        self.assertEqual(len(looks), 2)
+
     ALL = ["live (1/3)", "live (2/3)", "live (3/3)", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 5)) for i in range(1, count + 1))]
 
     def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):

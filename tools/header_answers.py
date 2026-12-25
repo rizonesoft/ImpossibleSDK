@@ -12,8 +12,8 @@ from pathlib import Path
 import bootstrap
 
 DAYS = 30  # an answer that nobody asked for in so long goes
-# With these a header can ask for more than the files that it includes: about such a one nothing is kept.
-_LOOKS_ELSEWHERE = re.compile(rb"__has_include|__has_embed|embed\b\s*[<\"]|__DATE__|__TIME__|__TIMESTAMP__")
+# With these a header can ask for more than the files that it includes, where it lies among them: about such a one nothing is kept.
+_LOOKS_ELSEWHERE = re.compile(rb"__has_include|__has_embed|embed\b\s*[<\"]|__DATE__|__TIME__|__TIMESTAMP__|__FILE|__BASE_FILE__|__builtin_FILE|__builtin_source_location|source_location")
 _CLANG_READS = ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "SOURCE_DATE_EPOCH")
 
 

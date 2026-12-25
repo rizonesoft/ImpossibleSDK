@@ -33,11 +33,15 @@ def only(names):
     return {name: limits.LIMITS[name] for name in names}
 
 
-def together(arguments, only="resources", **more):
-    """The numbers of some windows, four at a time: cycles, memory and counts are of one process, whatever else runs, and so is a
-    time that is long because the window waits."""
+def together(arguments):
+    """What some windows keep, four at a time: cycles, memory and counts are of one process, whatever else runs."""
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        return list(pool.map(lambda given: limits.measure(FIXTURE, given, only=only, **more), arguments))
+        return list(pool.map(lambda given: limits.measure(FIXTURE, given, only="resources"), arguments))
+
+
+def one_by_one(arguments, **more):
+    """The times of some windows, each measured while no other is."""
+    return [limits.measure(FIXTURE, given, only="time", **more) for given in arguments]
 
 
 def windows(code, *arguments):
@@ -563,20 +567,21 @@ sys.exit(program_limits.main())
 
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
 class LateWindow(unittest.TestCase):
-    """What a window makes wait or keeps is found whatever else runs: no other program makes a time shorter than the wait in it."""
+    """Each wait that a window has in it is found."""
+    alone = "it measures how long a window takes to answer"
 
     def test_time_of_each_planted_wait_is_measured_whole(self):
         # --defer answers at once and draws long after; with 1500 each new input would put the picture off again. Ten answers for
         # each input say so as well as forty.
         faults = (("--wait", 60), ("--event-wait", 60), ("--defer", 200), ("--defer", 1500))
-        for (fault, wait), times in zip(faults, together(([fault, str(wait)] for fault, wait in faults), only="time", each=10)):
+        for (fault, wait), times in zip(faults, one_by_one(([fault, str(wait)] for fault, wait in faults), each=10)):
             with self.subTest(fault, wait=wait):
                 for name in ("hover_ms", "press_ms", "key_ms"):
                     self.assertGreaterEqual(times[name], wait - TICK, times)
                 self.assertEqual(len(words(times, ("hover_ms", "press_ms", "key_ms"))), 3, times)
 
     def test_time_of_each_planted_wait_before_the_first_picture_is_measured_whole(self):
-        for fault, times in zip(("--start-wait", "--first-wait"), together((["--start-wait", "600"], ["--first-wait", "600"]), only="time")):
+        for fault, times in zip(("--start-wait", "--first-wait"), one_by_one((["--start-wait", "600"], ["--first-wait", "600"]))):
             with self.subTest(fault):
                 self.assertGreaterEqual(times["first_picture_ms"], 600, times)
                 self.assertIn("first picture", words(times, TIMES)[-1])
@@ -589,6 +594,11 @@ class LateWindow(unittest.TestCase):
         # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
         self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
                                                                                        {**limits.LIMITS, "idle_ms": 100000})))
+
+
+@unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
+class LosingWindow(unittest.TestCase):
+    """What a window keeps or works for is found whatever else runs: cycles, memory and counts are of one process."""
 
     def test_time_without_a_first_picture_is_never_a_pass(self):
         with self.assertRaisesRegex(limits.NotMeasured, "within 30 s"):

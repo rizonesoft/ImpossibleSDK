@@ -251,7 +251,12 @@ class Dealt(unittest.TestCase):
                 run_tests.dealt([], bad)
 
     def test_the_longest_shard_is_at_most_a_tenth_longer_than_the_shortest(self):
-        for host, count in (("windows", 4), ("linux", 2)):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        for host, machine in (("windows", "windows-latest"), ("linux", "ubuntu-latest")):
+            shards = re.findall(rf"- os: {machine}\n(?:(?!\s*- os:).*\n)*?\s*shard: \"(\d+)/(\d+)\"", workflow)
+            count = len(shards)
+            self.assertEqual(shards, [(str(k), str(count)) for k in range(1, count + 1)])
+            self.assertGreater(count, 1)
             whole = run_tests.parts(self.rows(host), run_tests.times(host))
             loads = [sum(map(run_tests.cost, run_tests.dealt(whole, f"{k}/{count}"))) for k in range(1, count + 1)]
             self.assertLessEqual(max(loads), 1.1 * min(loads), (host, loads))

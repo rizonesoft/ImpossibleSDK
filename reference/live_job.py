@@ -199,7 +199,7 @@ def live_pass(run, exe, names=()):
         if s_ci is not s_live:
             tests.addTest(s_ci)
     result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(named(tests, names) if names else dealt(tests, part))
-    for test, seconds in result.collectedDurations:  # what tools/run_tests.py --times reads
+    for test, seconds in getattr(result, "collectedDurations", ()):  # Python 3.11 has none; what tools/run_tests.py --times reads
         name = re.search(r"\btest_\w+", test)
         if name:
             print(f"time: {name[0]} {seconds:.0f}")
