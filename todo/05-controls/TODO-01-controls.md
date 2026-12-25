@@ -1224,7 +1224,7 @@ A program that shows every control, for people and for tests.
 - [ ] Switch disabled, right-to-left, theme, accent, contrast, text size and scale per page in `samples/gallery/options.c`. Done when: each switch changes the page at once. Cheaper substitute: the window.
 - [ ] Hold each state still in a strip in `samples/gallery/strip.c`. Done when: the matrix reads every state without input. Cheaper substitute: live only.
 - [ ] Open a page and state from the command line in `samples/gallery/main.c`. Done when: `gallery button/pressed` shows it. Cheaper substitute: by hand.
-- [ ] Show the source that makes each example in `samples/gallery/source.c`. Done when: the text equals the compiled file. Cheaper substitute: typed again.
+- [ ] Show the source that makes each example in `samples/gallery/source.c`, one action away from the example, by keyboard too. Done when: the text equals the compiled file, and a test opens the source of each kind of button with one press of Enter and leaves it with Escape. Cheaper substitute: typed again.
 - [ ] Work by keyboard and by touch alone in `tests/test_gallery.py`. Done when: two scripts visit every page made so far. Cheaper substitute: pointer.
 - [ ] Answer each item of §25 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: the gallery`
