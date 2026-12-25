@@ -434,7 +434,7 @@
     },
     "scripts/review-dispatch.py": {
       "kit": "reviewer",
-      "sha256": "8b059ea9507085d3c71a9be5c13a6a13cbbeb6fe78bd6eceb936626cb04d728a"
+      "sha256": "b12b25b2348407d5464c03d77f90cda30477ba3392488b2119c6bf4b34a1385e"
     },
     "scripts/review-prompt.py": {
       "kit": "reviewer",
@@ -486,7 +486,7 @@
     },
     "scripts/tests/test_review_dispatch.py": {
       "kit": "reviewer",
-      "sha256": "3fd14e8b0d3b3f6dd7d16562fccdaa5a7f193bda173783d309344e1452350e0d"
+      "sha256": "7685b974593b6da4df5490067443579e159e5ef99b7df4cb54f85fce6e6264b2"
     },
     "scripts/tests/test_review_ledger.py": {
       "kit": "reviewer",
@@ -599,7 +599,7 @@
         "codex"
       ],
       "host": null,
-      "sdk_commit": "5b3fe28fb3b16e301cb39b2d4c9e7d75d2ffc218"
+      "sdk_commit": "87814366f59fd4258d65f5b1e4458c044181f285"
     },
     "todo": {
       "agents": [

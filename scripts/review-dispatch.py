@@ -215,6 +215,19 @@ def _agy_uses_prompt_file(executable, prompt):
     return shim or len(prompt.encode()) > ARGV_PROMPT_LIMIT or len(prompt) > ARGV_PROMPT_LIMIT
 
 
+def agy_model_and_effort(model, effort):
+    """(model, effort) as Antigravity takes them. A name such as `gemini-4-neon-high` fixes its own effort, and agy
+    refuses another beside it. The stronger of the two counts: a name above the asked effort stands alone, and one below
+    it loses its ending."""
+    levels = review_pin.EFFORTS["agy"]
+    base, _, named = model.rpartition("-")
+    if effort is None or review_pin.is_agy_orchestrator(model):
+        return model, None
+    if named not in levels or named == effort:
+        return model, effort
+    return (model, None) if levels.index(named) > levels.index(effort) else (base, effort)
+
+
 def command(reviewer, executable, prompt, prompt_path, output_path, timeout, effort=None):
     """The argv and stdin for one read-only review. The model comes only from the pin, and the effort from the pin's
     reviewer or, when the pin has a [schedule], from the step it schedules for this pass (Antigravity Orchestrator
@@ -233,7 +246,8 @@ def command(reviewer, executable, prompt, prompt_path, output_path, timeout, eff
     if _agy_uses_prompt_file(executable, prompt):
         text = f"Follow the review instructions in the file {prompt_path} exactly. Do not modify any file."
     model_flag, sandbox_flag, settings_flag, timeout_flag, prompt_flag = AGY_FLAGS
-    effort_args = [f"{AGY_EFFORT_FLAG}={effort}"] if effort and not review_pin.is_agy_orchestrator(model) else []
+    model, effort = agy_model_and_effort(model, effort)
+    effort_args = [f"{AGY_EFFORT_FLAG}={effort}"] if effort else []
     return [executable, model_flag, model, *effort_args, sandbox_flag, settings_flag, str(agy_settings_path(output_path)),
             timeout_flag, f"{timeout}s", f"{prompt_flag}={text}"], None
 
@@ -637,14 +651,17 @@ def review(pin, writer, prompt_path, timeout, plan=None, kind="round", ledger=No
             # Codex writes its final message to the -o file; stdout carries its progress, not the review.
             source = message_path if reviewer["cli"] == "codex" else stdout_path
             text = decode_reply(source.read_bytes()) if source.is_file() else ""
-            if not text.strip() and stderr_path.is_file():
-                # A CLI that printed no review often says why on stderr (a denied tool, a sign-in): its first line.
-                lines = [x.strip() for x in stderr_path.read_bytes().decode("utf-8", "replace").splitlines() if x.strip()]
-                said = lines[0][:300] if lines else ""
+        if (problem or "exited").startswith("exited") and not (text or "").strip() and stderr_path.is_file():
+            # A CLI that printed no review often says why on stderr (a denied tool, a sign-in): its first line. One
+            # that failed says it last, after its progress (a quota, a model it does not take).
+            lines = [x.strip() for x in stderr_path.read_bytes().decode("utf-8", "replace").splitlines() if x.strip()]
+            said = (lines[-1 if problem else 0] if lines else "")[:300]
     finally:
         remove_scratch(tmp)
     if problem is None and not (text or "").strip():
         problem = "returned no review" + (f": {said}" if said else "")
+    elif problem and said:
+        problem += f": {said}"
     if problem is None:
         problem = blocked(text)
     if problem:

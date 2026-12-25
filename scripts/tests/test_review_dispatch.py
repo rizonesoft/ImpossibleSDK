@@ -84,6 +84,11 @@ FAKE_CLI = textwrap.dedent('''\
                 sys.stdout.flush()
                 written += 65536
             time.sleep(0.01)
+    if name == "agy":  # as the real one (1.6.4): a model whose name fixes an effort takes no other
+        ends = ("-low", "-medium", "-high", "-xhigh")
+        model, given = args[args.index("--model") + 1], [a[9:] for a in args if a.startswith("--effort=")]
+        if given and model.endswith(ends) and model.rpartition("-")[2] != given[0]:
+            sys.exit("error: invalid model selection: --model " + model + " conflicts with --effort=" + given[0])
     if mode == "fail":
         sys.exit(3)
     if mode == "sleep":
@@ -1074,7 +1079,7 @@ class Dispatch(Harness):
         )
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(dead_res.returncode, 1)
-        self.assertEqual(dead_sum["failover"][0]["reason"], "exited 1")
+        self.assertRegex(dead_sum["failover"][0]["reason"], "^exited 1: .*status 7")  # with what it said last
         # Also verify the fake reviewer's own stderr distinguishes early exit from deadline expiry (via contained run).
         direct_rev_file = Path(self._tmp.name) / "direct-reviewer.pids"
         direct_env = {
@@ -1104,7 +1109,7 @@ class Dispatch(Harness):
         )
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(hung_res.returncode, 1)
-        self.assertEqual(hung_sum["failover"][0]["reason"], "exited 1")
+        self.assertRegex(hung_sum["failover"][0]["reason"], "^exited 1: .*timed out")
         self.assertTrue(child_pid_file.exists(), "linger must record helper pid")
         helper_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
         for _ in range(30):
@@ -1884,6 +1889,11 @@ class MultiCli(Harness):
         neon = {"cli": "agy", "model": "gemini-4-neon-medium"}
         argv, _ = module.command(neon, "/usr/bin/agy", "p", Path("/p.md"), Path("o"), 60, "high")
         self.assertIn("--effort=high", argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-4-neon")  # a name that fixes medium refuses high
+        for scheduled in ("low", "medium"):  # a name above the schedule stands, and takes no second effort
+            argv, _ = module.command({**neon, "model": "gemini-4-neon-high"}, "/usr/bin/agy", "p", Path("/p.md"), Path("o"), 60, scheduled)
+            self.assertEqual(argv[argv.index("--model") + 1], "gemini-4-neon-high")
+            self.assertFalse([a for a in argv if a.startswith("--effort")])
         argv, _ = module.command(neon, "/usr/bin/agy", "p", Path("/p.md"), Path("o"), 60, None)
         self.assertFalse([a for a in argv if a.startswith("--effort")])
         orch = {"cli": "agy", "model": "gemini-pro-orchestrator"}
@@ -1968,16 +1978,25 @@ class Fallback(MultiCli):
         self.assertEqual([f["reviewer"] for f in summary["failover"]], ["sonnet"])
         self.assertEqual([c["cli"] for c in self.calls()], ["claude"])
 
+    SCHEDULE = textwrap.dedent('''
+        [schedule]
+        policy = "three-pass"
+        plan = { effort = "medium", lenses = ["plan"] }
+        rounds = [{ effort = "medium", lenses = ["adversarial"] }]
+        completion = { effort = "medium", lenses = ["record"] }
+        reconciliation = { effort = "medium", lenses = ["record"] }
+    ''')
+
+    def test_the_fallback_runs_a_scheduled_pass(self):
+        (self.repo / ".conclave/reviewers.toml").write_text(self.PIN + self.SCHEDULE, encoding="utf-8")
+        # On 2026-12-25 the stand-in would have failed in every project: agy refuses the scheduled effort beside a
+        # model name that fixes another.
+        result, summary = self.dispatch("--kind", "round", "--writer", "claude", "--prompt", str(self.prompt), codex="fail",
+                                        agy="say", say="1. **P3.** Small.\nLENS adversarial: findings\nHIGHEST: P3\nOVERALL: approve")
+        self.assertEqual((summary["reviewer"], summary["effort"]), ("fallback", "medium"), result.stdout + result.stderr)
+
     def test_an_incomplete_three_pass_reply_does_not_call_the_fallback(self):
-        schedule = textwrap.dedent('''
-            [schedule]
-            policy = "three-pass"
-            plan = { effort = "medium", lenses = ["plan"] }
-            rounds = [{ effort = "medium", lenses = ["adversarial"] }]
-            completion = { effort = "medium", lenses = ["record"] }
-            reconciliation = { effort = "medium", lenses = ["record"] }
-        ''')
-        (self.repo / ".conclave/reviewers.toml").write_text(self.PIN + schedule, encoding="utf-8")
+        (self.repo / ".conclave/reviewers.toml").write_text(self.PIN + self.SCHEDULE, encoding="utf-8")
         result, summary = self.dispatch("--kind", "round", "--writer", "claude", "--prompt", str(self.prompt),
                                         codex="say", say="Looks fine.\nOVERALL: approve")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
