@@ -302,8 +302,13 @@ void im_menu_flyout_close(im_menu_flyout *f) {
     if (f && f->depth) (void)im_popup_mgr_close(f->manager,f->levels[0]->popup,IM_POPUP_CLOSE_PROGRAMMATIC);
 }
 
+/* The device that opens a menu. A submenu takes that of the last input. */
+typedef struct opening {
+    bool touch, pointer, keyboard;
+} opening;
+
 static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t count, im_rect anchor,
-                       size_t d, im_peer_id owner);
+                       size_t d, im_peer_id owner, const opening *by);
 
 static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT void *ctx) {
     im_menu_level *level = ctx;
@@ -332,7 +337,7 @@ static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT v
         if (top >= bottom || anchor.top > INT32_MAX-bottom) return false;
         anchor.bottom = anchor.top + bottom;
         anchor.top += top;
-        return open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer);
+        return open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer,NULL);
     }
     im_menu_link *link = lookup(f,source);
     if (!link) {
@@ -377,7 +382,7 @@ static int32_t ceiling(im_fixed v) {
 }
 
 static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t count, im_rect anchor,
-                       size_t d, im_peer_id owner) {
+                       size_t d, im_peer_id owner, const opening *by) {
     if (d >= IM_POPUP_MAX_OPEN || !source || !count || count > IM_MENU_MAX_TREE_ITEMS ||
         count > SIZE_MAX/sizeof(im_menu_row) || count > SIZE_MAX/sizeof(im_menu_item)) return false;
     im_allocator a = f->options.alloc;
@@ -417,7 +422,11 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
     if (width <= 0 || height <= 0) goto fail;
     if (width < options.max_width) options.max_width = (im_fixed)width;
     if (height < options.max_height) options.max_height = (im_fixed)height;
-    if (d) {
+    if (by) {
+        options.touch = by->touch;
+        options.pointer_open = by->pointer;
+        options.keyboard_open = by->keyboard;
+    } else {
         options.keyboard_open = f->keyed;
         options.pointer_open = !f->keyed;
     }
@@ -470,7 +479,7 @@ fail:
     return false;
 }
 
-bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
+static bool open_by(im_menu_flyout *f, im_rect anchor, uint32_t now_ms, opening by) {
     if (!f || !f->manager || f->depth || f->preparing || !f->options.alloc.alloc ||
         !f->options.alloc.free || anchor.left > anchor.right || anchor.top > anchor.bottom) return false;
     if (!f->spare) {
@@ -480,11 +489,15 @@ bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
     f->preparing = true;
     ++f->generation;
     f->now_ms = now_ms;
-    f->keyed = f->options.keyboard_open;
-    bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,IM_PEER_NONE);
+    f->keyed = by.keyboard;
+    bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,IM_PEER_NONE,&by);
     if (!ok) unsubscribe(f);
     f->preparing = false;
     return ok;
+}
+
+bool im_menu_flyout_open(im_menu_flyout *f, im_rect anchor, uint32_t now_ms) {
+    return f && open_by(f,anchor,now_ms,(opening){f->options.touch,f->options.pointer_open,f->options.keyboard_open});
 }
 
 bool im_menu_flyout_input(im_menu_flyout *f, const im_input_event *e, im_fixed scale) {
@@ -621,16 +634,9 @@ static bool request_menu(im_menu_context *context, im_menu_trigger origin, im_re
         context->requesting = false;
         if (handled || context->flyout != f || f->generation != generation) return true;
     }
-    /* The device belongs to this opening. The next one of the application finds what the application has set. */
-    im_menu_options set = f->options;
-    f->options.touch = touch;
-    f->options.pointer_open = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
-    f->options.keyboard_open = !f->options.pointer_open;
-    bool opened = im_menu_flyout_open(f,anchor,now);
-    f->options.touch = set.touch;
-    f->options.pointer_open = set.pointer_open;
-    f->options.keyboard_open = set.keyboard_open;
-    return opened;
+    /* The device belongs to this opening. The options are the application's, also while its commands are asked. */
+    bool pointer = origin==IM_MENU_RIGHT_CLICK || origin==IM_MENU_HOLD;
+    return open_by(f,anchor,now,(opening){touch,pointer,!pointer});
 }
 
 static void context_gesture(const im_gesture_event *event, IM_CONTEXT void *ctx) {

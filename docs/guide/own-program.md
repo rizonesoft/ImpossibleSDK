@@ -43,7 +43,7 @@ python tools/new_app.py ../Hello --label Hello --tier 1 --window --license gpl-3
 python tools/app_build.py ../Hello
 ```
 
-`--license` is the GPL-3.0 text to copy: programs of the Impossible OS project are GPL-3.0-only, and `new_app.py` writes that into the new repository. For a program of your own under another license, change the license and the README afterwards. Leave out `--window` for a console program. [Commands](site:commands.html) has every option.
+`--license` is the GPL-3.0 text to copy: programs of the Impossible OS project are GPL-3.0-only, and `new_app.py` writes that into the new repository. For a program of your own under another license, change the license and the README afterwards. Leave out `--window` for a console program. This writes no working rules for an agent. `--kits <a Conclave-SDK checkout>` together with `--goal "<one sentence>"` adds them: `AGENTS.md` and a brief for unattended work, which name Impossible Icons, Cursors, Wallpapers and Sounds, each with its address, as the source of the art. [Commands](site:commands.html) has every option.
 
 ## What is sdk.json?
 

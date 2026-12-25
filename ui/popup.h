@@ -193,7 +193,9 @@ uint32_t im_popup_handle_focus_loss(im_popup_manager *mgr);
 uint32_t im_popup_handle_scroll(im_popup_manager *mgr);
 
 /* Paint all open pop-ups (optional LightDismissOverlay, shared im_shadow_cache elevation shadow,
-   Acrylic/surface background, WinUI border, opening motion, and interior content) onto surface. */
+   Acrylic/surface background, WinUI border, opening motion, and interior content) onto surface.
+   Returns false when a shadow could not be drawn for want of memory; every pop-up is painted without it then. What the
+   content could not draw is its own to say. */
 bool im_popup_manager_paint(im_popup_manager *mgr, im_surface *surface, im_rect owner_bounds, uint32_t now_ms);
 
 #ifdef __cplusplus

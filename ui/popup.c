@@ -255,7 +255,8 @@ void im_popup_mgr_set_host(im_popup_manager *mgr, const struct im_host *host) {
     if (mgr) mgr->host = host;
 }
 
-static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im_surface *surface,
+/* False when memory refused the shadow. The rest is painted all the same. */
+static bool popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im_surface *surface,
                               im_rect owner_bounds, im_rect eff_dip, bool host_trans, uint32_t now_ms) {
     im_fixed dpi = (surface->scale > 0) ? surface->scale : IM_ONE;
     im_fixed prog = im_popup_open_progress(mgr, e->id, now_ms);
@@ -276,7 +277,7 @@ static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im
         im_fill_argb(surface, ob_px, zr, ov_col);
     }
 
-    if (eff_dip.right <= eff_dip.left || eff_dip.bottom <= eff_dip.top) return;
+    if (eff_dip.right <= eff_dip.left || eff_dip.bottom <= eff_dip.top) return true;
     im_surface dressed = *surface;
     if (e->desc.palette) {
         dressed.palette = *e->desc.palette;
@@ -295,7 +296,7 @@ static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im
     im_fixed elev = e->desc.elevation_z > 0 ? e->desc.elevation_z : (32 * IM_ONE);
 
     im_shadow_cache *sc = mgr->shadow_cache_ready ? &mgr->shadow_cache : NULL;
-    (void)im_shadow_draw(surface, sc, r, rr, elev);
+    bool whole = im_shadow_draw(surface, sc, r, rr, elev);
 
     bool acrylic = e->desc.use_acrylic && host_trans && surface->palette.theme != IM_CONTRAST;
     uint32_t own = acrylic || surface->palette.theme == IM_CONTRAST ? 0u
@@ -321,6 +322,7 @@ static void popup_paint_entry(im_popup_manager *mgr, const im_popup_entry *e, im
     if (e->desc.paint_content) {
         e->desc.paint_content(surface, r, prog, e->desc.user_ctx);
     }
+    return whole;
 }
 
 static void popup_host_on_paint(im_host_popup_handle handle, IM_CONTEXT void *user, im_surface *surface) {
@@ -341,7 +343,7 @@ static void popup_host_on_paint(im_host_popup_handle handle, IM_CONTEXT void *us
         im_fixed w_dip = e->desc.bounds.right - e->desc.bounds.left;
         im_fixed h_dip = e->desc.bounds.bottom - e->desc.bounds.top;
         im_rect local = {0, 0, w_dip, h_dip};
-        popup_paint_entry(mgr, e, surface, local, local, host_trans, e->opened_ms + IM_POPUP_OPEN_DURATION_MS);
+        (void)popup_paint_entry(mgr, e, surface, local, local, host_trans, e->opened_ms + IM_POPUP_OPEN_DURATION_MS);
         (void)now_ms;
         break;
     }
@@ -678,7 +680,7 @@ uint32_t im_popup_handle_scroll(im_popup_manager *mgr) {
 bool im_popup_manager_paint(im_popup_manager *mgr, im_surface *surface, im_rect owner_bounds, uint32_t now_ms) {
     if (!mgr || !surface || !surface->pixels) return false;
     im_fixed dpi = (surface->scale > 0) ? surface->scale : IM_ONE;
-    bool host_trans = true;
+    bool host_trans = true, whole = true;
     if (mgr->host) {
         bool t = true;
         if (im_host_transparency_enabled(mgr->host, &t) == IM_HOST_OK) host_trans = t;
@@ -706,7 +708,7 @@ bool im_popup_manager_paint(im_popup_manager *mgr, im_surface *surface, im_rect 
         }
         im_rect eff_dip = e->desc.bounds;
         (void)im_popup_effective_bounds(mgr, e->id, owner_bounds, &eff_dip);
-        popup_paint_entry(mgr, e, surface, owner_bounds, eff_dip, host_trans, now_ms);
+        whole = popup_paint_entry(mgr, e, surface, owner_bounds, eff_dip, host_trans, now_ms) && whole;
     }
-    return true;
+    return whole;
 }

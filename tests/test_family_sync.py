@@ -21,6 +21,7 @@ import program_pages
 DAY = 86400
 NOW = datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
 MEMBER = {"short": "XX", "header": False, "kind": "family", "line": "A repository", "site": None}
+GH = "https://github.com/"
 DATA = {
     "members": [{**MEMBER, "name": name, "repository": f"https://github.com/rizonesoft/{name}"} for name in ("Owner", "Taker")],
     "owned": [{"owner": "Owner", "path": "art"}],
@@ -93,14 +94,37 @@ class Map(unittest.TestCase):
 
     def test_every_website_of_the_family_has_the_one_row_that_compares_it(self):
         family = family_sync.Family(family_sync.load(), beside=None)
-        all_rows = family.data["rows"]
+        real = family.data
         self.assertEqual(family.unread_sites(), [])
-        for at, row in enumerate(all_rows):
+        for at, row in enumerate(real["rows"]):
             if row["kind"] == "live":
-                rest = all_rows[:at] + all_rows[at + 1:]
-                for more, count in (([], 0), ([{**row, "to": "https://other.example/"}], 0), ([{**row, "consumer": "Sudoku"}], 0), ([row, row], 2)):
-                    family.data = {**family.data, "rows": [*rest, *more]}
-                    self.assertEqual(family.unread_sites(), [(row["consumer"], row["to"], count)])
+                rest = real["rows"][:at] + real["rows"][at + 1:]
+                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": "Sudoku", "consumer": "Sudoku"}]):
+                    family.data = {**real, "rows": [*rest, *more]}
+                    self.assertEqual(family_sync.check_rows(family.data), [])  # nothing else stops it
+                    ((name, site, why),) = family.unread_sites()
+                    self.assertEqual((name, site), (row["consumer"], row["to"]))
+                    self.assertIn("no row compares this website", why)
+
+    def test_a_website_has_one_row_whoever_it_is_compared_with(self):
+        real = family_sync.load()
+        row = next(r for r in real["rows"] if r["kind"] == "live")
+        for second in (row, {**row, "owner": "Sudoku", "consumer": "Sudoku"}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
+            data = {**real, "rows": [*real["rows"], second]}
+            self.assertTrue(any("has a row already" in fault or "is no path" in fault for fault in family_sync.check_rows(data)), second)
+        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": "Sudoku", "consumer": "Sudoku"}]}, beside=None)
+        ((name, site, why),) = family.unread_sites()  # a map that nobody checked says it too
+        self.assertEqual((name, site), (row["consumer"], row["to"]))
+        self.assertIn(f"only that of {name} is right", why)
+
+    def test_a_website_without_a_public_repository_is_told(self):
+        real = family_sync.load()
+        early = {**next(m for m in real["members"] if m["site"]), "name": "Impossible Early", "site": "https://early.impossibleos.co/", "repository": None}
+        data = {**real, "members": [*real["members"], early]}
+        self.assertEqual((program_pages.check_family(data), family_sync.check_rows(data)), ([], []))
+        ((name, site, why),) = family_sync.Family(data, beside=None).unread_sites()
+        self.assertEqual((name, site), ("Impossible Early", "https://early.impossibleos.co/"))
+        self.assertIn("names no public repository", why)
 
     def test_rows_that_break_a_rule_are_refused_by_name(self):
         for change, says in (
@@ -923,7 +947,9 @@ class Docs(Case):
         self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/b.html"))
         # A page that the first one links has links of its own.
         for link, says in (("https://gone.example/x", "https://gone.example/x"), ("https://gone.example/edit/x", "https://gone.example/edit/x"), ("https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com/css2?family=X"),
-                           ("https://github.com/rizonesoft/Other/edit/main/gone.md", "https://github.com/rizonesoft/Other/blob/main/gone.md"), ("https://github.com/rizonesoft/Taker/edit/main/new.txt", ""), ("https://fonts.googleapis.com", ""), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
+                           ("https://github.com/rizonesoft/Other/edit/main/gone.md", "https://github.com/rizonesoft/Other/blob/main/gone.md"), ("https://github.com/rizonesoft/Taker/edit/main/new.txt", ""), ("https://fonts.googleapis.com", ""),
+                           (f"{GH}organizations/other/settings/rules", ""), (f"{GH}other/tool/settings#danger", ""), (f"{GH}settings/profile", ""), (f"{GH}other/tool/settings.md", f"{GH}other/tool/settings.md"),
+                           (f"{GH}other/settings", f"{GH}other/settings"), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
                            ("https://github.com/rizonesoft/Taker/blob/main/away.c", "https://github.com/rizonesoft/Taker/blob/main/away.c"),
                            ("https://github.com/rizonesoft/Taker/blob/main/new.txt#L1", ""), ("a", ""), ("../docs/a.html", ""), ("../", "")):
             with self.subTest(link):
@@ -931,7 +957,8 @@ class Docs(Case):
                 pages["docs/a.html"] = f'<a href="{link}">x</a>'.encode()
                 files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items() if name != "site.json"}
                 pages["site.json"] = json.dumps({"commit": head, "files": files}).encode()
-                lost[:] = ["https://gone.example/x", "https://gone.example/edit/x", "https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com", "https://github.com/rizonesoft/Other/blob/main/gone.md"]
+                lost[:] = ["https://gone.example/x", "https://gone.example/edit/x", "https://fonts.googleapis.com/css2?family=X", "https://fonts.googleapis.com", "https://github.com/rizonesoft/Other/blob/main/gone.md",
+                           *(GH + page for page in ("organizations/other/settings/rules", "other/tool/settings#danger", "settings/profile", "other/tool/settings.md", "other/settings"))]
                 self.assertEqual(look(), ("changed", f"links that lead nowhere: {says}") if says else ("in step", ""))
         lost.clear()
         publish(head)

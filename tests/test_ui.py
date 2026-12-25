@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -4216,6 +4217,13 @@ class Drawing(unittest.TestCase):
         self.assertEqual(presenter[2], empty, "the presenter alone has no ground above its first row")
         self.assertNotEqual(page[2], empty, "the pop-up has painted none")
         self.assertNotEqual(page[0], page[2], "the pop-up has no edge")
+        # The rows stand on that ground: the text, its symbol and the fill of the item under the pointer.
+        page, presenter = (struct.unpack(f"<{width * height}I", shot) for shot in pictures)
+        inner = [y * width + x for y in range(6, height - 6) for x in range(6, width - 6)]
+        ground = page[2 * width + 20]
+        drawn = [at for at in inner if presenter[at] != presenter[-1]]
+        self.assertGreater(len(drawn), 200)
+        self.assertGreater(sum(page[at] != ground for at in drawn), len(drawn) * 9 // 10, "the pop-up has no rows")
 
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]

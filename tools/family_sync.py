@@ -95,9 +95,10 @@ def check_rows(data):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
-        place = (str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key", ["commit"] if kind == "pin" else None)))
+        # A website is one place, whoever's repository a row compares it with.
+        place = ("" if kind == "live" else str(row["consumer"]).lower(), str(row["to"]).lower(), json.dumps(row.get("key", ["commit"] if kind == "pin" else None)))
         if place in seen:
-            faults.append(f"{where}: {row['consumer']} {row['to']} has a row already")
+            faults.append(f"{where}: {row['to'] if kind == 'live' else row['consumer'] + ' ' + row['to']} has a row already")
         seen.add(place)
     for i, folder in enumerate(owned):
         if not isinstance(folder, dict) or set(folder) != {"owner", "path"} or not word(folder["owner"]) or folder["owner"] not in public or not safe(folder["path"]):
@@ -412,8 +413,10 @@ class Family:
                     gone |= set() if consumer.has(urllib.parse.unquote(found[1]).rstrip("/")) else {href}
                 elif href.startswith(("https://", "http://")):
                     asked.add(href)
-        # To edit a file of GitHub needs a signed-in reader, so the file itself is asked for. The two hosts are only named, to connect early.
-        asked = sorted({re.sub(r"^(https://github\.com/[^/]+/[^/]+)/edit/", r"\1/blob/", h) for h in asked if h.rstrip("/") not in ("https://fonts.googleapis.com", "https://fonts.gstatic.com")})
+        # To edit a file of GitHub needs a signed-in reader, so the file itself is asked for. A page of settings answers 404 to all but its owners,
+        # whether it is there or not, so nobody asks for one. The two hosts are only named, to connect early.
+        asked = sorted({re.sub(r"^(https://github\.com/[^/]+/[^/]+)/edit/", r"\1/blob/", h) for h in asked
+                        if h.rstrip("/") not in ("https://fonts.googleapis.com", "https://fonts.gstatic.com") and not SETTINGS.match(h)})
         with ThreadPoolExecutor(6) as pool:
             answers = list(zip(asked, pool.map(self.there, asked)))
         gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
@@ -582,10 +585,19 @@ class Family:
                 for (name, into, owner, there), files in sorted(folders.items())]
 
     def unread_sites(self):
-        """The websites of the family that no row compares, or more than one. A row has the address and the repository of its member."""
-        rows = [(r["consumer"], r["to"]) for r in self.data["rows"] if r["kind"] == "live"]
-        named = [(m["repository"].removeprefix(OWNER), m["site"]) for m in self.data["members"] if m["site"] and m["repository"]]
-        return [(name, site, rows.count((name, site))) for name, site in named if rows.count((name, site)) != 1]
+        """(name, website, what is wrong) for each website of the family without the one row that compares it with the repository of its member."""
+        rows, found = [(r["consumer"], r["to"].lower()) for r in self.data["rows"] if r["kind"] == "live"], []
+        for m in self.data["members"]:
+            if not m["site"]:
+                continue
+            of = [taker for taker, to in rows if to == m["site"].lower()]
+            if not m["repository"]:
+                found.append((m["name"], m["site"], "nobody can compare this website, since its member names no public repository: write it there, or take the address out until there is one"))
+            elif (name := m["repository"].removeprefix(OWNER)) not in of:
+                found.append((name, m["site"], "no row compares this website, and one has to: record if its repository builds the site again and compares it, names if its tool only lists the files"))
+            elif len(of) > 1:
+                found.append((name, m["site"], f"{len(of)} rows compare this website, of {', '.join(sorted(of))}, and only that of {name} is right"))
+        return found
 
     def private_pins(self):
         """The programs beside this repository that the public list does not name. They are shown here and never published."""
@@ -601,12 +613,12 @@ class Family:
         with ThreadPoolExecutor(8) as pool:
             said = [(row, *answer) for row, answer in zip(rows, pool.map(self.judge, rows))]
         said += [({"kind": "copy", "owner": o, "from": f, "consumer": c, "to": p}, "no row", f"{n} taken, and the map does not say so") for c, p, o, f, n in self.without_row()]
-        said += [({"kind": "live", "owner": name, "consumer": name, "to": site}, "no row",
-                  f"{n or 'no'} rows compare this website, and one has to: record if its repository builds the site again and compares it, names if its tool only lists the files")
-                 for name, site, n in self.unread_sites()]
+        said += [({"kind": "live", "owner": name, "consumer": name, "to": site}, "no row", why) for name, site, why in self.unread_sites()]
         return said + [({"kind": "copy", "owner": n, "from": "", "consumer": n, "to": "every file"}, "unreachable", "nobody looked for copies that the map does not name") for n in sorted(self.silent)]
 
 
+# GitHub's pages of settings: of an organisation, of a repository and of whoever is signed in.
+SETTINGS = re.compile(r"https://github\.com/(?:organizations/[^/?#]+/|[^/?#]+/[^/?#]+/)?settings(?=[/?#]|$)")
 TITLE = "What this repository takes from others is not in step"
 
 

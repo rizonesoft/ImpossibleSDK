@@ -43,7 +43,9 @@ bool gallery_page_menu(im_surface *surface, const im_menu_options *options, cons
         ok=flyout.depth && im_menu_flyout_input(&flyout,&events[i],surface->scale);
     if (ok && flyout.depth) {
         im_menu *menu=&flyout.levels[0]->menu;
-        ok=inspect ? im_menu_draw(menu,surface,0,0,1000) && inspect(menu) : im_popup_manager_paint(&manager,surface,flyout.work,1000);
+        uint32_t settled=flyout.now_ms+1000; /* The last level that an event opened stands still by then. */
+        ok=inspect ? im_menu_draw(menu,surface,0,0,settled) && inspect(menu) : im_popup_manager_paint(&manager,surface,flyout.work,settled);
+        for (size_t i=0; ok && !inspect && i<flyout.depth; ++i) ok=flyout.levels[i]->painted;
     } else ok=false;
     im_menu_flyout_close(&flyout);
     im_popup_manager_destroy(&manager);
