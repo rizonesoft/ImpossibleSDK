@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 127 | Checklist items: 1238
+Sections: 127 | Checklist items: 1242
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -138,7 +138,7 @@ Sections: 127 | Checklist items: 1238
 | [ ]    | D05 T01 §20 | Items repeater and items view                         | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §22 | Flip view and pips pager                              | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §23 | Split view                                            | windows-host, display-session | 11    |
-| [ ]    | D05 T01 §24 | Calendar view                                         | windows-host, display-session | 13    |
+| [ ]    | D05 T01 §24 | Calendar view                                         | windows-host, display-session | 17    |
 | [ ]    | D05 T01 §25 | Colour picker                                         | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §26 | Rating control                                        | windows-host, display-session | 12    |
 | [x]    | D05 T01 §27 | Title bar                                             | windows-host, display-session | 21    |
@@ -372,4 +372,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 137/308 verified sections, 72 ready to run now.
 
-Checklist: 885/2219 items completed (includes Commit items).
+Checklist: 885/2223 items completed (includes Commit items).

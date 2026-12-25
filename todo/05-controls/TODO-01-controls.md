@@ -981,6 +981,8 @@ A pane beside or over content.
 
 ## 24. Calendar view
 
+**Corrected 2026-12-25:** `tests/state_matrix.json` and `reference/scripts/` do not exist: the matrix is `reference/cases/calendar_view.json`, and a script is a recording like `reference/bar_trace.json`. Windows' plain functions convert eight of the eleven calendars that `Windows.Globalization.Calendar` offers to WinUI, and Impossible OS has none of them, so the calendars are portable arithmetic in `parts/calendar`, held against Windows' own answers. The names of months and days are the user's language, which `src/calendar.c` reads. A range, the scrolling of the months, a listener that ends the view and a page that works were missing.
+
 Month, year and decade with one or more chosen days.
 
 **Phase:** 3
@@ -992,24 +994,31 @@ Month, year and decade with one or more chosen days.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
 
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A program gives any number as a day, limits that are turned round, and any number of chosen days. The user's locale can lack a name or hold one that is long. A listener may end the view, change its limits or choose other days while it is told. No files, links or network.
+
 **Build order:**
 
-1. Compile the template and lay it out in `ui/controls/calendar_view.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/calendar_view.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/calendar_view.c`. Done when: the state matrix row passes.
+1. Write the calendars in `parts/calendar/calendar.c`. Done when: they agree with Windows' own answers.
+2. Compile the template and lay it out in `ui/controls/calendar_view.c`. Done when: the rectangles equal real WinUI's dump.
+3. Add states, behaviour and the peer in `ui/controls/calendar_view.c`. Done when: the recorded script and the automation dump are equal.
+4. Show it in `samples/gallery/calendar_view.c`. Done when: `test_live_calendar_view` passes.
 
-- [ ] Compile into `ui/template_data.c` the templates `CalendarView` of `controls/dev/CommonStyles/CalendarView_themeresources.xaml` (states Normal, Disabled, ViewChanged, ViewChanging, Month, Year, Decade); `CalendarViewDayItem` of `controls/dev/CommonStyles/CalendarView_themeresources.xaml` (no states of its own). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
+- [ ] Convert a day to and from era, year, month and day in the eleven calendars that Windows offers (Gregorian, Julian, Japanese, Korean, Taiwan, Thai, Hebrew, Hijri, Um al-Qura, Persian, Chinese lunar) in `parts/calendar/calendar.c`, with the length of each month and year and the leap month where the calendar has one. Done when: 1,000 random days of each calendar and both ends of its range agree with `Windows.Globalization.Calendar` as `tests/data/calendars.json` recorded it, each converts back to the same day, and a day or a date outside of the range is refused. Cheaper substitute: Gregorian.
+- [ ] Read the names of months, days and eras, the order of month and year, the digits, the calendar and the first day of the week of a locale in `src/calendar.c`, with English and Gregorian built in for a machine that does not tell them. Done when: 30 locales, right-to-left ones and ones with other digits among them, give the header, the names of the days and the first day that real WinUI shows for them, and a missing name falls back alone. Cheaper substitute: one locale.
+- [ ] Compile into `ui/template_data.c` the templates `CalendarView` of `controls/dev/CommonStyles/CalendarView_themeresources.xaml` with its styles for the header button, the arrows, the names of the days and the scroll viewer (states Normal, PointerOver, Pressed, Disabled, ViewChanged, ViewChanging, Month, Year, Decade) and `CalendarViewDayItem` (no states of its own). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
 - [ ] Draw every state from the theme data in `ui/controls/calendar_view.c`, with its cases in `reference/cases/calendar_view.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Lay out 2 to 8 weeks with the locale's first day and names in `ui/controls/calendar_view.c`. Done when: dates from 1600 to 9999 stand right. Cheaper substitute: one locale.
-- [ ] Zoom between month, year and decade with the recorded motion in `ui/controls/calendar_view.c`. Done when: frames match. Cheaper substitute: at once.
-- [ ] Select none, one or several, within limits and around blocked days in `ui/controls/calendar_view.c`. Done when: scripts equal real WinUI. Cheaper substitute: one.
-- [ ] Mark today, other months and dots for busy days in `ui/controls/calendar_view.c`. Done when: frames match. Cheaper substitute: today.
-- [ ] Use the calendars Windows offers (Gregorian, Hijri, Hebrew, Thai, Japanese and others) in `ui/controls/calendar_view.c`. Done when: 1,000 random dates agree with Windows. Cheaper substitute: Gregorian.
-- [ ] Handle arrows, Page Up, Page Down, Home, End, Ctrl-Up and Ctrl-Down in `ui/controls/calendar_view.c`. Done when: the script `reference/scripts/calendar_view.json` gives the events and focus real WinUI gives. Cheaper substitute: pointer only.
-- [ ] Give the automation peer in `ui/controls/calendar_view.c`: Calendar with Grid, Table, Selection and Value; DataItem, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
+- [ ] Lay out 2 to 8 weeks with the locale's first day and names in `ui/controls/calendar_view.c`. Done when: the first and the last day of each month from 1600 to 9999 stand in the right week and column, and a view smaller than its least size draws nothing outside itself. Cheaper substitute: one locale.
+- [ ] Scroll the months with the wheel, a finger, the two arrows and the keys in `ui/controls/calendar_view.c`, with the month that has the most of the view in the header and the other months in their own colour. Done when: offsets, header and times equal those of `reference/calendar_trace.json`, recorded from real WinUI. Cheaper substitute: one page at once.
+- [ ] Zoom between month, year and decade with the recorded motion in `ui/controls/calendar_view.c`. Done when: timed frames match. Cheaper substitute: at once.
+- [ ] Select none, one, several or, beyond WinUI, a range, within limits and around blocked days in `ui/controls/calendar_view.c`. A range takes its two ends by click, touch or Enter and grows with Shift and the arrows. Done when: the scripts of the first three equal real WinUI, a range never holds a blocked day unless the program allows it, limits that shrink drop the days outside of them and say so once, and a day outside of the limits is refused. Cheaper substitute: one.
+- [ ] Mark today, other months, the first of a month and a year, and up to ten colours for busy days in `ui/controls/calendar_view.c`. Done when: frames match, and the page follows midnight when the host says that the day changed. Cheaper substitute: today.
+- [ ] Handle arrows, Page Up, Page Down, Home, End, Enter, Space, Ctrl-Up and Ctrl-Down in `ui/controls/calendar_view.c`. Done when: the events, the focus and the header after each key of `reference/calendar_trace.json` are those of real WinUI, right to left too, and Right on the 31st goes to the 1st of the next month. Cheaper substitute: pointer only.
+- [ ] Give the automation peer in `ui/controls/calendar_view.c`: Calendar with Grid, Table, Selection and Value; DataItem with GridItem, TableItem, SelectionItem and ScrollItem, with name, state and inventory id. Done when: the dump equals real WinUI's, and a screen reader hears the new header after each change of month. Cheaper substitute: a name.
 - [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/calendar_view.c`. Done when: `tools/check_control.py calendar_view` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/calendar_view.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §8 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [ ] Let a listener end the view, change its limits or choose other days in `ui/controls/calendar_view.c`. Done when: each way that chooses, scrolls or zooms does so at each event in `tests/fixtures/calendar_view.c`, and the memory of an ended view stays as the listener left it. Cheaper substitute: a warning in the header.
+- [ ] Add the page `samples/gallery/calendar_view.c` with a view that works, `gallery --calendar`, and one of each state. Done when: the test of the page sees another picture after each way of choosing, scrolling and zooming, and the page is refused when one state stands for another. Cheaper substitute: a screenshot.
+- [ ] Tell in `docs/guide/drawing.md` how a program shows a calendar, gives it the user's locale and reads the chosen days. Done when: the example of the guide is built by its test. Cheaper substitute: the comments of the header.
+- [ ] Answer the items of §8 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` that are about the calendar view in `docs/os-roadmap-answers.md`; those about the pickers are §53. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: calendar view`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
