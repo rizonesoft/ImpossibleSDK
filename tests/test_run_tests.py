@@ -216,16 +216,29 @@ class Runner(unittest.TestCase):
         """)
         _, said = self.run_all("test_slow")
         self.assertRegex(said, r"(?m)^time: test_slow\.T [1-9]\d*$")  # a second, or more where the machine is busy
-        log = "\n".join(f"build ({system}, ~/x, 1/2)\tBuild and test\t2026-12-24T10:00:00.1Z {line}" for system, line in
-                        (("ubuntu-latest", "time: test_slow.T 12"), ("windows-latest", "time: test_slow.T 34"), ("windows-latest", "nothing"))) + "\nlive (2/3)\tx\t2026Z time: test_live_it 99\nlive (3/3)\tx\t2026Z time: test_live_so 0\n"
-        done = lambda command, **_: mock.Mock(stdout="https://example.invalid/7\n" if "--json" in command else log)  # noqa: E731
+
+        def job(name, compiled, *lines):
+            """The log of one computer, which compiled the SDK in so many seconds."""
+            steps = [f"2026-12-24T10:00:00.1234567Z [1/2] Linking a tool", "2026-12-24T10:00:01.1234567Z [1/467] Building", f"2026-12-24T10:{(1 + compiled) // 60:02}:{(1 + compiled) % 60:02}.1Z [467/467] Linking"]
+            return "".join(f"{name}\tBuild and test\t{line}\n" for line in [*(steps if compiled else []), *(f"2026-12-24T11:00:00.1Z {line}" for line in lines)])
+        live = job("live (2/3)", 0, "time: test_live_it 99") + job("live (3/3)", 0, "time: test_live_so 0")
+        logs = {"7": job("scope", 0, "nothing") + job("build (ubuntu-latest, ~/x, 1/2)", 40, "time: test_slow.T 12") + job("build (ubuntu-latest, ~/x, 2/2)", 80, "time: test_other.T 100")
+                + job("build (windows-latest, ~/x, 1/1)", 100, "time: test_slow.T 34", "nothing") + live}
+        done = lambda command, **_: mock.Mock(stdout=f"https://example.invalid/{command[3]}\n" if "--json" in command else logs[command[3]])  # noqa: E731
         with mock.patch.object(run_tests, "TIMES", self.at / "times.json"), mock.patch.object(run_tests.subprocess, "run", done):
-            run_tests.learn("7")
-            self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_slow.T": 12}, {"test_slow.T": 34}))
+            run_tests.learn(["7"])
+            # One Linux computer was twice as fast as the other, so what it took counts for more: 60 s is the middle of 40 and 80.
+            self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_other.T": 75, "test_slow.T": 18}, {"test_slow.T": 34}))
             self.assertEqual(run_tests.times("live"), {"test_live_it": 99, "test_live_so": 0})
-            log = log.replace("time: test_live", "test_live")  # a Build whose live tests say no times is not taken
-            with self.assertRaisesRegex(SystemExit, "no full Build"):
-                run_tests.learn("7")
+            logs["8"] = (job("build (ubuntu-latest, ~/x, 1/2)", 60, "time: test_slow.T 20", "time: test_other.T 75") + job("build (windows-latest, ~/x, 1/1)", 100, "time: test_slow.T 90") + live)
+            logs["9"] = logs["8"].replace("test_slow.T 90", "test_slow.T 36")
+            run_tests.learn(["7", "8", "9"])
+            self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_other.T": 75, "test_slow.T": 20}, {"test_slow.T": 36}))
+            self.assertEqual(json.loads((self.at / "times.json").read_text(encoding="utf-8"))["from"], [f"https://example.invalid/{n}" for n in (7, 8, 9)])
+            for wrong, says in ((logs["7"].replace("time: test_live", "test_live"), "no full Build"), (logs["7"].replace("/467]", "/x]").replace("[1/2]", "[x]"), "how long the SDK took to compile")):
+                logs["7"] = wrong  # live tests that say no times, and a computer whose speed nobody knows
+                with self.subTest(says), self.assertRaisesRegex(SystemExit, says):
+                    run_tests.learn(["7"])
 
 
 class Dealt(unittest.TestCase):

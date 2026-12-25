@@ -9,9 +9,12 @@ A part is one class of tests, or the small ones of a module together. Two marks 
     python tools/run_tests.py --shard 2/4 test_text test_ui     the second of four computers that share these modules
 """
 import argparse
+import datetime
+import itertools
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -229,17 +232,44 @@ def run(tests, modules, env=None, most=None, took=None, shard=None):
     return not faults
 
 
-def learn(run):
-    """Write tests/times.json from the log of a full Build on GitHub, by which the shards, the live tests and the order are dealt."""
-    log = subprocess.run(["gh", "run", "view", run, "--log"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", timeout=600).stdout
-    found = {"linux": {}, "windows": {}, "live": {name: int(seconds) for name, seconds in re.findall(r"^live \([^\n]*? time: (test_\w+) (\d+)\s*$", log, re.M)}}
-    for system, name, seconds in re.findall(r"^build \((windows|ubuntu)-latest[^\n]*? time: (test_\w+\.\w+) (\d+)\s*$", log, re.M):
-        found["windows" if system == "windows" else "linux"][name] = int(seconds)
-    if not all(found.values()):
-        raise SystemExit(f"run_tests: run {run} is no full Build of both systems and the live tests")
-    url = subprocess.run(["gh", "run", "view", run, "--json", "url", "--jq", ".url"], cwd=ROOT, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+def _compiled(lines):
+    """The seconds in which a computer compiled the SDK, which all of them do alike, from its part of the log of a Build."""
+    steps = re.findall(r"\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* \[\d+/(\d+)\] ", lines)
+    most = max((int(of) for _, of in steps), default=0)
+    at = [datetime.datetime.fromisoformat(moment) for moment, of in steps if int(of) == most]
+    return (at[-1] - at[0]).total_seconds() if at else 0
+
+
+def learn(runs):
+    """Write tests/times.json from the logs of full Builds on GitHub, by which the shards, the live tests and the order are dealt. The
+    computers of GitHub are not equally fast, so the seconds of a build job count as those of a computer that compiles the SDK in the
+    middle time of its system. Where several Builds are named, the middle one of the times of a class counts."""
+    found, speeds, urls = {"linux": {}, "windows": {}, "live": {}}, {"linux": [], "windows": []}, []
+    for run in runs:
+        log = subprocess.run(["gh", "run", "view", run, "--log"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", timeout=600).stdout
+        seen = set()
+        for job, lines in itertools.groupby(log.splitlines(keepends=True), key=lambda line: line.split("\t")[0]):
+            lines, system = "".join(lines), re.match(r"build \((windows|ubuntu)-latest|(live) \(", job)
+            if not system:
+                continue
+            host = "live" if system[2] else "windows" if system[1] == "windows" else "linux"
+            took = {name: int(seconds) for name, seconds in re.findall(r" time: (test_\w+(?:\.\w+)?) (\d+)\s*$", lines, re.M)}
+            if took:
+                seen.add(host)
+            compiled = _compiled(lines) if host in speeds else 1
+            if not compiled:
+                raise SystemExit(f"run_tests: run {run}: the log of {job} does not show how long the SDK took to compile")
+            if host in speeds:
+                speeds[host].append(compiled)
+            for name, seconds in took.items():
+                found[host].setdefault(name, []).append((seconds, compiled))
+        if seen != set(found):
+            raise SystemExit(f"run_tests: run {run} is no full Build of both systems and the live tests")
+        urls.append(subprocess.run(["gh", "run", "view", run, "--json", "url", "--jq", ".url"], cwd=ROOT, check=True, capture_output=True, text=True, timeout=60).stdout.strip())
+    middle = {"live": 1, **{host: statistics.median(all_of) for host, all_of in speeds.items()}}
     new = TIMES.with_suffix(".new")
-    new.write_text(json.dumps({"from": url, **{host: dict(sorted(took.items())) for host, took in found.items()}}, indent=2) + "\n", encoding="utf-8", newline="\n")
+    new.write_text(json.dumps({"from": urls, **{host: {name: round(statistics.median(seconds * middle[host] / compiled for seconds, compiled in took)) for name, took in sorted(names.items())}
+                                                for host, names in found.items()}}, indent=2) + "\n", encoding="utf-8", newline="\n")
     os.replace(new, TIMES)
 
 
@@ -247,7 +277,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--run", metavar="REPORT", help=argparse.SUPPRESS)
-    parser.add_argument("--times", metavar="RUN", help="take the times in tests/times.json from this full Build on GitHub")
+    parser.add_argument("--times", metavar="RUN", nargs="+", help="take the times in tests/times.json from these full Builds on GitHub")
     parser.add_argument("--shard", metavar="K/N", help="only the parts that computer K of N runs")
     parser.add_argument("modules", nargs="*", metavar="module")
     args = parser.parse_args()
