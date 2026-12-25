@@ -326,6 +326,8 @@ im_peer_result im_peer_create(im_peer_tree *tree, im_peer_id parent, const im_pe
     im_peer_id id = im_peer_make_id(tree->tree_token, slot->generation, idx);
     link_under_parent(tree, id, slot, parent);
     *out_id = id;
+    if (desc->owner_tree) *desc->owner_tree = tree;
+    if (desc->owner_id) *desc->owner_id = id;
 
     if (parent != IM_PEER_NONE) {
         im_peer_event ev;

@@ -249,11 +249,23 @@ static void test_repeat(void) {
     RUN(b, 10146u, 11000u, "");
     im_button_set_enabled(b, true, 11001u);
     RUN(b, 11001u, 12000u, "");
-    /* Hover repeats while the pointer is over it. */
+    /* As in WinUI, one IsPressed belongs to both keys: letting Enter go ends the repeat of a Space that is still down. */
+    im_button_set_repeat(b, true, 100u, 20u);
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_RETURN, 12000u);
+    (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 12010u);
+    LOG("click");
+    RUN(b, 12010u, 12135u, "12110 12130");
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_RETURN, 12136u);
+    RUN(b, 12136u, 12500u, "");
+    (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 12501u);
+    LOG("");
+    /* Hover repeats while the pointer is over it, and a lost focus changes nothing there (ButtonBase::OnLostFocus). */
     im_button_set_click_mode(b, IM_CLICK_HOVER);
     (void)mouse(b, MOVE, 50, 13000u);
     LOG("click");
-    RUN(b, 13000u, 13125u, "13100 13120");
+    RUN(b, 13000u, 13105u, "13100");
+    im_button_on_focus_lost(b, 13106u);
+    RUN(b, 13106u, 13125u, "13120");
     (void)mouse(b, MOVE, 300, 13126u);
     RUN(b, 13126u, 14000u, "");
     /* Release clicks at each tick and at the release. */
@@ -897,6 +909,123 @@ static void test_from_one_to_another(void) {
     im_tree_destroy(&tree);
 }
 
+/* What does not fit is cut at the room within border and padding, 12 units from each side, and begins at its edge. */
+static void test_too_wide(void) {
+    static const char words[] = "Alle Einstellungen dieses Fensters zuruecksetzen und danach neu beginnen";
+    if (!has_font) return;
+    im_tree tree;
+    CHECK(im_tree_init(&tree, heap));
+    tree.root = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
+    for (int way = 0; way < 16; way++) {
+        const im_fixed scale = (way & 8) ? 2 * IM_ONE : IM_ONE;
+        const bool rtl = (way & 1) != 0, icon = (way & 2) != 0, text = way % 8 != 7;
+        im_button *b = fresh((way & 4) ? IM_BUTTON_KIND_HYPERLINK : IM_BUTTON_KIND_STANDARD);
+        im_rect box;
+        im_node_set_flow_direction(tree.root, rtl ? IM_FLOW_RTL : IM_FLOW_LTR);
+        im_button_attach_node(b, tree.root, NULL);
+        b->underline = true;
+        paint(b, bare, scale, &box, 0u);
+        CHECK(im_button_set_label(b, &font, words, text ? sizeof words - 1u : 3u) && im_button_set_icon(b, icon ? IM_ICON_DELETE : IM_ICON_NONE));
+        paint(b, shown, scale, &box, 0u);
+        const int left = (box.left >> 16) + (12 * scale >> 16), right = (box.right >> 16) - (12 * scale >> 16);
+        int first = WIDE, last = -1;
+        for (int i = 0; i < WIDE * HIGH; i++) {
+            if (shown[i] == bare[i]) continue;
+            if (i % WIDE < first) first = i % WIDE;
+            if (i % WIDE > last) last = i % WIDE;
+        }
+        CHECK(first >= left && last < right);
+        if (text) CHECK(first <= left + 3 * (scale >> 16) && last >= right - 6 * (scale >> 16)); /* it fills the room */
+        /* No memory for the cut: no content, and nothing beside the button. */
+        room = 0;
+        paint(b, shown, scale, &box, 0u);
+        room = -1;
+        if (text) CHECK(!memcmp(shown, bare, sizeof shown));
+        im_button_destroy(b);
+    }
+    im_tree_destroy(&tree);
+}
+
+/* What a listener of the peers may do to a button and its command, each on memory of its own. */
+static im_command *heard_command;
+static void end_from_text(im_peer_tree *t, const im_peer_event *e, void *ctx) {
+    (void)t; (void)ctx;
+    if (e->kind != IM_PEER_EVENT_PROPERTY_CHANGED || e->property != IM_PEER_PROP_NAME || !heard_command) return;
+    im_command *c = heard_command;
+    heard_command = NULL;
+    im_command_destroy(c);
+    free(c);
+    say("ended");
+}
+static void end_from_child(im_peer_tree *t, const im_peer_event *e, void *ctx) {
+    (void)t;
+    if (e->kind == IM_PEER_EVENT_STRUCTURE_CHILD_ADDED) end_it((im_button *)ctx, NULL);
+}
+static void test_listeners(void) {
+    im_peer_tree peers, others;
+    im_peer_id root, id = IM_PEER_NONE;
+    im_peer_info info;
+    uint64_t listener = 0u;
+    const im_peer_desc window = {.role = IM_ROLE_WINDOW, .explicit_name = "window"};
+    CHECK(im_peer_tree_init(&peers, heap) == IM_PEER_OK && im_peer_tree_init(&others, heap) == IM_PEER_OK);
+    CHECK(im_peer_create(&peers, IM_PEER_NONE, &window, &root) == IM_PEER_OK);
+
+    /* A text of no length is not read. */
+    im_button *b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_set_label(b, NULL, "before", 6u) && im_button_create_peer(b, &peers, root, &id) == IM_PEER_OK);
+    char name[16];
+    size_t length = 9u;
+    char *open_end = malloc(1u);
+    *open_end = 'A';
+    CHECK(im_button_set_label(b, NULL, open_end, 0u) && im_peer_compute_name(&peers, id, name, sizeof name, &length) == IM_PEER_OK && !length);
+    free(open_end);
+
+    /* The command ends as its text is told. */
+    heard_command = malloc(sizeof *heard_command);
+    im_command_init(heard_command, heap);
+    CHECK(im_command_set_label(heard_command, "Go") && im_command_set_description(heard_command, "Why") && im_button_set_label(b, NULL, NULL, 0u));
+    CHECK(im_peer_add_listener(&peers, end_from_text, NULL, &listener) == IM_PEER_OK && im_button_set_command(b, heard_command, NULL, 0u));
+    CHECK(!b->command && !im_button_is_enabled(b) && im_peer_get_info(&peers, id, &info) == IM_PEER_OK && !info.help_text[0]);
+    LOG("ended");
+    CHECK(im_peer_remove_listener(&peers, listener) == IM_PEER_OK);
+    im_button_destroy(b);
+
+    /* The button ends as its peer is told, and no peer stays: the first one, and one in another tree. */
+    for (int way = 0; way < 2; way++) {
+        b = malloc(sizeof *b);
+        im_button_init_kind(b, IM_BUTTON_KIND_STANDARD, IM_BUTTON, &palette);
+        if (way) CHECK(im_button_create_peer(b, &others, IM_PEER_NONE, &id) == IM_PEER_OK);
+        CHECK(im_peer_add_listener(&peers, end_from_child, b, &listener) == IM_PEER_OK);
+        CHECK(im_button_create_peer(b, &peers, root, &id) == IM_PEER_ERR_REMOVED && id == IM_PEER_NONE);
+        LOG("gone");
+        CHECK(im_peer_get_info(&peers, root, &info) == IM_PEER_OK && !info.child_count && !others.live_count);
+        CHECK(im_peer_remove_listener(&peers, listener) == IM_PEER_OK);
+    }
+
+    /* A peer that cannot be had leaves the one before at work. */
+    b = fresh(IM_BUTTON_KIND_STANDARD);
+    CHECK(im_button_create_peer(b, &others, IM_PEER_NONE, &id) == IM_PEER_OK);
+    im_peer_id none;
+    CHECK(im_button_create_peer(b, &peers, (im_peer_id)12345u, &none) != IM_PEER_OK && im_peer_invoke(&others, id) == IM_PEER_OK);
+    LOG("click");
+
+    /* A command that is checkable no more takes its check along. */
+    im_command c;
+    im_command_init(&c, heap);
+    im_command_set_checkable(&c, true);
+    im_command_set_checked(&c, true);
+    im_button_destroy(b);
+    b = fresh(IM_BUTTON_KIND_TOGGLE);
+    im_peer_toggle_state state;
+    CHECK(im_button_create_peer(b, &others, IM_PEER_NONE, &id) == IM_PEER_OK && im_button_set_command(b, &c, NULL, 0u) && b->check == IM_BUTTON_ON);
+    im_command_set_checkable(&c, false);
+    CHECK(b->check == IM_BUTTON_OFF && !c.checked && im_peer_get_toggle_state(&others, id, &state) == IM_PEER_OK && state == IM_TOGGLE_STATE_OFF);
+    im_button_destroy(b);
+    im_command_destroy(&c);
+    im_peer_tree_destroy(&peers);
+    im_peer_tree_destroy(&others);
+}
+
 /* A button takes a kind or a state before and after it has a node and a peer. */
 static void end_from_peer(im_peer_tree *t, const im_peer_event *e, void *ctx) {
     (void)t;
@@ -980,7 +1109,9 @@ int main(int argc, char **argv) {
     test_peers();
     test_callbacks();
     test_drawing();
+    test_too_wide();
     test_from_one_to_another();
+    test_listeners();
     test_order();
     if (!bad) puts("button kinds: ok");
     return bad != 0;

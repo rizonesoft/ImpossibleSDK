@@ -217,7 +217,8 @@ bool im_button_scope_key(im_button_scope *scope, const im_input_event *ev, bool 
 /* Refresh the button's palette after a window theme or accent change. */
 bool im_button_refresh_theme(im_button *btn, const im_palette *window_palette, uint32_t now_ms);
 
-/* Cancel active keyboard/pointer press and repeat when focus moves to another control. */
+/* Cancel active keyboard/pointer press and repeat when focus moves to another control. In click mode Hover, where the
+   pointer alone presses, nothing changes, as in WinUI. */
 void im_button_on_focus_lost(im_button *btn, uint32_t now_ms);
 
 /* Clear or set pointer hover state when the pointer moves to another control. */

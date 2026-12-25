@@ -587,6 +587,10 @@ typedef struct im_peer_desc {
     const im_peer_pattern_ops *pattern_ops;
     IM_CONTEXT void *pattern_ctx;
     void (*on_removed)(im_peer_tree *tree, im_peer_id id, IM_CONTEXT void *ctx);
+    /* Where the owner keeps the peer's tree and id, or NULL. Both are written before anyone hears of the new peer, so an
+       owner that a listener destroys then can remove it. */
+    struct im_peer_tree **owner_tree;
+    im_peer_id *owner_id;
 } im_peer_desc;
 
 /* Read-only snapshot of a peer's core metadata and effective state. */

@@ -1,6 +1,7 @@
 /* Impossible UI: the button in its four kinds. Portable. The sources it is ported from are named in button.h. */
 #include "controls/button.h"
 #include "command.h"
+#include "layer.h"
 #include "text.h"
 
 static im_fixed btn_scaled(im_fixed value, im_fixed scale) {
@@ -219,7 +220,7 @@ static void tell_peer_text(im_button *btn) {
     if (!has_peer(btn)) return;
     size_t len = 0u;
     const char *label = shown_label(btn, &len);
-    (void)im_peer_set_content(btn->peer_tree, btn->peer_id, label ? label : "", len);
+    (void)im_peer_set_content(btn->peer_tree, btn->peer_id, label && len ? label : "", len); /* no length means a text that ends itself */
 }
 
 static void tell_peer_enabled(im_button *btn) {
@@ -546,7 +547,7 @@ static void on_command(im_command *command, uint32_t changed, IM_CONTEXT void *c
         if (!g.destroyed && btn->command == command && (changed & IM_CMD_CHANGED_DESCRIPTION) && has_peer(btn)) {
             (void)im_peer_set_help_text(btn->peer_tree, btn->peer_id, command->description, text_length(command->description));
         }
-        if (!g.destroyed && btn->command == command && (changed & IM_CMD_CHANGED_CHECKED) && command->checkable &&
+        if (!g.destroyed && btn->command == command && (changed & IM_CMD_CHANGED_CHECKED) && /* also: checkable no more */
             command->checked != (btn->check == IM_BUTTON_ON)) {
             (void)change_check(btn, command->checked ? IM_BUTTON_ON : IM_BUTTON_OFF, 0u, false);
         }
@@ -573,8 +574,8 @@ bool im_button_set_command(im_button *btn, im_command *command, IM_CONTEXT void 
         btn->command_can_run = can_run;
         enabled_changed(btn, now_ms);
         if (!g.destroyed) tell_peer_text(btn);
-        if (!g.destroyed && has_peer(btn)) {
-            const char *why = command ? command->description : "";
+        if (!g.destroyed && has_peer(btn)) { /* a listener that heard of the text may have ended the command */
+            const char *why = btn->command ? btn->command->description : "";
             (void)im_peer_set_help_text(btn->peer_tree, btn->peer_id, why, text_length(why));
         }
         if (!g.destroyed && command && btn->command == command && command->checkable) {
@@ -598,6 +599,7 @@ bool im_button_refresh_theme(im_button *btn, const im_palette *window_palette, u
     return im_engine_states_refresh_theme(&btn->sm, window_palette, now_ms);
 }
 
+/* In Hover mode the pointer alone presses, so the focus changes nothing (ButtonBase::OnLostFocus). */
 void im_button_on_focus_lost(im_button *btn, uint32_t now_ms) {
     if (!btn || btn->click_mode == IM_CLICK_HOVER) return;
     end_press(btn);
@@ -830,6 +832,31 @@ static void draw_plate(im_surface *surface, im_rect text) {
     im_fill_argb(surface, text, (im_radii){ 0, 0, 0, 0 }, surface->palette.slot[IM_SLOT_COLOR_WINDOW]);
 }
 
+/* The text of a button from left on, in the middle of the room, with the plate of a contrast theme and the line under a link. */
+static void draw_text(const im_button *btn, im_surface *surface, im_allocator alloc, const im_text_layout *layout, const im_text_style *style,
+                      im_fixed left, im_rect bounds) {
+    const bool contrast = surface->palette.theme == IM_CONTRAST;
+    im_fixed y = btn_whole(bounds.top + (bounds.bottom - bounds.top - layout->height) / 2);
+    if (contrast && layout->line_count > 0u) {
+        const im_fixed from = left + layout->lines[0].x;
+        draw_plate(surface, (im_rect){ from, y, from + layout->lines[0].width, y + layout->height });
+    }
+    (void)im_text_layout_draw(surface, alloc, layout, style, left, y);
+    if (btn->kind == IM_BUTTON_KIND_HYPERLINK && layout->line_count > 0u &&
+        (btn->underline || contrast)) {
+        const im_text_line *line = &layout->lines[0];
+        im_fixed thick = im_font_scale_units(btn->font, btn->font->metrics.underline_thickness, style->font_size);
+        if (thick < 1) thick = 1; /* thinner than a pixel is a fainter pixel, as WinUI draws it */
+        im_rect under;
+        under.left = left + line->x;
+        under.right = under.left + line->width;
+        under.top = btn_whole(y + line->y + line->baseline -
+                              im_font_scale_units(btn->font, btn->font->metrics.underline_position, style->font_size));
+        under.bottom = under.top + thick;
+        im_fill_argb(surface, under, (im_radii){ 0, 0, 0, 0 }, style->color);
+    }
+}
+
 /* The symbol and the label in the middle of the button, the symbol first in reading order. */
 static void draw_content(const im_button *btn, im_surface *surface, im_rect bounds, im_allocator alloc, uint32_t now_ms) {
     size_t len = 0u;
@@ -849,6 +876,7 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
     }
     /* The middle is the one of the room within the padding, which is a unit more below than above. */
     const im_fixed *padding = im_value(&surface->palette, IM_VALUE_ButtonPadding);
+    const im_rect whole = bounds;
     bounds.top += btn_scaled(padding[1], surface->scale);
     bounds.bottom -= btn_scaled(padding[3], surface->scale);
     im_fixed side = has_icon ? btn_whole(btn_scaled(16 * IM_ONE, surface->scale)) : 0;
@@ -870,6 +898,30 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
     if (has_text && !im_text_layout_build(&layout, alloc, label, len, &style)) return;
     im_fixed text_width = has_text ? layout.width : 0;
     im_fixed left = bounds.left + (has_icon ? btn_whole((bounds.right - bounds.left - side - gap - text_width) / 2) : 0);
+    /* What is wider than the room within border and padding begins at its edge and is cut at both (ContentPresenter::
+       ArrangeOverride), and nothing is drawn outside of the button. */
+    const im_fixed *border = im_value(&surface->palette, IM_VALUE_ButtonBorderThemeThickness);
+    im_rect inner = bounds;
+    inner.top = whole.top;
+    inner.bottom = whole.bottom;
+    inner.left += btn_whole(btn_scaled(border[0] + padding[rtl ? 2 : 0], surface->scale));
+    inner.right -= btn_whole(btn_scaled(border[2] + padding[rtl ? 0 : 2], surface->scale));
+    const bool cut = side + gap + text_width > inner.right - inner.left + IM_ONE; /* a part of a pixel is rounding */
+    im_layer_ctx own;
+    const bool own_layers = cut && !surface->layers;
+    if (cut) {
+        bool ready = inner.right > inner.left && (!own_layers || im_layer_init(&own, surface, alloc, 0u));
+        if (ready && !im_layer_push_clip_rect(surface->layers, inner)) {
+            if (own_layers) im_layer_destroy(&own);
+            ready = false;
+        }
+        if (!ready) {
+            if (has_text) im_text_layout_destroy(&layout);
+            return;
+        }
+        left = rtl ? inner.right - side - gap - text_width : inner.left;
+        if (!has_icon && layout.line_count > 0u) left -= layout.lines[0].x;
+    }
     if (has_icon) {
         /* im_icon_draw takes units, and this place is whole pixels. */
         im_rect box;
@@ -880,27 +932,12 @@ static void draw_content(const im_button *btn, im_surface *surface, im_rect boun
         (void)im_icon_draw(surface, alloc, icon, IM_ICON_REGULAR, box, fg, fg, rtl);
         if (!rtl) left += side + gap;
     }
-    if (!has_text) return;
-    im_fixed y = btn_whole(bounds.top + (bounds.bottom - bounds.top - layout.height) / 2);
-    if (contrast && layout.line_count > 0u) {
-        const im_fixed from = left + layout.lines[0].x;
-        draw_plate(surface, (im_rect){ from, y, from + layout.lines[0].width, y + layout.height });
+    if (has_text) draw_text(btn, surface, alloc, &layout, &style, left, bounds);
+    if (cut) {
+        im_layer_pop_clip(surface->layers);
+        if (own_layers) im_layer_destroy(&own);
     }
-    (void)im_text_layout_draw(surface, alloc, &layout, &style, left, y);
-    if (btn->kind == IM_BUTTON_KIND_HYPERLINK && layout.line_count > 0u &&
-        (btn->underline || contrast)) {
-        const im_text_line *line = &layout.lines[0];
-        im_fixed thick = im_font_scale_units(btn->font, btn->font->metrics.underline_thickness, style.font_size);
-        if (thick < 1) thick = 1; /* thinner than a pixel is a fainter pixel, as WinUI draws it */
-        im_rect under;
-        under.left = left + line->x;
-        under.right = under.left + line->width;
-        under.top = btn_whole(y + line->y + line->baseline -
-                              im_font_scale_units(btn->font, btn->font->metrics.underline_position, style.font_size));
-        under.bottom = under.top + thick;
-        im_fill_argb(surface, under, (im_radii){ 0, 0, 0, 0 }, text_color);
-    }
-    im_text_layout_destroy(&layout);
+    if (has_text) im_text_layout_destroy(&layout);
 }
 
 void im_button_draw(const im_button *btn, im_surface *surface, im_rect bounds,
@@ -976,6 +1013,8 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
         }
         old_tree = btn->peer_tree;
         old_id = btn->peer_id;
+        /* The one before is on its own from here: a listener of the new one may destroy the button. */
+        (void)im_peer_set_patterns(old_tree, old_id, IM_PAT_NONE, NULL, NULL);
     }
     im_peer_desc desc;
     for (size_t i = 0u; i < sizeof(desc); i++) ((unsigned char *)&desc)[i] = 0u;
@@ -997,21 +1036,14 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
     desc.pattern_ops = &g_button_peer_ops;
     desc.pattern_ctx = btn;
     desc.on_removed = btn_peer_on_removed;
+    desc.owner_tree = &btn->peer_tree;
+    desc.owner_id = &btn->peer_id;
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
+    if (old_tree && (r == IM_PEER_OK || r == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old_id);
+    else if (old_tree) (void)im_peer_set_patterns(old_tree, old_id, desc.pattern_mask, &g_button_peer_ops, btn); /* it stays */
     if (r != IM_PEER_OK) return r;
-    btn->peer_tree = tree;
-    btn->peer_id = id;
-    if (old_tree && old_id != IM_PEER_NONE) {
-        (void)im_peer_remove(old_tree, old_id);
-        if (!im_peer_is_alive(tree, id)) {
-            if (btn->peer_tree == tree && btn->peer_id == id) {
-                btn->peer_tree = NULL;
-                btn->peer_id = IM_PEER_NONE;
-            }
-            return IM_PEER_ERR_REMOVED;
-        }
-    }
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the button may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

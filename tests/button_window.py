@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parent.parent
 COMMON = ("Normal", "PointerOver", "Pressed", "Disabled")
 CHECKED = tuple(kind + state for kind in ("Checked", "Indeterminate") for state in ("", "PointerOver", "Pressed", "Disabled"))
 STATES = {"RepeatButton": COMMON, "ToggleButton": COMMON + CHECKED, "HyperlinkButton": COMMON}
-LOOKS = ("button-Symbol", "button-SymbolLabel", "button-SymbolLabelRtl", "repeat_button-Focus", "toggle_button-Focus", "hyperlink_button-Focus")
+LOOKS = ("button-Symbol", "button-SymbolLabel", "button-SymbolLabelRtl", "button-LongLabel", "button-LongLabelRtl",
+         "repeat_button-Focus", "toggle_button-Focus", "hyperlink_button-Focus")
 PEERS = {"Button": ("Button", "Invoke", "controls:Button", "Button"), "RepeatButton": ("Button", "Invoke", "controls:RepeatButton", "RepeatButton"),
          "ToggleButton": ("Button", "Toggle", "controls:ToggleButton", "ToggleButton"),
          "HyperlinkButton": ("Hyperlink", "Invoke", "controls:HyperlinkButton", "Hyperlink")}
@@ -107,6 +108,9 @@ def _box(rect, scale, width, height, grow):
             min(width, round((rect["X"] + rect["Width"]) * scale) + grow), min(height, round((rect["Y"] + rect["Height"]) * scale) + grow))
 
 
+# What _unlike may find at a scale. Measured on 144 pictures of WinUI on 2026-12-25, the worst was 0.23, 0.20, 0.12 and 0.09. A letter that is not
+# there came to 0.37 and more, and a stroke across the letters at 200 and 300 % to 0.21 and more.
+UNLIKE = {1.0: 0.30, 1.5: 0.26, 2.0: 0.17, 3.0: 0.13}
 STRAIGHT = 1  # EDGE_LIMIT of tests/test_ui.py
 
 
@@ -139,6 +143,39 @@ def _ink(pixels, width, box):
     return ground, ink, place
 
 
+def _unlike(real, theirs, own, ours, width, box, scale, enough):
+    """The largest difference of ink in any square of three units, from 0 (the same) to 1 (full in one picture and empty in the other). Each
+    pixel counts by how far it is on the way from the ground to the ink. The own picture is laid over WinUI's where the ink begins, or a
+    pixel beside that when this is more than enough: two rasterizers put the same edge on another part of a pixel, which leaves the ink of a square nearly as it is."""
+    left, top, right, bottom = box
+    wide, high, side = right - left, bottom - top, max(2, round(3 * scale))
+
+    def shares(pixels, ground, ink):
+        way = [ink[c] - ground[c] for c in range(3)]
+        length = sum(w * w for w in way)
+        return {(x, y): min(1.0, max(0.0, sum((pixels[((y + top) * width + x + left) * 4 + c] - ground[c]) * way[c] for c in range(3)) / length))
+                for y in range(high) for x in range(wide)}
+
+    def worst(right_by, down_by):
+        sums = [[0.0] * (wide + 1)]
+        for y in range(high):
+            row, line = 0.0, [0.0]
+            for x in range(wide):
+                row += one[x, y] - two.get((x + right_by, y + down_by), 0.0)
+                line.append(sums[y][x + 1] + row)
+            sums.append(line)
+        return max(abs(sums[y + side][x + side] - sums[y][x + side] - sums[y + side][x] + sums[y][x])
+                   for y in range(high - side + 1) for x in range(wide - side + 1)) / side ** 2
+    one, two = shares(real, *theirs[:2]), shares(own, *ours[:2])
+    across, down = ours[2][0] - theirs[2][0], ours[2][1] - theirs[2][1]
+    least = worst(across, down)
+    for x, y in ((x, y) for x in (0, -1, 1) for y in (0, -1, 1) if x or y):
+        if least <= enough:
+            break
+        least = min(least, worst(across + x, down + y))
+    return least
+
+
 def check_pixels(spec, real, own, record):
     """A button under the pointer is five levels from one at rest, so these limits are narrower than that.
     Around the content all but the round corners is WinUI's, and the symbol and the text have its ink, its ground and its place."""
@@ -164,6 +201,9 @@ def check_pixels(spec, real, own, record):
             rows = [[sum(_far(p, ground) * 7 > _far(ink, ground) * 4 for x in range(box[0], box[2]) for p in [pixels[(y * width + x) * 4:][:3]])
                      for y in range(box[1], box[3])] for pixels, (ground, ink, _) in ((own, ours), (real, theirs))]
             raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]} (ink by row from {box[1]}: {rows[0]}, WinUI {rows[1]})")
+        unlike = _unlike(real, theirs, own, ours, width, box, scale, UNLIKE[scale])
+        if unlike > UNLIKE[scale]:
+            raise AssertionError(f"{cid}: the {name} has other strokes than WinUI's: {unlike:.2f} of a square of three units, at most {UNLIKE[scale]}")
     check_around(spec, real, own, inside)
 
 
@@ -212,6 +252,16 @@ def check_around(spec, real, own, inside=frozenset()):
                 wrong.append((x, y))
             elif far > 3:
                 bent.append((x, y))
+    # A pixel of an arc is a mix of what is on both sides of it. With no fill and in no contrast theme these are close: 34 levels at most were
+    # measured. Beside a fill of the accent it was up to 0.58 of the way from the ground to the fill.
+    ground = pixel(own, 0, 0)
+    contrast = max(_far(pixel(own, x, y), ground) for y in range(top, height - top) for x in range(left, left + arc))
+    filled = _far(pixel(own, left + arc, height // 2), ground) > 60 or spec.get("theme") == "Contrast"
+    most_bent = max(40, 0.65 * contrast) if filled else 40
+    broken = [(x, y) for x, y in bent if _far(pixel(real, x, y), pixel(own, x, y)) > most_bent]
+    if broken and not wrong:
+        x, y = broken[0]
+        raise AssertionError(f"{cid}: a corner is broken at {broken[:4]}: WinUI {tuple(pixel(real, x, y))}, SDK {tuple(pixel(own, x, y))}, at most {most_bent:.0f} apart")
     if wrong or len(bent) > (80 if spec.get("script") else 50) * scale:
         rows = {}
         for x, y in wrong or bent:

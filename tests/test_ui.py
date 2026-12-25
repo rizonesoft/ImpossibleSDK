@@ -4441,7 +4441,7 @@ class Drawing(unittest.TestCase):
         import button_window as bw
         inputs = ref_run.load_case_specs(ROOT / "reference/cases/buttons.json")
         rows = [r for r in bw.state_matrix(inputs) if r["scale"] == 2]
-        self.assertEqual(len(rows), 26 * 3)
+        self.assertEqual(len(rows), 28 * 3)
         for node in (n for spec in inputs.values() for n in bw._nodes(spec) if n["control"] == "PathIcon"):
             self.assertEqual((node["properties"]["Width"], node["properties"]["Data"]), bw.symbol(1))
         colors = ["FF0078D4", "FF4CC2FF", "FF60CDFF", "FF99EBFF", "FF005FB8", "FF003E92", "FF001A68"]
