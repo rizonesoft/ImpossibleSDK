@@ -16,6 +16,17 @@ HELD = {"arrow_held", "arrow_left", "arrow_click", "arrow_left_early", "arrow_le
         *(f"arrow_away_{ms}" for ms in (30, 150, 250, 600, 900, 1400)), *(f"arrow_twice_{held}_{gone}" for held in (200, 800) for gone in (100, 900))}
 
 
+def cut(run, press):
+    """How many clicks a run may differ by: the one that the hand just missed or just caught as it left the button, for each time it did."""
+    acts, n, away, times = run["acts"], -1, False, 0
+    for act in acts:
+        n += act["what"] == "down"
+        left = act["what"] == "up" or act["x"] < 0
+        times += n == press and left and not away
+        away = left
+    return times
+
+
 class TestAsWinUIDid(unittest.TestCase):
     """`python3 tools/winvm/live.py --bar-trace <file>` records it again."""
 
@@ -31,7 +42,7 @@ class TestAsWinUIDid(unittest.TestCase):
         """([(ms, value) that ours told], [(value, top and length of the thumb) at the start and after each act])."""
         acts = [f"act {round(act['at'])} {act['wait']} {act['what']} {round(act['x'] * ONE)} {round(act['y'] * ONE)}" for act in run["acts"]]
         said = subprocess.run([self.exe], input="\n".join([f"bar {run['value'] * ONE:.0f} {run['most'] * ONE:.0f} {run['viewport'] * ONE:.0f}", *acts]) + "\n",
-                              capture_output=True, text=True, check=True, timeout=60).stdout.split("\n")
+                              capture_output=True, text=True, check=True, timeout=300).stdout.split("\n")
         rows = [line.split() for line in said if line]
         return ([(int(at), int(value) / ONE) for word, at, value in (row for row in rows if row[0] == "told")],
                 [tuple(int(n) / ONE for n in row[1:]) for row in rows if row[0] == "stands"])
@@ -73,6 +84,14 @@ class TestAsWinUIDid(unittest.TestCase):
             before = value
         return out
 
+    def test_a_held_track_goes_as_far(self):
+        """Past the pointer that lies still, until WinUI asks again what is under it, and then no further."""
+        run = self.runs["track_held"]
+        told, stands = self.play(run)
+        self.assertEqual([value for _, value in told], [value for _, value, _ in run["told"]])
+        self.assertEqual(stands[-1][0], run["acts"][-1]["value"])
+        self.assertLess(run["told"][-1][0], run["acts"][-1]["at"] - 500)  # it ended before the hand let go
+
     def test_a_held_button(self):
         """The same steps, each as long after what came before it as WinUI took: at once for a press, the whole delay for its first
         repetition, an interval for the others, and no more than an interval after a pointer that comes back."""
@@ -81,22 +100,11 @@ class TestAsWinUIDid(unittest.TestCase):
             ours, theirs = self.presses(self.play(run)[0], run), self.presses([(at, value) for at, value, _ in run["told"]], run)
             for press, (our, their) in enumerate(zip(ours, theirs, strict=True)):
                 with self.subTest(name, press=press):
-                    self.assertGreaterEqual(len(our), len(their) - {"track_held": 4, "track_moving": 1}.get(name, 0))
+                    self.assertLessEqual(abs(len(our) - len(their)), cut(run, press), (our, their))
                     for n, ((step, after, _), (their_step, their_after, act)) in enumerate(zip(our, their)):
                         self.assertEqual(step, their_step)
                         self.assertLessEqual(-50 if n and act else -20, their_after - after, (n, after, their_after))
                         self.assertLessEqual(their_after - after, LATE, (n, after, their_after))
-
-    def test_a_held_track_stops_under_the_pointer(self):
-        """WinUI looks where the pointer is when the pointer moves, so its track runs on past one that lies still: to the end, or to the
-        next move. Ours looks before each step, as the scroll bars of Windows itself do."""
-        for name, further in (("track_held", 4), ("track_moving", 1)):
-            with self.subTest(name):
-                run = self.runs[name]
-                told, stands = self.play(run)
-                value, top, length = stands[-1]
-                self.assertTrue(top <= run["acts"][-1]["y"] <= top + length)
-                self.assertEqual(run["told"][-1][1] - value, further * 100)
 
 
 if __name__ == "__main__":

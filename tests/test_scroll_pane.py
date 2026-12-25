@@ -13,7 +13,7 @@ from test_control_scroll_view import built
 class TestScrollPane(unittest.TestCase):
     def test_every_way_of_scrolling_moves_the_view_and_its_bars(self):
         with tempfile.TemporaryDirectory() as folder:
-            ran = private_desktop.run([str(built("scroll_pane", folder))], capture_output=True, text=True, timeout=300)
+            ran = private_desktop.run([str(built("scroll_pane", folder)), str(ROOT / "fonts/selawk.ttf")], capture_output=True, text=True, timeout=300)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 

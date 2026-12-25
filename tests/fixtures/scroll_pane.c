@@ -121,6 +121,30 @@ static int one_offset(void) {
     return 0;
 }
 
+/* A drag also ends without the pointer: the bar went, or may not be moved any more. */
+static int drag_without_end(void) {
+    for (int way = 0; way < 3; ++way) {
+        im_scroll_pane p;
+        im_appearance look;
+        double x, y;
+        made(&p, &look);
+        send(&p, IM_INPUT_POINTER_MOVE, 395, 100, 0);
+        CHECK(middle(&p, Y, IM_SCROLL_BAR_THUMB, &x, &y) && send(&p, IM_INPUT_POINTER_DOWN, x, y, 0) && p.view.dragging_bar);
+        if (way == 0) im_scroll_pane_layout(&p, (im_rect){0, 0, D(400), D(200)}, D(800), D(100), IM_ONE, 10);
+        else if (way == 1) im_scroll_pane_set_enabled(&p, false, 10);
+        else {
+            p.view.scroller.axis[Y].enabled = false;
+            CHECK(im_scroll_pane_step(&p, 10)); /* there is a next frame, in which the bars begin to go */
+        }
+        CHECK(!p.view.dragging_bar && !p.bars[Y].pressed);
+        send(&p, IM_INPUT_POINTER_LEAVE, 0, 0, 20);
+        (void)settle(&p, 20);
+        CHECK(p.bars[X].mode == IM_SCROLL_BAR_NO_INDICATOR);
+        im_scroll_pane_destroy(&p);
+    }
+    return 0;
+}
+
 static int settings(void) {
     im_scroll_pane p;
     im_appearance look;
@@ -154,6 +178,53 @@ static int settings(void) {
 
 static im_scroll_pane *doomed;
 static int endings, wait_for;
+
+static int room = -1; /* how many allocations there still are, or as many as wanted */
+
+static void *allocate_some(void *ctx, size_t size) {
+    (void)ctx;
+    if (!room) return NULL;
+    if (room > 0) --room;
+    return malloc(size);
+}
+
+static void *resize_some(void *ctx, void *p, size_t old, size_t size) {
+    (void)old;
+    if (!p) return allocate_some(ctx, size);
+    if (!room) return NULL;
+    if (room > 0) --room;
+    return realloc(p, size);
+}
+
+/* Without memory for a part of it there is no peer at all, it is said, and the next call may have it. */
+static int no_memory(void) {
+    const im_allocator some = {allocate_some, resize_some, release, NULL};
+    int failed = 0;
+    for (int n = 0;; ++n) {
+        im_scroll_pane p;
+        im_appearance look;
+        im_peer_tree tree;
+        im_peer_id view = 99, bars[4];
+        uint32_t count = 0;
+        made(&p, &look);
+        room = -1;
+        CHECK(im_peer_tree_init(&tree, some) == IM_PEER_OK);
+        room = n;
+        const im_peer_result r = im_scroll_pane_create_peer(&p, &tree, IM_PEER_NONE, &view);
+        room = -1;
+        if (r != IM_PEER_OK) {
+            ++failed;
+            CHECK(view == IM_PEER_NONE && !p.view.peer_tree && !p.bars[X].peer_tree && !p.bars[Y].peer_tree && !p.ended);
+            CHECK(im_scroll_pane_create_peer(&p, &tree, IM_PEER_NONE, &view) == IM_PEER_OK);
+        }
+        CHECK(im_peer_get_children(&tree, view, bars, 4, &count) == IM_PEER_OK && count == 2);
+        im_scroll_pane_destroy(&p);
+        im_peer_tree_destroy(&tree);
+        if (r == IM_PEER_OK) break;
+    }
+    CHECK(failed > 5);
+    return 0;
+}
 
 static void end_when_told(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
     (void)tree;
@@ -199,6 +270,41 @@ static int automation(void) {
     im_scroll_pane_destroy(&p);
     CHECK(!im_peer_is_alive(&tree, view) && !im_peer_is_alive(&tree, bars[0]));
     im_peer_tree_destroy(&tree);
+    return 0;
+}
+
+static im_scroll_view *doomed_view;
+
+static void end_view(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
+    (void)tree;
+    (void)ev;
+    (void)ctx;
+    im_scroll_view *v = doomed_view;
+    doomed_view = NULL;
+    if (!v) return;
+    im_scroll_view_destroy(v);
+    memset(v, 0xA5, sizeof(*v));
+}
+
+/* From one tree to another: whoever hears that the old peer went may destroy the view. */
+static int another_tree(void) {
+    im_appearance look;
+    im_scroll_view v;
+    im_peer_tree a, b;
+    im_peer_id root, id, other;
+    uint64_t listener;
+    const im_peer_desc window = {.role = IM_ROLE_WINDOW};
+    im_appearance_defaults(&look);
+    im_scroll_view_init(&v, &look.palette);
+    CHECK(im_peer_tree_init(&a, heap) == IM_PEER_OK && im_peer_tree_init(&b, heap) == IM_PEER_OK && im_peer_create(&a, IM_PEER_NONE, &window, &root) == IM_PEER_OK);
+    CHECK(im_scroll_view_create_peer(&v, &a, root, &id) == IM_PEER_OK && im_scroll_view_create_peer(&v, &b, IM_PEER_NONE, &other) == IM_PEER_OK);
+    CHECK(!im_peer_is_alive(&a, id) && im_peer_is_alive(&b, other) && v.peer_tree == &b && !v.ended);
+    CHECK(im_scroll_view_create_peer(&v, &a, root, &id) == IM_PEER_OK && im_peer_add_listener(&a, end_view, NULL, &listener) == IM_PEER_OK);
+    doomed_view = &v;
+    CHECK(im_scroll_view_create_peer(&v, &b, IM_PEER_NONE, &other) == IM_PEER_ERR_REMOVED && other == IM_PEER_NONE && !doomed_view);
+    for (size_t i = 0; i < sizeof(v); ++i) CHECK(((const unsigned char *)&v)[i] == 0xA5);
+    im_peer_tree_destroy(&a);
+    im_peer_tree_destroy(&b);
     return 0;
 }
 
@@ -269,20 +375,89 @@ static unsigned long long picture(gallery_scroll *page, const im_appearance *loo
     return sum;
 }
 
+/* Draws as a window on a slow machine does, four frames a second, until the page says that nothing moves. The last picture is then the one that stays. */
+static uint32_t shown(gallery_scroll *page, const im_appearance *look, uint32_t now, unsigned long long *out) {
+    im_surface s = {.pixels = canvas, .width = 480, .height = 360, .stride = 480, .scale = IM_ONE, .palette = look->palette};
+    for (int i = 0; i < 100; ++i, now += 250) {
+        memset(canvas, 0, sizeof(canvas));
+        if (!gallery_scroll_draw(page, &s, now)) break;
+    }
+    unsigned long long sum = 1469598103934665603ull;
+    for (size_t i = 0; i < sizeof(canvas) / 4; ++i) sum = (sum ^ canvas[i]) * 1099511628211ull;
+    *out = sum;
+    return now;
+}
+
+/* Each way to scroll, on the page itself: the offset goes on, the bars go along, and the last frame shows where it ended. */
+static int ways(gallery_scroll *page, const im_appearance *look) {
+    enum { WHEEL, FINGER, KEY, ARROW, TRACK, THUMB, READER, ACROSS, WAYS };
+    im_scroll_pane *p = &page->pane;
+    uint32_t now = 1000;
+    for (int way = 0; way < WAYS; ++way) {
+        unsigned long long before, after;
+        double x = 100, y = 200;
+        const int axis = way == ACROSS ? X : Y;
+        (void)im_scroll_pane_scroll_to(p, 0, 0, 0u, now);
+        send(p, IM_INPUT_POINTER_LEAVE, 0, 0, now);
+        now = shown(page, look, now, &before);
+        CHECK(!offset(p, X) && !offset(p, Y));
+        im_input_event e = {.pointer_id = 7, .timestamp_ms = now, .dev_x = D(x), .dev_y = D(y)};
+        if (way == WHEEL) {
+            e.kind = IM_INPUT_POINTER_WHEEL;
+            e.wheel_dy = -120;
+            CHECK(im_scroll_pane_on_event(p, &e));
+        } else if (way == FINGER) {
+            e.device = IM_DEVICE_TOUCH;
+            e.kind = IM_INPUT_POINTER_DOWN;
+            (void)im_scroll_pane_on_event(p, &e);
+            e.kind = IM_INPUT_POINTER_MOVE;
+            for (int i = 1; i <= 10; ++i) {
+                e.dev_y = D(y - 10 * i);
+                e.timestamp_ms = now += 16;
+                (void)im_scroll_pane_on_event(p, &e);
+            }
+            CHECK(offset(p, Y) > D(50) && p->bars[Y].mode == IM_SCROLL_BAR_TOUCH_INDICATOR);
+            e.kind = IM_INPUT_POINTER_UP;
+            (void)im_scroll_pane_on_event(p, &e);
+        } else if (way == KEY) {
+            CHECK(key(p, 0x22, now));
+        } else if (way == READER) {
+            im_peer_id bar = p->bars[Y].peer_id;
+            CHECK(bar && im_peer_range_set_value(&page->peers, bar, D(300)) == IM_PEER_OK && offset(p, Y) == D(300));
+        } else {
+            const im_scroll_bar_part part = way == ARROW ? IM_SCROLL_BAR_SMALL_INCREASE : way == THUMB ? IM_SCROLL_BAR_THUMB : IM_SCROLL_BAR_LARGE_INCREASE;
+            send(p, IM_INPUT_POINTER_MOVE, 200, 200, now);
+            CHECK(middle(p, axis, part, &x, &y) && send(p, IM_INPUT_POINTER_DOWN, x, y, now));
+            if (way == THUMB) CHECK(send(p, IM_INPUT_POINTER_MOVE, x, y + 60, now + 10));
+            send(p, IM_INPUT_POINTER_UP, x, y + (way == THUMB ? 60 : 0), now + 20);
+            send(p, IM_INPUT_POINTER_LEAVE, 0, 0, now + 20);
+            now += 20;
+        }
+        now = shown(page, look, now, &after);
+        printf("way %d: %d\n", way, offset(p, axis) / IM_ONE);
+        CHECK(offset(p, axis) > 0 && !offset(p, !axis) && agree(p) && after != before);
+        CHECK(after == picture(page, look, now + 5000)); /* nothing was still to be shown */
+    }
+    return 0;
+}
+
 /* The page as a user has it: what is on the screen changes with each way of scrolling, and with the setting. */
-static int gallery(void) {
+static int gallery(const im_font *font) {
     static gallery_scroll page;
     im_appearance look;
     im_appearance_defaults(&look);
     look.palette.theme = IM_LIGHT;
-    CHECK(gallery_scroll_open(&page, heap, &look, NULL));
+    CHECK(gallery_scroll_open(&page, heap, &look, font));
     im_scroll_pane *p = &page.pane;
     CHECK(im_scroller_max(&p->view.scroller, Y) > D(900) && im_scroller_max(&p->view.scroller, X) > D(400));
     const unsigned long long rest = picture(&page, &look, 0);
     CHECK(rest == picture(&page, &look, 0));
-    const im_input_event wheel = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(100), .dev_y = D(100), .wheel_dy = -120, .timestamp_ms = 10};
+    if (ways(&page, &look)) return 1;
+    (void)im_scroll_pane_scroll_to(p, 0, 0, 0u, 300000);
+    CHECK(rest == picture(&page, &look, settle(p, 300000)));
+    const im_input_event wheel = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(100), .dev_y = D(100), .wheel_dy = -120, .timestamp_ms = 400000};
     CHECK(im_scroll_pane_on_event(p, &wheel));
-    uint32_t now = settle(p, 10);
+    uint32_t now = settle(p, 400000);
     const unsigned long long turned = picture(&page, &look, now);
     CHECK(turned != rest && offset(p, Y) > 0);
     CHECK(im_scroll_pane_scroll_to(p, 0, 0, 0u, now));
@@ -304,7 +479,12 @@ static int gallery(void) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    static uint8_t bytes[1 << 20];
+    static im_font font;
+    FILE *file = argc > 1 ? fopen(argv[1], "rb") : NULL;
+    if (!file || !im_font_init(&font, bytes, fread(bytes, 1, sizeof bytes, file))) return 2;
+    fclose(file);
     im_scroll_pane_init(NULL, NULL);
-    return one_offset() || settings() || automation() || endings_of_a_pane() || gallery();
+    return one_offset() || drag_without_end() || settings() || automation() || no_memory() || another_tree() || endings_of_a_pane() || gallery(&font);
 }

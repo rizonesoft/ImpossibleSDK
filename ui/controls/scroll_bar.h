@@ -29,6 +29,7 @@ extern "C" {
 /* RepeatButton: how long a press waits before it goes on, and how fast it goes on. */
 #define IM_SCROLL_BAR_DELAY_MS 500u
 #define IM_SCROLL_BAR_INTERVAL_MS 50u
+#define IM_SCROLL_BAR_LOOK_MS 500u     /* xcpcore.cpp, MIN_POINTER_REPLAY_PERIOD_IN_MS: how often it is asked what lies under a pointer that is still */
 
 /* How the bar is shown: not at all, the line that touch shows, or the one that the mouse can use. */
 typedef enum im_scroll_bar_mode {
@@ -77,8 +78,9 @@ typedef struct im_scroll_bar {
     im_fixed drag_from, drag_value;
     uint32_t press_ms;         /* when the held button was pressed (or re-entered) */
     uint32_t next_ms;          /* when a held button goes on */
+    uint32_t look_ms;          /* when it was last asked what lies under the pointer */
     void (*scrolled)(struct im_scroll_bar *ctl, im_fixed value, IM_CONTEXT void *ctx);
-    im_scroll_bar_part moved_by; /* while `scrolled` runs: the button that moved the bar, or nothing for the thumb and a screen reader */
+    im_scroll_bar_part moved_by; /* while `scrolled` runs: the button that moved the bar, pressed by a pointer or by a screen reader; nothing for the thumb and for a value that a screen reader set */
     IM_CONTEXT void *ctx;
     bool *ended;               /* set while a listener is told: whether it destroyed the bar */
     im_peer_tree *peer_tree;

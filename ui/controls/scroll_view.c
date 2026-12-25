@@ -109,13 +109,20 @@ void im_scroll_view_init(im_scroll_view *ctl, const im_palette *palette) {
     (void)im_engine_states_go_to(&ctl->sm, "ContentClipped", 0u);
 }
 
-void im_scroll_view_destroy(im_scroll_view *ctl) {
-    if (!ctl) return;
+/* The last thing that is done with the view, unless `ended` is watched: a listener may destroy it. */
+static void leave_tree(im_scroll_view *ctl) {
     im_peer_tree *tree = ctl->peer_tree;
     im_peer_id id = ctl->peer_id;
     ctl->peer_tree = NULL;
     ctl->peer_id = IM_PEER_NONE;
     if (tree && id != IM_PEER_NONE && im_peer_is_alive(tree, id)) (void)im_peer_remove(tree, id);
+}
+
+void im_scroll_view_destroy(im_scroll_view *ctl) {
+    if (!ctl) return;
+    if (ctl->ended) *ctl->ended = true;
+    ctl->ended = NULL;
+    leave_tree(ctl);
 }
 
 bool im_scroll_view_set_palette(im_scroll_view *ctl, const im_palette *palette, uint32_t now_ms) {
@@ -565,7 +572,15 @@ im_peer_result im_scroll_view_create_peer(im_scroll_view *ctl, im_peer_tree *tre
     desc.on_removed = peer_removed;
     desc.owner_tree = &ctl->peer_tree; /* set before a listener hears of it, which may destroy the view */
     desc.owner_id = &ctl->peer_id;
-    im_scroll_view_destroy(ctl); /* leaves the peer of another tree */
+    /* The peer of another tree goes first, and whoever hears of that may destroy the view. */
+    bool ended = false, *outer = ctl->ended;
+    ctl->ended = &ended;
+    leave_tree(ctl);
+    if (ended) {
+        if (outer) *outer = true;
+        return IM_PEER_ERR_REMOVED;
+    }
+    ctl->ended = outer;
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
     if (r != IM_PEER_OK) return r;

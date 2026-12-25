@@ -19,5 +19,6 @@ void gallery_scroll_close(gallery_scroll *page);
 /* The user changed the theme, the animations or whether scroll bars always show. */
 void gallery_scroll_look(gallery_scroll *page, const im_appearance *look, uint32_t now);
 void gallery_scroll_place(gallery_scroll *page, im_fixed width, im_fixed height, im_fixed scale, uint32_t now);
-void gallery_scroll_draw(gallery_scroll *page, im_surface *surface, uint32_t now);
+/* Goes on to `now` and draws that. True while something moves: draw again with the next frame. */
+bool gallery_scroll_draw(gallery_scroll *page, im_surface *surface, uint32_t now);
 #endif

@@ -1447,7 +1447,7 @@ typedef struct buttons_window {
     im_win_font_buffer font_bytes;
     im_font font;
     im_appearance look;
-    bool open, has_font;
+    bool open, has_font, read; /* read: a screen reader can read it */
 } buttons_window;
 
 static bool buttons_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
@@ -1463,6 +1463,8 @@ static bool buttons_uia_focus(im_window *window, im_peer_tree *tree, uint64_t pe
 static void buttons_paint(im_window *window, im_canvas *canvas) {
     buttons_window *w = window->user;
     if (!w->open) return;
+    if (!w->read && (w->read = im_uia_attach(window, &w->page.peers))) /* which needs the window to be there */
+        im_uia_set_focus_callback(window, buttons_uia_focus, &w->page);
     const uint32_t now = im_host_now_ms(&w->host);
     im_appearance look;
     if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
@@ -1507,8 +1509,7 @@ static int run_buttons(bool one_frame) {
     w.has_font = (im_win_fonts_find_family("Segoe UI", &w.font_bytes) || im_win_fonts_find_family("Consolas", &w.font_bytes)) &&
                  im_font_init_face(&w.font, w.font_bytes.data, w.font_bytes.size, w.font_bytes.face_index);
     w.open = gallery_buttons_open(&w.page, im_host_allocator(&w.host), &w.look.palette, w.has_font ? &w.font : NULL);
-    if (w.open && im_uia_attach(&window, &w.page.peers)) im_uia_set_focus_callback(&window, buttons_uia_focus, &w.page);
-    const bool ran = w.open && im_window_run(&window, one_frame);
+    const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
     im_uia_detach(&window);
     gallery_buttons_close(&w.page);
     im_win_font_buffer_free(&w.font_bytes);
@@ -1524,17 +1525,13 @@ typedef struct scroll_window {
     im_font font;
     im_appearance look;
     im_fixed width, height, scale;
-    bool open, has_font;
+    bool open, has_font, read; /* read: a screen reader can read it */
 } scroll_window;
-
-static void scroll_next(im_window *window, uint32_t now) {
-    scroll_window *w = window->user;
-    if (im_scroll_pane_step(&w->page.pane, now)) (void)im_window_request_frame(window, 16u);
-}
 
 static void scroll_paint(im_window *window, im_canvas *canvas) {
     scroll_window *w = window->user;
     if (!w->open) return;
+    if (!w->read) w->read = im_uia_attach(window, &w->page.peers); /* which needs the window to be there */
     const uint32_t now = im_host_now_ms(&w->host);
     im_appearance look;
     if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
@@ -1552,8 +1549,7 @@ static void scroll_paint(im_window *window, im_canvas *canvas) {
     }
     const uint32_t ground = window->backdrop_active ? 0u : im_brush_over(&surface.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, surface.scale);
     for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
-    gallery_scroll_draw(&w->page, &surface, now);
-    scroll_next(window, now);
+    if (gallery_scroll_draw(&w->page, &surface, now)) (void)im_window_request_frame(window, 16u);
 }
 
 static bool scroll_event(im_window *window, const im_event *event) {
@@ -1561,13 +1557,12 @@ static bool scroll_event(im_window *window, const im_event *event) {
     im_input_event input;
     if (!w->open || !im_win_event_to_input(event, &input)) return false;
     const bool used = im_scroll_pane_on_event(&w->page.pane, &input);
-    scroll_next(window, input.timestamp_ms);
-    (void)im_window_invalidate(window, 0, 0, 4096, 4096); /* a bar may have come, gone or taken another colour */
+    (void)im_window_invalidate(window, 0, 0, 4096, 4096); /* and painting takes the next step; a bar may have come, gone or taken another colour */
     return used;
 }
 
 static void scroll_tick(im_window *window) {
-    if (((scroll_window *)window->user)->open) (void)im_window_invalidate(window, 0, 0, 4096, 4096); /* and painting takes the next step */
+    if (((scroll_window *)window->user)->open) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
 }
 
 static int run_scroll(bool one_frame) {
@@ -1579,8 +1574,7 @@ static int run_scroll(bool one_frame) {
     w.has_font = (im_win_fonts_find_family("Segoe UI", &w.font_bytes) || im_win_fonts_find_family("Consolas", &w.font_bytes)) &&
                  im_font_init_face(&w.font, w.font_bytes.data, w.font_bytes.size, w.font_bytes.face_index);
     w.open = gallery_scroll_open(&w.page, im_host_allocator(&w.host), &w.look, w.has_font ? &w.font : NULL);
-    if (w.open) (void)im_uia_attach(&window, &w.page.peers);
-    const bool ran = w.open && im_window_run(&window, one_frame);
+    const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
     im_uia_detach(&window);
     gallery_scroll_close(&w.page);
     im_win_font_buffer_free(&w.font_bytes);

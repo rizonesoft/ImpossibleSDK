@@ -1,5 +1,6 @@
 /* Plays what a hand did on a real ScrollBar to ui/controls/scroll_bar.c: "bar value most viewport" and then "act at wait what x y", whole
-   milliseconds and 16.16 units. Says each new value with its time, and after each act where the bar and its thumb stand. */
+   milliseconds and 16.16 units. Says each new value with its time, and after each act where the bar and its thumb stand.
+   It steps the bar when the clock of Windows moves, every 15.625 ms, as a window with a timer does. */
 #include "ui/controls/scroll_bar.h"
 #include <stdio.h>
 #include <string.h>
@@ -41,7 +42,7 @@ int main(void) {
             (void)im_scroll_bar_on_event(&bar, &e, IM_ONE, now);
             for (unsigned gone = 1; gone <= wait; gone++) {
                 now = at + gone;
-                (void)im_scroll_bar_step(&bar, now);
+                if ((now * 8u) % 125u < 8u) (void)im_scroll_bar_step(&bar, now);
             }
             stands(&bar);
         } else return 2;

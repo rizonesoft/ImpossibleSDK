@@ -150,9 +150,8 @@ void im_scroll_bar_set_enabled(im_scroll_bar *ctl, bool enabled, uint32_t now_ms
     (void)tell_parts(ctl);
 }
 
-void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_t now_ms) {
-    if (!ctl || (unsigned)mode > IM_SCROLL_BAR_MOUSE_INDICATOR) return;
-    ctl->mode = mode;
+/* After what is shown may have changed. */
+static void show(im_scroll_bar *ctl, uint32_t now_ms) {
     if (shown(ctl) != IM_SCROLL_BAR_MOUSE_INDICATOR) {
         let_go(ctl);
         ctl->over = false;
@@ -161,10 +160,16 @@ void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_
     (void)tell_parts(ctl);
 }
 
+void im_scroll_bar_set_mode(im_scroll_bar *ctl, im_scroll_bar_mode mode, uint32_t now_ms) {
+    if (!ctl || (unsigned)mode > IM_SCROLL_BAR_MOUSE_INDICATOR || ctl->mode == mode) return;
+    ctl->mode = mode;
+    show(ctl, now_ms);
+}
+
 void im_scroll_bar_set_always_show(im_scroll_bar *ctl, bool always_show, uint32_t now_ms) {
-    if (!ctl) return;
+    if (!ctl || ctl->always_show == always_show) return;
     ctl->always_show = always_show;
-    im_scroll_bar_set_mode(ctl, ctl->mode, now_ms);
+    show(ctl, now_ms);
 }
 
 void im_scroll_bar_set_reduced_motion(im_scroll_bar *ctl, bool reduced, uint32_t now_ms) {
@@ -218,7 +223,7 @@ bool im_scroll_bar_set_range(im_scroll_bar *ctl, im_fixed minimum, im_fixed maxi
     bool moved = false;
     if (!move_to(ctl, ctl->value, false, &moved)) return true;
     if (changed) rebase_drag(ctl);
-    if (!moved) (void)tell_parts(ctl);
+    if (changed && !moved) (void)tell_parts(ctl);
     return true;
 }
 
@@ -235,13 +240,21 @@ bool im_scroll_bar_set_value(im_scroll_bar *ctl, im_fixed value) {
     return changed;
 }
 
+/* An edge no further out than 16,000 units, as in a scroll view, so that no length of the bar leaves its type. */
+static im_fixed within(im_fixed edge) {
+    const im_fixed most = 16000 * IM_ONE;
+    return edge > most ? most : edge < -most ? -most : edge;
+}
+
 void im_scroll_bar_layout(im_scroll_bar *ctl, im_rect bounds, im_fixed scale) {
     if (!ctl || scale <= 0 || bounds.right < bounds.left || bounds.bottom < bounds.top) return;
+    bounds = (im_rect){within(bounds.left), within(bounds.top), within(bounds.right), within(bounds.bottom)};
     bool changed = ctl->scale != scale || ctl->bounds.left != bounds.left || ctl->bounds.top != bounds.top ||
                    ctl->bounds.right != bounds.right || ctl->bounds.bottom != bounds.bottom;
+    if (!changed) return;
     ctl->bounds = bounds;
     ctl->scale = scale;
-    if (changed) rebase_drag(ctl);
+    rebase_drag(ctl);
     (void)tell_parts(ctl);
 }
 
@@ -611,7 +624,7 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
         c->at = c->drag_from = along(c, x, y);
         c->drag_value = c->value;
         c->over = true;
-        c->press_ms = now_ms;
+        c->press_ms = c->look_ms = now_ms;
         c->next_ms = now_ms + IM_SCROLL_BAR_DELAY_MS;
         sync(c, now_ms);
         if (hit != IM_SCROLL_BAR_THUMB) (void)step_by(c, hit, NULL);
@@ -694,10 +707,15 @@ bool im_scroll_bar_is_dragging(const im_scroll_bar *ctl) {
 bool im_scroll_bar_step(im_scroll_bar *ctl, uint32_t now_ms) {
     if (!ctl) return false;
     bool button = ctl->pressed != IM_SCROLL_BAR_NOTHING && ctl->pressed != IM_SCROLL_BAR_THUMB;
-    /* RepeatButton::TickCallback: only while the pointer is over the button, and the thumb comes to it at last. */
+    /* The thumb of a held track comes to a pointer that lies still. WinUI finds that out when it next asks, and pages on until then:
+       reference/bar_trace.json has how far. A pointer that left the bar stays away. */
+    if (button && ctl->hot != IM_SCROLL_BAR_NOTHING && now_ms - ctl->look_ms >= IM_SCROLL_BAR_LOOK_MS) {
+        ctl->look_ms = now_ms;
+        ctl->hot = part_at(ctl, ctl->at_x, ctl->at_y, ctl->pressed_touch);
+    }
+    /* RepeatButton::TickCallback: only while the pointer is over the button. */
     if (button && (int32_t)(now_ms - ctl->next_ms) >= 0) {
-        bool there = ctl->hot == ctl->pressed && part_at(ctl, ctl->at_x, ctl->at_y, ctl->pressed_touch) == ctl->pressed;
-        if (there) {
+        if (ctl->hot == ctl->pressed) {
             if (!step_by(ctl, ctl->pressed, NULL)) return false;
             ctl->next_ms = now_ms + IM_SCROLL_BAR_INTERVAL_MS;
         }

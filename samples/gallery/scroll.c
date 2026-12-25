@@ -55,8 +55,9 @@ static size_t words(char out[16], const char *before, int number) {
     return (size_t)n;
 }
 
-void gallery_scroll_draw(gallery_scroll *page, im_surface *surface, uint32_t now) {
+bool gallery_scroll_draw(gallery_scroll *page, im_surface *surface, uint32_t now) {
     im_scroll_pane *pane = &page->pane;
+    const bool moves = im_scroll_pane_step(pane, now); /* first, so that the last step of a movement is seen too */
     im_layer_ctx layers;
     const bool own = !surface->layers && im_layer_init(&layers, surface, page->alloc, 0u); /* what the content is clipped with */
     if (own) surface->layers = &layers;
@@ -90,4 +91,5 @@ void gallery_scroll_draw(gallery_scroll *page, im_surface *surface, uint32_t now
         surface->layers = NULL;
         im_layer_destroy(&layers);
     }
+    return moves;
 }

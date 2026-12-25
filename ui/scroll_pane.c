@@ -35,14 +35,19 @@ static void scrolled(im_scroll_bar *bar, im_fixed value, IM_CONTEXT void *contex
     (void)im_scroll_view_scroll_to(&p->view, to[0], to[1], IM_SCROLLER_PAST_POINTS, p->now_ms);
 }
 
+static bool dragging(const im_scroll_pane *p) {
+    return im_scroll_bar_is_dragging(&p->bars[0]) || im_scroll_bar_is_dragging(&p->bars[1]);
+}
+
 static bool empty(im_rect r) { return r.right <= r.left || r.bottom <= r.top; }
 
 /* A bar that is not there is nothing to a screen reader either. */
-static void tell_bar(im_scroll_pane *p, int i, bool there) {
+static im_peer_result tell_bar(im_scroll_pane *p, int i, bool there) {
     im_scroll_bar *bar = &p->bars[i];
     im_peer_id id;
-    if (there && p->view.peer_tree && !bar->peer_tree) (void)im_scroll_bar_create_peer(bar, p->view.peer_tree, p->view.peer_id, &id);
-    else if (!there && bar->peer_tree) (void)im_peer_remove(bar->peer_tree, bar->peer_id);
+    if (there && p->view.peer_tree && !bar->peer_tree) return im_scroll_bar_create_peer(bar, p->view.peer_tree, p->view.peer_id, &id);
+    if (!there && bar->peer_tree) (void)im_peer_remove(bar->peer_tree, bar->peer_id);
+    return IM_PEER_OK;
 }
 
 /* SetValues: the bars show what the view is. While a push of theirs is under way they stand where it ends. */
@@ -66,8 +71,10 @@ static bool follow(im_scroll_pane *p, uint32_t now_ms) {
         if (!t.ended) (void)im_scroll_bar_set_value(bar, value);
         if (!t.ended) im_scroll_bar_layout(bar, place, p->scale);
         if (!t.ended) im_scroll_bar_set_mode(bar, there ? modes[im_scroll_view_indicator(&p->view, now_ms)] : IM_SCROLL_BAR_NO_INDICATOR, now_ms);
-        if (!t.ended) tell_bar(p, i, there);
+        if (!t.ended) (void)tell_bar(p, i, there); /* where there was no memory, the next call tries again */
     }
+    /* A drag also ends without the pointer: its bar went, or was switched off. */
+    if (!t.ended) im_scroll_view_drag_bar(&p->view, dragging(p), now_ms);
     return survived(p, &t);
 }
 
@@ -156,7 +163,7 @@ bool im_scroll_pane_on_event(im_scroll_pane *pane, const im_input_event *ev) {
         used = im_scroll_bar_on_event(&pane->bars[i], ev, pane->scale, now);
     }
     if (!survived(pane, &t)) return true;
-    im_scroll_view_drag_bar(&pane->view, im_scroll_bar_is_dragging(&pane->bars[0]) || im_scroll_bar_is_dragging(&pane->bars[1]), now);
+    im_scroll_view_drag_bar(&pane->view, dragging(pane), now);
     /* The view hears of a mouse wherever it is, so that it knows when to show its bars; a finger or a pen on a bar is not on the view. */
     const bool mouse = ev->device != IM_DEVICE_TOUCH && ev->device != IM_DEVICE_PEN;
     const bool pointer = ev->kind == IM_INPUT_POINTER_MOVE || ev->kind == IM_INPUT_POINTER_DOWN || ev->kind == IM_INPUT_POINTER_UP;
@@ -174,7 +181,9 @@ bool im_scroll_pane_step(im_scroll_pane *pane, uint32_t now_ms) {
     for (int i = 0; i < 2 && !t.ended; i++) busy = im_scroll_bar_step(&pane->bars[i], now_ms) || busy;
     if (!survived(pane, &t)) return false;
     busy = im_scroll_view_step(&pane->view, now_ms) || busy;
+    const bool dragged = pane->view.dragging_bar;
     if (!follow(pane, now_ms)) return false;
+    busy = busy || dragged != pane->view.dragging_bar; /* whether the bars are shown is found out anew */
     /* What the view changed in the bars may have to grow, shrink or fade. */
     for (int i = 0; i < 2; i++) busy = im_engine_states_is_animating(&pane->bars[i].sm, now_ms) || busy;
     return busy;
@@ -195,7 +204,15 @@ bool im_scroll_pane_end(const im_scroll_pane *pane, im_surface *surface, im_allo
 
 im_peer_result im_scroll_pane_create_peer(im_scroll_pane *pane, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
     if (!pane) return IM_PEER_ERR_INVALID;
-    const im_peer_result r = im_scroll_view_create_peer(&pane->view, tree, parent, out_id);
+    im_peer_result r = im_scroll_view_create_peer(&pane->view, tree, parent, out_id);
     if (r != IM_PEER_OK) return r;
-    return follow(pane, pane->now_ms) ? IM_PEER_OK : IM_PEER_ERR_REMOVED;
+    telling t;
+    tell(pane, &t);
+    (void)follow(pane, pane->now_ms);
+    for (int i = 0; i < 2 && !t.ended && r == IM_PEER_OK; i++) r = tell_bar(pane, i, !empty(pane->bars[i].bounds));
+    if (!t.ended && r != IM_PEER_OK) (void)im_peer_remove(tree, pane->view.peer_id); /* all of it or nothing */
+    if (t.ended) r = IM_PEER_ERR_REMOVED;
+    (void)survived(pane, &t);
+    if (r != IM_PEER_OK) *out_id = IM_PEER_NONE;
+    return r;
 }

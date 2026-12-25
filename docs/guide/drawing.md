@@ -150,7 +150,7 @@ Use an `im_scroll_bar` from `ui/controls/scroll_bar.h` when you scroll something
 
 The bar is a thin line until the pointer is over it. It then grows, and it shrinks again after the pointer has left. Call `im_scroll_bar_set_mode` with the mouse indicator when a mouse moves over the content, and with the touch indicator while a finger scrolls. Pass `always_show_scroll_bars` to `im_scroll_bar_set_always_show`.
 
-Set `scrolled` to hear about a new value that the user chose. While it runs, `moved_by` names the button that moved the bar, or is `IM_SCROLL_BAR_NOTHING` for the thumb and for a screen reader. Your function may destroy the bar and free it. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
+Set `scrolled` to hear about a new value that the user chose. While it runs, `moved_by` names the button that moved the bar, also when a screen reader pressed it. It is `IM_SCROLL_BAR_NOTHING` for the thumb and for a value that a screen reader set. Your function may destroy the bar and free it. While `im_scroll_bar_step` returns true, call it again with the next frame: a held arrow repeats and the bar grows. `samples/gallery/scroll_bar.c` shows all seven states, including hidden and reduced-motion variants.
 
 ## Can Impossible OS take it?
 

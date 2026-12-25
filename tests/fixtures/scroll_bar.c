@@ -197,11 +197,20 @@ static int pressing(void) {
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 245, 1000) && send(&b, IM_INPUT_POINTER_MOVE, 60, 245, 1200) && send(&b, IM_INPUT_POINTER_MOVE, 106, 245, 1350));
     CHECK(im_scroll_bar_step(&b, 1499) && b.value == D(10) && im_scroll_bar_step(&b, 1500) && b.value == D(20));
     CHECK(send(&b, IM_INPUT_POINTER_UP, 106, 245, 1510));
-    /* The track moves by a page, until the thumb has come to the pointer. */
+    /* The track moves by a page, until it is asked again what lies under the pointer, every 500 ms, and that is the thumb. */
     made(&b, false);
-    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 160, 1000) && b.value == D(100));
+    CHECK(im_scroll_bar_set_range(&b, 0, D(3000), D(100)));
+    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 110, 1000) && b.value == D(100));
     for (uint32_t t = 1500; t < 4000; t += 50) (void)im_scroll_bar_step(&b, t);
-    CHECK(b.value == D(200));
+    CHECK(b.value == D(1100) && b.pressed == IM_SCROLL_BAR_LARGE_INCREASE);
+    (void)send(&b, IM_INPUT_POINTER_UP, 106, 110, 4000);
+    /* A pointer that moves is over the thumb at once. */
+    im_scroll_bar_set_value(&b, 0);
+    CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 110, 5000) && im_scroll_bar_set_value(&b, D(1000)) && send(&b, IM_INPUT_POINTER_MOVE, 106, 111, 5100));
+    CHECK(im_scroll_bar_step(&b, 5500) && b.value == D(1000));
+    (void)send(&b, IM_INPUT_POINTER_UP, 106, 111, 5510);
+    made(&b, false);
+    im_scroll_bar_set_value(&b, D(200));
     (void)send(&b, IM_INPUT_POINTER_UP, 106, 160, 4000);
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 64, 5000) && b.value == D(100) && send(&b, IM_INPUT_POINTER_UP, 106, 64, 5001));
     CHECK(send(&b, IM_INPUT_POINTER_DOWN, 106, 52, 5100) && b.value == D(90) && send(&b, IM_INPUT_POINTER_UP, 106, 52, 5101));
@@ -234,6 +243,11 @@ static int pressing(void) {
     CHECK(im_scroll_bar_step(&b, 2200) && b.value == D(30));
     t_ev.kind = IM_INPUT_POINTER_UP;
     CHECK(im_scroll_bar_on_event(&b, &t_ev, IM_ONE, 2210));
+    /* The largest places: the lengths stay in their type, and the thumb is on its track. */
+    im_scroll_bar_set_enabled(&b, true, 0);
+    im_scroll_bar_layout(&b, (im_rect){D(100), D(-20000), D(112), D(20000)}, IM_ONE);
+    im_rect far;
+    CHECK(im_scroll_bar_part_rect(&b, IM_SCROLL_BAR_THUMB, &far) && far.top >= D(-16000) && far.bottom <= D(16000) && far.bottom > far.top);
     /* The ends of the numbers: a page past the last one stops there. */
     im_scroll_bar_set_enabled(&b, true, 0);
     CHECK(im_scroll_bar_set_range(&b, 0, INT32_MAX, D(100)) && im_scroll_bar_set_changes(&b, INT32_MAX, INT32_MAX));
