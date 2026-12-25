@@ -635,6 +635,11 @@ static int effective_window_dpi(const im_window *window, HWND handle) {
     return dpi > 0 ? dpi : 96;
 }
 
+/* What Windows says now, which a painting has to follow whatever was heard before. */
+static float display_scale(HWND handle) {
+    return (float)(g_dpi_override > 0 ? (UINT)g_dpi_override : GetDpiForWindow(handle)) / 96.0f;
+}
+
 static int dip_to_px(int dip, int dpi) {
     if (dip <= 0) return 0;
     if (dpi <= 0) dpi = 96;
@@ -1406,7 +1411,7 @@ static void paint(im_window *window, HWND handle) {
         return;
     }
     GetClientRect(handle, &area);
-    float scale = (float)GetDpiForWindow(handle) / 96.0f;
+    float scale = display_scale(handle);
     bool is_nested = st->paint_depth > 0;
     if (is_nested) {
         st->nested_paint_occurred = true;
@@ -1517,7 +1522,7 @@ static void paint(im_window *window, HWND handle) {
         }
         RECT cur_area = {0, 0, 0, 0};
         GetClientRect(handle, &cur_area);
-        float cur_scale = (float)GetDpiForWindow(handle) / 96.0f;
+        float cur_scale = display_scale(handle);
         bool geom_changed = (cur_area.right != canvas.width || cur_area.bottom != canvas.height ||
                              cur_scale != canvas.scale);
         bool nested_happened = (!is_nested && st->nested_paint_occurred);
@@ -3944,6 +3949,21 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     return settle(window, ok);
 }
 
+/* The display that a window stood on may be gone. When no display shows its title bar, it comes to the one that it covers now. */
+static RECT within_reach(HWND handle, RECT place, int title) {
+    RECT bar = {place.left, place.top, place.right, place.top + (title > 0 ? title : 1)};
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    if (MonitorFromRect(&bar, MONITOR_DEFAULTTONULL) ||
+        !GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return place;
+    const RECT *work = &monitor.rcWork;
+    LONG width = place.right - place.left, height = place.bottom - place.top;
+    LONG left = place.left + width > work->right ? work->right - width : place.left;
+    LONG top = place.top + height > work->bottom ? work->bottom - height : place.top;
+    if (left < work->left) left = work->left;
+    if (top < work->top) top = work->top;
+    return (RECT){left, top, left + width, top + height};
+}
+
 bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     if (!im_win_is_ui_thread() || !window_is_live(window)) return false;
     im_window_state *st = window->state;
@@ -3965,6 +3985,8 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         st->caption_restore_dpi = st->pending_dpi_fit_on_restore ? 0 : st->current_dpi; /* A size that is owed is not that of the bounds. */
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
+    } else {
+        target = within_reach(handle, target, dip_to_px(st->caption_height, st->current_dpi));
     }
     SIZE client = st->caption_restore_client;
     bool scaled = !enabled && st->caption_restore_dpi != st->current_dpi;
