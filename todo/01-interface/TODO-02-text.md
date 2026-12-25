@@ -41,7 +41,7 @@ title: "TODO-02 -- Text Engine"
 | 7 | §7 | Variable fonts | §1 | [x] |
 | 8 | §8 | Font fallback | §1, D06 T01 §5 | [x] |
 | 9 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [x] |
-| 10 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [ ] |
+| 10 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [x] |
 | 11 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [ ] |
 | 12 | §10 | Glyph substitution | §4 | [x] |
 | 13 | §11 | Glyph positioning | §10 | [x] |
@@ -560,9 +560,12 @@ Extend `icons/` to about 3,900 glyphs covering Fluent UI System Icons breadth an
 - [x] Land each batch as one commit and one push, tell `impossible/fonts` what is new and that its inputs did not change, send `adopt <commit>` to a program that asked for a symbol in it, and redraw a symbol that is sent back. Done when: the run file lists each batch with its commit, the Build that proves it, recipients and message ids, and no returned symbol is open. Cheaper substitute: one message at the end. Source: operator decision of 2026-12-15; `§15`, reconciliation 2, gaps 1 and 2: `icons/source/land.py` lands every batch from 2026-12-23 on, so none is a group and none is above 100.
 - [x] Keep the checks inside half their limits for about 3,900 symbols: the limits in `tests/test_ui.py` and `.github/workflows/icons.yml` against measured times. Done when: the run file records each check for the full set at under half its limit. Cheaper substitute: raising limits alone. Source: `§15`, plan advice 1.
 - [x] Describe the second part in `icons/README.md` and `docs/guide/drawing.md`: what is in it, how a program adds it, what it costs in bytes, and how to find a symbol from its Fluent name. Done when: both name `im_icon_add_more` and the measured size, and the count check covers them. Cheaper substitute: a count alone. Source: correction (3).
-- [ ] Commit: `ui: Impossible Symbols Phase C`
+- [x] Commit: `ui: Impossible Symbols Phase C`
 
 **Test checkpoint:** `python3 tools/check_icons.py --complete`, `python3 tools/winui/icons.py --check`, `python3 tools/build.py` and then `python3 -m unittest tests.test_icons tests.test_ui.IconSet` each exit 0, in that order. They run as one job on one checkout of the finished set, both parts, which is also the checkpoint that `§15`, reconciliation 2, gap 4 asks for on the current code.
+
+> **Verified:** 2026-12-25 | §16 | 477167195e33a1973ce9834ce2f30d5b3d0f983e
+> **Review:** `docs/reviews/d01-t02-s16.json`
 
 ## 17. Authored optical grid selection for im_icon_draw
 > **Started:** 2026-12-17T22:25Z

@@ -279,7 +279,9 @@ What a screen reader or a test can read and do, in portable C. It draws nothing;
 
 ## 6. Repeat, toggle and hyperlink buttons
 
-> **Started:** 2026-12-24T20:25Z
+> **Started:** 2026-12-25T04:39Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T20:25Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s6-chain1.md`. Two reasons: the round of that chain left out the design lens that a section with a surface needs, and its last passes measured the repeat against a first wording ("start with the delay again when it returns") that the pinned `RepeatButton_Partial.cpp` contradicts. There `StartTimer` leaves a timer that runs alone, and only a tick with the pointer outside stops it (`TickCallback`, line 550). The repeat item says that rule, and WinUI decides.
 
 The single-part buttons beyond the standard one, with icon and text content.
 
