@@ -7,6 +7,7 @@
 #include "accent.h"
 #include "controls/text_box.h"
 #include "focus.h"
+#include "glyphs.h"
 #include "host.h"
 #include "resources.h"
 #include "states.h"
@@ -38,7 +39,7 @@ static void drop(void *ctx, void *ptr, size_t size) {
     free(ptr);
 }
 
-static char clip[1 << 19];
+static char clip[1 << 21];
 static size_t clip_len;
 
 /* What goes wrong with the clipboard: 1 it cannot be read, 2 it cannot be written, 3 it is taken away between its length and its text,
@@ -450,34 +451,39 @@ int main(int argc, char **argv) {
             free(text);
             continue;
         } else if (!strcmp(word, "cost")) {
-            /* `a` times a character and a step of the wheel, each with the frame after it: the middle and the worst time of the processor. */
+            /* `a` times a character, a step of the wheel and a page, each with the frame after it: the middle and the worst time of the processor. */
             const int width = 500, height = 300;
             uint32_t *pixels = malloc((size_t)width * height * 4u);
             im_surface surface;
             memset(&surface, 0, sizeof surface);
             surface.pixels = pixels, surface.width = width, surface.height = height, surface.stride = width, surface.scale = IM_ONE;
             im_accent_fill_palette(&surface.palette, 0xff0078d4u);
-            static long took[2][512];
+            static im_glyph_cache letters; /* a window keeps the letters that it has drawn, as docs/guide/drawing.md says */
+            if (!im_glyph_cache_init(&letters, alloc, (size_t)4 << 20)) return 1;
+            surface.glyphs = &letters;
+            static long took[3][512];
             const uint32_t len = tb.edit.len;
             long moved = 0;
-            for (long i = 0; i < 2 * a && i < 1024; i++) {
+            for (long i = 0; i < 3 * a && i < 1536; i++) {
                 const im_fixed down = tb.view.scroller.axis[1].offset;
                 const clock_t from = clock();
-                ev.kind = i & 1 ? IM_INPUT_POINTER_WHEEL : IM_INPUT_TEXT;
-                ev.codepoint = 'a' + (uint32_t)(i / 2 % 26), ev.wheel_dy = i & 2 ? 120 : -120, ev.mods = 0;
+                ev.kind = i % 3 == 1 ? IM_INPUT_POINTER_WHEEL : i % 3 ? IM_INPUT_KEY_DOWN : IM_INPUT_TEXT;
+                ev.codepoint = 'a' + (uint32_t)(i / 3 % 26), ev.wheel_dy = i & 1 ? 120 : -120, ev.mods = 0, ev.key = i % 6 == 2 ? IM_VK_NEXT : IM_VK_PRIOR;
                 ev.dev_x = bounds.left + 20 * IM_ONE, ev.dev_y = bounds.top + 20 * IM_ONE;
                 now += 16, ev.timestamp_ms = now;
                 (void)im_text_box_on_event(&tb, &ev, bounds, scale, NULL, now, &paint);
+                now += 16; /* the frame after it, where a scroll has begun to move */
                 (void)im_text_box_step(&tb, now);
                 im_text_box_draw(&tb, &surface, now);
                 const long us = (long)((double)(clock() - from) * 1e6 / CLOCKS_PER_SEC);
-                moved += (i & 1) && tb.view.scroller.axis[1].offset != down;
-                long *in = took[i & 1], at = i / 2;
+                moved += i % 3 == 1 && tb.view.scroller.axis[1].offset != down;
+                long *in = took[i % 3], at = i / 3;
                 while (at && in[at - 1] > us) in[at] = in[at - 1], at--;
                 in[at] = us;
             }
             free(pixels);
-            printf("%ld %ld %u %ld\n", took[0][a / 2], took[1][a / 2], tb.edit.len - len, moved);
+            im_glyph_cache_destroy(&letters);
+            printf("%ld %ld %ld %ld %ld %ld %u %ld\n", took[0][a / 2], took[1][a / 2], took[2][a / 2], took[0][a * 99 / 100 - 1], took[1][a * 99 / 100 - 1], took[2][a * 99 / 100 - 1], tb.edit.len - len, moved);
             fflush(stdout);
             free(text);
             continue;
@@ -602,6 +608,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(word, "clip_changed")) {
             const im_input_event of = {.kind = IM_INPUT_CLIPBOARD_CHANGED, .timestamp_ms = now};
             done = im_text_box_on_event(&tb, &of, bounds, scale, NULL, now, &paint);
+        } else if (!strcmp(word, "long_paste")) { /* lines of 63 letters */
+            clip_len = (size_t)a;
+            for (size_t i = 0; i < clip_len; i++) clip[i] = i % 64 == 63 ? '\n' : 'a';
+            done = im_text_box_do(&tb, IM_TEXT_BOX_PASTE, now);
         } else if (!strcmp(word, "command")) done = im_command_execute(&tb.commands[a], NULL);
         else if (!strcmp(word, "show")) done = im_peer_text_scroll_into_view(&tree, peer, (uint32_t)a, (uint32_t)b, c) == IM_PEER_OK;
         else if (!strcmp(word, "kept")) done = (int)(tb.edit.kept_cap + tb.edit.step_cap * sizeof *tb.edit.steps + tb.edit.change_cap * sizeof *tb.edit.changes);
