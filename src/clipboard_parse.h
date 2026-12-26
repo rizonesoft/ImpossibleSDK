@@ -219,6 +219,62 @@ static inline im_clip_parse_status im_clip_decode_unicodetext(const uint8_t *blo
     return IM_CLIP_PARSE_OK;
 }
 
+/* Validate and decode a CF_UNICODETEXT raw byte block bounded by block_bytes directly into dst.
+   Aborts early with IM_CLIP_PARSE_TOO_LARGE once decoded UTF-8 length would exceed max_utf8_bytes,
+   while still rejecting malformed surrogates, truncated units, and missing NUL terminators. */
+static inline im_clip_parse_status im_clip_decode_unicodetext_bounded(const uint8_t *block, size_t block_bytes,
+                                                                      size_t max_utf8_bytes, char *dst, size_t dst_cap,
+                                                                      size_t *out_utf8_len) {
+    if (out_utf8_len) *out_utf8_len = 0u;
+    if (dst && dst_cap > 0u) dst[0] = '\0';
+    if (!dst || dst_cap == 0u || max_utf8_bytes >= dst_cap || !out_utf8_len) return IM_CLIP_PARSE_INVALID;
+    if (!block || block_bytes < 2u) return IM_CLIP_PARSE_MALFORMED;
+    size_t max_units = block_bytes / 2u;
+    size_t u = 0u, out_pos = 0u;
+    bool found_nul = false;
+    while (u < max_units) {
+        uint16_t w = im_clip_rd16(block + u * 2u);
+        if (w == 0u) {
+            found_nul = true;
+            break;
+        }
+        uint32_t cp = 0u;
+        if (w >= 0xD800u && w <= 0xDBFFu) {
+            if (u + 1u >= max_units) {
+                dst[0] = '\0';
+                return IM_CLIP_PARSE_MALFORMED;
+            }
+            uint16_t w2 = im_clip_rd16(block + (u + 1u) * 2u);
+            if (w2 < 0xDC00u || w2 > 0xDFFFu) {
+                dst[0] = '\0';
+                return IM_CLIP_PARSE_MALFORMED;
+            }
+            cp = 0x10000u + (((uint32_t)(w - 0xD800u) << 10) | (uint32_t)(w2 - 0xDC00u));
+            u += 2u;
+        } else if (w >= 0xDC00u && w <= 0xDFFFu) {
+            dst[0] = '\0';
+            return IM_CLIP_PARSE_MALFORMED;
+        } else {
+            cp = w;
+            u += 1u;
+        }
+        uint8_t tmp[4];
+        size_t n = im_clip_encode_utf8_one(cp, tmp);
+        if (n > max_utf8_bytes || out_pos > max_utf8_bytes - n) {
+            dst[0] = '\0';
+            return IM_CLIP_PARSE_TOO_LARGE;
+        }
+        for (size_t i = 0u; i < n; i++) dst[out_pos++] = (char)tmp[i];
+    }
+    if (!found_nul) {
+        dst[0] = '\0';
+        return IM_CLIP_PARSE_MALFORMED;
+    }
+    dst[out_pos] = '\0';
+    *out_utf8_len = out_pos;
+    return IM_CLIP_PARSE_OK;
+}
+
 /* Optional converter from an active ANSI code-page byte slice (non-NUL bytes) to UTF-8.
    When out_utf8 is NULL, measures the UTF-8 byte length (excluding NUL) into *out_len.
    When out_utf8 is non-NULL, writes *out_len UTF-8 bytes into out_utf8 (capacity out_cap). */

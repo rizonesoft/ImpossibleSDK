@@ -257,6 +257,136 @@ static int isolated(void) {
     CHECK(TerminateProcess(holder, 0) && WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0, "end the holder");
     CloseHandle(holder);
     CHECK(clipboard_is(spoken), "a refused copy changed nothing");
+    /* Sequence checks, non-blocking < 50 ms busy return, lock-held CHANGED/CANCELLED, commit point, TOO_LARGE, malformed UTF-16LE */
+    {
+        uint32_t seq0 = im_clipboard_sequence();
+        CHECK(seq0 != 0u, "sequence is non-zero");
+        CHECK(im_clipboard_set_text(NULL, "base", 4), "seed base");
+        uint32_t seq1 = im_clipboard_sequence();
+        CHECK(seq1 != seq0 && seq1 != 0u, "sequence increments on write");
+        bool committed = true;
+        int32_t zero_cancel = 0;
+        int32_t one_cancel = 1;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "bad", 3, 0u, &zero_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_INVALID && !committed, "expected_seq == 0 refused");
+        committed = true;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "bad", 3, seq1, &one_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED && !committed && clipboard_is("base"),
+              "cancelled try_set preserves base");
+        committed = true;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "bad", 3, seq1 + 1u, &zero_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_CHANGED && !committed && clipboard_is("base"),
+              "mismatched seq try_set preserves base");
+        im_win_clipboard_test_fail_stage(5);
+        committed = true;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "oom", 3, seq1, &zero_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY && !committed && clipboard_is("base"),
+              "stage 5 OOM leaves committed false and base intact");
+        im_win_clipboard_test_fail_stage(2);
+        committed = false;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "lost", 4, seq1, &zero_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_LOST && committed,
+              "stage 2 LOST sets committed true");
+        uint32_t seq2 = im_clipboard_sequence();
+        CHECK(seq2 != seq1 && seq2 != 0u, "LOST still advances sequence");
+        CHECK(im_clipboard_try_set_text_if_seq(NULL, "ok-val", 6, seq2, &zero_cancel, &committed) &&
+              committed && im_clipboard_last_error() == IM_CLIPBOARD_OK && clipboard_is("ok-val"),
+              "matching seq try_set commits");
+        uint32_t seq3 = im_clipboard_sequence();
+        char bbuf[16];
+        size_t blen = 99u;
+        CHECK(im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+              blen == 6u && str_eq(bbuf, "ok-val"), "bounded get succeeds on matching seq");
+        CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3 + 1u, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_CHANGED, "bounded get refuses mismatched seq");
+        CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 3u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_TOO_LARGE && bbuf[0] == '\0',
+              "bounded get aborts with TOO_LARGE");
+        CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &one_cancel) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED, "bounded get honours cancel_flag");
+        CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CHANGED), "changed") &&
+              str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CANCELLED), "cancelled"), "new error names");
+        /* Real busy hold returns in < 50 ms for both non-blocking calls and leaves sequence unchanged. */
+        HANDLE hbusy = start_holder(1000);
+        CHECK(hbusy, "holder for non-blocking test");
+        CHECK(im_clipboard_sequence() == seq3, "non-mutating hold leaves sequence unchanged");
+        uint64_t t0 = now_ms();
+        committed = true;
+        CHECK(!im_clipboard_try_set_text_if_seq(NULL, "no", 2, seq3, &zero_cancel, &committed) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !committed && now_ms() - t0 < 50,
+              "try_set BUSY returns under 50 ms");
+        t0 = now_ms();
+        CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && now_ms() - t0 < 50,
+              "try_get BUSY returns under 50 ms");
+        CHECK(TerminateProcess(hbusy, 0) && WaitForSingleObject(hbusy, 10000) == WAIT_OBJECT_0, "end nb holder");
+        CloseHandle(hbusy);
+        /* Malformed native CF_UNICODETEXT payloads (Windows stores NUL-terminated invalid UTF-16LE verbatim)
+           and one oversized valid payload. Unterminated/odd-byte blocks are covered directly in clipboard_pure_tests.inc
+           because Windows guarantees a trailing NUL word on SetClipboardData(CF_UNICODETEXT, ...). */
+        {
+            static const uint8_t bad_high[] = { '4', 0, 0x00, 0xD8, 0, 0 };
+            static const uint8_t bad_low[] = { '4', 0, 0x00, 0xDC, 0, 0 };
+            static const uint8_t bad_pair[] = { '4', 0, 0x00, 0xD8, '2', 0, 0, 0 };
+            const struct {
+                const uint8_t *bytes;
+                size_t len;
+            } bad_cases[3] = {
+                { bad_high, sizeof(bad_high) },
+                { bad_low, sizeof(bad_low) },
+                { bad_pair, sizeof(bad_pair) },
+            };
+            char mbuf[64];
+            for (int bi = 0; bi < 3; bi++) {
+                HGLOBAL mb = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bad_cases[bi].len);
+                uint8_t *mp = mb ? (uint8_t *)GlobalLock(mb) : NULL;
+                CHECK(mp != NULL, "alloc malformed cf_unicodetext");
+                for (size_t k = 0; k < bad_cases[bi].len; k++) mp[k] = bad_cases[bi].bytes[k];
+                GlobalUnlock(mb);
+                HWND mw = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+                CHECK(mw && OpenClipboard(mw) && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mb) &&
+                      CloseClipboard(), "publish malformed cf_unicodetext");
+                DestroyWindow(mw);
+                uint32_t mseq = im_clipboard_sequence();
+                mbuf[0] = 'x';
+                mbuf[1] = '\0';
+                blen = 99u;
+                bool ok_bad = im_clipboard_try_get_text_bounded(NULL, mseq, sizeof(mbuf) - 1u, mbuf, sizeof(mbuf),
+                                                                &blen, &zero_cancel);
+                im_clipboard_error e_bad = im_clipboard_last_error();
+                if (bi == 0) {
+                    CHECK(!ok_bad && e_bad == IM_CLIPBOARD_ERR_MALFORMED && mbuf[0] == '\0',
+                          "malformed native cf_unicodetext lone high surrogate rejected");
+                } else if (bi == 1) {
+                    CHECK(!ok_bad && e_bad == IM_CLIPBOARD_ERR_MALFORMED && mbuf[0] == '\0',
+                          "malformed native cf_unicodetext lone low surrogate rejected");
+                } else {
+                    CHECK(!ok_bad && e_bad == IM_CLIPBOARD_ERR_MALFORMED && mbuf[0] == '\0',
+                          "malformed native cf_unicodetext broken pair rejected");
+                }
+            }
+            const size_t big_bytes = 65536u;
+            HGLOBAL ob = GlobalAlloc(GMEM_MOVEABLE, big_bytes);
+            WCHAR *op = ob ? (WCHAR *)GlobalLock(ob) : NULL;
+            CHECK(op != NULL, "alloc oversized cf_unicodetext");
+            size_t big_units = big_bytes / sizeof(WCHAR);
+            for (size_t k = 0; k + 1u < big_units; k++) op[k] = L'9';
+            op[big_units - 1u] = 0;
+            GlobalUnlock(ob);
+            HWND ow = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+            CHECK(ow && OpenClipboard(ow) && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, ob) &&
+                  CloseClipboard(), "publish oversized cf_unicodetext");
+            DestroyWindow(ow);
+            uint32_t oseq = im_clipboard_sequence();
+            bbuf[0] = 'x';
+            bbuf[1] = '\0';
+            blen = 99u;
+            CHECK(!im_clipboard_try_get_text_bounded(NULL, oseq, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+                  im_clipboard_last_error() == IM_CLIPBOARD_ERR_TOO_LARGE && bbuf[0] == '\0',
+                  "oversized native cf_unicodetext rejected as TOO_LARGE");
+        }
+    }
+
     CHECK(im_clipboard_set_text(NULL, "after", 5) && clipboard_is("after"), "copy and paste work after it");
     im_print("clipboard isolated OK\n");
     return 0;

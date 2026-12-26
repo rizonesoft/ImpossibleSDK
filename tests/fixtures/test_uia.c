@@ -15,6 +15,7 @@
 #include <math.h>
 #include <impossible/window.h>
 #include <impossible/uia.h>
+#include <impossible/win_host.h>
 #include "../../src/uia_internal.h"
 #include "../../ui/peer.h"
 #include "../../ui/controls/listview.h"
@@ -913,6 +914,7 @@ typedef struct ev_counts {
     volatile LONG text_edit_pw_leaked;
     volatile LONG notify_client_hits;
     volatile LONG notify_payload_ok;
+    volatile LONG notify_announce_ok;
 } ev_counts;
 
 static HRESULT STDMETHODCALLTYPE ev_prop_qi(IUIAutomationPropertyChangedEventHandler *s, REFIID riid, void **ppv) {
@@ -1074,6 +1076,9 @@ static HRESULT STDMETHODCALLTYPE ev_not_handle(IUIAutomationNotificationEventHan
     if (display && wcscmp(display, L"Saved") == 0 && activity && wcscmp(activity, L"save-1") == 0) {
         InterlockedIncrement(&c->notify_payload_ok);
     }
+    if (display && wcscmp(display, L"Copied") == 0 && activity && wcscmp(activity, L"status") == 0) {
+        InterlockedIncrement(&c->notify_announce_ok);
+    }
     return S_OK;
 }
 static IUIAutomationNotificationEventHandlerVtbl g_ev_notify_vtbl = {
@@ -1157,6 +1162,7 @@ typedef struct client_thread_ctx {
 } client_thread_ctx;
 
 #define WM_UIA_TEST_MUTATE    (WM_APP + 40)
+#define WM_UIA_TEST_ANNOUNCE  (WM_APP + 45)
 #define WM_UIA_TEST_STALL     (WM_APP + 41)
 #define WM_UIA_TEST_SETDPI      (WM_APP + 42)
 #define WM_UIA_TEST_PW_TOGGLE   (WM_APP + 43)
@@ -2832,6 +2838,26 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         fprintf(stderr, "Client Notification expected exact 1/1, got %ld/%ld\n", evc.notify_client_hits, evc.notify_payload_ok); goto done;
     }
 
+    /* Verify im_win_host_init + im_host_announce delivers a live UIA notification on the bound window. */
+    {
+        IUIAutomation5 *uia5_ann = NULL;
+        if (FAILED(IUIAutomation_QueryInterface(uia, &IID_IUIAutomation5, (void **)&uia5_ann)) || !uia5_ann) {
+            fprintf(stderr, "IUIAutomation5 unavailable for host announce check\n"); goto done;
+        }
+        if (FAILED(IUIAutomation5_AddNotificationEventHandler(uia5_ann, root, TreeScope_Subtree, NULL, &evc.notify_iface))) {
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "AddNotificationEventHandler failed for host announce check\n"); goto done;
+        }
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 0, 0);
+        for (int i = 0; i < 40 && evc.notify_announce_ok < 1; i++) Sleep(25);
+        Sleep(25);
+        IUIAutomation_RemoveAllEventHandlers(uia);
+        IUIAutomation5_Release(uia5_ann);
+        if (evc.notify_announce_ok != 1) {
+            fprintf(stderr, "Host announce notification expected exact 1, got %ld\n", evc.notify_announce_ok); goto done;
+        }
+    }
+
     /* Synchronous cross-thread WM_CLOSE while retaining root element, verifying post-close failure HRESULT */
     if (ctx->hwnd) {
         SendMessageW(ctx->hwnd, WM_CLOSE, 0, 0);
@@ -2876,6 +2902,14 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
         f->text_comp_end = 10u;
         f->text_target_start = 6u;
         f->text_target_end = 8u;
+        return 0;
+    }
+    if (msg == WM_UIA_TEST_ANNOUNCE && f) {
+        im_host h;
+        im_win_host_init(&h, &f->win);
+        if (im_host_announce(&h, "Copied") != IM_HOST_OK) {
+            fprintf(stderr, "im_host_announce returned non-OK\n");
+        }
         return 0;
     }
     if (msg == WM_UIA_TEST_MUTATE && f && f->tree) {
