@@ -1068,6 +1068,75 @@ class Docs(Case):
         self.assertEqual(said, "1 of 2 files: https://taker.example/index.html: is not what the program says (200); links that lead nowhere: https://else.example/a, "
                                "https://taker.example/gone.html; no answer from https://mute.example/")
 
+    def test_repair_mixed_live_partial_and_unreachable_preserve_open_issue(self):
+        import program_repair
+        # Case 1: rotating partial live scan finds drift in index.html; repair() records left and family.partly so main() passes sure=False.
+        every = [f"{n:03}.svg" for n in range(60)] + ["index.html", "404.html"]
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py"], "turns": 10}]
+        head = self.commit("Taker", {"tools/names.py": f"import json\nprint(json.dumps({every!r}))\n"}, days=0)
+        first = f'<a href="https://github.com/rizonesoft/Taker/commit/{head}">x</a><a href="000.svg">y</a>'.encode()
+        data = {name: name.encode() for name in every} | {"index.html": first}
+        manifest = json.dumps({"commit": head, "files": {name: hashlib.sha256(b).hexdigest() for name, b in data.items()}}).encode()
+        clean_taker = self.root / "taker-clean-partial"
+        self.git(self.root, "clone", "-q", str(self.root / "Taker.git"), str(clean_taker))
+
+        def get_partial(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0] or "index.html"
+            if name == "site.json":
+                return 200, manifest
+            if name.startswith("nothing"):
+                return 404, data["404.html"]
+            if name == "index.html":
+                return 200, first + b"stale"
+            return 200, data[name]
+
+        fam_part = family_sync.Family(self.data, beside=None, cache=self.root / "cache-part", get=get_partial, there=lambda url: 200,
+                                      now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                      addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            done, left, unknown = family_sync.repair(fam_part, "Taker", clean_taker)
+        self.assertEqual((done, unknown), ([], []))
+        self.assertEqual(len(left), 1)
+        self.assertEqual(len(fam_part.partly), 1)
+        bot_issues = [{"number": 11, "title": family_sync.TITLE, "body": "A machine cannot put this right:\n\n    existing\n", "author": {"login": "github-actions[bot]"}}]
+        gh_calls = []
+
+        def fake_gh(command, **more):
+            gh_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(bot_issues))
+
+        real_tell = program_repair.tell
+        words = ["family_sync.py", "repair", str(clean_taker), "--repository", "rizonesoft/Taker"]
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
+                mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=self.data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_part), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 0)
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
+        # Case 2: live scan finds drift AND an unanswered link; repair() records both left and unknown so main() exits 1 and leaves the issue intact.
+        site = SITE.replace('b">x</a>', 'b">x</a><a href="https://mute.example/">m</a>')
+        self.commit("Taker", {"tools/site.py": site})
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        self.git(clean_taker, "pull", "-q", "origin", "main")
+        fam_unreach = family_sync.Family(self.data, beside=None, cache=self.root / "cache-unreach",
+                                         get=lambda url, token=None: (404, b"nothing") if "nothing-is-here" in url else (200, b"old"),
+                                         there=lambda url: 0 if "mute.example" in url else 200,
+                                         now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                         addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        gh_calls.clear()
+        with mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=self.data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_unreach), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 1)
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
     def test_docs_website_names_the_commit_it_was_published_from(self):
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py", "--names"]}]
         self.assertEqual(family_sync.check_rows(self.data), [])

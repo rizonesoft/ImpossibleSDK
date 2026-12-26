@@ -1855,11 +1855,25 @@ class Drift(Program):
 
         real_tell_combined = program_repair.tell
         with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
-                mock.patch.object(program_pages, "check", return_value=(["README.md: stale"], [])), \
-                mock.patch.object(program_repair, "extra_check", side_effect=program_repair.OperationalError("timed out")), \
+                mock.patch.object(program_pages, "check", return_value=(["README.md: stale"], [])) as check_mock, \
+                mock.patch.object(program_repair, "extra_check", side_effect=program_repair.OperationalError("timed out")) as extra_mock, \
                 mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_combined, **kw)):
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a, "--check", "x"]), 1)
+        check_mock.assert_called_once()
+        extra_mock.assert_called_once()
         self.assertEqual(combined_calls, [])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # PageError in repair_pages skips online checks and sets sure=False so an existing open bot issue is not overwritten.
+        page_err_calls = []
+
+        def gh_page_err(command, **more):
+            page_err_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        with mock.patch.object(program_repair, "repair_pages", side_effect=program_pages.PageError(["README.md: missing"])), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_page_err, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        self.assertEqual(page_err_calls, ["list"])
         self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]

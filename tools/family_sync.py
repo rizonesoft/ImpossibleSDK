@@ -433,6 +433,13 @@ class Family:
         said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:few])}" if old else "", f"links that lead nowhere: {', '.join(gone[:few])}" if gone else "",
                 f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(mute[:few])}{f"; the other {len(unknown) - len(mute)} were not asked for" if self.whole and len(mute) < len(unknown) else ''}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
                 part or (f"{read if unknown else 'all'} {'of ' if unknown else ''}{len(files)} files were read" if self.whole and "from" not in row else "")]
+        if unknown or silent:
+            self._last_unreachable = "; ".join(filter(None, [
+                f"nobody answered for {len(unknown)} of {len(files)} files" if unknown else "",
+                f"no answer from {', '.join(silent[:few])}" if silent else "",
+            ]))
+        if part:
+            self._last_partly = part
         return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
@@ -547,6 +554,8 @@ class Family:
         return "behind" if old else "in step", f"{count} commits and {len(tags)} releases, the first {days:.0f} days ago"
 
     def judge(self, row):
+        self._last_unreachable = ""
+        self._last_partly = ""
         try:
             word, more = getattr(self, row["kind"])(row)
             notes = [f"{n}: {self.repos[n].note}" for n in sorted({row["owner"], row["consumer"]}) if self.repos[n].note]
@@ -832,6 +841,10 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
             continue
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
             left.append(f"{said}: {word}: {more}")
+            if getattr(family, "_last_unreachable", ""):
+                unknown.append(f"{said}: {family._last_unreachable}")
+            if getattr(family, "_last_partly", ""):
+                family.partly.append(f"{said}: {family._last_partly}")
             continue
         if row.get("review"):
             left.append(f"{said}: {word}, and it moves only with a review: {more}")

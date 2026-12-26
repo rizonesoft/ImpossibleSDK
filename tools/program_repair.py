@@ -568,12 +568,14 @@ def main(argv=None):
                 old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired)
                 faults += old
             except program_pages.PageError as error:
+                page_error = True
                 faults += error.faults
         if args.check:
             faults += extra_check(args.check, read_repo)
         for text in unknown:  # no answer is no proof of either
             print(f"::warning::not known: {text}")
     except program_pages.PageError as error:
+        page_error = True
         faults += error.faults
     except program_pages.NotLooked as error:
         unknown.append(str(error))
@@ -590,7 +592,7 @@ def main(argv=None):
         tell(
             args.repository,
             faults,
-            sure=not (unknown or repaired),
+            sure=not (unknown or repaired or page_error),
             run_url=_run_url(),
             has_readme_kit=has_readme_kit,
         )
