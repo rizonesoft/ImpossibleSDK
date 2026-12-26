@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1263
+Sections: 128 | Checklist items: 1265
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -152,7 +152,7 @@ Sections: 128 | Checklist items: 1263
 | [ ]    | D05 T01 §35 | Progress bar                                          | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §36 | Progress ring                                         | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §37 | Password box                                          | windows-host, display-session | 13    |
-| [ ]    | D05 T01 §38 | Rich edit box                                         | windows-host, display-session | 15    |
+| [ ]    | D05 T01 §38 | Rich edit box                                         | windows-host, display-session | 17    |
 | [ ]    | D05 T01 §39 | Spelling marks                                        | windows-host, display-session | 8     |
 | [ ]    | D05 T01 §40 | Auto-suggest and search box                           | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §41 | Menu bar                                              | windows-host, display-session | 12    |
@@ -375,4 +375,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 146/311 verified sections, 69 ready to run now.
 
-Checklist: 957/2255 items completed (includes Commit items).
+Checklist: 957/2257 items completed (includes Commit items).
