@@ -1672,38 +1672,76 @@ class Drift(Program):
         self.assertEqual((near / "local-untracked.txt").read_text(encoding="utf-8"), "keep")
         self.assertFalse((near / "evil.txt").exists())
         (near / "local-untracked.txt").unlink()
-        # Operational failure in main() returns 1 and keeps an existing bot issue open.
+        # Operational failure in main() returns 1 and keeps an existing bot issue open (real gh handler).
         open_bot = [{"number": 4, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x", "author": {"login": "github-actions[bot]"}}]
+        bot_calls = []
+
+        def gh_open(command, **more):
+            bot_calls.append(command[2])
+            if command[2] == "close":
+                open_bot.clear()
+            elif command[2] == "edit":
+                open_bot[0]["body"] = more["input"]
+            return mock.Mock(stdout=json.dumps(open_bot))
+
+        real_tell = program_repair.tell
         with mock.patch.object(sys, "argv", ["x", str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_b]), \
-                mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=gh_open, **kw)):
             self.assertEqual(program_repair.main(), 1)
         self.assertEqual(len(open_bot), 1)
-        # Outside-page-marks byte check rejects changes outside generated regions (preserving CRLF/LF).
+        self.assertNotIn("close", bot_calls)
+        # Outside-page-marks byte check rejects changes outside generated regions (preserving CRLF/LF) and ignores non-SDK marker names.
         raw_crlf = b"Top\r\n<!-- page:what -->\r\nold\r\n<!-- /page:what -->\r\nBottom\r\n"
         good_crlf = b"Top\r\n<!-- page:what -->\r\nnew\r\n<!-- /page:what -->\r\nBottom\r\n"
         bad_crlf = b"Top\n<!-- page:what -->\nnew\n<!-- /page:what -->\nBottom\n"
         self.assertEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(good_crlf))
         self.assertNotEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(bad_crlf))
-        # CLI parser accepts flags inside --build-cmd, --check, and --proof without collision.
+        notes_before = b"Top\n<!-- page:notes -->\nkeep me\n<!-- /page:notes -->\nBottom\n"
+        notes_after = b"Top\n<!-- page:notes -->\ntampered\n<!-- /page:notes -->\nBottom\n"
+        self.assertNotEqual(program_repair._outside_page_marks(notes_before), program_repair._outside_page_marks(notes_after))
+        # CLI parser accepts flags inside --build-cmd, --check (including a nested --check), and --proof without collision.
         parsed = program_repair._parse_args([
             str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a,
-            "--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}",
-            "--check", "python3", "tools/readme_kit.py", "guide", "--strict",
+            "--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--skip-pages", "--out", "{out}",
+            "--check", "python3", "tools/program_pages.py", "readme", ".", "--check",
             "--proof", "python", "../SDK/tools/app_build.py", ".",
         ])
-        self.assertEqual(parsed.build_cmd, ["python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}"])
-        self.assertEqual(parsed.check, ["python3", "tools/readme_kit.py", "guide", "--strict"])
+        self.assertEqual(parsed.build_cmd, ["python", "../SDK/tools/app_build.py", ".", "--no-test", "--skip-pages", "--out", "{out}"])
+        self.assertEqual(parsed.check, ["python3", "tools/program_pages.py", "readme", ".", "--check"])
         self.assertEqual(parsed.proof, ["python", "../SDK/tools/app_build.py", "."])
-        # Real _git_auth_env propagates local http.*.extraheader to git env only, never to _safe_env.
-        self.git(near, "config", "--local", "http.https://github.com/.extraheader", "AUTHORIZATION: basic abc123")
+        # Real _git_auth_env propagates local and includeIf http.*.extraheader to git env only, never to _safe_env.
+        extra_cfg = near.parent / "auth-include.cfg"
+        extra_cfg.write_text("[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic inc456\n", encoding="utf-8")
+        self.git(near, "config", "--local", f"includeIf.gitdir:{(near / '.git').resolve().as_posix()}.path", extra_cfg.as_posix())
         auth = program_repair._git_auth_env(near)
         self.assertEqual(auth["GIT_CONFIG_COUNT"], "1")
         self.assertEqual(auth["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
-        self.assertEqual(auth["GIT_CONFIG_VALUE_0"], "AUTHORIZATION: basic abc123")
+        self.assertEqual(auth["GIT_CONFIG_VALUE_0"], "AUTHORIZATION: basic inc456")
         with mock.patch.dict(os.environ, auth):
             safe = program_repair._safe_env()
         self.assertFalse([k for k in safe if "GIT_CONFIG_" in k])
-        self.git(near, "config", "--local", "--unset-all", "http.https://github.com/.extraheader")
+        self.assertEqual(safe["PYTHONDONTWRITEBYTECODE"], "1")
+        self.git(near, "config", "--local", "--unset-all", f"includeIf.gitdir:{(near / '.git').resolve().as_posix()}.path")
+        extra_cfg.unlink()
+        # program_pages._take() strips tokens and sets PYTHONDONTWRITEBYTECODE=1 before launching capture.
+        captured_env = {}
+
+        def fake_pd_run(cmd, env=None, **kw):
+            captured_env.update(env or {})
+            return mock.Mock(returncode=1)
+
+        with mock.patch.dict(os.environ, GH_TOKEN="secret", MY_SECRET="s2", GIT_CONFIG_COUNT="1"), \
+                mock.patch.object(program_pages.private_desktop, "run", fake_pd_run), \
+                self.assertRaises(program_pages.PageError):
+            program_pages._take(near / "missing.exe", "main", "light", repository=near)
+        self.assertFalse([k for k in captured_env if any(w in k.upper() for w in ("TOKEN", "SECRET", "GIT_CONFIG_"))])
+        self.assertEqual(captured_env.get("PYTHONDONTWRITEBYTECODE"), "1")
+        # extra_check treats exit code 2 or Python tracebacks as OperationalError, while clean exit code 1 returns faults.
+        self.assertEqual(program_repair.extra_check([sys.executable, "-c", "print('drift fault'); raise SystemExit(1)"], near), ["drift fault"])
+        with self.assertRaisesRegex(program_repair.OperationalError, "operationally"):
+            program_repair.extra_check([sys.executable, "-c", "raise SystemExit(2)"], near)
+        with self.assertRaisesRegex(program_repair.OperationalError, "operationally"):
+            program_repair.extra_check([sys.executable, "-c", "import nonexistent_module_xyz"], near)
         # extra_check resolves sibling ../SDK relative to the caller checkout parent.
         sibling = near.parent / "SDK"
         had_sibling = sibling.exists()
@@ -1755,6 +1793,15 @@ class Drift(Program):
                 mock.patch.object(program_repair, "_verify_pin", side_effect=program_repair.OperationalError("sdk.json moved in between")), \
                 mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+        # Capture build mutating human README prose is rejected before README regeneration.
+        tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
+        with mock.patch.object(program_pages, "screenshots", return_value=[]):
+            with self.assertRaisesRegex(program_repair.OperationalError, "outside its generated page marks"):
+                program_repair.repair_pages(near, proof=YES, build_cmd=tamper_build, expected_sdk=pin_a)
+        # app_build.py --skip-pages requires --no-test.
+        bad_build = subprocess.run([sys.executable, "-B", str(ROOT / "tools/app_build.py"), str(near), "--skip-pages"], capture_output=True, text=True)
+        self.assertNotEqual(bad_build.returncode, 0)
+        self.assertIn("--skip-pages requires --no-test", bad_build.stderr)
         # new_app.py SITE template and program-repair.yml compatibility gating.
         import new_app
         self.assertIn("if: ${{ !failure() && !cancelled() }}", new_app.SITE)
@@ -1762,6 +1809,7 @@ class Drift(Program):
         wf_text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
         self.assertIn("steps.pages.outputs.legacy_pin == 'true'", wf_text)
         self.assertIn("steps.pages.outputs.missing_check == 'true'", wf_text)
+        self.assertIn("--skip-pages", wf_text)
 
 
 class FamilyPage(unittest.TestCase):

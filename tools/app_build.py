@@ -614,10 +614,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
     parser.add_argument("--no-test", action="store_true")
+    parser.add_argument("--skip-pages", action="store_true", help="skip hold_pages() during a --no-test capture build before repair runs full proof")
     parser.add_argument("--only-limits", action="store_true", help="measure the programs that are built already")
     parser.add_argument("--any-sdk", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
+    if args.skip_pages and not args.no_test:
+        raise SystemExit("error: --skip-pages requires --no-test")
     if not args.only_limits:  # measured on programs that are built already
         workers.take_a_place()
     program = args.program.resolve()
@@ -625,8 +628,10 @@ def main():
     sdk = SDK if args.any_sdk else sdk_at(pinned(program))
     if sdk != SDK:
         print(f"Impossible SDK {sdk.name}", flush=True)
+        forward_skip_pages = args.skip_pages and "--skip-pages" in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
         del_cmd = [sys.executable, "-B", str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
-                   *(["--no-test"] if args.no_test else []), *(["--only-limits"] if args.only_limits else [])]
+                   *(["--no-test"] if args.no_test else []), *(["--skip-pages"] if forward_skip_pages else []),
+                   *(["--only-limits"] if args.only_limits else [])]
         del_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         import private_desktop
         if not args.no_test and os.name == "nt" and private_desktop.should_use_private_desktop(del_env):
@@ -642,7 +647,8 @@ def main():
         hold_source(out, built)
         if not args.no_test:
             hold_limits(built, out, program)
-        hold_pages(program, out, pictures=not args.no_test)
+        if not args.skip_pages:
+            hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
 
 

@@ -4,11 +4,12 @@
     python3 tools/program_repair.py <checkout> --repository OWNER/NAME [--expected-sdk SHA] [--screenshots --build-cmd CMD ...] [--check CMD ...] [--proof CMD ...]
 
 .github/workflows/program-repair.yml runs it on a schedule. It isolates every write inside a disposable sibling clone of
-origin/main so the caller's checkout is never modified, reset, or cleaned. Flags belonging to --build-cmd, --check, and
---proof are preserved verbatim until the next top-level option. Generated README changes are verified byte-for-byte outside
-<!-- page:NAME --> ... <!-- /page:NAME --> marks both before and after the proof runs, and --check runs inside a disposable
-git archive checkout with tracked file metadata passed through IMPOSSIBLE_TRACKED_FILES. Operational or safety failures exit
-1 without closing open issues.
+origin/main so the caller's checkout is never modified, reset, or cleaned. Options inside --build-cmd and --check pass
+through verbatim until another top-level flag; --proof is always the last option and consumes the remaining arguments.
+Generated README changes are verified byte-for-byte outside the SDK-owned <!-- page:NAME --> ... <!-- /page:NAME --> marks
+both before the capture build and after the proof runs, and --check runs inside a disposable git archive checkout with
+tracked file metadata passed through IMPOSSIBLE_TRACKED_FILES. Operational or safety failures exit 1 without closing open
+issues.
 """
 import argparse
 import hashlib
@@ -34,7 +35,9 @@ WHO = ("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-
 BOT_AUTHORS = frozenset({"app/github-actions", "github-actions[bot]"})
 TOP_FLAGS = frozenset({"--repository", "--expected-sdk", "--screenshots", "--build-cmd", "--check", "--proof"})
 _SHA = re.compile(r"[0-9a-f]{40}")
-_PAGE_BLOCK = re.compile(rb"(<!-- page:(\w+) -->).*?(<!-- /page:\2 -->)", re.S)
+_OWNED_PARTS = b"|".join(name.encode("ascii") for name in program_pages.PARTS)
+_PAGE_BLOCK = re.compile(rb"(<!-- page:(" + _OWNED_PARTS + rb") -->).*?(<!-- /page:\2 -->)", re.S)
+_CHECK_CRASH = re.compile(r"(Traceback \(most recent call last\):|ModuleNotFoundError:|ImportError:|SyntaxError:|FileNotFoundError:|PermissionError:)")
 _PATH_HINT = re.compile(r"((?:README\.md|app\.json|sdk\.json|LICENSE|(?:docs|identity|tests|tools)/[A-Za-z0-9_./-]+))")
 _RUN_LINK_PREFIX = "First seen in run: "
 
@@ -45,16 +48,17 @@ class OperationalError(RuntimeError):
 
 def _safe_env(extra=None):
     env = {k: v for k, v in os.environ.items() if not re.search("TOKEN|SECRET|PASSWORD|KEY|GIT_CONFIG_", k.upper())}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     if extra:
         env.update(extra)
     return env
 
 
 def _git_auth_env(root):
-    """Propagate local http.*.extraheader entries via GIT_CONFIG_* env vars only for git subprocesses."""
+    """Propagate local http.*.extraheader entries (including includeIf files) via GIT_CONFIG_* env vars only for git subprocesses."""
     try:
         done = subprocess.run(
-            ["git", "-C", str(root), "config", "--local", "--get-regexp", r"^http\..*\.extraheader$"],
+            ["git", "-C", str(root), "config", "--local", "--includes", "--get-regexp", r"^http\..*\.extraheader$"],
             capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
@@ -263,9 +267,11 @@ def repair_pages(root, proof=None, build_cmd=None, expected_sdk=None, expected_b
         built_dir = (build_tmp / "out") if build_tmp is not None else None
 
         def change(work):
-            shots = _regenerate_screenshots(work, built_dir, build_cmd) if (build_cmd is not None and _app_has_screenshots(work)) else []
             readme_path = Path(work) / "README.md"
+            # Capture the preservation baseline before the capture build or any generator runs.
             before_raw = readme_path.read_bytes() if readme_path.is_file() else None
+            shots = _regenerate_screenshots(work, built_dir, build_cmd) if (build_cmd is not None and _app_has_screenshots(work)) else []
+            _check_readme_preserved(readme_path, before_raw)
             parts = program_pages.readme(work, write=True)
             if parts:
                 _check_readme_preserved(readme_path, before_raw)
@@ -358,7 +364,11 @@ def extra_check(command, root, ref="HEAD"):
             raise OperationalError("the drift check modified its checkout, and it may only read")
         if code == 0:
             return []
-        lines = [line.strip() for line in (stdout + "\n" + stderr).splitlines() if line.strip()]
+        combined = stdout + "\n" + stderr
+        lines = [line.strip() for line in combined.splitlines() if line.strip()]
+        if code != 1 or _CHECK_CRASH.search(combined):
+            tail = lines[-1][:200] if lines else f"exit {code}"
+            raise OperationalError(f"the drift check failed operationally (exit {code}): {tail}")
         return lines[:20] if lines else [f"drift check exited with code {code}"]
     finally:
         tracked_file.unlink(missing_ok=True)
@@ -486,7 +496,8 @@ def _parse_args(argv):
             i += 1
             start = i
             if token != "--proof":
-                while i < len(argv) and argv[i] not in TOP_FLAGS:
+                stop_flags = TOP_FLAGS - {token}
+                while i < len(argv) and argv[i] not in stop_flags:
                     i += 1
             else:
                 i = len(argv)

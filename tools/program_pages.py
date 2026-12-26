@@ -337,7 +337,8 @@ def _take(capture, state, theme, scale=SCALE, repository=None):
             target, own = (private_desktop._wsl_to_win(place) for place in (out, home))
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             raise PageError([f"{state}, {theme}: no folder for the picture: {error}"]) from None
-        env = {**os.environ, **{name: own for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
+        safe = {k: v for k, v in os.environ.items() if not re.search("TOKEN|SECRET|PASSWORD|KEY|GIT_CONFIG_", k.upper())}
+        env = {**safe, "PYTHONDONTWRITEBYTECODE": "1", **{name: own for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
         try:
             done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", target],
                                        cwd=str(capture.parent), env=env, capture_output=True, timeout=LONGEST, force_private=True, max_output_bytes=1 << 16)

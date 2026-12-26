@@ -154,7 +154,7 @@ jobs:
           }
           $shots = @()
           if (Select-String -Quiet -SimpleMatch '--screenshots' pinned/tools/program_repair.py) {
-            $shots += @("--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}")
+            $shots += @("--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--skip-pages", "--out", "{out}")
           }
           python pinned/tools/program_repair.py program --repository "$env:GITHUB_REPOSITORY" @bind @shots @extra --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
