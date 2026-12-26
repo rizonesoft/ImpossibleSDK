@@ -364,8 +364,8 @@ def _default_built_outputs(out):
     return {_norm_graph_path(entry) for entry in res.stdout.split("\0") if entry}
 
 
-def _current_build_executables(out):
-    """Return ({basename_lower: [(Path, target_name), ...]}, out_root, has_sdk) for EXECUTABLE artifacts built by default 'all'."""
+def _targets(out):
+    """What CMake says of every target of the project, as its File API gives it for the build that runs."""
     reply = Path(out) / ".cmake" / "api" / "v1" / "reply"
     try:
         indices = sorted(reply.glob("index-*.json"))
@@ -384,43 +384,44 @@ def _current_build_executables(out):
     configs = codemodel.get("configurations")
     if not isinstance(configs, list):
         raise SystemExit(f"error: {reply / codemodel_file}: CMake File API configurations must be a list")
+    for cfg in configs:
+        targets = cfg.get("targets", ()) if isinstance(cfg, dict) else ()
+        for target_ref in targets if isinstance(targets, list) else ():
+            tfile = target_ref.get("jsonFile") if isinstance(target_ref, dict) else None
+            if isinstance(tfile, str) and tfile:
+                yield _read_json_reply(reply / tfile)
+
+
+def _current_build_executables(out):
+    """Return ({basename_lower: [(Path, target_name), ...]}, out_root, has_sdk) for EXECUTABLE artifacts built by default 'all'."""
+    targets = list(_targets(out))
     built_all = _default_built_outputs(out)
     out_root = Path(out).resolve()
     artifacts = {}
     has_sdk = False
-    for cfg in configs:
-        if not isinstance(cfg, dict):
+    for tdata in targets:
+        tname = tdata.get("name")
+        if tname == "ImpossibleSDK":
+            has_sdk = True
+        if tdata.get("type") != "EXECUTABLE":
             continue
-        targets = cfg.get("targets", ())
-        if not isinstance(targets, list):
+        if not isinstance(tname, str) or not tname:
             continue
-        for target_ref in targets:
-            tfile = target_ref.get("jsonFile") if isinstance(target_ref, dict) else None
-            if not isinstance(tfile, str) or not tfile:
+        arts = tdata.get("artifacts", ())
+        if not isinstance(arts, list):
+            continue
+        for art in arts:
+            rel = art.get("path") if isinstance(art, dict) else None
+            if not isinstance(rel, str) or not rel:
                 continue
-            tdata = _read_json_reply(reply / tfile)
-            tname = tdata.get("name")
-            if tname == "ImpossibleSDK":
-                has_sdk = True
-            if tdata.get("type") != "EXECUTABLE":
+            if _norm_graph_path(rel) not in built_all:
                 continue
-            if not isinstance(tname, str) or not tname:
-                continue
-            arts = tdata.get("artifacts", ())
-            if not isinstance(arts, list):
-                continue
-            for art in arts:
-                rel = art.get("path") if isinstance(art, dict) else None
-                if not isinstance(rel, str) or not rel:
-                    continue
-                if _norm_graph_path(rel) not in built_all:
-                    continue
-                cand = Path(out) / rel
-                low = cand.name.lower()
-                bucket = artifacts.setdefault(low, [])
-                item = (cand, tname)
-                if item not in bucket:
-                    bucket.append(item)
+            cand = Path(out) / rel
+            low = cand.name.lower()
+            bucket = artifacts.setdefault(low, [])
+            item = (cand, tname)
+            if item not in bucket:
+                bucket.append(item)
     return artifacts, out_root, has_sdk
 
 
@@ -448,25 +449,42 @@ def _load_target_parts(out, out_root, target_name, *, required):
         raise SystemExit(f"error: {err}") from None
 
 
-def icon_names(program):
-    """The programs of app.json that have an icon file, by the name of their executable in small letters. CMake lays the file ready."""
+def give_icons(program, out):
+    """Lay the icon of every program of app.json ready and return the CMake targets that take one. What CMake made of the project decides,
+    so a program is found by the file that it becomes, and a resource script of its own by what is compiled."""
     try:
-        return sorted(app_icon.of(program))
+        icons = app_icon.of(program)
     except app_json.AppJsonError:
         return []  # no app.json, or one that verify_app_manifest refuses with its fault
+    if not icons:
+        return []
+    ours = (SDK / "src/app.rc").resolve()  # the manifest that a window gets, which holds no icon
+    own = {target["name"] for target in _targets(out) for group in target.get("compileGroups", ()) if group["language"] == "RC"
+           for i in group["sourceIndexes"] if (Path(program) / target["sources"][i]["path"]).resolve() != ours}
+    executables, _, _ = _current_build_executables(out)
+    given = []
+    for exe in icons:
+        for _, target in executables.get(f"{exe}.exe", ()):
+            if target not in own:
+                try:
+                    app_icon.lay(program, exe, Path(out) / "generated/icons" / target)
+                except ValueError as error:
+                    raise SystemExit(f"error: {error}") from None
+                given.append(target)
+    return given
 
 
-def hold_icons(built, named):
+def hold_icons(program, built):
     """Say of every program that has an icon file which sizes Windows finds in its executable."""
+    icons = app_icon.of(program) if built else {}
     for prog, exe, data in built:
-        if exe.stem.lower() not in named:
+        if exe.stem.lower() not in icons:
             continue
         try:
             shown = app_icon.in_program(data)
         except ValueError as error:
             raise SystemExit(f"error: {prog['name']}: {error}") from None
-        print(f"{prog['name']}: icon {', '.join(map(str, sorted(shown)))}" if shown else
-              f"{prog['name']}: no icon, because its own resource script names none or CMake made it without impossible_add_program", flush=True)
+        print(f"{prog['name']}: icon {', '.join(map(str, sorted(shown)))}" if shown else f"{prog['name']}: its own resource script names no icon", flush=True)
 
 
 def verify_app_manifest(program, out, sdk=SDK):
@@ -659,10 +677,10 @@ def main():
         hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
     else:
         _prepare_cmake_file_api(out)
-        icons = icon_names(program)
-        build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK, "IMPOSSIBLE_ICONS": ";".join(icons)})
+        build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK, "IMPOSSIBLE_ICONS": ""},
+              configured=lambda: {"IMPOSSIBLE_ICONS": ";".join(given)} if (given := give_icons(program, out)) else None)
         built = verify_app_manifest(program, out, sdk=SDK)
-        hold_icons(built, icons)
+        hold_icons(program, built)
         hold_source(out, built)
         if not args.no_test:
             hold_limits(built, out, program)

@@ -508,39 +508,16 @@ if(NOT _im_parts_deferred)
     cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_emit_all_target_parts)
 endif()
 
-# The icon of every program of app.json that has one; tools/app_build.py names their executables in IMPOSSIBLE_ICONS. This runs when
-# the last CMakeLists.txt was read, because only then the name of an executable and its sources are final.
+# The targets that get an icon. tools/app_build.py reads them from what CMake made of the whole project the first time, lays an app.rc
+# ready for each and configures again. So this runs when the last CMakeLists.txt was read.
 function(_impossible_give_icons)
-    get_property(_shipping GLOBAL PROPERTY IMPOSSIBLE_SHIPPING_TARGETS)
-    foreach(_t IN LISTS _shipping)
-        set(_exe "${_t}")
-        foreach(_key IN ITEMS OUTPUT_NAME RUNTIME_OUTPUT_NAME)
-            get_target_property(_named "${_t}" ${_key})
-            if(_named)
-                set(_exe "${_named}")
-            endif()
-        endforeach()
-        string(TOLOWER "${_exe}" _exe)
-        get_target_property(_own "${_t}" SOURCES)
-        list(FILTER _own INCLUDE REGEX "\\.[rR][cC]$")
-        list(REMOVE_ITEM _own "${IMPOSSIBLE_SDK_DIR}/src/app.rc")
-        if(NOT _exe IN_LIST IMPOSSIBLE_ICONS OR _own)  # a program with a resource script of its own keeps that
-            continue()
-        endif()
-        set(_icon "${CMAKE_BINARY_DIR}/generated/icons/${_exe}")
-        execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${IMPOSSIBLE_SDK_DIR}/tools/app_icon.py" lay "${CMAKE_SOURCE_DIR}" "${_exe}" "${_icon}"
-            RESULT_VARIABLE _icon_rc ERROR_VARIABLE _icon_said ERROR_STRIP_TRAILING_WHITESPACE)
-        if(NOT _icon_rc EQUAL 0)
-            message(FATAL_ERROR "${_icon_said}")
-        endif()
+    foreach(_t IN LISTS IMPOSSIBLE_ICONS)
+        set(_icon "${CMAKE_BINARY_DIR}/generated/icons/${_t}")
         target_sources("${_t}" PRIVATE "${_icon}/app.rc")
         set_source_files_properties("${_icon}/app.rc" TARGET_DIRECTORY "${_t}" PROPERTIES OBJECT_DEPENDS "${_icon}/icon.ico")
     endforeach()
 endfunction()
-
-if(IMPOSSIBLE_ICONS)
-    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_give_icons)
-endif()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_give_icons)
 
 function(_impossible_check_pinned_compiler target lang actual expected)
     if(NOT CMAKE_${lang}_COMPILER_ID STREQUAL "Clang")

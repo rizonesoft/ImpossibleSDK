@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The icon of a program's executable. Stdlib only.
 
-    python3 tools/app_icon.py <icon.ico or program.exe>       names the frames in it
-    python3 tools/app_icon.py lay <program> <name> <folder>   what cmake/ImpossibleSDK.cmake runs for a program with an icon
+    python3 tools/app_icon.py <icon.ico or program.exe>    names the frames in it
 
 `tools/app_build.py` puts the .ico that app.json names, or `identity/icon.ico` without one, into each program of app.json.
 A program with a resource script of its own among its SOURCES keeps that and gets nothing from here, and its icon is not read.
@@ -10,6 +9,7 @@ A program with a resource script of its own among its SOURCES keeps that and get
 import os
 import struct
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -29,12 +29,11 @@ def _unfilter(rows, length, step):
     above, whole = bytes(length), []
     for at in range(0, len(rows), length + 1):
         way, row = rows[at], bytearray(rows[at + 1:at + 1 + length])
-        if way > 4:
-            raise ValueError("its PNG is damaged")
         for i in range(length) if way else ():
             left, up, corner = row[i - step] if i >= step else 0, above[i], above[i - step] if i >= step else 0
-            near = min((abs(up - corner), 0, left), (abs(left - corner), 1, up), (abs(left + up - 2 * corner), 2, corner))[2]
-            row[i] = row[i] + (left, up, (left + up) // 2, near)[way - 1] & 255
+            if way == 4:
+                left = min((abs(up - corner), 0, left), (abs(left - corner), 1, up), (abs(left + up - 2 * corner), 2, corner))[2]
+            row[i] = row[i] + (left, up, (left + up) // 2, left)[way - 1] & 255
         whole.append(bytes(row))
         above = row
     return whole
@@ -45,38 +44,53 @@ def _highest(row, wide, bits):
     return max(row[i * bits // 8] >> (8 - bits - i * bits % 8) & (1 << bits) - 1 for i in range(wide))
 
 
-def _png(data):
-    """The width and height of a whole PNG: every chunk has its checksum, and the picture ends with its last row."""
-    at, chunks, packed, colours = len(PNG), [], b"", 0
-    while not chunks or chunks[-1] != b"IEND":
+def _chunks(data):
+    """The chunks of a PNG in their order. After the last one nothing counts, as for every reader."""
+    at = len(PNG)
+    while True:
         length, kind = struct.unpack_from(">I4s", data, at)
         body = data[at + 8:at + 8 + length]
-        if len(body) != length or struct.unpack_from(">I", data, at + 8 + length)[0] != zlib.crc32(kind + body):
+        if not kind.isalpha() or len(body) != length or struct.unpack_from(">I", data, at + 8 + length)[0] != zlib.crc32(kind + body):
             raise ValueError("its PNG is damaged")
-        if not chunks:
-            width, height, bits, colour, method, filters, woven = struct.unpack(">IIBBBBB", body)
-        elif kind == b"IDAT":
-            packed += body
-        elif kind == b"PLTE":
-            colours = length // 3
-        chunks.append(kind)
+        yield kind, body
+        if kind == b"IEND":
+            return
         at += 12 + length
+
+
+def _png(data):
+    """The width and height of a PNG that is whole by every rule of parts/png/png.c: the order and the size of its chunks, their checksums,
+    each row of the picture, and each colour that a pixel names."""
+    first, *chunks = _chunks(data)
+    width, height, bits, colour, method, filters, woven = struct.unpack(">IIBBBBB", first[1])
     channels, allowed = DEPTHS[colour]
-    if chunks[0] != b"IHDR" or bits not in allowed or (method, filters) != (0, 0) or woven > 1 \
-            or not 0 < width <= 256 or not 0 < height <= 256:
+    kinds = [kind for kind, _ in chunks]
+    size = {kind: len(body) for kind, body in chunks}
+    named = size.get(b"PLTE", 0) // 3
+    pictures = [i for i, kind in enumerate(kinds) if kind == b"IDAT"]
+    early = [kind for kind in kinds[:pictures[0]] if kind in (b"PLTE", b"tRNS")] if pictures else []
+    clear = {0: size.get(b"tRNS") == 2, 2: size.get(b"tRNS") == 6, 3: 0 < size.get(b"tRNS", 0) <= named}.get(colour, False)
+    if (first[0] != b"IHDR" or bits not in allowed or (method, filters) != (0, 0) or woven > 1 or not 0 < width <= 256 or not 0 < height <= 256
+            or any(kind[:1].isupper() and kind not in (b"PLTE", b"IDAT", b"IEND") for kind in kinds)  # one that a reader has to know
+            or not pictures or pictures[-1] - pictures[0] >= len(pictures) or size[b"IEND"]
+            or early not in ([], [b"PLTE"], [b"tRNS"], [b"PLTE", b"tRNS"]) or len(early) != kinds.count(b"PLTE") + kinds.count(b"tRNS")
+            or (b"PLTE" in early and (colour in (0, 4) or size[b"PLTE"] % 3 or not 0 < named <= (1 << bits if colour == 3 else 256)))
+            or (colour == 3 and b"PLTE" not in early) or (b"tRNS" in early and not clear)):
         raise ValueError("its PNG is damaged")
     passes = [((width - left + right - 1) // right, (height - top + down - 1) // down) for left, top, right, down in ADAM7] if woven else [(width, height)]
     passes = [(wide, high, (wide * channels * bits + 7) // 8) for wide, high in passes if wide > 0 and high > 0]
-    size = sum(high * (1 + length) for _, high, length in passes)
+    whole = sum(high * (1 + length) for _, high, length in passes)
     stream = zlib.decompressobj()
-    rows, at = stream.decompress(packed, size + 1), 0
-    if len(rows) != size or not stream.eof:
+    rows, at = stream.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"), whole + 1), 0
+    if len(rows) != whole or not stream.eof:
         raise ValueError("its PNG is damaged")
     for wide, high, length in passes:
-        for row in _unfilter(rows[at:at + high * (1 + length)], length, max(1, channels * bits // 8)):
-            if colour == 3 and _highest(row, wide, bits) >= colours:
-                raise ValueError("its PNG names a colour that it does not have")
-        at += high * (1 + length)
+        part = rows[at:at + high * (1 + length)]
+        if max(part[::1 + length]) > 4:  # the five ways to filter a row
+            raise ValueError("its PNG is damaged")
+        if colour == 3 and any(_highest(row, wide, bits) >= named for row in _unfilter(part, length, 1)):
+            raise ValueError("its PNG names a colour that it does not have")
+        at += len(part)
     return width, height
 
 
@@ -106,20 +120,16 @@ def frames(data, name):
         if (zero, kind) != (0, 1) or not 0 < count <= MOST:
             raise ValueError
         entries = [struct.unpack_from("<BBBBHHII", data, 6 + 16 * i) for i in range(count)]
-        end = 6 + 16 * count
-        for *_, length, at in sorted(entries, key=lambda entry: entry[-1]):
-            if at < end:  # in the directory, or in the picture before it
-                raise ValueError
-            end = at + length
     except (struct.error, ValueError):
         raise ValueError(f"{name} is not a whole .ico file") from None
-    found = {}
-    for width, height, *_, length, at in entries:
+    found, end = {}, 6 + 16 * count
+    for width, height, *_, length, at in sorted(entries, key=lambda entry: entry[-1]):  # as they lie in the file
         width, height = width or 256, height or 256
         picture = data[at:at + length]
         try:
-            if len(picture) != length:
-                raise ValueError("it is not in the file")
+            if at < end or not length or len(picture) != length:
+                raise ValueError("its picture lies in another one or outside the file")
+            end = at + length
             if (_png if picture.startswith(PNG) else _bitmap)(picture) != (width, height):
                 raise ValueError("its picture has another size")
         except (struct.error, KeyError, zlib.error):
@@ -146,11 +156,10 @@ def of(program):
 
 
 def _write(path, data):
-    if path.is_symlink() or not path.is_file() or path.read_bytes() != data:  # an unchanged file is not compiled again
-        half = path.with_name(path.name + ".half")
-        half.unlink(missing_ok=True)
-        half.write_bytes(data)
-        os.replace(half, path)  # a link that stands there goes, and what it names stays
+    file, half = tempfile.mkstemp(prefix=path.name, dir=path.parent)  # new and its own, so that no link can stand there
+    with os.fdopen(file, "wb") as open_file:
+        open_file.write(data)
+    os.replace(half, path)  # a link that stands there goes, and what it names stays
 
 
 def lay(program, name, folder):
@@ -160,14 +169,17 @@ def lay(program, name, folder):
         data = (Path(program) / icon).read_bytes()
     except OSError as why:
         raise ValueError(f"{said}: {icon} cannot be read ({why.strerror})") from None
-    frames(data, f"{said}: {icon}")
     folder = Path(folder)
     for made in (folder.parents[1], folder.parent, folder):  # generated, icons and the program's own, in the build folder
         if made.is_symlink() or made.is_junction():
             raise ValueError(f"{made} is a link, so nothing is written there")
         made.mkdir(exist_ok=True)
-    _write(folder / "icon.ico", data)
-    _write(folder / "app.rc", b'1 ICON "icon.ico"\n')  # beside it, so that no path of this computer comes near the program
+    script, copy = folder / "app.rc", folder / "icon.ico"
+    if not script.is_symlink() and script.is_file() and not copy.is_symlink() and copy.is_file() and copy.read_bytes() == data:
+        return  # read before, and an unchanged file is not compiled again
+    frames(data, f"{said}: {icon}")
+    _write(copy, data)
+    _write(script, b'1 ICON "icon.ico"\n')  # beside it, so that no path of this computer comes near the program
 
 
 def in_program(data):
@@ -213,8 +225,6 @@ def _in_program(data):
 
 def main():
     try:
-        if len(sys.argv) == 5 and sys.argv[1] == "lay":
-            return lay(*sys.argv[2:])
         if len(sys.argv) != 2:
             raise SystemExit(__doc__)
         data = Path(sys.argv[1]).read_bytes()

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -21,9 +22,12 @@ project(Pair LANGUAGES C)
 include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 impossible_add_program(Plain CONSOLE TIER 0 SOURCES main.c)
 impossible_add_program(renamed CONSOLE TIER 0 SOURCES main.c)
-set_target_properties(renamed PROPERTIES OUTPUT_NAME Named)
+set_target_properties(renamed PROPERTIES OUTPUT_NAME_RELEASE Named)
 impossible_add_program(Own CONSOLE TIER 0 SOURCES main.c)
-target_sources(Own PRIVATE own.rc)
+target_sources(Own PRIVATE "$<$<CONFIG:Release>:${CMAKE_SOURCE_DIR}/own.rc>")
+add_executable(Off main.c)
+target_link_libraries(Off PRIVATE ImpossibleSDK)
+target_link_options(Off PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)
 impossible_add_program(aid CONSOLE NOT_SHIPPED TIER 0 SOURCES main.c)
 """
 
@@ -87,6 +91,8 @@ class Frames(unittest.TestCase):
         for way, second in ((0, (20, 60)), (1, (20, 40)), (2, (10, 30)), (3, (15, 35)), (4, (10, 30))):
             with self.subTest(way):
                 self.assertEqual(app_icon._unfilter(b"\0" + rows[0] + bytes([way, *second]), 2, 1), rows)
+        # The last way takes the nearest of left, up and corner: here up, left, corner and corner.
+        self.assertEqual(app_icon._unfilter(bytes([0, 50, 52, 40, 24, 4, 10, 1, 1, 1]), 4, 1), [bytes([50, 52, 40, 24]), bytes([60, 61, 53, 41])])
 
     def test_each_size_that_is_needed_is_missed_by_name(self):
         for size in app_icon.NEEDED:
@@ -103,6 +109,27 @@ class Frames(unittest.TestCase):
                               ("filter", png(48, way=5)), ("planes", bitmap(48, planes=0)), ("packed", bitmap(48, packed=255)), ("odd", bitmap(48, tall=1)), ("text", b"no picture at all" * 9)):
             with self.subTest(what), self.assertRaisesRegex(ValueError, "^it: the frame of 48"):
                 app_icon.frames(ico({s: picture if s == 48 else png(s) for s in ALL}), "it")
+
+    def test_every_rule_for_the_chunks_of_a_png_is_held(self):
+        def chunk(kind, body=b""):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        true, few_colours = png(48), few(48, 1)[0]
+        parts = {name: [chunk(*part) for part in app_icon._chunks(whole)] for name, whole in (("true", true), ("few", few_colours))}
+        (head, body, end), (head3, colours, body3, end3) = parts["true"], parts["few"]
+        half = [chunk(b"IDAT", part) for part in (body[8:-4][:9], body[8:-4][9:])]
+        good = ([head, chunk(b"tEXt", b"by"), *half, chunk(b"tIME"), end], [head, chunk(b"PLTE", bytes(3)), body, end, b"after it"],
+                [head3, colours, chunk(b"tRNS", bytes(2)), body3, end3], [head, chunk(b"IDAT"), body, chunk(b"IDAT", b"rest"), end])
+        bad = ([head, head, body, end], [head, chunk(b"ABCD"), body, end], [body, head, end], [head, end], [head, body], [head, body, chunk(b"IEND", b"x")],
+               [head, half[0], chunk(b"tEXt"), half[1], end], [head, body, chunk(b"PLTE", bytes(3)), end], [head, chunk(b"PLTE", bytes(4)), body, end],
+               [head, chunk(b"tRNS", bytes(6)), body, end], [head, chunk(b"ID T"), body, end], [head3, body3, end3], [head3, body3, colours, end3],
+               [head3, colours, colours, body3, end3], [head3, chunk(b"tRNS", bytes(1)), colours, body3, end3], [head3, colours, chunk(b"tRNS", bytes(3)), body3, end3],
+               [head3, chunk(b"PLTE", bytes(3 * 257)), body3, end3], [head3, colours, chunk(b"tRNS"), body3, end3])
+        for chunks in good:
+            with self.subTest([part[4:8] for part in chunks]):
+                self.assertEqual(app_icon._png(app_icon.PNG + b"".join(chunks)), (48, 48))
+        for chunks in bad:
+            with self.subTest([part[4:8] for part in chunks]), self.assertRaisesRegex(ValueError, "^it: the frame of 48"):
+                app_icon.frames(ico({s: app_icon.PNG + b"".join(chunks) if s == 48 else png(s) for s in ALL}), "it")
 
     def test_a_file_that_is_no_icon_or_is_cut_off_is_refused(self):
         whole = ico({s: png(s) for s in ALL})
@@ -140,7 +167,7 @@ class Program(unittest.TestCase):
         (self.program / "main.c").write_text(MAIN, encoding="utf-8")
         (self.program / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
         entries = ",".join(f'{{"name": "{name}", "entry": "{entry}.exe", "tier": 0{more}}}' for name, entry, more in
-                           (("Plain", "Plain", ', "icon": "identity/icon-256.png"'), ("Named", "named", ', "icon": "named.ico"'), ("Own", "Own", ', "icon": "bad.ico"')))
+                           (("Plain", "Plain", ', "icon": "identity/icon-256.png"'), ("Named", "named", ', "icon": "named.ico"'), ("Own", "Own", ', "icon": "bad.ico"'), ("Off", "Off", "")))
         (self.program / "app.json").write_text(f'{{"name": "Pair", "label": "Pair", "version": "1.0.0", "opens": [], "needs": [], "programs": [{entries}]}}', encoding="utf-8")
 
     def lay(self, name="plain"):
@@ -150,7 +177,7 @@ class Program(unittest.TestCase):
         return folder
 
     def test_each_program_has_the_icon_it_names_or_the_usual_one(self):
-        self.assertEqual(app_icon.of(self.program), {"plain": ("Plain", "identity/icon.ico"), "named": ("Named", "named.ico"), "own": ("Own", "bad.ico")})
+        self.assertEqual(app_icon.of(self.program), {"plain": ("Plain", "identity/icon.ico"), "named": ("Named", "named.ico"), "own": ("Own", "bad.ico"), "off": ("Off", "identity/icon.ico")})
         (self.program / "identity/icon.ico").unlink()
         self.assertEqual(sorted(app_icon.of(self.program)), ["named", "own"])
 
@@ -161,10 +188,11 @@ class Program(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^Own: bad.ico cannot be read"):
             self.lay("own")
 
-    def test_an_icon_that_did_not_change_is_not_written_again(self):
+    def test_an_icon_that_did_not_change_is_not_read_or_written_again(self):
         files = sorted(self.lay().iterdir())
         before = [path.stat().st_mtime_ns for path in files]
-        self.lay()
+        with mock.patch.object(app_icon, "frames", side_effect=AssertionError):
+            self.lay()
         self.assertEqual(([path.name for path in files], [path.stat().st_mtime_ns for path in files]), (["app.rc", "icon.ico"], before))
 
     @unittest.skipIf(os.name == "nt", "a link needs a right of its own on Windows")
@@ -186,19 +214,19 @@ class Program(unittest.TestCase):
             if not bootstrap.home(part).is_dir():
                 self.skipTest(f"needs bootstrapped {part['name']}")
         with_icons = self.build()
-        self.assertEqual([app_icon.in_program(with_icons[name]) for name in ("Plain", "Named", "Own", "aid")], [self.usual, self.named, self.own, {}])
+        self.assertEqual([app_icon.in_program(with_icons[name]) for name in ("Plain", "Named", "Own", "Off", "aid")], [self.usual, self.named, self.own, self.usual, {}])
         self.assertNotIn(str(self.program.parent).encode(), with_icons["Plain"])
         (self.program / "identity/icon.ico").unlink()
         (self.program / "app.json").write_text((self.program / "app.json").read_text(encoding="utf-8").replace(', "icon": "named.ico"', ""), encoding="utf-8")
         without = self.build()
-        self.assertEqual([app_icon.in_program(without[name]) for name in ("Plain", "Named")], [{}, {}])
+        self.assertEqual([app_icon.in_program(without[name]) for name in ("Plain", "Named", "Off")], [{}, {}, {}])
         self.assertEqual([without[name] == with_icons[name] for name in ("Own", "aid", "Plain")], [True, True, False])
         self.assertEqual(without["Plain"], without["aid"])  # the same source without an icon, in app.json and not
         (self.program / "identity/icon.ico").write_bytes(ico({s: png(s) for s in ALL if s != 16}))
         self.assertIn("error: Plain: identity/icon.ico has no frame of 16", self.build(1))
 
     def build(self, code=0):
-        command, timeout = workers.limited([sys.executable, "-B", str(ROOT / "tools/app_build.py"), str(self.program), "--any-sdk", "--no-test", "--out", str(self.out)], 1800)
+        command, timeout = workers.limited([sys.executable, str(ROOT / "tools/app_build.py"), str(self.program), "--any-sdk", "--no-test", "--out", str(self.out)], 1800)
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             said = process.communicate(timeout=timeout)[0]
@@ -207,7 +235,7 @@ class Program(unittest.TestCase):
         self.assertEqual(process.returncode, code, said[-3000:])
         if code:
             return said
-        return {name: (self.out / f"{name}.exe").read_bytes() for name in ("Plain", "Named", "Own", "aid")}
+        return {name: (self.out / f"{name}.exe").read_bytes() for name in ("Plain", "Named", "Own", "Off", "aid")}
 
 
 if __name__ == "__main__":
