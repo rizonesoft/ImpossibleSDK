@@ -1166,6 +1166,41 @@ class Website(Program):
         self.assertIn("audit failed", str(raised.exception))
         self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "good")
         self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith("recoverable.")], [])
+        # A directory with a matching sitemap.xml plus an unrelated file must be refused intact.
+        mixed = self.root.parent / "mixed-site"
+        program_site.write(first, mixed)
+        (mixed / "keep.txt").write_text("user work", encoding="utf-8")
+        with self.assertRaisesRegex(program_site.SiteError, "something else"):
+            program_site.write({"index.html": "new", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, mixed)
+        self.assertEqual((mixed / "keep.txt").read_text(encoding="utf-8"), "user work")
+        self.assertEqual((mixed / "index.html").read_text(encoding="utf-8"), "good")
+        # _lock_out must not call unlock when locking itself fails (preserving the original OSError).
+        if os.name == "nt":
+            import msvcrt
+            calls = []
+
+            def fake_lock(_fd, mode, _n):
+                calls.append(mode)
+                if mode == msvcrt.LK_LOCK:
+                    raise OSError(36, "Resource deadlock avoided")
+            with mock.patch.object(msvcrt, "locking", fake_lock), self.assertRaises(OSError) as err:
+                with program_site._lock_out(self.root.parent / "lock-fail"):
+                    pass
+            self.assertEqual(err.exception.errno, 36)
+            self.assertEqual(calls, [msvcrt.LK_LOCK])
+        else:
+            import fcntl
+            calls = []
+
+            def fake_flock(_fd, op):
+                calls.append(op)
+                if op == fcntl.LOCK_EX:
+                    raise OSError(36, "Resource deadlock avoided")
+            with mock.patch.object(fcntl, "flock", fake_flock), self.assertRaises(OSError) as err:
+                with program_site._lock_out(self.root.parent / "lock-fail"):
+                    pass
+            self.assertEqual(err.exception.errno, 36)
+            self.assertEqual(calls, [fcntl.LOCK_EX])
 
 
 class Drift(Program):

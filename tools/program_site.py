@@ -366,11 +366,49 @@ def _site_origin(path):
     return found[0] if found else None
 
 
+_SITE_STATIC_FILES = frozenset({"404.html", "CNAME", "robots.txt", "sitemap.xml", "style.css", "app.js", "favicon.ico", "icon.png", "social.png", "docs/search.json"})
+_SITE_DIRS = frozenset({"docs", "img"})
+
+
 def _is_site(path, expected_origin=None):
-    origin = _site_origin(path)
-    if not origin:
+    path = Path(path)
+    sitemap = path / "sitemap.xml"
+    if not path.is_dir() or path.is_symlink() or not sitemap.is_file() or sitemap.is_symlink():
         return False
-    return origin == expected_origin if expected_origin else True
+    text = sitemap.read_text(encoding="utf-8", errors="replace")
+    origin_match = re.search(r"<loc>(https://[^/<]+/)", text)
+    if not origin_match:
+        return False
+    origin_tag = f"<loc>{origin_match[1]}"
+    if expected_origin and origin_tag != expected_origin:
+        return False
+    allowed_pages = set()
+    for loc in re.findall(r"<loc>([^<]+)</loc>", text):
+        if loc.startswith(origin_match[1]):
+            rel = loc[len(origin_match[1]):]
+            allowed_pages.add("index.html" if rel == "" else (rel + "index.html" if rel.endswith("/") else rel))
+    for root, dirs, files in os.walk(path, followlinks=False):
+        base = Path(root)
+        rel_root = base.relative_to(path)
+        for name in dirs:
+            p = base / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in _SITE_DIRS:
+                return False
+        for name in files:
+            p = base / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink():
+                return False
+            if rel in _SITE_STATIC_FILES or rel in allowed_pages:
+                continue
+            if rel.startswith("img/") and rel.count("/") == 1 and rel.endswith(".png"):
+                continue
+            # Allow obsolete generated .html pages from earlier versions of the same site to be pruned cleanly.
+            if rel.endswith(".html") and ("/" not in rel or (rel.startswith("docs/") and rel.count("/") == 1)):
+                continue
+            return False
+    return True
 
 
 def _rm_backup(backup):
@@ -425,6 +463,7 @@ def _lock_out(out):
     lock_path = out.parent / f".{out.name}.lock"
     out.parent.mkdir(parents=True, exist_ok=True)
     handle = lock_path.open("a+b")
+    locked = False
     try:
         if os.name == "nt":
             import msvcrt
@@ -433,16 +472,18 @@ def _lock_out(out):
         else:
             import fcntl
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        locked = True
         yield
     finally:
         try:
-            if os.name == "nt":
-                import msvcrt
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         finally:
             handle.close()
 
