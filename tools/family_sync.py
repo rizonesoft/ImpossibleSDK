@@ -796,10 +796,14 @@ def take(family, row, root, orig_root=None):
 
 def prove(proof, root, said):
     """The build and tests of the repository itself, with the change in it. They get no token."""
-    env = {k: v for k, v in os.environ.items() if not re.search("TOKEN|SECRET|PASSWORD|KEY", k.upper())}
-    ran = subprocess.run(proof, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5400)
-    if ran.returncode:
-        lines = (ran.stdout + "\n" + ran.stderr).split("\n")
+    import program_repair
+    env = program_repair._safe_env()
+    try:
+        code, stdout, stderr = program_repair._run_tree(proof, root, env, timeout=5400)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"stays as it is, because the proof timed out with {said}") from None
+    if code:
+        lines = (stdout + "\n" + stderr).split("\n")
         first = next((line for line in lines if re.match(r"(FAIL|ERROR)[: ]|.*\berror\b", line)), next((line for line in reversed(lines) if line.strip()), "no word"))
         raise RuntimeError(f"stays as it is, because the proof fails with {said}: {first.strip()[:200]}")
 

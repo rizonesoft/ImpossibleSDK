@@ -1552,8 +1552,8 @@ class Drift(Program):
         self.assertLess(needs[0], proofs[0])
         for step in (steps[needs[0]], steps[proofs[0]]):  # always run, and the first proof only after an install that passed
             self.assertNotRegex(step, r"\n        (if|continue-on-error):")
-        for step in steps[proofs[0] + 1:]:  # they go on only when prior repair steps passed
-            self.assertIn("steps.needs.outcome == 'success' && steps.pages.outcome == 'success'", step)
+        self.assertIn("steps.needs.outcome == 'success' && steps.pages.outcome == 'success'", steps[proofs[0] + 1])
+        self.assertIn("steps.needs.outcome == 'success' && ((steps.pages.outcome == 'success' && steps.copies.outcome == 'success') || steps.pages.outputs.legacy_pin == 'true' || steps.pages.outputs.missing_check == 'true')", steps[proofs[0] + 2])
         step = steps[needs[0]]
         self.assertIn("\n        id: needs\n", step)
         self.assertIn("\n            python -m pip install --disable-pip-version-check -r $needs\n            if ($LASTEXITCODE) { exit $LASTEXITCODE }\n", step)
@@ -1586,6 +1586,7 @@ class Drift(Program):
         self.assertIn("site.json", built)
         rec = json.loads(built["site.json"])
         self.assertEqual(rec["commit"], head)
+        self.assertEqual(set(rec["files"].keys()), set(built.keys()) - {"site.json"})
         for name, digest in rec["files"].items():
             raw = built[name] if isinstance(built[name], bytes) else built[name].encode("utf-8")
             self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
@@ -1642,13 +1643,24 @@ class Drift(Program):
             return mock.Mock(stdout=json.dumps(bot_issues))
 
         calls.clear()
-        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/1")
-        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/2")
+        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/1", has_readme_kit=True)
+        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/2", has_readme_kit=True)
         self.assertEqual(calls, ["list", "create", "list"])
         self.assertIn("Source: https://github.com/rizonesoft/Sample/blob/main/docs/guide/keys.md", bot_issues[0]["body"])
         self.assertIn("Fix: python3 tools/readme_kit.py guide", bot_issues[0]["body"])
         self.assertIn("Verify: python3 tools/readme_kit.py check --live", bot_issues[0]["body"])
         self.assertIn("First seen in run: https://example/run/1", bot_issues[0]["body"])
+        # Without tools/readme_kit.py, standard SDK-generated programs get program_pages.py commands.
+        std_issues = []
+
+        def gh_std(command, **more):
+            if command[2] == "create":
+                std_issues.append({"number": 5, "title": program_repair.TITLE, "body": more["input"], "author": {"login": "github-actions[bot]"}})
+            return mock.Mock(stdout=json.dumps(std_issues))
+
+        program_repair.tell("rizonesoft/Sample", ["README.md: the part head is old"], run=gh_std, run_url="https://example/run/3")
+        self.assertIn("Fix: python3 ../SDK/tools/program_pages.py readme .", std_issues[0]["body"])
+        self.assertIn("Verify: python3 ../SDK/tools/program_pages.py check . --live", std_issues[0]["body"])
         # Isolated extra_check passes IMPOSSIBLE_TRACKED_FILES, strips secrets, refuses mutation, preserves caller edits.
         (near / "local-untracked.txt").write_text("keep", encoding="utf-8")
         check_cmd = [sys.executable, "-c", "import os, pathlib; assert 'TOKEN' not in os.environ and 'MY_SECRET' not in os.environ; assert pathlib.Path(os.environ['IMPOSSIBLE_TRACKED_FILES']).is_file()"]
@@ -1672,6 +1684,84 @@ class Drift(Program):
         bad_crlf = b"Top\n<!-- page:what -->\nnew\n<!-- /page:what -->\nBottom\n"
         self.assertEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(good_crlf))
         self.assertNotEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(bad_crlf))
+        # CLI parser accepts flags inside --build-cmd, --check, and --proof without collision.
+        parsed = program_repair._parse_args([
+            str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a,
+            "--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}",
+            "--check", "python3", "tools/readme_kit.py", "guide", "--strict",
+            "--proof", "python", "../SDK/tools/app_build.py", ".",
+        ])
+        self.assertEqual(parsed.build_cmd, ["python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}"])
+        self.assertEqual(parsed.check, ["python3", "tools/readme_kit.py", "guide", "--strict"])
+        self.assertEqual(parsed.proof, ["python", "../SDK/tools/app_build.py", "."])
+        # Real _git_auth_env propagates local http.*.extraheader to git env only, never to _safe_env.
+        self.git(near, "config", "--local", "http.https://github.com/.extraheader", "AUTHORIZATION: basic abc123")
+        auth = program_repair._git_auth_env(near)
+        self.assertEqual(auth["GIT_CONFIG_COUNT"], "1")
+        self.assertEqual(auth["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
+        self.assertEqual(auth["GIT_CONFIG_VALUE_0"], "AUTHORIZATION: basic abc123")
+        with mock.patch.dict(os.environ, auth):
+            safe = program_repair._safe_env()
+        self.assertFalse([k for k in safe if "GIT_CONFIG_" in k])
+        self.git(near, "config", "--local", "--unset-all", "http.https://github.com/.extraheader")
+        # extra_check resolves sibling ../SDK relative to the caller checkout parent.
+        sibling = near.parent / "SDK"
+        had_sibling = sibling.exists()
+        if not had_sibling:
+            sibling.mkdir()
+        try:
+            self.assertEqual(program_repair.extra_check(
+                [sys.executable, "-c", "import pathlib; assert pathlib.Path('../SDK').is_dir()"], near), [])
+        finally:
+            if not had_sibling:
+                sibling.rmdir()
+        # Proof modifying human README prose is rejected after prove().
+        readme_path = near / "README.md"
+        orig_readme = readme_path.read_text(encoding="utf-8")
+        readme_path.write_text(orig_readme.replace("<!-- /page:head -->", "\n<!-- /page:head -->"), encoding="utf-8")
+        (near / "app.json").write_text(json.dumps({**MANIFEST, "label": "ChangedSample", "page": PAGE}), encoding="utf-8")
+        self.git(near, "add", "-A")
+        self.git(near, "commit", "-qm", "drift")
+        self.git(near, "push", "-q", "origin", "HEAD:main")
+        bad_proof = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ntampered\\n')"]
+        with self.assertRaisesRegex(program_repair.OperationalError, "outside its generated page marks"):
+            program_repair.repair(near, bad_proof, expected_sdk=pin_a)
+        # Simultaneous README + screenshot drift is repaired in a single repair_pages transaction.
+        import family_sync
+        app_with_shot = {**MANIFEST, "label": "ShotSample", "page": {**PAGE, "screenshots": [{"name": "main", "alt": "Main window view of the sample program"}]}}
+        (near / "app.json").write_text(json.dumps(app_with_shot), encoding="utf-8")
+        (near / "docs/screenshots").mkdir(parents=True, exist_ok=True)
+        valid_png = (near / "identity/icon-256.png").read_bytes()
+        for theme in ("light", "dark"):
+            (near / f"docs/screenshots/main-{theme}.png").write_bytes(valid_png)
+        self.git(near, "add", "-A")
+        self.git(near, "commit", "-qm", "both drift")
+        self.git(near, "push", "-q", "origin", "HEAD:main")
+        with mock.patch.object(program_pages, "check", return_value=([], [])), \
+                mock.patch.object(program_pages, "screenshots", side_effect=[["main"], ["main"]]) as shot_mock:
+            def strict_proof(cmd, work, said):
+                self.assertIn("ShotSample", (Path(work) / "README.md").read_text(encoding="utf-8"))
+                self.assertEqual(shot_mock.call_count, 2)
+            with mock.patch.object(family_sync, "prove", strict_proof):
+                parts, shots = program_repair.repair_pages(near, proof=YES, build_cmd=YES, expected_sdk=pin_a)
+        self.assertTrue(parts)
+        self.assertEqual(shots, ["main"])
+        # Screenshot PageError becomes OperationalError (exit 1).
+        with mock.patch.object(program_pages, "screenshots", side_effect=program_pages.PageError(["capture timed out"])):
+            with self.assertRaisesRegex(program_repair.OperationalError, "capture timed out"):
+                program_repair.repair_screenshots(near, build_cmd=YES, proof=YES, expected_sdk=pin_a)
+        # Readback verifies sdk.json did not move after repair.
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_repair, "_verify_pin", side_effect=program_repair.OperationalError("sdk.json moved in between")), \
+                mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+        # new_app.py SITE template and program-repair.yml compatibility gating.
+        import new_app
+        self.assertIn("if: ${{ !failure() && !cancelled() }}", new_app.SITE)
+        self.assertNotIn("if: always()", new_app.SITE)
+        wf_text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        self.assertIn("steps.pages.outputs.legacy_pin == 'true'", wf_text)
+        self.assertIn("steps.pages.outputs.missing_check == 'true'", wf_text)
 
 
 class FamilyPage(unittest.TestCase):
