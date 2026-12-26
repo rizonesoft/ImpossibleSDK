@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=8 sources=include/impossible/gpu.h,src/gpu/device.c,src/gpu/gpu_win.c,abi/tiers.json,samples/gpu/main.c,samples/gpu/layer.hlsl,CMakeLists.txt,cmake/ImpossibleSDK.cmake reviewed=2026-12-23 -->
+<!-- page: group="Guide" order=8 sources=include/impossible/gpu.h,src/gpu/device.c,src/gpu/gpu_win.c,abi/tiers.json,samples/gpu/main.c,samples/gpu/layer.hlsl,CMakeLists.txt,cmake/ImpossibleSDK.cmake reviewed=2026-12-26 -->
 # Drawing with the graphics card
 
 When does a program need the graphics card? When it draws large pictures many times a second, such as a photo that is zoomed, a page of layers or a 3D view. Windows, buttons and text need no card: the processor draws those.

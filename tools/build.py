@@ -28,8 +28,9 @@ def _is_sdk_root(path):
     )
 
 
-def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None, modules=None):
-    """Configure, build and test one source folder with the pinned toolchain."""
+def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None, modules=None, configured=None):
+    """Configure, build and test one source folder with the pinned toolchain. What `configured` answers after CMake has read the project is
+    given to it as further definitions, and it reads the project again."""
     src_path = Path(source).resolve()
     if test:
         import pointer_rules
@@ -62,27 +63,30 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
     clean_env = {k: v for k, v in os.environ.items()
                  if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
                                       "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}
-    subprocess.run([exe["cmake"], "-S", str(source), "-B", str(out), "-G", "Ninja",
-                    f"-DCMAKE_MAKE_PROGRAM={exe['ninja']}",
-                    f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
-                    f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
-                    f"-DIMPOSSIBLE_LLVM_RUNTIMES={bootstrap.home(src_part['llvm-runtimes'])}",
-                    f"-DPython3_EXECUTABLE={sys.executable}",
-                    "-DCMAKE_BUILD_TYPE=Release",
-                    "-DCMAKE_C_FLAGS=",
-                    "-DCMAKE_CXX_FLAGS=",
-                    "-DCMAKE_EXE_LINKER_FLAGS=",
-                    "-DCMAKE_MODULE_LINKER_FLAGS=",
-                    "-DCMAKE_SHARED_LINKER_FLAGS=",
-                    "-DCMAKE_STATIC_LINKER_FLAGS=",
-                    "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG",
-                    "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
-                    "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=",
-                    "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=",
-                    "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=",
-                    "-DCMAKE_STATIC_LINKER_FLAGS_RELEASE=",
-                    *(f"-D{name}={value}" for name, value in (definitions or {}).items())],
-                   check=True, env=clean_env)
+    configure = [exe["cmake"], "-S", str(source), "-B", str(out), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={exe['ninja']}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={bootstrap.home(src_part['llvm-runtimes'])}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release",
+                 "-DCMAKE_C_FLAGS=",
+                 "-DCMAKE_CXX_FLAGS=",
+                 "-DCMAKE_EXE_LINKER_FLAGS=",
+                 "-DCMAKE_MODULE_LINKER_FLAGS=",
+                 "-DCMAKE_SHARED_LINKER_FLAGS=",
+                 "-DCMAKE_STATIC_LINKER_FLAGS=",
+                 "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG",
+                 "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
+                 "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=",
+                 "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=",
+                 "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=",
+                 "-DCMAKE_STATIC_LINKER_FLAGS_RELEASE=",
+                 *(f"-D{name}={value}" for name, value in (definitions or {}).items())]
+    subprocess.run(configure, check=True, env=clean_env)
+    more = configured() if configured else None
+    if more:
+        subprocess.run([*configure, *(f"-D{name}={value}" for name, value in more.items())], check=True, env=clean_env)
     build_cmd = [exe["cmake"], "--build", str(out), "--parallel", str(workers.count())]
     if targets:
         for t in targets:

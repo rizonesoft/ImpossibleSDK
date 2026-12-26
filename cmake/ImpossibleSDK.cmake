@@ -508,6 +508,17 @@ if(NOT _im_parts_deferred)
     cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_emit_all_target_parts)
 endif()
 
+# The targets that get an icon. tools/app_build.py reads them from what CMake made of the whole project the first time, lays an app.rc
+# ready for each and configures again. So this runs when the last CMakeLists.txt was read.
+function(_impossible_give_icons)
+    foreach(_t IN LISTS IMPOSSIBLE_ICONS)
+        set(_icon "${CMAKE_BINARY_DIR}/generated/icons/${_t}")
+        target_sources("${_t}" PRIVATE "${_icon}/app.rc")
+        set_source_files_properties("${_icon}/app.rc" TARGET_DIRECTORY "${_t}" PROPERTIES OBJECT_DEPENDS "${_icon}/icon.ico")
+    endforeach()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_give_icons)
+
 function(_impossible_check_pinned_compiler target lang actual expected)
     if(NOT CMAKE_${lang}_COMPILER_ID STREQUAL "Clang")
         message(FATAL_ERROR "${target}: shipping targets require the pinned llvm-mingw Clang ${lang} compiler, got ${CMAKE_${lang}_COMPILER_ID}")
