@@ -335,11 +335,8 @@ def main(argv=None):
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--only", action="append", default=[], metavar="TEST", help="the live tests whose name holds this")
     parser.add_argument("--native-dpi", type=Path, metavar="FILE")
-    parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
-    parser.add_argument("--bar-trace", type=Path, metavar="FILE")
-    parser.add_argument("--calendar-trace", type=Path, metavar="FILE")
-    parser.add_argument("--text-trace", type=Path, metavar="FILE")
-    parser.add_argument("--edit-trace", type=Path, metavar="FILE")
+    for name in PARTS:
+        parser.add_argument(f"--{name}-trace", type=Path, metavar="FILE")
     parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
     parser.add_argument("--part", type=int, metavar="N", help="only this one of a trace, to a file of its own")
     given = parser.parse_args(argv)

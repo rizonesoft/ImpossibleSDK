@@ -57,6 +57,15 @@ class LivePass(unittest.TestCase):
         self.assertIn(f"part: [{parts}]\n", job)
         self.assertIn("IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}\n", job)
 
+    def test_each_trace_can_be_asked_for_and_is_explained(self):
+        """An option that is missing for one of them stops every use of the program."""
+        for name in live.PARTS:
+            self.assertIn(f"live.py --{name}-trace FILE", live.__doc__)
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as ended:
+                live.main([f"--{name}-trace", "a file", "--no-such-option"])
+            self.assertEqual(ended.exception.code, 2)
+            self.assertIn("unrecognized arguments: --no-such-option\n", said.getvalue())
+
     def test_every_live_test_is_in_one_part_and_the_parts_are_alike(self):
         sys.path[:0] = [str(ROOT / "reference"), str(ROOT / "tests")]
         import live_job
