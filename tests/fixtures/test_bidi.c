@@ -5,7 +5,7 @@
 #include "bidi.h"
 #include "breaks.h"
 #include "caret.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "font.h"
 #include "layout.h"
 #include "paragraph.h"
@@ -1045,128 +1045,152 @@ static bool test_layout_and_textbox_rtl(const im_font *f) {
         return fail("RTL mirrored child rect wrong");
     }
 
-    /* 2. TextBox attached to node: FlowDirection flip invalidates cached paragraph & flips base_dir. */
+    /* 2. TextBox: a FlowDirection flip invalidates the cached paragraph and flips the base direction. The program tells the box its direction. */
     im_palette pal = { .theme = IM_DARK };
-    im_textbox tb;
-    if (!im_textbox_init(&tb, alloc, NULL, &pal)) {
+    im_text_box tb;
+    if (!im_text_box_init(&tb, alloc, NULL, &pal)) {
         im_tree_destroy(&tree);
         return fail("textbox init");
     }
-    im_textbox_attach_node(&tb, child, &pal);
-    im_textbox_set_font(&tb, f, 20 * IM_ONE);
-    if (!im_textbox_set_text(&tb, "\xD7\xA9\xD7\x9C", 4u, 0u)) {
-        im_textbox_destroy(&tb);
+    im_text_box_attach_node(&tb, child, &pal);
+    im_text_box_set_font(&tb, f, 20 * IM_ONE);
+    im_text_box_set_rtl(&tb, true);
+    if (!im_text_box_set_text(&tb, "\xD7\xA9\xD7\x9C", 4u, 0u)) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("textbox set_text");
     }
     im_rect bounds = { 0, 0, 200 * IM_ONE, 40 * IM_ONE };
     im_input_event ev = { 0 };
     ev.kind = IM_INPUT_POINTER_DOWN;
-    ev.dev_x = 180;
-    ev.dev_y = 20;
+    ev.dev_x = 180 * IM_ONE;
+    ev.dev_y = 20 * IM_ONE;
     bool rep = false;
-    (void)im_textbox_handle_event(&tb, &ev, bounds, IM_ONE, NULL, 10u, &rep);
-    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_RTL || tb.para.style.align != IM_PARA_ALIGN_RIGHT) {
-        im_textbox_destroy(&tb);
+    (void)im_text_box_on_event(&tb, &ev, bounds, IM_ONE, NULL, 10u, &rep);
+    ev.kind = IM_INPUT_POINTER_UP;
+    (void)im_text_box_on_event(&tb, &ev, bounds, IM_ONE, NULL, 11u, &rep);
+    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_AUTO_RTL || tb.para.style.align != IM_PARA_ALIGN_START ||
+        tb.para.lines[0].base_level != 1u || tb.para.lines[0].x + tb.para.lines[0].width != tb.para_width) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("RTL textbox did not build RTL paragraph");
     }
-    /* RTL clear button must anchor to the visual left edge (bounds.left + 2) instead of right edge. */
-    im_rect del_rtl = im_textbox_delete_button_rect(&tb, bounds);
-    if (del_rtl.left != bounds.left + 2 * IM_ONE) {
-        im_textbox_destroy(&tb);
+    /* The RTL clear button stands at the visual left edge, a square as high as the box. */
+    im_text_box_set_focus(&tb, true, 12u);
+    if (!tb.clear_visible || tb.parts.clear.left != bounds.left || tb.parts.clear.right - tb.parts.clear.left != 40 * IM_ONE) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("RTL textbox delete button not mirrored to visual left");
     }
-    /* RTL overflow scroll: long Hebrew text in narrow TextBox must allow negative scroll_x to keep caret visible. */
+    /* RTL overflow: a long Hebrew text in a narrow box scrolls from its right edge until the caret at its logical end is seen. */
     const char *long_he = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D \xD7\x91\xD7\x93\xD7\x99\xD7\xA7\xD7\x94 \xD7\x9E\xD7\xA1\xD7\xA4\xD7\xA8 \xD7\x98\xD7\xA7\xD7\xA1\xD7\x98";
-    if (!im_textbox_set_text(&tb, long_he, s_len(long_he), 12u)) {
-        im_textbox_destroy(&tb);
+    if (!im_text_box_set_text(&tb, long_he, s_len(long_he), 12u)) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("RTL overflow set_text");
     }
+    im_text_box_select(&tb, tb.edit.len, tb.edit.len);
     uint32_t tb_px[200 * 40];
     for (size_t i = 0; i < 200 * 40; ++i) tb_px[i] = 0u;
     im_surface tb_surf = { .pixels = tb_px, .width = 200, .height = 40, .stride = 200, .scale = IM_ONE };
     tb_surf.palette = pal;
-    im_textbox_set_focus(&tb, true, 14u);
-    (void)im_textbox_draw(&tb, &tb_surf, bounds, 16u);
-    if (!tb.para_valid || tb.scroll_x >= 0) {
-        im_textbox_destroy(&tb);
+    im_text_box_draw(&tb, &tb_surf, 16u);
+    const im_rect he_caret = im_text_box_caret(&tb);
+    if (!tb.para_valid || tb.base[0] + tb.view.scroller.axis[0].offset <= 0 ||
+        he_caret.left < tb.parts.content.left || he_caret.right > tb.parts.content.right) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
-        return fail("RTL overflow TextBox did not scroll to negative x for logical end caret");
+        return fail("RTL overflow TextBox did not scroll to its logical end caret");
     }
     /* OOM during FlowDirection rebuild must preserve the prior valid paragraph. */
-    im_node_set_flow_direction(root, IM_FLOW_LTR);
     ta.alloc_count = 0;
     ta.fail_after = 0;
-    (void)im_textbox_handle_event(&tb, &ev, bounds, IM_ONE, NULL, 18u, &rep);
+    im_text_box_set_rtl(&tb, false);
     ta.fail_after = -1;
-    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_RTL) {
-        im_textbox_destroy(&tb);
+    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_AUTO_RTL) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("OOM during TextBox FlowDirection rebuild destroyed prior paragraph");
     }
-    /* Verify FlowDirection cache invalidation when inner_w is identical (read-only hides DeleteButton). */
-    im_node_set_flow_direction(root, IM_FLOW_RTL);
-    im_textbox_set_read_only(&tb, true, 19u);
-    (void)im_textbox_handle_event(&tb, &ev, bounds, IM_ONE, NULL, 19u, &rep);
-    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_RTL) {
-        im_textbox_destroy(&tb);
+    /* Verify FlowDirection cache invalidation when the width of the text is identical (read-only hides the clear button). */
+    im_text_box_set_read_only(&tb, true, 19u);
+    im_text_box_set_rtl(&tb, true);
+    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_AUTO_RTL) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("RTL read-only textbox paragraph invalid");
     }
-    im_node_set_flow_direction(root, IM_FLOW_LTR);
-    (void)im_textbox_handle_event(&tb, &ev, bounds, IM_ONE, NULL, 20u, &rep);
-    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_LTR || tb.para.style.align != IM_PARA_ALIGN_LEFT) {
-        im_textbox_destroy(&tb);
+    im_text_box_set_rtl(&tb, false);
+    /* Hebrew in a box from the left begins at its own start, as in WinUI: START, not LEFT. */
+    if (!tb.para_valid || tb.para.style.base_dir != IM_BIDI_BASE_AUTO || tb.para.style.align != IM_PARA_ALIGN_START) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("FlowDirection change did not invalidate TextBox cached paragraph");
     }
-    /* Safe refusal under initial-layout OOM on font-backed TextBox: text-area click (x=60, outside clear button)
-       and key move must preserve BOTH selection endpoints untouched, then recover when memory is available. */
-    im_textbox tb_oom;
-    if (!im_textbox_init(&tb_oom, alloc, NULL, &pal)) {
-        im_textbox_destroy(&tb);
+    /* Safe refusal under OOM on a font-backed TextBox: a click in the text (x=60, outside the clear button) must not move the selection
+       without a paragraph, nor by one that is out of date; then it recovers with the next layout. */
+    im_text_box tb_oom;
+    if (!im_text_box_init(&tb_oom, alloc, NULL, &pal)) {
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("tb_oom init");
     }
-    im_textbox_set_font(&tb_oom, f, 20 * IM_ONE);
-    if (!im_textbox_set_text(&tb_oom, "ab\xD7\xA9\xD7\x9C", 6u, 0u)) {
-        im_textbox_destroy(&tb_oom);
-        im_textbox_destroy(&tb);
+    im_text_box_set_font(&tb_oom, f, 20 * IM_ONE);
+    if (!im_text_box_set_text(&tb_oom, "ab\xD7\xA9\xD7\x9C", 6u, 0u)) {
+        im_text_box_destroy(&tb_oom);
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("tb_oom set_text");
     }
-    im_textbox_set_selection_utf8(&tb_oom, 1u, 4u);
+    im_text_box_select(&tb_oom, 1u, 4u);
     im_input_event text_click = { 0 };
     text_click.kind = IM_INPUT_POINTER_DOWN;
-    text_click.dev_x = 60;
-    text_click.dev_y = 20;
+    text_click.dev_x = 60 * IM_ONE;
+    text_click.dev_y = 20 * IM_ONE;
+    im_input_event text_up = text_click;
+    text_up.kind = IM_INPUT_POINTER_UP;
     ta.alloc_count = 0;
     ta.fail_after = 0;
-    (void)im_textbox_handle_event(&tb_oom, &text_click, bounds, IM_ONE, NULL, 25u, &rep);
+    (void)im_text_box_on_event(&tb_oom, &text_click, bounds, IM_ONE, NULL, 25u, &rep);
+    (void)im_text_box_on_event(&tb_oom, &text_up, bounds, IM_ONE, NULL, 25u, &rep);
+    const bool refused = !tb_oom.para_valid && tb_oom.edit.anchor == 1u && tb_oom.edit.active == 4u;
+    /* A key needs no paragraph: Right goes to the end of the selection. */
     im_input_event key_ev = { 0 };
     key_ev.kind = IM_INPUT_KEY_DOWN;
     key_ev.key = 0x27u; /* VK_RIGHT */
-    (void)im_textbox_handle_event(&tb_oom, &key_ev, bounds, IM_ONE, NULL, 26u, &rep);
+    (void)im_text_box_on_event(&tb_oom, &key_ev, bounds, IM_ONE, NULL, 26u, &rep);
     ta.fail_after = -1;
-    if (tb_oom.para_valid || tb_oom.nav.anchor.byte_offset != 1u || tb_oom.nav.active.byte_offset != 4u) {
-        im_textbox_destroy(&tb_oom);
-        im_textbox_destroy(&tb);
+    if (!refused || tb_oom.edit.anchor != 4u || tb_oom.edit.active != 4u) {
+        im_text_box_destroy(&tb_oom);
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("font-backed TextBox under OOM did not preserve both selection endpoints");
     }
-    /* Recovery once memory is available: text-area click rebuilds paragraph and updates caret. */
-    (void)im_textbox_handle_event(&tb_oom, &text_click, bounds, IM_ONE, NULL, 27u, &rep);
-    if (!tb_oom.para_valid || tb_oom.nav.anchor.byte_offset != tb_oom.nav.active.byte_offset) {
-        im_textbox_destroy(&tb_oom);
-        im_textbox_destroy(&tb);
+    im_text_box_layout(&tb_oom, bounds, IM_ONE, 27u);
+    im_text_box_select(&tb_oom, 1u, 4u);
+    ta.alloc_count = 0;
+    ta.fail_after = 0;
+    im_text_box_set_font(&tb_oom, f, 24 * IM_ONE); /* the paragraph is now out of date */
+    (void)im_text_box_on_event(&tb_oom, &text_click, bounds, IM_ONE, NULL, 2000u, &rep);
+    (void)im_text_box_on_event(&tb_oom, &text_up, bounds, IM_ONE, NULL, 2000u, &rep);
+    ta.fail_after = -1;
+    if (!tb_oom.para_valid || !tb_oom.para_stale || tb_oom.edit.anchor != 1u || tb_oom.edit.active != 4u) {
+        im_text_box_destroy(&tb_oom);
+        im_text_box_destroy(&tb);
+        im_tree_destroy(&tree);
+        return fail("TextBox under OOM hit-tested a paragraph that is out of date");
+    }
+    /* Recovery once memory is available: the next layout rebuilds the paragraph and a click sets the caret. */
+    im_text_box_layout(&tb_oom, bounds, IM_ONE, 4000u);
+    (void)im_text_box_on_event(&tb_oom, &text_click, bounds, IM_ONE, NULL, 4000u, &rep);
+    if (!tb_oom.para_valid || tb_oom.para_stale || tb_oom.edit.anchor != tb_oom.edit.active) {
+        im_text_box_destroy(&tb_oom);
+        im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("TextBox did not recover after OOM cleared");
     }
-    im_textbox_destroy(&tb_oom);
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb_oom);
+    im_text_box_destroy(&tb);
     im_tree_destroy(&tree);
     if (ta.live_blocks != 0) return fail("leak in layout/textbox RTL test");
     return true;

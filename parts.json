@@ -69,7 +69,6 @@
         "ui/controls/scroll_view.c",
         "ui/controls/calendar_view.c",
         "ui/controls/text_box.c",
-        "ui/controls/textbox.c",
         "ui/controls/title_bar.c",
         "ui/controls/toggle.c",
         "ui/controls/tooltip.c",

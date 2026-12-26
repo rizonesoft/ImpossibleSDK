@@ -5,7 +5,7 @@
    - dxaml/xcp/core/inc/ListViewItemChrome.h */
 #include "controls/listview.h"
 #include "peer_internal.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "icon.h"
 #include "layer.h"
 #include "text.h"

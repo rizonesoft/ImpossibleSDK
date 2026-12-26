@@ -24,7 +24,6 @@
     "controls/scroll_view.c",
     "controls/calendar_view.c",
     "controls/text_box.c",
-    "controls/textbox.c",
     "controls/title_bar.c",
     "controls/toggle.c",
     "controls/tooltip.c",

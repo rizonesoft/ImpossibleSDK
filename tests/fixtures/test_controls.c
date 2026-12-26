@@ -1,9 +1,10 @@
 /* Tier 0 comprehensive test suite and visual case renderer for the first four controls (D01 T01 §7). */
 #include <impossible/base.h>
+#include <impossible/fonts.h>
 #include "button.h"
 #include "controls/button.h"
 #include "controls/listview.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "controls/toggle.h"
 #include "draw.h"
 #include "focus.h"
@@ -154,7 +155,7 @@ static im_host_result mock_clip_get(IM_CONTEXT void *ctx, char *buf, size_t cap,
     if (m->grow_reads_remaining > 0) {
         m->grow_reads_remaining--;
         /* Simulate clipboard growing between size query and read. */
-        if (out_len) *out_len = m->len + 10u;
+        if (out_len) *out_len = cap + 10u; /* longer than the room, again at every read */
         return IM_HOST_OK;
     }
     size_t cp = m->len < (cap - 1u) ? m->len : (cap - 1u);
@@ -508,212 +509,226 @@ static void test_textbox_editing_clipboard_undo_oom(void) {
     im_palette pal = make_dark_palette();
     im_rect r = { FX(0), FX(0), FX(240), FX(32) };
 
-    im_textbox tb;
-    check(im_textbox_init(&tb, alloc, &host, &pal), "textbox init");
-    check(tb.has_delete_btn_template && tb.delete_btn_template_idx == 5u, "DeleteButtonStyle resolved via Style prop (idx 5)");
-    im_textbox_set_focus(&tb, true, 10u);
-    check(!tb.delete_btn_visible, "Empty TextBox starts ButtonCollapsed");
+    im_text_box tb;
+    check(im_text_box_init(&tb, alloc, &host, &pal), "textbox init");
+    im_engine_template_id clear = IM_ENGINE_TEMPLATE_BUTTON;
+    check(im_engine_template_resolve_nested(IM_ENGINE_TEMPLATE_TEXT_BOX, "DeleteButton", "Style", &clear) && clear == (im_engine_template_id)5,
+          "DeleteButtonStyle resolved via Style prop (idx 5)");
+    im_text_box_set_focus(&tb, true, 10u);
+    check(!tb.clear_visible, "Empty TextBox starts ButtonCollapsed");
 
     /* Type "Hi" + non-BMP emoji U+1F600 (4 UTF-8 bytes, 2 UTF-16 code units). */
     bool rep = false;
     uint32_t cps[] = { 'H', 'i', 0x1F600u };
     for (int i = 0; i < 3; i++) {
         im_input_event ev = { .kind = IM_INPUT_TEXT, .codepoint = cps[i] };
-        (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 20u + (uint32_t)i, &rep);
+        (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 20u + (uint32_t)i, &rep);
     }
-    size_t len = 0u;
-    const char *txt = im_textbox_text(&tb, &len);
-    check(len == 6u && tb.delete_btn_visible, "TextBox typed 6 UTF-8 bytes and shows DeleteButton");
+    check(tb.edit.len == 6u && tb.clear_visible, "TextBox typed 6 UTF-8 bytes and shows DeleteButton");
     uint32_t u16_s = 0u, u16_l = 0u;
-    im_textbox_selection_utf16(&tb, &u16_s, &u16_l);
+    im_text_box_selection_utf16(&tb, &u16_s, &u16_l);
     check(u16_s == 4u && u16_l == 0u, "UTF-16 caret == 4 (H=1, i=1, emoji=2)");
-    /* Never split surrogate pair on UTF-16 -> UTF-8 conversion. */
-    check(im_textbox_utf16_to_utf8(txt, len, 3u) == 2u, "utf16_to_utf8(3) snaps before surrogate pair");
+    /* A selection never stands inside a character: a byte within the emoji is taken back to where it begins. */
+    im_text_box_select(&tb, 3u, 3u);
+    check(tb.edit.anchor == 2u && tb.edit.active == 2u, "select(3) snaps before the emoji");
+    im_text_box_select(&tb, 6u, 6u);
 
     /* Shift+Left selects the emoji (2 UTF-16 units) as reversed selection, then Ctrl+C copies it. */
     im_input_event ev = { .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_LEFT, .mods = IM_INPUT_MOD_SHIFT };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
-    im_textbox_selection_utf16(&tb, &u16_s, &u16_l);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
+    im_text_box_selection_utf16(&tb, &u16_s, &u16_l);
     check(u16_s == 2u && u16_l == 2u, "Shift+Left selects non-BMP emoji (2 UTF-16 units)");
 
     /* Failed Cut (clipboard busy) MUST NOT lose selection or text! */
     mc.set_result = IM_HOST_FAILED;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'X', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
-    check(tb.text_len == 6u, "Failed cut preserves text");
-    im_textbox_selection_utf16(&tb, &u16_s, &u16_l);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
+    check(tb.edit.len == 6u, "Failed cut preserves text");
+    im_text_box_selection_utf16(&tb, &u16_s, &u16_l);
     check(u16_s == 2u && u16_l == 2u, "Failed cut preserves selection");
 
     /* Empty clipboard paste (IM_HOST_OK len=0) MUST NOT erase selection! */
     mc.set_result = IM_HOST_OK;
     mc.len = 0u; mc.data[0] = '\0';
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'V', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
-    check(tb.text_len == 6u, "Empty paste preserves text and selection");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
+    check(tb.edit.len == 6u, "Empty paste preserves text and selection");
 
-    /* Single-line paste starting with CRLF -> 0 chars -> atomic no-op preserving selection! */
+    /* Single-line paste starting with CRLF brings no character: the selection goes, as for any paste, and Undo brings it back selected. */
     mc.data[0] = '\r'; mc.data[1] = '\n'; mc.data[2] = 'Z'; mc.data[3] = '\0'; mc.len = 3u;
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 55u, &rep);
-    check(tb.text_len == 6u, "Single-line leading CRLF paste preserves selection");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 55u, &rep);
+    check(streq(tb.edit.text, "Hi"), "Single-line leading CRLF paste puts in nothing");
+    const im_input_event back = { .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
+    (void)im_text_box_on_event(&tb, &back, r, IM_ONE, NULL, 56u, &rep);
+    im_text_box_selection_utf16(&tb, &u16_s, &u16_l);
+    check(tb.edit.len == 6u && u16_s == 2u && u16_l == 2u, "Undo after that paste restores text and selection");
 
     /* Malformed UTF-8 clipboard paste refused atomically. */
     mc.data[0] = (char)0xFFu; mc.data[1] = '\0'; mc.len = 1u;
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 58u, &rep);
-    check(tb.text_len == 6u, "Malformed UTF-8 paste refused atomically");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 58u, &rep);
+    check(tb.edit.len == 6u, "Malformed UTF-8 paste refused atomically");
 
     /* Exhausted growing clipboard retries (3) refused atomically. */
     mc.data[0] = 'A'; mc.data[1] = '\0'; mc.len = 1u;
     mc.grow_reads_remaining = 5;
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
-    check(tb.text_len == 6u, "Exhausted growing clipboard paste refused atomically");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
+    check(tb.edit.len == 6u, "Exhausted growing clipboard paste refused atomically");
     mc.grow_reads_remaining = 0;
 
     /* Successful Cut removes emoji and Ctrl+Z restores exact text + selection! */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'X', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 70u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "Hi") && mc.len == 4u, "Successful cut removes emoji to clipboard");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 70u, &rep);
+    check(streq(tb.edit.text, "Hi") && mc.len == 4u, "Successful cut removes emoji to clipboard");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 80u, &rep);
-    check(tb.text_len == 6u, "Undo after cut restores emoji");
-    im_textbox_selection_utf16(&tb, &u16_s, &u16_l);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 80u, &rep);
+    check(tb.edit.len == 6u, "Undo after cut restores emoji");
+    im_text_box_selection_utf16(&tb, &u16_s, &u16_l);
     check(u16_s == 2u && u16_l == 2u, "Undo after cut restores exact selection");
 
-    /* DeleteButton click clears text, transitions to ButtonCollapsed, ignores 2nd click, typing restores ButtonVisible! */
-    im_rect del_r = im_textbox_delete_button_rect(&tb, r);
+    /* DeleteButton click clears text, transitions to ButtonCollapsed, ignores 2nd click, typing restores ButtonVisible. What it cleared is no step to undo. */
+    const im_rect del_r = tb.parts.clear;
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_DOWN, .dev_x = del_r.left + FX(4), .dev_y = del_r.top + FX(4) };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 90u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 90u, &rep);
     ev.kind = IM_INPUT_POINTER_UP;
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 95u, &rep);
-    check(tb.text_len == 0u && !tb.delete_btn_visible && tb.focused, "DeleteButton clears, collapses, keeps focus");
-    uint32_t undo_after_clear = tb.undo_count;
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 95u, &rep);
+    check(tb.edit.len == 0u && !tb.clear_visible && tb.focused, "DeleteButton clears, collapses, keeps focus");
+    uint32_t undo_after_clear = tb.edit.step_count;
     /* Clicking the collapsed DeleteButton area must NOT push an extra edit or clear anything. */
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_DOWN, .dev_x = del_r.left + FX(4), .dev_y = del_r.top + FX(4) };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 96u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 96u, &rep);
     ev.kind = IM_INPUT_POINTER_UP;
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 97u, &rep);
-    check(tb.undo_count == undo_after_clear && !tb.delete_btn_visible, "Collapsed DeleteButton ignores click");
-    /* Retyping transitions back to ButtonVisible, then Undo returns to empty, Undo again restores emoji! */
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 97u, &rep);
+    check(undo_after_clear == 0u && tb.edit.step_count == 0u && !tb.clear_visible, "Collapsed DeleteButton ignores click");
+    /* Retyping transitions back to ButtonVisible, then Undo returns to empty, and there is nothing before that. */
     ev = (im_input_event){ .kind = IM_INPUT_TEXT, .codepoint = 'X' };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 98u, &rep);
-    check(tb.delete_btn_visible && streq(im_textbox_text(&tb, &len), "X"), "Typing after clear restores ButtonVisible");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 98u, &rep);
+    check(tb.clear_visible && streq(tb.edit.text, "X"), "Typing after clear restores ButtonVisible");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 99u, &rep);
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 100u, &rep);
-    check(tb.text_len == 6u && tb.delete_btn_visible, "Undo twice restores original text and ButtonVisible");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 99u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 100u, &rep);
+    check(tb.edit.len == 0u && !tb.clear_visible, "Undo twice stops at the empty text of the clear button");
+    check(im_text_box_set_text(&tb, "Hi\xF0\x9F\x98\x80", 6u, 101u), "text back for the second box");
 
     /* Combining mark (e + U+0301) grapheme move, reverse selection & delete, multiline navigation, read-only copy, and dual instance. */
-    im_textbox tb2;
-    check(im_textbox_init(&tb2, alloc, &host, &pal), "second textbox init (dual instance isolation)");
-    im_textbox_set_accepts_return(&tb2, true, 10u);
-    im_textbox_set_focus(&tb2, true, 10u);
+    im_text_box tb2;
+    check(im_text_box_init(&tb2, alloc, &host, &pal), "second textbox init (dual instance isolation)");
+    im_win_font_buffer font_bytes = {0};
+    im_font font = {0};
+    check(im_win_fonts_find_family("Segoe UI", &font_bytes) && im_font_init_face(&font, font_bytes.data, font_bytes.size, font_bytes.face_index),
+          "a font for the lines");
+    im_text_box_set_font(&tb2, &font, 0);
+    im_text_box_set_lines(&tb2, true, false, 10u);
+    im_text_box_set_focus(&tb2, true, 10u);
     uint32_t multi_cps[] = { 'e', 0x0301u, 'x' };
     for (int i = 0; i < 3; i++) {
         ev = (im_input_event){ .kind = IM_INPUT_TEXT, .codepoint = multi_cps[i] };
-        (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 20u + (uint32_t)i, &rep);
+        (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 20u + (uint32_t)i, &rep);
     }
-    check(tb2.text_len == 4u && tb2.nav.active.byte_offset == 4u, "Combining sequence UTF-8 length is 4 bytes");
+    check(tb2.edit.len == 4u && tb2.edit.active == 4u, "Combining sequence UTF-8 length is 4 bytes");
     /* Move Left over 'x' (byte 3), then Left over whole grapheme 'e'+U+0301 (byte 0), then Right back to byte 3. */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_LEFT };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 23u, &rep);
-    check(tb2.nav.active.byte_offset == 3u, "Left moves over 'x' to byte 3");
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
-    check(tb2.nav.active.byte_offset == 0u, "Left steps over combining grapheme cluster in one move");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 23u, &rep);
+    check(tb2.edit.active == 3u, "Left moves over 'x' to byte 3");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
+    check(tb2.edit.active == 0u, "Left steps over combining grapheme cluster in one move");
     ev.key = IM_VK_RIGHT;
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
-    check(tb2.nav.active.byte_offset == 3u, "Right steps over combining grapheme cluster in one move");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
+    check(tb2.edit.active == 3u, "Right steps over combining grapheme cluster in one move");
     /* Reverse selection (Shift+Left -> anchor=3, active=0), then Backspace deletes entire combining cluster. */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_LEFT, .mods = IM_INPUT_MOD_SHIFT };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
-    check(tb2.nav.anchor.byte_offset == 3u && tb2.nav.active.byte_offset == 0u, "Shift+Left creates reverse selection over grapheme");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
+    check(tb2.edit.anchor == 3u && tb2.edit.active == 0u, "Shift+Left creates reverse selection over grapheme");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_BACK };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
-    check(streq(im_textbox_text(&tb2, &len), "x") && len == 1u, "Backspace deletes selected combining cluster cleanly");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
+    check(streq(tb2.edit.text, "x") && tb2.edit.len == 1u, "Backspace deletes selected combining cluster cleanly");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_END };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 24u, &rep);
     /* Exact multiline Up/Down byte-offset check on "abc\ndef" (byte 5 'e' -> Up -> byte 1 'b' -> Down -> byte 5 'e'). */
-    (void)im_textbox_set_text(&tb2, "abc\ndef", 7u, 25u);
-    im_textbox_set_selection_utf8(&tb2, 5u, 5u);
+    (void)im_text_box_set_text(&tb2, "abc\ndef", 7u, 25u);
+    im_text_box_select(&tb2, 5u, 5u);
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_UP };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 26u, &rep);
-    check(tb2.nav.active.byte_offset == 1u && tb.text_len == 6u, "Multiline Up moves to exact column byte 1 and tb1 stays isolated");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 26u, &rep);
+    check(tb2.edit.active == 1u && tb.edit.len == 6u, "Multiline Up moves to exact column byte 1 and tb1 stays isolated");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 27u, &rep);
-    check(tb2.nav.active.byte_offset == 5u, "Multiline Down moves back to exact column byte 5");
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 27u, &rep);
+    check(tb2.edit.active == 5u, "Multiline Down moves back to exact column byte 5");
     /* Read-only copy succeeds while Backspace is refused. */
-    im_textbox_set_read_only(&tb2, true, 28u);
+    im_text_box_set_read_only(&tb2, true, 28u);
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'A', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 29u, &rep);
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 29u, &rep);
     mc.len = 0u;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'C', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 30u, &rep);
-    size_t ro_len = tb2.text_len;
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 30u, &rep);
+    size_t ro_len = tb2.edit.len;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_BACK };
-    (void)im_textbox_handle_event(&tb2, &ev, r, IM_ONE, NULL, 31u, &rep);
-    check(mc.len == ro_len && tb2.text_len == ro_len, "Read-only Ctrl+C succeeds and Backspace refused");
-    im_textbox_destroy(&tb2);
+    (void)im_text_box_on_event(&tb2, &ev, r, IM_ONE, NULL, 31u, &rep);
+    check(streq(mc.data, "abc\r\ndef") && tb2.edit.len == ro_len, "Read-only Ctrl+C succeeds and Backspace refused");
+    im_text_box_destroy(&tb2);
+    im_win_font_buffer_free(&font_bytes);
 
     /* Caret blink suspends on IM_INPUT_FOCUS_LOST. */
     ev = (im_input_event){ .kind = IM_INPUT_FOCUS_LOST };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 110u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 110u, &rep);
     check(!tb.blink.visible && !tb.blink.focused, "IM_INPUT_FOCUS_LOST suspends caret blink");
 
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb);
     check(g_pool.live_allocs == 0, "TextBox destroy frees all allocations (0 leaks)");
 
     /* OOM during init, edit, and undo leaves state intact and zero leaks. */
     pool_reset(0);
-    check(!im_textbox_init(&tb, alloc, &host, &pal), "TextBox init fails cleanly on OOM");
+    check(!im_text_box_init(&tb, alloc, &host, &pal), "TextBox init fails cleanly on OOM");
     check(g_pool.live_allocs == 0, "TextBox init OOM leaks 0");
 
-    /* OOM during undo leaves text and undo_cursor intact. */
+    /* Undo needs no memory: without any it still takes the whole step back. */
     pool_reset(-1);
-    check(im_textbox_init(&tb, alloc, &host, &pal), "TextBox re-init for undo OOM");
-    im_textbox_set_focus(&tb, true, 10u);
+    check(im_text_box_init(&tb, alloc, &host, &pal), "TextBox re-init for undo OOM");
+    im_text_box_set_focus(&tb, true, 10u);
     ev = (im_input_event){ .kind = IM_INPUT_TEXT, .codepoint = 'A' };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
-    uint32_t saved_cursor = tb.undo_cursor;
-    g_pool.fail_after = 0; /* fail next alloc in tb_do_undo */
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
+    g_pool.fail_after = 0;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "A") && tb.undo_cursor == saved_cursor, "Undo OOM leaves text and undo_cursor intact");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
+    check(streq(tb.edit.text, "") && tb.edit.step_done == 0u && tb.edit.step_count == 1u, "Undo without memory takes the step back whole");
     /* Pre-existing redo history preservation on BOTH failed-cut OOM and failed-cut clipboard write. */
     g_pool.fail_after = -1;
+    ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Y', .mods = IM_INPUT_MOD_CTRL };
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
     /* Break typing coalescing with End key, then type 'B' (separate undo group), then Ctrl+Z to "A" so redo holds "AB". */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_END };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2490u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2490u, &rep);
     ev = (im_input_event){ .kind = IM_INPUT_TEXT, .codepoint = 'B' };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2500u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2500u, &rep);
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2510u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "A") && tb.undo_cursor < tb.undo_count, "Redo stack holds pre-existing 'AB' before failed cut");
-    im_textbox_set_selection_utf8(&tb, 0u, 1u);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2510u, &rep);
+    check(streq(tb.edit.text, "A") && tb.edit.step_done < tb.edit.step_count, "Redo stack holds pre-existing 'AB' before failed cut");
+    im_text_box_select(&tb, 0u, 1u);
     int prev_set_calls = mc.set_calls;
-    uint32_t cut_saved_cursor = tb.undo_cursor;
-    uint32_t cut_saved_count = tb.undo_count;
+    uint32_t cut_saved_cursor = tb.edit.step_done;
+    uint32_t cut_saved_count = tb.edit.step_count;
     g_pool.fail_after = 0;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'X', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2520u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "A") && mc.set_calls == prev_set_calls &&
-          tb.nav.anchor.byte_offset == 0u && tb.nav.active.byte_offset == 1u &&
-          tb.undo_cursor == cut_saved_cursor && tb.undo_count == cut_saved_count,
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2520u, &rep);
+    check(streq(tb.edit.text, "A") && mc.set_calls == prev_set_calls &&
+          tb.edit.anchor == 0u && tb.edit.active == 1u &&
+          tb.edit.step_done == cut_saved_cursor && tb.edit.step_count == cut_saved_count,
           "Cut undo OOM preserves text, selection, pre-existing redo history, and skips clipboard");
     g_pool.fail_after = -1;
     /* Also fail clipboard write with pre-existing redo history intact. */
     mc.set_result = IM_HOST_FAILED;
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'X', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2525u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2525u, &rep);
     mc.set_result = IM_HOST_OK;
-    check(streq(im_textbox_text(&tb, &len), "A") &&
-          tb.nav.anchor.byte_offset == 0u && tb.nav.active.byte_offset == 1u &&
-          tb.undo_cursor == cut_saved_cursor && tb.undo_count == cut_saved_count,
+    check(streq(tb.edit.text, "A") &&
+          tb.edit.anchor == 0u && tb.edit.active == 1u &&
+          tb.edit.step_done == cut_saved_cursor && tb.edit.step_count == cut_saved_count,
           "Failed clipboard cut preserves text, selection, and pre-existing redo history");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Y', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2530u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "AB"), "Pre-existing Redo still restores 'AB' after both failed cuts");
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2530u, &rep);
+    check(streq(tb.edit.text, "AB"), "Pre-existing Redo still restores 'AB' after both failed cuts");
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 2540u, &rep);
-    check(streq(im_textbox_text(&tb, &len), "A"), "Undo still restores 'A' after both failed cuts");
-    im_textbox_destroy(&tb);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 2540u, &rep);
+    check(streq(tb.edit.text, "A"), "Undo still restores 'A' after both failed cuts");
+    im_text_box_destroy(&tb);
     check(g_pool.live_allocs == 0, "TextBox undo/cut OOM cleanup leaks 0");
 }
 
@@ -998,9 +1013,9 @@ static void on_toggle_teardown(im_toggle *t, bool is_on, IM_CONTEXT void *ctx) {
     ((teardown_ctx *)ctx)->fired++;
     im_toggle_destroy(t);
 }
-static void on_tb_teardown(im_textbox *tb, IM_CONTEXT void *ctx) {
+static void on_tb_teardown(im_text_box *tb, IM_CONTEXT void *ctx) {
     ((teardown_ctx *)ctx)->fired++;
-    im_textbox_destroy(tb);
+    im_text_box_destroy(tb);
 }
 static void on_lv_teardown(im_listview *lv, IM_CONTEXT void *ctx) {
     ((teardown_ctx *)ctx)->fired++;
@@ -1044,27 +1059,27 @@ static void test_per_control_lifecycle_and_teardown(void) {
     check(!t.is_on && !t.dragging && tc.fired == 0, "Toggle late MOVE/UP after capture-loss is ignored");
     im_toggle_destroy(&t);
 
-    im_textbox tb;
-    check(im_textbox_init(&tb, alloc, NULL, &pal), "lifecycle textbox init");
-    im_textbox_set_focus(&tb, true, 0u);
-    (void)im_textbox_set_text(&tb, "Hello", 5u, 5u);
+    im_text_box tb;
+    check(im_text_box_init(&tb, alloc, NULL, &pal), "lifecycle textbox init");
+    im_text_box_set_focus(&tb, true, 0u);
+    (void)im_text_box_set_text(&tb, "Hello", 5u, 5u);
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_DOWN, .pointer_id = 5u, .dev_x = FX(10), .dev_y = FX(14) };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 10u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 10u, &rep);
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_CANCEL, .pointer_id = 5u };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 15u, &rep);
-    uint32_t tb_anc_after_cancel = tb.nav.anchor.byte_offset;
-    uint32_t tb_act_after_cancel = tb.nav.active.byte_offset;
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 15u, &rep);
+    uint32_t tb_anc_after_cancel = tb.edit.anchor;
+    uint32_t tb_act_after_cancel = tb.edit.active;
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_MOVE, .pointer_id = 5u, .dev_x = FX(120), .dev_y = FX(14) };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 18u, &rep);
-    check(!tb.pointer_selecting && tb.nav.anchor.byte_offset == tb_anc_after_cancel &&
-          tb.nav.active.byte_offset == tb_act_after_cancel,
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 18u, &rep);
+    check(!tb.selecting && tb.edit.anchor == tb_anc_after_cancel &&
+          tb.edit.active == tb_act_after_cancel,
           "TextBox late POINTER_MOVE after capture-loss does not mutate selection");
     ev = (im_input_event){ .kind = IM_INPUT_POINTER_UP, .pointer_id = 5u, .dev_x = FX(120), .dev_y = FX(14) };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
-    check(!tb.pointer_selecting && tb.nav.anchor.byte_offset == tb_anc_after_cancel &&
-          tb.nav.active.byte_offset == tb_act_after_cancel,
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
+    check(!tb.selecting && tb.edit.anchor == tb_anc_after_cancel &&
+          tb.edit.active == tb_act_after_cancel,
           "TextBox late POINTER_UP after capture-loss preserves selection");
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb);
 
     im_listview lv;
     check(im_listview_init(&lv, alloc, &pal), "lifecycle listview init");
@@ -1100,11 +1115,11 @@ static void test_per_control_lifecycle_and_teardown(void) {
     (void)im_toggle_handle_event(&t, &ev, r, IM_ONE, NULL, 35u, &rep);
     check(td.fired == 2, "ToggleSwitch self-teardown in on_toggled survives cleanly");
 
-    check(im_textbox_init(&tb, alloc, NULL, &pal), "teardown textbox init");
-    im_textbox_set_focus(&tb, true, 0u);
-    tb.on_text_changed = on_tb_teardown; tb.on_text_changed_ctx = &td;
+    check(im_text_box_init(&tb, alloc, NULL, &pal), "teardown textbox init");
+    im_text_box_set_focus(&tb, true, 0u);
+    tb.on_text = on_tb_teardown; tb.ctx = &td;
     ev = (im_input_event){ .kind = IM_INPUT_TEXT, .codepoint = 'Q' };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
     check(td.fired == 3, "TextBox self-teardown in on_changed survives cleanly");
 
     check(im_listview_init(&lv, alloc, &pal), "teardown listview init");
@@ -1173,12 +1188,11 @@ static void print_u32(uint32_t v) {
     (void)im_print(out);
 }
 
-static void print_tb_step(im_textbox *tb, bool comma) {
+static void print_tb_step(im_text_box *tb, bool comma) {
     uint32_t s = 0u, l = 0u;
-    size_t tlen = 0u;
-    im_textbox_selection_utf16(tb, &s, &l);
+    im_text_box_selection_utf16(tb, &s, &l);
     if (comma) (void)im_print(",");
-    (void)im_print("{\"text\":\""); (void)im_print(im_textbox_text(tb, &tlen));
+    (void)im_print("{\"text\":\""); (void)im_print(tb->edit.text);
     (void)im_print("\",\"sel_start\":"); print_u32(s);
     (void)im_print(",\"sel_len\":"); print_u32(l);
     (void)im_print("}");
@@ -1191,58 +1205,58 @@ static int run_textbox_script_oracle(void) {
     mock_clip mc = {0};
     im_host host = make_mock_host(&mc);
     im_rect r = { FX(0), FX(0), FX(200), FX(32) };
-    im_textbox tb;
-    if (!im_textbox_init(&tb, alloc, &host, &pal)) return 1;
-    im_textbox_set_focus(&tb, true, 0u);
-    (void)im_textbox_set_text(&tb, "Hello", 5u, 10u);
+    im_text_box tb;
+    if (!im_text_box_init(&tb, alloc, &host, &pal)) return 1;
+    im_text_box_set_focus(&tb, true, 0u);
+    (void)im_text_box_set_text(&tb, "Hello", 5u, 10u);
     bool rep = false;
 
     (void)im_print("{\"steps\":[");
     /* Full editing/navigation/selection/clipboard/undo/redo script matching live WinUI 3 TextBox step-for-step. */
     /* Step 0: End -> Hello, 5:0 */
     im_input_event ev = { .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_END };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 12u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 12u, &rep);
     print_tb_step(&tb, false);
     /* Step 1: Shift+Left -> Hello, 4:1 (reversed selection of 'o') */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_LEFT, .mods = IM_INPUT_MOD_SHIFT };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 14u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 14u, &rep);
     print_tb_step(&tb, true);
     /* Step 2: Backspace -> Hell, 4:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_BACK };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 16u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 16u, &rep);
     print_tb_step(&tb, true);
     /* Step 3: Home -> Hell, 0:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_HOME };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 18u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 18u, &rep);
     print_tb_step(&tb, true);
     /* Step 4: Delete -> ell, 0:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DELETE };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 19u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 19u, &rep);
     print_tb_step(&tb, true);
     /* Step 5: Ctrl+A -> ell, 0:3 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'A', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
     print_tb_step(&tb, true);
     /* Step 6: Ctrl+X -> "", 0:0 (clipboard = "ell") */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'X', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
     print_tb_step(&tb, true);
     /* Step 7: Ctrl+V -> "ell", 3:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'V', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
     print_tb_step(&tb, true);
     /* Step 8: Ctrl+Z -> "", 0:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
     print_tb_step(&tb, true);
     /* Step 9: Ctrl+Y -> "ell", 3:0 */
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'Y', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
     print_tb_step(&tb, true);
     (void)im_print("],\"clipboard\":\"");
     (void)im_print(mc.data);
     (void)im_print("\"}\n");
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb);
     return 0;
 }
 
@@ -1356,6 +1370,13 @@ static int count_changed_in_rect(const uint32_t *fb, int w, int h, int x0, int y
     return inside;
 }
 
+static void draw_box_at(im_text_box *tb, im_surface *s, int left, int top, int right, int bottom) {
+    const im_rect dips = { (im_fixed)((int64_t)FX(left) * IM_ONE / s->scale), (im_fixed)((int64_t)FX(top) * IM_ONE / s->scale),
+                           (im_fixed)((int64_t)FX(right) * IM_ONE / s->scale), (im_fixed)((int64_t)FX(bottom) * IM_ONE / s->scale) };
+    im_text_box_layout(tb, dips, s->scale, 0u);
+    im_text_box_draw(tb, s, 0u);
+}
+
 static int run_render_check(void) {
     /* Independently render each of the four controls on its own clean surface across Dark, Light, and Contrast at 100%-300%. */
     pool_reset(-1);
@@ -1386,10 +1407,10 @@ static int run_render_check(void) {
 
             /* 3. TextBox independent surface + content rect */
             for (int k = 0; k < 160 * 200; k++) g_fb[k] = bg;
-            im_textbox tb; if (!im_textbox_init(&tb, alloc, NULL, &app.palette)) return 1;
-            im_textbox_set_focus(&tb, true, 0u);
-            im_textbox_draw(&tb, &surf, (im_rect){ FX(10), FX(10), FX(150), FX(42) }, 0u);
-            im_textbox_destroy(&tb);
+            im_text_box tb; if (!im_text_box_init(&tb, alloc, NULL, &app.palette)) return 1;
+            im_text_box_set_focus(&tb, true, 0u);
+            draw_box_at(&tb, &surf, 10, 10, 150, 42);
+            im_text_box_destroy(&tb);
             if (count_changed_in_rect(g_fb, 160, 200, 10, 10, 150, 42, bg, &outside) < 100 || outside != 0) return 4;
 
             /* 4. ListView independent surface + content rect */
@@ -1498,11 +1519,11 @@ static int run_render_bgra(void) {
             im_toggle_draw(&t, &surf, (im_rect){ FX(tx), FX(ty), FX(tx + tw), FX(ty + th) }, alloc, 0u);
             im_toggle_destroy(&t);
         } else if (k <= 8) {
-            im_textbox tb; if (!im_textbox_init(&tb, alloc, NULL, &pal)) return 1;
-            im_textbox_set_labels(&tb, "Type here", 9u, NULL, 0u);
-            if (k == 8) im_textbox_set_enabled(&tb, false, 0u);
-            im_textbox_draw(&tb, &surf, (im_rect){ FX(20), FX(16), FX(220), FX(48) }, 0u);
-            im_textbox_destroy(&tb);
+            im_text_box tb; if (!im_text_box_init(&tb, alloc, NULL, &pal)) return 1;
+            im_text_box_set_labels(&tb, NULL, "Type here", NULL);
+            if (k == 8) im_text_box_set_enabled(&tb, false, 0u);
+            draw_box_at(&tb, &surf, 20, 16, 220, 48);
+            im_text_box_destroy(&tb);
         } else {
             im_listview lv; if (!im_listview_init(&lv, alloc, &pal)) return 1;
             lv_provider_ctx prov = { .placeholder_row = UINT32_MAX, .disabled_row = UINT32_MAX };

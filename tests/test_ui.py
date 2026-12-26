@@ -10831,7 +10831,7 @@ class FirstFourControls(unittest.TestCase):
     def test_four_controls_manifest_and_button_replacement(self):
         self.assertFalse((ROOT / "ui" / "button.c").exists(), "legacy ui/button.c must be deleted")
         manifest = ui_sources.load_ui_sources(ROOT / "ui", ROOT / "parts.json")
-        for rel in ("controls/button.c", "controls/toggle.c", "controls/textbox.c", "controls/listview.c"):
+        for rel in ("controls/button.c", "controls/toggle.c", "controls/text_box.c", "controls/listview.c"):
             self.assertIn(rel, manifest["portable"], f"{rel} must be classified as portable in ui/sources.json")
         self.assertTrue((BUILD / "test" / "test-controls.exe").is_file(), "test-controls.exe must be built")
         self.assertTrue((BUILD / "gallery.exe").is_file(), "Tier 2 gallery.exe must be built")
@@ -10970,7 +10970,7 @@ class HostEngineInterface(unittest.TestCase):
         controls = [
             ROOT / "ui" / "controls" / "button.c",
             ROOT / "ui" / "controls" / "toggle.c",
-            ROOT / "ui" / "controls" / "textbox.c",
+            ROOT / "ui" / "controls" / "text_box.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
             ROOT / "ui" / "controls" / "scroll_view.c",
@@ -11118,7 +11118,7 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
             "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
             "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
@@ -11126,10 +11126,13 @@ class HostEngineInterface(unittest.TestCase):
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
             ROOT / "ui" / "controls" / "toggle.c",
-            ROOT / "ui" / "controls" / "textbox.c",
+            ROOT / "ui" / "controls" / "text_box.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
             ROOT / "ui" / "controls" / "scroll_view.c",
+            # What the text box brings: its scroll bars and its menu keys.
+            ROOT / "ui" / "controls" / "scroll_bar.c",
+            ROOT / "ui" / "controls" / "menu.c",
         ]
 
         with tempfile.TemporaryDirectory(prefix="eng_two_") as td:
@@ -12837,7 +12840,7 @@ int main(void) {
 #include "peer.h"
 #include "controls/button.h"
 #include "controls/toggle.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "controls/listview.h"
 
 static void *c_alloc(void *c, size_t s) { (void)c; return std::malloc(s ? s : 1u); }
@@ -12852,7 +12855,7 @@ static int g_text_changes = 0;
 static int g_sel_changes = 0;
 static void on_btn_click(im_button *b, void *c) { (void)b; (void)c; g_clicks++; }
 static void on_tg_change(im_toggle *t, bool on, void *c) { (void)t; (void)on; (void)c; g_toggles++; }
-static void on_tb_change(im_textbox *tb, void *c) { (void)tb; (void)c; g_text_changes++; }
+static void on_tb_change(im_text_box *tb, void *c) { (void)tb; (void)c; g_text_changes++; }
 static void on_lv_sel(im_listview *lv, void *c) { (void)lv; (void)c; g_sel_changes++; }
 
 static const char *g_rows_a[3] = {"Alpha", "Beta", "Gamma"};
@@ -12945,10 +12948,10 @@ int main() {
     CHECK(im_peer_toggle(&pt, tp) == IM_PEER_ERR_REMOVED, "toggle destroy removes peer");
 
     /* TextBox: independent CR, LF, CRLF, UTF-16 supplementary boundary, selection, Undo/Redo, bidirectional sync */
-    im_textbox tb{}; CHECK(im_textbox_init(&tb, alloc, nullptr, &pal), "tb init");
-    tb.on_text_changed = on_tb_change;
+    im_text_box tb{}; CHECK(im_text_box_init(&tb, alloc, nullptr, &pal), "tb init");
+    tb.on_text = on_tb_change;
     im_peer_id tbp = IM_PEER_NONE;
-    CHECK(im_textbox_create_peer(&tb, &pt, root, &tbp) == IM_PEER_OK, "tb peer");
+    CHECK(im_text_box_create_peer(&tb, &pt, root, &tbp) == IM_PEER_OK, "tb peer");
     im_peer_info tbi{};
     CHECK(im_peer_get_info(&pt, tbp, &tbi) == IM_PEER_OK && tbi.role == IM_ROLE_EDIT &&
           std::strcmp(tbi.inventory_id, "controls:TextBox") == 0, "tb role+inv");
@@ -12960,38 +12963,39 @@ int main() {
     CHECK(im_peer_set_value(&pt, tbp, "Win1\r\nWin2", 10) == IM_PEER_OK, "tb CRLF");
     CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "Win1") == 0, "tb CRLF cut");
     /* Independent UTF-16 max_length boundary with supplementary emoji (U+1F600 = 2 UTF-16 units) */
-    im_textbox_set_max_length(&tb, 3);
+    tb.edit.max_length = 3;
     const char *emoji_str = "A\xF0\x9F\x98\x80""B"; /* 1 + 2 + 1 = 4 UTF-16 units -> fits "A" + emoji = 3 UTF-16 units */
-    CHECK(im_peer_set_value(&pt, tbp, emoji_str, std::strlen(emoji_str)) == IM_PEER_OK, "tb UTF-16 surrogate pair");
-    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && nlen == 5 && std::memcmp(nbuf, "A\xF0\x9F\x98\x80", 5) == 0, "tb UTF-16 cut clean");
-    im_textbox_set_max_length(&tb, 0);
+    CHECK(im_peer_set_value(&pt, tbp, emoji_str, std::strlen(emoji_str)) == IM_PEER_ERR_OUT_OF_RANGE, "tb UTF-16 over max_length refused");
+    CHECK(im_peer_set_value(&pt, tbp, "A\xF0\x9F\x98\x80", 5) == IM_PEER_OK, "tb UTF-16 surrogate pair at max_length");
+    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && nlen == 5 && std::memcmp(nbuf, "A\xF0\x9F\x98\x80", 5) == 0, "tb UTF-16 kept whole");
+    tb.edit.max_length = 0;
     /* Control-originated text, selection, readonly, focus sync */
     int v_ev_before = g_ev_value_props;
-    CHECK(im_textbox_set_text(&tb, "HelloWorld", 10, 0), "tb set_text");
+    CHECK(im_text_box_set_text(&tb, "HelloWorld", 10, 0), "tb set_text");
     CHECK(g_ev_value_props == v_ev_before + 1, "tb set_text raises value event once");
-    CHECK(im_textbox_set_text(&tb, "HelloWorld", 10, 0), "tb set_text same");
+    CHECK(im_text_box_set_text(&tb, "HelloWorld", 10, 0), "tb set_text same");
     CHECK(g_ev_value_props == v_ev_before + 1, "tb unchanged text suppresses event");
     int s_ev_before = g_ev_text_sel;
-    im_textbox_set_selection_utf8(&tb, 0, 5);
+    im_text_box_select(&tb, 0, 5);
     CHECK(g_ev_text_sel == s_ev_before + 1, "tb selection change raises event");
-    im_textbox_set_focus(&tb, true, 0);
+    im_text_box_set_focus(&tb, true, 0);
     CHECK(im_peer_get_info(&pt, tbp, &tbi) == IM_PEER_OK && (tbi.state_flags & IM_PEER_STATE_FOCUSED), "tb focus synced");
     CHECK(im_peer_set_value(&pt, tbp, "\xFF\xFE", 2) == IM_PEER_ERR_INVALID, "tb invalid UTF-8 rejected");
-    im_textbox_set_read_only(&tb, true, 0);
+    im_text_box_set_read_only(&tb, true, 0);
     CHECK(im_peer_get_info(&pt, tbp, &tbi) == IM_PEER_OK && (tbi.state_flags & IM_PEER_STATE_READONLY), "tb readonly synced");
     CHECK(im_peer_set_value(&pt, tbp, "Nope", 4) == IM_PEER_ERR_READONLY, "tb readonly rejected");
     CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "HelloWorld") == 0, "tb intact after refusals");
     /* TextBox Undo (Ctrl+Z) and Redo (Ctrl+Y) after automation SetValue */
-    im_textbox_set_read_only(&tb, false, 0);
+    im_text_box_set_read_only(&tb, false, 0);
     CHECK(im_peer_set_value(&pt, tbp, "AfterEdit", 9) == IM_PEER_OK, "tb set for undo");
     im_input_event kundo{}; kundo.kind = IM_INPUT_KEY_DOWN; kundo.key = 'Z'; kundo.mods = IM_INPUT_MOD_CTRL;
     im_input_event kredo{}; kredo.kind = IM_INPUT_KEY_DOWN; kredo.key = 'Y'; kredo.mods = IM_INPUT_MOD_CTRL;
     bool tb_rp = false;
     im_rect tb_rect{0, 0, 200 * IM_ONE, 32 * IM_ONE};
-    (void)im_textbox_handle_event(&tb, &kundo, tb_rect, IM_ONE, nullptr, 10, &tb_rp);
-    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "HelloWorld") == 0, "tb undo restored prior text");
-    (void)im_textbox_handle_event(&tb, &kredo, tb_rect, IM_ONE, nullptr, 20, &tb_rp);
-    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "AfterEdit") == 0, "tb redo restored edited text");
+    (void)im_text_box_on_event(&tb, &kundo, tb_rect, IM_ONE, nullptr, 10, &tb_rp);
+    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "AfterEdit") == 0, "tb automation SetValue leaves nothing to undo");
+    (void)im_text_box_on_event(&tb, &kredo, tb_rect, IM_ONE, nullptr, 20, &tb_rp);
+    CHECK(im_peer_get_value(&pt, tbp, nbuf, sizeof(nbuf), &nlen) == IM_PEER_OK && std::strcmp(nbuf, "AfterEdit") == 0, "tb nor to redo");
     /* Long >300-byte value: unchanged write raises 0 events, equal-length suffix change raises 1 event */
     char long1[320], long2[320];
     std::memset(long1, 'A', 300); long1[300] = '\0';
@@ -13002,7 +13006,7 @@ int main() {
     CHECK(g_ev_value_props == lv_ev_before, "tb unchanged >255B value raises 0 events");
     CHECK(im_peer_set_value(&pt, tbp, long2, 300) == IM_PEER_OK, "tb suffix-changed long2");
     CHECK(g_ev_value_props == lv_ev_before + 1, "tb equal-length >255B suffix change raises 1 event");
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb);
 
     /* ListView: all 4 selection modes, shrink & regrowth, stale row rejection, scroll */
     im_listview lv{}; CHECK(im_listview_init(&lv, alloc, &pal), "lv init");
@@ -14530,7 +14534,7 @@ class BidiTests(unittest.TestCase):
         exe = td / f"{name}{suffix}"
         cmd = [
             cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
+            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT), f"-I{ROOT / 'ui' / 'controls'}",
             str(ROOT / "tests" / "fixtures" / "test_bidi.c"),
             *self._ui_sources(overrides),
             "-o", str(exe),
@@ -14574,13 +14578,13 @@ class BidiTests(unittest.TestCase):
             fc = self._compile_and_run_bidi(td, "test_bidi_fc", {"caret.c": mut_caret})
             self.assertNotEqual(fc.returncode, 0, "planted fault (single selection rect) must fail")
 
-            # 5. Planted fault D: drop base_dir cache invalidation in ui/controls/textbox.c.
-            tb_src = (ROOT / "ui" / "controls" / "textbox.c").read_text(encoding="utf-8")
+            # 5. Planted fault D: drop base_dir cache invalidation in ui/controls/text_box.c.
+            tb_src = (ROOT / "ui" / "controls" / "text_box.c").read_text(encoding="utf-8")
             mut_tb = td / "textbox_nocacheinv.c"
-            target_d = "tb->last_layout_base_dir == base_dir) return true;"
+            target_d = "tb->para.style.base_dir == base_dir && "
             self.assertIn(target_d, tb_src)
-            mut_tb.write_text(tb_src.replace(target_d, "true) return true;", 1), encoding="utf-8")
-            fd = self._compile_and_run_bidi(td, "test_bidi_fd", {"controls/textbox.c": mut_tb})
+            mut_tb.write_text(tb_src.replace(target_d, "", 1), encoding="utf-8")
+            fd = self._compile_and_run_bidi(td, "test_bidi_fd", {"controls/text_box.c": mut_tb})
             self.assertNotEqual(fd.returncode, 0, "planted fault (no FlowDirection cache invalidation) must fail")
 
             # 6. Planted fault E: break opposite-base trailing affinity on visual Left in ui/caret.c.
@@ -14637,12 +14641,12 @@ class BidiTests(unittest.TestCase):
             fj = self._compile_and_run_bidi(td, "test_bidi_fj", {"paragraph.c": mut_para4})
             self.assertNotEqual(fj.returncode, 0, "planted fault (intra_splice on bidi block) must fail")
 
-            # 12. Planted fault K: allow TextBox hit-test fallback under font OOM in ui/controls/textbox.c.
+            # 12. Planted fault K: let TextBox hit-test a paragraph that could not be rebuilt under font OOM in ui/controls/text_box.c.
             mut_tb2 = td / "textbox_oomfallback.c"
-            target_k = "    } else if (tb->font) {\n        /* Font-backed TextBox whose paragraph rebuild failed under OOM (or stale config): refuse geometry hit-test safely. */\n        return false;\n    }"
+            target_k = "    if (!current(tb)) return false;\n    text_origin(tb, &left, &top);"
             self.assertIn(target_k, tb_src)
-            mut_tb2.write_text(tb_src.replace(target_k, "    } else if (false && tb->font) {\n        return false;\n    }", 1), encoding="utf-8")
-            fk = self._compile_and_run_bidi(td, "test_bidi_fk", {"controls/textbox.c": mut_tb2})
+            mut_tb2.write_text(tb_src.replace(target_k, "    if (!tb->para_valid) return false;\n    text_origin(tb, &left, &top);", 1), encoding="utf-8")
+            fk = self._compile_and_run_bidi(td, "test_bidi_fk", {"controls/text_box.c": mut_tb2})
             self.assertNotEqual(fk.returncode, 0, "planted fault (TextBox OOM hit-test fallback) must fail")
 
 

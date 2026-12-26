@@ -7,7 +7,7 @@
 #include "button.h"
 #include "controls/button.h"
 #include "controls/listview.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "samples/gallery/text_box.h"
 #include "controls/toggle.h"
 #include "controls/scroll_view.h"
@@ -1763,16 +1763,17 @@ static int emit_control_file(HANDLE out) {
         else if (!str_eq_c(state_s, "Normal")) return 3;
         im_toggle_draw(&tg, &s, bounds_dip, alloc, 1000u);
     } else if (str_eq_c(kind, "TextBox")) {
-        im_textbox tb;
-        if (!im_textbox_init(&tb, alloc, NULL, &pal)) return 1;
-        if (font_ptr) im_textbox_set_font(&tb, font_ptr, 14 * IM_ONE);
-        im_textbox_set_labels(&tb, placeholder, str_len_c(placeholder), NULL, 0u);
-        if (text_val[0]) (void)im_textbox_set_text(&tb, text_val, str_len_c(text_val), 0u);
-        if (str_eq_c(state_s, "Disabled")) im_textbox_set_enabled(&tb, false, 0u);
-        else if (str_eq_c(state_s, "PointerOver")) im_textbox_set_hover(&tb, true, 0u);
-        else if (!str_eq_c(state_s, "Normal")) { im_textbox_destroy(&tb); return 3; }
-        im_textbox_draw(&tb, &s, bounds_dip, 1000u);
-        im_textbox_destroy(&tb);
+        im_text_box tb;
+        if (!im_text_box_init(&tb, alloc, NULL, &pal)) return 1;
+        if (font_ptr) im_text_box_set_font(&tb, font_ptr, 14 * IM_ONE);
+        im_text_box_set_labels(&tb, NULL, placeholder, NULL);
+        if (text_val[0]) (void)im_text_box_set_text(&tb, text_val, str_len_c(text_val), 0u);
+        if (str_eq_c(state_s, "Disabled")) im_text_box_set_enabled(&tb, false, 0u);
+        else if (str_eq_c(state_s, "PointerOver")) (void)im_text_box_set_hover(&tb, true, 0u);
+        else if (!str_eq_c(state_s, "Normal")) { im_text_box_destroy(&tb); return 3; }
+        im_text_box_layout(&tb, bounds_dip, sc, 0u);
+        im_text_box_draw(&tb, &s, 1000u);
+        im_text_box_destroy(&tb);
     } else if (str_eq_c(kind, "ListView")) {
         im_listview lv;
         if (!im_listview_init(&lv, alloc, &pal)) return 1;

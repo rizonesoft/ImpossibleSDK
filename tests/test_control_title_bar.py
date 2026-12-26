@@ -54,7 +54,7 @@ static int groups(void) {
 }
 #include "controls/title_bar.h"
 #include "picture.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include <stdlib.h>
 #include <stdio.h>
 #define D(n) ((n)*IM_ONE)
@@ -475,13 +475,15 @@ int main(int argc, char **argv) {
                 }
         CHECK(first<last && abs(first+last-64*scales[i]/IM_ONE)<=5*scales[i]/IM_ONE);
         im_button_destroy(&header);
-        im_textbox search;
-        CHECK(im_textbox_init(&search,a,NULL,&o.palette));
-        im_textbox_set_font(&search,&font,D(14));
-        im_textbox_set_labels(&search,"Search",6,NULL,0);
+        im_text_box search;
+        CHECK(im_text_box_init(&search,a,NULL,&o.palette));
+        im_text_box_set_font(&search,&font,D(14));
+        im_text_box_set_labels(&search,NULL,"Search",NULL);
+        const im_rect field={0,0,D(160),D(32)};
         box.right=160*scales[i];
+        im_text_box_layout(&search,field,scales[i],0);
         for (int k=0;k<w*h;++k) surface.pixels[k]=0xf3f3f3u;
-        im_textbox_draw(&search,&surface,box,0);
+        im_text_box_draw(&search,&surface,0);
         int top=h, bottom=0;
         for (int y=4*scales[i]/IM_ONE;y<28*scales[i]/IM_ONE;++y)
             for(int j=10*scales[i]/IM_ONE;j<60*scales[i]/IM_ONE;++j)
@@ -490,15 +492,16 @@ int main(int argc, char **argv) {
                     if(y>bottom) bottom=y;
                 }
         CHECK(top<bottom && abs(top+bottom+1-32*scales[i]/IM_ONE)<=2*scales[i]/IM_ONE);
-        CHECK(im_textbox_set_text(&search,"X",1,0));
-        im_textbox_set_focus(&search,true,1);
-        im_textbox_draw(&search,&surface,box,500);
+        CHECK(im_text_box_set_text(&search,"X",1,0));
+        im_text_box_set_focus(&search,true,1);
+        im_text_box_layout(&search,field,scales[i],500);
+        im_text_box_draw(&search,&surface,500);
         int glyph=0;
         for (int y=9*scales[i]/IM_ONE;y<23*scales[i]/IM_ONE;++y)
             for(int j=136*scales[i]/IM_ONE;j<150*scales[i]/IM_ONE;++j)
                 if ((surface.pixels[y*w+j]&255)<180) ++glyph;
         CHECK(glyph>5);
-        im_textbox_destroy(&search);
+        im_text_box_destroy(&search);
         surface.pixels[0]=0xf3f3f3u;
         o.accent_title_bars=true;
         for(int slot=IM_SLOT_ACCENT;slot<=IM_SLOT_ACCENT_COLOR_DARK_3;++slot)
