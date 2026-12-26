@@ -400,25 +400,32 @@ static bool is_same(const im_rect *a, const im_rect *b) {
     return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
 }
 
-/* Whether a press means another control than the owner, by the rule of the router: near_touch of ui/input.c. */
-static bool is_another(const im_info_badge *b, int64_t x, int64_t y, bool touch) {
+/* The control nearest to a place, the first of those as near; with reach only one whose 40 units hold it. */
+static const im_rect *nearest(const im_info_badge *b, int64_t x, int64_t y, bool reach) {
     const im_rect *best = NULL;
     int64_t far = 0;
-    for (size_t i = b->control_count; i-- > 0u;) {
-        const im_rect *c = &b->controls[i];
-        if (holds((const int64_t[4]){c->left, c->top, c->right, c->bottom}, x, y)) return !is_same(c, &b->around);
-    }
-    if (!touch) return false; /* on the badge itself, beside all of them */
     for (size_t i = 0; i < b->control_count; ++i) {
         const im_rect *c = &b->controls[i];
         int64_t r[4];
         finger(c, r);
-        if (!holds(r, x, y)) continue;
+        if (reach && !holds(r, x, y)) continue;
         const int64_t d = outside(x, c->left, c->right) + outside(y, c->top, c->bottom);
         if (best && d >= far) continue;
         best = c;
         far = d;
     }
+    return best;
+}
+
+/* Whether a press means another control than the owner, by the rule of the router: near_touch of ui/input.c. A badge can stand out
+   further than the router looks. There it is the nearest control's too, so that of two badges on each other one has the press. */
+static bool is_another(const im_info_badge *b, int64_t x, int64_t y, bool touch) {
+    for (size_t i = b->control_count; i-- > 0u;) {
+        const im_rect *c = &b->controls[i];
+        if (holds((const int64_t[4]){c->left, c->top, c->right, c->bottom}, x, y)) return !is_same(c, &b->around);
+    }
+    const im_rect *best = touch ? nearest(b, x, y, true) : NULL;
+    if (!best) best = nearest(b, x, y, false);
     return best && !is_same(best, &b->around);
 }
 

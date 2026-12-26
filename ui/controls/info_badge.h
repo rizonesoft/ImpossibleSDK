@@ -116,7 +116,7 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
 
 /* Where other controls stand close to the owner, as a row of small buttons: the rectangles of all of them, the owner's too, in
    the order in which they are drawn. One list serves every badge of the row. It is kept, not copied; NULL and 0 take it back.
-   A press is then judged as the input router does it (ui/input.h): on a control it is that control's, and a finger beside all
+   A press is then judged as the input router does it (ui/input.h): on a control it is that control's, and one beside all
    of them means the nearest one. An owner that is a node of the router has its press from there and needs neither. */
 void im_info_badge_among(im_info_badge *badge, const im_rect *controls, size_t count);
 

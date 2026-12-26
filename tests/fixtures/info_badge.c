@@ -383,16 +383,17 @@ static int input(void) {
                 pair[1].pressed = false;
             }
     }
-    /* Owners of any size beside each other or on each other, with badges in every corner, in both directions and of up to 40 units, which
-       stand out over a neighbour: a finger on one of them presses that one and no other, and a finger beside them the nearest. */
+    /* Owners of any size beside each other or on each other, with badges in every corner, in both directions and of up to 100 units, which
+       stand out over a neighbour and past it: a press on one of them is that one's and no other's, and one beside them the nearest's. */
     static const int wide[] = {8, 16, 24, 32, 40, 48}, apart[] = {0, 1, 10};
-    for (int at = 0; at < 6 * 4 * 4 * 2 * 2 * 2 * 3; ++at) {
-        const int w = wide[at % 6], first = at / 6 % 4, second = at / 24 % 4, down = at / 96 % 2, gap = apart[at / 768];
+    for (int at = 0; at < 6 * 4 * 4 * 2 * 2 * 4 * 3; ++at) {
+        const int w = wide[at % 6], first = at / 6 % 4, second = at / 24 % 4, down = at / 96 % 2, gap = apart[at / 1536];
         im_rect controls[2];
         o = plain();
         o.value = 5;
         o.flow_rtl = at / 192 % 2;
-        o.width = at / 384 % 2 ? D(40) : 0;
+        static const int broad[] = {0, 40, 48, 100};
+        o.width = D(broad[at / 384 % 4]);
         for (int i = 0; i < 2; ++i) {
             const int x = 100 + (down ? 0 : (w + gap) * i), y = 100 + (down ? (w + gap) * i : 0);
             controls[i] = (im_rect){D(x), D(y), D(x + w), D(y + w)};
@@ -401,7 +402,7 @@ static int input(void) {
             im_info_badge_among(&pair[i], controls, 2);
         }
         for (int device = 0; device < 2; ++device)
-            for (int along = 60; along < 260; ++along) {
+            for (int along = 10; along < 320; ++along) {
                 const int x = down ? 100 + w / 2 : along, y = down ? along : 100 + w / 2;
                 int takes[2];
                 for (int i = 0; i < 2; ++i) {
@@ -409,7 +410,7 @@ static int input(void) {
                     takes[i] = im_info_badge_input(&pair[i], &e, IM_ONE);
                     pair[i].pressed = false;
                 }
-                CHECK(device || !(takes[0] && takes[1]));
+                CHECK(!(takes[0] && takes[1]));
                 for (int i = 0; i < 2; ++i) {
                     const int from = 100 + (w + gap) * i, on = along >= from && along < from + w;
                     if (on) CHECK(!takes[!i]);
@@ -418,8 +419,10 @@ static int input(void) {
                 const int more = (40 - w) / 2;
                 if (!device && w <= 40 && !o.width) /* and 40 units around it, as far as the other is not nearer */
                     CHECK(takes[0] + takes[1] == ((along >= 100 - more && along < 100 + w + more) || (along >= 100 + w + gap - more && along < 100 + w + gap + w + more)));
-                if (!device && along >= 100 + w && along < 100 + w + gap && (takes[0] || takes[1])) /* the nearest, and the first of two as near */
-                    CHECK(takes[along - (100 + w) > 100 + w + gap - along || along - (100 + w) >= more]);
+                if (along >= 100 + w && along < 100 + w + gap && (takes[0] || takes[1])) { /* the nearest, and the first of two as near */
+                    const int d[2] = {along - (100 + w), 100 + w + gap - along}, own = d[0] < more, other = d[1] <= more; /* each within its 40 units */
+                    CHECK(takes[!device && own != other ? other : d[1] < d[0]]);
+                }
             }
         for (int i = 0; i < 2; ++i) im_info_badge_among(&pair[i], NULL, 0);
     }
