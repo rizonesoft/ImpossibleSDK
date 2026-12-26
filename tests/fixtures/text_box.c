@@ -230,15 +230,17 @@ static bool asked(void *ctx, const char *utf8, size_t len) {
 /* What a client of automation hears: a letter for each event. */
 static char heard[4096];
 static size_t heard_len;
+static char composed_told[64]; /* what an input method makes, as the client was given it last */
 
 /* What the client does once at the next event with this letter: 0 it ends the box, 1 it takes the peer away. `ctx` is the box. */
 static char hears;
 static int hears_and;
 static void on_heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
-    const char letter = ev->kind == IM_PEER_EVENT_TEXT_CHANGED ? 't' : ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED ? 's' :
+    const char letter = ev->kind == IM_PEER_EVENT_TEXT_CHANGED ? "t?cd?"[ev->text_edit_kind] : ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED ? 's' :
         ev->kind == IM_PEER_EVENT_FOCUS_CHANGED ? 'f' : ev->kind == IM_PEER_EVENT_NOTIFICATION ? 'n' :
         ev->kind != IM_PEER_EVENT_PROPERTY_CHANGED ? '?' : ev->property == IM_PEER_PROP_VALUE ? 'v' : 'p';
     if (heard_len + 1u < sizeof heard) heard[heard_len++] = letter;
+    if (letter == 'c' || letter == 'd') snprintf(composed_told, sizeof composed_told, "%.*s", (int)ev->new_text_len, ev->new_text);
     if (letter != hears) return;
     hears = 0;
     if (hears_and) (void)im_peer_remove(tree, ev->peer);
@@ -703,7 +705,11 @@ int main(int argc, char **argv) {
             for (size_t i = 0; i < clip_len; i++) clip[i] = i % 64 == 63 ? '\n' : 'a';
             done = im_text_box_do(&tb, IM_TEXT_BOX_PASTE, now);
         } else if (!strcmp(word, "command")) done = im_command_execute(&tb.commands[a], NULL);
-        else if (!strcmp(word, "show")) done = im_peer_text_scroll_into_view(&tree, peer, (uint32_t)a, (uint32_t)b, c) == IM_PEER_OK;
+        else if (!strcmp(word, "composed_told")) {
+            printf("[%s]\n", composed_told);
+            fflush(stdout);
+            continue;
+        } else if (!strcmp(word, "show")) done = im_peer_text_scroll_into_view(&tree, peer, (uint32_t)a, (uint32_t)b, c) == IM_PEER_OK;
         else if (!strcmp(word, "kept")) done = (int)(tb.edit.kept_cap + tb.edit.step_cap * sizeof *tb.edit.steps + tb.edit.change_cap * sizeof *tb.edit.changes);
         else if (!strcmp(word, "forget")) im_edit_forget(&tb.edit);
         else if (!strcmp(word, "select")) im_text_box_select(&tb, (uint32_t)a, (uint32_t)b);

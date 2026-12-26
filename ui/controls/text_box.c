@@ -413,6 +413,13 @@ static void raise(im_text_box *tb, im_peer_event_kind kind, im_peer_property pro
     (void)im_peer_raise_event(tb->peer_tree, &ev);
 }
 
+/* The text changed, by an input method when `how` says so: a client is given the text that it shows or has brought in. */
+static void raise_text(im_text_box *tb, im_peer_text_edit_kind how, const char *text, uint32_t len) {
+    if (tb->quiet || !has_peer(tb)) return;
+    const im_peer_event ev = {.kind = IM_PEER_EVENT_TEXT_CHANGED, .peer = tb->peer_id, .text_edit_kind = how, .new_text = len ? text : "", .new_text_len = len};
+    (void)im_peer_raise_event(tb->peer_tree, &ev);
+}
+
 /* While somebody else is told: whether the box is ended meanwhile. */
 typedef struct watch { bool gone, *outer; } watch;
 static void begin(im_text_box *tb, watch *w) {
@@ -442,8 +449,9 @@ typedef struct before {
     im_caret_affinity affinity;
     bool put_back; /* by Undo, Redo or a new text of the program, which put the selection somewhere as well */
     bool refused;  /* by the program: a real TextBox puts the selection back where it was, and tells of it */
+    bool composed; /* what an input method was making has come in */
 } before;
-static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false, false}; }
+static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false, false, false}; }
 
 /* The keyboard on the screen and the window of an input method follow the box that can be written in. */
 static void tell_host(im_text_box *tb) {
@@ -485,7 +493,11 @@ static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t
         return true;
     }
     if (text) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
-    if (text && !w.gone) raise(tb, IM_PEER_EVENT_TEXT_CHANGED, IM_PEER_PROP_NONE);
+    if (text && !w.gone) {
+        const uint32_t from = was.anchor < was.active ? was.anchor : was.active, to = tb->edit.active;
+        const bool composed = was.composed && from < to;
+        raise_text(tb, was.composed ? IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED : IM_PEER_TEXT_EDIT_NONE, composed ? tb->edit.text + from : NULL, composed ? to - from : 0u);
+    }
     if (selection && !w.gone) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
     *alive = still_there(tb, &w);
     if (*alive && selection) *alive = call(tb, tb->on_selection); /* before the text, as a real TextBox tells it */
@@ -1426,7 +1438,8 @@ static bool commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_m
     const size_t held = (size_t)tb->composed_len + 1u;
     tb->composed = NULL;
     no_composition(tb);
-    const before was = stand(tb);
+    before was = stand(tb);
+    was.composed = true;
     const im_allocator alloc = tb->alloc;
     im_edit_result result = IM_EDIT_SAME;
     if (len) {
@@ -1481,7 +1494,9 @@ bool im_text_box_compose(im_text_box *tb, const im_composition *c, uint32_t now_
     const bool writable = usable(tb) && !tb->edit.read_only, sound = (c->utf8 || !c->len) && c->len <= IM_EDIT_LONGEST;
     if (c->phase == IM_COMPOSITION_COMMITTED && writable && sound) return commit(tb, c->utf8, c->len, now_ms);
     if (c->phase != IM_COMPOSITION_SHOWN || !c->len || !writable || !sound || !show_composition(tb, c)) {
+        const bool showed = tb->composed_len > 0;
         take_back(tb, now_ms);
+        if (showed) raise_text(tb, IM_PEER_TEXT_EDIT_COMPOSITION, NULL, 0u);
         return writable && sound && (c->phase == IM_COMPOSITION_CANCELLED || !c->len);
     }
     tb->para_stale = true;
@@ -1490,6 +1505,7 @@ bool im_text_box_compose(im_text_box *tb, const im_composition *c, uint32_t now_
     im_caret_blink_notify_activity(&tb->blink, now_ms);
     reveal(tb, now_ms);
     tell_host(tb);
+    raise_text(tb, IM_PEER_TEXT_EDIT_COMPOSITION, tb->composed, tb->composed_len);
     return true;
 }
 
@@ -2289,10 +2305,14 @@ static im_peer_result peer_show(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     im_caret_rect r;
     if (!tb) return IM_PEER_ERR_INVALID;
     if (start > end || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
-    if (!caret_at(tb, (im_caret_pos){shown_at(tb, at_top ? start : end), IM_CARET_LEADING}, &r)) return IM_PEER_ERR_INVALID;
+    /* A range ends on the line of its last character, not on the next one, where the place behind a line end or a wrap is. */
+    if (!at_top && end > start && tb->edit.text[end - 1] == '\n') end--;
+    const im_caret_pos at = {shown_at(tb, at_top ? start : end), !at_top && end > start ? IM_CARET_TRAILING : IM_CARET_LEADING};
+    if (!caret_at(tb, at, &r)) return IM_PEER_ERR_INVALID;
     const im_scroller_axis *a = tb->view.scroller.axis;
     const int64_t x = to_dip(tb, tb->flow_rtl ? tb->right_edge - r.x - r.width : r.x), y = to_dip(tb, r.y);
-    const int64_t to[2] = {a[0].enabled ? x - a[0].viewport / 2 : tb->base[0] + a[0].offset, at_top ? y : y + to_dip(tb, r.height) + 1 - a[1].viewport};
+    const int64_t under = (((int64_t)r.y + r.height) * IM_ONE + tb->para_scale - 1) / tb->para_scale; /* rounded up: the whole line is seen */
+    const int64_t to[2] = {a[0].enabled ? x - a[0].viewport / 2 : tb->base[0] + a[0].offset, at_top ? y : under - a[1].viewport};
     (void)stand_at(tb, to, tb->blink.last_activity_ms);
     return IM_PEER_OK;
 }

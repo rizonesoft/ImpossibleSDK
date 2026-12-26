@@ -2876,8 +2876,8 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         fprintf(stderr, "UiaRaiseAutomationEvent(FocusChanged) expected exact 1, got %d\n",
                 im_uia_test_get_focus_event_count() - focus_ev_before); goto done;
     }
-    if ((im_uia_test_get_text_changed_count() - text_chg_before) != 7) {
-        fprintf(stderr, "TextChanged expected exact 7 (5 rich + 2 real textbox, password suppressed), got %d\n",
+    if ((im_uia_test_get_text_changed_count() - text_chg_before) != 8) {
+        fprintf(stderr, "TextChanged expected exact 8 (5 rich + 3 real textbox, password suppressed), got %d\n",
                 im_uia_test_get_text_changed_count() - text_chg_before); goto done;
     }
     if ((im_uia_test_get_text_sel_changed_count() - text_sel_before) != 4) {
@@ -2894,8 +2894,8 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                 evc.text_changed_hits, evc.text_sel_hits); goto done;
     }
 #endif
-    if (evc.text_changed_hits != 7 || evc.text_sel_hits != 4) {
-        fprintf(stderr, "Client Text events expected 7/4, got %ld/%ld\n",
+    if (evc.text_changed_hits != 8 || evc.text_sel_hits != 4) {
+        fprintf(stderr, "Client Text events expected 8/4, got %ld/%ld\n",
                 evc.text_changed_hits, evc.text_sel_hits); goto done;
     }
     if (evc.text_edit_hits != 6 || evc.text_edit_seen_mask != 15 || evc.text_edit_payload_ok != 6 || evc.text_edit_pw_leaked != 0) {

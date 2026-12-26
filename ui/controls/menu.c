@@ -458,9 +458,11 @@ static bool fit_split_buttons(im_menu *m) {
     return changed;
 }
 
+static bool on_pen(const im_input_event *e) { return im_input_pen_is_tip(e); }
+
 static bool on_pointer(im_menu *m, const im_input_event *e, im_fixed x, im_fixed y) {
     if (m->captured && m->pointer != e->pointer_id) return false;
-    if (e->kind == IM_INPUT_POINTER_CANCEL || (e->device == IM_DEVICE_PEN && !im_input_pen_is_tip(e))) {
+    if (e->kind == IM_INPUT_POINTER_CANCEL || (e->device == IM_DEVICE_PEN && !on_pen(e))) {
         cancel_pointer(m);
         return true;
     }
