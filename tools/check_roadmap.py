@@ -289,7 +289,7 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     # TODO-19 §4 (Text Box Family)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 1): (
         "test",
-        "tests/test_control_text_box.py plays the keys, the mouse and a finger with its two handles. tests/test_edit.py holds the text to a recorded WinUI TextBox.",
+        "tests/test_text_trace.py plays 60 recorded runs of a real TextBox with keys, mouse, finger and pen. tests/test_edit.py holds 100,000 random edits to a plain model.",
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 2): (
         "test",
@@ -297,7 +297,7 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 3): (
         "test",
-        "tests/test_control_text_box.py checks the clipboard, undo, redo and the menu, which offers a command only when it has something to do. The box carries these commands out itself; D05 T01 §42 offers them as `im_command` of `ui/command.h`.",
+        "tests/test_control_text_box.py checks the clipboard, undo, redo and the menu, which offers a command only when it has something to do. Each command is an `im_command` of `ui/command.h`, for a tool bar too.",
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 4): (
         "test",

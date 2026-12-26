@@ -2786,6 +2786,9 @@ dispatch:
         }
         break;
     }
+    case WM_CLIPBOARDUPDATE:
+        send(window, handle, (im_event){.kind = IM_CLIPBOARD_CHANGED, .active = window->active});
+        break;
     case WM_SYSCOLORCHANGE:
     case 0x0320: /* WM_DWMCOLORIZATIONCOLORCHANGED */
         sync_window_palette(window, handle, true);
@@ -2795,6 +2798,7 @@ dispatch:
             detach_window_worker(window->state);
             detach_window_uia(window->state);
             wts_unregister_window(window, handle);
+            (void)RemoveClipboardFormatListener(handle);
             if (g_capture_owner == window->state) g_capture_owner = NULL;
             window->state->closing = true;
             window->active = false;
@@ -3095,6 +3099,7 @@ static bool open_native(im_window *window, bool activate, HWND parent, bool prev
     if (g_open_windows == 0) g_ui_thread_id = GetCurrentThreadId();
     g_open_windows++;
     if (!preview) wts_register_window(window, handle);
+    if (!preview) (void)AddClipboardFormatListener(handle); /* without it a program asks when it needs to know */
     if (!preview && !monitor && window->backdrop != IM_BACKDROP_NONE) {
         (void)im_window_set_backdrop(window, window->backdrop);
     }

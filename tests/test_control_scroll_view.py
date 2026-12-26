@@ -26,7 +26,7 @@ def built(name, folder, *language, flags=()):
         watch = []
     watch += flags
     sources = [*map(pathlib.Path, kit_objects.kit(ROOT)), ROOT / "tests" / "fixtures" / f"{name}.c"]
-    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c", "calendar_page": "calendar_view.c", "text_box": "text_box.c"}.get(name)
+    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c", "calendar_page": "calendar_view.c", "text_box": "text_box.c", "text_page": "text_box.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
 

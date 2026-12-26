@@ -10868,6 +10868,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--calendar", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --calendar: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--text-box", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --text-box: ok", page.stdout)
         import calendar_window
         calendar_window.walk(BUILD / "test/calendar-walk.exe", private_desktop.run)
 

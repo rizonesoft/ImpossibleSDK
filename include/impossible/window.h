@@ -98,7 +98,8 @@ typedef enum im_event_kind {
     IM_SESSION_END_QUERY,        /* Windows is asking applications to prepare for shutdown or sign-out. */
     IM_SESSION_END_CANCELLED,    /* The session will continue. */
     IM_SESSION_ENDED,            /* Windows confirmed shutdown or sign-out. */
-    IM_WINDOW_FAILED             /* Drawing or host tracking failed. The window is closing. */
+    IM_WINDOW_FAILED,            /* Drawing or host tracking failed. The window is closing. */
+    IM_CLIPBOARD_CHANGED         /* Something else is on the clipboard, or nothing: Paste can be possible now, or no longer. */
 } im_event_kind;
 
 /* One thing the user did, where, or with which key or text scalar.

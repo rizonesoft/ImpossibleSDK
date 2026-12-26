@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/calendar_view.h,ui/calendar_text.h,ui/calendar_days.h,include/impossible/calendar.h,samples/gallery/calendar_view.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/controls/info_badge.h,samples/gallery/info_badge.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
+<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/textbox.h,ui/controls/text_box.h,tests/fixtures/text_guide.c,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/calendar_view.h,ui/calendar_text.h,ui/calendar_days.h,include/impossible/calendar.h,samples/gallery/calendar_view.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/controls/info_badge.h,samples/gallery/info_badge.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-24 -->
 # Drawing
 
 How do you draw Windows 11's shapes and colours? Describe your canvas as a surface, then fill shapes with the brushes of the theme.
@@ -246,6 +246,60 @@ Your listener hears what came and what went. At any other time ask `im_calendar_
 - `im_calendar_view_set_colors`: up to ten colours for each busy day.
 
 Call `im_calendar_view_set_today` when the day changes, and `im_calendar_view_create_peer` for a screen reader. Run `gallery --calendar` to try a range with blocked days. `samples/gallery/calendar_view.c` is that page, and `samples/gallery/main.c` shows how its window follows midnight, the size of the text and a screen reader.
+
+## How do I let the user type a text?
+
+Use an `im_text_box` from `ui/controls/text_box.h`. This part of a program shows one for a name, takes 20 characters and no digits, and keeps what was typed:
+
+```c from=tests/fixtures/text_guide.c
+/* What the program knows of the name that is being typed. */
+typedef struct person {
+    char name[81]; /* 20 UTF-16 units take 60 bytes at most */
+    int changes;
+} person;
+
+/* The user's text is another one. The box holds it as UTF-8, ended by a NUL. */
+static void name_changed(im_text_box *box, IM_CONTEXT void *context) {
+    person *who = context;
+    uint32_t n = 0;
+    for (; n < box->edit.len && n + 1u < sizeof who->name; n++) who->name[n] = box->edit.text[n];
+    who->name[n] = '\0';
+    who->changes++;
+}
+
+/* The whole text as an edit would leave it. False refuses the edit, and nothing changes. */
+static bool no_digits(IM_CONTEXT void *context, const char *utf8, size_t length) {
+    (void)context;
+    for (size_t i = 0; i < length; i++)
+        if (utf8[i] >= '0' && utf8[i] <= '9') return false;
+    return true;
+}
+
+/* The box stays at its address until im_text_box_destroy. */
+static bool ask_for_a_name(im_text_box *box, const im_host *host, const im_palette *colors, const im_font *font, person *who) {
+    if (!im_text_box_init(box, im_host_allocator(host), host, colors)) return false;
+    im_text_box_set_font(box, font, 14 * IM_ONE);
+    im_text_box_set_labels(box, "Name", "First and last name", "As it is on your card");
+    box->edit.max_length = 20;      /* typing and pasting stop here */
+    box->edit.allow = no_digits;
+    box->on_text = name_changed;
+    box->ctx = who;
+    im_text_box_layout(box, (im_rect){0, 0, 280 * IM_ONE, im_text_box_height(box, 280 * IM_ONE, IM_ONE)}, IM_ONE, 0);
+    return true;
+}
+```
+
+Send it the window's input with `im_text_box_on_event`, tell it with `im_text_box_set_focus` when it gets or loses the focus, and paint it with `im_text_box_draw`. After `im_text_box_step` ask `im_text_box_next_delay_ms` when the caret blinks next. The box selects, copies, pastes and undoes as WinUI's does.
+
+Your listener hears each change once, whether it came from the keyboard, the clipboard, a screen reader or your own `im_text_box_set_text`. An edit that you refuse changes nothing, so it hears nothing either. A text that you set yourself is neither cut nor asked about. Set the rest with these calls and fields:
+
+- `im_text_box_set_lines`: many lines, and whether a long line goes on in the next one. `im_text_box_set_bars` adds scroll bars.
+- `edit.casing`: capital or small letters only.
+- `im_text_box_set_read_only`: the user can select and copy, and not change.
+- `scope`: a number, an address or an email, so that a touch keyboard shows the right keys.
+- `on_menu`: the box asks for its menu of Cut, Copy, Paste, Undo, Redo and Select All. You show it with `im_menu`. Its `commands` work in a tool bar too.
+
+Call `im_text_box_create_peer` for a screen reader. It then says the label, the text and each letter that the caret passes, and says so when the limit stops the user. Run `gallery --text-box` to try four boxes. `samples/gallery/text_box.c` is that page, and `samples/gallery/main.c` shows its window.
 
 ## How do I show that something is new?
 

@@ -491,6 +491,35 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertAlmostEqual(box.bottom - box.top, line * percent / 100, delta=1.01)
                 self.assertTrue(edge[0] <= box.top < box.bottom <= edge[1], percent)
 
+    def test_larger_text_on_each_display(self):
+        """The size that the user gave the text, beside the scale of the display, from the left and from the right: each letter is where a
+        press finds it, and the box is as high as its text wants it, whichever display shows it."""
+        for rtl, text in ((0, "wide ill"), (1, "\u05e9\u05dc\u05d5\u05dd \u05d0\u05d1")):
+            places = {}
+            for percent in (100, 150, 225):
+                for display in (100, 200):
+                    with self.subTest(rtl=rtl, text=percent, display=display), self.box(text) as box:
+                        box("rtl", rtl)("look", percent)("place", 420, 0, display)
+                        edge = box.seen()["edge"]
+                        ends = [0, *(len(text[:n + 1].encode()) for n in range(len(text)))]
+                        x = [box.x_of(at) for at in ends]
+                        self.assertEqual(x, sorted(x, reverse=bool(rtl)))
+                        self.assertTrue(x[0] > 300 if rtl else x[0] < 60)
+                        for n, at in enumerate(ends[:-1]):
+                            for part, to in ((.2, at), (.8, ends[n + 1])):
+                                box("time", 700).click(x[n] + (x[n + 1] - x[n]) * part, (edge[1] - edge[0]) / 2)
+                                self.assertEqual((box.anchor, box.active), (to, to), (n, part))
+                        places[percent, display] = edge[1] - edge[0], abs(x[-1] - x[0])
+            for percent in (100, 150, 225):
+                (high, wide), (high_2, wide_2) = places[percent, 100], places[percent, 200]
+                self.assertAlmostEqual(high, high_2, delta=1.01)
+                if rtl:
+                    continue  # the font has no Hebrew: the box that stands for a letter is never narrower than its four digits
+                self.assertAlmostEqual(wide, wide_2, delta=len(text))
+                self.assertAlmostEqual(wide, places[100, 200][1] * percent / 100, delta=len(text))
+            self.assertLess(places[100, 100][0], places[150, 100][0])
+            self.assertLess(places[150, 100][0], places[225, 100][0])
+
     def test_the_height_for_another_width_or_display(self):
         """It is asked for before a layout, and changes nothing of what is laid out."""
         with self.box(WORDS) as box:
@@ -571,6 +600,26 @@ class TestControlTextBox(unittest.TestCase):
             box.at("@down", box.x_of(16), 16)("time", 1200)
             self.assertEqual((box.anchor, box.active), (0, 0))
             self.assertTrue(box.at("@up", box.x_of(16), 16).menu)
+
+    def test_a_handle_that_passes_the_other(self):
+        """It is the other one from there, on the way back too, and each is taken by a finger up to 20 units beside its disc."""
+        with self.box(WORDS) as box:  # one two three four
+            x = [box.x_of(at) for at in range(len(WORDS) + 1)]
+            for beside in (0, 18, -18):
+                box("select", 0, 0)("time", 700).click(x[5], times=2, finger="@")("time", 700)
+                self.assertEqual(box.chosen, "two")
+                reach = min(abs(beside), (x[7] - x[4]) / 2 - 1) * (1 if beside > 0 else -1)
+                box.at("@down", x[7] + reach, 40)
+                for to, chosen in ((13, "two three"), (5, "t"), (1, "ne "), (0, "one "), (5, "t"), (13, "two three")):
+                    box("time", 300).at("@move", x[to] + reach, 40)
+                    self.assertEqual(box.chosen, chosen, (beside, to))
+                    self.assertEqual(box.anchor, 4)  # the end that nobody drags
+                box.at("@up", x[13] + reach, 40)
+            box("time", 700).at("@down", x[4], 40)  # and the first one
+            for to, chosen in ((0, "one two three"), (18, " four"), (5, "wo three"), (0, "one two three")):
+                box("time", 300).at("@move", x[to], 40)
+                self.assertEqual((box.chosen, box.anchor), (chosen, 13), to)
+            box.at("@up", x[0], 40)
 
     def test_a_finger_that_held_leaves_nothing_behind(self):
         """After it, and after another one that came while it held, a finger scrolls as the first one of all does."""
@@ -1145,6 +1194,25 @@ class TestControlTextBox(unittest.TestCase):
                 box.key("Down")
             self.assertEqual(box.active, text.index("row 3020"))
             self.assertTrue(TOP <= box.top < box.bottom <= TOP + 100, (box.top, box.bottom))
+
+
+class TextGuideTest(unittest.TestCase):
+    def test_the_example_of_the_guide(self):
+        """tools/site/build.py --check holds the page to this file."""
+        self.assertIn("```c from=tests/fixtures/text_guide.c\n", (ROOT / "docs/guide/drawing.md").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            ran = private_desktop.run([str(built("text_guide", folder)), str(ROOT / "fonts" / "selawk.ttf")], capture_output=True, text=True, timeout=300)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+
+class TextPageTest(unittest.TestCase):
+    def test_the_page_of_the_gallery(self):
+        """gallery --text-box without its window. Then with one step left out, or not drawn, which the program has to notice each time."""
+        with tempfile.TemporaryDirectory() as folder:
+            exe = built("text_page", folder)
+            for fault in range(7):
+                ran = private_desktop.run([str(exe), str(ROOT / "fonts" / "selawk.ttf"), str(fault)], capture_output=True, text=True, timeout=300)
+                self.assertEqual(ran.returncode, int(fault > 0), f"fault {fault}: {ran.stdout}{ran.stderr}")
 
 
 if __name__ == "__main__":
