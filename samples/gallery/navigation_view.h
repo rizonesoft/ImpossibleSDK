@@ -63,7 +63,9 @@ typedef struct gallery_nav_look {
     im_nav_pane pane;
     bool open, full;                    /* full: a header, a title, a search box and room for what the program has in the pane */
     bool back_enabled, rtl;
-    uint32_t chosen, expanded;          /* entries, by the numbers below, or 0 */
+    bool more;                          /* the list of what did not fit at the top is open */
+    uint32_t chosen;                    /* an entry, by the numbers below, or 0 */
+    uint32_t expanded;                  /* those that are open: for the entry n the bit 1 << n */
     im_nav_part part;                   /* what the pointer is on, with `item` for an entry, and whether it is down there */
     uint32_t item;
     bool chevron, pressed;

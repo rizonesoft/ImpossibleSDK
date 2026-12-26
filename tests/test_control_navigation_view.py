@@ -832,11 +832,20 @@ def items(peer):
     return out + [one for child in peer["children"] for one in items(child)]
 
 
+class Guide(unittest.TestCase):
+    def test_the_example_of_the_guide(self):
+        """tools/site/build.py --check holds the page to this file."""
+        self.assertIn("```c from=tests/fixtures/nav_guide.c\n", (ROOT / "docs/guide/drawing.md").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            ran = private_desktop.run([str(built("nav_guide", folder)), str(ROOT / "fonts" / "selawk.ttf")], capture_output=True, text=True, timeout=300)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+
 class GalleryPage(unittest.TestCase):
     def test_the_page_of_the_gallery(self):
         """gallery --navigation without its window. Then with one step left out, which the program has to notice each time."""
         with tempfile.TemporaryDirectory() as folder:
-            command = [str(built("navigation_page", folder)), str(ROOT / "fonts" / "selawk.ttf"), str(ROOT / "fonts" / "selawksb.ttf")]
+            command = [str(built("navigation_page", folder, flags=["-O2"])), str(ROOT / "fonts" / "selawk.ttf"), str(ROOT / "fonts" / "selawksb.ttf")]
             whole = private_desktop.run([*command, "0"], capture_output=True, text=True, timeout=300)
             self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
             steps = int(whole.stdout)

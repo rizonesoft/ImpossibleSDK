@@ -19,6 +19,7 @@
 #include "../../src/uia_internal.h"
 #include "../../ui/peer.h"
 #include "../../ui/controls/listview.h"
+#include "../../ui/controls/navigation_view.h"
 #include "../../ui/controls/text_box.h"
 #include "../../ui/theme.h"
 
@@ -75,6 +76,7 @@ typedef struct uia_fixture {
     im_peer_id txt_password;
     im_peer_id txt_rich;
     im_text_box tb;
+    im_navigation_view nav;
     uint8_t *tb_font_bytes;
     im_font tb_font;
     im_peer_id tb_peer;
@@ -862,6 +864,21 @@ static bool fixture_init(uia_fixture *f) {
         im_peer_set_automation_id(f->tree, f->tb_peer, "tb_real", 7u);
     }
 
+    /* A real NavigationView below the window's other parts */
+    static const im_nav_entry places[] = {
+        {.id = 1u, .text = "Start", .automation_id = "nav_start"},
+        {.id = 2u, .text = "Letters", .automation_id = "nav_letters"},
+        {.id = 3u, .depth = 1, .text = "Unread", .automation_id = "nav_unread"},
+        {.id = 4u, .text = "Parcels", .automation_id = "nav_parcels", .disabled = true},
+    };
+    const im_nav_fonts nav_fonts = {.body = &f->tb_font, .semibold = &f->tb_font};
+    im_peer_id nav_peer = IM_PEER_NONE;
+    if (!im_navigation_view_init(&f->nav, &pal, &nav_fonts, test_allocator()) || !im_navigation_view_set_entries(&f->nav, places, 4u, 0u) ||
+        !im_navigation_view_choose(&f->nav, 1u, 0u)) return false;
+    im_navigation_view_set_appearance(&f->nav, &(im_appearance){.text_scale_percent = 100, .reduced_animation = true}, 0u);
+    im_navigation_view_layout(&f->nav, (im_rect){ 0, 600 * IM_ONE, 1100 * IM_ONE, 1100 * IM_ONE }, IM_ONE, 0u);
+    if (im_navigation_view_create_peer(&f->nav, f->tree, f->root, &nav_peer) != IM_PEER_OK) return false;
+
     /* Reparenting / descendant effective-state test containers */
     d = (im_peer_desc){0};
     d.role = IM_ROLE_GROUP; d.explicit_name = "Parent A"; d.automation_id = "parent_a";
@@ -1229,6 +1246,67 @@ static IUIAutomationElement *find_string(IUIAutomation *uia, IUIAutomationElemen
 
 static IUIAutomationElement *find_by_aid(IUIAutomation *uia, IUIAutomationElement *root, const wchar_t *aid) {
     return find_string(uia, root, UIA_AutomationIdPropertyId, aid);
+}
+
+/* What a client finds of an entry: its name, whether it is expanded and whether it is chosen. False when it is not there. */
+static bool read_place(IUIAutomation *uia, IUIAutomationElement *root, const wchar_t *aid, const wchar_t *name, int expanded, int chosen) {
+    IUIAutomationElement *el = find_by_aid(uia, root, aid);
+    if (!el) return false;
+    BSTR said = NULL;
+    bool ok = SUCCEEDED(IUIAutomationElement_get_CurrentName(el, &said)) && said && !wcscmp(said, name);
+    if (said) SysFreeString(said);
+    IUIAutomationExpandCollapsePattern *open = NULL;
+    enum ExpandCollapseState state = ExpandCollapseState_LeafNode;
+    (void)IUIAutomationElement_GetCurrentPatternAs(el, UIA_ExpandCollapsePatternId, &IID_IUIAutomationExpandCollapsePattern, (void **)&open);
+    if (open) {
+        ok = SUCCEEDED(IUIAutomationExpandCollapsePattern_get_CurrentExpandCollapseState(open, &state)) && ok;
+        IUIAutomationExpandCollapsePattern_Release(open);
+    }
+    if (expanded >= 0) ok = ok && open && state == (expanded ? ExpandCollapseState_Expanded : ExpandCollapseState_Collapsed);
+    IUIAutomationSelectionItemPattern *pick = NULL;
+    BOOL is = FALSE;
+    (void)IUIAutomationElement_GetCurrentPatternAs(el, UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern, (void **)&pick);
+    ok = ok && pick && SUCCEEDED(IUIAutomationSelectionItemPattern_get_CurrentIsSelected(pick, &is)) && !is == !chosen;
+    if (pick) IUIAutomationSelectionItemPattern_Release(pick);
+    IUIAutomationElement_Release(el);
+    return ok;
+}
+
+/* A client expands, chooses and reads the entries of a real NavigationView. 0, or the step that failed. */
+static int use_navigation(IUIAutomation *uia, IUIAutomationElement *root) {
+    IUIAutomationExpandCollapsePattern *open = NULL;
+    IUIAutomationSelectionItemPattern *pick = NULL;
+    IUIAutomationElement *el;
+    HRESULT hr;
+    if (!read_place(uia, root, L"nav_start", L"Start", -1, 1) || !read_place(uia, root, L"nav_letters", L"Letters", 0, 0)) return 1;
+    el = find_by_aid(uia, root, L"nav_unread");
+    if (el) { IUIAutomationElement_Release(el); return 2; } /* hidden still */
+    el = find_by_aid(uia, root, L"nav_letters");
+    (void)IUIAutomationElement_GetCurrentPatternAs(el, UIA_ExpandCollapsePatternId, &IID_IUIAutomationExpandCollapsePattern, (void **)&open);
+    IUIAutomationElement_Release(el);
+    if (!open) return 3;
+    hr = IUIAutomationExpandCollapsePattern_Expand(open);
+    if (FAILED(hr) || !read_place(uia, root, L"nav_letters", L"Letters", 1, 0) || !read_place(uia, root, L"nav_unread", L"Unread", -1, 0)) {
+        IUIAutomationExpandCollapsePattern_Release(open);
+        return 4;
+    }
+    el = find_by_aid(uia, root, L"nav_unread");
+    (void)IUIAutomationElement_GetCurrentPatternAs(el, UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern, (void **)&pick);
+    IUIAutomationElement_Release(el);
+    hr = pick ? IUIAutomationSelectionItemPattern_Select(pick) : E_FAIL;
+    if (pick) IUIAutomationSelectionItemPattern_Release(pick);
+    const bool chosen = SUCCEEDED(hr) && read_place(uia, root, L"nav_unread", L"Unread", -1, 1) && read_place(uia, root, L"nav_start", L"Start", -1, 0);
+    hr = IUIAutomationExpandCollapsePattern_Collapse(open);
+    IUIAutomationExpandCollapsePattern_Release(open);
+    if (!chosen) return 5;
+    if (FAILED(hr) || !read_place(uia, root, L"nav_letters", L"Letters", 0, 0)) return 6;
+    el = find_by_aid(uia, root, L"nav_unread");
+    if (el) { IUIAutomationElement_Release(el); return 7; }
+    el = find_by_aid(uia, root, L"nav_parcels");
+    BOOL works = TRUE;
+    if (!el || FAILED(IUIAutomationElement_get_CurrentIsEnabled(el, &works)) || works) { if (el) IUIAutomationElement_Release(el); return 8; }
+    IUIAutomationElement_Release(el);
+    return 0;
 }
 
 typedef struct client_thread_ctx {
@@ -2600,6 +2678,12 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
     f->range_val = im_number_make(75, 0);
     IUIAutomationRangeValuePattern_Release(rp);
     IUIAutomationElement_Release(el_rng);
+
+    /* 6b. The entries of a real NavigationView */
+    {
+        const int step = use_navigation(uia, root);
+        if (step) { fprintf(stderr, "NavigationView: step %d of the client failed\n", step); goto done; }
+    }
 
     /* 7. ExpandCollapse pattern */
     IUIAutomationElement *el_exp = find_by_aid(uia, root, L"cmb_expand");

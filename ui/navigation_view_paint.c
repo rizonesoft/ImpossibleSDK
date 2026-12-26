@@ -63,7 +63,23 @@ static void focus_ring(im_surface *s, im_rect r, im_fixed beside) {
     im_stroke_argb(s, grown(r, -two), round_by(radius > two ? radius - two : 0), line_width(s, IM_ONE), ink_of(s, IM_BRUSH_FocusStrokeColorInnerBrush));
 }
 
-/* One line in a box of pixels, in the middle of its height, cut with an ellipsis where the box ends. */
+/* Down to a whole pixel. */
+static int64_t snapped_down(int64_t v) { return v & ~(int64_t)(IM_ONE - 1); }
+
+/* How far a heading moves out of its box: the first letter begins with its ink and not with the room before that (OpticalMarginAlignment). */
+static im_fixed trimmed(const im_paragraph *para, bool right) {
+    const im_para_glyph *at = NULL;
+    im_glyph_metrics m;
+    for (uint32_t i = 0; i < para->lines[0].glyph_count; i++) {
+        const im_para_glyph *one = &para->glyphs[para->lines[0].glyph_start + i];
+        if (!at || (right ? one->x > at->x : one->x < at->x)) at = one;
+    }
+    if (!at || !at->font || !im_font_glyph_metrics(at->font, at->glyph_id, &m) || m.is_empty) return 0;
+    const im_fixed size = para->runs[0].font_size;
+    return right ? im_font_scale_units(at->font, m.advance_width - m.x_max, size) : -im_font_scale_units(at->font, m.x_min, size);
+}
+
+/* One line in a box of pixels, in the middle of its height. What does not fit is cut off, as in WinUI, whose templates ask for no ellipsis. */
 static bool write_line(const nav_paint *p, im_rect box, im_fixed y, bool semibold, im_fixed smaller, bool middle, const char *text, uint32_t ink) {
     im_surface *s = p->s;
     if (!text || !text[0] || box.right <= box.left || !(ink >> 24)) return true;
@@ -73,17 +89,31 @@ static bool write_line(const nav_paint *p, im_rect box, im_fixed y, bool semibol
     run.font_size = device(smaller ? smaller : run.font_size, s->scale);
     run.color = ink;
     style.max_width = box.right - box.left;
-    style.trim = smaller ? IM_PARA_TRIM_NONE : IM_PARA_TRIM_CHAR_ELLIPSIS;
+    style.trim = IM_PARA_TRIM_NONE;
     style.align = middle ? IM_PARA_ALIGN_CENTER : p->ctl->flow_rtl ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT;
     im_paragraph para;
     if (!im_paragraph_build(&para, p->ctl->alloc, text, run.byte_end, &run, 1, &style)) return false;
-    const int64_t high = (para.height + IM_ONE - 1) & ~(int64_t)(IM_ONE - 1); /* WinUI's layout gives it whole pixels */
-    const int64_t top = (int64_t)box.top + y + (((box.bottom - box.top - high) / 2 + IM_ONE / 2) & ~(int64_t)(IM_ONE - 1));
+    /* WinUI's layout gives it whole pixels. The line of a heading has the height of the font's hhea table, with its baseline on a whole pixel too. */
+    const bool heading = semibold && run.font && run.font->hhea_height;
+    const int64_t high = ((heading ? im_font_scale_units(run.font, run.font->hhea_height, run.font_size) : para.height) + IM_ONE - 1) & ~(int64_t)(IM_ONE - 1);
+    int64_t top = (int64_t)box.top + y + (((box.bottom - box.top - high) / 2 + IM_ONE / 2) & ~(int64_t)(IM_ONE - 1));
+    if (heading && para.line_count) top = snapped_down(top + im_font_scale_units(run.font, run.font->hhea_ascent, run.font_size)) - para.lines[0].baseline;
+    bool ok = true;
     if (para.line_count) {
-        const im_fixed from = (im_fixed)(box.left + para.lines[0].x);
-        im_text_plate(s, (im_rect){from, (im_fixed)top, (im_fixed)(from + para.lines[0].width), (im_fixed)(top + para.height)});
+        const im_para_line *line = &para.lines[0];
+        const bool right = !middle && p->ctl->flow_rtl, long_one = !middle && line->width > style.max_width;
+        const im_fixed by = (semibold ? trimmed(&para, right) : 0) + (right && long_one ? (im_fixed)(style.max_width - line->width - line->x) : 0);
+        const im_fixed from = (im_fixed)(box.left + by + line->x);
+        if (long_one) {
+            im_rect in = box;
+            if ((s->transform && !im_transform_rect_bounds(s->transform, in, &in)) || !im_layer_push_clip_rect(s->layers, in)) ok = false;
+        }
+        if (ok) {
+            im_text_plate(s, (im_rect){from, (im_fixed)top, (im_fixed)(from + line->width), (im_fixed)(top + para.height)});
+            ok = im_paragraph_draw(s, p->ctl->alloc, &para, box.left + by, top);
+            if (long_one) im_layer_pop_clip(s->layers);
+        }
     }
-    const bool ok = im_paragraph_draw(s, p->ctl->alloc, &para, box.left, top);
     im_paragraph_destroy(&para);
     return ok;
 }
@@ -170,7 +200,7 @@ static bool draw_header(const nav_paint *p, const im_nav_item *it, const im_nav_
         opacity = shown_by(s, im_engine_states_sample_fixed(&ctl->heading, "HeaderText", "Opacity", p->now_ms, IM_ONE));
     }
     im_rect box = own_pixels(p, (im_rect){at->text.left, at->row.top, at->text.right, at->row.bottom});
-    const uint32_t ink = im_text_ink(s, ink_of(s, IM_BRUSH_TextFillColorPrimaryBrush), true);
+    const uint32_t ink = im_text_ink(s, ink_of(s, IM_BRUSH_NavigationViewItemHeaderForeground), true);
     return write_line(p, box, 0, true, 0, false, it->text, faded(ink, opacity));
 }
 
@@ -294,7 +324,7 @@ static bool draw_title(const nav_paint *p) {
     const im_rect at = p->ctl->parts.title;
     if (empty(at)) return true;
     const uint32_t ink = im_engine_states_sample_color(&p->ctl->buttons[1], "ContentPresenter", "Foreground", p->now_ms, ink_of(p->s, IM_BRUSH_NavigationViewItemForeground));
-    return write_line(p, own_pixels(p, at), -line_width(p->s, IM_ONE), true, 0, false, p->ctl->title, im_text_ink(p->s, ink, p->ctl->is_enabled));
+    return write_line(p, own_pixels(p, at), -(im_fixed)snapped(device(IM_ONE, p->s->scale)), true, 0, false, p->ctl->title, im_text_ink(p->s, ink, p->ctl->is_enabled));
 }
 
 static void draw_page(const nav_paint *p) {

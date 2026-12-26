@@ -194,7 +194,7 @@ struct im_navigation_view {
     int32_t count;
     int32_t *table;            /* where the entry with a number is */
     size_t slots;
-    void *block;               /* all that belongs to the entries, in one piece */
+    IM_MEMORY void *block;               /* all that belongs to the entries, in one piece */
     size_t block_size;
     im_nav_list lists[IM_NAV_LISTS];
 

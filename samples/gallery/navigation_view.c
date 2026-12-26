@@ -310,9 +310,12 @@ static bool set_up(im_navigation_view *view, const gallery_nav_look *look, const
     const im_nav_places full = {.header_h = U(52), .search = true, .custom_w = U(60), .custom_h = U(24), .foot_w = U(80), .foot_h = U(30)};
     if (!im_navigation_view_set_entries(view, entries, SHOWN, 0u) || (look->full && !im_navigation_view_set_places(view, &full, "Files", 0u))) return false;
     im_navigation_view_layout(view, bounds, scale, 0u);
-    im_navigation_view_open(view, look->open, 0u);
+    if (look->pane == IM_NAV_PANE_LEFT) im_navigation_view_open(view, look->open, 0u);
     if (look->chosen && !im_navigation_view_choose(view, look->chosen, 0u)) return false;
-    return !look->expanded || im_navigation_view_expand(view, look->expanded, true, 0u);
+    im_navigation_view_open(view, look->open, 0u); /* one over the page closes when an entry is chosen */
+    for (uint32_t id = 1; id <= SHOWN; id++)
+        if (look->expanded >> id & 1u && !im_navigation_view_expand(view, id, true, 0u)) return false;
+    return !look->more || im_navigation_view_activate(view, IM_NAV_PART_OVERFLOW, 0u, 0u);
 }
 
 /* The pointer goes onto a part and, for a pressed one, down there. */

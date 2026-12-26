@@ -4855,6 +4855,56 @@ class Drawing(unittest.TestCase):
                 self.assertNotIn(link, shown)
                 self.assertGreater(shown[0x78FABC if "disabled" in name else 0x23A567], 50)
 
+    def test_every_navigation_frame_is_drawn_and_a_wrong_one_is_noticed(self):
+        """All that the live comparison asks for, before a real NavigationView has to be there, and what that comparison refuses."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import navigation_window as nw
+        import run as ref_run
+        rows = [r for r in nw.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/navigation_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), nw.CASES * 2)
+        # Planted colours for a contrast theme: the window, its text, a disabled text, the chosen entry, and a link, which no text here may have.
+        accents, seen = ["FF123456", "FF23A567", "FF34B678", "FF45C789", "FF56D89A", "FF67E9AB", "FF78FABC"], {}
+        fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                path.write_text(nw.control_file(row, width, height, accents, fonts), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)], capture_output=True, timeout=300)
+                self.assertEqual(done.returncode, 0, row["id"])
+                size = 4 * width * height
+                self.assertGreater(len(nw.peers(done.stdout[:-size])), 2, row["id"])
+                seen[row["id"]] = done.stdout[-size:]
+        dark = [name for name in seen if "-Dark-" in name]
+        self.assertEqual(len({seen[name] for name in dark}), len(dark))
+        same = {}
+        for name in (name for name in seen if "-Contrast-" in name):
+            same.setdefault(seen[name], []).append(name.split("-", 1)[1].rsplit("-", 2)[0])
+        # WinUI has the same colours there for an entry under the pointer and a pressed one.
+        self.assertEqual([names for names in same.values() if len(names) > 1], [[f"{what}hovered", f"{what}pressed"] for what in ("", "chosen-", "top-", "toggle-")])
+        for name in (name for name in seen if "-Contrast-" in name):
+            with self.subTest(name):
+                shown = Counter(c & 0xFFFFFF for c in struct.unpack(f"<{len(seen[name]) // 4}I", seen[name]))
+                self.assertNotIn(0x8080FF, shown)
+                if "-minimal-Contrast" not in name and "-top-full" not in name and "-rtl-top" not in name:  # which have signs and a chosen entry only
+                    self.assertGreater(shown[0x23A567], 50)
+        # A comparison of a picture with itself passes, and with one that lacks something it does not.
+        row = next(r for r in rows if r["id"] == "navigation_view-hovered-Dark-100")
+        right, box = seen[row["id"]], {"X": 0, "Y": 0, "Width": 420, "Height": 400}
+        sign = {"Name": "", "Type": "AnimatedIcon", "IsIcon": False, "Visibility": "Visible", "Rect": {"X": 16, "Y": 16, "Width": 16, "Height": 16}, "Children": []}
+        record = {"layout": {**sign, "Type": "Grid", "Rect": box, "Children": [sign]}}
+        self.assertEqual(nw.check_frame(row, right, right, 420, 400, record), (0, 0))
+        def without(x, y, w, h):
+            """The picture with the colour of the pane over a rectangle."""
+            wrong = bytearray(right)
+            for line in range(y, y + h):
+                wrong[4 * (line * 420 + x):4 * (line * 420 + x + w)] = right[4 * 420 * 2 + 40:][:4] * w
+            return bytes(wrong)
+        for what, wrong, said in (("the sign", without(12, 12, 24, 24), "drawn by WinUI only"), ("a text", without(46, 60, 60, 20), "a colour differs"),
+                                  ("the plate", seen["navigation_view-left-Dark-100"], "a colour differs")):
+            with self.subTest(what), self.assertRaisesRegex(AssertionError, said):
+                nw.check_frame(row, right, wrong, 420, 400, record)
+
     def test_every_button_frame_is_drawn_and_a_wrong_one_is_noticed(self):
         """All that the live comparison asks for, before a real button has to be there, and what that comparison refuses."""
         sys.path.insert(0, str(ROOT / "reference"))
@@ -11062,6 +11112,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--text-box", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --text-box: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--navigation", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --navigation: ok", page.stdout)
         import calendar_window
         calendar_window.walk(BUILD / "test/calendar-walk.exe", private_desktop.run)
 

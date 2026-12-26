@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/text_box.h,tests/fixtures/text_guide.c,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/calendar_view.h,ui/calendar_text.h,ui/calendar_days.h,include/impossible/calendar.h,samples/gallery/calendar_view.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/controls/info_badge.h,samples/gallery/info_badge.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-26 -->
+<!-- page: group="Guide" order=2 sources=ui/draw.h,ui/simd/simd.h,ui/theme.h,ui/accent.h,ui/resources.h,ui/shadow.h,ui/material.h,ui/button.h,ui/check_box.c,ui/engine.h,ui/peer.h,include/impossible/uia.h,abi/engine.json,ui/controls/button.h,ui/controls/toggle.h,ui/controls/text_box.h,tests/fixtures/text_guide.c,ui/controls/scroll_view.h,ui/scroller.h,ui/controls/scroll_bar.h,samples/gallery/scroll_bar.c,ui/scroll_pane.h,samples/gallery/scroll.c,ui/controls/calendar_view.h,ui/calendar_text.h,ui/calendar_days.h,include/impossible/calendar.h,samples/gallery/calendar_view.c,ui/controls/listview.h,ui/controls/tooltip.h,ui/controls/title_bar.h,ui/controls/menu.h,ui/menu_flyout.h,ui/controls/content_dialog.h,samples/gallery/content_dialog.c,ui/controls/navigation_view.h,tests/fixtures/nav_guide.c,samples/gallery/navigation_view.c,ui/controls/info_badge.h,samples/gallery/info_badge.c,ui/sources.json,ui/tree.h,ui/layout.h,ui/panels.h,ui/clip.h,ui/layer.h,ui/animate.h,ui/transition.h,ui/states.h,ui/host.h,ui/dirty.h,ui/frame.h,ui/transform.h,ui/picture.h,ui/placement.h,ui/popup.h,ui/focus.h,ui/input.h,ui/gesture.h,ui/command.h,ui/accelerator.h,ui/access_key.h,ui/list.h,ui/list_view_model.h,ui/selection_model.h,ui/path.h,ui/icon.h,ui/icon_data.h,ui/gradient.h,ui/font.h,ui/font_variable.h,ui/fontset.h,ui/fallback.h,ui/fallback.c,fonts/fallback.json,ui/glyphs.h,ui/gsub.h,ui/gpos.h,ui/bidi.h,ui/breaks.h,ui/paragraph.h,ui/caret.h,ui/text.h,include/impossible/fonts.h,parts/deflate/deflate.h,parts/deflate/deflate.c,parts/png/png.h,parts/png/write.c,parts/bmp/bmp.h,parts/bmp/write.c,parts/ico/ico.h,parts/ico/read.c,parts/ico/write.c,cmake/ImpossibleSDK.cmake reviewed=2026-12-26 -->
 # Drawing
 
 How do you draw Windows 11's shapes and colours? Describe your canvas as a surface, then fill shapes with the brushes of the theme.
@@ -301,6 +301,78 @@ Your listener hears each change once, whether it came from the keyboard, the cli
 
 Call `im_text_box_create_peer` for a screen reader. It then says the label, the text and each letter that the caret passes, and says so when the limit stops the user. Run `gallery --text-box` to try four boxes. `samples/gallery/text_box.c` is that page, and `samples/gallery/main.c` shows its window.
 
+## How do I let the user move between parts of a program?
+
+Use an `im_navigation_view` from `ui/controls/navigation_view.h`. You give it one list of places. It shows them in a pane next to your page and tells you which one the user chose. This part of a program has three places, one more inside of them, the settings and a way back:
+
+```c from=tests/fixtures/nav_guide.c
+/* The places of the program. The numbers are its own. */
+enum { HOME = 1, MAIL, UNREAD, HELP };
+
+/* What the program knows of where the user is. */
+typedef struct tour {
+    uint32_t place;
+    uint32_t back[8];
+    int behind;
+    bool returning;
+    uint32_t now;
+} tour;
+
+static void show_way_back(im_navigation_view *view, const tour *at) {
+    im_navigation_view_set_buttons(view, true, at->behind > 0, true, true, at->now);
+}
+
+/* The view tells what the user did. IM_NAV_SETTINGS is the entry for the settings, which it has by itself. */
+static void moved(im_navigation_view *view, im_nav_event *event, IM_CONTEXT void *context) {
+    tour *at = context;
+    if (event->kind == IM_NAV_CHOSEN && event->id) {
+        if (at->place && !at->returning && at->behind < 8) at->back[at->behind++] = at->place;
+        at->place = event->id; /* and show its page */
+        show_way_back(view, at);
+    }
+    if (event->kind == IM_NAV_BACK_ASKED && at->behind) {
+        at->returning = true;
+        (void)im_navigation_view_choose(view, at->back[--at->behind], at->now);
+        at->returning = false;
+        show_way_back(view, at);
+    }
+}
+
+/* The view stays at its address until im_navigation_view_destroy. */
+static bool begin_tour(im_navigation_view *view, tour *at, const im_palette *colors, const im_nav_fonts *fonts, im_allocator memory) {
+    static const im_nav_entry entries[] = {
+        {.id = HOME, .text = "Home", .icon = IM_ICON_HOME},
+        {.id = MAIL, .text = "Mail", .icon = IM_ICON_MAIL},
+        {.id = UNREAD, .depth = 1, .text = "Unread"},
+        {.id = HELP, .footer = true, .text = "Help", .icon = IM_ICON_HELP},
+    };
+    if (!im_navigation_view_init(view, colors, fonts, memory)) return false;
+    view->on_event = moved;
+    view->ctx = at;
+    show_way_back(view, at);
+    if (!im_navigation_view_set_entries(view, entries, sizeof entries / sizeof entries[0], at->now) || !im_navigation_view_choose(view, HOME, at->now)) {
+        im_navigation_view_destroy(view);
+        return false;
+    }
+    im_navigation_view_layout(view, (im_rect){0, 0, 1100 * IM_ONE, 700 * IM_ONE}, IM_ONE, at->now);
+    return true;
+}
+```
+
+The pane follows the width of the window by itself. Up to 640 units only a button shows, to 1,007 a narrow pane with icons, and above that the whole pane. Call `im_navigation_view_set_pane` to keep it in one place, or to have it at the top. Entries that do not fit at the top go behind a button with three dots.
+
+Send it the window's input with `im_navigation_view_on_event`, also the keys that your page did not use. Call `im_navigation_view_step` for each frame while it returns true. Paint `im_navigation_view_draw`, then your page, then `im_navigation_view_draw_over`, because an open pane can lie over the page. `im_navigation_view_part_rect` says where your page stands.
+
+You can also use these:
+
+- An entry with `depth` 1 belongs to the one before it, which opens and closes. `footer` puts an entry at the end of the pane, and `kind` makes a heading or a line.
+- `badge` puts an `im_info_badge` on an entry. The view moves it along.
+- `not_chosen` makes an entry a button: the view tells you of the click with `IM_NAV_INVOKED`, and the choice stays.
+- `im_navigation_view_set_places` keeps room for a header, a search box and content of your own. You draw them, and the view says where.
+- On `IM_NAV_PANE_CLOSING` set `refuse` to keep the pane open.
+
+Call `im_navigation_view_create_peer` for a screen reader, and `im_navigation_view_set_tooltip` so that a narrow pane says the names of its icons. A new list keeps what is chosen, open and in focus by the numbers of the entries. Run `gallery --navigation` to try it. `samples/gallery/navigation_view.c` is that page, and `samples/gallery/main.c` shows its window.
+
 ## How do I show that something is new?
 
 Put an `im_info_badge` from `ui/controls/info_badge.h` on the element. Initialize it once with `im_info_badge_init` and call `im_info_badge_update` with your options. A `value` of 0 or more shows a number. Set `most` to 99 to show a larger number as `99+`. Leave `value` at `IM_INFO_BADGE_NO_VALUE` for an icon, a letter or, without either, a plain dot. The `kind` chooses the colour, and `symbol` adds the icon that WinUI gives that kind.
@@ -311,4 +383,4 @@ People who use a screen reader need the number too. Call `im_info_badge_name_own
 
 ## Can Impossible OS take it?
 
-Yes. Portable controls in `ui/controls/` (`button.h`, `toggle.h`, `text_box.h`, `listview.h`, `tooltip.h`, `title_bar.h`, `menu.h`, `scroll_view.h`, `scroll_bar.h`, `calendar_view.h`, `info_badge.h`) reach a host engine exclusively through `ui/engine.h` (never including `tree.h`, `layout.h`, `states.h`, `resources.h`, `focus.h`, `input.h`, `host.h`, or `frame.h` directly or transitively), backed on Windows by `ui/engine_kit.c` and declared for Impossible OS import in `abi/engine.json` (which pins the 27 `im_engine_*` signatures including `im_engine_input_draw_button_focus` for virtual caption buttons, boolean-checked `im_engine_states_palette`, the 7,680-byte 8-byte-aligned opaque-byte `im_engine_state` storage contract, and the OS-side `os_beyond` subsystems), alongside portable flyout placement (`ui/placement.h`) and popup/light-dismiss management (`ui/popup.h`). Everything in `ui/` (classified by `ui/sources.json` and fail-closed validated by `cmake/ImpossibleSDK.cmake`, including the compiled-template controls in `ui/controls/button.h`, `ui/controls/toggle.h`, `ui/controls/text_box.h`, `ui/controls/listview.h`, `ui/controls/tooltip.h` and `ui/controls/title_bar.h`) and the portable drawing and codec parts in `parts/` (including `parts/bmp/`, `parts/checksum/`, `parts/deflate/`, `parts/gif/`, `parts/ico/`, `parts/image/`, `parts/inflate/`, `parts/png/`, and `parts/unicode/`) calls no system function and no C library. Streaming compression (`parts/deflate/deflate.h`, with fixed caller-owned `im_deflate` state) and decompression (`parts/inflate/inflate.h`) support raw DEFLATE, zlib, and gzip in bounded memory. Image decoders and lossless metadata-free writers (`parts/bmp/bmp.h`, `parts/gif/gif.h`, `parts/ico/ico.h` for ICO and CUR with hotspots, exact straight-alpha compositing, Windows chooser parity with over-depth penalty, and destination-invert masks, and `parts/png/png.h` with `parts/image/image.h`; `IM_PNG_WRITE_AUTO` picks the colour type with the smallest uncompressed row plus `PLTE`/`tRNS` estimate while `IM_PNG_WRITE_RGBA` encodes directly without a classification pass, scores all five row filters per scanline, and splits large streams across consecutive `IDAT` chunks) work on gamma-free straight 8-bit encoded samples (`IM_PIXEL_BGRA8` or `IM_PIXEL_RGBA8`) without colour-profile conversion. The tests compile each portable part alone as a kernel would and refuse any symbol beyond the four memory routines (the non-portable `cxx` runtime part, including its SEH unwind, emulated TLS, and `atexit` lifecycle support, is built on demand via `ImpossibleCxx` when `impossible_add_program(... CXX ...)` is used and verified by `tools/check_parts.py`, while C++23 module scanning, tier `LINK_DEPENDS` tracking, generated private-name import libraries (`generated/libim_win.a` / `generated/im_private.h`), build-here link gating (`tools/link_check.py` / `objects.json` with versioned compile receipts, pinned runtime-source SHA-256 binding, verified-input staging, pre-link `prepare-link`, `llvm-nm -u` private-name enforcement against `parts.json`'s `windows_layer`, and post-build `verify-link`), and the separate internal `impossible_add_test_program` path under `build/<host>/test/`, `ImpossibleFileTest` (`EXCLUDE_FROM_ALL`, `.imtest`-marked file fault hooks), plus optional `GPU` linking (`ImpossibleGpu`, portable `parts/gpu/gpu.c` plus Windows-layer `src/gpu/gpu_win.c`) and build-time DXBC Shader Model 5.0 shader compilation (`impossible_add_shader`, using `restat`-friendly `SYMBOLIC` dependency evaluation) via `cmake/ImpossibleSDK.cmake` are verified by `CxxProofSample`, `TiersReader`, `PrivateNameBoundary`, `Shaders`, `GpuLoaderAndShippingConsumer`, `EffectiveTier`, and `TestBuildPath`).
+Yes. Portable controls in `ui/controls/` (`button.h`, `toggle.h`, `text_box.h`, `listview.h`, `tooltip.h`, `title_bar.h`, `menu.h`, `scroll_view.h`, `scroll_bar.h`, `calendar_view.h`, `navigation_view.h`, `info_badge.h`) reach a host engine exclusively through `ui/engine.h` (never including `tree.h`, `layout.h`, `states.h`, `resources.h`, `focus.h`, `input.h`, `host.h`, or `frame.h` directly or transitively), backed on Windows by `ui/engine_kit.c` and declared for Impossible OS import in `abi/engine.json` (which pins the 27 `im_engine_*` signatures including `im_engine_input_draw_button_focus` for virtual caption buttons, boolean-checked `im_engine_states_palette`, the 7,680-byte 8-byte-aligned opaque-byte `im_engine_state` storage contract, and the OS-side `os_beyond` subsystems), alongside portable flyout placement (`ui/placement.h`) and popup/light-dismiss management (`ui/popup.h`). Everything in `ui/` (classified by `ui/sources.json` and fail-closed validated by `cmake/ImpossibleSDK.cmake`, including the compiled-template controls in `ui/controls/button.h`, `ui/controls/toggle.h`, `ui/controls/text_box.h`, `ui/controls/listview.h`, `ui/controls/tooltip.h` and `ui/controls/title_bar.h`) and the portable drawing and codec parts in `parts/` (including `parts/bmp/`, `parts/checksum/`, `parts/deflate/`, `parts/gif/`, `parts/ico/`, `parts/image/`, `parts/inflate/`, `parts/png/`, and `parts/unicode/`) calls no system function and no C library. Streaming compression (`parts/deflate/deflate.h`, with fixed caller-owned `im_deflate` state) and decompression (`parts/inflate/inflate.h`) support raw DEFLATE, zlib, and gzip in bounded memory. Image decoders and lossless metadata-free writers (`parts/bmp/bmp.h`, `parts/gif/gif.h`, `parts/ico/ico.h` for ICO and CUR with hotspots, exact straight-alpha compositing, Windows chooser parity with over-depth penalty, and destination-invert masks, and `parts/png/png.h` with `parts/image/image.h`; `IM_PNG_WRITE_AUTO` picks the colour type with the smallest uncompressed row plus `PLTE`/`tRNS` estimate while `IM_PNG_WRITE_RGBA` encodes directly without a classification pass, scores all five row filters per scanline, and splits large streams across consecutive `IDAT` chunks) work on gamma-free straight 8-bit encoded samples (`IM_PIXEL_BGRA8` or `IM_PIXEL_RGBA8`) without colour-profile conversion. The tests compile each portable part alone as a kernel would and refuse any symbol beyond the four memory routines (the non-portable `cxx` runtime part, including its SEH unwind, emulated TLS, and `atexit` lifecycle support, is built on demand via `ImpossibleCxx` when `impossible_add_program(... CXX ...)` is used and verified by `tools/check_parts.py`, while C++23 module scanning, tier `LINK_DEPENDS` tracking, generated private-name import libraries (`generated/libim_win.a` / `generated/im_private.h`), build-here link gating (`tools/link_check.py` / `objects.json` with versioned compile receipts, pinned runtime-source SHA-256 binding, verified-input staging, pre-link `prepare-link`, `llvm-nm -u` private-name enforcement against `parts.json`'s `windows_layer`, and post-build `verify-link`), and the separate internal `impossible_add_test_program` path under `build/<host>/test/`, `ImpossibleFileTest` (`EXCLUDE_FROM_ALL`, `.imtest`-marked file fault hooks), plus optional `GPU` linking (`ImpossibleGpu`, portable `parts/gpu/gpu.c` plus Windows-layer `src/gpu/gpu_win.c`) and build-time DXBC Shader Model 5.0 shader compilation (`impossible_add_shader`, using `restat`-friendly `SYMBOLIC` dependency evaluation) via `cmake/ImpossibleSDK.cmake` are verified by `CxxProofSample`, `TiersReader`, `PrivateNameBoundary`, `Shaders`, `GpuLoaderAndShippingConsumer`, `EffectiveTier`, and `TestBuildPath`).

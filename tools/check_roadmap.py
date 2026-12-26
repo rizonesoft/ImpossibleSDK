@@ -22,6 +22,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 5),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
     ("08-graphics-ui-TODO-05-widget-library-core.md", 7),
     ("08-graphics-ui-TODO-05-widget-library-core.md", 8),
@@ -426,6 +427,47 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14, 9): (
         "test",
         "tests/test_control_content_dialog.py verifies the dialog frame. The separate teaching tip ships in D05 T01 §43.",
+    ),
+    # TODO-19 §15 (Navigation View)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 1): (
+        "reason",
+        "docs/design/controls.md is the design of the OS. The measurements it takes are in ui/template_data.c and in the recording of a real view, reference/nav_trace.json.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 2): (
+        "test",
+        "tests/test_nav_trace.py holds items, headers, separators, footer items, the settings item and the place for the search box at the rectangles of a real NavigationView. The program draws an account in the place of the custom content.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 3): (
+        "test",
+        "tests/test_nav_trace.py plays every width: minimal to 640 units, compact to 1,007 and expanded above, and a chosen mode at each width. As in WinUI a compact pane opens with its button and not under the pointer, which shows a name in a tooltip.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 4): (
+        "test",
+        "tests/test_nav_trace.py opens and closes entries in place, with their chevron and indent, and in a list that pops up from a closed pane or the top.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 5): (
+        "test",
+        "tests/test_nav_trace.py holds both ends of the moving mark at 10 instants of each recorded movement within 2 units.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 6): (
+        "need",
+        "D05 T02 §13 owns the frame. The view says once that an entry is chosen, and tests/test_control_navigation_view.py goes to a page and back with the page of the gallery.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 7): (
+        "test",
+        "tests/test_control_navigation_view.py presses both buttons, and im_navigation_view_activate works them for a command of the program.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 8): (
+        "test",
+        "tests/test_nav_trace.py plays the arrows, Enter, Home, End, Tab and Escape, right to left too. tests/test_control_navigation_view.py checks F6, which WinUI lacks.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 9): (
+        "test",
+        "tests/test_nav_trace.py holds the badge of ui/controls/info_badge.h on its item in each mode, scrolled too.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 15, 10): (
+        "test",
+        "Delivered by D05 T01 §18 (ui/controls/navigation_view.c); tests/test_control_navigation_view.py.",
     ),
     # TODO-19 §22 (Title Bar Control)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22, 1): (

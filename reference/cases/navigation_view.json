@@ -1,0 +1,666 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "navigation_view-left",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-closed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-full",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "full": true,
+          "chosen": "Mail"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-full-closed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "full": true,
+          "chosen": "Mail"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-over",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "LeftCompact",
+          "open": true,
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-minimal",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "LeftMinimal",
+          "full": true
+        }
+      }
+    },
+    {
+      "id": "navigation_view-minimal-over",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "LeftMinimal",
+          "open": true,
+          "full": true,
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-top",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-top-full",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "full": true,
+          "chosen": "Home"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-nested",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 520
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "expanded": [
+            "Mail",
+            "Sent"
+          ],
+          "chosen": "Archive"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-inside",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Inbox",
+          "expanded": [
+            "Mail"
+          ],
+          "closed": [
+            "Mail"
+          ]
+        }
+      }
+    },
+    {
+      "id": "navigation_view-list",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "LeftCompact",
+          "expanded": [
+            "Mail"
+          ],
+          "list": true,
+          "chosen": "Inbox"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-list-top",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 560,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "expanded": [
+            "Mail"
+          ],
+          "list": true,
+          "chosen": "Mail"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-more",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "more": true
+        }
+      }
+    },
+    {
+      "id": "navigation_view-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Home",
+          "part": "Mail",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-pressed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Home",
+          "part": "Mail",
+          "state": "Pressed"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-chosen-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Mail",
+          "part": "Mail",
+          "state": "PointerOverSelected"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-chosen-pressed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "chosen": "Mail",
+          "part": "Mail",
+          "state": "PressedSelected"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-top-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "part": "Home",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-top-pressed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "part": "Home",
+          "state": "Pressed"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-top-chosen-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 560,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "chosen": "Mail",
+          "part": "Mail",
+          "state": "PointerOverSelected"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-list-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "LeftCompact",
+          "expanded": [
+            "Mail"
+          ],
+          "list": true,
+          "part": "Inbox",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-toggle-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "chosen": "Home",
+          "part": "TogglePaneButton",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-toggle-pressed",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "chosen": "Home",
+          "part": "TogglePaneButton",
+          "state": "Pressed"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-back-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "full": true,
+          "part": "NavigationViewBackButton",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-back-off",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "full": true,
+          "back": false,
+          "open": true
+        }
+      }
+    },
+    {
+      "id": "navigation_view-search-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "full": true,
+          "part": "PaneAutoSuggestButton",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-more-hovered",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "part": "TopNavOverflowButton",
+          "state": "PointerOver"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-large-text",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "full": true,
+          "expanded": [
+            "Mail"
+          ],
+          "chosen": "Mail",
+          "text": 150
+        }
+      }
+    },
+    {
+      "id": "navigation_view-rtl",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Left",
+          "open": true,
+          "full": true,
+          "expanded": [
+            "Mail"
+          ],
+          "chosen": "Inbox"
+        }
+      }
+    },
+    {
+      "id": "navigation_view-rtl-top",
+      "case_group": "navigation_view",
+      "control": "NavigationView",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 420,
+        "height": 400
+      },
+      "properties": {
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Navigation": {
+          "pane": "Top",
+          "full": true,
+          "chosen": "Home"
+        }
+      }
+    }
+  ]
+}

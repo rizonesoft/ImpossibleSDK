@@ -55,6 +55,7 @@
 #include "controls/calendar_view.h"
 #include "controls/text_box.h"
 #include "controls/number_box.h"
+#include "controls/navigation_view.h"
 #include "edit.h"
 #include "controls/title_bar.h"
 #include "controls/toggle.h"

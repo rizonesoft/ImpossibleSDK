@@ -20,6 +20,7 @@
 #include "controls/info_badge.h"
 #include "controls/scroll_bar.h"
 #include "../../samples/gallery/calendar_view.h"
+#include "../../samples/gallery/navigation_view.h"
 #include "menu_flyout.h"
 #include "font.h"
 #include "text.h"
@@ -37,7 +38,7 @@
 
 enum { MAX_W = 160, MAX_H = 128 };
 static uint32_t pixels[MAX_W * MAX_H];
-static uint32_t big_pixels[1260 * 1080];
+static uint32_t big_pixels[1260 * 1200];
 
 static int hex_digit(wchar_t c) {
     if (c >= L'0' && c <= L'9') return c - L'0';
@@ -1483,6 +1484,24 @@ static bool inspect_calendar(im_calendar_view *view, void *context) {
     return im_calendar_view_create_peer(view, &tree, IM_PEER_NONE, &id) == IM_PEER_OK && dump_peers(dump->out, &tree, id, 0);
 }
 
+static bool inspect_navigation(im_navigation_view *view, void *context) {
+    const calendar_dump *dump = context;
+    im_peer_tree tree;
+    im_peer_id id;
+    if (im_peer_tree_init(&tree, dump->alloc) != IM_PEER_OK) return false;
+    return im_navigation_view_create_peer(view, &tree, IM_PEER_NONE, &id) == IM_PEER_OK && dump_peers(dump->out, &tree, id, 0);
+}
+
+/* The keys of a NavigationView: the fields of gallery_nav_look, each a number. */
+enum { NAV_PANE, NAV_OPEN, NAV_FULL, NAV_BACK_ON, NAV_MORE, NAV_CHOSEN, NAV_EXPANDED, NAV_PART, NAV_ITEM, NAV_PRESSED, NAV_LOOKS };
+
+static int nav_look_key(const char *key) {
+    static const char *const keys[NAV_LOOKS] = {"nav_pane", "nav_open", "nav_full", "nav_back", "nav_more", "nav_chosen", "nav_expanded", "nav_part", "nav_item", "nav_pressed"};
+    int i = 0;
+    while (i < NAV_LOOKS && !str_eq_c(key, keys[i])) i++;
+    return i;
+}
+
 static int emit_control_file(HANDLE out) {
     wchar_t wpath[512];
     if (!extract_arg_after(L"--control-file", wpath, 512)) return 3;
@@ -1530,6 +1549,7 @@ static int emit_control_file(HANDLE out) {
     int menu_keys[32];
     bool menu_dump = false, scroll_dump = false;
     char calendar_look[32] = "";
+    int nav[NAV_LOOKS] = {0};
     int calendar_today = 0;
     bool text_dump = false;
     char header[256] = "", description[256] = "";
@@ -1630,6 +1650,7 @@ static int emit_control_file(HANDLE out) {
             button_steps++;
         }
         else if (str_eq_c(k, "button_dump")) { if (!str_eq_c(v, "1")) return 3; button_look_of.dump = true; }
+        else if (nav_look_key(k) < NAV_LOOKS) { if (!parse_int_c(v, &nav[nav_look_key(k)]) || nav[nav_look_key(k)] < 0) return 3; }
         else if (str_eq_c(k, "calendar_look")) { if (!copy_str_checked(calendar_look, sizeof(calendar_look), v)) return 3; }
         else if (str_eq_c(k, "calendar_today")) { if (!parse_int_c(v, &calendar_today)) return 3; }
         else if (str_eq_c(k, "header")) { if (!copy_str_unescaped_checked(header, sizeof(header), v)) return 3; }
@@ -1708,7 +1729,7 @@ static int emit_control_file(HANDLE out) {
 
     /* Match reference/App.xaml.cs:2038-2040: Dark uses #202020, Light and Default use #F3F3F3. */
     int theme = 0;
-    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"TextBoxPage") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "InfoBadge") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || str_eq_c(kind, "CalendarView") || str_eq_c(kind,"NumberBox") || button_look)) theme = IM_CONTRAST;
+    if (str_eq_c(theme_s, "Contrast") && (str_eq_c(kind, "TitleBar") || str_eq_c(kind,"MenuFlyout") || str_eq_c(kind,"TextBoxPage") || str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "InfoBadge") || str_eq_c(kind,"ScrollView") || str_eq_c(kind, "ScrollBar") || str_eq_c(kind, "CalendarView") || str_eq_c(kind, "NavigationView") || str_eq_c(kind,"NumberBox") || button_look)) theme = IM_CONTRAST;
     else if (str_eq_c(theme_s, "Dark")) theme = 0;
     else if (str_eq_c(theme_s, "Light") || str_eq_c(theme_s, "Default")) theme = 1;
     else return 3;
@@ -1721,7 +1742,7 @@ static int emit_control_file(HANDLE out) {
     if (!str_eq_c(halign_s, "Center") && !str_eq_c(halign_s, "Left") && !str_eq_c(halign_s, "Right")) return 3;
     if (scale_pct < 50 || scale_pct > 400) return 3;
     if (frame_w < 1 || frame_h < 1 || frame_w > (str_eq_c(kind, "TitleBar") ? 2400 :
-        str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "CalendarView") ? 1260 : str_eq_c(kind,"NumberBox") ? 900 : str_eq_c(kind, "TextBoxPage") ? 720 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "CalendarView") ? 1200 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind,"NumberBox") ? 480 : str_eq_c(kind, "MenuFlyout") || str_eq_c(kind, "TextBoxPage") ? 360 : 256)) return 3;
+        str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "CalendarView") || str_eq_c(kind, "NavigationView") ? 1260 : str_eq_c(kind,"NumberBox") ? 900 : str_eq_c(kind, "TextBoxPage") ? 720 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "CalendarView") || str_eq_c(kind, "NavigationView") ? 1200 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind,"NumberBox") ? 480 : str_eq_c(kind, "MenuFlyout") || str_eq_c(kind, "TextBoxPage") ? 360 : 256)) return 3;
     if ((size_t)frame_w * (size_t)frame_h > sizeof(big_pixels) / sizeof(big_pixels[0])) return 3;
     if (ctrl_w < 1 || ctrl_h < 1) return 3;
 
@@ -1922,6 +1943,21 @@ static int emit_control_file(HANDLE out) {
         if (!im_layer_init(&layers, &s, alloc, 0u)) return 1;
         s.layers = &layers;
         const bool drawn = gallery_page_calendar_view(&s, bounds_dip, &fonts, &names, calendar_look, calendar_today, rtl, inspect_calendar, &dump);
+        im_layer_destroy(&layers);
+        s.layers = NULL;
+        if (!drawn) return 1;
+    } else if (str_eq_c(kind, "NavigationView")) {
+        im_font bold;
+        if (!font_ptr || !load_bold(semibold_path, &bold)) return 3;
+        const im_nav_fonts fonts = {.body = font_ptr, .semibold = &bold};
+        const gallery_nav_look look = {.pane = (im_nav_pane)nav[NAV_PANE], .open = nav[NAV_OPEN] != 0, .full = nav[NAV_FULL] != 0, .back_enabled = nav[NAV_BACK_ON] != 0, .rtl = rtl,
+                                       .more = nav[NAV_MORE] != 0, .chosen = (uint32_t)nav[NAV_CHOSEN], .expanded = (uint32_t)nav[NAV_EXPANDED], .part = (im_nav_part)nav[NAV_PART],
+                                       .item = (uint32_t)nav[NAV_ITEM], .pressed = nav[NAV_PRESSED] != 0, .text_percent = (unsigned)text_percent};
+        calendar_dump dump = {out, alloc};
+        im_layer_ctx layers;
+        if (!im_layer_init(&layers, &s, alloc, 0u)) return 1;
+        s.layers = &layers;
+        const bool drawn = gallery_page_navigation_view(&s, bounds_dip, &fonts, alloc, &look, inspect_navigation, &dump);
         im_layer_destroy(&layers);
         s.layers = NULL;
         if (!drawn) return 1;

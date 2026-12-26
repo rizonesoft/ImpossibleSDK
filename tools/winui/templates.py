@@ -1563,6 +1563,17 @@ def aliases_in(node):
     return next((found for child in node.children if (found := aliases_in(child))), {})
 
 
+def aliases_of(node, name):
+    """Those that one button of a template has in resources of its own, or None. The template of its style is compiled with them."""
+    if node.tag == "Button" and node.attrs.get("Name") == name:
+        return next(brush_aliases(inner) for child in node.children if child.tag == "Button.Resources" for inner in child.children)
+    return next((found for child in node.children if (found := aliases_of(child, name)) is not None), None)
+
+
+# The styles whose only button stands in another file and changes brushes there: (the file, the name of that button).
+BUTTON_OF_STYLE = {"NavigationViewPaneSearchButtonStyle": ("controls/dev/NavigationView/NavigationView.xaml", "PaneAutoSuggestButton")}
+
+
 class Compiler:
     """Compiles WinUI styles and control templates into flat portable C tables."""
 
@@ -2918,7 +2929,13 @@ def compile_checkout(checkout):
             if target_type in DEFAULT_STYLES and not own and (rel_path, style_key) != DEFAULT_STYLES[target_type]:
                 path, key = DEFAULT_STYLES[target_type]
                 default = next(node for node in parsed(path).children if node.attrs.get("Key") == key)
-            compiler.aliases = aliases_in(doc)
+            if style_key in BUTTON_OF_STYLE:
+                path, name = BUTTON_OF_STYLE[style_key]
+                compiler.aliases = aliases_of(parsed(path), name)
+                if not compiler.aliases:
+                    raise TemplateError(f"{path}:1: {name} takes no brush from another key")
+            else:
+                compiler.aliases = aliases_in(doc)
             compiler.local_resources = dict(compiled.get(rel_path, {}))
             compiled.setdefault(rel_path, {})[style_key] = compiler.compile_style(found, enum_id=enum_id, default=default)
             verify_fully_consumed(found)
