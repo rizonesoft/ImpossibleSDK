@@ -10595,8 +10595,10 @@ class PointerAndGestureTests(unittest.TestCase):
             # Regression: boundary-crossing step + slightly underdamped spring (k=223, c=29, zeta ~ 0.971)
             # must match every kind of real WinUI 3 InteractionTracker capture (15ms crossing at v=607.6,
             # 30ms delayed crossing at v=666.67, and v=685.71 from Build 51868944289, whose spring of k=230, c=30
-            # was 2.09 DIPs off, and from two of eight recordings of one run of the test machine) from independently established initial conditions
-            # (start_pos=2000.0, t=0) within 2.0 DIPs at every instant.
+            # was 2.09 DIPs off, and from two of eight recordings of one run of the test machine) from independently
+            # established initial conditions (start_pos=2000.0, t=0) within 2.0 DIPs at the instants listed.
+            # Not covered: the second frame. At about 32 ms all eight recordings of the test machine lag 3.0 to 3.8 DIPs
+            # behind this spring (and behind the one before it), so that frame was left out of the fit and is not listed here.
             winui_bounce_captures = (
                 (
                     607.6,
