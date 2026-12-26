@@ -860,7 +860,7 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 1. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
 2. End each control from a listener in one test. Done when: the test fails for each control whose fields are left out.
 
-- [ ] Hand over the two fields in `ui/controls/textbox.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `scroll_view.c`, `scroll_bar.c`, `title_bar.c` and `content_dialog.c`. Done when: `rg "im_peer_create\(" ui/controls` shows no call without them, or a comment says why it needs none. Cheaper substitute: the text box alone.
+- [ ] Hand over the two fields in `ui/controls/text_box.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `scroll_view.c`, `scroll_bar.c`, `title_bar.c` and `content_dialog.c`. Done when: `rg "im_peer_create\(" ui/controls` shows no call without them, or a comment says why it needs none. Cheaper substitute: the text box alone.
 - [ ] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`. Cheaper substitute: a check after the control's memory was read.
 - [ ] Hold it in one test over all controls, in `tests/fixtures/test_controls.c`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
 - [ ] Commit: `controls: a control that ends as its peer is made takes the peer along`

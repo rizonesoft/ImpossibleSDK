@@ -5083,7 +5083,7 @@ class LiveReference(unittest.TestCase):
         specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/text_box.json"))
                  if s["theme"] != "Contrast"}
         self.assertEqual(len(specs), 15*8)
-        page = ref_run.run_cmd(_sample_binary("gallery.exe"), "--text-box", "--one-frame", check=False)
+        page = subprocess.run([str(_sample_binary("gallery.exe")), "--text-box", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertIn("gallery --text-box: ok", page.stdout, page.stderr)  # its window opens and a screen reader can read it
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="text-box-") as tmp:
             out = Path(tmp) / "out"
