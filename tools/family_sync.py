@@ -941,17 +941,16 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
                 left.append(msg)
     consumer = family.repos.get(name)
     if not done and consumer is not None and not isinstance(consumer, Exception) and getattr(consumer, "commit", None) and not getattr(consumer, "note", None):
-        remote = family.addresses.get(name)
-        if not remote and (Path(root) / ".git").exists():
-            got = _git(root, "remote", "get-url", "origin", timeout=30)
-            remote = got.stdout.strip() if got.returncode == 0 else ""
-        if remote:
+        remote = getattr(consumer, "address", None) or family.addresses.get(name)
+        if not remote:
+            unknown.append(f"{name}: could not confirm main stayed still")
+        else:
             try:
-                ref = _git(root, "ls-remote", remote, "refs/heads/main", timeout=30)
-            except subprocess.TimeoutExpired:
+                ref = _git(None, "ls-remote", "--exit-code", remote, "refs/heads/main", timeout=30)
+            except Unreachable:
                 unknown.append(f"{name}: could not confirm main stayed still")
             else:
-                tip = ref.stdout.split()[0] if ref.returncode == 0 and ref.stdout.split() else ""
+                tip = ref.stdout.split("\t")[0] if ref.returncode == 0 and ref.stdout else ""
                 if tip != consumer.commit:
                     unknown.append(f"{name}: main moved during scan" if tip else f"{name}: could not confirm main stayed still")
     return done, left, unknown
@@ -1026,7 +1025,7 @@ def main():
         for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
             print(f"::notice::{text}")
         if not operational:
-            program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
+            program_repair.tell(args.repository, left, sure=not (unknown or family.partly or done), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown or operational))  # nobody answered or an operational failure occurred
     family = Family(load())
     if args.command == "site":

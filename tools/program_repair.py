@@ -562,6 +562,7 @@ def main(argv=None):
             page_error = True
             faults += error.faults
         read_repo = _clone_origin_main(args.checkout)
+        scanned_commit = _git(read_repo, "rev-parse", "HEAD").stdout.strip()
         _verify_pin(read_repo, expected_sdk=args.expected_sdk, expected_bytes=baseline_pin_bytes)
         has_readme_kit = (read_repo / "tools/readme_kit.py").is_file()
         if not page_error:
@@ -573,6 +574,14 @@ def main(argv=None):
                 faults += error.faults
         if args.check:
             faults += extra_check(args.check, read_repo)
+        if not repaired:
+            origin = _git(args.checkout, "remote", "get-url", "origin", check=False).stdout.strip()
+            source = origin or str(Path(args.checkout).resolve())
+            auth_env = _git_auth_env(args.checkout) if origin else {}
+            ref = _git(None, "ls-remote", "--exit-code", source, "refs/heads/main", check=False, env=auth_env)
+            tip = ref.stdout.split("\t")[0] if ref.returncode == 0 and ref.stdout else ""
+            if tip != scanned_commit:
+                unknown.append("main moved during scan" if tip else "could not confirm main stayed still")
         for text in unknown:  # no answer is no proof of either
             print(f"::warning::not known: {text}")
     except program_pages.PageError as error:

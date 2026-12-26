@@ -1932,6 +1932,30 @@ class Drift(Program):
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
         self.assertEqual(html_calls, ["list"])
         self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # Concurrent push to origin during program_pages.check() (with no automatic repairs) marks unknown and keeps open bot issue intact.
+        race_calls = []
+
+        def gh_race(command, **more):
+            race_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        def check_and_push(*a, **kw):
+            other = near.parent / "race-other"
+            if other.exists():
+                shutil.rmtree(other)
+            self.git(near.parent, "clone", "-q", str(far), str(other))
+            (other / "concurrent-note.txt").write_text("moved\n", encoding="utf-8")
+            self.git(other, "add", "concurrent-note.txt")
+            self.git(other, "commit", "-qm", "concurrent push")
+            self.git(other, "push", "-q", "origin", "HEAD:main")
+            return ["README.md: stale"], []
+
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "check", side_effect=check_and_push), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_race, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+        self.assertEqual(race_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
         with mock.patch.object(program_pages, "screenshots", return_value=[]):
