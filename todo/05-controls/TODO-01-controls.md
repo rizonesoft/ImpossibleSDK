@@ -799,6 +799,8 @@ The document tabs of Notepad, Explorer and terminals.
 
 ## 18. Navigation view
 
+> **Started:** 2026-12-26T13:41Z
+
 The pane, its items and the page area of most Windows 11 programs.
 
 **Phase:** 3
