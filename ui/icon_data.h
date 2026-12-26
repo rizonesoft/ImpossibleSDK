@@ -1616,9 +1616,11 @@ typedef enum im_icon_op {
 } im_icon_op;
 
 /* Icon command flag: command belongs to the accent layer (drawn in accent colour in IM_ICON_ACCENT style). */
-#define IM_ICON_F_ACCENT 1u
+#define IM_ICON_F_ACCENT 16u
 /* Icon command flag: path is closed (uses flat caps instead of round caps when stroked). */
-#define IM_ICON_F_CLOSED 2u
+#define IM_ICON_F_CLOSED 32u
+/* What of im_icon_cmd.look is the operation; the rest are the flags. */
+#define IM_ICON_OP_MASK 0x0Fu
 
 /* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in
    im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once. */
@@ -1630,10 +1632,9 @@ typedef struct im_icon_path {
 
 /* One compiled icon draw/mask command drawing im_icon_paths[path]. */
 typedef struct im_icon_cmd {
-    uint8_t op;
-    uint8_t flags;
+    uint8_t look;  /* an im_icon_op and its IM_ICON_F_ flags */
+    uint8_t width; /* of its stroke, as an index in the widths of the table */
     uint16_t path;
-    im_fixed stroke_width;
 } im_icon_cmd;
 
 /* Command slice for one (style, grid) variant of an icon. */
@@ -1660,6 +1661,7 @@ typedef struct im_icon_table {
     const uint8_t *ops;
     const uint16_t *refs;
     const im_fixed *coords;
+    const im_fixed *widths;
     uint32_t first;
     uint32_t count;
 } im_icon_table;
@@ -1673,6 +1675,8 @@ typedef struct im_icon_codepoint_entry {
 /* Total number of Segoe Fluent and legacy alias codepoints in im_icon_codepoints. */
 #define IM_ICON_CODEPOINT_COUNT 1591u
 
+/* Every different stroke width of the drawings, in exact 16.16 units. */
+extern const im_fixed im_icon_widths[];
 /* Every different coordinate of the drawings, in exact 16.16 units. */
 extern const im_fixed im_icon_coords[];
 /* Coordinate indexes of every path, into im_icon_coords. */

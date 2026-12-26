@@ -45,8 +45,8 @@ OP_CUT_FILL = 3
 OP_CUT_STROKE = 4
 OP_CUT_FILL_STROKE = 5
 
-FLAG_ACCENT = 1
-FLAG_CLOSED = 2
+FLAG_ACCENT = 0x10
+FLAG_CLOSED = 0x20
 
 # Path operations the decoder in ui/icon.c knows (im_path_cmd values), and the coordinates each one stores.
 SEG_FIELDS = {0: ("x1", "y1"), 1: ("x1", "y1"), 2: ("x1", "y1", "x2", "y2"),
@@ -351,9 +351,18 @@ def compile_set(ordered, glyphs, source: str):
     return pool, all_cmds, descs, authored_variants
 
 
+def stroke_widths(all_cmds) -> list[int]:
+    """The different stroke widths of a set, which a command names by a byte."""
+    widths = sorted({width for _, _, width, _ in all_cmds})
+    if len(widths) > 256:
+        raise RuntimeError(f"{len(widths)} different stroke widths; a byte cannot name them")
+    return widths
+
+
 def table_lines(pool, all_cmds, descs, prefix: str, storage: str) -> list[str]:
     """The arrays of a compiled set, named with the prefix."""
-    out = [f"{storage}im_fixed {prefix}_coords[] = {{", *_rows(pool.coords, 12), "};", "",
+    out = [f"{storage}im_fixed {prefix}_widths[] = {{", *_rows(stroke_widths(all_cmds), 12), "};", "",
+           f"{storage}im_fixed {prefix}_coords[] = {{", *_rows(pool.coords, 12), "};", "",
            f"{storage}uint16_t {prefix}_path_refs[] = {{", *_rows(pool.refs, 20), "};", "",
            f"{storage}uint8_t {prefix}_path_ops[] = {{", *_rows(pool.ops, 32), "};", "",
            f"{storage}im_icon_path {prefix}_paths[] = {{", *(f"    {{{op}u, {ref}u, {count}u}}," for op, ref, count in pool.paths), "};", ""]
@@ -361,7 +370,8 @@ def table_lines(pool, all_cmds, descs, prefix: str, storage: str) -> list[str]:
 
 
 def cmd_lines(all_cmds) -> list[str]:
-    return [f"    {{{op}u, {fl}u, {path}u, {sw_fx}}}," for op, fl, sw_fx, path in all_cmds]
+    at = {width: i for i, width in enumerate(stroke_widths(all_cmds))}
+    return [f"    {{{op | fl}u, {at[width]}u, {path}u}}," for op, fl, width, path in all_cmds]
 
 
 def desc_line(d) -> str:
@@ -394,7 +404,7 @@ def generate_more(first: int) -> tuple[str, str]:
          "static const im_icon_cmd more_cmds[] = {", *cmd_lines(all_cmds), "};", "",
          "static const im_icon_desc more_descs[] = {", *(desc_line(d) for d in descs), "};", "",
          "static const im_icon_table more_table = {",
-         f"    more_descs, more_cmds, more_paths, more_path_ops, more_path_refs, more_coords, (uint32_t)IM_ICON_COUNT, {len(descs)}u", "};", "",
+         f"    more_descs, more_cmds, more_paths, more_path_ops, more_path_refs, more_coords, more_widths, (uint32_t)IM_ICON_COUNT, {len(descs)}u", "};", "",
          "void im_icon_add_more(void) {", "    im_icon_set_more(&more_table);", "}", ""]
     return "\n".join(h), "\n".join(c)
 
@@ -469,9 +479,11 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "} im_icon_op;",
         "",
         "/* Icon command flag: command belongs to the accent layer (drawn in accent colour in IM_ICON_ACCENT style). */",
-        "#define IM_ICON_F_ACCENT 1u",
+        f"#define IM_ICON_F_ACCENT {FLAG_ACCENT}u",
         "/* Icon command flag: path is closed (uses flat caps instead of round caps when stroked). */",
-        "#define IM_ICON_F_CLOSED 2u",
+        f"#define IM_ICON_F_CLOSED {FLAG_CLOSED}u",
+        "/* What of im_icon_cmd.look is the operation; the rest are the flags. */",
+        "#define IM_ICON_OP_MASK 0x0Fu",
         "",
         "/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in",
         "   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once. */",
@@ -483,10 +495,9 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "",
         "/* One compiled icon draw/mask command drawing im_icon_paths[path]. */",
         "typedef struct im_icon_cmd {",
-        "    uint8_t op;",
-        "    uint8_t flags;",
+        "    uint8_t look;  /* an im_icon_op and its IM_ICON_F_ flags */",
+        "    uint8_t width; /* of its stroke, as an index in the widths of the table */",
         "    uint16_t path;",
-        "    im_fixed stroke_width;",
         "} im_icon_cmd;",
         "",
         "/* Command slice for one (style, grid) variant of an icon. */",
@@ -513,6 +524,7 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "    const uint8_t *ops;",
         "    const uint16_t *refs;",
         "    const im_fixed *coords;",
+        "    const im_fixed *widths;",
         "    uint32_t first;",
         "    uint32_t count;",
         "} im_icon_table;",
@@ -526,6 +538,8 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "/* Total number of Segoe Fluent and legacy alias codepoints in im_icon_codepoints. */",
         f"#define IM_ICON_CODEPOINT_COUNT {len(cp_entries)}u",
         "",
+        "/* Every different stroke width of the drawings, in exact 16.16 units. */",
+        f"extern const im_fixed im_icon_widths[];",
         "/* Every different coordinate of the drawings, in exact 16.16 units. */",
         f"extern const im_fixed im_icon_coords[];",
         "/* Coordinate indexes of every path, into im_icon_coords. */",
