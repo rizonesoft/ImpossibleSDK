@@ -11,11 +11,17 @@
 #include "navigation_view_internal.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
+static bool once;      /* only that one fails, and not those after it */
+static int refused;    /* how many have failed in this call */
 static size_t held;
 
 static void *take(void *ctx, size_t size) {
     (void)ctx;
-    if (!left) return NULL;
+    if (!left) {
+        refused++;
+        if (once) left = -1;
+        return NULL;
+    }
     if (left > 0) left--;
     held += size;
     return malloc(size);
@@ -177,6 +183,8 @@ static bool brief; /* say only the entries that are in view */
 
 static void say_all(bool used, bool done) {
     printf("{\"used\": %d, \"done\": %d, \"events\": [%s], \"now\": %u, \"alive\": %d", used, done, events, now, alive);
+    printf(", \"refused\": %d", refused);
+    refused = 0;
     if (with_peers) printf(", \"heard\": [%s]", said);
     if (with_tip) printf(", \"tip\": [\"%s\", %d]", tip.text ? tip.text : "", tip.is_open);
     if (!alive) {
@@ -344,6 +352,18 @@ int main(int argc, char **argv) {
             if (tree.alloc.free) im_peer_tree_destroy(&tree);
             with_peers = false;
             done = nav.peer_id == IM_PEER_NONE && !nav.peer_tree;
+        } else if (!strcmp(word, "template")) { /* the states of IM_NAVIGATION_VIEW_STATES that the template of WinUI has */
+            bool there = false, first = true;
+            for (int i = 0; i < IM_TEMPLATE_COUNT; i++) there = there || (im_templates[i].key && !strcmp(im_templates[i].key, im_template_navigation_view()) && !strcmp(im_templates[i].key, IM_NAVIGATION_VIEW_TEMPLATE_KEY));
+            printf("{\"there\": %s, \"states\": [", there ? "true" : "false");
+            char names[] = IM_NAVIGATION_VIEW_STATES ",Nowhere"; /* the last is of no template */
+            im_engine_state sm;
+            im_engine_states_init(&sm, IM_ENGINE_TEMPLATE_NAV_VIEW, &look.palette);
+            for (char *one = strtok(names, ","); one; one = strtok(NULL, ","))
+                if (im_engine_states_go_to(&sm, one, now)) printf("%s\"%s\"", first ? "" : ", ", one), first = false;
+            printf("]}\n");
+            fflush(stdout);
+            continue;
         } else if (!strcmp(word, "tell")) {
             if (alive && nav.peer_id != IM_PEER_NONE) say_peer(nav.peer_id), puts("");
             else puts("null");
@@ -420,11 +440,11 @@ int main(int argc, char **argv) {
             }
         }
         else if (!strcmp(word, "brief")) brief = NUM(1) != 0;
-        else if (!strcmp(word, "many")) { /* so many entries more, with numbers from one on; each tenth one has the next nine inside */
+        else if (!strcmp(word, "many")) { /* so many entries more, with numbers from one on; each tenth one has the next nine inside, or none does */
             for (long i = 0; i < NUM(1); i++) {
                 char text[32];
                 (void)snprintf(text, sizeof text, "Entry %ld", NUM(2) + i);
-                entries[entry_count] = (im_nav_entry){.id = (uint32_t)(NUM(2) + i), .depth = i % 10 != 0, .letter = i % 2 ? 'x' : 0, .text = strcpy(malloc(strlen(text) + 1), text)};
+                entries[entry_count] = (im_nav_entry){.id = (uint32_t)(NUM(2) + i), .depth = !NUM(3) && i % 10 != 0, .letter = i % 2 ? 'x' : 0, .text = strcpy(malloc(strlen(text) + 1), text)};
                 entry_count++;
             }
         } else if (!strcmp(word, "cost")) {
@@ -432,7 +452,7 @@ int main(int argc, char **argv) {
             fflush(stdout);
             continue;
         }
-        else if (!strcmp(word, "fail")) left = NUM(1) - 1;
+        else if (!strcmp(word, "fail")) left = NUM(1) - 1, once = NUM(2) != 0;
         else if (!strcmp(word, "film")) { /* a picture of a part, added to a file: file x y width height */
             const int part[] = {(int)NUM(2), (int)NUM(3), (int)NUM(4), (int)NUM(5)};
             done = paint(&look.palette, scale, w[1], "ffffffff", part);

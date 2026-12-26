@@ -12,6 +12,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -25,13 +26,14 @@
       "id": "navigation_view-closed",
       "case_group": "navigation_view",
       "control": "NavigationView",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Light",
+      "scale": 1.5,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -51,6 +53,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -72,6 +75,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -92,6 +96,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Compact",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -105,13 +110,14 @@
       "id": "navigation_view-minimal",
       "case_group": "navigation_view",
       "control": "NavigationView",
-      "theme": "Dark",
+      "theme": "Light",
       "scale": 1.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 420,
         "height": 400
       },
+      "state": "MinimalWithBackButton",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -131,6 +137,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "MinimalWithBackButton",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -145,13 +152,14 @@
       "id": "navigation_view-top",
       "case_group": "navigation_view",
       "control": "NavigationView",
-      "theme": "Dark",
+      "theme": "Default",
       "scale": 1.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -171,6 +179,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -185,12 +194,13 @@
       "case_group": "navigation_view",
       "control": "NavigationView",
       "theme": "Dark",
-      "scale": 1.0,
+      "scale": 2.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 420,
         "height": 520
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -215,6 +225,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -241,6 +252,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Compact",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -264,6 +276,7 @@
         "width": 560,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -287,6 +300,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -306,6 +320,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -328,6 +343,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -350,6 +366,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -372,6 +389,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -394,6 +412,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -414,6 +433,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -434,6 +454,7 @@
         "width": 560,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -455,6 +476,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Compact",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -479,6 +501,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -500,6 +523,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -521,6 +545,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -542,6 +567,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -563,6 +589,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -584,6 +611,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -598,12 +626,13 @@
       "case_group": "navigation_view",
       "control": "NavigationView",
       "theme": "Dark",
-      "scale": 1.0,
+      "scale": 3.0,
       "flow_direction": "LeftToRight",
       "frame": {
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -622,13 +651,14 @@
       "id": "navigation_view-rtl",
       "case_group": "navigation_view",
       "control": "NavigationView",
-      "theme": "Dark",
-      "scale": 1.0,
+      "theme": "Light",
+      "scale": 2.0,
       "flow_direction": "RightToLeft",
       "frame": {
         "width": 420,
         "height": 400
       },
+      "state": "Expanded",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {
@@ -653,6 +683,7 @@
         "width": 420,
         "height": 400
       },
+      "state": "TopNavigationMinimal",
       "properties": {
         "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
         "Navigation": {

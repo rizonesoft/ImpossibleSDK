@@ -31,8 +31,7 @@ const char *im_nav_word(const im_navigation_view *ctl, im_nav_word_id word) {
     return ctl->words[word] ? ctl->words[word] : english[word];
 }
 
-/* The peer has gone, by whoever's doing. */
-static void removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
+void im_nav_peer_gone(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
     im_navigation_view *ctl = ctx;
     if (!ctl || ctl->peer_tree != tree) return;
     for (int i = 0; i < IM_NAV_PART_PAGE; i++) if (ctl->part_peers[i] == peer) ctl->part_peers[i] = IM_PEER_NONE;
@@ -92,7 +91,7 @@ static im_peer_result selection_get(im_peer_tree *tree, im_peer_id peer, IM_CONT
     return selection_get_items(tree, peer, ctx, NULL, 0, &out->selected_count);
 }
 
-static const im_peer_pattern_ops view_ops = {.selection_get = selection_get, .selection_get_items = selection_get_items};
+const im_peer_pattern_ops im_nav_view_ops = {.selection_get = selection_get, .selection_get_items = selection_get_items};
 
 /* What a peer asks for. The tree itself says what has become of the peer that was asked, so the view leaves that out. */
 typedef enum item_wish { WISH_SELECT, WISH_LET_GO, WISH_EXPAND, WISH_COLLAPSE, WISH_SEE } item_wish;
@@ -177,6 +176,9 @@ typedef struct sync_state {
 
 static bool goes_on(const sync_state *s) { return !s->watch->ended && im_nav_has_peer(s->ctl) && s->ctl->items == s->items && s->ctl->turn == s->turn; }
 
+/* What had no memory comes with the next step. */
+static void lacks(const sync_state *s, im_peer_result r) { if (r == IM_PEER_ERR_NO_MEMORY && goes_on(s)) s->ctl->short_of = true; }
+
 static bool drop(const sync_state *s, im_peer_id *slot) {
     const im_peer_id id = *slot;
     *slot = IM_PEER_NONE;
@@ -190,19 +192,19 @@ static bool put_peer(const sync_state *s, im_peer_id *slot, im_peer_id parent, i
     im_peer_tree *tree = ctl->peer_tree;
     desc.inventory_id = IM_NAVIGATION_VIEW_INVENTORY_ID;
     desc.pattern_ctx = ctl;
-    desc.on_removed = removed;
+    desc.on_removed = im_nav_peer_gone;
     im_peer_info is;
     if (*slot != IM_PEER_NONE && (im_peer_get_info(tree, *slot, &is) != IM_PEER_OK || is.role != desc.role || is.parent != parent) && !drop(s, slot)) return false;
     if (*slot == IM_PEER_NONE) {
         desc.owner_id = slot; /* written before anybody hears of it */
         im_peer_id id;
-        (void)im_peer_create(tree, parent, &desc, &id);
+        lacks(s, im_peer_create(tree, parent, &desc, &id));
     } else {
         const uint32_t focused = tree->focused_peer == *slot ? IM_PEER_STATE_FOCUSED : 0u;
         (void)im_peer_set_state_flags(tree, *slot, desc.state_flags | focused);
         if (goes_on(s) && *slot != IM_PEER_NONE) (void)im_peer_set_bounds(tree, *slot, desc.bounds);
-        if (goes_on(s) && *slot != IM_PEER_NONE) (void)im_peer_set_name(tree, *slot, desc.explicit_name, length(desc.explicit_name));
-        if (goes_on(s) && *slot != IM_PEER_NONE) (void)im_peer_set_automation_id(tree, *slot, desc.automation_id, length(desc.automation_id));
+        if (goes_on(s) && *slot != IM_PEER_NONE) lacks(s, im_peer_set_name(tree, *slot, desc.explicit_name, length(desc.explicit_name)));
+        if (goes_on(s) && *slot != IM_PEER_NONE) lacks(s, im_peer_set_automation_id(tree, *slot, desc.automation_id, length(desc.automation_id)));
         if (goes_on(s) && *slot != IM_PEER_NONE) (void)im_peer_set_patterns(tree, *slot, desc.pattern_mask, desc.pattern_ops, ctl);
         if (goes_on(s) && *slot != IM_PEER_NONE && desc.level) (void)im_peer_set_position_and_level(tree, *slot, desc.position_in_set, desc.size_of_set, desc.level);
     }
@@ -210,7 +212,7 @@ static bool put_peer(const sync_state *s, im_peer_id *slot, im_peer_id parent, i
     return goes_on(s);
 }
 
-static uint32_t flags(bool on, bool focusable) {
+uint32_t im_nav_peer_flags(bool on, bool focusable) {
     return IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | (on ? IM_PEER_STATE_ENABLED | (focusable ? IM_PEER_STATE_KEYBOARD_FOCUSABLE : 0u) : 0u);
 }
 
@@ -218,31 +220,12 @@ static bool put_button(const sync_state *s, im_nav_part part, im_peer_id parent,
     im_navigation_view *ctl = s->ctl;
     const im_rect *rects[] = {[IM_NAV_PART_BACK] = &ctl->parts.back, [IM_NAV_PART_TOGGLE] = &ctl->parts.toggle, [IM_NAV_PART_SEARCH_BUTTON] = &ctl->parts.search_button, [IM_NAV_PART_OVERFLOW] = &ctl->parts.overflow};
     if (empty(*rects[part])) return drop(s, &ctl->part_peers[part]);
-    const im_peer_desc desc = {.role = IM_ROLE_BUTTON, .state_flags = flags(ctl->is_enabled && im_nav_part_on(ctl, part), true), .bounds = im_nav_shown(ctl, *rects[part]), .automation_id = automation_id,
+    const im_peer_desc desc = {.role = IM_ROLE_BUTTON, .state_flags = im_nav_peer_flags(ctl->is_enabled && im_nav_part_on(ctl, part), true), .bounds = im_nav_shown(ctl, *rects[part]), .automation_id = automation_id,
                                .class_name = "Button", .explicit_name = im_nav_word(ctl, word), .pattern_mask = IM_PAT_INVOKE, .pattern_ops = &button_ops};
     if (!put_peer(s, &ctl->part_peers[part], parent, *before, desc)) return false;
     if (ctl->part_peers[part] != IM_PEER_NONE) *before = ctl->part_peers[part];
     if (part == IM_NAV_PART_TOGGLE && ctl->part_peers[part] != IM_PEER_NONE) (void)im_peer_set_landmark(ctl->peer_tree, ctl->part_peers[part], IM_LANDMARK_NAVIGATION, NULL, 0);
     return goes_on(s);
-}
-
-/* Which of how many an entry is: those beside it that are shown, from one header to the next (NavigationViewItemAutomationPeer::GetPositionOrSetCountInLeftNavHelper). */
-static void count_beside(const im_navigation_view *ctl, int32_t i, int32_t *at, int32_t *of) {
-    const im_nav_item *it = &ctl->items[i];
-    int32_t n = 0, mine = 0;
-    for (int32_t k = it->parent < 0 ? 0 : it->parent + 1, end = it->parent < 0 ? ctl->count : ctl->items[it->parent].end; k < end; k = ctl->items[k].end) {
-        const im_nav_item *one = &ctl->items[k];
-        if (it->parent < 0 && one->footer != it->footer) continue;
-        if (one->kind == IM_NAV_HEADER) {
-            if (k > i) break;
-            n = 0;
-        } else if (one->kind == IM_NAV_ITEM && one->shut == it->shut && (k < ctl->count - 1 || ctl->settings)) {
-            n++;
-            if (k == i) mine = n;
-        }
-    }
-    *at = mine;
-    *of = n;
 }
 
 static bool wanted(const im_navigation_view *ctl, int list, int32_t i, int32_t row, int32_t first, int32_t last) {
@@ -255,8 +238,8 @@ static bool wanted(const im_navigation_view *ctl, int list, int32_t i, int32_t r
     return false;
 }
 
-/* One entry, under the one that it is inside of when that is in the same list. */
-static bool put_item(const sync_state *s, int list, int32_t row, im_peer_id *last_at) {
+/* One entry, under the one that it is inside of when that is in the same list. `earlier` is the one that was put before it, or -1. */
+static bool put_item(const sync_state *s, int list, int32_t row, im_peer_id *last_at, int32_t earlier) {
     im_navigation_view *ctl = s->ctl;
     const int32_t i = ctl->lists[list].rows[row];
     im_nav_item *it = &ctl->items[i];
@@ -268,29 +251,31 @@ static bool put_item(const sync_state *s, int list, int32_t row, im_peer_id *las
     im_peer_id before = IM_PEER_NONE;
     /* The last one before it with the same parent: the siblings before it are there already. */
     if (within) {
-        for (int32_t k = above + 1; k < i; k = ctl->items[k].end) if (ctl->items[k].peer != IM_PEER_NONE) before = ctl->items[k].peer;
+        while (earlier >= 0 && ctl->items[earlier].parent != above) earlier = ctl->items[earlier].parent;
+        if (earlier >= 0) before = ctl->items[earlier].peer;
         if (before == IM_PEER_NONE && ctl->items[above].badge && ctl->items[above].badge->tree == ctl->peer_tree) before = ctl->items[above].badge->peer;
     } else before = *last_at;
     im_rect seen = common(at.row, ctl->lists[list].place);
     const bool off = empty(seen);
     const im_rect bounds = im_nav_shown(ctl, off ? at.row : seen);
-    im_peer_desc desc = {.role = IM_ROLE_TEXT, .state_flags = flags(ctl->is_enabled, false) | (off ? IM_PEER_STATE_OFFSCREEN : 0u), .bounds = bounds, .automation_id = "HeaderText", .class_name = "TextBlock", .explicit_name = it->text};
+    im_peer_desc desc = {.role = IM_ROLE_TEXT, .state_flags = im_nav_peer_flags(ctl->is_enabled, false) | (off ? IM_PEER_STATE_OFFSCREEN : 0u), .bounds = bounds, .automation_id = "HeaderText", .class_name = "TextBlock", .explicit_name = it->text};
     if (it->kind == IM_NAV_ITEM) {
         desc.role = im_nav_top(ctl) && list != IM_NAV_FLYOUT ? IM_ROLE_TABITEM : IM_ROLE_LISTITEM;
-        desc.state_flags = flags(ctl->is_enabled && !it->disabled, true) | (off ? IM_PEER_STATE_OFFSCREEN : 0u) | (i == ctl->chosen ? IM_PEER_STATE_SELECTED : 0u) | (it->expanded && im_nav_parent(ctl, i) ? IM_PEER_STATE_EXPANDED : 0u);
+        desc.state_flags = im_nav_peer_flags(ctl->is_enabled && !it->disabled, true) | (off ? IM_PEER_STATE_OFFSCREEN : 0u) | (i == ctl->chosen ? IM_PEER_STATE_SELECTED : 0u) | (it->expanded && im_nav_parent(ctl, i) ? IM_PEER_STATE_EXPANDED : 0u);
         desc.automation_id = it->automation_id ? it->automation_id : it->id == IM_NAV_SETTINGS ? "SettingsItem" : NULL;
         desc.class_name = "Microsoft.UI.Xaml.Controls.NavigationViewItem";
         desc.pattern_mask = IM_PAT_SELECTION_ITEM | IM_PAT_SCROLL_ITEM | (im_nav_parent(ctl, i) ? IM_PAT_EXPAND_COLLAPSE : 0u);
         desc.pattern_ops = &item_ops;
         desc.level = it->depth + 1;
-        count_beside(ctl, i, &desc.position_in_set, &desc.size_of_set);
+        desc.position_in_set = it->nth;
+        desc.size_of_set = it->among;
     }
     if (!put_peer(s, &it->peer, parent, before, desc)) return false;
     if (it->peer == IM_PEER_NONE) return true; /* no memory: the rest is told all the same */
     if (!within) *last_at = it->peer;
     if (it->badge && !empty(at.badge)) {
         im_peer_id id;
-        (void)im_info_badge_create_peer(it->badge, ctl->peer_tree, it->peer, &id);
+        lacks(s, im_info_badge_create_peer(it->badge, ctl->peer_tree, it->peer, &id));
     }
     return goes_on(s);
 }
@@ -311,9 +296,13 @@ static bool put_pane(const sync_state *s, int list, im_peer_id parent, im_peer_i
         if (!goes_on(s)) return false;
         id = IM_PEER_NONE;
     }
-    if (id == IM_PEER_NONE && (im_scroll_pane_create_peer(&ctl->lists[list].scroll, tree, parent, &id) != IM_PEER_OK || !goes_on(s))) return goes_on(s);
-    (void)im_peer_set_automation_id(tree, id, automation_id, length(automation_id));
-    if (goes_on(s) && im_peer_is_alive(tree, id)) (void)im_peer_set_name(tree, id, name, length(name));
+    if (id == IM_PEER_NONE) {
+        const im_peer_result r = im_scroll_pane_create_peer(&ctl->lists[list].scroll, tree, parent, &id);
+        lacks(s, r);
+        if (r != IM_PEER_OK || !goes_on(s)) return goes_on(s);
+    }
+    lacks(s, im_peer_set_automation_id(tree, id, automation_id, length(automation_id)));
+    if (goes_on(s) && im_peer_is_alive(tree, id)) lacks(s, im_peer_set_name(tree, id, name, length(name)));
     if (goes_on(s) && im_peer_is_alive(tree, id)) (void)im_peer_move_after(tree, id, before);
     return goes_on(s);
 }
@@ -348,17 +337,19 @@ static bool put_lists(const sync_state *s, im_peer_id after[2]) {
             if (!row && !put_pane(s, l, outer, *before, panes[l], !flyout ? NULL : ctl->flyout >= 0 ? ctl->items[ctl->flyout].text : im_nav_word(ctl, IM_NAV_WORD_MORE))) return false;
             const im_peer_id pane = row ? IM_PEER_NONE : pane_of(ctl, l), parent = row ? outer : pane;
             if (parent == IM_PEER_NONE) continue; /* no memory */
-            const im_peer_desc desc = {.role = IM_ROLE_GROUP, .state_flags = flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, ctl->lists[l].place), .automation_id = hosts[top][l]};
+            const im_peer_desc desc = {.role = IM_ROLE_GROUP, .state_flags = im_nav_peer_flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, ctl->lists[l].place), .automation_id = hosts[top][l]};
             if (!put_peer(s, &ctl->list_peers[l], parent, row ? *before : IM_PEER_NONE, desc)) return false;
             if (ctl->list_peers[l] == IM_PEER_NONE) continue;
             *before = row ? ctl->list_peers[l] : pane;
             if (row) (void)im_peer_set_landmark(ctl->peer_tree, ctl->list_peers[l], IM_LANDMARK_NAVIGATION, NULL, 0);
             im_peer_id last_at = IM_PEER_NONE;
+            int32_t earlier = -1;
             for (int32_t r = 0; goes_on(s) && r < ctl->lists[l].count; r++) {
                 const int32_t i = ctl->lists[l].rows[r];
                 const im_nav_kind kind = ctl->items[i].kind;
                 if (kind == IM_NAV_SEPARATOR || (kind == IM_NAV_HEADER && !flyout && im_nav_narrow(ctl)) || !wanted(ctl, l, i, r, first[l], last[l])) continue;
-                if (!put_item(s, l, r, &last_at)) return false;
+                if (!put_item(s, l, r, &last_at, earlier)) return false;
+                earlier = i;
             }
             if (!goes_on(s)) return false;
         }
@@ -391,18 +382,18 @@ bool im_nav_sync(im_navigation_view *ctl) {
     const sync_state s = {ctl, &watch, ctl->turn, ctl->items};
     const bool left = !im_nav_top(ctl) && im_nav_pane_seen(ctl);
     im_peer_id after[2] = {IM_PEER_NONE, IM_PEER_NONE}; /* the last peer of the view, and of its pane */
-    (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, flags(ctl->is_enabled, false));
+    (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, im_nav_peer_flags(ctl->is_enabled, false));
     if (goes_on(&s)) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, ctl->bounds);
     bool on = goes_on(&s) && put_button(&s, IM_NAV_PART_BACK, ctl->peer_id, &after[0], "NavigationViewBackButton", IM_NAV_WORD_BACK) &&
               put_button(&s, IM_NAV_PART_TOGGLE, ctl->peer_id, &after[0], "TogglePaneButton", ctl->open ? IM_NAV_WORD_CLOSE : IM_NAV_WORD_OPEN);
     if (on && !empty(ctl->parts.title) && ctl->open && ctl->part_peers[IM_NAV_PART_TOGGLE] != IM_PEER_NONE) {
-        const im_peer_desc desc = {.role = IM_ROLE_TEXT, .state_flags = flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, ctl->parts.title), .automation_id = "PaneTitleTextBlock", .class_name = "TextBlock", .explicit_name = ctl->title};
+        const im_peer_desc desc = {.role = IM_ROLE_TEXT, .state_flags = im_nav_peer_flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, ctl->parts.title), .automation_id = "PaneTitleTextBlock", .class_name = "TextBlock", .explicit_name = ctl->title};
         on = put_peer(&s, &ctl->title_peer, ctl->part_peers[IM_NAV_PART_TOGGLE], IM_PEER_NONE, desc);
     } else if (on) on = drop(&s, &ctl->title_peer);
     if (on && left) {
         const im_rect pane = {0, 0, im_nav_open_width(ctl), ctl->bounds.bottom - ctl->bounds.top};
         const im_rect is = {0, 0, ctl->open ? pane.right : ctl->compact_length, pane.bottom};
-        const im_peer_desc desc = {.role = IM_ROLE_WINDOW, .state_flags = flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, is), .automation_id = "PaneRoot", .class_name = "SplitViewPane"};
+        const im_peer_desc desc = {.role = IM_ROLE_WINDOW, .state_flags = im_nav_peer_flags(ctl->is_enabled, false), .bounds = im_nav_shown(ctl, is), .automation_id = "PaneRoot", .class_name = "SplitViewPane"};
         on = put_peer(&s, &ctl->pane_peer, ctl->peer_id, after[0], desc);
         if (on && ctl->pane_peer != IM_PEER_NONE) {
             after[0] = ctl->pane_peer;
@@ -433,7 +424,7 @@ bool im_nav_say_chosen(im_navigation_view *ctl, uint32_t id, uint32_t before) {
 
 bool im_nav_say_expanded(im_navigation_view *ctl, uint32_t id, bool expanded) {
     const int32_t i = im_nav_find(ctl, id);
-    if (i < 0 || !im_nav_has_peer(ctl) || ctl->items[i].peer == IM_PEER_NONE || (ctl->items[i].peer == ctl->acting && ctl->acting_expands)) return true;
+    if (i < 0 || ctl->items[i].expanded != expanded || !im_nav_has_peer(ctl) || ctl->items[i].peer == IM_PEER_NONE || (ctl->items[i].peer == ctl->acting && ctl->acting_expands)) return true;
     im_nav_watch w;
     im_nav_watch_begin(ctl, &w);
     (void)im_peer_raise_event(ctl->peer_tree, &(im_peer_event){.kind = IM_PEER_EVENT_PROPERTY_CHANGED, .peer = ctl->items[i].peer, .property = IM_PEER_PROP_EXPAND_STATE,
@@ -441,31 +432,7 @@ bool im_nav_say_expanded(im_navigation_view *ctl, uint32_t id, bool expanded) {
     return im_nav_lives(ctl, &w);
 }
 
-/* ---- the peer itself ---- */
-
-im_peer_result im_navigation_view_create_peer(im_navigation_view *ctl, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
-    if (!ctl || !tree || !out_id) return IM_PEER_ERR_INVALID;
-    *out_id = IM_PEER_NONE;
-    if (im_nav_has_peer(ctl) && ctl->peer_tree == tree) {
-        *out_id = ctl->peer_id;
-        return IM_PEER_OK;
-    }
-    const im_peer_desc desc = {
-        .role = IM_ROLE_CUSTOM, .state_flags = flags(ctl->is_enabled, false), .bounds = ctl->bounds, .inventory_id = IM_NAVIGATION_VIEW_INVENTORY_ID, /* WinUI's has no class name */
-        .pattern_mask = IM_PAT_SELECTION, .pattern_ops = &view_ops, .pattern_ctx = ctl, .on_removed = removed,
-        .owner_tree = &ctl->peer_tree, .owner_id = &ctl->peer_id, /* set before a listener hears of it, which may end the view */
-    };
-    im_nav_watch watch;
-    im_nav_watch_begin(ctl, &watch);
-    im_nav_leave_peers(ctl); /* that of another tree */
-    im_peer_id id = IM_PEER_NONE;
-    const im_peer_result r = watch.ended ? IM_PEER_ERR_REMOVED : im_peer_create(tree, parent, &desc, &id);
-    if (!im_nav_lives(ctl, &watch)) return IM_PEER_ERR_REMOVED;
-    if (r != IM_PEER_OK) return r;
-    if (!im_nav_sync(ctl) || !im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
-    *out_id = id;
-    return IM_PEER_OK;
-}
+/* ---- the focus of a client ---- */
 
 bool im_navigation_view_focus_peer(im_navigation_view *ctl, im_peer_id peer, uint32_t now_ms) {
     if (!ctl || peer == IM_PEER_NONE) return false;

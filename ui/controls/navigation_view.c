@@ -7,9 +7,7 @@
 
 #define DIP(n) ((im_fixed)((n) * IM_ONE))
 #define EDGE DIP(4)            /* above, below and beside what is in the pane */
-#define BACK_W DIP(40)
 #define SEARCH_TOP DIP(224)    /* a search box at the top, with its margins */
-#define CUSTOM_LEAST DIP(48)   /* TopNavigationViewPaneCustomContentMinWidth */
 #define SIDE_MOST DIP(16000)
 #define COUNT_MOST 100000      /* entries */
 #define VK_PAGE_UP 0x21
@@ -43,15 +41,13 @@ bool im_nav_lives(im_navigation_view *ctl, im_nav_watch *w) {
     return true;
 }
 
-/* Tell the listener. False when the view is gone, or when the listener itself changed the choice or the pane: then that call has done what was
-   left to do, and the one that told has to stop. The entries can be other ones after it. */
+/* Tell the listener. False when the view is gone. After it the entries, the choice and the pane can be other ones: who goes on looks again. */
 static bool tell(im_navigation_view *ctl, im_nav_event *event) {
     if (!ctl->on_event) return true;
-    const uint32_t turn = ctl->turn;
     im_nav_watch w;
     im_nav_watch_begin(ctl, &w);
     ctl->on_event(ctl, event, ctl->ctx);
-    return im_nav_lives(ctl, &w) && ctl->turn == turn;
+    return im_nav_lives(ctl, &w);
 }
 
 static bool tell_of(im_navigation_view *ctl, im_nav_event_kind kind, uint32_t id) {
@@ -78,6 +74,9 @@ int32_t im_nav_root(const im_navigation_view *ctl, int32_t i) {
 
 static bool focusable(const im_navigation_view *ctl, int32_t i) { return ctl->items[i].kind == IM_NAV_ITEM && !ctl->items[i].disabled; }
 
+/* Whether a click or a client can use an entry: the settings stay among the entries when the view has none. */
+static bool usable(const im_navigation_view *ctl, int32_t i) { return i >= 0 && focusable(ctl, i) && (i < ctl->count - 1 || ctl->settings); }
+
 static size_t length(const char *s) {
     size_t n = 0;
     while (s && s[n]) n++;
@@ -86,18 +85,32 @@ static size_t length(const char *s) {
 
 void im_nav_text_style(const im_navigation_view *ctl, bool semibold, im_para_run *run, im_para_style *style, const char *text) {
     *run = (im_para_run){.byte_end = (uint32_t)length(text), .font = semibold ? ctl->fonts.semibold : ctl->fonts.body, .kerning = true, .fallback = ctl->fonts.fallback,
-                         .font_size = (im_fixed)((int64_t)im_type_ramp(IM_TYPE_BODY)->font_size * ctl->text_scale / IM_ONE), .color = 0xFF000000u};
+                         .font_size = (im_fixed)((int64_t)im_type_ramp(IM_TYPE_BODY)->font_size * ctl->text_scale / IM_ONE)};
     *style = (im_para_style){.max_lines = 1, .wrap = IM_PARA_NO_WRAP, .base_dir = IM_BIDI_BASE_AUTO};
 }
 
-/* The width of a text, rounded up to whole pixels as WinUI's layout does. */
+/* A box of a size in the middle of what is left and right, or above and below. */
+static im_fixed middle(im_fixed from, im_fixed to, im_fixed size) { return from + (to - from - size) / 2; }
+
+static im_nav_sizes sizes_of(const im_palette *palette) {
+    const im_fixed *rule = im_value(palette, IM_VALUE_NavigationViewItemSeparatorMargin), *rule_top = im_value(palette, IM_VALUE_TopNavigationViewItemSeparatorMargin);
+    const im_fixed row = im_value(palette, IM_VALUE_NavigationViewItemOnLeftMinHeight)[0];
+    return (im_nav_sizes){
+        .bar = im_value(palette, IM_VALUE_NavigationViewTopPaneHeight)[0], .row = row + DIP(4), .row_top = row, /* its plate has 2 above and below */
+        .rule = im_value(palette, IM_VALUE_NavigationViewItemSeparatorHeight)[0] + rule[1] + rule[3], .rule_top = im_value(palette, IM_VALUE_TopNavigationViewItemSeparatorWidth)[0] + rule_top[0] + rule_top[2],
+        .more_w = im_value(palette, IM_VALUE_TopNavigationViewOverflowButtonWidth)[0], .more_h = im_value(palette, IM_VALUE_TopNavigationViewOverflowButtonHeight)[0],
+        .gear = im_value(palette, IM_VALUE_TopNavigationViewSettingsButtonWidth)[0], .back = im_value(palette, IM_VALUE_NavigationBackButtonWidth)[0],
+        .custom_least = im_value(palette, IM_VALUE_TopNavigationViewPaneCustomContentMinWidth)[0], .flyout_edge = im_value(palette, IM_VALUE_FlyoutBorderThemeThickness)[0]};
+}
+
+/* The width of a text, rounded up to whole pixels as WinUI's layout does. Below 0 without memory. */
 static im_fixed text_width(const im_navigation_view *ctl, const char *text, bool semibold) {
     im_para_run run;
     im_para_style style;
     int64_t w = 0, h = 0;
     if (!text || !text[0]) return 0;
     im_nav_text_style(ctl, semibold, &run, &style, text);
-    if (!im_paragraph_measure(ctl->alloc, text, run.byte_end, &run, 1, &style, &w, &h)) return 0;
+    if (!im_paragraph_measure(ctl->alloc, text, run.byte_end, &run, 1, &style, &w, &h)) return -1;
     if (w > SIDE_MOST) w = SIDE_MOST;
     const int64_t px = (w * ctl->scale + ((int64_t)IM_ONE * IM_ONE - 1)) / ((int64_t)IM_ONE * IM_ONE);
     return held(px * IM_ONE * IM_ONE / ctl->scale, 0, SIDE_MOST);
@@ -106,22 +119,26 @@ static im_fixed text_width(const im_navigation_view *ctl, const char *text, bool
 static im_fixed width_of(im_navigation_view *ctl, int32_t i) {
     im_nav_item *it = &ctl->items[i];
     if (it->width < 0) it->width = text_width(ctl, it->text, it->kind == IM_NAV_HEADER);
-    return it->width;
+    if (it->width < 0) ctl->short_of = true;
+    return most_of(it->width, 0);
 }
 
 static bool pictured(const im_nav_item *it) { return it->icon != IM_ICON_NONE || it->letter; }
 
-/* An entry of a pane at the top. */
 /* The width of an open pane: no wider than the view. */
 im_fixed im_nav_open_width(const im_navigation_view *ctl) {
     const im_fixed w = ctl->bounds.right - ctl->bounds.left;
     return least_of(ctl->open_length, w);
 }
 
+/* How much further in an entry stands, however deep it is. */
+static im_fixed indent(int32_t depth) { return held((int64_t)DIP(IM_NAV_INDENT) * depth, 0, SIDE_MOST); }
+
+/* An entry of a pane at the top. */
 static im_fixed top_width(im_navigation_view *ctl, int32_t i) {
     const im_nav_item *it = &ctl->items[i];
-    if (it->kind == IM_NAV_SEPARATOR) return DIP(IM_NAV_RULE);
-    if (it->id == IM_NAV_SETTINGS) return BACK_W;
+    if (it->kind == IM_NAV_SEPARATOR) return ctl->sizes.rule_top;
+    if (it->id == IM_NAV_SETTINGS) return ctl->sizes.gear;
     const im_fixed text = width_of(ctl, i);
     if (it->kind == IM_NAV_HEADER) return text + DIP(24);
     return DIP(8 + 12) + DIP(pictured(it) ? 36 : 12) + text + (im_nav_parent(ctl, i) ? DIP(26) : 0);
@@ -133,17 +150,19 @@ static im_fixed flyout_width(im_navigation_view *ctl, int32_t i, int32_t depth) 
     const bool top = im_nav_top(ctl);
     if (it->kind == IM_NAV_SEPARATOR) return 0;
     if (it->kind == IM_NAV_HEADER) return width_of(ctl, i) + DIP(top ? 24 : 32);
-    const im_fixed before = DIP(IM_NAV_INDENT) * depth + DIP(pictured(it) ? (top ? 44 : 48) : 16);
+    const int64_t before = (int64_t)indent(depth) + DIP(pictured(it) ? (top ? 44 : 48) : 16);
     const im_fixed badge = it->badge ? it->badge->width : 0;
-    return before + width_of(ctl, i) + badge + DIP(im_nav_parent(ctl, i) ? (top ? 62 : 52) : (top ? 34 : 26));
+    return held(before + width_of(ctl, i) + badge + DIP(im_nav_parent(ctl, i) ? (top ? 62 : 52) : (top ? 34 : 26)), 0, SIDE_MOST);
 }
 
-/* How high a row is: more than the template's where a larger text needs it. */
+static int32_t whole(im_fixed n) { return (int32_t)(((int64_t)n + IM_ONE - 1) / IM_ONE); }
+
+/* How high a row is, in whole units: more than the template's where a larger text needs it. */
 static int32_t row_height(const im_navigation_view *ctl, int list, int32_t i) {
     const im_nav_item *it = &ctl->items[i];
-    if (it->kind == IM_NAV_SEPARATOR) return IM_NAV_RULE;
+    if (it->kind == IM_NAV_SEPARATOR) return whole(ctl->sizes.rule);
     const bool low = list == IM_NAV_FLYOUT && im_nav_top(ctl) && it->kind == IM_NAV_ITEM;
-    const int32_t line = (int32_t)(((int64_t)im_type_ramp(IM_TYPE_BODY)->line_height * ctl->text_scale / IM_ONE + IM_ONE - 1) >> 16), least = low ? IM_NAV_ROW_TOP : IM_NAV_ROW;
+    const int32_t line = (int32_t)(((int64_t)im_type_ramp(IM_TYPE_BODY)->line_height * ctl->text_scale / IM_ONE + IM_ONE - 1) >> 16), least = whole(low ? ctl->sizes.row_top : ctl->sizes.row);
     return most_of(least, line + (low ? 8 : 12));
 }
 
@@ -181,11 +200,30 @@ static int32_t footer_from(const im_navigation_view *ctl) {
 /* The settings are the last entry, and are not there where the program wants none. */
 static int32_t footer_end(const im_navigation_view *ctl) { return ctl->count - (ctl->settings ? 0 : 1); }
 
+/* Which of how many each entry is, for a screen reader: those beside it that are shown, from one header to the next
+   (NavigationViewItemAutomationPeer::GetPositionOrSetCountInLeftNavHelper). Those behind the button at the top count by themselves. */
+static void number_beside(im_navigation_view *ctl, int32_t from, int32_t end) {
+    int32_t seen[2] = {0}, first = from;
+    for (int32_t i = from;; i = ctl->items[i].end) {
+        const bool over = i >= end;
+        if (over || ctl->items[i].kind == IM_NAV_HEADER) {
+            for (int32_t k = first; k < i && k < end; k = ctl->items[k].end) ctl->items[k].among = ctl->items[k].kind == IM_NAV_ITEM ? seen[ctl->items[k].shut] : 0;
+            if (over) return;
+            seen[0] = seen[1] = 0;
+            first = i;
+        }
+        ctl->items[i].nth = ctl->items[i].kind == IM_NAV_ITEM ? ++seen[ctl->items[i].shut] : 0;
+    }
+}
+
 static void fill_lists(im_navigation_view *ctl) {
     ctl->stale = false;
     if (!ctl->items) return;
     const int32_t foot = footer_from(ctl), end = footer_end(ctl);
     for (int l = 0; l < IM_NAV_LISTS; l++) ctl->lists[l].count = 0;
+    number_beside(ctl, 0, foot);
+    number_beside(ctl, foot, end);
+    for (int32_t i = 0; i < end; i++) if (im_nav_parent(ctl, i)) number_beside(ctl, i + 1, ctl->items[i].end);
     if (im_nav_top(ctl)) {
         /* The widths can be parts of a unit, and the places here are whole ones, so they are found again in top_edge(). */
         for (int32_t i = 0; i < end; i = ctl->items[i].end) if (!ctl->items[i].shut) add_row(ctl, i < foot ? IM_NAV_MENU : IM_NAV_FOOTER, i, 0);
@@ -233,8 +271,9 @@ static int32_t carrier(const im_navigation_view *ctl, int32_t i) {
 im_rect im_nav_shown(const im_navigation_view *ctl, im_rect r) {
     const im_rect b = ctl->bounds;
     if (empty(r)) return (im_rect){0};
-    if (ctl->flow_rtl) return (im_rect){b.right - r.right, b.top + r.top, b.right - r.left, b.top + r.bottom};
-    return (im_rect){b.left + r.left, b.top + r.top, b.left + r.right, b.top + r.bottom};
+    const im_fixed top = held((int64_t)b.top + r.top, INT32_MIN, INT32_MAX), bottom = held((int64_t)b.top + r.bottom, INT32_MIN, INT32_MAX);
+    if (ctl->flow_rtl) return (im_rect){held((int64_t)b.right - r.right, INT32_MIN, INT32_MAX), top, held((int64_t)b.right - r.left, INT32_MIN, INT32_MAX), bottom};
+    return (im_rect){held((int64_t)b.left + r.left, INT32_MIN, INT32_MAX), top, held((int64_t)b.left + r.right, INT32_MIN, INT32_MAX), bottom};
 }
 
 int64_t im_nav_offset(const im_navigation_view *ctl, int list) {
@@ -259,9 +298,6 @@ static im_rect row_from(const im_navigation_view *ctl, int list, int32_t row, in
 }
 
 static im_rect row_rect(const im_navigation_view *ctl, int list, int32_t row) { return row_from(ctl, list, row, im_nav_offset(ctl, list)); }
-
-/* A box of a size in the middle of what is left and right, or above and below. */
-static im_fixed middle(im_fixed from, im_fixed to, im_fixed size) { return from + (to - from - size) / 2; }
 
 static im_nav_item_parts parts_from(const im_navigation_view *ctl, int list, int32_t row, int64_t offset) {
     im_nav_item_parts p = {.row = row_from(ctl, list, row, offset)};
@@ -299,7 +335,7 @@ static im_nav_item_parts parts_from(const im_navigation_view *ctl, int list, int
         p.mark = (im_rect){mark, r.bottom - DIP(9), mark + DIP(16), r.bottom - DIP(6)};
         return p;
     }
-    const im_fixed in = DIP(IM_NAV_INDENT) * depth_in(ctl, list, i);
+    const im_fixed in = least_of(indent(depth_in(ctl, list, i)), most_of(r.right - r.left, 0)); /* deeper ones stand at the edge, where nothing is seen */
     p.plate = low ? r : (im_rect){r.left + DIP(4), r.top + DIP(2), r.right - DIP(4), r.bottom - DIP(2)};
     const im_fixed column = low || list == IM_NAV_FLYOUT ? DIP(48) : ctl->compact_length; /* the icons stand in the middle of a closed pane */
     if (low) p.mark = (im_rect){r.left + DIP(4) + in, middle(r.top, r.bottom, DIP(24)), r.left + DIP(6) + in, middle(r.top, r.bottom, DIP(24)) + DIP(24)};
@@ -340,6 +376,7 @@ bool im_nav_rows_drawn(const im_navigation_view *ctl, int list, int32_t *first, 
     if (across(ctl, list)) {
         *first = 0;
         *last = l->count - 1;
+        while (*last && l->at[*last + 1] == l->at[*last]) (*last)--; /* those at the end that are too far away have no width */
         return true;
     }
     const int64_t from = im_nav_offset(ctl, list), to = from + (l->place.bottom - l->place.top);
@@ -368,7 +405,7 @@ static void fit_top(im_navigation_view *ctl, im_fixed room) {
         ctl->pinned = -1;
         return;
     }
-    room -= BACK_W; /* the button */
+    room -= ctl->sizes.more_w; /* the button */
     if (ctl->pinned >= foot || (ctl->pinned != chosen && kept > room) || (ctl->pinned >= 0 && top_width(ctl, ctl->pinned) > room)) ctl->pinned = -1;
     for (int pass = 0; pass < 2; pass++) {
         const im_fixed own = ctl->pinned >= 0 ? top_width(ctl, ctl->pinned) : 0;
@@ -391,27 +428,28 @@ static void fit_top(im_navigation_view *ctl, im_fixed room) {
 static void arrange_top(im_navigation_view *ctl, im_fixed w) {
     im_nav_parts *p = &ctl->parts;
     const im_nav_places *in = &ctl->places;
-    const im_fixed bar = DIP(IM_NAV_BAR), from = EDGE + (ctl->back ? BACK_W : 0), search = in->search ? SEARCH_TOP : 0, custom = most_of(in->custom_w, CUSTOM_LEAST);
+    const im_fixed bar = ctl->sizes.bar, from = EDGE + (ctl->back ? ctl->sizes.back : 0), search = in->search ? SEARCH_TOP : 0, custom = most_of(in->custom_w, ctl->sizes.custom_least);
     p->pane = (im_rect){0, 0, w, bar};
-    if (ctl->back) p->back = (im_rect){EDGE, DIP(6), EDGE + BACK_W, DIP(42)};
-    int64_t feet = 0;
-    for (int32_t i = footer_from(ctl); i < footer_end(ctl); i = ctl->items[i].end) feet += top_width(ctl, i);
+    if (ctl->back) p->back = (im_rect){EDGE, DIP(6), EDGE + ctl->sizes.back, DIP(42)};
+    int64_t all_feet = 0;
+    for (int32_t i = footer_from(ctl); i < footer_end(ctl); i = ctl->items[i].end) all_feet += top_width(ctl, i);
+    const im_fixed feet = held(all_feet, 0, SIDE_MOST); /* what goes further has no width, and nothing of it is seen */
     fit_top(ctl, held((int64_t)w - EDGE - feet - in->foot_w - search - custom - from, 0, SIDE_MOST));
     fill_lists(ctl);
     for (int l = IM_NAV_MENU; l <= IM_NAV_FOOTER; l++) {
         im_nav_list *list = &ctl->lists[l];
-        for (int32_t r = 0; r < list->count; r++) list->at[r + 1] = list->at[r] + top_width(ctl, list->rows[r]) / 1024;
+        for (int32_t r = 0; r < list->count; r++) list->at[r + 1] = held((int64_t)list->at[r] + top_width(ctl, list->rows[r]) / 1024, 0, SIDE_MOST / 1024);
     }
     im_fixed x = from + ctl->lists[IM_NAV_MENU].at[ctl->lists[IM_NAV_MENU].count] * 1024;
     ctl->lists[IM_NAV_MENU].place = (im_rect){from, 0, x, bar};
     bool rest = false;
     for (int32_t i = 0; i < footer_from(ctl) && !rest; i = ctl->items[i].end) rest = ctl->items[i].shut;
     if (rest) {
-        p->overflow = (im_rect){x, DIP(4), x + BACK_W, DIP(44)};
-        x += BACK_W;
+        p->overflow = (im_rect){x, middle(0, bar, ctl->sizes.more_h), x + ctl->sizes.more_w, middle(0, bar, ctl->sizes.more_h) + ctl->sizes.more_h};
+        x += ctl->sizes.more_w;
     }
-    im_fixed right = most_of(w - EDGE - (im_fixed)feet, x + custom + search + in->foot_w);
-    ctl->lists[IM_NAV_FOOTER].place = (im_rect){right, 0, right + (im_fixed)feet, bar};
+    im_fixed right = most_of(w - EDGE - feet, held((int64_t)x + custom + search + in->foot_w, 0, SIDE_MOST));
+    ctl->lists[IM_NAV_FOOTER].place = (im_rect){right, 0, right + feet, bar};
     p->foot = (im_rect){right - in->foot_w, 0, right, in->foot_w ? bar : 0};
     right -= in->foot_w;
     if (in->search) p->search = (im_rect){right - search + EDGE, 0, right - EDGE, bar};
@@ -426,14 +464,14 @@ static void share_height(im_navigation_view *ctl, im_rect all) {
     const int64_t wants = (int64_t)menu->at[menu->count] * IM_ONE, feet = (int64_t)foot->at[foot->count] * IM_ONE;
     im_fixed line = 0, feet_h = least_of(room, (im_fixed)(feet > SIDE_MOST ? SIDE_MOST : feet));
     if (wants && feet && wants + feet + group > room) {
-        line = DIP(IM_NAV_RULE + 2);
+        line = ctl->sizes.rule + DIP(2);
         if (feet + group > room / 2) feet_h = wants <= room / 2 ? least_of(feet_h, most_of(room - (im_fixed)wants - group - line, 0)) : least_of(feet_h, room / 2);
     }
     foot->place = (im_rect){all.left, all.bottom - feet_h, all.right, all.bottom};
     im_fixed y = foot->place.top - EDGE;
     if (ctl->places.foot_h) ctl->parts.foot = (im_rect){all.left, y - ctl->places.foot_h, all.right, y};
     y -= ctl->places.foot_h + line;
-    if (line) ctl->parts.line = (im_rect){all.left, y, all.right, y + DIP(IM_NAV_RULE)};
+    if (line) ctl->parts.line = (im_rect){all.left, y, all.right, y + ctl->sizes.rule};
     menu->place = (im_rect){all.left, all.top, all.right, most_of(y, all.top)};
 }
 
@@ -444,9 +482,9 @@ static void arrange_left(im_navigation_view *ctl, im_fixed h) {
     const im_fixed w = wide ? im_nav_open_width(ctl) : ctl->compact_length;
     im_fixed y = EDGE, x = 0;
     if (ctl->back) {
-        p->back = (im_rect){EDGE, DIP(6), EDGE + (minimal && wide ? BACK_W : most_of(ctl->compact_length - 2 * EDGE, BACK_W)), DIP(42)};
-        if (minimal) x = BACK_W;
-        else y += BACK_W;
+        p->back = (im_rect){EDGE, DIP(6), EDGE + (minimal && wide ? ctl->sizes.back : most_of(ctl->compact_length - 2 * EDGE, ctl->sizes.back)), DIP(42)};
+        if (minimal) x = ctl->sizes.back;
+        else y += ctl->sizes.back;
     }
     if (ctl->toggle) p->toggle = (im_rect){x, y, titled ? most_of(w, x + ctl->compact_length) : x + ctl->compact_length, y + DIP(40)};
     if (ctl->pane_shown && !minimal) p->pane = (im_rect){0, 0, im_nav_open_width(ctl), h};
@@ -454,7 +492,7 @@ static void arrange_left(im_navigation_view *ctl, im_fixed h) {
     p->pane = (im_rect){0, 0, im_nav_open_width(ctl), h};
     if (titled) p->title = (im_rect){ctl->toggle ? x + DIP(48) : x + DIP(16), y, w, y + DIP(40)};
     if (ctl->toggle || (ctl->title && ctl->title[0])) y += DIP(40);
-    else if (minimal && ctl->back) y = BACK_W;
+    else if (minimal && ctl->back) y = ctl->sizes.back;
     if (in->search) {
         if (wide) p->search = (im_rect){DIP(16), y, w - DIP(16), y + DIP(40)};
         else p->search_button = (im_rect){EDGE, y + DIP(2), w - EDGE, y + DIP(38)};
@@ -479,7 +517,7 @@ static im_rect flyout_room(const im_navigation_view *ctl) {
 static void arrange_flyout(im_navigation_view *ctl) {
     im_nav_list *l = &ctl->lists[IM_NAV_FLYOUT];
     ctl->parts.popup = l->place = (im_rect){0};
-    const im_fixed edge = ctl->flyout_edge;
+    const im_fixed edge = ctl->sizes.flyout_edge;
     int list;
     int32_t row;
     if (ctl->flyout == IM_NAV_NO_FLYOUT || (ctl->flyout >= 0 && !im_nav_where(ctl, ctl->flyout, &list, &row)) || (ctl->flyout == IM_NAV_REST && empty(ctl->parts.overflow))) return;
@@ -487,13 +525,13 @@ static void arrange_flyout(im_navigation_view *ctl) {
     im_fixed w = DIP(96), h = least_of(l->at[l->count], 16000) * IM_ONE + 2 * edge + DIP(4);
     for (int32_t r = 0; r < l->count; r++) w = most_of(w, flyout_width(ctl, l->rows[r], depth_in(ctl, IM_NAV_FLYOUT, l->rows[r])) + 2 * edge);
     w = least_of(least_of(w, DIP(456)), most_of(room.right - room.left, DIP(96)));
-    im_fixed x = by.left, y = im_nav_top(ctl) ? DIP(IM_NAV_BAR) : by.top - EDGE;
+    im_fixed x = by.left, y = im_nav_top(ctl) ? ctl->sizes.bar : by.top - EDGE;
     if (!im_nav_top(ctl)) x = by.right + EDGE;
     else if (ctl->flyout == IM_NAV_REST) x = by.right - w;
     x = most_of(least_of(x, room.right - w), room.left);
-    if (im_nav_top(ctl)) h = least_of(h, most_of(room.bottom - y, DIP(IM_NAV_ROW)));
+    if (im_nav_top(ctl)) h = least_of(h, most_of(room.bottom - y, ctl->sizes.row));
     else {
-        h = least_of(h, most_of(room.bottom - room.top, DIP(IM_NAV_ROW)));
+        h = least_of(h, most_of(room.bottom - room.top, ctl->sizes.row));
         y = most_of(least_of(y, room.bottom - h), room.top);
     }
     ctl->parts.popup = (im_rect){x, y, x + w, y + h};
@@ -534,14 +572,14 @@ static bool arrange(im_navigation_view *ctl, uint32_t now_ms) {
     else if (ctl->pane_shown && !top) arrange_left(ctl, h);
     arrange_flyout(ctl);
     im_fixed x = 0, y = 0;
-    if (ctl->pane_shown && top) y = DIP(IM_NAV_BAR);
+    if (ctl->pane_shown && top) y = ctl->sizes.bar;
     else if (ctl->pane_shown && !minimal) x = ctl->display == IM_NAV_EXPANDED && ctl->open ? im_nav_open_width(ctl) : ctl->compact_length;
     p->content = (im_rect){least_of(x, w), least_of(y, h), w, h};
     p->page = (im_rect){least_of(p->content.left + (top || minimal ? 0 : IM_ONE), w), least_of(p->content.top + IM_ONE, h), w, h};
     if (ctl->places.header_h && (!ctl->places.header_minimal_only || minimal)) {
         /* In a minimal view the header stands after the buttons that lie over the page. */
         im_fixed left = p->page.left + DIP(56);
-        if (minimal) left = most_of((ctl->back ? BACK_W : 0) + (ctl->toggle ? ctl->compact_length - DIP(8) : 0) - DIP(24), DIP(16));
+        if (minimal) left = most_of((ctl->back ? ctl->sizes.back : 0) + (ctl->toggle ? ctl->compact_length - DIP(8) : 0) - DIP(24), DIP(16));
         const im_fixed at = p->page.top + DIP(44);
         p->header = (im_rect){least_of(left, w), least_of(at, h), w, least_of(at + ctl->places.header_h, h)};
         p->page.top = p->header.bottom;
@@ -702,9 +740,10 @@ static bool keep_focus(im_navigation_view *ctl, uint32_t now_ms) {
     if (!ctl->has_focus || !ctl->laid_out) return true;
     const bool seen = ctl->focus_seen;
     if (ctl->focus == IM_NAV_PART_ITEM) {
-        const int32_t at = carrier(ctl, ctl->focus_item);
+        int32_t at = carrier(ctl, ctl->focus_item);
+        while (at >= 0 && !usable(ctl, at)) at = carrier(ctl, ctl->items[at].parent);
         if (at == ctl->focus_item && at >= 0) return true;
-        if (at >= 0 && focusable(ctl, at)) return focus_on(ctl, IM_NAV_PART_ITEM, at, seen, false, now_ms);
+        if (at >= 0) return focus_on(ctl, IM_NAV_PART_ITEM, at, seen, false, now_ms);
     } else if (ctl->focus == IM_NAV_PART_NONE || ctl->focus == IM_NAV_PART_PAGE || im_nav_part_on(ctl, ctl->focus)) return true;
     else if (ctl->focus == IM_NAV_PART_SEARCH && im_nav_part_on(ctl, IM_NAV_PART_SEARCH_BUTTON)) return focus_on(ctl, IM_NAV_PART_SEARCH_BUTTON, -1, seen, false, now_ms);
     else if (ctl->focus == IM_NAV_PART_SEARCH_BUTTON && im_nav_part_on(ctl, IM_NAV_PART_SEARCH)) return focus_on(ctl, IM_NAV_PART_SEARCH, -1, seen, false, now_ms);
@@ -744,17 +783,20 @@ static bool open_pane(im_navigation_view *ctl, uint32_t now_ms) {
     return mine != ctl->pane_turn || ctl->moving.ms || arrived(ctl);
 }
 
-/* Close the pane. A listener can only keep it open when the user puts it away in passing: a click beside it, Escape, Alt with Left. Not `must`. */
+/* Close the pane. A listener can only keep it open when the user puts it away in passing: a click beside it, Escape, Alt with Left. Not `must`.
+   As in WinUI a pane that has to close tells of it after the lists that close with it, and else before them. */
 static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
     if (!ctl->open || ctl->closing) return true;
     ctl->turn++;
     uint32_t mine = ctl->pane_turn;
-    im_nav_event event = {.kind = IM_NAV_PANE_CLOSING, .display = ctl->display};
-    ctl->closing = true;
-    if (!tell(ctl, &event)) return false;
-    const bool goes = ctl->closing;
-    ctl->closing = false;
-    if (!goes || mine != ctl->pane_turn || (event.refuse && !must)) return true;
+    if (!must) {
+        im_nav_event event = {.kind = IM_NAV_PANE_CLOSING, .display = ctl->display};
+        ctl->closing = true;
+        if (!tell(ctl, &event)) return false;
+        const bool goes = ctl->closing;
+        ctl->closing = false;
+        if (!goes || mine != ctl->pane_turn || event.refuse) return true;
+    }
     mine = ++ctl->pane_turn;
     const im_fixed from = im_nav_pane_width(ctl, now_ms);
     ctl->open = false;
@@ -772,6 +814,7 @@ static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
         i = im_nav_root(ctl, im_nav_find(ctl, id));
         if (i < 0) break;
     }
+    if (must && mine == ctl->pane_turn && !tell_of(ctl, IM_NAV_PANE_CLOSING, 0)) return false;
     return mine != ctl->pane_turn || ctl->moving.ms || arrived(ctl);
 }
 
@@ -787,19 +830,20 @@ static im_nav_display display_for(const im_navigation_view *ctl) {
 
 /* UpdateAdaptiveLayout: another width or another place of the pane can open it, close it and change how it is shown. */
 static bool adapt(im_navigation_view *ctl, uint32_t now_ms) {
-    const im_nav_display was = ctl->display, now = display_for(ctl);
-    const bool changed = now != was || !ctl->begun, fits = now == IM_NAV_EXPANDED;
+    im_nav_display now = display_for(ctl);
     if (!ctl->begun) { /* the first time it stands as it is, and nothing moves */
         ctl->begun = true;
-        ctl->open = fits && ctl->pane_shown;
+        ctl->open = now == IM_NAV_EXPANDED && ctl->pane_shown;
         ctl->display = now;
         ctl->stale = true;
         return arrange(ctl, now_ms) && tell_of(ctl, IM_NAV_DISPLAY, 0);
     }
-    if (!changed) return arrange(ctl, now_ms);
+    if (now == ctl->display) return arrange(ctl, now_ms);
     const im_fixed from = im_nav_pane_width(ctl, now_ms);
-    const bool told = ctl->moving.on;
-    if (told && !arrived(ctl)) return false;
+    if (!arrived(ctl)) return false;
+    now = display_for(ctl); /* who heard of it can have moved the pane */
+    if (now == ctl->display) return arrange(ctl, now_ms);
+    const bool fits = now == IM_NAV_EXPANDED;
     ctl->display = now;
     ctl->stale = true;
     ctl->closing = false;
@@ -833,7 +877,8 @@ static bool choose(im_navigation_view *ctl, int32_t i, im_nav_way way, uint32_t 
     ctl->chosen = i;
     if (im_nav_top(ctl)) ctl->stale = true;
     if (!arrange(ctl, now_ms)) return false;
-    return tell(ctl, &event) && im_nav_say_chosen(ctl, event.id, event.before);
+    const uint32_t turn = ctl->turn;
+    return tell(ctl, &event) && (turn != ctl->turn || im_nav_say_chosen(ctl, event.id, event.before));
 }
 
 /* Open or close an entry. In a closed pane and at the top its entries come in a flyout. */
@@ -848,7 +893,7 @@ static bool expand(im_navigation_view *ctl, int32_t i, bool expanded, uint32_t n
     if (beside) {
         if (!close_flyout(ctl, now_ms)) return false;
         i = im_nav_find(ctl, id);
-        if (i < 0) return true;
+        if (i < 0 || !im_nav_parent(ctl, i)) return true;
         ctl->flyout = i;
         (void)im_scroll_pane_scroll_to(&ctl->lists[IM_NAV_FLYOUT].scroll, 0, 0, 0, now_ms);
     }
@@ -866,14 +911,16 @@ static bool expand(im_navigation_view *ctl, int32_t i, bool expanded, uint32_t n
 
 /* OnNavigationViewItemInvoked: tell of it, choose it, open or close it, and let an open pane over the page and a flyout go. */
 static bool invoke(im_navigation_view *ctl, int32_t i, uint32_t now_ms) {
-    const uint32_t id = ctl->items[i].id;
+    if (!usable(ctl, i)) return true;
+    const uint32_t id = ctl->items[i].id, turn = ctl->turn;
     im_nav_event event = {.kind = IM_NAV_INVOKED, .id = id, .way = way_to(ctl, i), .display = ctl->display};
     if (!tell(ctl, &event)) return false;
     i = im_nav_find(ctl, id);
-    if (i < 0 || ctl->items[i].disabled) return true;
-    if (!ctl->items[i].not_chosen && !choose(ctl, i, event.way, now_ms)) return false;
+    if (turn != ctl->turn || !usable(ctl, i)) return true; /* the listener has done something else with it, and that stands */
+    const bool chooses = !ctl->items[i].not_chosen;
+    if (chooses && !choose(ctl, i, event.way, now_ms)) return false;
     i = im_nav_find(ctl, id);
-    if (i < 0) return true;
+    if (i < 0 || (chooses && ctl->chosen != i)) return true;
     if (im_nav_parent(ctl, i)) return expand(ctl, i, !ctl->items[i].expanded, now_ms);
     return (!im_nav_over(ctl) || close_pane(ctl, true, now_ms)) && close_flyout(ctl, now_ms);
 }
@@ -881,6 +928,7 @@ static bool invoke(im_navigation_view *ctl, int32_t i, uint32_t now_ms) {
 static bool open_rest(im_navigation_view *ctl, uint32_t now_ms) {
     if (ctl->flyout == IM_NAV_REST) return close_flyout(ctl, now_ms);
     if (!close_flyout(ctl, now_ms)) return false;
+    if (!im_nav_part_on(ctl, IM_NAV_PART_OVERFLOW)) return true;
     ctl->flyout = IM_NAV_REST;
     ctl->stale = true;
     (void)im_scroll_pane_scroll_to(&ctl->lists[IM_NAV_FLYOUT].scroll, 0, 0, 0, now_ms);
@@ -986,7 +1034,7 @@ bool im_nav_mark_at(const im_navigation_view *ctl, int list, bool leaves, uint32
 }
 
 /* The state of one of the view's own buttons, in the words of the templates. */
-static void settle_buttons(im_navigation_view *ctl, uint32_t now_ms) {
+static void im_state_buttons(im_navigation_view *ctl, uint32_t now_ms) {
     static const im_nav_part parts[4] = {IM_NAV_PART_BACK, IM_NAV_PART_TOGGLE, IM_NAV_PART_SEARCH_BUTTON, IM_NAV_PART_OVERFLOW};
     for (int i = 0; i < 4; i++) {
         const bool hot = ctl->hot == parts[i];
@@ -1013,8 +1061,9 @@ static bool settle_badges(im_navigation_view *ctl) {
             im_nav_watch w;
             im_nav_watch_begin(ctl, &w);
             const uint32_t turn = ctl->turn;
-            (void)im_info_badge_attach(badge, at, IM_INFO_BADGE_TOP_START, none);
+            const bool stands = im_info_badge_attach(badge, at, IM_INFO_BADGE_TOP_START, none);
             if (!im_nav_lives(ctl, &w)) return false;
+            if (!stands) ctl->short_of = true;
             if (turn != ctl->turn) return true;
         }
     }
@@ -1088,10 +1137,12 @@ static void settle_tip(im_navigation_view *ctl, uint32_t now_ms) {
 /* The last thing that is done with the view in every call. */
 static void settle(im_navigation_view *ctl, uint32_t now_ms) {
     ctl->clock = now_ms;
+    /* A flyout goes with what it hangs from: another width can take the button for the rest away, or put its entry behind that button. */
+    if (ctl->laid_out && ctl->flyout != IM_NAV_NO_FLYOUT && empty(ctl->parts.popup) && (!close_flyout(ctl, now_ms) || !keep_focus(ctl, now_ms))) return;
     if (ctl->pressed != IM_NAV_PART_NONE && ctl->pressed != IM_NAV_PART_ITEM && !im_nav_part_on(ctl, ctl->pressed)) ctl->pressed = IM_NAV_PART_NONE;
     follow_mark(ctl, now_ms);
     look_under_pointer(ctl);
-    settle_buttons(ctl, now_ms);
+    im_state_buttons(ctl, now_ms);
     settle_tip(ctl, now_ms);
     if (settle_badges(ctl)) (void)im_nav_sync(ctl);
 }
@@ -1448,7 +1499,7 @@ bool im_navigation_view_init(im_navigation_view *ctl, const im_palette *palette,
     if (!palette || !fonts || !fonts->body || !fonts->semibold || !alloc.alloc || !alloc.free) return false;
     ctl->fonts = *fonts;
     ctl->alloc = alloc;
-    ctl->flyout_edge = im_value(palette, IM_VALUE_FlyoutBorderThemeThickness)[0];
+    ctl->sizes = sizes_of(palette);
     ctl->open_length = DIP(320);
     ctl->compact_length = DIP(48);
     ctl->compact_from = DIP(641);
@@ -1579,12 +1630,18 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
         it->text = copied(&text, e->text ? e->text : NULL);
         if (!it->text) it->text = "";
         it->automation_id = copied(&text, e->automation_id);
-        const int32_t was = im_nav_find(ctl, e->id);
-        if (was >= 0) {
-            it->peer = ctl->items[was].peer;
-            ctl->items[was].peer = IM_PEER_NONE;
-        }
         last_at = (int32_t)i;
+        /* What is seen at once is measured before anything of the old row goes. */
+        if (ctl->laid_out && (im_nav_top(ctl) ? !e->depth || ctl->flyout != IM_NAV_NO_FLYOUT : ctl->flyout >= 0) && (it->width = text_width(ctl, it->text, it->kind == IM_NAV_HEADER)) < 0) {
+            a.free(a.ctx, block, size);
+            return false;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        const int32_t was = im_nav_find(ctl, items[i].id);
+        if (was < 0) continue;
+        items[i].peer = ctl->items[was].peer;
+        ctl->items[was].peer = IM_PEER_NONE;
     }
     empty_tip(ctl, now_ms);
     /* The numbers of what was chosen, expanded and in focus find their entries again. */
@@ -1616,10 +1673,11 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
         items[is].reopen = was[i].reopen;
     }
     ctl->chosen = im_nav_find(ctl, chosen);
+    if (ctl->chosen >= 0 && items[ctl->chosen].kind != IM_NAV_ITEM) ctl->chosen = -1;
     if (ctl->chosen >= 0) gone = -1;
     const int32_t had = ctl->focus_item;
     ctl->focus_item = im_nav_find(ctl, focus);
-    if (focus && ctl->focus_item < 0) ctl->focus_item = heir(ctl, was, were, had);
+    if (focus && !usable(ctl, ctl->focus_item)) ctl->focus_item = heir(ctl, was, were, had);
     ctl->pane_item = im_nav_find(ctl, pane);
     ctl->pinned = -1;
     ctl->pressed = ctl->pressed == IM_NAV_PART_ITEM ? IM_NAV_PART_NONE : ctl->pressed;
@@ -1628,6 +1686,7 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
     if (ctl->flyout >= 0) {
         ctl->flyout = im_nav_find(ctl, flyout);
         if (ctl->flyout < 0 || !im_nav_parent(ctl, ctl->flyout)) ctl->flyout = IM_NAV_NO_FLYOUT;
+        else if (items[ctl->flyout].disabled) items[ctl->flyout].expanded = false, ctl->flyout = IM_NAV_NO_FLYOUT;
     }
     /* Everything is in its new place before anybody can hear of it. */
     const bool lives = im_nav_forget_peers(ctl, was, were);
@@ -1659,6 +1718,7 @@ void im_navigation_view_set_pane(im_navigation_view *ctl, im_nav_pane pane, uint
     if (pane == IM_NAV_PANE_TOP && !close_pane(ctl, true, now_ms)) return;
     ctl->pane = pane;
     ctl->pinned = -1;
+    if (pane != IM_NAV_PANE_TOP) for (int32_t i = 0; i < ctl->count; i++) ctl->items[i].shut = false;
     ctl->stale = true;
     ctl->kept_shut = false;
     if (top || pane == IM_NAV_PANE_TOP) ctl->moving.on = false;
@@ -1726,7 +1786,7 @@ bool im_navigation_view_choose(im_navigation_view *ctl, uint32_t id, uint32_t no
     if (i == ctl->chosen) return true;
     if (!choose(ctl, i, i < 0 ? IM_NAV_WAY_ENTRANCE : way_to(ctl, i), now_ms)) return true;
     const int32_t is = im_nav_find(ctl, id);
-    if (is >= 0 && !im_nav_parent(ctl, is) && im_nav_over(ctl) && !close_pane(ctl, true, now_ms)) return true;
+    if (is >= 0 && is == ctl->chosen && !im_nav_parent(ctl, is) && im_nav_over(ctl) && !close_pane(ctl, true, now_ms)) return true;
     settle(ctl, now_ms);
     return true;
 }
@@ -1743,9 +1803,33 @@ bool im_navigation_view_expand(im_navigation_view *ctl, uint32_t id, bool expand
 bool im_navigation_view_activate(im_navigation_view *ctl, im_nav_part part, uint32_t id, uint32_t now_ms) {
     if (!ctl || !ctl->is_enabled || part <= IM_NAV_PART_NONE || part >= IM_NAV_PART_SEARCH) return false;
     const int32_t i = part == IM_NAV_PART_ITEM ? im_nav_find(ctl, id) : -1;
-    if (part == IM_NAV_PART_ITEM ? i < 0 || !focusable(ctl, i) : !im_nav_part_on(ctl, part)) return false;
+    if (part == IM_NAV_PART_ITEM ? !usable(ctl, i) : !im_nav_part_on(ctl, part)) return false;
     if (part == IM_NAV_PART_ITEM ? invoke(ctl, i, now_ms) : press_button(ctl, part, now_ms)) settle(ctl, now_ms);
     return true;
+}
+
+im_peer_result im_navigation_view_create_peer(im_navigation_view *ctl, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
+    if (!ctl || !tree || !out_id) return IM_PEER_ERR_INVALID;
+    *out_id = IM_PEER_NONE;
+    if (im_nav_has_peer(ctl) && ctl->peer_tree == tree) {
+        *out_id = ctl->peer_id;
+        return IM_PEER_OK;
+    }
+    const im_peer_desc desc = {
+        .role = IM_ROLE_CUSTOM, .state_flags = im_nav_peer_flags(ctl->is_enabled, false), .bounds = ctl->bounds, .inventory_id = IM_NAVIGATION_VIEW_INVENTORY_ID, /* WinUI's has no class name */
+        .pattern_mask = IM_PAT_SELECTION, .pattern_ops = &im_nav_view_ops, .pattern_ctx = ctl, .on_removed = im_nav_peer_gone,
+        .owner_tree = &ctl->peer_tree, .owner_id = &ctl->peer_id, /* set before a listener hears of it, which may end the view */
+    };
+    im_nav_watch watch;
+    im_nav_watch_begin(ctl, &watch);
+    im_nav_leave_peers(ctl); /* that of another tree */
+    im_peer_id id = IM_PEER_NONE;
+    const im_peer_result r = watch.ended ? IM_PEER_ERR_REMOVED : im_peer_create(tree, parent, &desc, &id);
+    if (!im_nav_lives(ctl, &watch)) return IM_PEER_ERR_REMOVED;
+    if (r != IM_PEER_OK) return r;
+    if (!im_nav_sync(ctl) || !im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
+    *out_id = id;
+    return IM_PEER_OK;
 }
 
 void im_navigation_view_set_enabled(im_navigation_view *ctl, bool enabled, uint32_t now_ms) {
@@ -1795,11 +1879,8 @@ void im_navigation_view_set_appearance(im_navigation_view *ctl, const im_appeara
         ctl->text_scale = scale;
         measure_again(ctl);
     }
-    const im_fixed edge = im_value(&look->palette, IM_VALUE_FlyoutBorderThemeThickness)[0];
-    if (edge != ctl->flyout_edge) {
-        ctl->flyout_edge = edge;
-        ctl->stale = true;
-    }
+    ctl->sizes = sizes_of(&look->palette);
+    ctl->stale = true;
     ctl->reduced_motion = look->reduced_animation;
     if (ctl->reduced_motion) ctl->marking.on = false;
     if (ctl->reduced_motion && !arrived(ctl)) return;
@@ -1880,7 +1961,7 @@ void im_navigation_view_set_focus(im_navigation_view *ctl, bool focus, im_nav_pa
 bool im_navigation_view_focus(im_navigation_view *ctl, im_nav_part part, uint32_t id, bool seen, uint32_t now_ms) {
     if (!ctl || !ctl->is_enabled || part <= IM_NAV_PART_NONE || part >= IM_NAV_PART_SEARCH) return false;
     const int32_t i = part == IM_NAV_PART_ITEM ? im_nav_find(ctl, id) : -1;
-    if (part == IM_NAV_PART_ITEM ? i < 0 || carrier(ctl, i) != i || !focusable(ctl, i) : !im_nav_part_on(ctl, part)) return false;
+    if (part == IM_NAV_PART_ITEM ? !usable(ctl, i) || carrier(ctl, i) != i : !im_nav_part_on(ctl, part)) return false;
     if (focus_on(ctl, part, i, seen, false, now_ms)) settle(ctl, now_ms);
     return true;
 }
@@ -1910,6 +1991,12 @@ bool im_navigation_view_step(im_navigation_view *ctl, uint32_t now_ms) {
         if (!arrived(ctl) || (left && !arrange(ctl, now_ms))) return false;
         scrolled = true;
     }
+    if (ctl->short_of) {
+        ctl->short_of = false;
+        ctl->stale = true;
+        if (!arrange(ctl, now_ms) || !keep_focus(ctl, now_ms)) return false;
+        scrolled = true;
+    }
     if (scrolled || (scrolls && !im_nav_scrolls(ctl))) {
         im_nav_watch w;
         im_nav_watch_begin(ctl, &w);
@@ -1920,5 +2007,5 @@ bool im_navigation_view_step(im_navigation_view *ctl, uint32_t now_ms) {
         (void)im_tooltip_step_timers(ctl->tip, now_ms);
         busy = busy || ctl->tip->is_pending || (ctl->tip->is_open && (!ctl->tip->pointer_over_owner || im_tooltip_open_progress(ctl->tip, now_ms) < IM_ONE));
     }
-    return busy || ctl->marking.on || ctl->moving.on;
+    return busy || ctl->marking.on || ctl->moving.on || ctl->short_of;
 }

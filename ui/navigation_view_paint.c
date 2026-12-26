@@ -238,9 +238,7 @@ static bool draw_item(const nav_paint *p, int list, int32_t row) {
         (void)im_engine_states_go_to(sm, chevrons[state][it->expanded], p->now_ms);
         /* WinUI's is a moving symbol and no letter: in a contrast theme it has the colour of its state and nothing behind it. */
         const uint32_t ink = im_engine_states_sample_color(sm, "ExpandCollapseChevronIcon", "Foreground", p->now_ms, ink_of(s, IM_BRUSH_NavigationViewItemForeground));
-        im_rect in = at.chevron;
-        if (top && !wide) in.right -= DIP(8); /* TopNavigationViewItemOnOverflowExpandChevronPadding */
-        ok = draw_icon(p, it->expanded ? IM_ICON_CHEVRON_UP_SMALL : IM_ICON_CHEVRON_DOWN_SMALL, own_pixels(p, in), DIP(12), faded(ink, opacity), false);
+        ok = draw_icon(p, it->expanded ? IM_ICON_CHEVRON_UP_SMALL : IM_ICON_CHEVRON_DOWN_SMALL, own_pixels(p, at.chevron), DIP(12), faded(ink, opacity), false);
     }
     if (ok && !empty(at.badge)) ok = im_info_badge_draw(it->badge, s);
     return ok;
@@ -444,7 +442,7 @@ static bool draw_flyout(const nav_paint *p) {
     im_surface *s = p->s;
     if (empty(ctl->parts.popup)) return true;
     const im_rect r = own_pixels(p, ctl->parts.popup);
-    const im_fixed round = corner(s, IM_VALUE_OverlayCornerRadius), one = line_width(s, ctl->flyout_edge);
+    const im_fixed round = corner(s, IM_VALUE_OverlayCornerRadius), one = line_width(s, ctl->sizes.flyout_edge);
     bool ok = im_shadow_draw(s, &ctl->shadow, r, round_by(round), FLYOUT_DEPTH);
     im_fill_argb(s, grown(r, -one), round_by(round > one / 2 ? round - one / 2 : 0), ink_of(s, IM_BRUSH_FlyoutPresenterBackground));
     im_stroke_argb(s, r, round_by(round), one, ink_of(s, IM_BRUSH_FlyoutBorderThemeBrush));

@@ -1,5 +1,6 @@
 /* A small program with places to go to: the pane follows the width of the window, or stands where the user wants it, and the way back is kept. */
 #include "navigation_view.h"
+#include "ui/controls/navigation_view.h"
 #include "layer.h"
 #include "resources.h"
 #include "text.h"
@@ -332,7 +333,7 @@ static bool point(im_navigation_view *view, const gallery_nav_look *look, im_fix
 }
 
 bool gallery_page_navigation_view(im_surface *surface, im_rect bounds, const im_nav_fonts *fonts, im_allocator alloc, const gallery_nav_look *look,
-                                  bool (*inspect)(im_navigation_view *view, IM_CONTEXT void *ctx), IM_CONTEXT void *ctx) {
+                                  gallery_nav_inspect *inspect, IM_CONTEXT void *ctx) {
     im_navigation_view view;
     im_info_badge badge;
     if (!im_navigation_view_init(&view, &surface->palette, fonts, alloc)) return false;

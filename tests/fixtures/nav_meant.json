@@ -1,0 +1,366 @@
+{
+ "places Left rich": {
+  "4": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "5": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "6": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "7": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "13": {"MenuItemsScrollViewer": "0 156 320 286", "VisualItemsSeparator": null}
+ },
+ "places LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"},
+  "8": {"focus": "Other"},
+  "9": {"focus": "Other"},
+  "10": {"focus": "Other"},
+  "11": {"focus": "Other"},
+  "12": {"focus": "Other"},
+  "13": {"focus": "Other"},
+  "14": {"focus": "Other"},
+  "15": {"focus": "Other"},
+  "16": {"focus": "Other"},
+  "17": {"focus": "Other"},
+  "18": {"focus": "Other"}
+ },
+ "places LeftCompact rich": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"},
+  "8": {"focus": "Other"},
+  "9": {"focus": "Other"},
+  "10": {"focus": "Other"},
+  "11": {"focus": "Other"},
+  "12": {"focus": "Other"},
+  "13": {"focus": "Other"},
+  "14": {"MenuItemsScrollViewer": "0 156 320 286", "VisualItemsSeparator": null, "focus": "Other"},
+  "15": {"focus": "Other"},
+  "16": {"focus": "Other"},
+  "17": {"focus": "Other"},
+  "18": {"focus": "Other"}
+ },
+ "places LeftMinimal": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "6": {"EVENTS": "Expanding Sent"},
+  "8": {"EVENTS": "Collapsed Sent"},
+  "13": {"Sent.SelectionIndicator": "35 216 3 16", "focus": "Other"},
+  "14": {"Mail.SelectionIndicator": "4 136 3 16", "focus": "Other"},
+  "15": {"EVENTS": "", "Mail.SelectionIndicator": "4 136 3 16", "focus": "Other", "selected": "Archive"},
+  "16": {"Mail.SelectionIndicator": "4 132 3 16", "focus": "Other", "selected": "Archive"},
+  "17": {"selected": "Archive"},
+  "18": {"selected": "Archive"}
+ },
+ "places LeftMinimal rich": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "6": {"EVENTS": "Expanding Sent"},
+  "8": {"EVENTS": "Collapsed Sent"},
+  "13": {"Sent.SelectionIndicator": "35 288 3 16", "focus": "Other"},
+  "14": {"Mail.SelectionIndicator": "4 208 3 16", "focus": "Other"},
+  "15": {"EVENTS": "", "Mail.SelectionIndicator": "4 208 3 16", "focus": "Other", "selected": "Archive"},
+  "16": {"Mail.SelectionIndicator": "4 208 3 16", "focus": "Other", "selected": "Archive"},
+  "17": {"selected": "Archive"},
+  "18": {"selected": "Archive"}
+ },
+ "places Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"}
+ },
+ "places Top rich": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "2": {"EVENTS": "Expanding Mail"},
+  "3": {"EVENTS": "Collapsed Mail"},
+  "5": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48 selected", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3", "PaneTitleTextBlock": null, "TopNavOverflowButton": "202 4 40 40"},
+  "7": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48 selected", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3", "PaneTitleTextBlock": null, "TopNavOverflowButton": "202 4 40 40"}
+ },
+ "widths": {
+  "0": {"EVENTS": "DisplayModeChanged Expanded", "TogglePaneButton": "0 44 48 40"},
+  "1": {"TogglePaneButton": "0 44 48 40"},
+  "2": {"TogglePaneButton": "0 44 48 40"}
+ },
+ "widths rich": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"}
+ },
+ "widths opened": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"},
+  "8": {"focus": "Other"},
+  "9": {"focus": "Other"}
+ },
+ "modes": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "2": {"EVENTS": ""},
+  "5": {"EVENTS": "", "Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3 opacity 0", "Off": "319 0 110 48", "Off.ContentPresenter": "359 14.69 54 18.62", "Off.IconBox": "335 16 16 16", "Off.LayoutRoot": "323 2 102 44", "Off.SelectionIndicator": "366 39 16 3 opacity 0", "TopNavOverflowButton": "429 4 40 40"},
+  "10": {"FooterItemsScrollViewer": "0 476 60 80", "Help": "0 476 60 40", "Help.LayoutRoot": "4 478 52 36", "Home": "0 84 60 40 selected", "Home.LayoutRoot": "4 86 52 36", "ItemsContainerGrid": "0 84 60 472", "Line": "0 164 60 8", "Line.SeparatorLine": "0 167 60 1", "Mail": "0 124 60 40", "Mail.LayoutRoot": "4 126 52 36", "MenuItemsScrollViewer": "0 84 60 388", "Off": "0 172 60 40", "Off.LayoutRoot": "4 174 52 36 opacity 0.3", "Plain": "0 212 60 40", "Plain.ContentPresenter": "12 222.69 44 18.62", "Plain.LayoutRoot": "4 214 52 36", "SettingsItem": "0 516 60 40", "SettingsItem.LayoutRoot": "4 518 52 36", "TogglePaneButton": "0 44 60 40"},
+  "11": {"focus": "Other"},
+  "12": {"focus": "Other"},
+  "13": {"focus": "Other"},
+  "14": {"focus": "Other"},
+  "15": {"focus": "Other"},
+  "16": {"focus": "Other"}
+ },
+ "keys Left": {
+  "30": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "31": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "32": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "33": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "34": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "35": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "36": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "37": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "38": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "39": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "40": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "41": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "42": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "43": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "44": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "45": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "46": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"}
+ },
+ "keys LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"}
+ },
+ "keys Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "19": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40"},
+  "20": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "21": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "22": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "23": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "24": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "25": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "26": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "27": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "28": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "29": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail"},
+  "30": {"EVENTS": "ItemInvoked Mail EntranceNavigationTransitionInfo; Expanding Mail", "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "31": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Sent", "selected": "Mail"},
+  "32": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Sent", "selected": "Mail"},
+  "33": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Sent", "selected": "Mail"},
+  "34": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "35": {"EVENTS": "ItemInvoked Inbox FromRight; SelectionChanged Inbox FromRight; Collapsed Mail", "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail", "selected": "Inbox"},
+  "36": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail", "selected": "Inbox"},
+  "37": {"EVENTS": "ItemInvoked Mail FromRight; SelectionChanged Mail FromRight; Expanding Mail", "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "38": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Sent", "selected": "Mail"},
+  "39": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "40": {"EVENTS": "Collapsed Mail", "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail", "selected": "Mail"},
+  "41": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Mail": "44 0 109 48 selected", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "SettingsItem": "656 0 40 48", "SettingsItem.SelectionIndicator": "668 39 16 3 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Mail", "selected": "Mail"},
+  "42": {"EVENTS": "ItemInvoked Mail EntranceNavigationTransitionInfo; Expanding Mail", "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "43": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "44": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "45": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"},
+  "46": {"Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "Inbox": "45 51 113 36", "Inbox.ContentPresenter": "89 59.69 35 18.62", "Inbox.IconBox": "61 61 16 16", "Inbox.LayoutRoot": "45 51 113 36", "Inbox.SelectionIndicator": "49 57 2 24 opacity 0", "Mail": "44 0 109 48 selected expanded", "Mail.ContentPresenter": "84 14.69 27 18.62", "Mail.ExpandCollapseChevron": "107 2 40 44", "Mail.ExpandCollapseChevronIcon": "121 18 12 12", "Mail.IconBox": "60 16 16 16", "Mail.InfoBadgePresenter": "131 10 16 16", "Mail.LayoutRoot": "48 2 101 44", "Mail.SelectionIndicator": "90.5 39 16 3", "Sent": "45 87 113 36", "Sent.ContentPresenter": "61 95.69 35 18.62", "Sent.ExpandCollapseChevron": "112 87 40 36", "Sent.ExpandCollapseChevronIcon": "126 99 12 12", "Sent.LayoutRoot": "45 87 113 36", "Sent.SelectionIndicator": "49 93 2 24 opacity 0", "TopNavOverflowButton": "153 4 40 40", "focus": "Inbox", "selected": "Mail"}
+ },
+ "keys minimal": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "10": {"EVENTS": "PaneClosing", "FooterItemsScrollViewer": null, "Group.HeaderText": null, "Help": "away", "Help.ContentPresenter": null, "Help.IconBox": null, "Help.LayoutRoot": null, "Help.SelectionIndicator": null, "Home": "away", "Home.ContentPresenter": null, "Home.IconBox": null, "Home.LayoutRoot": null, "Home.SelectionIndicator": null, "ItemsContainerGrid": null, "Line": "away", "Line.SeparatorLine": null, "Mail": "away", "Mail.ContentPresenter": null, "Mail.ExpandCollapseChevron": null, "Mail.ExpandCollapseChevronIcon": null, "Mail.IconBox": null, "Mail.InfoBadgePresenter": null, "Mail.LayoutRoot": null, "Mail.SelectionIndicator": null, "MenuItemsScrollViewer": null, "NavigationViewBackButton": "4 6 40 36", "Off": "away", "Off.ContentPresenter": null, "Off.IconBox": null, "Off.LayoutRoot": null, "Off.SelectionIndicator": null, "Plain": "away", "Plain.ContentPresenter": null, "Plain.LayoutRoot": null, "Plain.SelectionIndicator": null, "SettingsItem": "away", "SettingsItem.ContentPresenter": null, "SettingsItem.IconBox": null, "SettingsItem.LayoutRoot": null, "SettingsItem.SelectionIndicator": null, "TogglePaneButton": "40 4 48 40", "focus": "TogglePaneButton", "open": "no"},
+  "11": {"EVENTS": "PaneOpening"}
+ },
+ "keys in a top list": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"Page": "0 49 260 511"},
+  "2": {"Page": "0 49 260 511"},
+  "3": {"Page": "0 49 260 511"},
+  "4": {"Page": "0 49 260 511"},
+  "5": {"Page": "0 49 260 511"},
+  "6": {"Help": "226 0 85 48", "Help.ContentPresenter": "266 14.69 29 18.62", "Help.IconBox": "242 16 16 16", "Help.LayoutRoot": "230 2 77 44", "Help.SelectionIndicator": "260.5 39 16 3 opacity 0", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Page": "0 49 260 511", "Plain": "away", "Plain.ContentPresenter": null, "Plain.LayoutRoot": null, "Plain.SelectionIndicator": null, "SettingsItem": "311 0 40 48", "SettingsItem.IconBox": "323 16 16 16", "SettingsItem.LayoutRoot": "313 6 36 36", "SettingsItem.SelectionIndicator": "323 39 16 3 opacity 0", "TopNavOverflowButton": "138 4 40 40"},
+  "7": {"Help": "226 0 85 48", "Help.ContentPresenter": "266 14.69 29 18.62", "Help.IconBox": "242 16 16 16", "Help.LayoutRoot": "230 2 77 44", "Help.SelectionIndicator": "260.5 39 16 3 opacity 0", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Page": "0 49 260 511", "Plain": "away", "Plain.ContentPresenter": null, "Plain.LayoutRoot": null, "Plain.SelectionIndicator": null, "SettingsItem": "311 0 40 48", "SettingsItem.IconBox": "323 16 16 16", "SettingsItem.LayoutRoot": "313 6 36 36", "SettingsItem.SelectionIndicator": "323 39 16 3 opacity 0", "TopNavOverflowButton": "138 4 40 40"},
+  "8": {"Group": "19 51 158 40", "Group.HeaderText": "31 61.69 134 18.62", "Help": "226 0 85 48", "Help.ContentPresenter": "266 14.69 29 18.62", "Help.IconBox": "242 16 16 16", "Help.LayoutRoot": "230 2 77 44", "Help.SelectionIndicator": "260.5 39 16 3 opacity 0", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "19 127 158 8", "Line.SeparatorLine": "19 130 158 1", "Mail": "19 91 158 36", "Mail.ContentPresenter": "63 99.69 36 18.62", "Mail.ExpandCollapseChevron": "131 91 40 36", "Mail.ExpandCollapseChevronIcon": "145 103 12 12", "Mail.IconBox": "35 101 16 16", "Mail.InfoBadgePresenter": "119 101 16 16", "Mail.LayoutRoot": "19 91 158 36", "Mail.SelectionIndicator": "23 97 2 24 opacity 0", "Off": "19 135 158 36", "Off.ContentPresenter": "63 143.69 80 18.62", "Off.IconBox": "35 145 16 16", "Off.LayoutRoot": "19 135 158 36", "Off.SelectionIndicator": "23 141 2 24 opacity 0", "Page": "0 49 260 511", "Plain": "19 171 158 36 selected", "Plain.ContentPresenter": "35 179.69 108 18.62", "Plain.LayoutRoot": "19 171 158 36", "Plain.SelectionIndicator": "23 177 2 24", "SettingsItem": "311 0 40 48", "SettingsItem.IconBox": "323 16 16 16", "SettingsItem.LayoutRoot": "313 6 36 36", "SettingsItem.SelectionIndicator": "323 39 16 3 opacity 0", "TopNavOverflowButton": "138 4 40 40", "focus": "Mail"}
+ },
+ "mouse Left": {
+  "3": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "5": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "6": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "7": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "8": {"focus": "Mail"},
+  "9": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8", "focus": "Mail"},
+  "10": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8", "focus": "Mail"},
+  "11": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8", "focus": "Mail"},
+  "12": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "13": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "14": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "18": {"MenuItemsScrollViewer": "0 156 320 286", "VisualItemsSeparator": null}
+ },
+ "mouse LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "6": {"focus": "Other"},
+  "8": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "9": {"focus": "Mail"},
+  "11": {"focus": "Home"},
+  "13": {"Home.SelectionIndicator": "4 168 3 16", "Mail.SelectionIndicator": "4 208 3 16 opacity 0"},
+  "14": {"Home.SelectionIndicator": "4 168 3 16", "Mail.SelectionIndicator": "4 248 3 16 opacity 0"}
+ },
+ "mouse Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "6": {"focus": "Other"}
+ },
+ "refused": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "TogglePaneButton"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"},
+  "8": {"focus": "TogglePaneButton"},
+  "10": {"focus": "TogglePaneButton"},
+  "11": {"EVENTS": "SelectionChanged Help EntranceNavigationTransitionInfo", "focus": "TogglePaneButton"},
+  "12": {"focus": "TogglePaneButton"},
+  "13": {"focus": "TogglePaneButton"},
+  "14": {"focus": "TogglePaneButton"},
+  "15": {"focus": "TogglePaneButton"},
+  "16": {"focus": "TogglePaneButton"},
+  "17": {"focus": "TogglePaneButton"},
+  "18": {"focus": "TogglePaneButton"},
+  "19": {"focus": "TogglePaneButton"},
+  "20": {"focus": "TogglePaneButton"}
+ },
+ "overflow none": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "10": {"Page": "0 49 300 251"},
+  "11": {"Page": "0 49 200 251"},
+  "12": {"Page": "0 49 120 251"},
+  "13": {"Page": "0 49 200 251"},
+  "14": {"Page": "0 49 300 251"},
+  "27": {"focus": "Item7"},
+  "29": {"focus": "Item8"},
+  "30": {"focus": "Item8"},
+  "32": {"focus": "TopNavOverflowButton"},
+  "33": {"focus": "TopNavOverflowButton"}
+ },
+ "overflow Item6": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "11": {"Item1": "44 0 76 48", "Item1.ContentPresenter": "60 14.69 44 18.62", "Item1.LayoutRoot": "48 2 68 44", "Item1.SelectionIndicator": "74 39 16 3 opacity 0", "Item6": "away", "Item6.ContentPresenter": null, "Item6.IconBox": null, "Item6.LayoutRoot": null, "Item6.SelectionIndicator": null, "Page": "0 49 300 251", "SettingsItem": "256 0 40 48", "SettingsItem.IconBox": "268 16 16 16", "SettingsItem.LayoutRoot": "258 6 36 36", "SettingsItem.SelectionIndicator": "268 39 16 3 opacity 0", "TopNavOverflowButton": "120 4 40 40"},
+  "12": {"Item1": "44 0 76 48", "Item1.ContentPresenter": "60 14.69 44 18.62", "Item1.LayoutRoot": "48 2 68 44", "Item1.SelectionIndicator": "74 39 16 3 opacity 0", "Item6": "away", "Item6.ContentPresenter": null, "Item6.IconBox": null, "Item6.LayoutRoot": null, "Item6.SelectionIndicator": null, "Page": "0 49 200 251", "SettingsItem": "208 0 40 48", "SettingsItem.IconBox": "220 16 16 16", "SettingsItem.LayoutRoot": "210 6 36 36", "SettingsItem.SelectionIndicator": "220 39 16 3 opacity 0", "TopNavOverflowButton": "120 4 40 40"},
+  "13": {"Item1": "44 0 76 48", "Item1.ContentPresenter": "60 14.69 44 18.62", "Item1.LayoutRoot": "48 2 68 44", "Item1.SelectionIndicator": "74 39 16 3 opacity 0", "Item6": "away", "Item6.ContentPresenter": null, "Item6.IconBox": null, "Item6.LayoutRoot": null, "Item6.SelectionIndicator": null, "Page": "0 49 120 251", "SettingsItem": "208 0 40 48", "SettingsItem.IconBox": "220 16 16 16", "SettingsItem.LayoutRoot": "210 6 36 36", "SettingsItem.SelectionIndicator": "220 39 16 3 opacity 0", "TopNavOverflowButton": "120 4 40 40"},
+  "14": {"Item1": "44 0 76 48", "Item1.ContentPresenter": "60 14.69 44 18.62", "Item1.LayoutRoot": "48 2 68 44", "Item1.SelectionIndicator": "74 39 16 3 opacity 0", "Item6": "away", "Item6.ContentPresenter": null, "Item6.IconBox": null, "Item6.LayoutRoot": null, "Item6.SelectionIndicator": null, "Page": "0 49 200 251", "SettingsItem": "208 0 40 48", "SettingsItem.IconBox": "220 16 16 16", "SettingsItem.LayoutRoot": "210 6 36 36", "SettingsItem.SelectionIndicator": "220 39 16 3 opacity 0", "TopNavOverflowButton": "120 4 40 40"},
+  "15": {"Item1": "44 0 76 48", "Item1.ContentPresenter": "60 14.69 44 18.62", "Item1.LayoutRoot": "48 2 68 44", "Item1.SelectionIndicator": "74 39 16 3 opacity 0", "Item6": "away", "Item6.ContentPresenter": null, "Item6.IconBox": null, "Item6.LayoutRoot": null, "Item6.SelectionIndicator": null, "Page": "0 49 300 251", "SettingsItem": "256 0 40 48", "SettingsItem.IconBox": "268 16 16 16", "SettingsItem.LayoutRoot": "258 6 36 36", "SettingsItem.SelectionIndicator": "268 39 16 3 opacity 0", "TopNavOverflowButton": "120 4 40 40"},
+  "28": {"focus": "Item7"},
+  "30": {"focus": "Item8"},
+  "31": {"focus": "Item8"},
+  "33": {"focus": "TopNavOverflowButton"},
+  "34": {"focus": "TopNavOverflowButton"}
+ },
+ "moves the pane": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"},
+  "8": {"focus": "Other"}
+ },
+ "moves Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "4": {"EVENTS": "SelectionChanged Plain FromRight", "Off": "away", "Off.ContentPresenter": null, "Off.IconBox": null, "Off.LayoutRoot": null, "Off.SelectionIndicator": null, "Plain": "319 0 140 48 selected", "Plain.ContentPresenter": "335 14.69 108 18.62", "Plain.LayoutRoot": "323 2 132 44", "Plain.SelectionIndicator": "381 39 16 3", "TopNavOverflowButton": "459 4 40 40"},
+  "5": {"EVENTS": "SelectionChanged Home FromLeft", "Off": "away", "Off.ContentPresenter": null, "Off.IconBox": null, "Off.LayoutRoot": null, "Off.SelectionIndicator": null, "Plain": "319 0 140 48", "Plain.ContentPresenter": "335 14.69 108 18.62", "Plain.LayoutRoot": "323 2 132 44", "Plain.SelectionIndicator": "381 39 16 3 opacity 0", "TopNavOverflowButton": "459 4 40 40"},
+  "6": {"Off": "away", "Off.ContentPresenter": null, "Off.IconBox": null, "Off.LayoutRoot": null, "Off.SelectionIndicator": null, "Plain": "319 0 140 48", "Plain.ContentPresenter": "335 14.69 108 18.62", "Plain.LayoutRoot": "323 2 132 44", "Plain.SelectionIndicator": "381 39 16 3 opacity 0", "TopNavOverflowButton": "459 4 40 40"},
+  "7": {"Off": "away", "Off.ContentPresenter": null, "Off.IconBox": null, "Off.LayoutRoot": null, "Off.SelectionIndicator": null, "Plain": "319 0 140 48", "Plain.ContentPresenter": "335 14.69 108 18.62", "Plain.LayoutRoot": "323 2 132 44", "Plain.SelectionIndicator": "381 39 16 3 opacity 0", "TopNavOverflowButton": "459 4 40 40"}
+ },
+ "told Left": {
+  "3": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "4": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"}
+ },
+ "told LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "7": {"focus": "Other"}
+ },
+ "told Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"}
+ },
+ "long open": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "3": {"focus": "Other"},
+  "4": {"focus": "Other"},
+  "5": {"focus": "Other"},
+  "6": {"focus": "Other"},
+  "20": {"focus": "F1"}
+ },
+ "long closed": {
+  "20": {"focus": "F1"}
+ },
+ "widths LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"}
+ },
+ "widths LeftMinimal": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"}
+ },
+ "widths Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "4": {"Page": "0 49 200 511"}
+ },
+ "right to left Left": {
+  "7": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "8": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "9": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "10": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "11": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"}
+ },
+ "right to left LeftCompact": {
+  "0": {"EVENTS": "DisplayModeChanged Compact"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "7": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "8": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "9": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "10": {"MenuItemsScrollViewer": "0 156 320 276", "VisualItemsSeparator": "0 432 320 8"},
+  "11": {"focus": "Mail"}
+ },
+ "right to left LeftMinimal": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"focus": "Other"},
+  "2": {"focus": "Other"},
+  "11": {"focus": "TogglePaneButton"}
+ },
+ "right to left Top": {
+  "0": {"EVENTS": "DisplayModeChanged Minimal"},
+  "1": {"EVENTS": "", "Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3 opacity 0", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "2": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "3": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "4": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "focus": "Home", "open": "no"},
+  "5": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "6": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "7": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Inbox": "203 51 113 36", "Inbox.ContentPresenter": "247 59.69 35 18.62", "Inbox.IconBox": "219 61 16 16", "Inbox.LayoutRoot": "203 51 113 36", "Inbox.SelectionIndicator": "207 57 2 24 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected expanded", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "Sent": "203 87 113 36", "Sent.ContentPresenter": "219 95.69 35 18.62", "Sent.ExpandCollapseChevron": "270 87 40 36", "Sent.ExpandCollapseChevronIcon": "284 99 12 12", "Sent.LayoutRoot": "203 87 113 36", "Sent.SelectionIndicator": "207 93 2 24 opacity 0", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "8": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Inbox": "203 51 113 36", "Inbox.ContentPresenter": "247 59.69 35 18.62", "Inbox.IconBox": "219 61 16 16", "Inbox.LayoutRoot": "203 51 113 36", "Inbox.SelectionIndicator": "207 57 2 24 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected expanded", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "Sent": "203 87 113 36", "Sent.ContentPresenter": "219 95.69 35 18.62", "Sent.ExpandCollapseChevron": "270 87 40 36", "Sent.ExpandCollapseChevronIcon": "284 99 12 12", "Sent.LayoutRoot": "203 87 113 36", "Sent.SelectionIndicator": "207 93 2 24 opacity 0", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "9": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Inbox": "203 51 113 36", "Inbox.ContentPresenter": "247 59.69 35 18.62", "Inbox.IconBox": "219 61 16 16", "Inbox.LayoutRoot": "203 51 113 36", "Inbox.SelectionIndicator": "207 57 2 24 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected expanded", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "Sent": "203 87 113 36", "Sent.ContentPresenter": "219 95.69 35 18.62", "Sent.ExpandCollapseChevron": "270 87 40 36", "Sent.ExpandCollapseChevronIcon": "284 99 12 12", "Sent.LayoutRoot": "203 87 113 36", "Sent.SelectionIndicator": "207 93 2 24 opacity 0", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "10": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Inbox": "203 51 113 36", "Inbox.ContentPresenter": "247 59.69 35 18.62", "Inbox.IconBox": "219 61 16 16", "Inbox.LayoutRoot": "203 51 113 36", "Inbox.SelectionIndicator": "207 57 2 24 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected expanded", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "Sent": "203 87 113 36", "Sent.ContentPresenter": "219 95.69 35 18.62", "Sent.ExpandCollapseChevron": "270 87 40 36", "Sent.ExpandCollapseChevronIcon": "284 99 12 12", "Sent.LayoutRoot": "203 87 113 36", "Sent.SelectionIndicator": "207 93 2 24 opacity 0", "TopNavOverflowButton": "319 4 40 40", "open": "no"},
+  "11": {"Group": "138 0 64 48", "Group.HeaderText": "150 14.69 40 18.62", "Home": "44 0 94 48", "Home.ContentPresenter": "84 14.69 38 18.62", "Home.IconBox": "60 16 16 16", "Home.LayoutRoot": "48 2 86 44", "Home.SelectionIndicator": "83 39 16 3 opacity 0", "Line": "311 0 8 48", "Line.SeparatorLine": "314 12 1 24", "Mail": "202 0 109 48 selected", "Mail.ContentPresenter": "242 14.69 27 18.62", "Mail.ExpandCollapseChevron": "265 2 40 44", "Mail.ExpandCollapseChevronIcon": "279 18 12 12", "Mail.IconBox": "218 16 16 16", "Mail.InfoBadgePresenter": "289 10 16 16", "Mail.LayoutRoot": "206 2 101 44", "Mail.SelectionIndicator": "248.5 39 16 3", "NavigationViewBackButton": "4 6 40 36", "TopNavOverflowButton": "319 4 40 40", "open": "no"}
+ },
+ "ends elsewhere": {
+  "2": {"focus": "Home"}
+ }
+}

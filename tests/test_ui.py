@@ -2264,6 +2264,19 @@ class TemplateCompiler(unittest.TestCase):
             "ListViewBase": "using:Microsoft.UI.Xaml.Controls",
             "Canvas": "using:Microsoft.UI.Xaml.Controls",
             "AnimatedIcon": "using:Microsoft.UI.Xaml.Controls",
+            "SplitView": "using:Microsoft.UI.Xaml.Controls",
+            "ItemsRepeater": "using:Microsoft.UI.Xaml.Controls",
+            "ItemsRepeaterScrollHost": "using:Microsoft.UI.Xaml.Controls",
+            "StackLayout": "using:Microsoft.UI.Xaml.Controls",
+            "Flyout": "using:Microsoft.UI.Xaml.Controls",
+            "FlyoutPresenter": "using:Microsoft.UI.Xaml.Controls",
+            "ToolTip": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationView": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItem": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItemHeader": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItemSeparator": "using:Microsoft.UI.Xaml.Controls",
+            "FlyoutBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "NavigationViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ButtonBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
@@ -3644,7 +3657,9 @@ class ReferenceHarness(unittest.TestCase):
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
                                "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
-                               "CalendarViewDayItem", "TextBlock", "NumberBox")
+                               "CalendarViewDayItem", "TextBlock", "NumberBox", "FlyoutPresenter",
+                               "NavigationView", "NavigationViewItem", "NavigationViewItemHeader",
+                               "NavigationViewItemPresenter", "NavigationViewItemSeparator")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4888,7 +4903,8 @@ class Drawing(unittest.TestCase):
                 shown = Counter(c & 0xFFFFFF for c in struct.unpack(f"<{len(seen[name]) // 4}I", seen[name]))
                 self.assertNotIn(0x8080FF, shown)
                 if "-minimal-Contrast" not in name and "-top-full" not in name and "-rtl-top" not in name:  # which have signs and a chosen entry only
-                    self.assertGreater(shown[0x23A567], 50)
+                    # At the top the entries are words side by side, and their thin letters have few pixels of the full colour.
+                    self.assertGreater(shown[0x23A567], 10 if "-top" in name or "-more" in name else 50)
         # A comparison of a picture with itself passes, and with one that lacks something it does not.
         row = next(r for r in rows if r["id"] == "navigation_view-hovered-Dark-100")
         right, box = seen[row["id"]], {"X": 0, "Y": 0, "Width": 420, "Height": 400}
@@ -12492,7 +12508,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 103 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 113 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

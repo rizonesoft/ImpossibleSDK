@@ -95,7 +95,7 @@ class Picture:
 
 def state(view):
     """What stands, without what one call told."""
-    return {k: v for k, v in view.is_.items() if k not in ("used", "done", "events", "heard", "now")}
+    return {k: v for k, v in view.is_.items() if k not in ("used", "done", "events", "heard", "now", "refused")}
 
 
 class Navigation(unittest.TestCase):
@@ -268,6 +268,40 @@ class Listeners(Navigation):
                 self.assertFalse(view.is_["open"])
 
 
+    def test_a_choice_in_an_event_of_the_pane_stops_nothing(self):
+        """A listener that chooses an entry while the pane closes or opens leaves the pane its way, this time and the next."""
+        for kind, name, act in ((CLOSING, "keys LeftCompact", lambda v: (v("give", ITEM, v.n("Home")), v.key("Escape"))), (CLOSING, "keys LeftCompact", lambda v: v.click("Page", 500, 300)),
+                                (CLOSING, "keys Left", lambda v: v.click("TogglePaneButton")), (COLLAPSED, "keys Left", lambda v: v("open", 0)), (CLOSED, "keys Left", lambda v: v("open", 0))):
+            with self.subTest(NAMES[kind], view=name):
+                view = self.view(name)
+                view("open", 1)
+                view("expand", view.n("Mail"), 1)
+                view("time", 700)
+                view.listen((kind, CHOOSE, view.n("Plain")))
+                view.events = []
+                act(view)
+                view("time", 700)
+                self.assertEqual((view.is_["open"], view.chosen()), (0, "Plain"))
+                self.assertEqual(sorted(one[0] for one in view.told() if one[0].startswith(("Pane", "Coll"))), ["Collapsed", "PaneClosed", "PaneClosing"])
+                for want in (1, 0, 1):
+                    view.click("TogglePaneButton")
+                    view("time", 700)
+                    self.assertEqual(view.is_["open"], want)
+        view = self.view("keys Left")
+        view("open", 0)
+        view("time", 700)
+        view.listen((OPENING, CHOOSE, view.n("Plain")))
+        view.click("TogglePaneButton")
+        view("time", 700)
+        self.assertEqual((view.is_["open"], view.chosen(), [one[0] for one in view.told() if one[0].startswith("Pane")]), (1, "Plain", ["PaneOpening", "PaneOpened"]))
+        view = self.view("mouse Top")
+        view.click("Mail")
+        view.listen((COLLAPSED, CHOOSE, view.n("Home")))
+        view("pane", PANES["Left"])
+        view("time", 700)
+        self.assertEqual((view.is_["top"], view.chosen()), (0, "Home"), "what the program asked for is done")
+
+
 class Rows(Navigation):
     """What the program gives as the entries."""
 
@@ -339,6 +373,87 @@ class Rows(Navigation):
                         self.assertLessEqual(one["text"][0] + one["text"][2], one["row"][0] + one["row"][2] + .01)
 
 
+    def test_an_entry_as_deep_as_there_is_has_a_place(self):
+        """1,100 entries, each inside the one before: 31 units for each are more than a fixed-point number of the kit holds."""
+        view = self.view()
+        view("brief", 1)
+        view("clear")
+        for k in range(1100):
+            view.say("add", k + 1, 0, k, 0, 0, 0, 65 if k % 2 else 0, -1, b"Deep".hex(), b"deep".hex())
+        self.assertTrue(view("set")["done"])
+        for k in range(1099):
+            view.say("expand", k + 1, 1)
+        view.pipe.stdin.flush()
+        for k in range(1099):
+            self.assertIn('"done": 1', view.pipe.stdout.readline())
+        for mode, scale in (("Left", 100), ("LeftCompact", 300), ("Top", 200), ("Left", 300)):
+            with self.subTest(mode, scale=scale):
+                view("place", *AT, 700, 560, scale)
+                view("pane", PANES[mode])
+                view("time", 700)
+                view("expand", 1, 1)
+                view("choose", 1100)
+                view("time", 700)
+                self.assertTrue(view("give", ITEM, 1100)["done"])
+                view("time", 700)
+                one = view.is_["items"]["1100"]
+                self.assertTrue(all(one["row"][0] <= one[part][0] <= one["row"][0] + one["row"][2] + 48 for part in ("icon", "mark")), one)
+                self.assertTrue(view.picture(FOLDER.name, scale) if scale < 200 else True)
+
+    def test_a_long_footer_at_the_top_has_a_place(self):
+        view = self.view("mouse Top", peers=True)
+        view("clear")
+        view.say("add", 1, 0, 0, 0, 0, 0, 65, -1, b"First".hex(), b"first".hex())
+        for k in range(3000):
+            view.say("add", k + 2, 0, 0, 1, 0, 0, 65, -1, (b"A long name " * 8).hex(), b"foot".hex())
+        self.assertTrue(view("set")["done"])
+        for places in ((0, 0, 0, 0), (16000, 16000, 16000, 16000)):
+            view("places", 0, 1, *places, 1, 1, 0, "-")
+            for rtl in (0, 1):
+                view("rtl", rtl)
+                view("time", 700)
+                rows = [one["row"] for one in view.is_["items"].values() if one["list"] == 1 and "row" in one]  # those that are too far away have no width
+                self.assertGreater(len(rows), 10)
+                self.assertTrue(all(w >= 0 and abs(x) <= 32768 for x, _y, w, _h in rows))
+                self.assertEqual([one[0] for one in rows], sorted((one[0] for one in rows), reverse=bool(rtl)))
+                self.assertGreater(rows[0][2], 300, "the first ones have their width")
+                view.tree()
+
+    def test_the_focus_is_never_on_what_cannot_have_it(self):
+        for what in ("disabled", "header"):
+            for name in ("mouse Left", "mouse Top"):
+                with self.subTest(what, view=name):
+                    view = self.view(name)
+                    view("choose", view.n("Home"))
+                    view("give", ITEM, view.n("Home"))
+                    home = view.find("Home")
+                    home.update({"disabled": True} if what == "disabled" else {"kind": "header"})
+                    view.events = []
+                    view.fill()
+                    self.assertEqual(view.focused(), "Mail", "the next one has it")
+                    self.assertEqual((view.chosen(), view.told()), ("Home", []) if what == "disabled" else (None, [("SelectionChanged", 0)]), "what is off stays chosen, and a header never is")
+                    view.events = []
+                    self.assertFalse(view("activate", ITEM, view.n("Home"))["done"])
+                    self.assertEqual(view.events, [])
+        view = self.view("mouse LeftCompact")
+        view.click("Mail")
+        view.find("Mail")["disabled"] = True
+        view.fill()
+        self.assertNotIn("popup", view.is_["parts"], "an entry that is off has no open list")
+
+    def test_the_settings_are_gone_for_every_call(self):
+        view = self.view("mouse Left", peers=True)
+        view("choose", SETTINGS)
+        view.settings = False
+        view.buttons()
+        self.assertIsNone(view.chosen())
+        view.events = []
+        for words in (("activate", ITEM, SETTINGS), ("choose", SETTINGS), ("give", ITEM, SETTINGS)):
+            with self.subTest(words[0]):
+                self.assertFalse(view(*words)["done"])
+                self.assertEqual((view.chosen(), view.events), (None, []))
+
+
 class Keys(Navigation):
     """Keys that WinUI has not, or leaves to the program."""
 
@@ -381,6 +496,31 @@ class Keys(Navigation):
             with self.subTest(key, focus="elsewhere"):
                 self.assertFalse(view.key(key))
 
+    def test_a_flyout_goes_with_what_it_hangs_from(self):
+        """The button for the rest can go with another width, and an entry with an open list can go behind it."""
+        view = self.view("overflow none")
+        view("place", *AT, 500, 300)
+        view.click("TopNavOverflowButton")
+        view("time", 400)
+        self.assertGreater(view.is_["parts"]["popup"][2], 0)
+        view("place", *AT, 1600, 300)
+        self.assertTrue(view.key("F6"), "nothing invisible keeps the keys")
+        view.click("Item3")
+        self.assertEqual(view.chosen(), "Item3", "nor a click")
+        view = self.view("mouse Top", peers=True)
+        view("give", ITEM, view.n("Mail"))
+        view.key("Enter")
+        view("time", 400)
+        view.events = []
+        view("place", *AT, 260, 560)
+        view("time", 700)
+        self.assertEqual(view.told(), [("Collapsed", "Mail")])
+        self.assertEqual(view.focused(), trace.OVERFLOW)
+        self.assertNotIn("popup", view.is_["parts"])
+        view.click("TopNavOverflowButton")
+        view("time", 400)
+        self.assertGreater(view.is_["parts"]["popup"][2], 0)
+
     def test_an_entry_out_of_the_rest_takes_the_focus_along(self):
         view = self.view("overflow none")
         view("place", *AT, 500, 300)
@@ -400,64 +540,111 @@ class Keys(Navigation):
 
 
 class Memory(Navigation):
-    """When memory runs out everything stays as it was, and the same call works later."""
+    """When memory runs out a call changes nothing, or does all of it and a screen reader gets the rest with the next step. Each allocation fails in
+    its turn, first that one alone and then with all after it, until a call asks for none that fails."""
 
-    def each(self, view, *words):
-        """Let one allocation of a call after the other fail. How many there are."""
-        before, peers = state(view), view.tree() if "heard" in view.is_ else None
-        for n in range(1, 400):
-            view("fail", n)
-            if view(*words)["done"]:
+    def view(self, name="keys Left", peers=False):
+        """The program of the test starts its view again, and refuses to when the one before kept memory: a new program for each allocation costs minutes."""
+        if not hasattr(self, "only"):
+            self.only = super().view(name, peers)
+            return self.only
+        self.only.start(name)
+        if peers:
+            self.assertTrue(self.only("peers")["done"])
+        return self.only
+
+    def each(self, make, *words):
+        """`make` gives a view that is ready for the call. How many calls were refused, and how many went on without something."""
+        clean = make()
+        self.assertTrue(clean(*words)["done"])
+        events, heard = clean.is_["events"], "heard" in clean.is_
+        clean("time", 32)
+        want, tree = state(clean), clean.tree()
+        refused = went_on = 0
+        for once in (1, 0):
+            view = make()
+            before, peers = state(view), view.tree()
+            for n in range(1, 2000):
+                view("fail", n, once)
+                view(*words)
+                done, failed, told = view.is_["done"], view.is_["refused"], view.is_["events"]
+                said = view.is_.get("heard", [])
                 view("fail", 0)
-                return n - 1
-            self.assertEqual((view.is_["events"], view.is_.get("heard", [])), ([], []), n)
-            view("fail", 0)
-            self.assertEqual(state(view), before, n)
-            if peers:
-                self.assertEqual(view.tree(), peers, n)
-        self.fail("it never came to an end")
+                with self.subTest(words=words, allocation=n, once=once):
+                    if not done:
+                        self.assertGreater(failed, 0)
+                        self.assertEqual((told, said, state(view), view.tree()), ([], [], before, peers))
+                        refused += 1
+                        continue
+                    view("time", 32)
+                    self.assertEqual((told, state(view), view.tree()), (events, want, tree))
+                if not failed:
+                    break
+                went_on += 1
+                view = make()
+            else:
+                self.fail("it never came to an end")
+        self.assertTrue(went_on or not heard)
+        return refused, went_on
 
     def test_a_new_row(self):
         for peers in (False, True):
             for name in ("mouse Left", "mouse Top", "mouse LeftCompact"):
-                with self.subTest(name, peers=peers):
+                def make():
                     view = self.view(name, peers)
                     view("choose", view.n("Inbox"))
                     view("give", ITEM, view.n("Mail"))
                     view("expand", view.n("Mail"), 1)
                     view("time", 700)
                     view("clear")
-                    for k in range(40):
+                    view.say("add", view.n("Mail"), 0, 0, 0, 0, 0, 65, 3, b"Mail".hex(), b"Mail".hex())
+                    view.say("add", 900, 0, 1, 0, 0, 0, 65, -1, b"Inside".hex(), b"inside".hex())
+                    for k in range(12):
                         view.say("add", 1000 + k, 0, 0, 0, 0, 0, 65, -1, b"Another".hex(), f"other{k}".encode().hex())
-                    self.assertGreater(self.each(view, "set"), 0)
-                    self.assertEqual((view.is_["selected"], "1000" in view.is_["items"]), (0, True))
+                    return view
+                with self.subTest(name, peers=peers):
+                    refused, _ = self.each(make, "set")
+                    self.assertGreaterEqual(refused, 4 if "Top" in name else 2, "the texts that are seen at once are measured before anything changes")
 
     def test_the_peers(self):
-        view = self.view()
-        for n in range(1, 400):
-            view("fail", n)
-            made = view("peers")["done"]
-            view("fail", 0)
-            if made:
-                break
-            self.assertTrue(view("unpeer")["done"])
-        self.assertGreater(n, 2)
-        self.assertEqual(view.tree()["type"], "Custom")
+        full = self.view(peers=True).tree()
+        for once in (1, 0):
+            for n in range(1, 400):
+                view = self.view()
+                view("fail", n, once)
+                view("peers")
+                made, failed = view.is_["done"], view.is_["refused"]
+                view("fail", 0)
+                with self.subTest(allocation=n, once=once):
+                    if made:
+                        view("time", 32)
+                        self.assertEqual(view.tree(), full, "the next step brings what had no memory")
+                    else:
+                        self.assertTrue(view("unpeer")["done"])
+                        self.assertTrue(view("peers")["done"])
+                        self.assertEqual(view.tree(), full)
+                if not failed:
+                    break
+            self.assertGreater(n, 2)
 
     def test_a_list_that_opens(self):
-        view = self.view("mouse Top", True)
-        before, peers = state(view), view.tree()
-        for n in range(1, 60):
-            view("fail", n)
-            view("expand", view.n("Mail"), 1)
-            view("fail", 0)
-            opened = "Inbox" in [one["id"] for one in items(view.tree())]
-            view("expand", view.n("Mail"), 0)
-            view("time", 700)
-            self.assertEqual((state(view), view.tree()), (before, peers), n)
-            if opened:
-                break
-        self.assertTrue(opened)
+        for name, act in (("mouse Top", lambda v: ("expand", v.n("Mail"), 1)), ("mouse LeftCompact", lambda v: ("expand", v.n("Mail"), 1)), ("mouse Left", lambda v: ("expand", v.n("Mail"), 1))):
+            def make():
+                view = self.view(name, True)
+                view("time", 700)
+                return view
+            with self.subTest(name):
+                self.each(make, *act(make()))
+
+
+class Contract(Navigation):
+    def test_the_template_and_its_states(self):
+        view = self.view()
+        view.say("template")
+        view.pipe.stdin.flush()
+        is_ = json.loads(view.pipe.stdout.readline())
+        self.assertTrue(is_["there"], "IM_NAVIGATION_VIEW_TEMPLATE_KEY is no key of im_templates")
+        self.assertEqual(is_["states"], ["Expanded", "Compact", "MinimalWithBackButton", "TopNavigationMinimal"])
 
 
 class Peers(Navigation):
@@ -498,6 +685,19 @@ class Peers(Navigation):
         view.fill()
         self.assertEqual([one["id"] for one in items(view.tree())], ["New", *before])
         self.assertEqual([(one["at"], one["of"]) for one in items(view.tree())][:2], [(1, 2), (2, 2)], "a header ends a set")
+
+    def test_places_in_a_set_follow_the_mode(self):
+        """At the top the entries in sight and those behind the button are two sets, and at the left there is one."""
+        view = self.view("overflow none", peers=True)
+        want = [(one["at"], one["of"]) for one in items(view.tree())]
+        view("place", *AT, 500, 300)
+        view("time", 400)
+        narrow = [(one["at"], one["of"]) for one in items(view.tree())]
+        self.assertLess(narrow[0][1], want[0][1])
+        view("pane", PANES["Left"])
+        view("place", *AT, 1100, 800)
+        view("time", 700)
+        self.assertEqual([(one["at"], one["of"]) for one in items(view.tree())], want)
 
     def test_the_words_are_the_programs(self):
         view = self.view(peers=True)
@@ -814,6 +1014,19 @@ class Look(Navigation):
                     for row in rows[:8] + rows[-8:]:
                         self.assertGreater(max(p >> 16 for p in row[:8]), 0x80, "a corner has no gap")
                         self.assertGreater(max(p >> 16 for p in row[-8:]), 0x80, "a corner has no gap")
+
+    def test_a_chevron_stands_in_the_middle_of_its_box(self):
+        """The recording says so for each list; in the one of a pane at the top it stood 4 units too far to the left."""
+        for name in ("mouse Left", "mouse Top"):
+            with self.subTest(name):
+                view = self.view(name)
+                view.find("Mail")["children"].append(dict(entry("More", "More"), children=[entry("Last", "Last")]))
+                view.fill()
+                view("expand", view.n("Mail"), 1)
+                view("time", 700)
+                rows = view.picture(self.folder).part(*view.is_["items"][str(view.n("More"))]["chevron"])
+                inked = [k for k in range(len(rows[0])) if min(row[k] >> 16 for row in rows) < 0x90]
+                self.assertAlmostEqual((inked[0] + inked[-1] + 1) / 2, 20, delta=.6)
 
     def test_the_title_of_a_pane_over_the_page_is_seen(self):
         for theme in (LIGHT, DARK, CONTRAST):

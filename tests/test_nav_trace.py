@@ -1,6 +1,7 @@
 """ui/controls/navigation_view.c against what a real NavigationView did: every step of reference/nav_trace.json, done again. Where a thing
 stands, what is told and in which order, what is chosen and what has the focus have to be the same, except for the differences in MEANT."""
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -306,6 +307,9 @@ class View:
                 if own in row:
                     there = {"header": "HeaderText", "separator": "SeparatorLine"}.get(kind, there)
                     look[f"{name}.{there}"] = place(row[own])
+                    if own == "chevron":  # the picture stands in the middle of it
+                        x, y, w, h = row[own]
+                        look[f"{name}.ExpandCollapseChevronIcon"] = place([x + w / 2 - 6, y + h / 2 - 6, 12, 12])
             if f"{name}.SelectionIndicator" in look and number != is_["mark"]:
                 look[f"{name}.SelectionIndicator"] += " opacity 0"
             if number != SETTINGS and self.find(name)["disabled"] and not is_["top"] and f"{name}.LayoutRoot" in look:
@@ -371,10 +375,19 @@ def told(events, names):
     return lines
 
 
+# What the recorder was told to do: each case with its steps, the first of them the start. A recording that lacks one is refused.
+CASES = {"places Left": 18, "places Left rich": 18, "places LeftCompact": 19, "places LeftCompact rich": 19, "places LeftMinimal": 19, "places LeftMinimal rich": 19, "places Top": 8,
+         "places Top rich": 8, "widths": 14, "widths rich": 14, "widths opened": 14, "modes": 17, "keys Left": 47, "keys LeftCompact": 47, "keys Top": 47, "keys minimal": 14, "keys in a top list": 9,
+         "mouse Left": 19, "mouse LeftCompact": 15, "mouse Top": 9, "refused": 21, "overflow none": 34, "overflow Item6": 35, "moves Left": 14, "moves the pane": 9, "moves Top": 8,
+         "moves the items": 3, "told Left": 8, "told LeftCompact": 8, "told Top": 7, "long open": 21, "long closed": 21, "widths Left": 7, "widths LeftCompact": 7, "widths LeftMinimal": 7,
+         "widths Top": 7, "right to left Left": 12, "right to left LeftCompact": 12, "right to left LeftMinimal": 12, "right to left Top": 12, "ends elsewhere": 6}
+
 # Parts of the recording that the view has no part for: what they are made of stands above, or draws nothing.
 LEFT_OUT = {"PaneHeaderContentBorder", "ContentRoot", "ContentGrid", "HeaderContent", "ShadowCaster", "LightDismissLayer", "FlyoutRootGrid", "FlyoutContentGrid", "TopNavArea", "TopNavGrid"}
 
 # Where the view does something else, and means to: cases, steps (None for all), things, what stands there, why. A rule that nothing needs any more fails the test.
+# Each value of ours that a rule lets through stands in tests/fixtures/nav_meant.json, by case, step and thing: another one, one more and one that is
+# gone fail the test. After a change that is meant, NAV_MEANT=write writes them anew, and the change of that file is read like any other.
 MEANT = [
     (".*", (0, 0), "EVENTS", "DisplayModeChanged .*|", "a new view tells how it stands, and not that a pane closed which was never open"),
     (".*", None, "focus", "Other", "a view that the program opens or fills takes the focus from nobody"),
@@ -413,9 +426,8 @@ MEANT = [
 
 
 def ordered(events):
-    """What happens to the pane, and what else. The view tells of a closing pane before the lists that close with it: WinUI does it the other way round."""
-    pane = [e for e in events if e in ("PaneOpening", "PaneClosing")]
-    return "; ".join(pane + [e for e in events if not e.startswith("Pane")])
+    """What happened, in its order. When the pane has arrived is no part of it: WinUI tells that with the next thing that happens."""
+    return "; ".join(e for e in events if e not in ("PaneOpened", "PaneClosed"))
 
 
 # What a client reads of a thing when nothing else is said, and the patterns of ours by their bits.
@@ -541,7 +553,7 @@ class NavigationTraceTests(unittest.TestCase):
         far = .5 if view.name.startswith("long") else .02  # a list stands at whole units there, and its wheel goes to where the time says here
         for name in sorted(names - LEFT_OUT):
             a, b = own.get(name), real.get(name)
-            if agrees(name, a, b, far) or name.endswith("ChevronIcon") or name == "focus" and {a, b} == {"Other", "none"}:
+            if agrees(name, a, b, far) or name == "focus" and {a, b} == {"Other", "none"}:
                 continue
             if top and name in ("MenuItemsScrollViewer", "FooterItemsScrollViewer") or narrow and not top and name in ("Group", "PaneTitleTextBlock"):
                 continue  # not there, or there and not to be seen
@@ -559,7 +571,9 @@ class NavigationTraceTests(unittest.TestCase):
 
     def test_every_recorded_step_is_as_it_was_or_as_it_is_meant(self):
         self.assertEqual(self.trace["failed"], [])
-        view, used, wrong, steps = View(self.exe), set(), [], 0
+        self.assertEqual({case["name"]: len(case["steps"]) for case in self.trace["cases"]}, CASES)
+        self.assertEqual(len(self.trace["cases"]), len(CASES), "a name stands there once")
+        view, used, wrong, steps, meant = View(self.exe), set(), [], 0, {}
         self.addCleanup(view.pipe.kill)
         for case in self.trace["cases"]:
             view.start(case["name"])
@@ -580,10 +594,18 @@ class NavigationTraceTests(unittest.TestCase):
                         wrong.append(f"{case['name']}:{n} {step['what']}: {name} is {own}, and was {there}")
                     else:
                         used.add(rule)
+                        meant.setdefault(case["name"], {}).setdefault(str(n), {})[name] = own
         self.assertEqual(view.close(), 0)
         self.assertEqual(wrong[:40], [], f"{len(wrong)} differences in {steps} steps")
         self.assertEqual([MEANT[k] for k in range(len(MEANT)) if k not in used], [], "nothing needs these any more")
-        self.assertEqual(steps, sum(len(case["steps"]) for case in self.trace["cases"]))
+        self.assertEqual(steps, sum(CASES.values()))
+        file = ROOT / "tests" / "fixtures" / "nav_meant.json"
+        if os.environ.get("NAV_MEANT") == "write":
+            lines = [f' "{case}": {{\n' + ",\n".join(f'  "{n}": {json.dumps(what, sort_keys=True)}' for n, what in at.items()) + "\n }" for case, at in meant.items()]
+            file.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")
+        want = json.loads(file.read_text(encoding="utf-8"))
+        flat = [{(case, n, name): value for case, at in one.items() for n, what in at.items() for name, value in what.items()} for one in (meant, want)]
+        self.assertEqual([(key, flat[0].get(key, "as WinUI"), flat[1].get(key, "as WinUI")) for key in sorted(flat[0].keys() | flat[1].keys()) if flat[0].get(key, "as WinUI") != flat[1].get(key, "as WinUI")][:40], [])
 
     def test_a_client_reads_the_tree_that_winui_told(self):
         cases = [case for case in self.trace["cases"] if case["name"].startswith("told")]

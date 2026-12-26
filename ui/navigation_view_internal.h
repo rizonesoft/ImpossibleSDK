@@ -7,12 +7,8 @@
 extern "C" {
 #endif
 
-/* Fixed sizes of the template, in units (NavigationView_themeresources.xaml). */
-#define IM_NAV_ROW 40          /* an entry of the pane with its margins, and a header */
-#define IM_NAV_ROW_TOP 36      /* an entry of a flyout under a pane at the top */
-#define IM_NAV_RULE 8          /* a separator */
-#define IM_NAV_BAR 48          /* a pane at the top */
-#define IM_NAV_INDENT 31       /* what is inside an entry stands this much further in */
+/* What is inside an entry stands this much further in, in units (NavigationViewItem.cpp: c_itemIndentation). */
+#define IM_NAV_INDENT 31
 
 /* What stands in one entry, in DIPs from the corner of the view, not mirrored; what is absent is empty. */
 typedef struct im_nav_item_parts {
@@ -77,6 +73,11 @@ void im_nav_text_style(const im_navigation_view *ctl, bool semibold, im_para_run
 typedef struct im_nav_watch { bool ended, *outer; } im_nav_watch;
 void im_nav_watch_begin(im_navigation_view *ctl, im_nav_watch *w);
 bool im_nav_lives(im_navigation_view *ctl, im_nav_watch *w);
+
+/* The peer of the view, for im_peer_create(): what a client asks of it, what it is, and that it has gone, by whoever's doing. */
+extern const im_peer_pattern_ops im_nav_view_ops;
+uint32_t im_nav_peer_flags(bool on, bool focusable);
+void im_nav_peer_gone(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx);
 
 /* Whether anybody can read the view. */
 bool im_nav_has_peer(const im_navigation_view *ctl);

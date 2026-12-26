@@ -6,7 +6,7 @@
 #include "theme.h"
 #include "controls/button.h"
 #include "controls/info_badge.h"
-#include "controls/navigation_view.h"
+#include "ui/controls/navigation_view.h"
 #include "controls/tooltip.h"
 
 enum { GALLERY_NAV_WIDTH = 900, GALLERY_NAV_HEIGHT = 560, GALLERY_NAV_BACK = 32, GALLERY_NAV_SAYS = 160 };
@@ -74,7 +74,9 @@ typedef struct gallery_nav_look {
 enum { GALLERY_LOOK_HOME = 1, GALLERY_LOOK_GROUP, GALLERY_LOOK_MAIL, GALLERY_LOOK_INBOX, GALLERY_LOOK_SENT, GALLERY_LOOK_ARCHIVE, GALLERY_LOOK_OLDER, GALLERY_LOOK_LINE,
        GALLERY_LOOK_OFF, GALLERY_LOOK_PLAIN, GALLERY_LOOK_HELP };
 
+typedef bool gallery_nav_inspect(im_navigation_view *view, IM_CONTEXT void *ctx);
+
 /* `inspect`, or NULL, sees it before it goes. False when it could not be drawn. */
 bool gallery_page_navigation_view(im_surface *surface, im_rect bounds, const im_nav_fonts *fonts, im_allocator alloc, const gallery_nav_look *look,
-                                  bool (*inspect)(im_navigation_view *view, IM_CONTEXT void *ctx), IM_CONTEXT void *ctx);
+                                  gallery_nav_inspect *inspect, IM_CONTEXT void *ctx);
 #endif

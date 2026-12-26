@@ -1,4 +1,4 @@
-"""What a list of 5,000 entries costs in ui/controls/navigation_view.c, against one of 50. It builds its own program without the checks that slow it down."""
+"""What a list of 5,000 entries costs, in groups or side by side, in ui/controls/navigation_view.c, against one of 50. It builds its own program without the checks that slow it down."""
 import pathlib
 import sys
 import tempfile
@@ -17,7 +17,7 @@ WHAT = ["a key", "a step of the wheel", "another width", "the way to an entry ou
 class NavigationViewCost(unittest.TestCase):
     alone = "it measures how long a frame takes"
 
-    def view(self, count):
+    def view(self, count, flat=False):
         view = View(self.exe)
         self.addCleanup(lambda: self.assertEqual(view.close(), 0))
         view.events, view.heard = [], []
@@ -26,9 +26,9 @@ class NavigationViewCost(unittest.TestCase):
         self.assertTrue(view("peers")["done"])
         view("pane", PANES["Left"])
         view("place", *AT, 700, 560)
-        view("many", count, 1)
+        view("many", count, 1, int(flat))
         self.assertTrue(view("set")["done"])
-        for n in range(1, count, 10):
+        for n in range(1, count, 10) if not flat else ():
             self.assertTrue(view("expand", n, 1)["done"])
         view("choose", 13)
         view("focus", 1, 0, 0, 1)
@@ -41,19 +41,17 @@ class NavigationViewCost(unittest.TestCase):
         return int(view.pipe.stdout.readline())
 
     def test_a_long_list_costs_little_more_than_a_short_one(self):
-        """The best of ten tries counts, because other programs on the same cores take their caches away; what costs more by itself has no such try."""
+        """Each time is the median of 20. Of five of them the best counts, for a long list and for a short one by itself, because other programs on the
+        same cores take their caches away; what costs more by itself has no better one."""
         with tempfile.TemporaryDirectory() as folder:
             self.exe = built("navigation_view", folder, flags=["-O2", "-fno-sanitize=all"])
-            short, long = self.view(50), self.view(5000)
+            views = self.view(50), self.view(5000), self.view(5000, flat=True)
             for what, name in enumerate(WHAT):
-                seen = []
-                for _ in range(10):
-                    seen.append((self.took(short, what), self.took(long, what)))
-                    self.assertGreater(min(seen[-1]), 0, name)
-                    if seen[-1][1] <= min(MOST, TIMES * seen[-1][0]):
-                        break
-                else:
-                    self.fail(f"{name}, in microseconds with 50 and with 5,000 entries: {seen}")
+                took = [[self.took(view, what) for view in views] for _ in range(5)]
+                short, *long = map(min, zip(*took))
+                with self.subTest(name, short=short, long=long):
+                    self.assertGreater(short, 0)
+                    self.assertLessEqual(max(long), min(MOST, TIMES * short), took)
             self.doCleanups()
 
 

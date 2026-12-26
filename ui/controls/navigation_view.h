@@ -23,7 +23,7 @@ extern "C" {
 /* Source-qualified inventory identifier for NavigationView (inventory.json). */
 #define IM_NAVIGATION_VIEW_INVENTORY_ID "controls:NavigationView"
 #define IM_NAVIGATION_VIEW_TEMPLATE_KEY "controls:NavigationView"
-#define IM_NAVIGATION_VIEW_STATES "Normal,PointerOver,Pressed,Disabled,Selected,PointerOverSelected,PressedSelected"
+#define IM_NAVIGATION_VIEW_STATES "Expanded,Compact,MinimalWithBackButton,TopNavigationMinimal"
 
 /* Minimum touch target dimension in DIPs (control contract point 5). */
 #ifndef IM_TOUCH_MIN_DIP
@@ -98,7 +98,8 @@ typedef enum im_nav_event_kind {
     IM_NAV_COLLAPSED,
     IM_NAV_PANE_OPENING,
     IM_NAV_PANE_OPENED,
-    IM_NAV_PANE_CLOSING,  /* set `refuse` to keep it open when the user puts it away in passing: a click beside it, Escape, Alt with Left */
+    IM_NAV_PANE_CLOSING,  /* set `refuse` to keep it open when the user puts it away in passing: a click beside it, Escape, Alt with Left. Then it
+                             comes before the lists in the pane are told as collapsed, and else after them */
     IM_NAV_PANE_CLOSED,
     IM_NAV_DISPLAY,       /* `display` is another one now */
     IM_NAV_BACK_ASKED,
@@ -139,6 +140,7 @@ typedef struct im_nav_item {
     bool expanded;
     bool reopen;               /* it was expanded when the pane closed */
     bool shut;                 /* at the top it is among those behind the button */
+    int32_t nth, among;        /* which of how many it is, for a screen reader */
     im_peer_id peer;
 } im_nav_item;
 
@@ -162,6 +164,17 @@ typedef struct im_nav_parts {
     im_rect popup;             /* the flyout with its border */
 } im_nav_parts;
 
+/* The sizes that WinUI's resources give, in DIPs. */
+typedef struct im_nav_sizes {
+    im_fixed bar;              /* a pane at the top */
+    im_fixed row, row_top;     /* an entry with its margins, and one of a flyout under a pane at the top */
+    im_fixed rule, rule_top;   /* a separator with its margins, and one in a pane at the top */
+    im_fixed more_w, more_h;   /* the button for the rest */
+    im_fixed gear, back;       /* the settings in a pane at the top, and the button to go back */
+    im_fixed custom_least;     /* the least room at the top for what the program puts there */
+    im_fixed flyout_edge;      /* the border of a flyout, which is twice as thick in a contrast theme */
+} im_nav_sizes;
+
 /* A movement of the view that began at `start_ms`. */
 typedef struct im_nav_motion { uint32_t start_ms, ms; bool on; } im_nav_motion;
 
@@ -181,7 +194,7 @@ struct im_navigation_view {
     im_nav_pane pane;
     im_nav_display display;
     im_fixed open_length, compact_length, compact_from, expanded_from;
-    im_fixed flyout_edge;      /* the border of a flyout, which is twice as thick in a contrast theme */
+    im_nav_sizes sizes;
     bool settings, back, back_enabled, toggle, pane_shown;
     bool is_enabled, flow_rtl, reduced_motion;
     int density;               /* WinUI's NavigationView has one size for both */
@@ -189,6 +202,7 @@ struct im_navigation_view {
     im_rect bounds;
     bool laid_out;
     bool stale;                /* the rows of the lists have to be found again */
+    bool short_of;             /* there was no memory for a width, a badge or a peer: the next step tries again */
     im_nav_parts parts;
 
     im_nav_item *items;        /* those of the program and the settings */
@@ -260,8 +274,9 @@ bool im_navigation_view_init(im_navigation_view *ctl, const im_palette *palette,
 void im_navigation_view_destroy(im_navigation_view *ctl);
 
 /* Give the pane another row of entries, which is copied. What is chosen, expanded or has the focus stays with its number; a chosen entry that is
-   gone leaves nothing chosen, and that is told. False, and nothing has changed, without memory or for a row that is wrong: a number that is 0 or
-   there twice, a depth without an entry to belong to, something inside a header or a separator, or a footer that something follows. */
+   gone leaves nothing chosen, and that is told. False, and nothing has changed, without memory for the row or its texts, or for a row that is
+   wrong: a number that is 0 or there twice, a depth without an entry to belong to, something inside a header or a separator, or a footer that
+   something follows. The row stands when only a screen reader finds no memory for all of it: im_navigation_view_step() gives it the rest later. */
 bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry *entries, size_t count, uint32_t now_ms);
 
 /* Where the pane is. */
