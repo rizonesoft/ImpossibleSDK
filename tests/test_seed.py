@@ -1856,7 +1856,7 @@ class TestBuildPathToolchain(unittest.TestCase):
         def _assert_dead(label, pfile):
             self.assertTrue(pfile.is_file(), f"{label} did not start before timeout")
             pid = int(pfile.read_text(encoding="ascii").strip())
-            deadline = time.monotonic() + 2.0
+            deadline = time.monotonic() + 60
             alive = True
             while time.monotonic() < deadline:
                 try:
@@ -1884,9 +1884,9 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "import signal, subprocess, sys, time\n"
                 "from pathlib import Path\n"
                 "p = subprocess.Popen([sys.executable, '-c', "
-                "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'])\n"
+                "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(600)'])\n"
                 f"Path({str(stubborn_pid)!r}).write_text(str(p.pid), encoding='ascii')\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             _timed_out(parent_script, stubborn_pid)
             _assert_dead("sigterm-ignoring child in original pgid", stubborn_pid)
@@ -1899,9 +1899,9 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "import os, subprocess, sys, time\n"
                 "from pathlib import Path\n"
                 f"Path({str(gc_pid_file)!r}).write_text(str(os.getpid()), encoding='ascii')\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 f"Path({str(ggc_pid_file)!r}).write_text(str(p.pid), encoding='ascii')\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             abrupt_outer = (
                 "import os, signal, sys\n"
@@ -1913,7 +1913,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "        return orig(sig, lambda _s, _f: os._exit(143))\n"
                 "    return orig(sig, h)\n"
                 "signal.signal = _abrupt\n"
-                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {inner_script!r}], timeout=60)\n"
+                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {inner_script!r}], timeout=600)\n"
             )
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
                 _timed_out(abrupt_outer, gc_pid_file, ggc_pid_file)
@@ -1929,9 +1929,9 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "import os, subprocess, sys, time\n"
                 "from pathlib import Path\n"
                 f"Path({str(sigkill_gc)!r}).write_text(str(os.getpid()), encoding='ascii')\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 f"Path({str(sigkill_ggc)!r}).write_text(str(p.pid), encoding='ascii')\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             sigkill_outer = (
                 "import os, signal, subprocess, sys, time\n"
@@ -1946,7 +1946,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "    os.kill(os.getpid(), signal.SIGKILL)\n"
                 "    return p\n"
                 "subprocess.Popen = _delayed_popen\n"
-                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {sigkill_inner!r}], timeout=60)\n"
+                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {sigkill_inner!r}], timeout=600)\n"
             )
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
                 rc = prove._run_tree([sys.executable, "-c", sigkill_outer], timeout=300)

@@ -686,9 +686,9 @@ class LosingWindow(unittest.TestCase):
 class Refusals(unittest.TestCase):
     def test_resources_that_windows_does_not_give_are_not_zero(self):
         # Windows counts window objects only for a process that has asked it for messages, as every program with a window does.
-        program = limits.Program([sys.executable, "-c", "import ctypes, time; ctypes.windll.user32.PeekMessageW(ctypes.byref((ctypes.c_byte * 64)()), None, 0, 0, 0); time.sleep(60)"])
+        program = limits.Program([sys.executable, "-c", "import ctypes, time; ctypes.windll.user32.PeekMessageW(ctypes.byref((ctypes.c_byte * 64)()), None, 0, 0, 0); time.sleep(600)"])
         self.addCleanup(program.close)
-        end = time.monotonic() + 30
+        end = time.monotonic() + 60
         while time.monotonic() < end:  # until it has asked
             try:
                 program.uses()

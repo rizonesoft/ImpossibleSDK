@@ -78,7 +78,7 @@ class Queue(unittest.TestCase):
         self.queue.write_text(self.queue.read_text(encoding="utf-8").replace("BOSUN_SLOT=1", "sleep 3\nBOSUN_SLOT=1"), encoding="utf-8")
         build, child = self.queue.parent / "app_build.py", self.queue.parent / "child"
         build.write_text(f"import subprocess, sys, time\nif sys.argv[1] == 'quick':\n    print('built')\n    sys.exit(5)\n"
-                         f"held = subprocess.Popen(['sleep', '60'])\nopen({str(child)!r}, 'w').write(str(held.pid))\ntime.sleep(60)\n", encoding="utf-8")
+                         f"held = subprocess.Popen(['sleep', '600'])\nopen({str(child)!r}, 'w').write(str(held.pid))\ntime.sleep(600)\n", encoding="utf-8")
         with mock.patch.dict(os.environ, BOSUN_SLOT="", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value="bosun"):
             quick, slow = (workers.limited([sys.executable, str(build), how], 2) for how in ("quick", "slow"))
             self.assertEqual(workers.limited([sys.executable, str(build), "--only-limits"], 2), ([sys.executable, str(build), "--only-limits"], 2))
@@ -95,10 +95,10 @@ class Queue(unittest.TestCase):
 
     def test_the_end_of_a_command_takes_its_request_back(self):
         """As the real queue has it: the request waits in a session of its own, and the command that made it takes it back."""
-        self.queue.write_text('#!/bin/bash\nsetsid sleep 60 >/dev/null 2>&1 &\nasked=$!\necho $asked > "$LOG"\ntrap \'kill $asked; exit 143\' TERM\nwhile :; do read -t 1 < <(sleep 1); done\n', encoding="utf-8")
+        self.queue.write_text('#!/bin/bash\nsetsid sleep 600 >/dev/null 2>&1 &\nasked=$!\necho $asked > "$LOG"\ntrap \'kill $asked; exit 143\' TERM\nwhile :; do read -t 1 < <(sleep 1); done\n', encoding="utf-8")
         held = subprocess.Popen([str(self.queue)], env={**os.environ, "LOG": str(self.log)}, start_new_session=True)
         try:
-            until = time.monotonic() + 20
+            until = time.monotonic() + 60
             request = None
             while time.monotonic() < until and not (request and (request / "cmdline").read_text(encoding="utf-8").startswith("sleep")):
                 time.sleep(0.05)
@@ -107,7 +107,7 @@ class Queue(unittest.TestCase):
             self.assertTrue((request / "cmdline").read_text(encoding="utf-8").startswith("sleep"))
         finally:
             workers.end(held)
-        until = time.monotonic() + 5
+        until = time.monotonic() + 60
         while time.monotonic() < until and request.exists():
             time.sleep(0.05)
         self.assertFalse(request.exists())

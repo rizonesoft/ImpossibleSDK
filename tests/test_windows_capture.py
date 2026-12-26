@@ -37,7 +37,7 @@ def _pid_alive_posix(pid: int) -> bool:
         return True
 
 
-def _wait_pid_dead_posix(pid: int, timeout: float = 3.0) -> bool:
+def _wait_pid_dead_posix(pid: int, timeout: float = 60.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not _pid_alive_posix(pid):
@@ -219,7 +219,7 @@ class PosixRunTreeTests(unittest.TestCase):
             # Child spawns a sleeping grandchild and exits 0 immediately.
             spawn_script = (
                 "import subprocess, sys, time\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 "open(sys.argv[1], 'w').write(str(p.pid))\n"
             )
             res = windows_capture.run_tree(
@@ -236,9 +236,9 @@ class PosixRunTreeTests(unittest.TestCase):
             pid_file2 = Path(td) / "grandchild_to.pid"
             timeout_script = (
                 "import subprocess, sys, time\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 "open(sys.argv[1], 'w').write(str(p.pid))\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             with self.assertRaises(subprocess.TimeoutExpired):
                 windows_capture.run_tree([sys.executable, "-c", timeout_script, str(pid_file2)], timeout=4.0)
@@ -261,21 +261,21 @@ class PosixRunTreeTests(unittest.TestCase):
     def test_abrupt_parent_sigkill_kills_descendant_via_pdeathsig(self):
         with tempfile.TemporaryDirectory(prefix="im-rt-sigkill-") as td:
             child_pid_file = Path(td) / "child.pid"
-            child_code = f"import os, time; open({str(child_pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            child_code = f"import os, time; open({str(child_pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(600)"
             runner_code = (
                 f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import windows_capture\n"
-                f"windows_capture.run_tree([sys.executable, '-c', {child_code!r}], timeout=30.0)\n"
+                f"windows_capture.run_tree([sys.executable, '-c', {child_code!r}], timeout=600.0)\n"
             )
             parent = subprocess.Popen([sys.executable, "-c", runner_code], stdin=subprocess.DEVNULL)
             try:
-                deadline = time.monotonic() + 5.0
+                deadline = time.monotonic() + 60
                 while time.monotonic() < deadline and (not child_pid_file.is_file() or not child_pid_file.read_text().strip()):
                     time.sleep(0.05)
                 self.assertTrue(child_pid_file.is_file(), "child never wrote pid")
                 child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
                 self.assertTrue(_pid_alive_posix(child_pid))
                 os.kill(parent.pid, signal.SIGKILL)
-                parent.wait(timeout=5)
+                parent.wait(timeout=60)
                 self.assertTrue(_wait_pid_dead_posix(child_pid), f"child {child_pid} survived parent SIGKILL")
             finally:
                 try:
@@ -301,9 +301,9 @@ class PosixRunTreeTests(unittest.TestCase):
             pid_file = Path(td) / "gc.pid"
             child_code = (
                 "import pathlib, subprocess, sys, time\n"
-                "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 "pathlib.Path(sys.argv[1]).write_text(str(gc.pid), encoding='utf-8')\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             runner_code = (
                 f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import windows_capture\n"
@@ -318,19 +318,19 @@ class PosixRunTreeTests(unittest.TestCase):
             )
             gc_pid = 0
             try:
-                deadline = time.monotonic() + 8.0
+                deadline = time.monotonic() + 60
                 while time.monotonic() < deadline and (not pid_file.is_file() or not pid_file.read_text(encoding="utf-8").strip()):
                     time.sleep(0.05)
                 self.assertTrue(pid_file.is_file(), "grandchild PID file was not created")
                 gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
                 self.assertTrue(_pid_alive_posix(gc_pid), f"grandchild {gc_pid} not alive before runner killpg")
                 os.killpg(runner.pid, signal.SIGKILL)
-                runner.wait(timeout=5)
-                self.assertTrue(_wait_pid_dead_posix(gc_pid, timeout=4.0), f"grandchild {gc_pid} survived runner killpg")
+                runner.wait(timeout=60)
+                self.assertTrue(_wait_pid_dead_posix(gc_pid), f"grandchild {gc_pid} survived runner killpg")
             finally:
                 if runner.poll() is None:
                     runner.kill()
-                    runner.wait(timeout=5)
+                    runner.wait(timeout=60)
                 if gc_pid and _pid_alive_posix(gc_pid):
                     try:
                         os.kill(gc_pid, signal.SIGKILL)
@@ -451,9 +451,9 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             pid_file = out_dir / "win_gc.pid"
             spawn_code = (
                 "import pathlib, subprocess, sys, time\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], creationflags=0x08000000)\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], creationflags=0x08000000)\n"
                 "pathlib.Path(sys.argv[1]).write_text(str(p.pid), encoding='utf-8')\n"
-                "time.sleep(60)\n"
+                "time.sleep(600)\n"
             )
             win_pid_file = windows_capture.to_windows_path(pid_file)
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -466,7 +466,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 )
             self.assertTrue(pid_file.is_file(), "Windows child did not spawn grandchild before timeout")
             gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
-            deadline = time.monotonic() + 4.0
+            deadline = time.monotonic() + 60
             alive = True
             while time.monotonic() < deadline:
                 alive = _win_pid_alive(win_py, gc_pid)
@@ -481,20 +481,20 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 "pid_file = pathlib.Path(sys.argv[1])\n"
                 "spawn = (\n"
                 "  'import pathlib, subprocess, sys, time; '\n"
-                "  'p = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(60)\"], creationflags=0x08000000); '\n"
+                "  'p = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(600)\"], creationflags=0x08000000); '\n"
                 "  'pathlib.Path(sys.argv[1]).write_text(str(p.pid), encoding=\"utf-8\"); '\n"
-                "  'time.sleep(60)'\n"
+                "  'time.sleep(600)'\n"
                 ")\n"
                 "k = ctypes.WinDLL('kernel32', use_last_error=True)\n"
                 "parent = subprocess.Popen([sys.executable, '-c', spawn, str(pid_file)], creationflags=0x08000000)\n"
                 "gc_pid = 0\n"
                 "try:\n"
-                "  deadline = time.monotonic() + 5.0\n"
+                "  deadline = time.monotonic() + 60\n"
                 "  while time.monotonic() < deadline and (not pid_file.is_file() or not pid_file.read_text().strip()):\n"
                 "    time.sleep(0.05)\n"
                 "  gc_pid = int(pid_file.read_text(encoding='utf-8').strip())\n"
                 "  parent.kill()\n"
-                "  parent.wait(timeout=5)\n"
+                "  parent.wait(timeout=60)\n"
                 "  h = k.OpenProcess(0x1000, False, gc_pid)\n"
                 "  ec = ctypes.c_ulong(0)\n"
                 "  alive = bool(h and k.GetExitCodeProcess(h, ctypes.byref(ec)) and ec.value == 259)\n"
@@ -619,7 +619,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
             pids = Path(td) / "pids"
             launcher = Path(td) / "python.exe"
-            launcher.write_text(f'#!/bin/sh\nsleep 60 &\necho $! >> "{pids}"\nwait\n', encoding="utf-8")
+            launcher.write_text(f'#!/bin/sh\nsleep 600 &\necho $! >> "{pids}"\nwait\n', encoding="utf-8")
             launcher.chmod(0o755)
             with mock.patch.object(private_desktop, "_PROBE_SECONDS", 2):
                 self.assertFalse(private_desktop._probe_windows_python([str(launcher)]))
@@ -642,9 +642,11 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
     def _stopped_probe(self, win_python, candidate, seen):
         # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
         parent = ", os.getppid()" if Path(candidate[0].replace("\\", "/")).name.lower() == "py.exe" else ""
+        ended = seen.with_name("ended")
         # It ends itself, so nothing is left if this test is stopped, but not before the checks do.
         code = ("import os, time; "
-                f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(repr([os.getpid(){parent}])); time.sleep(600)")
+                f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(repr([os.getpid(){parent}])); time.sleep(600); "
+                f"open({private_desktop._wsl_to_win(ended)!r}, 'w').close()")
         pids, alive = [], []
 
         def wait(proc, timeout=None):
@@ -661,20 +663,19 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             return real(proc, timeout)
 
         real = subprocess.Popen.wait
-        begun = time.monotonic()
         try:
             with mock.patch.object(private_desktop.subprocess.Popen, "wait", wait):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     private_desktop._run_probe([*candidate, "-c", code])
             self.assertEqual(alive, [True]*(2 if parent else 1))
             for pid in pids:
-                for _ in range(20):
+                for _ in range(240):
                     if not _win_pid_alive(win_python, pid):
                         break
                     time.sleep(0.25)
                 else:
                     self.fail(f"{pid} outlived its probe in Windows")
-            self.assertLess(time.monotonic() - begun, 500, "too slow to tell its end from the probe's")
+            self.assertFalse(ended.exists(), "it ended by itself, before the probe did it")
         except BaseException:
             for pid in pids:
                 for _ in range(4):

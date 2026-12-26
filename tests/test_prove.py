@@ -267,7 +267,7 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         self.addCleanup(child.kill)
         with mock.patch.object(prove, "_kill_marked_once_linux", blind_at_first):
             prove._kill_marked_linux(mark)
-        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertEqual(child.wait(timeout=60), -9)
         self.assertGreater(found[-4], 0)  # after the last find, three looks in a row
         self.assertEqual(found[-3:], [0, 0, 0])
 
@@ -289,13 +289,13 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
-        until = time.monotonic() + 10
+        until = time.monotonic() + 60
         while b"sleep(120)" not in Path(f"/proc/{child.pid}/cmdline").read_bytes() and time.monotonic() < until:
             time.sleep(0.01)  # Popen can return a moment before the new program has its command line
         self.end(child.pid, "<not told>")
         self.assertIsNone(child.poll())
         self.end(child.pid, "sleep(120)")
-        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertEqual(child.wait(timeout=60), -9)
 
     def test_a_look_that_fails_is_not_an_empty_one(self):
         with mock.patch.object(os, "pidfd_open", side_effect=OSError(errno.ENFILE, "no handle is left")), self.assertRaises(RuntimeError) as told:
@@ -316,7 +316,7 @@ class NothingOutlivesTheLimit(unittest.TestCase):
 
         with mock.patch.object(os, "pidfd_open", refuse), self.assertRaises(RuntimeError):
             prove._kill_marked_linux(mark, limit=2)
-        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertEqual(child.wait(timeout=60), -9)
 
     def test_an_environment_that_cannot_be_read_spares_no_other(self):
         mark, read = f"<{uuid.uuid4().hex}>", Path.read_bytes
@@ -331,7 +331,7 @@ class NothingOutlivesTheLimit(unittest.TestCase):
 
         with mock.patch.object(Path, "read_bytes", refuse), self.assertRaises(RuntimeError):
             prove._kill_marked_linux(mark, limit=2)
-        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertEqual(child.wait(timeout=60), -9)
 
     def test_without_a_list_of_processes_the_groups_are_enough(self):
         """The tree's own groups are killed before the marks are looked for, and it is told that this was all."""
@@ -353,7 +353,7 @@ class NothingOutlivesTheLimit(unittest.TestCase):
 
         with mock.patch.object(os, "listdir", listdir):
             prove._kill_marked_linux(mark)
-        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertEqual(child.wait(timeout=60), -9)
 
     def test_a_helper_in_a_session_of_its_own_goes_too(self):
         """Also one that starts while its parent is being stopped."""
@@ -375,7 +375,7 @@ class NothingOutlivesTheLimit(unittest.TestCase):
                                 break
                         pid = int(mark.read_text())
                         mark.unlink()
-                        deadline = time.monotonic() + 10
+                        deadline = time.monotonic() + 60
                         while self.lives(pid):
                             self.assertLess(time.monotonic(), deadline, "the helper outlives the limit")
                             time.sleep(0.05)
