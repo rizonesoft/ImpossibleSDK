@@ -473,6 +473,7 @@ Follow-up P3 from `D08 T01 §17` (`docs/reviews/08-release/D08-T01-s17.md`, gap 
 2. Renew `tests/times.json` with the commit that a contribution makes, in `tools/contribute.py`. Done when: the file that lands holds the times of the last green full Build.
 
 - [ ] Name in the summary of a full Build each class whose time is more than twice, or less than half, of the one in `tests/times.json`, in `tools/run_tests.py`. Done when: a planted log with such a class names it with both times, and one without names nothing. Cheaper substitute: look at the shares by hand.
+- [ ] Count a class that `tests/times.json` does not know as 10 seconds also beside known ones of its module, in `parts` of `tools/run_tests.py`, after the log names every class with its time, those under half a second too (review of `D08 T01 §17`, round 1, finding 6). Done when: a known class of 5 seconds with three unknown ones counts 35, one that is known to take none counts nothing, and the shares stay within a tenth. Cheaper substitute: the time of a new class is nothing until the next renewal.
 - [ ] Renew `tests/times.json` from the last green full Build of main when `tools/contribute.py finish` builds the commits that land. Done when: a planted run with other times changes the shares in the commits that land, the same run gives the same shares twice, and a run that cannot be read leaves the file as it is. Cheaper substitute: `tools/run_tests.py --times <run>` by hand.
 - [ ] Commit: `tools: the shares of a Build follow its measured times`
 

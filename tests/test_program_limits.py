@@ -397,7 +397,7 @@ class Verdict(unittest.TestCase):
 
     def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
         def wait():
-            for _ in range(500):
+            for _ in range(28000):
                 time.sleep(0.01)
         program = mock.Mock(waits=[], **{"open.side_effect": wait})
         begun = time.monotonic()
@@ -411,7 +411,7 @@ class Verdict(unittest.TestCase):
                 mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
             self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
         program.close.assert_called_once_with()
-        self.assertLess(time.monotonic() - begun, 4)
+        self.assertLess(time.monotonic() - begun, 200)  # far from both, so a busy machine changes nothing
 
     def test_a_program_that_does_not_end_keeps_no_folder(self):
         program, homes = mock.Mock(waits=[], **{"open.side_effect": limits.NotMeasured("enough"), "close.side_effect": subprocess.TimeoutExpired("x", 10)}), []

@@ -1,4 +1,6 @@
 """Two programs add to the SDK at once, and what does not pass is not pushed."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -957,7 +959,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
 
         def github(path, *options):
             asked.append((path, *options))
-            return json.dumps({"workflow_runs": [{"id": 5, "status": "in_progress"}, {"id": 6, "status": "completed"}, {"id": 7, "status": "queued"}]})
+            return json.dumps({"workflow_runs": [{"id": 5, "name": "Build", "status": "in_progress"}, {"id": 6, "name": "pre-commit commits", "status": "completed"}, {"id": 7, "name": "Build", "status": "queued"}]})
 
         def proves(commit, branch):
             seen.append(branch)
@@ -980,7 +982,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
                 ended.append(path)
                 if path == "runs/5/cancel" and len(ended) < 3:
                     raise subprocess.CalledProcessError(1, "gh")
-            return json.dumps({"workflow_runs": [{"id": 5, "status": "in_progress"}, {"id": 6, "status": "queued"}] if old in path else []})
+            return json.dumps({"workflow_runs": [{"id": 5, "name": "Build", "status": "in_progress"}, {"id": 6, "name": "pre-commit commits", "status": "queued"}] if old in path else []})
 
         def stops(*_):
             raise KeyboardInterrupt
@@ -1006,7 +1008,8 @@ elif text != want or pathlib.Path("drifted.c").exists():
                         ended.append(path)
                     elif old in path:
                         looks.append(path)
-                    return json.dumps({"workflow_runs": [{"id": 5, "status": "queued"}] if len(looks) > late else []})
+                    return json.dumps({"workflow_runs": [{"id": 4, "name": "pre-commit commits", "status": "completed"},  # listed before the Build
+                                                         *([{"id": 5, "name": "Build", "status": "queued"}] if len(looks) > late else [])]})
 
                 def proves(*_):
                     self.assertEqual((bool(ended), old in contribute.branches(folder)), (ends_first, not ends_first))
@@ -1014,6 +1017,23 @@ elif text != want or pathlib.Path("drifted.c").exists():
                 with mock.patch.object(contribute, "github", github), mock.patch.object(contribute.time, "sleep"):
                     contribute.finish(folder, self.root / "A", proves)
                 self.assertEqual(ended, ["runs/5/cancel"])
+
+    def test_a_run_that_nobody_could_end_is_named_when_the_folder_goes(self):
+        for listed, says in ((True, "gh run cancel 5"), (False, "gh run list --branch contribute/")):
+            with self.subTest(says):
+                folder = self.started(f"a{listed}.c", "1")
+                self.git(folder, "push", "-q", "origin", f"HEAD:refs/heads/contribute/{folder.name}/{'0' * 12}")
+
+                def github(path, *options):
+                    if path.endswith("/cancel"):
+                        raise subprocess.CalledProcessError(1, "gh")
+                    return json.dumps({"workflow_runs": [{"id": 5, "name": "Build", "status": "in_progress"}, {"id": 6, "name": "pre-commit commits", "status": "completed"}] if listed else []})
+
+                with mock.patch.object(contribute, "github", github), mock.patch.object(contribute.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as said:
+                    contribute.finish(folder, self.root / "A", PASS)
+                self.assertIn(says, said.getvalue())
+                self.assertFalse(folder.exists())
+                self.assertNotIn("0" * 12, self.git(self.root / "remote.git", "branch", "--list"))
 
     def test_a_commit_that_comes_back_is_judged_by_its_new_runs(self):
         folder, looks = self.started("a.c", "1"), []

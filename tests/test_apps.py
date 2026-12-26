@@ -66,7 +66,9 @@ class Pin(unittest.TestCase):
             copy = self.sdk_used()
             (copy / name).write_text("changed")
             self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
-            (copy / name).write_text("one") if name == "file" else None
+            (copy / name).write_text("one") if name == "file" else (copy / name).unlink()
+        (copy / "file").unlink()
+        self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
 
     def test_what_python_keeps_beside_a_tool_that_was_imported_from_the_copy_is_taken_away(self):
         copy = self.sdk_used()
@@ -106,7 +108,7 @@ class Pin(unittest.TestCase):
         return copy, done.stderr
 
     def age(self, copy, days):
-        os.utime(copy.with_name(f"{copy.name}.used"), (time.time() - days * 86400,) * 2)
+        os.utime(app_build._note(copy), (time.time() - days * 86400,) * 2)
 
     @property
     def cache(self):
@@ -150,25 +152,25 @@ class Pin(unittest.TestCase):
         for folder in others:
             folder.mkdir()
             (folder / "file").write_text("something else")
-            Path(f"{folder}.used").touch()
+            app_build._note(folder).touch()
             self.age(folder, 90)
         elsewhere = Path(self.temp.name, "elsewhere")
         elsewhere.mkdir()
         (elsewhere / "file").write_text("commit 6")
         self.link(self.cache / f"sdk-{linked}", elsewhere)
-        (self.cache / f"sdk-{linked}.used").touch()
+        app_build._note(self.cache / f"sdk-{linked}").touch()
         self.age(self.cache / f"sdk-{linked}", 90)
         (self.cache / "sdk-file").write_text("a file")
         holder = self.start("app_build.sdk_at(sys.argv[4], sdk, cache); print('held', flush=True); sys.stdin.read()", held, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.assertEqual(holder.stdout.readline().strip(), "held")
         for name, days in (("old", 7.01), ("young", 6.9), ("edited", 30), ("noticed", 30), ("held", 30), ("future", -400)):
             self.age(copies[name], days)
-        copies["unnoted"].with_name(f"{copies['unnoted'].name}.used").unlink()
+        app_build._note(copies["unnoted"]).unlink()
         made, said = self.take(new)
         self.stop(holder)
         self.assertEqual({name for name, copy in copies.items() if not copy.is_dir()}, {"old"})
         self.assertEqual([p for p in (*(o / "file" for o in others), elsewhere / "file", self.cache / "sdk-file", copies["noticed"] / "tools/__pycache__/mine", made) if not p.exists()], [])
-        self.assertEqual(sorted(self.cache.glob(".gone-*")), sorted(p for folder in others[2:4] for p in (folder, Path(f"{folder}.used"))))
+        self.assertEqual({*self.cache.glob(".gone-*")}, {*others[2:4]})
         self.assertIn(copies["edited"].name, said)
         self.assertIn("its files are not those of its commit", said)
         self.assertEqual((self.take(old)[0] / "file").read_text(), "commit 0")  # it comes back, and by then nobody holds the other
@@ -182,7 +184,7 @@ class Pin(unittest.TestCase):
 
     def test_a_copy_of_exactly_seven_days_stays(self):
         old, new = (self.take(commit)[0] for commit in self.commits(2))
-        os.utime(old.with_name(f"{old.name}.used"), (1_000_000, 1_000_000))
+        os.utime(app_build._note(old), (1_000_000, 1_000_000))
         self.let_go(1_000_000 + 7 * 86400)
         self.assertTrue(old.is_dir())
         self.let_go(1_000_001 + 7 * 86400)
@@ -198,7 +200,7 @@ class Pin(unittest.TestCase):
         (self.cache / f"sdk-{'0' * 40}").mkdir()  # newer than all of them, and no copy: it is not the newest one, and gets no note
         self.let_go()
         self.assertEqual([copy.is_dir() for copy in copies], [True] * 3 + [False] * 10 + [True] * 3)
-        self.assertFalse((self.cache / f"sdk-{'0' * 40}.used").exists())
+        self.assertFalse(app_build._note(self.cache / f"sdk-{'0' * 40}").exists())
         self.let_go()
         self.assertEqual([copy.is_dir() for copy in copies], [True] * 3 + [False] * 12 + [True])
         (copies[15] / "mine").write_text("changed")
@@ -207,35 +209,59 @@ class Pin(unittest.TestCase):
         self.let_go()
         self.assertTrue(whole.is_dir(), "the newest that is whole")
 
-    def test_a_deletion_that_was_killed_is_ended_by_the_next_one_and_only_what_it_wrote_down(self):
+    def test_a_deletion_that_was_killed_is_ended_by_the_next_one_and_nothing_else_is_deleted(self):
         first, second, third, last = self.commits(4)
-        copies = [self.take(commit)[0] for commit in (first, second, last)]
-        again = self.take(third)[0]
-        for copy in copies[:2]:
-            self.age(copy, 30)
-        for copy, stops in ((copies[0], mock.patch.object(app_build.shutil, "rmtree", side_effect=KeyboardInterrupt)), (copies[1], mock.patch.object(Path, "rename", side_effect=KeyboardInterrupt))):
-            with stops, self.assertRaises(KeyboardInterrupt):
+        copies = [self.take(commit)[0] for commit in (first, second, third, last)]
+        gone = self.cache / app_build.OWN / "gone"
+
+        def stops(folder):  # after a part of it
+            Path(folder, "file").unlink()
+            raise KeyboardInterrupt
+
+        for copy in copies[:3]:
+            with mock.patch.object(app_build.shutil, "rmtree", stops), self.assertRaises(KeyboardInterrupt):
                 app_build._delete(copy)
-        self.assertEqual([copy.is_dir() for copy in copies], [False, True, True])  # one in its new folder, one not moved yet
-        mine = self.cache / ".gone-mine"
-        mine.mkdir()
-        (mine / "file").write_text("mine")
-        (self.cache / f"{again.name}.used").write_text("../elsewhere")  # and no folder outside
-        Path(self.temp.name, "elsewhere").mkdir()
+        self.assertEqual([copy.exists() for copy in copies], [False, False, False, True])
+        self.assertEqual({p.name for p in gone.iterdir()}, {copy.name for copy in copies[:3]})
+        (gone / copies[1].name / "file").write_text("mine")  # what is not of the commit, a name that is none, a link and a note of somebody else
+        stays = {gone / copies[1].name, gone / f"sdk-{'1' * 40}", gone / "mine"}
+        for folder in stays:
+            (folder / "sub").mkdir(parents=True, exist_ok=True)
+            (folder / "sub/file").write_text("mine")
+        note = self.cache / f"{copies[3].name}.used"
+        if os.name != "nt":
+            elsewhere = Path(self.temp.name, "elsewhere")
+            app_build.shutil.move(gone / copies[2].name, elsewhere)
+            (gone / copies[2].name).symlink_to(elsewhere)
+            stays.add(gone / copies[2].name)
+            note.symlink_to(elsewhere / "note")
+        (Path(self.temp.name, "elsewhere/note") if os.name != "nt" else note).write_text("mine")
         self.let_go()
-        self.assertEqual(sorted(self.cache.glob(".gone-*")), [mine])
-        self.assertEqual([(mine / "file").read_text(), Path(self.temp.name, "elsewhere").is_dir(), again.is_dir()], ["mine", True, True])
-        self.assertEqual([copy.is_dir() for copy in copies], [False, False, True])
-        self.assertFalse(copies[0].with_name(f"{copies[0].name}.used").exists())
+        self.assertEqual(set(gone.iterdir()), stays)
+        self.assertEqual([p.read_text() for p in (note, *(folder / "sub/file" for folder in stays if not folder.is_symlink()))], ["mine"] * 4)
+        self.assertTrue(copies[3].is_dir())
+        self.assertFalse(app_build._note(copies[0]).exists())
 
     def test_a_copy_that_cannot_move_keeps_its_time_and_is_read_whole_meanwhile(self):
         old, _ = (self.take(commit)[0] for commit in self.commits(2))
         self.age(old, 30)
-        note = old.with_name(f"{old.name}.used")
-        was = note.stat().st_mtime
-        with mock.patch.object(Path, "rename", side_effect=lambda to: (_ for _ in ()).throw(PermissionError("open"))), mock.patch.object(app_build, "_in_use", return_value=False):
+        was = app_build._note(old).stat().st_mtime
+        with mock.patch.object(Path, "rename", side_effect=PermissionError("open")), mock.patch.object(app_build, "_in_use", return_value=False):
             self.assertIn("open", self.let_go())
-        self.assertEqual([(old / "file").read_text(), note.read_text(), note.stat().st_mtime, list(self.cache.glob(".gone-*"))], ["commit 0", "", was, []])
+        self.assertEqual([(old / "file").read_text(), app_build._note(old).stat().st_mtime, list((self.cache / app_build.OWN / "gone").iterdir())], ["commit 0", was, []])
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
+    def test_nothing_is_kept_through_a_link(self):
+        old, new = self.commits(2)
+        elsewhere = Path(self.temp.name, "elsewhere")
+        elsewhere.mkdir()
+        self.cache.mkdir(exist_ok=True)
+        (self.cache / app_build.OWN).symlink_to(elsewhere)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            copy = app_build.sdk_at(old, self.sdk, self.cache)
+        self.addCleanup(app_build.shutil.rmtree, copy.parent)
+        self.assertEqual(([*elsewhere.iterdir()], copy.parent == self.cache), ([], False))
+        self.assertIn("is a link", said.getvalue())
 
     def test_a_cache_is_cleaned_once_a_day_without_a_new_copy(self):
         old, new = self.commits(2)
@@ -244,11 +270,11 @@ class Pin(unittest.TestCase):
         self.age(copy, 30)
         self.take(new)
         self.assertTrue(copy.is_dir(), "cleaned today")
-        os.utime(self.cache / app_build.CLEANED, (time.time() - 1.01 * 86400,) * 2)
+        os.utime(self.cache / app_build.OWN / "cleaned", (time.time() - 1.01 * 86400,) * 2)
         self.take(new)
         self.assertFalse(copy.is_dir())
         self.age(self.cache / f"sdk-{new}", 30)
-        os.utime(self.cache / app_build.CLEANED, (1, 1))
+        os.utime(self.cache / app_build.OWN / "cleaned", (1, 1))
         with mock.patch.object(app_build, "_unpack") as made:  # what the build itself takes does not go first
             app_build.sdk_at(new, self.sdk, self.cache)
         made.assert_not_called()
@@ -304,7 +330,7 @@ class Pin(unittest.TestCase):
         locked, delete = ValueError("timed out waiting for lock"), bootstrap.shutil.rmtree
 
         def refuse(folder, **more):
-            if ".gone-" in str(folder) and not more:
+            if "gone" in str(folder) and not more:
                 raise PermissionError("in use")
             return delete(folder, **more)
         for what, broken in (("no lock", mock.patch.object(bootstrap._DirLock, "__enter__", side_effect=locked)), ("no lock may be written", mock.patch.object(bootstrap._DirLock, "__enter__", lambda lock: lock)),
@@ -326,7 +352,7 @@ class Pin(unittest.TestCase):
             app_build.give_back()
             delete(cache / f"sdk-{third}")
         self.take(third)
-        self.assertEqual([p.name for p in (old, *cache.glob(".gone-*")) if p.exists()], [])
+        self.assertEqual([p.name for p in (old, *(cache / app_build.OWN / "gone").iterdir()) if p.exists()], [])
 
     def test_the_copy_of_its_own_goes_with_the_process(self):
         commit = self.commits(1)[0]
@@ -341,7 +367,7 @@ class Pin(unittest.TestCase):
         code = ("for _ in range(4):\n"
                 "    for commit in sys.argv[4:]:\n"
                 "        copy = app_build.sdk_at(commit, sdk, cache)\n"
-                "        os.utime(copy.with_name(copy.name + '.used'), (1, 1))\n"
+                "        os.utime(app_build._note(copy), (1, 1))\n"
                 "        assert (copy / 'file').is_file()\n"
                 "        app_build.give_back()\n")
         for each in [self.start(code, *commits[n:], *commits[:n], stderr=subprocess.PIPE) for n in range(4)]:

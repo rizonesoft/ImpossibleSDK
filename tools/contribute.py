@@ -502,31 +502,32 @@ def branches(folder):
 
 def replaced(folder, branch):
     """End what GitHub still runs for the older commits of this folder, and take their branches away: nobody waits for that answer
-    now, and every run holds seven machines. An older head that is finished again is built anew. GitHub lists a run some seconds after
-    its push: a branch without one is asked again, and stays for a later call when none has come by then."""
+    now, and every run holds seven machines. An older head that is finished again is built anew. GitHub lists each run some seconds after
+    the push: a branch for which one is missing is asked again. It stays for a later call where that does not help, or where a run could not
+    be ended. Gives {branch that stays: [the runs that were not ended]}."""
+    stay = {}
     for old in branches(folder):
         if old == branch:
             continue
+        stay[old] = []
         try:
             for wait in (5, 10, 15, 0):
                 runs = json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]
-                if runs or not wait:
+                listed = RUNS <= {run["name"] for run in runs}
+                if listed or not wait:
                     break
                 time.sleep(wait)
         except (OSError, subprocess.SubprocessError, ValueError):
-            continue  # its branch stays, so the next finish finds them
-        if not runs:
             continue
-        left = 0
         for run in runs:
             try:
                 if run["status"] != "completed":
                     github(f"runs/{run['id']}/cancel", "--method", "POST")
             except (OSError, subprocess.SubprocessError):
-                left += 1  # mostly one that came to its end just now, which the next finish then sees
-        if left:
-            continue
-        subprocess.run(["git", "push", "-q", "origin", "--delete", f"refs/heads/{old}"], cwd=SDK, capture_output=True, timeout=300)
+                stay[old].append(run["id"])  # mostly one that came to its end just now, which the next call then sees
+        if listed and not stay[old] and subprocess.run(["git", "push", "-q", "origin", "--delete", f"refs/heads/{old}"], cwd=SDK, capture_output=True, timeout=300).returncode == 0:
+            del stay[old]
+    return stay
 
 
 def landed(folder, head):
@@ -626,6 +627,9 @@ def pinned(folder, program, pin, head, commit):
         new = Path(temp, "sdk.json")
         new.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
         os.replace(new, pin)
+    for branch, runs in replaced(folder, f"contribute/{folder.name}/{ref(folder, f'{PROVED}/{head}')[:12]}").items():  # the last call: say what it leaves
+        print(f"contribute: GitHub may still run something for {branch.rsplit('/', 1)[1]}, which is replaced: "
+              + ("; ".join(f"gh run cancel {run}" for run in runs) or f"gh run list --branch {branch}"), flush=True)
     for branch in branches(folder):
         git(SDK, "push", "-q", "origin", "--delete", f"refs/heads/{branch}")
     # last, after all that takes time: git removes a clean folder with whatever was committed in it

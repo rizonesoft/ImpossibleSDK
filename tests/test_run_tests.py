@@ -269,22 +269,16 @@ class Runner(unittest.TestCase):
 
 
 class Dealt(unittest.TestCase):
-    def rows(self, host):
-        """All classes with tests, as the run lists them, those too that tests/times.json does not know, with the marks that stand in the tests."""
-        marks, names = {}, []
-        for path in (ROOT / "tests").glob("test_*.py"):
-            for name, body in re.findall(r"^class (\w+)[^\n]*\n(.*?)(?=^\S|\Z)", path.read_text(encoding="utf-8"), re.M | re.S):
-                if re.search(r"^    (async )?def test_", body, re.M) and path.stem != "test_live":
-                    names.append(f"{path.stem}.{name}")
-                for mark, words in re.findall(r"^    (alone|apart) = (.*)$", body, re.M):
-                    self.assertRegex(words, r'^"[^"]{8,}"$', path.name)
-                    marks[f"{path.stem}.{name}"] = (words, None) if mark == "alone" else (None, words)
-        self.assertIn("test_program_limits.RealWindow", marks)
-        return [[name, [f"{name}.test"], *marks.get(name, (None, None))] for name in sorted({*names, *run_tests.times(host)})]
+    @classmethod
+    def setUpClass(cls):
+        """All that a Build finds, as its shards list it."""
+        names = sorted(path.stem for path in (ROOT / "tests").glob("test_*.py"))
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/run_tests.py"), "--list", *names], cwd=ROOT / "tests", capture_output=True, text=True, encoding="utf-8", timeout=300, check=True)
+        cls.rows = json.loads(done.stdout.splitlines()[-1])
 
     def test_every_part_is_in_one_shard_and_a_new_one_too(self):
         for host in ("windows", "linux"):
-            whole = run_tests.parts([*self.rows(host), ["test_new.T", ["test_new.T.test"], None, None]], run_tests.times(host))
+            whole = run_tests.parts([*self.rows, ["test_new.T", ["test_new.T.test"], None, None]], run_tests.times(host))
             for count in (1, 2, 4, 5):
                 got = [part.name for k in range(1, count + 1) for part in run_tests.dealt(whole, f"{k}/{count}")]
                 self.assertEqual(sorted(got), sorted(part.name for part in whole))
@@ -299,7 +293,7 @@ class Dealt(unittest.TestCase):
             count = len(shards)
             self.assertEqual(shards, [(str(k), str(count)) for k in range(1, count + 1)])
             self.assertGreater(count, 1)
-            whole = run_tests.parts(self.rows(host), run_tests.times(host))
+            whole = run_tests.parts(self.rows, run_tests.times(host))
             loads = [sum(map(run_tests.cost, run_tests.dealt(whole, f"{k}/{count}"))) for k in range(1, count + 1)]
             self.assertLessEqual(max(loads), 1.1 * min(loads), (host, loads))
 

@@ -39,7 +39,7 @@ SDK = Path(__file__).resolve().parents[1]
 KEEP = 7 * 24 * 3600  # seconds for which the cache keeps a copy of the SDK that no build takes
 AT_ONCE = 10  # how many old copies go at a time, since a build waits for it
 DAY = 24 * 3600  # seconds after which a cache is cleaned, also when no copy is new
-LOCK, CLEANED = ".sdk-copies.lock", ".sdk-copies.cleaned"
+OWN = ".sdk-copies"  # the folder of a cache with all that is kept about its copies: the lock, the time of the last cleaning, a note for each, and what is deleted
 _held = []  # the open notes of the copies that this process uses
 
 
@@ -54,9 +54,8 @@ def pinned(program):
 
 
 def _note(copy):
-    """The file beside a copy whose time is that of the last build that took it. While the copy is deleted it holds the name of the folder in
-    which that happens. It is not in the copy, which has the files of its commit only."""
-    return copy.with_name(f"{copy.name}.used")
+    """The file whose time is that of the last build that took this copy. It is not in the copy, which has the files of its commit only."""
+    return copy.parent / OWN / f"{copy.name}.used"
 
 
 def _take(copy):
@@ -120,10 +119,13 @@ def _files(archive):
 @contextlib.contextmanager
 def _alone(cache):
     """Hold the lock under which copies are made, taken and deleted. Gives False where there is none to have."""
-    lock = bootstrap._DirLock(cache / LOCK, allow_readonly=True)
+    lock = bootstrap._DirLock(cache / OWN / "lock", allow_readonly=True)
     try:
+        (cache / OWN).mkdir(exist_ok=True)
+        if (cache / OWN).resolve() != cache.resolve() / OWN:
+            raise ValueError(f"{cache / OWN} is a link")
         lock.__enter__()
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         print(f"note: the copies of the SDK cannot be locked: {error}", file=sys.stderr)
     try:
         yield lock.handle is not None
@@ -131,10 +133,11 @@ def _alone(cache):
         lock.__exit__(None, None, None)
 
 
-def _is_whole(copy, files):
-    """Whether a copy holds these files and no others. Whoever imports a tool of the copy leaves compiled ones, which are no part of the commit."""
+def _is_whole(copy, files, part=False):
+    """Whether a copy holds these files, or only a part of them, and no others. Whoever imports a tool of the copy leaves compiled ones, which are
+    no part of the commit."""
     there = {p.relative_to(copy).as_posix(): p for p in copy.rglob("*") if (p.is_symlink() or not p.is_dir()) and not (p.suffix == ".pyc" and p.parent.name == "__pycache__")}
-    return set(there) == set(files) and all(there[name].read_bytes() == data for name, data in files.items())
+    return (part or len(there) == len(files)) and set(there) <= set(files) and all(files[name] == path.read_bytes() for name, path in there.items())
 
 
 def _drop_compiled(copy):
@@ -152,38 +155,13 @@ def _copies(cache, sdk):
     return [p for p, kind in zip(named, asked, strict=True) if kind == "commit"]
 
 
-def _write(note, words):
-    """Write a note without a change of its time."""
-    was = note.stat()
-    note.write_text(words, encoding="utf-8")
-    os.utime(note, ns=(was.st_atime_ns, was.st_mtime_ns))
-
-
 def _delete(copy):
-    """Delete a copy that nobody has. The folder that it goes to is made here and written down before anything moves, so what a killed deletion
-    leaves is known by that and not by its name."""
-    note = _note(copy)
-    aside = Path(tempfile.mkdtemp(prefix=".gone-", dir=copy.parent))
-    _write(note, aside.name)
-    try:
-        copy.rename(aside / copy.name)
-    except OSError:
-        aside.rmdir()
-        _write(note, "")
-        raise
-    _finish(copy)
-
-
-def _finish(copy):
-    """Delete the folder that the note of a copy names, and the note with it. A copy that was made again meanwhile keeps its note."""
-    note = _note(copy)
-    aside = note.read_text(encoding="utf-8")
-    if re.fullmatch(r"\.gone-\w+", aside) and not (copy.parent / aside).is_symlink() and (copy.parent / aside).is_dir():
-        shutil.rmtree(copy.parent / aside)
-    if aside and copy.is_dir():
-        _write(note, "")
-    elif aside:
-        note.unlink()
+    """Delete a copy that nobody has. It moves away in one step, so that no build finds a part of it."""
+    gone = copy.parent / OWN / "gone"
+    gone.mkdir(exist_ok=True)
+    copy.rename(gone / copy.name)
+    _note(copy).unlink()
+    shutil.rmtree(gone / copy.name)
 
 
 def _let_go(cache, sdk):
@@ -192,11 +170,11 @@ def _let_go(cache, sdk):
     whole = functools.cache(lambda copy: _is_whole(copy, _files(_archive(copy.name[4:], sdk))))
     noted, gone = [], 0
     try:
-        (cache / CLEANED).touch()
-        for note in cache.glob("sdk-*.used"):  # deletions that did not end
-            if re.fullmatch(r"sdk-[0-9a-f]{40}", note.stem) and note.is_file():
-                with contextlib.suppress(OSError):
-                    _finish(note.with_suffix(""))
+        (cache / OWN / "cleaned").touch()
+        for left in _copies(cache / OWN / "gone", sdk):  # a deletion that did not end
+            with contextlib.suppress(OSError):
+                if _is_whole(left, _files(_archive(left.name[4:], sdk)), part=True):
+                    shutil.rmtree(left)
         for copy in _copies(cache, sdk):
             if not _note(copy).is_file():  # from before there were notes: its time begins now
                 _note(copy).touch()
@@ -226,7 +204,7 @@ def _let_go(cache, sdk):
 
 def _is_due(cache):
     try:
-        return time.time() - (cache / CLEANED).stat().st_mtime > DAY
+        return time.time() - (cache / OWN / "cleaned").stat().st_mtime > DAY
     except OSError:
         return True
 

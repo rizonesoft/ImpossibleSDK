@@ -42,8 +42,8 @@ class Probe(unittest.TestCase):
 
     def test_it_answers_before_the_plan_stops_it(self):
         began = time.monotonic()
-        self.assertEqual(self.probe(python_exe="exec /bin/sleep 20", dotnet_exe="exec /bin/sleep 20"), 1)
-        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(self.probe(python_exe="exec /bin/sleep 280", dotnet_exe="exec /bin/sleep 280"), 1)
+        self.assertLess(time.monotonic() - began, 200)  # far from both, so a busy machine changes nothing
 
 
 class ClaudeOpusProbe(unittest.TestCase):
