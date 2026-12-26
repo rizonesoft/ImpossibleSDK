@@ -314,6 +314,34 @@ class SiteLinks(SiteCopy, unittest.TestCase):
         self.change("site/status.json", re.search(r'"tests": (\["tests\.[^]]*\])', rows)[1], "[]")  # of the first row, whatever proves it
         self.refused("a row has an area, what you get, and either tests or work lists")
 
+    def test_a_link_to_a_function_that_is_gone(self):
+        self.change("ui/draw.h", "void im_fill(", "void im_paint(")
+        self.refused("no such part: api-draw.html#im_fill")
+
+    def test_links_that_lead_nowhere(self):
+        self.change("docs/guide/drawing.md", "(site:controls.html)", "(site:control.html)")
+        self.refused("leads nowhere: control.html")
+
+    def test_a_link_to_a_file_that_is_gone(self):
+        self.change("docs/guide/impossible-os.md", "interface-and-apps-design.md)", "interface-design.md)")
+        self.refused("no such file")
+
+    def test_a_command_or_option_that_is_gone(self):
+        self.change("docs/guide/own-program.md", "--label Hello", "--title Hello")
+        self.refused("tools/new_app.py has no --title")
+        self.change("docs/guide/install.md", "python tools/bootstrap.py", "python tools/setup.py")
+        self.refused("no such command: tools/setup.py")
+
+    def test_a_row_that_works_names_a_test_that_is_there(self):
+        self.change("site/status.json", "Samples.test_console", "Samples.test_consoles")
+        self.refused("no such test: tests.test_seed.Samples.test_consoles")
+
+    def test_a_described_file_that_is_gone(self):
+        self.change("docs/guide/testing.md", ",tools/prove.py,", ",tools/proof.py,")
+        self.refused("describes a file that is not there")
+
+
+class SitePages(SiteCopy, unittest.TestCase):
     def test_the_readme_has_another_size_or_start(self):
         readme = (self.copy / "README.md").read_text(encoding="utf-8")
         match = re.search(r"The console sample is \d+ KB", readme)
@@ -339,24 +367,6 @@ class SiteLinks(SiteCopy, unittest.TestCase):
         self.assertEqual(self.build("--out", str(out)).returncode, 0)
         self.assertIn('id="im_hello"', (out / "docs/api-file.html").read_text(encoding="utf-8"))
 
-    def test_a_link_to_a_function_that_is_gone(self):
-        self.change("ui/draw.h", "void im_fill(", "void im_paint(")
-        self.refused("no such part: api-draw.html#im_fill")
-
-    def test_links_that_lead_nowhere(self):
-        self.change("docs/guide/drawing.md", "(site:controls.html)", "(site:control.html)")
-        self.refused("leads nowhere: control.html")
-
-    def test_a_link_to_a_file_that_is_gone(self):
-        self.change("docs/guide/impossible-os.md", "interface-and-apps-design.md)", "interface-design.md)")
-        self.refused("no such file")
-
-    def test_a_command_or_option_that_is_gone(self):
-        self.change("docs/guide/own-program.md", "--label Hello", "--title Hello")
-        self.refused("tools/new_app.py has no --title")
-        self.change("docs/guide/install.md", "python tools/bootstrap.py", "python tools/setup.py")
-        self.refused("no such command: tools/setup.py")
-
     def test_the_readme_says_something_else(self):
         readme = self.copy / "README.md"
         original_readme = readme.read_bytes()
@@ -365,14 +375,6 @@ class SiteLinks(SiteCopy, unittest.TestCase):
         self.refused("README.md: the tiers part is not what the code says")
         self.assertEqual(self.build("--sync").returncode, 0)
         self.assertEqual(self.build().returncode, 0)
-
-    def test_a_row_that_works_names_a_test_that_is_there(self):
-        self.change("site/status.json", "Samples.test_console", "Samples.test_consoles")
-        self.refused("no such test: tests.test_seed.Samples.test_consoles")
-
-    def test_a_described_file_that_is_gone(self):
-        self.change("docs/guide/testing.md", ",tools/prove.py,", ",tools/proof.py,")
-        self.refused("describes a file that is not there")
 
     def test_a_page_left_behind_is_listed_and_published(self):
         out = Path(self.folder.name, "behind")

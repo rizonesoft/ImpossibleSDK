@@ -332,8 +332,21 @@ class Dealt(unittest.TestCase):
             self.assertEqual(shards, [(str(k), str(count)) for k in range(1, count + 1)])
             self.assertGreater(count, 1)
             whole = run_tests.parts(self.rows, run_tests.times(host))
-            loads = [sum(map(run_tests.cost, run_tests.dealt(whole, f"{k}/{count}"))) for k in range(1, count + 1)]
+            loads = [run_tests.ends(run_tests.dealt(whole, f"{k}/{count}")) for k in range(1, count + 1)]
             self.assertLessEqual(max(loads), 1.1 * min(loads), (host, loads))
+
+    def test_a_part_longer_than_its_share_is_weighed_whole(self):
+        # One class cannot be divided over the places of a computer: 1,000 s of it are 1,000 s. In Build 51901558717 it counted as 250,
+        # and that computer got as much besides as any other.
+        took = {"a.Long": 1000, "b.Alone": 300, "c.Alone": 300, **{f"d.Beside{n}": 200 for n in range(12)}}
+        rows = [[name, [f"{name}.test"], "it measures" if "Alone" in name else None, None] for name in took]
+        whole = run_tests.parts(rows, took)
+        hands = [run_tests.dealt(whole, f"{k}/3") for k in (1, 2, 3)]
+        self.assertEqual(sorted(name for hand in hands for part in hand for name in part.names), sorted(took))
+        self.assertEqual(max(run_tests.ends(hand) for hand in hands), 1000)
+        with_long = next(hand for hand in hands if any(part.name == "a.Long" for part in hand))
+        self.assertFalse(any(part.alone for part in with_long))
+        self.assertEqual(run_tests.ends([]), 0)
 
     def test_the_shards_of_a_run_hold_all_of_its_tests(self):
         with tempfile.TemporaryDirectory() as folder:

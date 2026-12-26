@@ -119,12 +119,28 @@ def parts(rows, took):
         else:
             small.setdefault(row[0].split(".")[0], []).append(row)
     own += [Part(some, took) for some in small.values()]
-    return sorted(own, key=lambda part: (part.alone is not None, part.took >= SMALL, -part.took if part.took >= SMALL else part.took, part.name))
+    return sorted(own, key=turn)
+
+
+def turn(part):
+    return part.alone is not None, part.took >= SMALL, -part.took if part.took >= SMALL else part.took, part.name
 
 
 def cost(part):
-    """What a part adds to the time of its computer: all of its own where it runs alone, and else its share of what goes side by side."""
+    """What a part takes of a computer: all of it where it runs alone, and else one of the places side by side."""
     return (part.took or NEW) / (1 if part.alone else HOSTED)
+
+
+def ends(some):
+    """When a computer with these parts is done: each starts in its turn, on the place that is free first, and those that run alone
+    come after all of them. No part can be divided, so four places do not make five long ones four times as quick."""
+    places = [0] * HOSTED
+    for part in sorted(some, key=turn):
+        if part.alone:
+            places = [max(places) + (part.took or NEW)] * HOSTED
+        else:
+            places[places.index(min(places))] += part.took or NEW
+    return max(places)
 
 
 def dealt(waiting, shard):
@@ -132,12 +148,11 @@ def dealt(waiting, shard):
     at, of = (int(number) for number in re.fullmatch(r"(\d+)/(\d+)", shard).groups()) if re.fullmatch(r"\d+/\d+", shard) else (0, 0)
     if not 1 <= at <= of:
         raise ValueError(f"no shard {shard!r}: K/N, with K from 1 to N")
-    loads, mine = [0] * of, set()
+    hands = [[] for _ in range(of)]
     for part in sorted(waiting, key=lambda part: (-cost(part), part.name)):
-        least = loads.index(min(loads))
-        loads[least] += cost(part)
-        if least == at - 1:
-            mine.add(part.name)
+        # The one that is done soonest with this part more. Beside a long part some do not show: then the one with less to do.
+        min(hands, key=lambda hand: (ends([*hand, part]), sum(map(cost, hand)))).append(part)
+    mine = {part.name for part in hands[at - 1]}
     return [part for part in waiting if part.name in mine]
 
 
