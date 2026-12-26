@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1263
+Sections: 128 | Checklist items: 1266
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -127,7 +127,7 @@ Sections: 128 | Checklist items: 1263
 | [x]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
 | [x]    | D05 T01 §12 | Menu flyout and context menu                          | windows-host, display-session | 15    |
-| [ ]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 23    |
+| [x]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 23    |
 | [ ]    | D05 T01 §10 | Number box                                            | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §11 | Combo box                                             | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §13 | Command bar and tool bar                              | windows-host, display-session | 13    |
@@ -152,7 +152,7 @@ Sections: 128 | Checklist items: 1263
 | [ ]    | D05 T01 §35 | Progress bar                                          | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §36 | Progress ring                                         | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §37 | Password box                                          | windows-host, display-session | 13    |
-| [ ]    | D05 T01 §38 | Rich edit box                                         | windows-host, display-session | 15    |
+| [ ]    | D05 T01 §38 | Rich edit box                                         | windows-host, display-session | 17    |
 | [ ]    | D05 T01 §39 | Spelling marks                                        | windows-host, display-session | 8     |
 | [ ]    | D05 T01 §40 | Auto-suggest and search box                           | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §41 | Menu bar                                              | windows-host, display-session | 12    |
@@ -167,7 +167,7 @@ Sections: 128 | Checklist items: 1263
 | [ ]    | D05 T01 §52 | Two-pane view and splitter                            | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §54 | Status bar                                            | windows-host, display-session | 8     |
-| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 10    |
+| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §30 | Controls gallery                                      | windows-host, display-session | 8     |
 | [ ]    | D05 T02 §1  | Text block, rich text block and links                 | windows-host, display-session | 15    |
 | [ ]    | D05 T02 §2  | Image and icon elements                               | windows-host, display-session | 12    |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 146/311 verified sections, 69 ready to run now.
+Progress: 147/311 verified sections, 74 ready to run now.
 
-Checklist: 957/2255 items completed (includes Commit items).
+Checklist: 958/2258 items completed (includes Commit items).

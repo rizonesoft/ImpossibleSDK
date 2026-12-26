@@ -40,7 +40,7 @@ title: "TODO-01 -- Controls"
 | 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [x] |
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
-| 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [ ] |
+| 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [x] |
 | 10 | §10 | Number box | §9 | [ ] |
 | 11 | §11 | Combo box | §2, §3, §9 | [ ] |
 | 12 | §12 | Menu flyout and context menu | §3, §5 | [x] |
@@ -451,9 +451,12 @@ The text box of the first controls, completed.
 - [x] Add the page `samples/gallery/text_box.c` with boxes that work, `gallery --text-box`: one line, lines, limited, read only and one of each state. Done when: after typing, choosing, undoing, scrolling and the menu the test of the page reads the expected text and choice and sees them in the picture, `test_live_text_box` finds the live page, and a planted fault in each of these fails it. Cheaper substitute: a screenshot.
 - [x] Tell in `docs/guide/drawing.md` how a program shows a text box, reads it, limits it and hears of a change. Done when: the example of the guide is built and run by its test, which types a text that is taken and one that is refused, reads the value back and sees the event and the limit. Cheaper substitute: the comments of the header.
 - [x] Answer the items of §4 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; the password box is §37 and the search box §40. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
-- [ ] Commit: `controls: text box fields and multi-line text`
+- [x] Commit: `controls: text box fields and multi-line text`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-26 | §9 | 62aa123dbdc7282b5eb90106508932ac80ae7ed0
+> **Review:** `docs/reviews/d05-t01-s9.json`
 
 ## 10. Number box
 
@@ -1543,6 +1546,8 @@ Styled text that can be edited.
 - [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/rich_edit.c`. Done when: `tools/check_control.py rich_edit` passes every point of the contract. Cheaper substitute: left to right only.
 - [ ] Add the page `samples/gallery/rich_edit.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
 - [ ] Answer each item of §4 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [ ] Measure the time from a key to the frame that shows its letter, in `tests/test_text_box_cost.py`. Done when: this box and the plain text box are measured in the Windows guest beside the real TextBox and RichEditBox of the reference program, in a short text and in one of 1 MiB, and ours take no longer in the median and at the 99th percentile. Cheaper substitute: our own limits of 8 and 16 ms alone.
+- [ ] Decide what a refused edit does to the history, in `ui/edit.c`. Done when: a real RichEditBox is recorded with a refused key and a refused paste after three edits, and the box either does the same or keeps the earlier steps by an option of the program that the plain text box has too, with a test for both. Cheaper substitute: WinUI's way without an option.
 - [ ] Commit: `controls: rich edit box`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
@@ -2092,6 +2097,7 @@ Every control, state, theme and scale compared as rows of one table; each contro
 - [ ] Write one report of differences as pictures in `build/state-matrix/`. Done when: a failing cell shows ours, real and difference. Cheaper substitute: numbers.
 - [ ] Finish within 5 minutes in `tools/build.py` by running cells side by side. Done when: the time is printed and kept to. Cheaper substitute: a night run.
 - [ ] Answer each item of §26 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [ ] Say once in `docs/control-contract.md` how a recording of real WinUI is held: each place within one unit, each choice that is told, also one told again, and each wanted difference in one table with its value. Done when: the tests that play a recording name this rule and keep to it, and no section states another. Cheaper substitute: a rule in each section.
 - [ ] Commit: `controls: the state matrix`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
