@@ -239,7 +239,7 @@ static im_edit_result bring(im_edit *e, uint32_t anchor, uint32_t active, const 
     if (e->read_only) return IM_EDIT_SAME;
     if (len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     uint32_t start = anchor < active ? anchor : active, end = anchor < active ? active : anchor;
-    arriving in = {.from = utf8, .len = len, .many_lines = e->many_lines, .casing = e->casing, .units = UINT32_MAX};
+    arriving in = {.from = utf8, .len = len, .many_lines = e->many_lines || e->wraps, .casing = e->casing, .units = UINT32_MAX};
     bool only_line_end = len == 1u && (utf8[0] == '\n' || utf8[0] == '\r');
     if (end > start && e->text[end - 1u] == '\n' && !only_line_end) end--;
     if (e->max_length) {
@@ -268,7 +268,7 @@ im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len) {
 im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len) { return bring(e, e->anchor, e->active, utf8, len, false); }
 
 static arriving as_it_is(const im_edit *e, const char *utf8, size_t len) {
-    return (arriving){.from = utf8, .len = len, .many_lines = e->many_lines, .units = UINT32_MAX};
+    return (arriving){.from = utf8, .len = len, .many_lines = e->many_lines || e->wraps, .units = UINT32_MAX};
 }
 
 im_edit_result im_edit_put(im_edit *e, const char *utf8, size_t len) {

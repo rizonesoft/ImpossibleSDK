@@ -55,6 +55,7 @@ typedef struct im_edit {
     uint32_t max_length; /* UTF-16 units that typing and pasting may fill, as WinUI counts; 0 is no limit */
     im_edit_casing casing;
     bool many_lines; /* AcceptsReturn */
+    bool wraps;      /* it is shown in many lines: a text that is pasted or set keeps its line ends, also without many_lines */
     bool read_only;
     im_edit_allow_fn allow; /* may be NULL */
     IM_CONTEXT void *allow_ctx;
@@ -85,7 +86,7 @@ uint32_t im_edit_end(const im_edit *e);
 uint32_t im_edit_units(const char *utf8, size_t len);
 
 /* The program sets the whole text (WinUI's Text). Another text puts the caret at 0 and clears the undo steps; the same text changes nothing.
-   max_length and casing do not touch it. One line ends at the first line end, and a text ends at a NUL. */
+   max_length and casing do not touch it. Without many_lines and wraps it ends at the first line end, and a text ends at a NUL. */
 im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len);
 
 /* The program puts utf8 in place of the selection and selects it (WinUI's SelectedText). A step of its own. */

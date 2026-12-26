@@ -5,6 +5,7 @@
 #include "../peer_internal.h"
 #include "../text.h"
 #include "../theme.h"
+#include "unicode.h"
 
 /* An untrusted length of the clipboard cannot make it take more. */
 #define MAX_CLIPBOARD_BYTES ((size_t)16 * 1024 * 1024)
@@ -17,6 +18,9 @@
 #define CLICK_WAY ((im_fixed)(2 * IM_ONE))
 #define CLICK_MS 500u
 #define HOLD_MS 500u
+
+/* The tab stops of Windows' text service, whatever the font is: half an inch. */
+#define TAB_WIDTH ((im_fixed)(48 * IM_ONE))
 #define SCROLL_MS 50u
 #define TOUCH_WAY ((im_fixed)(8 * IM_ONE))
 
@@ -58,6 +62,18 @@ static void copy(char *to, const char *from, size_t n) {
     for (size_t i = 0; i < n; i++) to[i] = from[i];
 }
 
+static size_t utf8_of(uint32_t cp, char out[4]) {
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return 0;
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        return 1;
+    }
+    const size_t n = cp < 0x800u ? 2 : cp < 0x10000u ? 3 : 4;
+    for (size_t i = n - 1; i; i--, cp >>= 6) out[i] = (char)(0x80u | (cp & 0x3Fu));
+    out[0] = (char)((0xF0u << (4 - n)) | cp);
+    return n;
+}
+
 static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
 static bool keep_composition(im_text_box *tb, uint32_t now_ms);
 static void tell_peer(im_text_box *tb);
@@ -95,19 +111,37 @@ static im_caret_pos caret_pos(const im_text_box *tb) {
     return (im_caret_pos){tb->edit.active, tb->affinity};
 }
 
+/* A TextBox shows each letter in the case that it is set to, also those that the program put there and that it still has as they were. One whose
+   other case takes another number of bytes stays as it is: a place in the shown text is a place in the edited one. */
+static void show_case(char *s, uint32_t len, im_edit_casing casing) {
+    for (uint32_t at = 0; at < len;) {
+        uint32_t cp;
+        const size_t n = im_utf8_decode(s + at, len - at, &cp);
+        char other[4];
+        const uint32_t cased = casing == IM_EDIT_CASE_UPPER ? im_unicode_to_upper(cp) : im_unicode_to_lower(cp);
+        if (cased != cp && utf8_of(cased, other) == n) copy(s + at, other, n);
+        at += (uint32_t)n;
+    }
+}
+
 /* *owned tells whether it has to be freed, with one byte more than *len. NULL without memory. */
 static char *shown_text(const im_text_box *tb, uint32_t *len, bool *owned) {
     const im_edit *e = &tb->edit;
-    *owned = tb->composed_len > 0;
+    /* What is typed comes in its case already, and a new setting leaves alone what stands there. */
+    const bool cased = e->casing != IM_EDIT_CASE_AS_TYPED && tb->set_casing == e->casing;
+    *owned = tb->composed_len > 0 || cased;
     *len = e->len;
     if (!*owned) return e->text;
-    const uint32_t end = tb->composed_at + tb->composed_replaces;
-    *len = e->len - tb->composed_replaces + tb->composed_len;
+    const uint32_t end = tb->composed_len ? tb->composed_at + tb->composed_replaces : e->len;
+    *len = tb->composed_len ? e->len - tb->composed_replaces + tb->composed_len : e->len;
     char *all = tb->alloc.alloc(tb->alloc.ctx, (size_t)*len + 1u);
     if (!all) return NULL;
-    copy(all, e->text, tb->composed_at);
-    copy(all + tb->composed_at, tb->composed, tb->composed_len);
-    copy(all + tb->composed_at + tb->composed_len, e->text + end, e->len - end);
+    copy(all, e->text, tb->composed_len ? tb->composed_at : e->len);
+    if (tb->composed_len) {
+        copy(all + tb->composed_at, tb->composed, tb->composed_len);
+        copy(all + tb->composed_at + tb->composed_len, e->text + end, e->len - end);
+    }
+    if (cased) show_case(all, *len, e->casing);
     all[*len] = 0;
     return all;
 }
@@ -144,9 +178,13 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     const im_fixed size = scaled(scaled(tb->font_size, tb->text_scale), tb->para_scale);
     const im_bidi_base_dir base_dir = tb->flow_rtl ? IM_BIDI_BASE_AUTO_RTL : IM_BIDI_BASE_AUTO;
     const im_para_wrap wrap = tb->wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
-    const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback &&
+    /* Right is the end of a line in the direction of the box, as everything else in it. */
+    const im_para_align asked = tb->align == IM_TEXT_BOX_CENTER ? IM_PARA_ALIGN_CENTER : tb->align == IM_TEXT_BOX_JUSTIFY ? IM_PARA_ALIGN_JUSTIFY :
+        tb->align == IM_TEXT_BOX_RIGHT ? tb->flow_rtl ? IM_PARA_ALIGN_LEFT : IM_PARA_ALIGN_RIGHT : tb->flow_rtl ? IM_PARA_ALIGN_START : IM_PARA_ALIGN_LEFT;
+    const bool plain = tb->align == IM_TEXT_BOX_LEFT && !tb->flow_rtl;
+    const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback && tb->para_align == tb->align && tb->para_casing == tb->edit.casing &&
                       tb->para_size == size && tb->para.style.base_dir == base_dir && tb->para.style.wrap == wrap &&
-                      (tb->para_width == width || (!tb->wrap && tb->para.style.align == IM_PARA_ALIGN_LEFT));
+                      (tb->para_width == width || (plain && !tb->wrap && tb->para.style.align == IM_PARA_ALIGN_LEFT));
     if (fits && !tb->para_stale) return true;
     uint32_t len;
     bool owned, ok = false;
@@ -154,11 +192,12 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     if (!text) return false;
     if (fits) ok = edit_para(tb, text, len);
     /* Lines from the left all begin at 0, whatever the width, and an edit moves none of them: the others are laid out for it. */
-    im_para_align align = tb->flow_rtl ? IM_PARA_ALIGN_START : IM_PARA_ALIGN_LEFT;
-    for (bool again = !fits || (ok && align == IM_PARA_ALIGN_LEFT && tb->para.style.align == align && reads_from_right(&tb->para)); again;) {
+    im_para_align align = asked;
+    for (bool again = !fits || (ok && plain && tb->para.style.align == align && reads_from_right(&tb->para)); again;) {
         if (fits) align = IM_PARA_ALIGN_START;
         const im_para_run run = {.byte_end = len, .font = tb->font, .font_size = size, .kerning = true, .fallback = tb->fallback};
-        const im_para_style style = {.max_width = tb->wrap ? width : 0, .min_width = width, .align = align, .wrap = wrap, .base_dir = base_dir};
+        const im_para_style style = {.max_width = tb->wrap ? width : 0, .min_width = width, .align = align, .wrap = wrap, .base_dir = base_dir,
+                                     .default_tab_width = scaled(TAB_WIDTH, tb->para_scale)};
         im_paragraph next;
         ok = im_paragraph_build(&next, tb->alloc, text, len, &run, 1u, &style);
         if (ok) {
@@ -169,8 +208,10 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
             tb->para_fallback = tb->fallback;
             tb->para_size = size;
             tb->para_width = width;
+            tb->para_align = tb->align;
+            tb->para_casing = tb->edit.casing;
         }
-        again = ok && align == IM_PARA_ALIGN_LEFT && reads_from_right(&tb->para);
+        again = ok && plain && align == IM_PARA_ALIGN_LEFT && reads_from_right(&tb->para);
         if (again) align = IM_PARA_ALIGN_START;
     }
     if (owned) tb->alloc.free(tb->alloc.ctx, text, (size_t)len + 1u);
@@ -195,6 +236,14 @@ static im_fixed label_height(const im_text_box *tb, const char *s, im_fixed widt
     im_fixed w = 0, h = 0;
     if (!im_text_layout_measure(tb->alloc, s, length(s), &style, &w, &h)) return 0;
     return fit(whole(h + IM_ONE / 2 - 1) * IM_ONE / scale); /* whole pixels, so that the box begins at one */
+}
+
+/* The width of such a string in one line. */
+static im_fixed label_width(const im_text_box *tb, const char *s, im_fixed scale) {
+    if (!tb->font || !s || !s[0]) return 0;
+    const im_text_style style = label_style(tb, 0, scale, false, 0u);
+    im_fixed w = 0, h = 0;
+    return im_text_layout_measure(tb->alloc, s, length(s), &style, &w, &h) ? fit((int64_t)w * IM_ONE / scale) : 0;
 }
 
 /* CTextBox::ShouldShowDeleteButton: with the focus, over one line of text that can be changed, and with room for it. */
@@ -237,7 +286,7 @@ static void measure_text(im_text_box *tb) {
     if (!current(tb)) return;
     int64_t far = 0;
     /* The right edge of a text that does not wrap is that of the longest line, or of the place where that is wider. */
-    tb->right_edge = tb->wrap ? tb->para.effective_max_w : tb->para.style.align == IM_PARA_ALIGN_START ? tb->para_width : 0;
+    tb->right_edge = tb->wrap ? tb->para.effective_max_w : tb->flow_rtl || tb->para.style.align != IM_PARA_ALIGN_LEFT ? tb->para_width : 0;
     for (uint32_t i = 0; i < tb->para.line_count && !tb->wrap; i++) {
         const im_para_line *l = &tb->para.lines[i];
         if (l->x + l->width > tb->right_edge) tb->right_edge = l->x + l->width;
@@ -309,7 +358,7 @@ static im_fixed caret_width(const im_text_box *tb) {
 static bool caret_at(const im_text_box *tb, im_caret_pos pos, im_caret_rect *out) {
     if (!current(tb) || !im_caret_rect_for_pos(&tb->para, pos, caret_width(tb), out)) return false;
     /* At the right edge, where a text from the right begins, it stands inside. */
-    if (tb->para.style.align == IM_PARA_ALIGN_START && out->x + out->width > tb->right_edge) out->x = tb->right_edge - out->width;
+    if ((tb->flow_rtl || tb->para.style.align != IM_PARA_ALIGN_LEFT) && out->x + out->width > tb->right_edge) out->x = tb->right_edge - out->width;
     return true;
 }
 
@@ -391,7 +440,7 @@ static bool call(im_text_box *tb, im_text_box_fn fn) {
 typedef struct before {
     uint32_t anchor, active;
     im_caret_affinity affinity;
-    bool undone; /* by Undo or Redo, which put the selection back as well */
+    bool put_back; /* by Undo, Redo or a new text of the program, which put the selection somewhere as well */
 } before;
 static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false}; }
 
@@ -414,8 +463,8 @@ static void tell_host(im_text_box *tb) {
 
 /* After every change of the text or the selection. True when something changed; *alive is false when the box is gone. */
 static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t now_ms, bool *alive) {
-    /* A position in another text is another position, but for Undo and Redo: they tell only of one that moved, as a real TextBox does. */
-    const bool selection = (text && !was.undone) || was.anchor != tb->edit.anchor || was.active != tb->edit.active;
+    /* A position in another text is another position, but for these: they tell only of one that moved, as a real TextBox does. */
+    const bool selection = (text && !was.put_back) || was.anchor != tb->edit.anchor || was.active != tb->edit.active;
     *alive = true;
     if (text) {
         tb->para_stale = true;
@@ -539,7 +588,7 @@ bool im_text_box_do(im_text_box *tb, im_text_box_command command, uint32_t now_m
     if (tb->composed_len && (!keep_composition(tb, now_ms) || !im_text_box_can(tb, command))) return true;
     const before was = stand(tb);
     before undone = was;
-    undone.undone = true;
+    undone.put_back = true;
     switch (command) {
     case IM_TEXT_BOX_CUT: return copy_out(tb) && edited(tb, was, im_edit_delete(&tb->edit, false), now_ms);
     case IM_TEXT_BOX_COPY: return copy_out(tb);
@@ -606,6 +655,7 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
         /* Ctrl with Left stays at the start only when a word begins there. */
         const uint32_t start = im_edit_start(e), word = (uint32_t)im_breaks_prev_word(e->text, e->len, start);
         if (kind == IM_CARET_MOVE_WORD_LEFT && (!start || im_breaks_next_word(e->text, e->len, word) == start)) kind = IM_CARET_MOVE_LEFT;
+        if (kind == IM_CARET_MOVE_PARA_UP && (!start || e->text[start - 1u] == '\n')) kind = IM_CARET_MOVE_LEFT; /* and Ctrl with Up where a paragraph does */
         if (kind != IM_CARET_MOVE_LEFT && kind != IM_CARET_MOVE_RIGHT) {
             nav.active = nav.anchor = (im_caret_pos){on ? im_edit_end(e) : im_edit_start(e), on && e->active > e->anchor ? tb->affinity : IM_CARET_LEADING};
             nav.has_preferred_x = false;
@@ -700,7 +750,7 @@ static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, b
         *repaint = type(tb, "\n", 1u, now_ms);
         return true;
     case 'I':
-        if (!ctrl || shift || !tb->edit.many_lines || !writable) return false;
+        if (!ctrl || shift || !writable) return false;
         *repaint = type(tb, "\t", 1u, now_ms);
         return true;
     case IM_VK_INSERT:
@@ -717,24 +767,12 @@ static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, b
     default: return false;
     }
     if (command != IM_TEXT_BOX_COMMANDS) {
-        if (ev->key != IM_VK_INSERT && (!ctrl || (shift && command != IM_TEXT_BOX_PASTE))) return false;
+        if (ev->key != IM_VK_INSERT && (!ctrl || (shift && (command == IM_TEXT_BOX_UNDO || command == IM_TEXT_BOX_REDO)))) return false;
         *repaint = im_text_box_do(tb, command, now_ms) && command != IM_TEXT_BOX_COPY;
         return true;
     }
     *repaint = move(tb, kind, shift, now_ms);
     return true;
-}
-
-static size_t utf8_of(uint32_t cp, char out[4]) {
-    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return 0;
-    if (cp < 0x80u) {
-        out[0] = (char)cp;
-        return 1;
-    }
-    const size_t n = cp < 0x800u ? 2 : cp < 0x10000u ? 3 : 4;
-    for (size_t i = n - 1; i; i--, cp >>= 6) out[i] = (char)(0x80u | (cp & 0x3Fu));
-    out[0] = (char)((0xF0u << (4 - n)) | cp);
-    return n;
 }
 
 static bool on_text(im_text_box *tb, uint32_t cp, uint32_t now_ms, bool *repaint) {
@@ -815,11 +853,11 @@ static void range_at(const im_text_box *tb, uint32_t place, uint32_t character, 
         *end = s + 1u;
         return;
     }
-    /* The word at the caret's place: over the right half of a character that is the next one, but for the last of a line. */
+    /* The word at the caret's place: over the right half of a character that is the next one, but for a space and for the last of a line. */
     uint32_t line = 0u;
     while (line + 1u < tb->para.line_count && tb->para.lines[line + 1u].byte_start <= s) line++;
     const uint32_t line_end = line + 1u < tb->para.line_count ? tb->para.lines[line + 1u].byte_start : e->len;
-    if (place > s && place < line_end && e->text[place] != '\n') s = place;
+    if (place > s && place < line_end && e->text[place] != '\n' && e->text[s] != ' ') s = place;
     const uint32_t after = (uint32_t)im_breaks_next_grapheme(e->text, e->len, s);
     s = (uint32_t)im_breaks_prev_word(e->text, e->len, after);
     *start = s;
@@ -1392,10 +1430,12 @@ void im_text_box_set_labels(im_text_box *tb, const char *header, const char *pla
 }
 
 static im_edit_result put_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
-    const before was = stand(tb);
+    before was = stand(tb);
+    was.put_back = true;
     no_composition(tb);
     const im_edit_result result = im_edit_set_text(&tb->edit, utf8 ? utf8 : "", len);
     if (result == IM_EDIT_OVERTAKEN) return result;
+    if (result == IM_EDIT_CHANGED) tb->set_casing = tb->edit.casing;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
     bool alive;
@@ -1407,6 +1447,14 @@ static im_edit_result put_text(im_text_box *tb, const char *utf8, size_t len, ui
 bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
     if (!tb || (!utf8 && len) || len > IM_EDIT_LONGEST || !valid_utf8(utf8, len)) return false;
     const im_edit_result result = put_text(tb, utf8, len, now_ms);
+    return result != IM_EDIT_NO_MEMORY && result != IM_EDIT_REFUSED;
+}
+
+bool im_text_box_put(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
+    if (!tb || (!utf8 && len) || len > IM_EDIT_LONGEST || tb->edit.read_only || !valid_utf8(utf8, len) || !keep_composition(tb, now_ms)) return false;
+    const before was = stand(tb);
+    const im_edit_result result = im_edit_put(&tb->edit, utf8, len);
+    (void)edited(tb, was, result, now_ms);
     return result != IM_EDIT_NO_MEMORY && result != IM_EDIT_REFUSED;
 }
 
@@ -1429,7 +1477,7 @@ void im_text_box_selection_utf16(const im_text_box *tb, uint32_t *out_start, uin
 void im_text_box_set_lines(im_text_box *tb, bool many_lines, bool wrap, uint32_t now_ms) {
     if (!tb) return;
     tb->edit.many_lines = many_lines;
-    tb->wrap = wrap;
+    tb->edit.wraps = tb->wrap = wrap;
     (void)im_state_common(tb, now_ms);
     place_all(tb, now_ms);
 }
@@ -1460,6 +1508,13 @@ void im_text_box_set_read_only(im_text_box *tb, bool read_only, uint32_t now_ms)
 bool im_text_box_set_density(im_text_box *tb, int density) {
     if (!tb || density < 0 || density > 1) return false;
     tb->density = density;
+    place_all(tb, 0u);
+    return true;
+}
+
+bool im_text_box_set_align(im_text_box *tb, im_text_box_align align) {
+    if (!tb || (unsigned)align > IM_TEXT_BOX_JUSTIFY) return false;
+    tb->align = align;
     place_all(tb, 0u);
     return true;
 }
@@ -1530,6 +1585,30 @@ im_fixed im_text_box_height(im_text_box *tb, im_fixed width, im_fixed scale) {
     return fit(high + label_height(tb, tb->description, width, tb->para_scale));
 }
 
+im_fixed im_text_box_width(im_text_box *tb, im_fixed scale) {
+    if (!tb) return 0;
+    if (tb->para_scale != scale) tb->para_scale = scale > 0 ? scale : IM_ONE;
+    tb->measured = true;
+    const im_palette palette = own_palette(tb);
+    const im_fixed *pad = padding(tb, &palette), *edge = im_value(&palette, IM_VALUE_TextControlBorderThemeThickness);
+    const im_fixed least = im_value(&palette, IM_VALUE_TextControlThemeMinWidth)[0];
+    int64_t wide = 0;
+    const bool wrap = tb->wrap;
+    tb->wrap = false;
+    if (lay_text(tb, IM_ONE))
+        for (uint32_t i = 0; i < tb->para.line_count; i++)
+            if (tb->para.lines[i].full_width > wide) wide = tb->para.lines[i].full_width;
+    tb->wrap = wrap;
+    wide = wide ? to_dip(tb, wide) + IM_ONE : 0; /* and the caret after it */
+    if (!tb->edit.len && label_width(tb, tb->placeholder, tb->para_scale) > wide) wide = label_width(tb, tb->placeholder, tb->para_scale);
+    wide += pad[0] + pad[2] + edge[0] + edge[2];
+    if (tb->clear_visible && wide > 5 * (int64_t)tb->font_size) wide += tb->parts.clear.right - tb->parts.clear.left;
+    const im_fixed over = label_width(tb, tb->header, tb->para_scale), under = label_width(tb, tb->description, tb->para_scale);
+    if (over > wide) wide = over;
+    if (under > wide) wide = under;
+    return fit(wide < least ? least : (wide + IM_ONE - 1) & ~(int64_t)(IM_ONE - 1));
+}
+
 void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
     if (!tb) return;
     const bool again = tb->para_scale != scale || !same_rect(tb->bounds, bounds) || tb->para_stale || !tb->para_valid || tb->measured;
@@ -1552,6 +1631,7 @@ static bool drag_on(im_text_box *tb, uint32_t now_ms) {
     if (!tb->selecting || now_ms - tb->drag_ms < SCROLL_MS) return false;
     tb->drag_ms = now_ms;
     int64_t by[2] = {beyond(tb->drag_x, seen.left, seen.right), beyond(tb->drag_y, seen.top, seen.bottom)};
+    for (int i = 0; i < 2; i++) by[i] = by[i] * 3 / 10; /* as fast as the recorded one: 200 units in 0.44 s from 69 beyond the edge */
     if (!by[0] && !by[1]) return false;
     if (tb->flow_rtl) by[0] = -by[0];
     const int64_t to[2] = {tb->base[0] + a[0].offset + by[0], tb->base[1] + a[1].offset + by[1]};

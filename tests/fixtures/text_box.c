@@ -176,6 +176,12 @@ static bool no_digit(void *ctx, const char *utf8, size_t len) {
     return true;
 }
 
+static bool all_digits(void *ctx, const char *utf8, size_t len) {
+    (void)ctx;
+    for (size_t i = 0; i < len; i++) if (utf8[i] < '0' || utf8[i] > '9') return false;
+    return true;
+}
+
 /* What the host was told last: the kind of text and the caret, and how often. */
 static int scope = IM_TEXT_SCOPE_NONE, scopes, carets;
 static im_rect caret;
@@ -293,6 +299,8 @@ int main(int argc, char **argv) {
             static char header[64], placeholder[64], description[64];
             strcpy(header, a ? "Header" : ""), strcpy(placeholder, b ? "Placeholder" : ""), strcpy(description, c ? "Description" : "");
             im_text_box_set_labels(&tb, header, placeholder, description);
+        } else if (!strcmp(word, "name")) {
+            im_text_box_set_labels(&tb, a ? "Name" : NULL, b ? "Type a longer name here" : NULL, c ? "What it is for" : NULL);
         } else if (!strcmp(word, "scope")) tb.scope = (im_text_scope)a;
         else if (!strcmp(word, "most")) tb.edit.max_length = (uint32_t)a;
         else if (!strcmp(word, "case")) tb.edit.casing = (im_edit_casing)a;
@@ -301,6 +309,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "rtl")) im_text_box_set_rtl(&tb, a);
         else if (!strcmp(word, "density")) done = im_text_box_set_density(&tb, (int)a);
         else if (!strcmp(word, "scale")) im_text_box_set_text_scale(&tb, (im_fixed)(a * IM_ONE / 100));
+        else if (!strcmp(word, "align")) done = im_text_box_set_align(&tb, (im_text_box_align)a);
+        else if (!strcmp(word, "font")) im_text_box_set_font(&tb, &font, (im_fixed)(a * IM_ONE));
+        else if (!strcmp(word, "natural")) done = im_text_box_width(&tb, scale);
+        else if (!strcmp(word, "replace")) done = im_text_box_put(&tb, text, n, now);
+        else if (!strcmp(word, "digits")) tb.edit.allow = a ? all_digits : NULL;
         else if (!strcmp(word, "focus")) im_text_box_set_focus(&tb, a, now);
         else if (!strcmp(word, "no_digit")) tb.edit.allow = a ? no_digit : NULL;
         else if (!strcmp(word, "fail")) left = a - 1;

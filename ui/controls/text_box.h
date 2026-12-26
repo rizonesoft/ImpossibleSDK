@@ -49,6 +49,9 @@ typedef enum im_text_box_command {
     IM_TEXT_BOX_COMMANDS
 } im_text_box_command;
 
+/* Where lines stand that are shorter than the box (WinUI's TextAlignment). In a box that is mirrored, left and right change places. */
+typedef enum im_text_box_align { IM_TEXT_BOX_LEFT = 0, IM_TEXT_BOX_CENTER, IM_TEXT_BOX_RIGHT, IM_TEXT_BOX_JUSTIFY } im_text_box_align;
+
 /* The places of the parts in DIPs of the window; an absent part is empty. */
 typedef struct im_text_box_parts {
     im_rect header, box, content, clear, description;
@@ -79,6 +82,7 @@ struct im_text_box {
     bool wrap;                 /* lines too long for the box go on in the next one */
     bool is_enabled;
     bool flow_rtl;
+    im_text_box_align align;   /* im_text_box_set_align */
     im_text_scope scope;       /* the host hears it when the box has the focus and can be written in */
     const char *header, *placeholder, *description; /* the program's own strings, ended by a NUL, or NULL */
 
@@ -94,6 +98,9 @@ struct im_text_box {
     const im_font *para_font;
     const im_font_fallback *para_fallback;
     im_fixed para_size, para_width, para_scale;
+    im_text_box_align para_align;
+    im_edit_casing para_casing;
+    im_edit_casing set_casing; /* that the program's last text was set in: it is shown in it */
     im_caret_affinity affinity; /* of the caret, at the end of a line that wraps */
     int64_t preferred_x;
     bool has_preferred_x;
@@ -161,6 +168,9 @@ void im_text_box_set_labels(im_text_box *tb, const char *header, const char *pla
    or that the program's own rule refuses, or without memory: then the text has not changed. */
 bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms);
 
+/* The program puts text in place of the selection, which is selected then (WinUI's SelectedText). It is one step to undo. False as above. */
+bool im_text_box_put(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms);
+
 /* The program selects from `anchor` to `active`, both bytes of the text. */
 void im_text_box_select(im_text_box *tb, uint32_t anchor, uint32_t active);
 
@@ -179,6 +189,9 @@ void im_text_box_set_read_only(im_text_box *tb, bool read_only, uint32_t now_ms)
 /* 0 for standard, 1 for compact. False for any other number. */
 bool im_text_box_set_density(im_text_box *tb, int density);
 
+/* Where lines stand that are shorter than the box. False for another number. */
+bool im_text_box_set_align(im_text_box *tb, im_text_box_align align);
+
 /* Mirror it for a language that is written from right to left. */
 void im_text_box_set_rtl(im_text_box *tb, bool rtl);
 
@@ -196,6 +209,9 @@ bool im_text_box_set_palette(im_text_box *tb, const im_palette *window_palette, 
 
 /* The height in DIPs that it wants at this width on a display of this scale (16.16), with its header, its description and all its lines. */
 im_fixed im_text_box_height(im_text_box *tb, im_fixed width, im_fixed scale);
+
+/* The width in DIPs that it wants on a display of this scale (16.16), for its longest line, its header and its description. */
+im_fixed im_text_box_width(im_text_box *tb, im_fixed scale);
 
 /* Lay it out in bounds, in DIPs of the window, for a display of this scale (16.16). */
 void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms);
