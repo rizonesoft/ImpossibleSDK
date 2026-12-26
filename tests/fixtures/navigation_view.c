@@ -1,0 +1,217 @@
+/* Drives ui/controls/navigation_view.c for tests/test_nav_trace.py and tests/test_control_navigation_view.py: one command a line, texts as hex.
+   Points are in 1/64 DIP of the window, in which the view stands at (40, 40) unless "place" says otherwise. Each answer is one line of JSON. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "accent.h"
+#include "controls/navigation_view.h"
+#include "navigation_view_internal.h"
+
+static long left = -1; /* allocations until one fails; -1 is never */
+static size_t held;
+
+static void *take(void *ctx, size_t size) {
+    (void)ctx;
+    if (!left) return NULL;
+    if (left > 0) left--;
+    held += size;
+    return malloc(size);
+}
+
+static void *again(void *ctx, void *ptr, size_t old_size, size_t new_size) {
+    void *more = take(ctx, new_size);
+    if (!more) return NULL;
+    if (ptr) memcpy(more, ptr, old_size < new_size ? old_size : new_size);
+    held -= ptr ? old_size : 0u;
+    free(ptr);
+    return more;
+}
+
+static void drop(void *ctx, void *ptr, size_t size) {
+    (void)ctx;
+    held -= size;
+    free(ptr);
+}
+
+static uint32_t now = 1000;
+static char events[1 << 16];
+static size_t events_len;
+static im_navigation_view nav;
+static bool alive;
+
+/* What the listener does at an event of a kind: end the view, refuse, choose another entry, or give the view another row. */
+static int act_kind = -1, act;
+static uint32_t act_id;
+static im_nav_entry entries[20000];
+static size_t entry_count;
+static im_info_badge badges[8];
+static int badge_count;
+
+static void on_event(im_navigation_view *ctl, im_nav_event *event, void *ctx) {
+    (void)ctx;
+    static const char *const KINDS[] = {"ItemInvoked", "SelectionChanged", "Expanding", "Collapsed", "PaneOpening", "PaneOpened", "PaneClosing", "PaneClosed", "DisplayModeChanged", "BackRequested", "Focus"};
+    events_len += (size_t)snprintf(events + events_len, sizeof events - events_len, "%s[\"%s\", %u, %u, %d, %d, %d]", events_len ? ", " : "", KINDS[event->kind], event->id, event->before,
+                                   (int)event->way, (int)event->display, (int)event->part);
+    if ((int)event->kind != act_kind) return;
+    if (act != 2) act_kind = -1;
+    if (act == 1) alive = false, im_navigation_view_destroy(ctl), memset((void *)ctl, 0xdd, sizeof *ctl);
+    if (act == 2) event->refuse = true;
+    if (act == 3) (void)im_navigation_view_choose(ctl, act_id, now);
+    if (act == 4) (void)im_navigation_view_set_entries(ctl, entries, act_id, now);
+    if (act == 5) im_navigation_view_open(ctl, !ctl->open, now);
+}
+
+static char *unhex(const char *s) {
+    char *to = malloc(strlen(s ? s : "") / 2 + 1);
+    size_t n = 0;
+    for (; s && s[0] && s[1] && s[0] != '-'; s += 2) {
+        const char pair[3] = {s[0], s[1], 0};
+        to[n++] = (char)strtoul(pair, NULL, 16);
+    }
+    to[n] = 0;
+    return to;
+}
+
+/* A rectangle from the corner of the view, as it is on the screen. */
+static void say_rect(const char *name, im_rect r) {
+    if (r.right <= r.left || r.bottom <= r.top) return;
+    r = im_nav_shown(&nav, r);
+    printf("\"%s\": [%.3f, %.3f, %.3f, %.3f], ", name, (r.left - nav.bounds.left) / 65536.0, (r.top - nav.bounds.top) / 65536.0, (r.right - r.left) / 65536.0, (r.bottom - r.top) / 65536.0);
+}
+
+static void say_all(bool used, bool done) {
+    printf("{\"used\": %d, \"done\": %d, \"events\": [%s], \"now\": %u, \"alive\": %d", used, done, events, now, alive);
+    if (!alive) {
+        puts("}");
+        return;
+    }
+    printf(", \"mode\": %d, \"open\": %d, \"top\": %d, \"selected\": %u, \"mark\": %u, \"focus\": [%d, %u], \"seen\": %d, \"hot\": [%d, %d], \"pressed\": %d, \"pane\": %.3f, \"parts\": {", (int)nav.display, nav.open, im_nav_top(&nav), im_navigation_view_chosen(&nav), nav.mark_id,
+           nav.has_focus ? (int)nav.focus : -1, im_navigation_view_focused(&nav), nav.focus_seen, (int)nav.hot, (int)nav.hot_item, (int)nav.pressed, im_nav_pane_width(&nav, now) / 65536.0);
+    const im_nav_parts *p = &nav.parts;
+    say_rect("pane", p->pane), say_rect("back", p->back), say_rect("toggle", p->toggle), say_rect("title", p->title), say_rect("search", p->search), say_rect("search_button", p->search_button);
+    say_rect("custom", p->custom), say_rect("foot", p->foot), say_rect("items", p->items), say_rect("line", p->line), say_rect("overflow", p->overflow), say_rect("content", p->content);
+    say_rect("header", p->header), say_rect("page", p->page), say_rect("popup", p->popup), say_rect("menu", nav.lists[0].place), say_rect("footer", nav.lists[1].place), say_rect("flyout", nav.lists[2].place);
+    printf("\"\": 0}, \"items\": {");
+    bool first = true;
+    for (int l = 0; l < IM_NAV_LISTS && im_nav_pane_seen(&nav); l++) {
+        if (nav.lists[l].place.right <= nav.lists[l].place.left) continue;
+        for (int32_t r = 0; r < nav.lists[l].count; r++) {
+            const im_nav_item *it = &nav.items[nav.lists[l].rows[r]];
+            const im_nav_item_parts q = im_nav_row_parts(&nav, l, r);
+            printf("%s\"%u\": {\"list\": %d, \"expanded\": %d, ", first ? "" : ", ", it->id, l, it->expanded);
+            first = false;
+            say_rect("row", q.row), say_rect("plate", q.plate), say_rect("mark", q.mark), say_rect("icon", q.icon), say_rect("text", q.text), say_rect("chevron", q.chevron), say_rect("badge", q.badge);
+            printf("\"\": 0}");
+        }
+    }
+    puts("}}");
+}
+
+int main(int argc, char **argv) {
+    static char line[1 << 16];
+    static uint8_t file[8 << 20];
+    im_font font;
+    im_fixed scale = IM_ONE;
+    im_rect bounds = {0};
+    const im_allocator alloc = {take, again, drop, NULL};
+    im_appearance look = {.palette = {.theme = IM_LIGHT}, .text_scale_percent = 100};
+    im_accent_fill_palette(&look.palette, 0xff0078d4u);
+    FILE *in = argc > 1 ? fopen(argv[1], "rb") : NULL;
+    const size_t size = in ? fread(file, 1, sizeof file, in) : 0;
+    if (in) fclose(in);
+    if (!size || !im_font_init(&font, file, size)) return 4;
+    static uint8_t bold_file[8 << 20];
+    im_font bold;
+    in = argc > 2 ? fopen(argv[2], "rb") : NULL;
+    const size_t bold_size = in ? fread(bold_file, 1, sizeof bold_file, in) : 0;
+    if (in) fclose(in);
+    if (!bold_size || !im_font_init(&bold, bold_file, bold_size)) return 4;
+    const im_nav_fonts fonts = {&font, &bold, NULL};
+    while (fgets(line, sizeof line, stdin)) {
+        char *w[12] = {NULL};
+        int n = 0;
+        for (char *t = strtok(line, " \n"); t && n < 12; t = strtok(NULL, " \n")) w[n++] = t;
+        if (!n) return 3;
+        const char *word = w[0];
+#define NUM(i) (w[i] ? strtol(w[i], NULL, 10) : 0)
+#define SIZE(i) ((im_fixed)((w[i] ? strtod(w[i], NULL) : 0) * IM_ONE))
+        bool used = false, event = true, done = false;
+        im_input_event ev = {.timestamp_ms = now};
+        const bool finger = word[0] == '@', pen = word[0] == '^';
+        const char *what = word + (finger || pen);
+        if (finger) ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 7;
+        if (pen) ev.device = IM_DEVICE_PEN, ev.pointer_id = 8, ev.pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, ev.pen_flags = (uint32_t)NUM(3);
+        if (!strcmp(what, "move")) ev.kind = IM_INPUT_POINTER_MOVE;
+        else if (!strcmp(what, "down")) ev.kind = IM_INPUT_POINTER_DOWN;
+        else if (!strcmp(what, "up")) ev.kind = IM_INPUT_POINTER_UP;
+        else if (!strcmp(what, "cancel")) ev.kind = IM_INPUT_POINTER_CANCEL;
+        else if (!strcmp(what, "leave")) ev.kind = IM_INPUT_POINTER_LEAVE;
+        else if (!strcmp(what, "wheel")) ev.kind = IM_INPUT_POINTER_WHEEL, ev.wheel_dy = (int32_t)NUM(3);
+        else if (!strcmp(what, "lost")) ev.kind = IM_INPUT_FOCUS_LOST;
+        else if (!strcmp(what, "key")) ev.kind = IM_INPUT_KEY_DOWN, ev.key = (int32_t)NUM(1), ev.mods = (uint32_t)NUM(2), ev.key_repeat = NUM(3) != 0;
+        else if (!strcmp(what, "keyup")) ev.kind = IM_INPUT_KEY_UP, ev.key = (int32_t)NUM(1), ev.mods = (uint32_t)NUM(2);
+        else event = false;
+        if (event && strncmp(what, "key", 3)) ev.dev_x = (im_fixed)((int64_t)NUM(1) * (IM_ONE / 64) * scale >> 16), ev.dev_y = (im_fixed)((int64_t)NUM(2) * (IM_ONE / 64) * scale >> 16);
+        events[0] = 0, events_len = 0;
+        if (event) used = im_navigation_view_on_event(&nav, &ev, scale);
+        else if (!strcmp(word, "new")) {
+            if (alive) im_navigation_view_destroy(&nav);
+            if (held) return 2;
+            for (size_t i = 0; i < entry_count; i++) free((void *)(uintptr_t)entries[i].text), free((void *)(uintptr_t)entries[i].automation_id);
+            entry_count = 0, badge_count = 0;
+            alive = done = im_navigation_view_init(&nav, &look.palette, &fonts, alloc);
+            nav.on_event = on_event;
+            scale = IM_ONE, act_kind = -1;
+        } else if (!strcmp(word, "clear")) entry_count = 0;
+        else if (!strcmp(word, "add")) {
+            /* id kind depth footer disabled not_chosen letter badge text automation_id */
+            im_nav_entry *e = &entries[entry_count++];
+            *e = (im_nav_entry){.id = (uint32_t)strtoul(w[1], NULL, 10), .kind = (im_nav_kind)NUM(2), .depth = (int)NUM(3), .footer = NUM(4) != 0, .disabled = NUM(5) != 0, .not_chosen = NUM(6) != 0, .letter = (uint32_t)NUM(7),
+                                .text = unhex(w[9]), .automation_id = unhex(w[10])};
+            if (NUM(8) >= 0 && badge_count < 8) {
+                const im_info_badge_options options = {.alloc = alloc, .palette = look.palette, .font = &font, .value = (int32_t)NUM(8), .text_scale = 100};
+                e->badge = &badges[badge_count++];
+                im_info_badge_init(e->badge);
+                (void)im_info_badge_update(e->badge, &options, now);
+            }
+            continue;
+        } else if (!strcmp(word, "set")) done = im_navigation_view_set_entries(&nav, entries, w[1] ? (size_t)NUM(1) : entry_count, now);
+        else if (!strcmp(word, "place")) {
+            bounds = (im_rect){SIZE(1), SIZE(2), SIZE(1) + SIZE(3), SIZE(2) + SIZE(4)};
+            if (w[5]) scale = (im_fixed)(NUM(5) * IM_ONE / 100);
+            im_navigation_view_layout(&nav, bounds, scale, now);
+        } else if (!strcmp(word, "room")) nav.room = (im_rect){SIZE(1), SIZE(2), SIZE(3), SIZE(4)};
+        else if (!strcmp(word, "pane")) im_navigation_view_set_pane(&nav, (im_nav_pane)NUM(1), now);
+        else if (!strcmp(word, "lengths")) done = im_navigation_view_set_lengths(&nav, SIZE(1), SIZE(2), SIZE(3), SIZE(4), now);
+        else if (!strcmp(word, "places")) {
+            static char *title;
+            const im_nav_places places = {SIZE(1), NUM(2) != 0, SIZE(3), SIZE(4), SIZE(5), SIZE(6), NUM(7) != 0, NUM(8) != 0, NUM(9) != 0};
+            free(title);
+            title = unhex(w[10]);
+            done = im_navigation_view_set_places(&nav, &places, title, now);
+        } else if (!strcmp(word, "buttons")) im_navigation_view_set_buttons(&nav, NUM(1), NUM(2), NUM(3), NUM(4), now);
+        else if (!strcmp(word, "shown")) im_navigation_view_set_pane_shown(&nav, NUM(1), now);
+        else if (!strcmp(word, "open")) im_navigation_view_open(&nav, NUM(1), now);
+        else if (!strcmp(word, "choose")) done = im_navigation_view_choose(&nav, (uint32_t)strtoul(w[1], NULL, 10), now);
+        else if (!strcmp(word, "expand")) done = im_navigation_view_expand(&nav, (uint32_t)NUM(1), NUM(2), now);
+        else if (!strcmp(word, "activate")) done = im_navigation_view_activate(&nav, (im_nav_part)NUM(1), (uint32_t)strtoul(w[2] ? w[2] : "0", NULL, 10), now);
+        else if (!strcmp(word, "focus")) im_navigation_view_set_focus(&nav, NUM(1), (im_nav_part)NUM(2), NUM(3), NUM(4), now);
+        else if (!strcmp(word, "give")) done = im_navigation_view_focus(&nav, (im_nav_part)NUM(1), (uint32_t)strtoul(w[2], NULL, 10), true, now);
+        else if (!strcmp(word, "on")) im_navigation_view_set_enabled(&nav, NUM(1), now);
+        else if (!strcmp(word, "rtl")) im_navigation_view_set_rtl(&nav, NUM(1), now);
+        else if (!strcmp(word, "still")) look.reduced_animation = NUM(1), im_navigation_view_set_appearance(&nav, &look, now);
+        else if (!strcmp(word, "text")) look.text_scale_percent = (uint32_t)NUM(1), im_navigation_view_set_appearance(&nav, &look, now);
+        else if (!strcmp(word, "listen")) act_kind = (int)NUM(1), act = (int)NUM(2), act_id = (uint32_t)NUM(3);
+        else if (!strcmp(word, "fail")) left = NUM(1) - 1;
+        else if (!strcmp(word, "time")) {
+            for (const uint32_t end = now + (uint32_t)NUM(1); now < end && alive;) {
+                now += end - now < 16u ? end - now : 16u;
+                used = im_navigation_view_step(&nav, now);
+            }
+        } else return 3;
+        say_all(used, done);
+        fflush(stdout);
+    }
+    if (alive) im_navigation_view_destroy(&nav);
+    return held ? 2 : 0;
+}

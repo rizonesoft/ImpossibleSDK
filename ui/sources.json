@@ -25,6 +25,8 @@
     "controls/calendar_view.c",
     "controls/text_box.c",
     "controls/number_box.c",
+    "controls/navigation_view.c",
+    "navigation_view_peer.c",
     "controls/title_bar.c",
     "controls/toggle.c",
     "controls/tooltip.c",

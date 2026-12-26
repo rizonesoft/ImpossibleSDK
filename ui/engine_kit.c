@@ -45,6 +45,17 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_TEXT == (int)IM_TEMPLATE_NUMBE
 _Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_SPIN, "template id mismatch: NUMBER_BOX_SPIN");
 _Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_POPUP_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN, "template id mismatch: NUMBER_BOX_POPUP_SPIN");
 _Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX == (int)IM_TEMPLATE_NUMBER_BOX, "template id mismatch: NUMBER_BOX");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_PANE_TOGGLE == (int)IM_TEMPLATE_NAV_PANE_TOGGLE, "template id mismatch: NAV_PANE_TOGGLE");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_PANE_SEARCH == (int)IM_TEMPLATE_NAV_PANE_SEARCH, "template id mismatch: NAV_PANE_SEARCH");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_OVERFLOW == (int)IM_TEMPLATE_NAV_OVERFLOW, "template id mismatch: NAV_OVERFLOW");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_LEFT == (int)IM_TEMPLATE_NAV_ITEM_LEFT, "template id mismatch: NAV_ITEM_LEFT");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_TOP == (int)IM_TEMPLATE_NAV_ITEM_TOP, "template id mismatch: NAV_ITEM_TOP");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_OVERFLOW == (int)IM_TEMPLATE_NAV_ITEM_OVERFLOW, "template id mismatch: NAV_ITEM_OVERFLOW");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_SETTINGS_TOP == (int)IM_TEMPLATE_NAV_SETTINGS_TOP, "template id mismatch: NAV_SETTINGS_TOP");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_BACK == (int)IM_TEMPLATE_NAV_BACK, "template id mismatch: NAV_BACK");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_HEADER == (int)IM_TEMPLATE_NAV_ITEM_HEADER, "template id mismatch: NAV_ITEM_HEADER");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_SEPARATOR == (int)IM_TEMPLATE_NAV_ITEM_SEPARATOR, "template id mismatch: NAV_ITEM_SEPARATOR");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NAV_VIEW == (int)IM_TEMPLATE_NAV_VIEW, "template id mismatch: NAV_VIEW");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;

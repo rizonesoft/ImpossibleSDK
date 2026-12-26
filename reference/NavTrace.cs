@@ -397,7 +397,7 @@ public static class NavTrace
         });
         await Case("moves the items", n => { n.PaneDisplayMode = NavigationViewPaneDisplayMode.Left; }, async () =>
         {
-            await Move("Mail expands", () => Get("Mail").IsExpanded = true, Get("Home"), Get("SettingsItem"), false); await Move("Mail collapses", () => Get("Mail").IsExpanded = false, Get("Home"), Get("SettingsItem"), false);
+            await Move("Mail expands", () => Get("Mail").IsExpanded = true, Get("Home"), Part<FrameworkElement>("SettingsItem"), false); await Move("Mail collapses", () => Get("Mail").IsExpanded = false, Get("Home"), Part<FrameworkElement>("SettingsItem"), false);
         });
         // 7. What a screen reader is told.
         group = 8;
