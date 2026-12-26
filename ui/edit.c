@@ -220,6 +220,22 @@ static void note(im_edit *e, uint32_t start, uint32_t end, arriving in, uint32_t
     e->kept_len = c->kept + c->old_len + c->new_len;
 }
 
+/* Ask the caller's rule about the text that an edit would leave, and free it. IM_EDIT_CHANGED when the edit may go on. */
+static im_edit_result ask(im_edit *e, char *whole, uint32_t len, size_t room) {
+    const im_allocator alloc = e->alloc;
+    bool overtaken = false, *outer = e->overtaken;
+    whole[len] = '\0';
+    e->overtaken = &overtaken;
+    const bool allowed = e->allow(e->allow_ctx, whole, len);
+    alloc.free(alloc.ctx, whole, room);
+    if (overtaken) {
+        if (outer) *outer = true;
+        return IM_EDIT_OVERTAKEN;
+    }
+    e->overtaken = outer;
+    return allowed ? IM_EDIT_CHANGED : IM_EDIT_REFUSED;
+}
+
 /* Put `in` where [start, end) stands. Everything that can fail comes before the first change. */
 static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving in, bool join, uint32_t anchor, uint32_t active) {
     if (in.len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY; /* before it is counted: a letter in another case is up to 3 bytes for 2 */
@@ -228,23 +244,13 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     if (!old_len && !new_len) return IM_EDIT_SAME;
     if (len > IM_EDIT_LONGEST) return IM_EDIT_NO_MEMORY;
     if (e->allow) {
-        const im_allocator alloc = e->alloc;
-        bool overtaken = false, *outer = e->overtaken;
-        char *whole = alloc.alloc(alloc.ctx, (size_t)len + 1u);
+        char *whole = e->alloc.alloc(e->alloc.ctx, (size_t)len + 1u);
         if (!whole) return IM_EDIT_NO_MEMORY;
         copy_up(whole, e->text, start);
         write(whole + start, in);
         copy_up(whole + start + new_len, e->text + end, e->len - end);
-        whole[len] = '\0';
-        e->overtaken = &overtaken;
-        const bool allowed = e->allow(e->allow_ctx, whole, len);
-        alloc.free(alloc.ctx, whole, (size_t)len + 1u);
-        if (overtaken) {
-            if (outer) *outer = true;
-            return IM_EDIT_OVERTAKEN;
-        }
-        e->overtaken = outer;
-        if (!allowed) return IM_EDIT_REFUSED;
+        const im_edit_result said = ask(e, whole, len, (size_t)len + 1u);
+        if (said != IM_EDIT_CHANGED) return said;
     }
     IM_MEMORY void *text = e->text, *steps = e->steps, *changes = e->changes, *kept = e->kept;
     bool fits = room(e, &text, &e->text_cap, e->len, (uint64_t)new_len + 1u, 1u);
@@ -411,48 +417,58 @@ im_edit_result im_edit_delete(im_edit *e, bool word) {
     return take_out(e, at, to, false, at, word ? to : at); /* a word that comes back is selected */
 }
 
-/* Put `len` bytes of `from` where `old` bytes stand at `at`. There is always room: the text has been this long before. */
-static void swap(im_edit *e, uint32_t at, uint32_t old, const char *from, uint32_t len) {
-    if (len > old) copy_down(e->text + at + len, e->text + at + old, e->len - at - old);
-    else copy_up(e->text + at + len, e->text + at + old, e->len - at - old);
-    copy_up(e->text + at, from, len);
-    e->len = e->len - old + len;
+/* Put `len` bytes of `from` where `old` bytes stand at `at` in a text of `whole` bytes, and give its new length. */
+static uint32_t swap(char *text, uint32_t whole, uint32_t at, uint32_t old, const char *from, uint32_t len) {
+    if (len > old) copy_down(text + at + len, text + at + old, whole - at - old);
+    else copy_up(text + at + len, text + at + old, whole - at - old);
+    copy_up(text + at, from, len);
+    return whole - old + len;
+}
+
+/* The changes of a step, in `text` of `len` bytes: back from the last, or on from the first. The new length. */
+static uint32_t step_through(const im_edit *e, char *text, uint32_t len, uint32_t first, uint32_t end, bool back) {
+    for (uint32_t i = 0u; i < end - first; i++) {
+        const im_edit_change *c = &e->changes[back ? end - 1u - i : first + i];
+        const char *old = e->kept + c->kept, *brought = old + c->old_len;
+        len = back ? swap(text, len, c->at, c->new_len, old, c->old_len) : swap(text, len, c->at, c->old_len, brought, c->new_len);
+    }
+    return len;
+}
+
+/* A step back or on. A real TextBox asks its rule about that text too, which may be another rule than when the step was made. */
+static im_edit_result step(im_edit *e, bool back) {
+    e->cut = false;
+    if (e->read_only || !(back ? im_edit_can_undo(e) : im_edit_can_redo(e))) return IM_EDIT_SAME;
+    const uint32_t which = back ? e->step_done - 1u : e->step_done, first = e->steps[which].first;
+    const uint32_t end = which + 1u < e->step_count ? e->steps[which + 1u].first : e->change_count;
+    if (e->allow) {
+        /* As large as the text, which has been this long before: there is always room. */
+        char *whole = e->alloc.alloc(e->alloc.ctx, e->text_cap);
+        if (!whole) return IM_EDIT_NO_MEMORY;
+        copy_up(whole, e->text, e->len);
+        const im_edit_result said = ask(e, whole, step_through(e, whole, e->len, first, end, back), e->text_cap);
+        if (said != IM_EDIT_CHANGED) return forgets(e, said);
+    }
+    overtake_text(e);
+    e->len = step_through(e, e->text, e->len, first, end, back);
     e->text[e->len] = '\0';
+    e->step_done = back ? which : which + 1u;
+    if (back) {
+        e->anchor = e->steps[which].anchor;
+        e->active = e->steps[which].active;
+    } else {
+        const im_edit_change *last = &e->changes[end - 1u];
+        e->anchor = e->active = last->at + last->new_len;
+    }
+    e->open = false;
+    return IM_EDIT_CHANGED;
 }
 
 bool im_edit_can_undo(const im_edit *e) { return e->step_done > 0u; }
 bool im_edit_can_redo(const im_edit *e) { return e->step_done < e->step_count; }
 
-im_edit_result im_edit_undo(im_edit *e) {
-    e->cut = false;
-    if (e->read_only || !im_edit_can_undo(e)) return IM_EDIT_SAME;
-    overtake_text(e);
-    uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
-    const im_edit_step *step = &e->steps[--e->step_done];
-    for (uint32_t i = end; i-- > step->first;) {
-        const im_edit_change *c = &e->changes[i];
-        swap(e, c->at, c->new_len, e->kept + c->kept, c->old_len);
-    }
-    e->anchor = step->anchor;
-    e->active = step->active;
-    e->open = false;
-    return IM_EDIT_CHANGED;
-}
-
-im_edit_result im_edit_redo(im_edit *e) {
-    e->cut = false;
-    if (e->read_only || !im_edit_can_redo(e)) return IM_EDIT_SAME;
-    overtake_text(e);
-    const im_edit_step *step = &e->steps[e->step_done++];
-    uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
-    for (uint32_t i = step->first; i < end; i++) {
-        const im_edit_change *c = &e->changes[i];
-        swap(e, c->at, c->old_len, e->kept + c->kept + c->old_len, c->new_len);
-        e->anchor = e->active = c->at + c->new_len;
-    }
-    e->open = false;
-    return IM_EDIT_CHANGED;
-}
+im_edit_result im_edit_undo(im_edit *e) { return step(e, true); }
+im_edit_result im_edit_redo(im_edit *e) { return step(e, false); }
 
 void im_edit_select(im_edit *e, uint32_t anchor, uint32_t active) {
     anchor = between(e, anchor);

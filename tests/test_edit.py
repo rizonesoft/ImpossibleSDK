@@ -458,6 +458,27 @@ class EditTest(unittest.TestCase):
             self.assertEqual((edit.say("drop", 1, text="7"), edit.state()), (REFUSED, was))
             self.assertEqual((edit.say("type", text="7"), edit.state()), (REFUSED, (*was[:3], False, False)))
 
+    def test_a_step_back_or_on_asks_the_rule(self):
+        """The rule may be another one than when the step was made: one that it refuses leaves the text and forgets the steps, as any other edit."""
+        for back in (True, False):
+            for refuses in (False, True):
+                with self.subTest(back=back, refuses=refuses), Edit(self.exe) as edit:
+                    edit.say("set", text="7" if back and refuses else "ab")
+                    edit.say("select", 0, len(edit.text))
+                    edit.type("8" if refuses and not back else "cde")
+                    if not back:
+                        edit.say("undo")
+                    was = edit.state()
+                    edit.say("no_digit", 1)
+                    edit.say("fail", 1)
+                    self.assertEqual((edit.say("undo" if back else "redo"), edit.state()), (NO_MEMORY, was))
+                    edit.say("fail")
+                    done = edit.say("undo" if back else "redo")
+                    if refuses:
+                        self.assertEqual((done, edit.state()), (REFUSED, (*was[:3], False, False)))
+                    else:
+                        self.assertEqual((done, edit.text, edit.state()[3:]), (CHANGED, "ab" if back else "cde", (not back, back)))
+
     def test_the_oldest_step_goes(self):
         with Edit(self.exe) as edit:
             for number in range(130):

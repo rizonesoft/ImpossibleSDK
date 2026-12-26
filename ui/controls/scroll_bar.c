@@ -560,12 +560,6 @@ static im_rect on_touch(im_rect r) {
     return r;
 }
 
-/* The barrel button and the eraser are not a press. */
-static bool on_pen(const im_input_event *e) {
-    return !(e->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS) ||
-           !(e->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));
-}
-
 static bool inside(im_rect r, int64_t x, int64_t y) {
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 }
@@ -615,7 +609,7 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
     bool over = hit != IM_SCROLL_BAR_NOTHING || inside(c->bounds, x, y);
     switch (e->kind) {
     case IM_INPUT_POINTER_DOWN:
-        if (held || hit == IM_SCROLL_BAR_NOTHING || (e->device == IM_DEVICE_PEN && !on_pen(e))) return held;
+        if (held || hit == IM_SCROLL_BAR_NOTHING || (e->device == IM_DEVICE_PEN && !im_input_pen_is_tip(e))) return held;
         c->pressed = hit;
         c->hot = hit;
         c->pressed_touch = touch;

@@ -424,11 +424,6 @@ static bool on_touch(im_menu *m, im_fixed y) {
     return true;
 }
 
-static bool on_pen(const im_input_event *e) {
-    return !(e->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS) ||
-           !(e->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));
-}
-
 /* A touch opening retains WinUI's inner minimum. On hover, arrange both
    split buttons inside the viewport before choosing which one to highlight.
    A press without hover still targets the button that was drawn. */
@@ -465,7 +460,7 @@ static bool fit_split_buttons(im_menu *m) {
 
 static bool on_pointer(im_menu *m, const im_input_event *e, im_fixed x, im_fixed y) {
     if (m->captured && m->pointer != e->pointer_id) return false;
-    if (e->kind == IM_INPUT_POINTER_CANCEL || (e->device == IM_DEVICE_PEN && !on_pen(e))) {
+    if (e->kind == IM_INPUT_POINTER_CANCEL || (e->device == IM_DEVICE_PEN && !im_input_pen_is_tip(e))) {
         cancel_pointer(m);
         return true;
     }

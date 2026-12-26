@@ -419,16 +419,11 @@ static bool on_key(im_title_bar *bar, const im_input_event *ev) {
                                   IM_ONE, NULL, ev->timestamp_ms, NULL);
 }
 
-static bool on_pen(const im_input_event *ev) {
-    return !(ev->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS) ||
-           !(ev->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));
-}
-
 static bool on_pointer(im_title_bar *bar, const im_input_event *ev, im_fixed scale) {
     for (int i = 0; i < 2; ++i)
         if (bar->buttons[i].pointer_pressed && bar->buttons[i].active_pointer_id != ev->pointer_id)
             return false;
-    if (ev->device == IM_DEVICE_PEN && !on_pen(ev)) {
+    if (ev->device == IM_DEVICE_PEN && !im_input_pen_is_tip(ev)) {
         cancel(bar, ev->timestamp_ms);
         return false;
     }

@@ -1627,6 +1627,14 @@ int main(int argc, char **argv) {
     pen.kind=IM_INPUT_POINTER_LEAVE;
     CHECK(im_menu_flyout_input(&f,&pen,IM_ONE) && !im_menu_flyout_tick(&f,root_popup,2500));
     pen.kind=IM_INPUT_POINTER_DOWN;
+    pen.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;
+    const uint32_t no_tip[]={IM_PEN_FLAG_BARREL,IM_PEN_FLAG_ERASER,IM_PEN_FLAG_INVERTED};
+    for (int i=0;i<3;i++) {
+        pen.pen_flags=no_tip[i];
+        (void)im_menu_flyout_input(&f,&pen,IM_ONE);
+        CHECK(!view->captured && view->pressed==SIZE_MAX);
+    }
+    pen.pen_flags=0;
     CHECK(im_menu_flyout_input(&f,&pen,IM_ONE) && view->captured);
     pen.kind=IM_INPUT_POINTER_CANCEL;
     CHECK(im_menu_flyout_input(&f,&pen,IM_ONE) && !view->captured && view->pressed==SIZE_MAX);
