@@ -939,6 +939,21 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
             else:
                 family.operational.append(msg)
                 left.append(msg)
+    consumer = family.repos.get(name)
+    if not done and consumer is not None and not isinstance(consumer, Exception) and getattr(consumer, "commit", None) and not getattr(consumer, "note", None):
+        remote = family.addresses.get(name)
+        if not remote and (Path(root) / ".git").exists():
+            got = _git(root, "remote", "get-url", "origin", timeout=30)
+            remote = got.stdout.strip() if got.returncode == 0 else ""
+        if remote:
+            try:
+                ref = _git(root, "ls-remote", remote, "refs/heads/main", timeout=30)
+            except subprocess.TimeoutExpired:
+                unknown.append(f"{name}: could not confirm main stayed still")
+            else:
+                tip = ref.stdout.split()[0] if ref.returncode == 0 and ref.stdout.split() else ""
+                if tip != consumer.commit:
+                    unknown.append(f"{name}: main moved during scan" if tip else f"{name}: could not confirm main stayed still")
     return done, left, unknown
 
 

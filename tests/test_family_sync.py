@@ -1268,6 +1268,31 @@ class Docs(Case):
         self.assertEqual(gh_calls, ["list"])
         self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
 
+        # Case 8: concurrent consumer push during a live scan records unknown and keeps open bot issue intact.
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        pushed = {"done": False}
+
+        def get_and_push(url, token=None):
+            if not pushed["done"]:
+                pushed["done"] = True
+                self.commit("Taker", {"concurrent.txt": "1"}, days=0)
+            return (404, b"nothing") if "nothing-is-here" in url else (200, b"old")
+
+        fam_move = family_sync.Family(self.data, beside=None, cache=self.root / "cache-move",
+                                      get=get_and_push, there=lambda url: 200,
+                                      now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                      addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        gh_calls.clear()
+        with mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=self.data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_move), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()) as out_move:
+            self.assertEqual(family_sync.main(), 1)
+        self.assertIn("main moved during scan", out_move.getvalue())
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
     def test_docs_website_names_the_commit_it_was_published_from(self):
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py", "--names"]}]
         self.assertEqual(family_sync.check_rows(self.data), [])

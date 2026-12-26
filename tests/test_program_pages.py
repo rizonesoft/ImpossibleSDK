@@ -1901,6 +1901,37 @@ class Drift(Program):
         )
         self.assertTrue(any("gone.example" in f for f in out_old), out_old)
         self.assertTrue(any("limit.example" in u and "429" in u for u in out_unknown), out_unknown)
+        # Changed live HTML in program_repair.main() -> real check() -> published() -> outward() marks incomplete so open issue stays intact.
+        html_calls = []
+
+        def gh_html(command, **more):
+            html_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        built_sample = program_pages.site(near, members=MEMBERS)
+        raw_sample = {k: (v if isinstance(v, bytes) else v.encode("utf-8")) for k, v in built_sample.items()}
+        sample_base = MANIFEST["page"]["address"].rstrip("/")
+
+        def changed_html_get(url, **kw):
+            if "api.github.com/repos/" in url:
+                return 200, json.dumps(about_ok).encode("utf-8")
+            if url.startswith(sample_base):
+                rel = url[len(sample_base):].lstrip("/").partition("?")[0]
+                if rel.startswith("nothing-is-here-"):
+                    return 404, raw_sample["404.html"]
+                if not rel or rel == "index.html":
+                    return 200, b'<p>stale</p><a href="https://dead.example/">dead</a>'
+                target = rel + "index.html" if rel.endswith("/") else rel
+                return 200, raw_sample[target]
+            return 200, b""
+
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "family", return_value=MEMBERS), \
+                mock.patch.object(program_pages, "check", lambda *a, **kw: real_check_fn(*a, **{**kw, "get": changed_html_get})), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_html, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        self.assertEqual(html_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
         with mock.patch.object(program_pages, "screenshots", return_value=[]):

@@ -583,7 +583,12 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
         checks = [about(fact, get)]
         if files:
             if live_site:
-                checks.append(published(files, fact["address"], get))
+                bodies = {}
+                checks.append(published(files, fact["address"], get, bodies=bodies))
+                if incomplete is not None:
+                    unscanned = sorted(name for name in files if name.endswith(".html") and name not in bodies)
+                    if unscanned:
+                        incomplete.append(f"published html ({len(unscanned)})")
             checks.append(outward(files, fact["address"], fact["repository"], get))
         for more in checks:
             old, unknown = old + more[0], unknown + more[1]
