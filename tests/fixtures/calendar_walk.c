@@ -31,7 +31,8 @@ static int g_faults, g_day = 17;
 static calendar_window *g_it;
 static im_window *g_window;
 static void (*g_paint)(im_window *, im_canvas *);
-static uint32_t *g_before, *g_now; /* the last frame of the step before, and the newest one */
+static const char *g_open; /* the step that was done and not looked at */
+static uint32_t *g_before, *g_may, *g_now; /* the frame of the step before, the last one that showed May, and the newest one */
 static int g_width, g_height;
 static float g_scale = 1.0f;
 
@@ -67,12 +68,14 @@ static void walk_paint(im_window *window, im_canvas *canvas) {
     g_paint(window, canvas);
     if (canvas->width != g_width || canvas->height != g_height) {
         im_free(g_before);
+        im_free(g_may);
         im_free(g_now);
         g_width = canvas->width;
         g_height = canvas->height;
         g_before = im_alloc((size_t)g_width * (size_t)g_height * 4u);
+        g_may = im_alloc((size_t)g_width * (size_t)g_height * 4u);
         g_now = im_alloc((size_t)g_width * (size_t)g_height * 4u);
-        if (!g_before || !g_now) ExitProcess(9);
+        if (!g_before || !g_may || !g_now) ExitProcess(9);
         memset(g_before, 0, (size_t)g_width * (size_t)g_height * 4u);
     }
     g_scale = canvas->scale;
@@ -84,6 +87,56 @@ static void turn_messages(void) {
     MSG message;
     while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE))
         if ((message.message < WM_MOUSEFIRST || message.message > WM_MOUSELAST) && message.message != WM_MOUSELEAVE) DispatchMessageW(&message);
+}
+
+static HWND native(void) { return im_window_native(g_window); }
+static LPARAM middle(im_rect at) {
+    return MAKELPARAM((int)((float)(at.left / 2 + at.right / 2) / (float)IM_ONE * g_scale), (int)((float)(at.top / 2 + at.bottom / 2) / (float)IM_ONE * g_scale));
+}
+static im_rect day(int one) { return im_calendar_view_day_rect(&g_it->page.view, MAY + one); }
+static im_rect part(im_calendar_part one) { return im_calendar_view_part_rect(&g_it->page.view, one); }
+
+/* The month or the year that holds a day. */
+static im_rect item(int32_t one) {
+    const im_calendar_view *view = &g_it->page.view;
+    const im_calendar_items items = im_calendar_view_items(view, view->zoom);
+    return im_calendar_view_item_rect(view, view->zoom, im_calendar_items_find(&items, one));
+}
+
+static im_rect g_pointer; /* what the pointer is over */
+
+/* Every way to do something begins here, so nothing goes on before the step before it was looked at. */
+static const char *begin(const char *step) {
+    if (g_open) fault(g_open, "was not looked at before", step);
+    return g_open = step;
+}
+
+static void point(im_rect at) {
+    g_pointer = at;
+    SendMessageW(native(), WM_MOUSEMOVE, 0, middle(at));
+}
+
+static void click(const char *step, im_rect at) {
+    begin(step);
+    Sleep(GetDoubleClickTime() + 20u); /* each click is one of its own */
+    point(at);
+    SendMessageW(native(), WM_LBUTTONDOWN, MK_LBUTTON, middle(at));
+    SendMessageW(native(), WM_LBUTTONUP, 0, middle(at));
+}
+
+static void key(const char *step, WPARAM which) {
+    begin(step);
+    SendMessageW(native(), WM_KEYDOWN, which, 1);
+    SendMessageW(native(), WM_KEYUP, which, (LPARAM)0xC0000001);
+}
+
+/* How many pixels of a place are others than in the frame `before`. `edge` pixels at its sides, where it touches the next one, do not count. */
+static int changed(const uint32_t *before, im_rect at, int edge) {
+    int count = 0;
+    for (int y = (int)((float)at.top / (float)IM_ONE * g_scale) + edge; y < (int)((float)at.bottom / (float)IM_ONE * g_scale) - edge && y < g_height; y++)
+        for (int x = (int)((float)at.left / (float)IM_ONE * g_scale) + edge; x < (int)((float)at.right / (float)IM_ONE * g_scale) - edge && x < g_width; x++)
+            if (x >= 0 && y >= 0) count += before[y * g_width + x] != g_now[y * g_width + x];
+    return count;
 }
 
 /* Until nothing moves, and then the frame of that. */
@@ -103,47 +156,6 @@ static void rest(const char *step) {
     turn_messages();
 }
 
-static HWND native(void) { return im_window_native(g_window); }
-static LPARAM middle(im_rect at) {
-    return MAKELPARAM((int)((float)(at.left / 2 + at.right / 2) / (float)IM_ONE * g_scale), (int)((float)(at.top / 2 + at.bottom / 2) / (float)IM_ONE * g_scale));
-}
-static im_rect day(int one) { return im_calendar_view_day_rect(&g_it->page.view, MAY + one); }
-static im_rect part(im_calendar_part one) { return im_calendar_view_part_rect(&g_it->page.view, one); }
-
-/* The month or the year that holds a day. */
-static im_rect item(int32_t one) {
-    const im_calendar_view *view = &g_it->page.view;
-    const im_calendar_items items = im_calendar_view_items(view, view->zoom);
-    return im_calendar_view_item_rect(view, view->zoom, im_calendar_items_find(&items, one));
-}
-
-static void keep(void) { memcpy(g_before, g_now, (size_t)g_width * (size_t)g_height * 4u); }
-
-static void click(const char *step, im_rect at) {
-    keep();
-    Sleep(GetDoubleClickTime() + 20u); /* each click is one of its own */
-    SendMessageW(native(), WM_MOUSEMOVE, 0, middle(at));
-    SendMessageW(native(), WM_LBUTTONDOWN, MK_LBUTTON, middle(at));
-    SendMessageW(native(), WM_LBUTTONUP, 0, middle(at));
-    rest(step);
-}
-
-static void key(const char *step, WPARAM which) {
-    keep();
-    SendMessageW(native(), WM_KEYDOWN, which, 1);
-    SendMessageW(native(), WM_KEYUP, which, (LPARAM)0xC0000001);
-    rest(step);
-}
-
-/* How many pixels of a place are others than after the step before. */
-static int changed(im_rect at) {
-    int count = 0;
-    for (int y = (int)((float)at.top / (float)IM_ONE * g_scale); y < (int)((float)at.bottom / (float)IM_ONE * g_scale) && y < g_height; y++)
-        for (int x = (int)((float)at.left / (float)IM_ONE * g_scale); x < (int)((float)at.right / (float)IM_ONE * g_scale) && x < g_width; x++)
-            if (x >= 0 && y >= 0) count += g_before[y * g_width + x] != g_now[y * g_width + x];
-    return count;
-}
-
 static void number_fault(const char *step, const char *what, int is) {
     char text[12];
     size_t at = sizeof text - 1;
@@ -154,113 +166,159 @@ static void number_fault(const char *step, const char *what, int is) {
     fault(step, what, text + at);
 }
 
-/* What the page says, which days from `first` to `last` of May are chosen, where the view stands and where the focus is. */
-static void stands(const char *step, const char *says, int first, int last, const char *header, im_calendar_zoom zoom, int focus) {
+/* What is to be seen after a step. */
+typedef struct sight {
+    const char *says;           /* below the view */
+    int first, last;            /* the chosen days of May, 0 for none */
+    int shown_first, shown_last; /* the days that are filled: the chosen ones, or while the other end is open those up to the pointer */
+    const char *header;
+    im_calendar_zoom zoom;
+    int focus;
+} sight;
+
+/* Whether the pointer, in the middle of what it was put on, is over this. */
+static bool is_under(im_rect at, im_rect pointed) {
+    const im_fixed x = pointed.left / 2 + pointed.right / 2, y = pointed.top / 2 + pointed.bottom / 2;
+    return x >= at.left && x < at.right && y >= at.top && y < at.bottom;
+}
+
+static void words_picture(const char *step, const char *what, im_rect at, bool others, bool only) {
+    const int count = changed(g_before, at, 0);
+    if (others && count < 20) number_fault(step, what, count);
+    if (!others && only && count) number_fault(step, what, count);
+}
+
+/* Waits until nothing moves and holds everything that a user or a screen reader can tell against `is`: the words, the days, the header, the zoom
+   and the focus, and then the picture against that of the step before. Words that stayed are the same to the pixel. The days of May are held against
+   the last picture of May, over other pages and zooms: a day whose fill or mark is another looks another way, and every other day is the same. */
+static void stands(sight is) {
+    static sight was = {.says = "", .header = ""};
+    static im_rect was_over;
+    static struct { sight is; im_rect over; int today; } may; /* the last picture of May */
+    const char *const step = g_open;
     const im_calendar_view *view = &g_it->page.view;
     char text[128], peer[256];
     size_t length = 0, runs = 0;
     int32_t on = 0;
+    im_peer_info line;
+    if (!step) {
+        fault(is.says, "no step", "");
+        return;
+    }
+    rest(step);
     (void)im_calendar_view_header(view, text, sizeof text);
-    if (!same(text, header)) fault(step, "header", text);
-    if (!same(g_it->page.says, says)) fault(step, "words", g_it->page.says);
-    if (im_peer_compute_name(&g_it->page.peers, g_it->page.line, peer, sizeof peer, &length) != IM_PEER_OK || !same(peer, says)) fault(step, "words of the peer", peer);
-    if (im_peer_compute_name(&g_it->page.peers, view->part_peers[0], peer, sizeof peer, &length) != IM_PEER_OK || !same(peer, header)) fault(step, "header of the peer", peer);
-    if (view->zoom != zoom) fault(step, "zoom", view->zoom == IM_CALENDAR_ZOOM_MONTH ? "month" : view->zoom == IM_CALENDAR_ZOOM_YEAR ? "year" : "decade");
+    if (!same(text, is.header)) fault(step, "header", text);
+    if (!same(g_it->page.says, is.says)) fault(step, "words", g_it->page.says);
+    if (im_peer_compute_name(&g_it->page.peers, g_it->page.line, peer, sizeof peer, &length) != IM_PEER_OK || !same(peer, is.says)) fault(step, "words of the peer", peer);
+    if (im_peer_compute_name(&g_it->page.peers, view->part_peers[0], peer, sizeof peer, &length) != IM_PEER_OK || !same(peer, is.header)) fault(step, "header of the peer", peer);
+    if (view->zoom != is.zoom) fault(step, "zoom", view->zoom == IM_CALENDAR_ZOOM_MONTH ? "month" : view->zoom == IM_CALENDAR_ZOOM_YEAR ? "year" : "decade");
     const im_calendar_run *days = im_calendar_view_chosen(view, &runs);
-    if (runs != (first ? 1u : 0u)) number_fault(step, "runs of chosen days", (int)runs);
-    else if (runs && (days->first != MAY + first || days->last != MAY + last)) number_fault(step, "chosen from May", days->first - MAY);
-    const int is = !view->has_focus ? NOWHERE : im_calendar_view_focused_day(view, &on) ? on - MAY : ON_HEADER + (int)view->focus;
-    if (is != focus) number_fault(step, "focus", is);
+    if (runs != (is.first ? 1u : 0u)) number_fault(step, "runs of chosen days", (int)runs);
+    else if (runs && (days->first != MAY + is.first || days->last != MAY + is.last)) number_fault(step, "chosen from May", days->first - MAY);
+    const int focus = !view->has_focus ? NOWHERE : im_calendar_view_focused_day(view, &on) ? on - MAY : ON_HEADER + (int)view->focus;
+    if (focus != is.focus) number_fault(step, "focus", focus);
+
+    const im_rect header = part(IM_CALENDAR_PART_HEADER);
+    const bool turned = !same(is.header, was.header);
+    words_picture(step, "picture of the header", header, turned, !memcmp(&g_pointer, &was_over, sizeof was_over) && is.focus == was.focus);
+    if (im_peer_get_info(&g_it->page.peers, g_it->page.line, &line) != IM_PEER_OK) fault(step, "words", "without a peer");
+    else words_picture(step, "picture of the words", line.bounds, !same(is.says, was.says), true);
+    const bool is_may = same(is.header, "May 2016");
+    for (int one = 1; one <= 31 && is_may && may.today; one++) {
+        const im_rect at = day(one);
+        const int count = changed(g_may, at, 1);
+        const bool filled = one >= is.shown_first && one <= is.shown_last, was_filled = one >= may.is.shown_first && one <= may.is.shown_last;
+        const bool over = is_under(at, g_pointer), under = is_under(at, may.over);
+        if (filled != was_filled || (one == g_day) != (one == may.today)) {
+            if (count < 100) number_fault(step, "picture of a day that changes, May", one);
+        } else if (count && over == under && (one == is.focus) == (one == may.is.focus) && !(filled && (is.shown_first != may.is.shown_first || is.shown_last != may.is.shown_last))) {
+            number_fault(step, "picture of a day that stays, May", one);
+        }
+    }
+    if (turned) {
+        const im_rect all = im_calendar_view_under(view);
+        const int count = changed(g_before, all, 0);
+        if (count < 1000) number_fault(step, "picture of the page", count);
+    }
+    was = is;
+    was_over = g_pointer;
+    memcpy(g_before, g_now, (size_t)g_width * (size_t)g_height * 4u);
+    if (is_may) {
+        may.is = is;
+        may.over = g_pointer;
+        may.today = g_day;
+        memcpy(g_may, g_now, (size_t)g_width * (size_t)g_height * 4u);
+    }
+    g_open = NULL;
 }
-#define SEEN(step, what) do { if (!(what)) fault(step, "not in the frame:", #what); } while (0)
+
+static void back_to_may(const char *step) {
+    begin(step);
+    im_calendar_view_show(&g_it->page.view, MAY + 6, im_host_now_ms(&g_it->host));
+}
 
 static void script(void) {
-    const char *const three = "May 4, 2016 to May 6, 2016: 3 days", *step = "at first";
-    rest(step);
-    stands(step, "Choose the first day", 0, 0, "May 2016", IM_CALENDAR_ZOOM_MONTH, NOWHERE);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 100);
+    const im_calendar_zoom month = IM_CALENDAR_ZOOM_MONTH, year = IM_CALENDAR_ZOOM_YEAR, decade = IM_CALENDAR_ZOOM_DECADE;
+    const char *const three = "May 4, 2016 to May 6, 2016: 3 days", *const twenty = "From May 20, 2016 to?";
+    begin("at first");
+    stands((sight){"Choose the first day", 0, 0, 0, 0, "May 2016", month, NOWHERE});
 
-    click(step = "one end", day(4));
-    stands(step, "From May 4, 2016 to?", 4, 4, "May 2016", IM_CALENDAR_ZOOM_MONTH, 4);
-    SEEN(step, changed(day(4)) > 100 && !changed(day(12)));
-    keep();
-    SendMessageW(native(), WM_MOUSEMOVE, 0, middle(day(6)));
-    rest(step = "the days up to the pointer");
-    SEEN(step, changed(day(5)) > 100 && !changed(day(12)));
-    click(step = "the other end", day(6));
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, 6);
+    click("one end", day(4));
+    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 4, "May 2016", month, 4});
+    begin("the days up to the pointer");
+    point(day(6));
+    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 6, "May 2016", month, 4});
+    click("the other end", day(6));
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6});
 
-    click(step = "another range", day(20));
-    stands(step, "From May 20, 2016 to?", 20, 20, "May 2016", IM_CALENDAR_ZOOM_MONTH, 20);
-    SEEN(step, changed(day(5)) > 100 && changed(day(20)) > 100);
-    click(step = "over a day that nobody can choose", day(28));
-    stands(step, "May 26, 2016 can not be chosen", 20, 20, "May 2016", IM_CALENDAR_ZOOM_MONTH, 28);
-    key(step = "Escape", VK_ESCAPE);
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, 28);
-    SEEN(step, changed(day(5)) > 100 && changed(day(20)) > 100);
+    click("another range", day(20));
+    stands((sight){twenty, 20, 20, 20, 20, "May 2016", month, 20});
+    click("over a day that nobody can choose", day(28));
+    stands((sight){"May 26, 2016 can not be chosen", 20, 20, 20, 28, "May 2016", month, 28});
+    key("Escape", VK_ESCAPE);
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 28});
 
-    click(step = "the next page", part(IM_CALENDAR_PART_NEXT));
-    stands(step, three, 4, 6, "June 2016", IM_CALENDAR_ZOOM_MONTH, ON_NEXT);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    click(step = "the page before", part(IM_CALENDAR_PART_PREVIOUS));
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, ON_PREVIOUS);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    const im_rect week = day(11);
-    keep();
-    for (int i = 0; i < 6; i++) {
-        POINT at = {(short)LOWORD(middle(week)), (short)HIWORD(middle(week))};
-        ClientToScreen(native(), &at);
-        SendMessageW(native(), WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(at.x, at.y));
-    }
-    rest(step = "the wheel");
-    stands(step, three, 4, 6, "June 2016", IM_CALENDAR_ZOOM_MONTH, ON_PREVIOUS);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    keep();
-    im_calendar_view_show(&g_it->page.view, MAY + 6, im_host_now_ms(&g_it->host));
-    rest(step = "back");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, ON_PREVIOUS);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
+    click("the next page", part(IM_CALENDAR_PART_NEXT));
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT});
+    click("the page before", part(IM_CALENDAR_PART_PREVIOUS));
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS});
+    begin("the wheel");
+    POINT at = {(short)LOWORD(middle(day(11))), (short)HIWORD(middle(day(11)))};
+    ClientToScreen(native(), &at);
+    for (int i = 0; i < 6; i++) SendMessageW(native(), WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(at.x, at.y));
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_PREVIOUS});
+    back_to_may("back");
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS});
 
-    click(step = "out to the year", part(IM_CALENDAR_PART_HEADER));
-    stands(step, three, 4, 6, "2016", IM_CALENDAR_ZOOM_YEAR, ON_HEADER);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20 && changed(item(MAY + 6)) > 100);
+    click("out to the year", part(IM_CALENDAR_PART_HEADER));
+    stands((sight){three, 4, 6, 4, 6, "2016", year, ON_HEADER});
     /* The header goes off here, and the arrow beside it takes the focus, as in WinUI. */
-    click(step = "out to the decade", part(IM_CALENDAR_PART_HEADER));
-    stands(step, three, 4, 6, "2010 - 2019", IM_CALENDAR_ZOOM_DECADE, ON_PREVIOUS);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    click(step = "in to a year", item(MAY + 366));
-    stands(step, three, 4, 6, "2017", IM_CALENDAR_ZOOM_YEAR, 365 + 6);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    click(step = "in to a month", item(MAY + 366 + 62));
-    stands(step, three, 4, 6, "July 2017", IM_CALENDAR_ZOOM_MONTH, 365 + 61 + 6);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    im_calendar_view_show(&g_it->page.view, MAY + 6, im_host_now_ms(&g_it->host));
-    rest(step = "back again");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, 6);
+    click("out to the decade", part(IM_CALENDAR_PART_HEADER));
+    stands((sight){three, 4, 6, 4, 6, "2010 - 2019", decade, ON_PREVIOUS});
+    click("in to a year", item(MAY + 366));
+    stands((sight){three, 4, 6, 4, 6, "2017", year, 365 + 6});
+    click("in to a month", item(MAY + 366 + 62));
+    stands((sight){three, 4, 6, 4, 6, "July 2017", month, 365 + 61 + 6});
+    back_to_may("back again");
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6});
 
     im_calendar_view *view = &g_it->page.view;
     const im_calendar_items items = im_calendar_view_items(view, IM_CALENDAR_ZOOM_MONTH);
     const im_peer_id on_ten = view->item_peers[im_calendar_items_find(&items, MAY + 10) - view->peer_first];
-    keep();
-    if (!calendar_uia_focus(g_window, &g_it->page.peers, on_ten, g_it)) fault(step, "a screen reader", "can not focus a day");
-    rest(step = "a screen reader goes to a day");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, 10);
-    SEEN(step, changed(day(10)) > 20);
-    if (!calendar_uia_focus(g_window, &g_it->page.peers, view->part_peers[IM_CALENDAR_PART_NEXT], g_it)) fault(step, "a screen reader", "can not focus an arrow");
-    rest(step = "a screen reader goes to an arrow");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, ON_NEXT);
-    key(step = "and Space on an arrow", VK_SPACE);
-    stands(step, three, 4, 6, "June 2016", IM_CALENDAR_ZOOM_MONTH, ON_NEXT);
-    SEEN(step, changed(part(IM_CALENDAR_PART_HEADER)) > 20);
-    im_calendar_view_show(view, MAY + 6, im_host_now_ms(&g_it->host));
-    rest(step = "back once more");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, ON_NEXT);
+    begin("a screen reader goes to a day");
+    if (!calendar_uia_focus(g_window, &g_it->page.peers, on_ten, g_it)) fault(g_open, "a screen reader", "can not focus a day");
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 10});
+    begin("a screen reader goes to an arrow");
+    if (!calendar_uia_focus(g_window, &g_it->page.peers, view->part_peers[IM_CALENDAR_PART_NEXT], g_it)) fault(g_open, "a screen reader", "can not focus an arrow");
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
+    key("and Space on an arrow", VK_SPACE);
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT});
+    back_to_may("back once more");
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
 
-    keep();
+    begin("the next day begins");
     g_day = 18;
-    rest(step = "the next day begins");
-    stands(step, three, 4, 6, "May 2016", IM_CALENDAR_ZOOM_MONTH, ON_NEXT);
-    SEEN(step, changed(day(17)) > 100 && changed(day(18)) > 100 && !changed(day(12)));
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
 }
 
 static bool walk_run(im_window *window, bool one_frame) {
@@ -272,8 +330,10 @@ static bool walk_run(im_window *window, bool one_frame) {
     if (!im_window_open(window, true)) return false;
     InvalidateRect(native(), NULL, FALSE);
     UpdateWindow(native());
-    if (g_now && g_it->open) script();
-    else fault("open", "no frame", "");
+    if (g_now && g_it->open) {
+        script();
+        if (g_open) fault(g_open, "was not looked at", "");
+    } else fault("open", "no frame", "");
     if (window->state) PostMessageW(native(), WM_CLOSE, 0, 0);
     return im_window_run_loop();
 }
@@ -281,6 +341,7 @@ static bool walk_run(im_window *window, bool one_frame) {
 int im_main(void) {
     const int result = gallery_main();
     im_free(g_before);
+    im_free(g_may);
     im_free(g_now);
     if (!result && !g_faults) im_print("gallery --calendar was worked to its end\n");
     return result ? 90 + result : g_faults;
