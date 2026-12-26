@@ -43,7 +43,8 @@ static char clip[1 << 21];
 static size_t clip_len;
 
 /* What goes wrong with the clipboard: 1 it cannot be read, 2 it cannot be written, 3 it is taken away between its length and its text,
-   4 a longer text comes there in between each time, 5 it is not there at all, 6 it has 17 MiB, 7 a longer text comes twice. */
+   4 a longer text comes there in between each time, 5 it is not there at all, 6 it has 17 MiB, 7 a longer text comes twice,
+   8 it is emptied between its length and its text. */
 static int trouble;
 
 static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
@@ -59,6 +60,11 @@ static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len
         *out_len = cap + 7u;
         for (size_t i = 0; i + 1u < cap; i++) buf[i] = 'z';
         if (cap) buf[cap - 1u] = 0;
+        return IM_HOST_OK;
+    }
+    if (trouble == 8 && buf) {
+        *out_len = 0;
+        if (cap) buf[0] = 0;
         return IM_HOST_OK;
     }
     *out_len = trouble == 6 ? (size_t)17 << 20 : clip_len;
@@ -83,6 +89,8 @@ static unsigned texts, selections, menus;
 static bool end_it;
 static uint32_t clock_ms;
 
+static bool brief; /* the text is left out of the answers */
+
 /* What the box held when the program was told of it last. */
 typedef struct known { uint64_t text; uint32_t anchor, active; } known;
 static known knows;
@@ -100,6 +108,7 @@ static size_t told_len;
 static char answers_in;
 static int answers;
 static void tell(im_text_box *tb, char what) {
+    if (brief) return; /* a long text is not read again for each thing that is told */
     const known now = holds(tb);
     const bool text = now.text != knows.text, moved = text || now.anchor != knows.anchor || now.active != knows.active;
     if (told_len + 1u < sizeof told) told[told_len++] = (what == 't' && !text) || (what == 's' && !moved) ? (char)(what - 32) : what;
@@ -182,13 +191,19 @@ static bool asked(void *ctx, const char *utf8, size_t len) {
 /* What a client of automation hears: a letter for each event. */
 static char heard[4096];
 static size_t heard_len;
+
+/* What the client does once at the next event with this letter: 0 it ends the box, 1 it takes the peer away. `ctx` is the box. */
+static char hears;
+static int hears_and;
 static void on_heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
-    (void)tree;
-    (void)ctx;
     const char letter = ev->kind == IM_PEER_EVENT_TEXT_CHANGED ? 't' : ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED ? 's' :
         ev->kind == IM_PEER_EVENT_FOCUS_CHANGED ? 'f' : ev->kind == IM_PEER_EVENT_NOTIFICATION ? 'n' :
         ev->kind != IM_PEER_EVENT_PROPERTY_CHANGED ? '?' : ev->property == IM_PEER_PROP_VALUE ? 'v' : 'p';
     if (heard_len + 1u < sizeof heard) heard[heard_len++] = letter;
+    if (letter != hears) return;
+    hears = 0;
+    if (hears_and) (void)im_peer_remove(tree, ev->peer);
+    else im_text_box_destroy(ctx);
 }
 
 static bool no_digit(void *ctx, const char *utf8, size_t len) {
@@ -225,7 +240,6 @@ int main(int argc, char **argv) {
     im_rect bounds = {40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
     im_fixed scale = IM_ONE;
     uint32_t now = 1000;
-    bool brief = false; /* the text is left out of the answers */
     const im_allocator alloc = {take, again, drop, NULL};
     const im_palette palette = {.theme = IM_LIGHT};
     im_host host;
@@ -255,8 +269,9 @@ int main(int argc, char **argv) {
     im_peer_id peer = IM_PEER_NONE;
     if (im_peer_tree_init(&tree, (im_allocator){take, again, drop, NULL}) != IM_PEER_OK) return 1;
     uint64_t listener = 0;
-    if (im_peer_add_listener(&tree, on_heard, NULL, &listener) != IM_PEER_OK) return 1;
+    if (im_peer_add_listener(&tree, on_heard, &tb, &listener) != IM_PEER_OK) return 1;
     size_t before = held;
+    if (im_text_box_init(&tb, (im_allocator){take, NULL, drop, NULL}, &host, &palette)) return 1; /* it needs all three */
     if (!im_text_box_init(&tb, alloc, &host, &palette)) return 1;
     while (fgets(line, sizeof line, stdin)) {
         long a = 0, b = 0, c = 0;
@@ -340,6 +355,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "fail")) left = a - 1;
         else if (!strcmp(word, "end_it")) end_it = a;
         else if (!strcmp(word, "answers")) answers_in = (char)a, answers = (int)b, tb.edit.allow = asked, tb.edit.allow_ctx = &tb;
+        else if (!strcmp(word, "hears")) hears = (char)a, hears_and = (int)b;
         else if (!strcmp(word, "told")) {
             told[told_len] = '\0';
             printf("[%s]\n", told);
@@ -463,9 +479,10 @@ int main(int argc, char **argv) {
             surface.glyphs = &letters;
             static long took[3][512];
             const uint32_t len = tb.edit.len;
-            long moved = 0;
+            long moved = 0, paged = 0;
             for (long i = 0; i < 3 * a && i < 1536; i++) {
                 const im_fixed down = tb.view.scroller.axis[1].offset;
+                const uint32_t stood = tb.edit.active;
                 const clock_t from = clock();
                 ev.kind = i % 3 == 1 ? IM_INPUT_POINTER_WHEEL : i % 3 ? IM_INPUT_KEY_DOWN : IM_INPUT_TEXT;
                 ev.codepoint = 'a' + (uint32_t)(i / 3 % 26), ev.wheel_dy = i & 1 ? 120 : -120, ev.mods = 0, ev.key = i % 6 == 2 ? IM_VK_NEXT : IM_VK_PRIOR;
@@ -477,13 +494,14 @@ int main(int argc, char **argv) {
                 im_text_box_draw(&tb, &surface, now);
                 const long us = (long)((double)(clock() - from) * 1e6 / CLOCKS_PER_SEC);
                 moved += i % 3 == 1 && tb.view.scroller.axis[1].offset != down;
+                paged += i % 3 == 2 && tb.edit.active != stood;
                 long *in = took[i % 3], at = i / 3;
                 while (at && in[at - 1] > us) in[at] = in[at - 1], at--;
                 in[at] = us;
             }
             free(pixels);
             im_glyph_cache_destroy(&letters);
-            printf("%ld %ld %ld %ld %ld %ld %u %ld\n", took[0][a / 2], took[1][a / 2], took[2][a / 2], took[0][a * 99 / 100 - 1], took[1][a * 99 / 100 - 1], took[2][a * 99 / 100 - 1], tb.edit.len - len, moved);
+            printf("%ld %ld %ld %ld %ld %ld %u %ld %ld\n", took[0][a / 2], took[1][a / 2], took[2][a / 2], took[0][a * 99 / 100 - 1], took[1][a * 99 / 100 - 1], took[2][a * 99 / 100 - 1], tb.edit.len - len, moved, paged);
             fflush(stdout);
             free(text);
             continue;

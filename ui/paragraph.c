@@ -47,7 +47,9 @@ static bool is_ascii_ws(uint32_t cp) {
 static bool is_utf8_boundary(const char *text, uint32_t len, uint32_t byte_off) {
     if (byte_off == 0 || byte_off == len) return true;
     if (byte_off > len) return false;
-    uint32_t off = 0;
+    /* No sequence reaches over a byte that may begin one, so nothing before the nearest of these matters. */
+    uint32_t off = byte_off;
+    while (off > 0 && ((uint8_t)text[off] & 0xC0u) == 0x80u) --off;
     while (off < byte_off) {
         uint32_t cp = 0;
         size_t n = im_utf8_decode(text + off, (size_t)(len - off), &cp);
@@ -1031,6 +1033,15 @@ static void scan_hard_para_bounds(const char *text, uint32_t slice_end, uint32_t
     *out_next_off = slice_end;
 }
 
+static uint32_t cased_cp(const im_para_run *run, uint32_t cp) {
+    return run->casing == IM_PARA_CASE_UPPER ? im_unicode_to_upper(cp) : run->casing == IM_PARA_CASE_LOWER ? im_unicode_to_lower(cp) : cp;
+}
+
+/* The character that a run draws for one of its text. */
+static uint32_t drawn_cp(const im_para_run *run, uint32_t cp, uint8_t bidi_level) {
+    return cp == 0x0009u ? 0x0020u : im_bidi_mirror_cp(cased_cp(run, cp), bidi_level);
+}
+
 /* Decode a UTF-8 byte slice [slice_start, slice_end) into span_items, applying whitespace collapse,
    UAX #9 embedding levels, odd-level bracket mirroring, and directional format-control suppression. */
 static bool decode_slice(im_allocator alloc, const char *text, size_t text_len,
@@ -1156,7 +1167,7 @@ static bool decode_slice(im_allocator alloc, const char *text, size_t text_len,
             continue;
         }
 
-        uint32_t lookup_cp = (cp == 0x0009u) ? 0x0020u : im_bidi_mirror_cp(cp, bidi_lvl);
+        uint32_t lookup_cp = drawn_cp(r, cp, bidi_lvl);
         uint16_t gid = im_font_glyph_index(r->font, lookup_cp);
         im_fixed adv = 0;
         if (cp != 0x00ADu) {
@@ -1227,7 +1238,7 @@ static bool runs_identical_style(const im_para_run *a, const im_para_run *b) {
         a->letter_spacing != b->letter_spacing ||
         a->script_tag != b->script_tag || a->lang_tag != b->lang_tag ||
         a->feature_count != b->feature_count ||
-        a->fallback != b->fallback) {
+        a->fallback != b->fallback || a->casing != b->casing) {
         return false;
     }
     for (uint32_t i = 0u; i < a->feature_count; ++i) {
@@ -1434,7 +1445,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
                 if (!mir_cps) { ok = false; break; }
             }
             for (size_t k = 0; k < cl_len; ++k) {
-                mir_cps[k] = im_bidi_mirror_cp(cps[i + k], raw_items[i + k].bidi_level);
+                mir_cps[k] = im_bidi_mirror_cp(cased_cp(&runs[raw_items[i + k].run_idx], cps[i + k]), raw_items[i + k].bidi_level);
             }
             uint32_t missing_cp = 0u;
             const im_font *chosen = base_r->fallback
@@ -1448,7 +1459,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
                     if (raw_items[k].is_bidi_ctrl) continue;
                     const im_para_run *rk = &runs[raw_items[k].run_idx];
                     uint32_t cp_k = raw_items[k].cp;
-                    uint32_t lookup_cp = (cp_k == 0x0009u) ? 0x0020u : im_bidi_mirror_cp(cp_k, raw_items[k].bidi_level);
+                    uint32_t lookup_cp = drawn_cp(rk, cp_k, raw_items[k].bidi_level);
                     uint16_t gid = im_font_glyph_index(chosen, lookup_cp);
                     if (cp_k != 0x0009u && cp_k != 0x00ADu &&
                         im_fallback_is_non_rendering(cp_k) && gid == 0u) {

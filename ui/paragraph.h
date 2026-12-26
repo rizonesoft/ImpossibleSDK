@@ -42,6 +42,13 @@ typedef enum im_para_whitespace {
     IM_PARA_WS_PRESERVE_NOWRAP = 2  /* keep spaces and tabs, honor hard breaks, suppress soft wrap */
 } im_para_whitespace;
 
+/* The case that the letters of a run are drawn in. The text and its offsets stay as they are, whatever the other case takes in bytes. */
+typedef enum im_para_case {
+    IM_PARA_CASE_AS_IT_IS = 0,
+    IM_PARA_CASE_UPPER = 1,
+    IM_PARA_CASE_LOWER = 2
+} im_para_case;
+
 /* Bitmask flags for run text decorations. */
 enum {
     IM_PARA_DEC_NONE = 0u,
@@ -73,6 +80,7 @@ typedef struct im_para_run {
     uint32_t script_tag;                  /* explicit OpenType script tag, or 0 for auto-detect */
     uint32_t lang_tag;                    /* explicit OpenType language tag, or 0 for default */
     const im_font_fallback *fallback;     /* optional borrowed font fallback chain, or NULL */
+    im_para_case casing;                  /* the case that its letters are drawn in */
 } im_para_run;
 
 /* Paragraph-wide layout parameters. */

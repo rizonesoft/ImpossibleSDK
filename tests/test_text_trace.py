@@ -14,22 +14,24 @@ from test_control_scroll_view import built
 RUNS = json.loads((ROOT / "reference/text_trace.json").read_text(encoding="utf-8"))["runs"]
 MENU = ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All")
 
-# Steps where the box is meant to differ from WinUI, and why. The test fails when one of them is equal.
-MENU_OPEN = ({"focus", "clear"}, "The menu is a pop-up that takes no focus here: the box keeps its caret, its choice and its button, and the menu gives nothing back.")
-BY_A_HAIR = ({"start", "from", "to"}, "The column of the caret lies in the middle of a letter to less than a tenth of a unit, and the two engines round it apart.")
-REFUSED = ({"told"}, "The program refused the text: nothing was chosen anew, so nothing is told.")
+# Steps where the box is meant to differ from WinUI: what it holds, shows or tells there instead, and why. The test fails when one of them
+# is equal, and when it differs by anything else.
+MENU_OPEN = "The menu is a pop-up that takes no focus here: the box keeps its caret, its choice and its button, and the menu gives nothing back."
+BY_A_HAIR = "The column of the caret lies in the middle of a letter to less than a tenth of a unit, and the two engines round it apart."
 DIFFERENT = {
-    ("lines", 4): BY_A_HAIR, ("lines", 12): BY_A_HAIR,
-    ("clicks in lines", 3): ({"length", "offset", "to"}, "A click on the last line brings it into sight. The text moves under the mouse, and WinUI takes that for a drag."),
-    ("drag out of a line, held", 2): ({"length"}, "How far a held mouse gets in 0.4 s hangs on when the first step of its timer falls."),
-    ("drags", 13): ({"start", "length"}, BY_A_HAIR[1]), ("drags", 14): ({"start", "length"}, BY_A_HAIR[1]),
-    ("digits only", 4): REFUSED, ("digits only", 5): REFUSED, ("digits only", 7): REFUSED,
-    ("a new edit after an undo", 10): ({"told"}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
-    **{("the menu", n): MENU_OPEN for n in (6, 9, 12, 24, 26, 28, 29)}, **{("the menu", n): ({"focus"}, MENU_OPEN[1]) for n in (3, 15, 18, 21)},
-    ("a finger", 10): MENU_OPEN,
-    ("a finger", 5): ({"menu"}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
-    ("a finger", 6): ({"length", "to"}, "The menu that is open over the choice there takes the first of the two taps."),
-    ("a finger", 15): ({"start", "from", "to"}, "A handle keeps its distance to the finger that drags it, so that the caret is not under it."),
+    ("lines", 4): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6]}, BY_A_HAIR),
+    ("lines", 12): ({"start": 42, "from": [114.0, 18.6, 18.6], "to": [114.0, 18.6, 18.6]}, BY_A_HAIR),
+    ("clicks in lines", 3): ({"length": 0, "offset": [0.0, 16.1], "to": [40.5, 74.5, 18.6]},
+                             "A click on the last line brings it into sight. The text moves under the mouse, and WinUI takes that for a drag."),
+    ("drag out of a line, held", 2): ({"length": 51}, "How far a held mouse gets in 0.4 s hangs on when the first step of its timer falls: 48 there."),
+    ("drags", 13): ({"start": 9, "length": 12}, BY_A_HAIR), ("drags", 14): ({"start": 9, "length": 12}, BY_A_HAIR),
+    ("a new edit after an undo", 10): ({"told": "t"}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
+    **{("the menu", n): ({"clear": True, "focus": True}, MENU_OPEN) for n in (6, 9, 12, 24, 26, 28, 29)},
+    **{("the menu", n): ({"focus": True}, MENU_OPEN) for n in (3, 15, 18, 21)},
+    ("a finger", 5): ({"menu": []}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
+    ("a finger", 6): ({"length": 3, "to": [50.3, 0.0, 18.6]}, "The menu that is open over the choice there takes the first of the two taps."),
+    ("a finger", 10): ({"clear": True, "focus": True}, MENU_OPEN),
+    ("a finger", 15): ({"start": 13, "from": [86.4, 0.0, 18.6], "to": [86.4, 0.0, 18.6]}, "A handle keeps its distance to the finger that drags it, so that the caret is not under it."),
 }
 
 
@@ -317,7 +319,7 @@ class TextTraceTest(unittest.TestCase):
                     if "state" not in step:
                         mine, want = player.other_things(step)
                         if mine != want:
-                            if (run["name"], number) in DIFFERENT:
+                            if {"menu": mine} == DIFFERENT.get((run["name"], number), (None,))[0]:
                                 seen.add((run["name"], number))
                             else:
                                 wrong.append((run["name"], number, act, (mine, want)))
@@ -331,7 +333,7 @@ class TextTraceTest(unittest.TestCase):
                     mine["told"], want["told"] = once(told), once(there)
                     different = {key: (mine[key], want[key]) for key in mine if mine[key] != want[key]}
                     if different:
-                        if set(different) == DIFFERENT.get((run["name"], number), (None,))[0]:
+                        if {key: ours for key, (ours, _) in different.items()} == DIFFERENT.get((run["name"], number), (None,))[0]:
                             seen.add((run["name"], number))
                         else:
                             wrong.append((run["name"], number, act, different))

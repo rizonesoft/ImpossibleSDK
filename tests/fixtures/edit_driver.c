@@ -82,6 +82,8 @@ int main(void) {
             free(much);
         } else if (!strcmp(word, "again")) { /* a piece of the text itself */
             done = im_edit_put(&e, e.text + a, b);
+        } else if (!strcmp(word, "paste_own")) {
+            done = im_edit_paste(&e, e.text + a, b);
         } else if (!strcmp(word, "size")) { /* what the steps take beside the text, and the text's length: not the text itself */
             printf("%zu %u\n", held - e.text_cap, e.len);
             fflush(stdout);

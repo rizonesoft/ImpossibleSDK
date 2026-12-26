@@ -244,10 +244,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
             return IM_EDIT_OVERTAKEN;
         }
         e->overtaken = outer;
-        if (!allowed) {
-            im_edit_forget(e);
-            return IM_EDIT_REFUSED;
-        }
+        if (!allowed) return IM_EDIT_REFUSED;
     }
     IM_MEMORY void *text = e->text, *steps = e->steps, *changes = e->changes, *kept = e->kept;
     bool fits = room(e, &text, &e->text_cap, e->len, (uint64_t)new_len + 1u, 1u);
@@ -282,6 +279,12 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     return IM_EDIT_CHANGED;
 }
 
+/* A real TextBox takes a refused text out again and forgets its steps with it. */
+static im_edit_result forgets(im_edit *e, im_edit_result done) {
+    if (done == IM_EDIT_REFUSED) im_edit_forget(e);
+    return done;
+}
+
 static uint32_t between(const im_edit *e, uint32_t at) {
     if (at >= e->len) return e->len;
     while (at && ((uint8_t)e->text[at] & 0xC0u) == 0x80u) at--;
@@ -309,29 +312,30 @@ static im_edit_result bring(im_edit *e, uint32_t anchor, uint32_t active, const 
     }
     if (!length(in) && (join || start == end)) return IM_EDIT_SAME;
     if (join) return change(e, start, end, in, true, anchor, active);
+    const bool other_case = recased(in); /* asked before the change: it may move the text that `in` is a piece of */
     const im_edit_result done = change(e, start, end, in, false, start, end); /* undo brings back only what a paste took */
-    if (done == IM_EDIT_CHANGED && recased(in)) e->anchor = e->active = start; /* a real TextBox leaves the caret before it then */
+    if (done == IM_EDIT_CHANGED && other_case) e->anchor = e->active = start; /* a real TextBox leaves the caret before it then */
     return done;
 }
 
-im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len) { return bring(e, e->anchor, e->active, utf8, len, true); }
+im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len) { return forgets(e, bring(e, e->anchor, e->active, utf8, len, true)); }
 
 im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len) {
     const uint32_t at = e->active;
     if (e->anchor != at || at >= e->len || e->text[at] == '\n' || !len || utf8[0] == '\n') return im_edit_type(e, utf8, len);
     const uint32_t end = (uint32_t)im_breaks_next_grapheme(e->text, e->len, at);
     const bool begins = !(e->open && e->step_count);
-    const im_edit_result done = bring(e, at, end, utf8, len, true);
+    const im_edit_result done = forgets(e, bring(e, at, end, utf8, len, true));
     if (done == IM_EDIT_CHANGED && begins) e->steps[e->step_count - 1u].anchor = e->steps[e->step_count - 1u].active = end; /* where Undo leaves the caret there */
     return done;
 }
 
-im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len) { return bring(e, e->anchor, e->active, utf8, len, false); }
+im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len) { return forgets(e, bring(e, e->anchor, e->active, utf8, len, false)); }
 
 im_edit_result im_edit_drop(im_edit *e, uint32_t at, const char *utf8, size_t len) {
     const uint32_t anchor = e->anchor, active = e->active;
     at = between(e, at);
-    const im_edit_result done = bring(e, at, at, utf8, len, false);
+    const im_edit_result done = bring(e, at, at, utf8, len, false); /* one that is refused was never in the text: the steps stay */
     if (done != IM_EDIT_CHANGED) return done;
     e->steps[e->step_count - 1u].anchor = anchor;
     e->steps[e->step_count - 1u].active = active;
@@ -347,7 +351,7 @@ static arriving as_it_is(const im_edit *e, const char *utf8, size_t len) {
 
 im_edit_result im_edit_put(im_edit *e, const char *utf8, size_t len) {
     uint32_t start = im_edit_start(e);
-    im_edit_result done = change(e, start, im_edit_end(e), as_it_is(e, utf8, len), false, e->anchor, e->active);
+    im_edit_result done = forgets(e, change(e, start, im_edit_end(e), as_it_is(e, utf8, len), false, e->anchor, e->active));
     if (done == IM_EDIT_CHANGED) e->anchor = start;
     return done;
 }
@@ -361,7 +365,7 @@ im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len) {
             return IM_EDIT_SAME;
         }
     }
-    im_edit_result done = change(e, 0u, e->len, as_it_is(e, utf8, len), false, 0u, 0u);
+    im_edit_result done = forgets(e, change(e, 0u, e->len, as_it_is(e, utf8, len), false, 0u, 0u));
     if (done == IM_EDIT_CHANGED || done == IM_EDIT_SAME) {
         im_edit_forget(e);
         e->anchor = e->active = 0u;
@@ -371,7 +375,7 @@ im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len) {
 
 static im_edit_result take_out(im_edit *e, uint32_t start, uint32_t end, bool join, uint32_t anchor, uint32_t active) {
     e->cut = false;
-    return change(e, start, end, (arriving){.from = ""}, join, anchor, active);
+    return forgets(e, change(e, start, end, (arriving){.from = ""}, join, anchor, active));
 }
 
 /* Where Backspace erases from. A mark over a letter goes alone and leaves the letter; an emoji of several parts goes whole, but for a flag,

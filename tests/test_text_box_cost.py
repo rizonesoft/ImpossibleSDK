@@ -21,10 +21,11 @@ class TextBoxCostTest(unittest.TestCase):
         at the median of 100 and within a whole one at the 99th, in time of the processor, of the optimized program. The best of ten tries
         counts, because other programs on the same cores take their caches away; something that costs more by itself has no such try."""
         def took(box):
-            *times, more, moved = map(int, box.ask("cost", 100).split())
+            *times, more, moved, paged = map(int, box.ask("cost", 100).split())
             self.assertTrue(min(times) > 0)
             self.assertEqual(more, 100)  # every letter came in
             self.assertGreaterEqual(moved, 30)  # and the wheel scrolled
+            self.assertGreaterEqual(paged, 90)  # and each page took the caret along
             return max(times[:3]), max(times[3:])
 
         with tempfile.TemporaryDirectory() as folder:
