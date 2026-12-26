@@ -2909,16 +2909,16 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             IUIAutomation5_Release(uia5_ann);
             fprintf(stderr, "AddNotificationEventHandler failed for host announce check\n"); goto done;
         }
-        SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 0, 0);
+        LRESULT ann_rc = SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 0, 0);
         for (int i = 0; i < 40 && ann_att->matched_ok < 1; i++) Sleep(25);
         Sleep(25);
         IUIAutomation_RemoveAllEventHandlers(uia);
         LONG att_total = ann_att->total_hits;
         LONG att_ok = ann_att->matched_ok;
         ann_not_release(&ann_att->iface);
-        if (att_total != 1 || att_ok != 1) {
+        if (ann_rc != (LRESULT)IM_HOST_OK || att_total != 1 || att_ok != 1) {
             IUIAutomation5_Release(uia5_ann);
-            fprintf(stderr, "Host announce notification expected exact 1/1, got %ld/%ld\n", att_total, att_ok); goto done;
+            fprintf(stderr, "Host announce notification expected rc=0 1/1, got rc=%ld %ld/%ld\n", (long)ann_rc, att_total, att_ok); goto done;
         }
         /* Also verify fallback IRawElementProviderSimple delivery on a plain window without im_uia_attach. */
         HWND plain_hwnd = (HWND)SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 1, 0);
@@ -2947,7 +2947,7 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             IUIAutomation5_Release(uia5_ann);
             fprintf(stderr, "AddNotificationEventHandler failed for plain announce window\n"); goto done;
         }
-        SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 2, 0);
+        LRESULT plain_rc = SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 2, 0);
         for (int i = 0; i < 40 && ann_plain->matched_ok < 1; i++) Sleep(25);
         Sleep(25);
         IUIAutomation_RemoveAllEventHandlers(uia);
@@ -2957,8 +2957,8 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         IUIAutomationElement_Release(plain_el);
         SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 3, 0);
         IUIAutomation5_Release(uia5_ann);
-        if (plain_total != 1 || plain_ok != 1) {
-            fprintf(stderr, "Plain host announce fallback notification expected exact 1/1, got %ld/%ld\n", plain_total, plain_ok); goto done;
+        if (plain_rc != (LRESULT)IM_HOST_OK || plain_total != 1 || plain_ok != 1) {
+            fprintf(stderr, "Plain host announce fallback notification expected rc=0 1/1, got rc=%ld %ld/%ld\n", (long)plain_rc, plain_total, plain_ok); goto done;
         }
     }
 
@@ -3012,10 +3012,7 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
         if (wParam == 0) {
             im_host h;
             im_win_host_init(&h, &f->win);
-            if (im_host_announce(&h, "Copied") != IM_HOST_OK) {
-                fprintf(stderr, "im_host_announce returned non-OK\n");
-            }
-            return 0;
+            return (LRESULT)im_host_announce(&h, "Copied");
         }
         if (wParam == 1) {
             memset(&f->plain_win, 0, sizeof(f->plain_win));
@@ -3029,10 +3026,7 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
         if (wParam == 2) {
             im_host h;
             im_win_host_init(&h, &f->plain_win);
-            if (im_host_announce(&h, "Pasted") != IM_HOST_OK) {
-                fprintf(stderr, "plain im_host_announce returned non-OK\n");
-            }
-            return 0;
+            return (LRESULT)im_host_announce(&h, "Pasted");
         }
         if (wParam == 3) {
             im_window_close(&f->plain_win);

@@ -358,18 +358,18 @@ static bool clipboard_set_text_wait(im_window *owner, const char *utf8, size_t l
         free_block(h);
         return false;
     }
-    if (clip_cancelled(cancel_flag)) {
-        CloseClipboard();
-        free_block(h);
-        release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_CANCELLED);
-        return false;
-    }
     if (check_seq && (uint32_t)GetClipboardSequenceNumber() != expected_seq) {
         CloseClipboard();
         free_block(h);
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_CHANGED);
+        return false;
+    }
+    if (clip_cancelled(cancel_flag)) {
+        CloseClipboard();
+        free_block(h);
+        release_owner_hwnd(hwnd, is_temp);
+        set_last_err(IM_CLIPBOARD_ERR_CANCELLED);
         return false;
     }
     if (consume_test_fail_stage(4) || !EmptyClipboard()) {
@@ -515,16 +515,16 @@ bool im_clipboard_try_get_text_bounded(im_window *owner, uint32_t expected_seq, 
     HWND hwnd = NULL;
     bool is_temp = false;
     if (!open_clipboard_wait(owner, 0u, &hwnd, &is_temp)) return false;
-    if (clip_cancelled(cancel_flag)) {
-        CloseClipboard();
-        release_owner_hwnd(hwnd, is_temp);
-        set_last_err(IM_CLIPBOARD_ERR_CANCELLED);
-        return false;
-    }
     if (expected_seq != 0u && (uint32_t)GetClipboardSequenceNumber() != expected_seq) {
         CloseClipboard();
         release_owner_hwnd(hwnd, is_temp);
         set_last_err(IM_CLIPBOARD_ERR_CHANGED);
+        return false;
+    }
+    if (clip_cancelled(cancel_flag)) {
+        CloseClipboard();
+        release_owner_hwnd(hwnd, is_temp);
+        set_last_err(IM_CLIPBOARD_ERR_CANCELLED);
         return false;
     }
     HANDLE h = GetClipboardData(CF_UNICODETEXT);

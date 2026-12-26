@@ -28,6 +28,16 @@ static uint32_t parse_u32(const char *s) {
 
 static uint64_t now_ms(void) { return GetTickCount64(); }
 
+static uint64_t qpc_us(void) {
+    LARGE_INTEGER freq, now;
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0 || !QueryPerformanceCounter(&now)) {
+        return GetTickCount64() * 1000ULL;
+    }
+    uint64_t c = (uint64_t)now.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    return (c / f) * 1000000ULL + ((c % f) * 1000000ULL) / f;
+}
+
 static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
 
 /* Hold the clipboard for `ms`. The event says that it is held. */
@@ -477,18 +487,18 @@ static int isolated(void) {
         }
         CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CHANGED), "changed") &&
               str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CANCELLED), "cancelled"), "new error names");
-        /* Real busy hold returns in < 16 ms for both non-blocking calls and leaves sequence unchanged. */
+        /* Real busy hold returns in < 16 ms (QPC-measured) for both non-blocking calls and leaves sequence unchanged. */
         HANDLE hbusy = start_holder(1000);
         CHECK(hbusy, "holder for non-blocking test");
         CHECK(im_clipboard_sequence() == seq3, "non-mutating hold leaves sequence unchanged");
-        uint64_t t0 = now_ms();
+        uint64_t t0_us = qpc_us();
         committed = true;
         CHECK(!im_clipboard_try_set_text_if_seq(NULL, "no", 2, seq3, &zero_cancel, &committed) &&
-              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !committed && now_ms() - t0 < 16,
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !committed && qpc_us() - t0_us < 16000ULL,
               "try_set BUSY returns under 16 ms");
-        t0 = now_ms();
+        t0_us = qpc_us();
         CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
-              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && now_ms() - t0 < 16,
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && qpc_us() - t0_us < 16000ULL,
               "try_get BUSY returns under 16 ms");
         CHECK(TerminateProcess(hbusy, 0) && WaitForSingleObject(hbusy, 10000) == WAIT_OBJECT_0, "end nb holder");
         CloseHandle(hbusy);
