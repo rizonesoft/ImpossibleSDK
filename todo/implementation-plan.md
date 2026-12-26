@@ -325,7 +325,7 @@ Sections: 15 | Checklist items: 79
 | [x]    | D08 T01 §14 | Shared Windows capture helper for WSL test runners    | windows-host                  | 3     |
 | [ ]    | D08 T01 §15 | Bound serialized supervisor error payload to PIPE_BUF | none                          | 2     |
 | [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 6     |
-| [ ]    | D08 T01 §19 | The cache lets old copies of the SDK go               | none                          | 4     |
+| [x]    | D08 T01 §19 | The cache lets old copies of the SDK go               | none                          | 4     |
 
 ### Phase 7: Platform for outside toolkits
 
@@ -372,6 +372,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 143/310 verified sections, 68 ready to run now.
+Progress: 144/310 verified sections, 67 ready to run now.
 
-Checklist: 921/2238 items completed (includes Commit items).
+Checklist: 922/2238 items completed (includes Commit items).

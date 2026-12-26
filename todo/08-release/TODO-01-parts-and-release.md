@@ -51,7 +51,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
 | 17 | §17 | A full Build in 25 minutes | -- | [ ] |
 | 18 | §18 | The shares of a Build follow its measured times | §17 | [ ] |
-| 19 | §19 | The cache lets old copies of the SDK go | -- | [ ] |
+| 19 | §19 | The cache lets old copies of the SDK go | -- | [x] |
 
 ## 1. Parts for drawing, text and controls
 
@@ -499,9 +499,12 @@ Follow-up P3 from `D08 T01 §17` (`docs/reviews/08-release/D08-T01-s17.md`, gap 
 - [x] Note the time at which a build takes a copy of the SDK in a file beside the copy, and hold that file as long as the process runs, in `sdk_at` of `tools/app_build.py`, which `tools/prove.py` and `tools/program_pages.py` call too. Done when: a build of a copy that is there renews the time, two processes hold the same copy at once, one that is killed leaves nothing held, and a cache whose note or lock cannot be written still gives the copy. Cheaper substitute: the time of the folder, which nothing renews.
 - [x] Take away the oldest ten copies that no build took for more than 7 days before a new one is unpacked, under one lock with the taking, in `tools/app_build.py`. Done when: of planted copies the old ones are gone and can be built with again, and there stay one that a running process holds, the newest of all, one of exactly 7 days, one whose time lies in the future, one from before there were notes (its 7 days begin now), one whose files are not those of its commit, a folder and a link with such a name, a compiler and a file; what a killed removal left is cleaned up; a copy that cannot be removed is named and the build goes on; processes that make and take copies at once all get theirs; and the test fails on the commit before this section, on Windows and on Linux. Cheaper substitute: a command that somebody has to run.
 - [x] Say in `docs/guide/own-program.md` where the copies are on each system and with `IMPOSSIBLE_TOOLS`, how long they stay, and that one that is gone comes back by itself. Done when: a test holds the folders and the days of the page against the code. Cheaper substitute: the comment in the code.
-- [ ] Commit: `tools: the cache lets old copies of the SDK go`
+- [x] Commit: `tools: the cache lets old copies of the SDK go`
 
 **Test checkpoint:** `python3 -m unittest tests.test_apps` exits 0.
+
+> **Verified:** 2026-12-26 | §19 | 22d68997451533e100dcf9dc72d2a635a2bea528
+> **Review:** `docs/reviews/d08-t01-s19.json`
 
 ## Verification
 
