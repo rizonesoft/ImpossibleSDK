@@ -190,7 +190,11 @@ static void words_picture(const char *step, const char *what, im_rect at, bool o
 }
 
 enum { RING = 100 }; /* pixels that a ring has at least */
-static im_rect ring_place(int focus) { return focus < 0 ? part(focus == ON_HEADER ? IM_CALENDAR_PART_HEADER : focus == ON_PREVIOUS ? IM_CALENDAR_PART_PREVIOUS : IM_CALENDAR_PART_NEXT) : day(focus); }
+static im_rect ring_place(int focus) {
+    const im_rect at = focus < 0 ? part(focus == ON_HEADER ? IM_CALENDAR_PART_HEADER : focus == ON_PREVIOUS ? IM_CALENDAR_PART_PREVIOUS : IM_CALENDAR_PART_NEXT) : day(focus);
+    const im_fixed out = 4 * IM_ONE; /* a ring stands around what has the focus */
+    return (im_rect){at.left - out, at.top - out, at.right + out, at.bottom + out};
+}
 
 /* Waits until nothing moves and holds everything that a user or a screen reader can tell against `is`: the words, the days, the header, the zoom
    and the focus, and then the picture against that of the step before. Words that stayed are the same to the pixel. The days of May are held against
