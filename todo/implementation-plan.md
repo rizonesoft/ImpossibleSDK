@@ -157,7 +157,7 @@ Sections: 127 | Checklist items: 1254
 | [ ]    | D05 T01 §41 | Menu bar                                              | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §42 | Command bar flyout                                    | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §43 | Teaching tip                                          | windows-host, display-session | 13    |
-| [ ]    | D05 T01 §44 | Info badge                                            | windows-host, display-session | 12    |
+| [x]    | D05 T01 §44 | Info badge                                            | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §18 | Navigation view                                       | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §45 | Person picture                                        | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §46 | Selector bar and segmented control                    | windows-host, display-session | 12    |
@@ -372,6 +372,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 144/310 verified sections, 67 ready to run now.
+Progress: 145/310 verified sections, 68 ready to run now.
 
-Checklist: 933/2245 items completed (includes Commit items).
+Checklist: 934/2245 items completed (includes Commit items).

@@ -1,0 +1,117 @@
+{
+  "ref": "D05 T01 \u00a744",
+  "title": "Info badge",
+  "implementation_sha": "a7bc6c003409882175c42d4b35bf0c58bdc54698",
+  "date": "2026-12-26",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/05-controls/D05-T01-s44.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "tests/fixtures/info_badge.c with ui/ under the address and undefined-behaviour checks -> exit 0",
+    "25 planted faults in ui/controls/info_badge.c and ui/peer.c, each alone -> 25 caught",
+    "python3 -m unittest tests.test_control_info_badge tests.test_badge_window tests.test_build_scope tests.test_contribute -> Ran 71 tests, OK",
+    "python3 tools/check_control.py info_badge -> 14 of 14 points",
+    "GitHub Build 51901558717 of 7b20f8abc, which holds a7bc6c003, test_live_info_badge among its live tests -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/05-controls/D05-T01-s44.md",
+    "verdict": "capped",
+    "candidate": "d1a32e7be180dbbbd1351f0d12b9ecc9ebccac5c",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/05-controls/D05-T01-s44.md",
+    "candidate": "f66189f5b9e7ba5087faf60cfa1a192b1f88f412",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "f66189f5b9e7ba5087faf60cfa1a192b1f88f412",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-26T03:43:31Z",
+      "candidate": "e2491ec6068e9301f6241b7138fb38c5e7781993",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-26T04:20:09Z",
+      "candidate": "3e6ab4efe72bf6b5052ace8db2bb29de3e9c9297",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-26T04:37:36Z",
+      "candidate": "d1a32e7be180dbbbd1351f0d12b9ecc9ebccac5c",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

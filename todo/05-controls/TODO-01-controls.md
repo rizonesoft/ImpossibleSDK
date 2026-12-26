@@ -75,7 +75,7 @@ title: "TODO-01 -- Controls"
 | 41 | §41 | Menu bar | §12 | [ ] |
 | 42 | §42 | Command bar flyout | §13 | [ ] |
 | 43 | §43 | Teaching tip | §3, §6 | [ ] |
-| 44 | §44 | Info badge | §5 | [ ] |
+| 44 | §44 | Info badge | §5 | [x] |
 | 45 | §45 | Person picture | §44, D01 T01 §11 | [ ] |
 | 46 | §46 | Selector bar and segmented control | §20 | [ ] |
 | 47 | §47 | Breadcrumb bar | §12, §20 | [ ] |
@@ -1727,9 +1727,12 @@ A dot, number or icon on another element.
 - [x] Add the page `samples/gallery/info_badge.c`. Done when: the page shows a dot, a number, a shortened number, an icon and a letter, `tests/fixtures/info_badge.c` draws the page itself and holds each badge to the pixel against the control alone, and `test_live_info_badge` compares the control with real WinUI. Cheaper substitute: a screenshot.
 - [x] Refuse a character that the font lacks and an icon that does not exist in `ui/controls/info_badge.c`. Done when: `tests/fixtures/info_badge.c` shows that the update returns false and the badge, its name and its owner stay as they were. Cheaper substitute: an empty box.
 - [x] Answer each item of §11 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason, and what the badge proves is attributed to `D05 T01 §44`, not to the rating (`D05 T01 §26`) or the person picture (`D05 T01 §45`). Cheaper substitute: a summary.
-- [ ] Commit: `controls: info badge`
+- [x] Commit: `controls: info badge`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is reverted, and the Build of the commit on GitHub is green with `test_live_info_badge` and the contrast comparison run there and not skipped.
+
+> **Verified:** 2026-12-26 | §44 | a7bc6c003409882175c42d4b35bf0c58bdc54698
+> **Review:** `docs/reviews/d05-t01-s44.json`
 
 ## 45. Person picture
 
