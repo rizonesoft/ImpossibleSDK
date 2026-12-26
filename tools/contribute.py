@@ -502,7 +502,7 @@ def branches(folder):
 
 def replaced(folder, branch):
     """End what GitHub still runs for the older commits of this folder, and take their branches away: nobody waits for that answer
-    now, and every run holds seven machines. An older head that is finished again is built anew. GitHub lists each run some seconds after
+    now, and every run holds a machine for each of its jobs. An older head that is finished again is built anew. GitHub lists each run some seconds after
     the push: a branch for which one is missing is asked again. It stays for a later call where that does not help, or where a run could not
     be ended. Gives {branch that stays: [the runs that were not ended]}."""
     stay = {}

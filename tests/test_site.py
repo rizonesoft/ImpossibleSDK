@@ -72,8 +72,9 @@ class Changed(unittest.TestCase):
             self.assertEqual(sum("diff" in command for command in asked), 1)
 
 
-@unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
-class Site(unittest.TestCase):
+class SiteCopy:
+    """A copy of the repository to plant faults in. Two classes share the tests, so that they run beside each other: together they are the longest of all."""
+
     @classmethod
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -140,6 +141,9 @@ class Site(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn(says, done.stderr)
 
+
+@unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
+class Site(SiteCopy, unittest.TestCase):
     def test_as_it_is_it_passes_twice_alike(self):
         sites = []
         for name in ("one", "two"):
@@ -288,6 +292,9 @@ class Site(unittest.TestCase):
         self.change("docs/guide/button.md", ",tests/fixtures/control_shots.c", "")
         self.refused("quotes tests/fixtures/control_shots.c and does not name it")
 
+
+@unittest.skipUnless(CLANG.is_file() and not str(ROOT).startswith("\\\\"), "needs the pinned compiler: the build in WSL or on Windows runs this")
+class SiteLinks(SiteCopy, unittest.TestCase):
     def test_a_link_written_another_way(self):
         self.change("site/home.html", '<a class="btn" href="docs/api-base.html">', "<a class='btn' href='docs/api-bases.html'>")
         self.refused("leads nowhere: docs/api-bases.html")

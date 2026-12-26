@@ -299,7 +299,7 @@ class Dealt(unittest.TestCase):
     def test_every_part_is_in_one_shard_and_a_new_one_too(self):
         for host in ("windows", "linux"):
             whole = run_tests.parts([*self.rows, ["test_new.T", ["test_new.T.test"], None, None]], run_tests.times(host))
-            for count in (1, 2, 4, 5):
+            for count in (1, 2, 4, 5, 6):
                 got = [part.name for k in range(1, count + 1) for part in run_tests.dealt(whole, f"{k}/{count}")]
                 self.assertEqual(sorted(got), sorted(part.name for part in whole))
         for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):
