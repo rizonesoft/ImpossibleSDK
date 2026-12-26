@@ -89,6 +89,8 @@ static unsigned texts, selections, menus;
 static bool end_it;
 static uint32_t clock_ms;
 
+static bool brief; /* the text is left out of the answers */
+
 /* What the box held when the program was told of it last. */
 typedef struct known { uint64_t text; uint32_t anchor, active; } known;
 static known knows;
@@ -106,6 +108,7 @@ static size_t told_len;
 static char answers_in;
 static int answers;
 static void tell(im_text_box *tb, char what) {
+    if (brief) return; /* a long text is not read again for each thing that is told */
     const known now = holds(tb);
     const bool text = now.text != knows.text, moved = text || now.anchor != knows.anchor || now.active != knows.active;
     if (told_len + 1u < sizeof told) told[told_len++] = (what == 't' && !text) || (what == 's' && !moved) ? (char)(what - 32) : what;
@@ -237,7 +240,6 @@ int main(int argc, char **argv) {
     im_rect bounds = {40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
     im_fixed scale = IM_ONE;
     uint32_t now = 1000;
-    bool brief = false; /* the text is left out of the answers */
     const im_allocator alloc = {take, again, drop, NULL};
     const im_palette palette = {.theme = IM_LIGHT};
     im_host host;

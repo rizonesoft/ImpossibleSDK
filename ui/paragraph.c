@@ -47,7 +47,9 @@ static bool is_ascii_ws(uint32_t cp) {
 static bool is_utf8_boundary(const char *text, uint32_t len, uint32_t byte_off) {
     if (byte_off == 0 || byte_off == len) return true;
     if (byte_off > len) return false;
-    uint32_t off = 0;
+    /* No sequence reaches over a byte that may begin one, so nothing before the nearest of these matters. */
+    uint32_t off = byte_off;
+    while (off > 0 && ((uint8_t)text[off] & 0xC0u) == 0x80u) --off;
     while (off < byte_off) {
         uint32_t cp = 0;
         size_t n = im_utf8_decode(text + off, (size_t)(len - off), &cp);

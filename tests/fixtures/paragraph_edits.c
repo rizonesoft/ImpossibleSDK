@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "paragraph.h"
+#include "text.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
 static size_t held;
@@ -135,6 +136,27 @@ static int growing(void) {
     return held != 0;
 }
 
+/* An edit may begin only where a letter does, counted from the first byte of the text on: in broken UTF-8 too, where a wrong byte is a
+   letter of its own. */
+static int letters(void) {
+    static const char bytes[] = "a\x80\xBF\xC3\xA9\xE2\x88\x9A\xF0\x9F\x98\x80\xE2\x88\xF0\x9F\xC2\xED\xA0\xFF";
+    im_paragraph p;
+    for (int turn = 0; turn < 400; turn++) {
+        char text[24];
+        bool begins[25] = {false};
+        const uint32_t len = 1u + pick(24);
+        for (uint32_t i = 0; i < len; i++) text[i] = bytes[pick((uint32_t)sizeof bytes - 1u)];
+        for (uint32_t at = 0, cp; at < len; at += (uint32_t)im_utf8_decode(text + at, len - at, &cp)) begins[at] = true;
+        begins[len] = true;
+        run = (im_para_run){.byte_end = len, .font = &font[0], .font_size = 14 * IM_ONE};
+        if (!im_paragraph_build(&p, alloc, text, len, &run, 1u, &style)) FAIL("no layout of broken text");
+        for (uint32_t at = 0; at <= len; at++)
+            if (im_paragraph_edit(&p, at, at, "", 0, NULL, 0u) != begins[at]) FAIL("turn %d: byte %u of %u is%s the beginning of a letter", turn, at, len, begins[at] ? "" : " not");
+        im_paragraph_destroy(&p);
+    }
+    return held != 0;
+}
+
 static uint32_t sheet[4][60 * 300];
 
 static bool draw(const im_paragraph *p, uint32_t *pixels, uint32_t from, uint32_t to, uint32_t colour) {
@@ -176,5 +198,5 @@ int main(int argc, char **argv) {
     }
     const int which = argc > 3 ? argv[3][0] - '0' : -1;
     if (which < 0 || which > 4) return 5;
-    return which < 4 ? edits(which >> 1, which & 1, 60) : growing() || part();
+    return which < 4 ? edits(which >> 1, which & 1, 60) : growing() || letters() || part();
 }
