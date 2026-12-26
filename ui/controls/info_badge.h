@@ -76,6 +76,8 @@ typedef struct im_info_badge {
     im_rect around;
     im_info_badge_corner corner;
     im_fixed margin[4];
+    const im_rect *controls;  /* im_info_badge_among gave these */
+    size_t control_count;
     char text[IM_INFO_BADGE_TEXT_MAX];
     size_t text_len;
     /* What a press on the badge does: the action of its owner. NULL while the owner is disabled or has none. It may end the badge. */
@@ -112,8 +114,15 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
 /* Paint the badge at its bounds. */
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
 
+/* Where other controls stand close to the owner, as a row of small buttons: the rectangles of all of them, the owner's too, in
+   the order in which they are drawn. One list serves every badge of the row. It is kept, not copied; NULL and 0 take it back.
+   A press is then judged as the input router does it (ui/input.h): on a control it is that control's, and a finger beside all
+   of them means the nearest one. An owner that is a node of the router has its press from there and needs neither. */
+void im_info_badge_among(im_info_badge *badge, const im_rect *controls, size_t count);
+
 /* A press on the badge does what its owner does. A finger has 40 units. They stand around the badge, and where its owner ends
-   they move into it, so that they take nothing from a neighbour. A smaller owner is pressed by all of itself.
+   they move into it. An owner smaller than that has 40 units around it as every control has: im_info_badge_among says what
+   else stands there.
    A key is taken only to cancel a press under way (Escape). */
 bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_fixed scale);
 

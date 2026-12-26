@@ -383,39 +383,66 @@ static int input(void) {
                 pair[1].pressed = false;
             }
     }
-    /* Two owners of any size beside each other or on each other, with badges in every corner and in both directions: a finger on one of
-       them presses that one and never the other, nor both, and beside them it presses neither. */
-    static const int wide[] = {8, 16, 24, 32, 40, 48};
-    for (int at = 0; at < 6 * 4 * 4 * 2 * 2; ++at) {
-        const int w = wide[at % 6], first = at / 6 % 4, second = at / 24 % 4, down = at / 96 % 2;
+    /* Owners of any size beside each other or on each other, with badges in every corner, in both directions and of up to 40 units, which
+       stand out over a neighbour: a finger on one of them presses that one and no other, and a finger beside them the nearest. */
+    static const int wide[] = {8, 16, 24, 32, 40, 48}, apart[] = {0, 1, 10};
+    for (int at = 0; at < 6 * 4 * 4 * 2 * 2 * 2 * 3; ++at) {
+        const int w = wide[at % 6], first = at / 6 % 4, second = at / 24 % 4, down = at / 96 % 2, gap = apart[at / 768];
+        im_rect controls[2];
         o = plain();
         o.value = 5;
-        o.flow_rtl = at / 192;
+        o.flow_rtl = at / 192 % 2;
+        o.width = at / 384 % 2 ? D(40) : 0;
         for (int i = 0; i < 2; ++i) {
-            const int x = 100 + (down ? 0 : w * i), y = 100 + (down ? w * i : 0);
+            const int x = 100 + (down ? 0 : (w + gap) * i), y = 100 + (down ? (w + gap) * i : 0);
+            controls[i] = (im_rect){D(x), D(y), D(x + w), D(y + w)};
             CHECK(im_info_badge_update(&pair[i], &o, 0));
-            CHECK(im_info_badge_attach(&pair[i], (im_rect){D(x), D(y), D(x + w), D(y + w)}, (im_info_badge_corner)(i ? second : first), NULL));
+            CHECK(im_info_badge_attach(&pair[i], controls[i], (im_info_badge_corner)(i ? second : first), NULL));
+            im_info_badge_among(&pair[i], controls, 2);
         }
-        if (w < 16) continue; /* the badge itself is larger than its owner there */
-        for (int along = 60; along < 240; ++along) {
-            const int x = down ? 100 + w / 2 : along, y = down ? along : 100 + w / 2;
-            bool takes[2];
-            for (int i = 0; i < 2; ++i) {
-                e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(y)};
-                takes[i] = im_info_badge_input(&pair[i], &e, IM_ONE);
-                pair[i].pressed = false;
+        for (int device = 0; device < 2; ++device)
+            for (int along = 60; along < 260; ++along) {
+                const int x = down ? 100 + w / 2 : along, y = down ? along : 100 + w / 2;
+                int takes[2];
+                for (int i = 0; i < 2; ++i) {
+                    e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = device ? IM_DEVICE_MOUSE : IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(y)};
+                    takes[i] = im_info_badge_input(&pair[i], &e, IM_ONE);
+                    pair[i].pressed = false;
+                }
+                CHECK(device || !(takes[0] && takes[1]));
+                for (int i = 0; i < 2; ++i) {
+                    const int from = 100 + (w + gap) * i, on = along >= from && along < from + w;
+                    if (on) CHECK(!takes[!i]);
+                    if (on && !device && w <= 40) CHECK(takes[i]); /* the whole owner */
+                }
+                const int more = (40 - w) / 2;
+                if (!device && w <= 40 && !o.width) /* and 40 units around it, as far as the other is not nearer */
+                    CHECK(takes[0] + takes[1] == ((along >= 100 - more && along < 100 + w + more) || (along >= 100 + w + gap - more && along < 100 + w + gap + w + more)));
+                if (!device && along >= 100 + w && along < 100 + w + gap && (takes[0] || takes[1])) /* the nearest, and the first of two as near */
+                    CHECK(takes[along - (100 + w) > 100 + w + gap - along || along - (100 + w) >= more]);
             }
-            CHECK(!(takes[0] && takes[1]));
-            for (int i = 0; i < 2; ++i) {
-                const int from = 100 + w * i;
-                if (along < from || along >= from + w) CHECK(!takes[i]);
-                else if (w <= 40) CHECK(takes[i]); /* the whole owner */
-            }
-        }
+        for (int i = 0; i < 2; ++i) im_info_badge_among(&pair[i], NULL, 0);
     }
+    /* A small owner that stands alone has the 40 units of every control. */
+    im_info_badge small;
+    im_info_badge_init(&small);
+    small.owner = count;
+    small.ctx = &done;
+    o = plain();
+    o.value = 5;
+    CHECK(im_info_badge_update(&small, &o, 0));
+    CHECK(im_info_badge_attach(&small, (im_rect){D(100), D(100), D(116), D(116)}, IM_INFO_BADGE_TOP_END, NULL));
+    for (int y = 80; y < 136; ++y)
+        for (int x = 80; x < 136; ++x) {
+            e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(y)};
+            CHECK(im_info_badge_input(&small, &e, IM_ONE) == (x >= 88 && x < 128 && y >= 88 && y < 128));
+            small.pressed = false;
+        }
     /* Alone, without an owner, a badge has its 40 units around it. */
     im_info_badge alone;
     im_info_badge_init(&alone);
+    o = plain();
+    o.value = 5;
     CHECK(im_info_badge_update(&alone, &o, 0));
     alone.owner = count;
     alone.ctx = &done;

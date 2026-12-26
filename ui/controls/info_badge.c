@@ -365,24 +365,67 @@ bool im_info_badge_activate(im_info_badge *ctl) {
     return true;
 }
 
-/* A finger needs more room than a badge has, but takes nothing from a neighbour of its owner. The room around an owner that is
-   itself too small belongs to the owner: the router (ui/input.h) gives a finger there to the nearest control. */
-static void on_touch(const im_info_badge *b, int64_t r[4]) {
-    const int64_t least = IM_TOUCH_MIN_DIP * IM_ONE;
-    const int64_t own[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
-    const int64_t around[4] = {b->around.left, b->around.top, b->around.right, b->around.bottom};
+/* im_touch_target of a control, also at the edge of the numbers. */
+static void finger(const im_rect *c, int64_t r[4]) {
+    const int64_t least = IM_TOUCH_MIN_DIP * IM_ONE, own[4] = {c->left, c->top, c->right, c->bottom};
     for (int k = 0; k < 2; ++k) {
-        int64_t more = least - (own[k + 2] - own[k]);
+        const int64_t more = least - (own[k + 2] - own[k]);
         r[k] = own[k] - (more > 0 ? more / 2 : 0);
-        r[k + 2] = own[k + 2] + (more > 0 ? more - more / 2 : 0);
-        if (!b->attached) continue;
-        int64_t low = around[k] < own[k] ? around[k] : own[k], high = around[k + 2] > own[k + 2] ? around[k + 2] : own[k + 2];
-        const int64_t by = r[k] < low ? low - r[k] : r[k + 2] > high ? high - r[k + 2] : 0;
+        r[k + 2] = more > 0 ? r[k] + least : own[k + 2];
+    }
+}
+
+/* A finger needs more room than a badge has. It has it in its owner, or around an owner that is itself too small. */
+static void on_touch(const im_info_badge *b, int64_t r[4]) {
+    int64_t room[4];
+    finger(&b->bounds, r);
+    finger(&b->around, room);
+    for (int k = 0; k < 2; ++k) {
+        if (!b->attached || r[k + 2] - r[k] > IM_TOUCH_MIN_DIP * IM_ONE) continue;
+        const int64_t by = r[k] < room[k] ? room[k] - r[k] : r[k + 2] > room[k + 2] ? room[k + 2] - r[k + 2] : 0;
         r[k] += by; /* it stays as large, and moves into the owner */
         r[k + 2] += by;
-        if (r[k] < low) r[k] = low;
-        if (r[k + 2] > high) r[k + 2] = high;
     }
+}
+
+static int64_t outside(int64_t at, int64_t low, int64_t high) {
+    return at < low ? low - at : at > high ? at - high : 0;
+}
+
+static bool holds(const int64_t r[4], int64_t x, int64_t y) {
+    return x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+}
+
+static bool is_same(const im_rect *a, const im_rect *b) {
+    return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
+}
+
+/* Whether a press means another control than the owner, by the rule of the router: near_touch of ui/input.c. */
+static bool is_another(const im_info_badge *b, int64_t x, int64_t y, bool touch) {
+    const im_rect *best = NULL;
+    int64_t far = 0;
+    for (size_t i = b->control_count; i-- > 0u;) {
+        const im_rect *c = &b->controls[i];
+        if (holds((const int64_t[4]){c->left, c->top, c->right, c->bottom}, x, y)) return !is_same(c, &b->around);
+    }
+    if (!touch) return false; /* on the badge itself, beside all of them */
+    for (size_t i = 0; i < b->control_count; ++i) {
+        const im_rect *c = &b->controls[i];
+        int64_t r[4];
+        finger(c, r);
+        if (!holds(r, x, y)) continue;
+        const int64_t d = outside(x, c->left, c->right) + outside(y, c->top, c->bottom);
+        if (best && d >= far) continue;
+        best = c;
+        far = d;
+    }
+    return best && !is_same(best, &b->around);
+}
+
+void im_info_badge_among(im_info_badge *badge, const im_rect *controls, size_t count) {
+    if (!badge) return;
+    badge->controls = controls;
+    badge->control_count = controls ? count : 0u;
 }
 
 /* The barrel button and the eraser are not a press. */
@@ -395,7 +438,7 @@ static bool on_pointer(im_info_badge *b, const im_input_event *e, im_fixed scale
     int64_t r[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
     if (e->device == IM_DEVICE_TOUCH) on_touch(b, r);
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
-    bool inside = x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+    bool inside = holds(r, x, y) && !is_another(b, x, y, e->device == IM_DEVICE_TOUCH);
     if (e->kind == IM_INPUT_POINTER_DOWN) {
         if (b->pressed || !inside || !b->owner || (e->device == IM_DEVICE_PEN && !on_pen(e))) return false;
         b->pressed = true;
