@@ -40,7 +40,7 @@ static bool has_state_prop_brush(const im_template *tpl, const char *state_name,
                 if (!str_eq(an->target_name, target_name) || !str_eq(an->target_property, target_prop)) continue;
                 for (uint16_t k = 0; k < an->kf_count; k++) {
                     const im_template_keyframe *kf = &im_template_keyframes[an->kf_start + k];
-                    if (kf->value.kind == IM_TVAL_BRUSH && kf->value.a == brush_id) return true;
+                    if (kf->value->kind == IM_TVAL_BRUSH && kf->value->a == brush_id) return true;
                 }
             }
         }
@@ -51,7 +51,7 @@ static bool has_state_prop_brush(const im_template *tpl, const char *state_name,
 static bool has_style_setter_brush(const im_template *tpl, const char *prop_name, int32_t brush_id) {
     for (uint16_t i = 0; i < tpl->style_setter_count; i++) {
         const im_template_setter *st = &im_template_setters[tpl->style_setter_start + i];
-        if (str_eq(st->property, prop_name) && st->value.kind == IM_TVAL_BRUSH && st->value.a == brush_id) return true;
+        if (str_eq(st->property, prop_name) && st->value->kind == IM_TVAL_BRUSH && st->value->a == brush_id) return true;
     }
     return false;
 }
@@ -130,28 +130,28 @@ static int test_templates(void) {
         ts_kf->spline[0] != 0 || ts_kf->spline[1] != 0 || ts_kf->spline[2] != 0 || ts_kf->spline[3] != IM_ONE) return 53;
     const im_template_anim *rep_on = find_transition_anim(ts, "Dragging", "On", IM_ANIM_REPOSITION_THEME, "SwitchKnob");
     const im_template_anim *rep_off = find_transition_anim(ts, "Dragging", "Off", IM_ANIM_REPOSITION_THEME, "SwitchKnob");
-    if (!rep_on || !rep_on->has_from || rep_on->from_val.kind != IM_TVAL_BINDING ||
-        rep_on->from_val.a != IM_BIND_TEMPLATED_PARENT || !str_eq(rep_on->from_val.text, "TemplateSettings.KnobCurrentToOnOffset")) return 54;
-    if (!rep_off || !rep_off->has_from || rep_off->from_val.kind != IM_TVAL_BINDING ||
-        rep_off->from_val.a != IM_BIND_TEMPLATED_PARENT || !str_eq(rep_off->from_val.text, "TemplateSettings.KnobCurrentToOffOffset")) return 55;
+    if (!rep_on || !rep_on->has_from || rep_on->from_val->kind != IM_TVAL_BINDING ||
+        rep_on->from_val->a != IM_BIND_TEMPLATED_PARENT || !str_eq(rep_on->from_val->text, "TemplateSettings.KnobCurrentToOnOffset")) return 54;
+    if (!rep_off || !rep_off->has_from || rep_off->from_val->kind != IM_TVAL_BINDING ||
+        rep_off->from_val->a != IM_BIND_TEMPLATED_PARENT || !str_eq(rep_off->from_val->text, "TemplateSettings.KnobCurrentToOffOffset")) return 55;
     const im_template_prop *knob_origin = find_elem_prop(ts, "SwitchKnobOn", "RenderTransformOrigin");
-    if (!knob_origin || knob_origin->value.kind != IM_TVAL_POINT ||
-        knob_origin->value.a != IM_ONE / 2 || knob_origin->value.b != IM_ONE / 2) return 56;
+    if (!knob_origin || knob_origin->value->kind != IM_TVAL_POINT ||
+        knob_origin->value->a != IM_ONE / 2 || knob_origin->value->b != IM_ONE / 2) return 56;
 
     /* 3. TextBox placeholder preserves TemplatedParent Binding + exact TargetNullValue, and DeleteButton uses IM_ICON_DISMISS + IM_TVAL_ICON_FONT. */
     const im_template *tb = &im_templates[IM_TEMPLATE_TEXT_BOX];
     const im_template_prop *ph_fg = find_elem_prop(tb, "PlaceholderTextContentPresenter", "Foreground");
-    if (!ph_fg || ph_fg->value.kind != IM_TVAL_BINDING ||
-        ph_fg->value.a != IM_BIND_TEMPLATED_PARENT || ph_fg->value.b != IM_BIND_ONE_WAY ||
-        !str_eq(ph_fg->value.text, "PlaceholderForeground") ||
-        !str_eq(ph_fg->value.fallback, "{ThemeResource TextControlPlaceholderForeground}")) return 57;
+    if (!ph_fg || ph_fg->value->kind != IM_TVAL_BINDING ||
+        ph_fg->value->a != IM_BIND_TEMPLATED_PARENT || ph_fg->value->b != IM_BIND_ONE_WAY ||
+        !str_eq(ph_fg->value->text, "PlaceholderForeground") ||
+        !str_eq(ph_fg->value->fallback, "{ThemeResource TextControlPlaceholderForeground}")) return 57;
     const im_template_prop *del_style = find_elem_prop(tb, "DeleteButton", "Style");
-    if (!del_style || del_style->value.kind != IM_TVAL_NESTED_TEMPLATE) return 58;
-    const im_template *del_tpl = &im_templates[del_style->value.a];
+    if (!del_style || del_style->value->kind != IM_TVAL_NESTED_TEMPLATE) return 58;
+    const im_template *del_tpl = &im_templates[del_style->value->a];
     const im_template_prop *glyph = find_elem_prop(del_tpl, "GlyphElement", "Text");
-    if (!glyph || glyph->value.kind != IM_TVAL_ICON || glyph->value.a != IM_ICON_DISMISS) return 59;
+    if (!glyph || glyph->value->kind != IM_TVAL_ICON || glyph->value->a != IM_ICON_DISMISS) return 59;
     const im_template_prop *glyph_ff = find_elem_prop(del_tpl, "GlyphElement", "FontFamily");
-    if (!glyph_ff || glyph_ff->value.kind != IM_TVAL_ICON_FONT || glyph_ff->value.text != NULL) return 60;
+    if (!glyph_ff || glyph_ff->value->kind != IM_TVAL_ICON_FONT || glyph_ff->value->text != NULL) return 60;
 
     /* 4. ListView owns Border > ScrollViewer > ItemsPresenter, ItemsStackPanel ItemsPanel, and exact Header/Footer bindings. */
     const im_template *lv = &im_templates[IM_TEMPLATE_LIST_VIEW];
@@ -161,13 +161,13 @@ static int test_templates(void) {
     if (im_template_elements[lv->elem_start + 2].kind != IM_ELEM_ITEMS_PRESENTER || im_template_elements[lv->elem_start + 2].parent != 1) return 64;
     const im_template_prop *lv_hdr = find_elem_prop(lv, NULL, "Header");
     const im_template_prop *lv_ftr = find_elem_prop(lv, NULL, "Footer");
-    if (!lv_hdr || lv_hdr->value.kind != IM_TVAL_TEMPLATE_BINDING || !str_eq(lv_hdr->value.text, "Header")) return 65;
-    if (!lv_ftr || lv_ftr->value.kind != IM_TVAL_TEMPLATE_BINDING || !str_eq(lv_ftr->value.text, "Footer")) return 66;
+    if (!lv_hdr || lv_hdr->value->kind != IM_TVAL_TEMPLATE_BINDING || !str_eq(lv_hdr->value->text, "Header")) return 65;
+    if (!lv_ftr || lv_ftr->value->kind != IM_TVAL_TEMPLATE_BINDING || !str_eq(lv_ftr->value->text, "Footer")) return 66;
     bool found_panel = false;
     for (uint16_t i = 0; i < lv->style_setter_count; i++) {
         const im_template_setter *st = &im_template_setters[lv->style_setter_start + i];
-        if (str_eq(st->property, "ItemsPanel") && st->value.kind == IM_TVAL_NESTED_TEMPLATE) {
-            const im_template *pt = &im_templates[st->value.a];
+        if (str_eq(st->property, "ItemsPanel") && st->value->kind == IM_TVAL_NESTED_TEMPLATE) {
+            const im_template *pt = &im_templates[st->value->a];
             if (pt->elem_count == 1 && im_template_elements[pt->elem_start].kind == IM_ELEM_ITEMS_STACK_PANEL) found_panel = true;
         }
     }
@@ -178,16 +178,16 @@ static int test_templates(void) {
     if (lvi_def->elem_count != 1 || im_template_elements[lvi_def->elem_start].kind != IM_ELEM_LIST_VIEW_ITEM_PRESENTER) return 68;
     const im_template *lvi = &im_templates[IM_TEMPLATE_LIST_VIEW_ITEM_EXPANDED];
     const im_template_prop *chk = find_elem_prop(lvi, "MultiSelectCheck", "Glyph");
-    if (!chk || chk->value.kind != IM_TVAL_ICON || chk->value.a != IM_ICON_CHECKMARK) return 69;
+    if (!chk || chk->value->kind != IM_TVAL_ICON || chk->value->a != IM_ICON_CHECKMARK) return 69;
     const im_template_anim *d_bot = find_state_anim(lvi, "BottomReorderHint", IM_ANIM_DRAG_OVER_THEME, "ContentBorder", NULL);
     const im_template_anim *d_top = find_state_anim(lvi, "TopReorderHint", IM_ANIM_DRAG_OVER_THEME, "ContentBorder", NULL);
     const im_template_anim *d_rgt = find_state_anim(lvi, "RightReorderHint", IM_ANIM_DRAG_OVER_THEME, "ContentBorder", NULL);
     const im_template_anim *d_lft = find_state_anim(lvi, "LeftReorderHint", IM_ANIM_DRAG_OVER_THEME, "ContentBorder", NULL);
-    if (!d_bot || d_bot->direction != IM_DIR_BOTTOM || !d_bot->has_to || d_bot->to_val.kind != IM_TVAL_THEME_VALUE) return 70;
+    if (!d_bot || d_bot->direction != IM_DIR_BOTTOM || !d_bot->has_to || d_bot->to_val->kind != IM_TVAL_THEME_VALUE) return 70;
     if (!d_top || d_top->direction != IM_DIR_TOP || !d_rgt || d_rgt->direction != IM_DIR_RIGHT || !d_lft || d_lft->direction != IM_DIR_LEFT) return 71;
     const im_template_prop *lvi_origin = find_elem_prop(lvi, "ContentBorder", "RenderTransformOrigin");
-    if (!lvi_origin || lvi_origin->value.kind != IM_TVAL_POINT ||
-        lvi_origin->value.a != IM_ONE / 2 || lvi_origin->value.b != IM_ONE / 2) return 72;
+    if (!lvi_origin || lvi_origin->value->kind != IM_TVAL_POINT ||
+        lvi_origin->value->a != IM_ONE / 2 || lvi_origin->value->b != IM_ONE / 2) return 72;
     return 0;
 }
 
@@ -406,13 +406,13 @@ static int test_tree_and_layout(void) {
     /* 4. Compiled StackPanel template instantiation via im_tree_instantiate_custom_template. */
     ta.used = 0;
     if (!im_tree_init(&tree, alloc)) return 110;
-    static const im_template_prop sp_props[] = {
-        {"Orientation", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Horizontal", NULL}},
-        {"Spacing", {IM_TVAL_FIXED, 8 * IM_ONE, 0, 0, 0, NULL, NULL}},
-        {"Width", {IM_TVAL_FIXED, 20 * IM_ONE, 0, 0, 0, NULL, NULL}},
-        {"Height", {IM_TVAL_FIXED, 10 * IM_ONE, 0, 0, 0, NULL, NULL}},
-        {"Width", {IM_TVAL_FIXED, 30 * IM_ONE, 0, 0, 0, NULL, NULL}},
-        {"Height", {IM_TVAL_FIXED, 10 * IM_ONE, 0, 0, 0, NULL, NULL}},
+    const im_template_prop sp_props[] = {
+        {"Orientation", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Horizontal", NULL}},
+        {"Spacing", &(const im_template_value){IM_TVAL_FIXED, 8 * IM_ONE, 0, 0, 0, NULL, NULL}},
+        {"Width", &(const im_template_value){IM_TVAL_FIXED, 20 * IM_ONE, 0, 0, 0, NULL, NULL}},
+        {"Height", &(const im_template_value){IM_TVAL_FIXED, 10 * IM_ONE, 0, 0, 0, NULL, NULL}},
+        {"Width", &(const im_template_value){IM_TVAL_FIXED, 30 * IM_ONE, 0, 0, 0, NULL, NULL}},
+        {"Height", &(const im_template_value){IM_TVAL_FIXED, 10 * IM_ONE, 0, 0, 0, NULL, NULL}},
     };
     static const im_template_element sp_elems[] = {
         {IM_ELEM_STACK_PANEL, "TplStack", -1, 0, 2},
@@ -571,11 +571,11 @@ static int test_tree_and_layout(void) {
     /* 13. Compiled Grid Star weights ("2*", "1*") AND direct "0*", "1*" Star weights. */
     ta.used = 0; ta.fail_on_call = 0;
     if (!im_tree_init(&tree, alloc)) return 196;
-    static const im_template_prop gw_props[] = {
-        {"Width", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "2*", NULL}},
-        {"Width", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "1*", NULL}},
-        {"Grid.Column", {IM_TVAL_INT, 0, 0, 0, 0, NULL, NULL}},
-        {"Grid.Column", {IM_TVAL_INT, 1, 0, 0, 0, NULL, NULL}},
+    const im_template_prop gw_props[] = {
+        {"Width", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "2*", NULL}},
+        {"Width", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "1*", NULL}},
+        {"Grid.Column", &(const im_template_value){IM_TVAL_INT, 0, 0, 0, 0, NULL, NULL}},
+        {"Grid.Column", &(const im_template_value){IM_TVAL_INT, 1, 0, 0, 0, NULL, NULL}},
     };
     static const im_template_element gw_elems[] = {
         {IM_ELEM_GRID, "WGrid", -1, 0, 0},
@@ -1108,25 +1108,25 @@ static int test_visual_states_and_animation(void) {
         im_palette pal = {IM_DARK, {0}};
         pal.slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = 0xFF60CDFFu;
         surface.palette = pal;
-        static const im_template_setter custom_setters[] = {
-            {NULL, "Background", {IM_TVAL_BRUSH, IM_BRUSH_ButtonBackground, 0, 0, 0, NULL, NULL}},
-            {NULL, "BackgroundSizing", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "InnerBorderEdge", NULL}},
-            {NULL, "BorderBrush", {IM_TVAL_BRUSH, IM_BRUSH_ButtonBorderBrush, 0, 0, 0, NULL, NULL}},
+        const im_template_setter custom_setters[] = {
+            {NULL, "Background", &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_ButtonBackground, 0, 0, 0, NULL, NULL}},
+            {NULL, "BackgroundSizing", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "InnerBorderEdge", NULL}},
+            {NULL, "BorderBrush", &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_ButtonBorderBrush, 0, 0, 0, NULL, NULL}},
         };
-        static const im_template_prop custom_props[] = {
-            {"Background", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Background", NULL}},
-            {"BorderBrush", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "BorderBrush", NULL}},
+        const im_template_prop custom_props[] = {
+            {"Background", &(const im_template_value){IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Background", NULL}},
+            {"BorderBrush", &(const im_template_value){IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "BorderBrush", NULL}},
         };
         static const im_template_element custom_elems[] = {
             {IM_ELEM_CONTENT_PRESENTER, "ContentPresenter", -1, 0, 2},
         };
-        static const im_template_keyframe custom_kfs[] = {
-            {IM_KF_DISCRETE, 0, {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
+        const im_template_keyframe custom_kfs[] = {
+            {IM_KF_DISCRETE, 0, &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
-        static const im_template_anim custom_anims[] = {
+        const im_template_anim custom_anims[] = {
             {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };
         static const im_template_state custom_states[] = {
             {"Normal", 0, 0, 0, 0},
@@ -1218,27 +1218,27 @@ static int test_visual_states_and_animation(void) {
         if (settled != want_pressed) return 233;
 
         /* Literal IM_TVAL_COLOR Button fill + border + BrushTransition must draw the literal ARGB (not brush 0). */
-        static const im_template_setter lit_setters[] = {
-            {NULL, "Background", {IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFF102030u, (int32_t)0xFF102030u, -1, NULL, NULL}},
-            {NULL, "BackgroundSizing", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "InnerBorderEdge", NULL}},
-            {NULL, "BorderBrush", {IM_TVAL_COLOR, (int32_t)0xFFAA5500u, (int32_t)0xFFAA5500u, (int32_t)0xFFAA5500u, -1, NULL, NULL}},
+        const im_template_setter lit_setters[] = {
+            {NULL, "Background", &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFF102030u, (int32_t)0xFF102030u, -1, NULL, NULL}},
+            {NULL, "BackgroundSizing", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "InnerBorderEdge", NULL}},
+            {NULL, "BorderBrush", &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFFAA5500u, (int32_t)0xFFAA5500u, (int32_t)0xFFAA5500u, -1, NULL, NULL}},
         };
-        static const im_template_prop lit_props[] = {
-            {"Background", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Background", NULL}},
-            {"BorderBrush", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "BorderBrush", NULL}},
-            {"Duration", {IM_TVAL_DURATION_MS, 83, 0, 0, 0, NULL, NULL}},
+        const im_template_prop lit_props[] = {
+            {"Background", &(const im_template_value){IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Background", NULL}},
+            {"BorderBrush", &(const im_template_value){IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "BorderBrush", NULL}},
+            {"Duration", &(const im_template_value){IM_TVAL_DURATION_MS, 83, 0, 0, 0, NULL, NULL}},
         };
         static const im_template_element lit_elems[] = {
             {IM_ELEM_CONTENT_PRESENTER, "ContentPresenter", -1, 0, 2},
             {IM_ELEM_BRUSH_TRANSITION, NULL, 0, 2, 1},
         };
-        static const im_template_keyframe lit_kfs[] = {
-            {IM_KF_DISCRETE, 0, {IM_TVAL_COLOR, (int32_t)0xFF506070u, (int32_t)0xFF506070u, (int32_t)0xFF506070u, -1, NULL, NULL}, {0, 0, 0, 0}},
+        const im_template_keyframe lit_kfs[] = {
+            {IM_KF_DISCRETE, 0, &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFF506070u, (int32_t)0xFF506070u, (int32_t)0xFF506070u, -1, NULL, NULL}, {0, 0, 0, 0}},
         };
-        static const im_template_anim lit_anims[] = {
+        const im_template_anim lit_anims[] = {
             {IM_ANIM_OBJECT_KEYFRAMES, "ContentPresenter", "Background", 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };
         static const im_template_state lit_states[] = {
             {"Normal", 0, 0, 0, 0},
@@ -1269,12 +1269,12 @@ static int test_visual_states_and_animation(void) {
         if (im_anim_elapsed_ms(0xFFFFFFF0u, 0x00000010u) != 32u) return 234;
         if (im_anim_elapsed_ms(100u, 90u) != 0u) return 235;
         im_template_keyframe desc_kfs[2] = {
-            {IM_KF_LINEAR_DOUBLE, 0, {IM_TVAL_FIXED, 100 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
-            {IM_KF_LINEAR_DOUBLE, 100, {IM_TVAL_FIXED, 20 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_LINEAR_DOUBLE, 0, &(const im_template_value){IM_TVAL_FIXED, 100 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_LINEAR_DOUBLE, 100, &(const im_template_value){IM_TVAL_FIXED, 20 * IM_ONE, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
         im_template_anim desc_anim = {IM_ANIM_DOUBLE_KEYFRAMES, "X", "Y", 0, 0, IM_DIR_NONE, false, false, false,
-            {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-            {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
+            &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+            &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
         im_palette pal = {IM_CONTRAST, {0}};
         pal.slot[11] = 0xFF112233u;
         /* Across wrap: start=0xFFFFFFF0, now=0x00000022 -> elapsed=50 ms -> midpoint 60 * IM_ONE. */
@@ -1284,12 +1284,12 @@ static int test_visual_states_and_animation(void) {
         /* IM_TVAL_COLOR multi-key + IM_TVAL_BRUSH + IM_CONTRAST slot 11 + overflow-safe lerp + negative IM_TVAL_INT. */
         pal.slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = 0xFF60CDFFu;
         im_template_keyframe col_kfs[2] = {
-            {IM_KF_LINEAR_COLOR, 50, {IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFFFFFFFFu, 0, 11, NULL, NULL}, {0, 0, 0, 0}},
-            {IM_KF_LINEAR_COLOR, 100, {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_LINEAR_COLOR, 50, &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFFFFFFFFu, 0, 11, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_LINEAR_COLOR, 100, &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBackground, 0, 0, 0, NULL, NULL}, {0, 0, 0, 0}},
         };
         im_template_anim col_anim = {IM_ANIM_COLOR_KEYFRAMES, "X", "C", 0, 0, IM_DIR_NONE, false, false, false,
-            {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-            {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
+            &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+            &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 2};
         /* Independent expected ARGB at 25 ms (midpoint of 0xFF000000 -> 0xFF112233 = 0xFF09111A). */
         uint32_t mid1 = im_anim_eval_color(&col_anim, col_kfs, &pal, 0xFF000000u, 0u, 25u, false);
         if (mid1 != 0xFF09111Au) return 238;
@@ -1364,11 +1364,11 @@ static int test_visual_states_and_animation(void) {
         if (im_states_go_to(&ts, "NonExistentState", 4010u)) return 246;
 
         /* 2D Reposition: literal X (12) and bound Y (-16) animate independently to 0 and snap under reduced_motion. */
-        static const im_template_anim rep2d_anims[] = {
+        const im_template_anim rep2d_anims[] = {
             {IM_ANIM_REPOSITION_THEME, "Box", NULL, 0, 0, IM_DIR_NONE, true, true, false,
-             {IM_TVAL_FIXED, 12 * IM_ONE, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "OffsetY", NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_FIXED, 12 * IM_ONE, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "OffsetY", NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
         };
         static const im_template_state rep2d_states[] = {
             {"A", 0, 0, 0, 0},
@@ -1569,16 +1569,16 @@ static int test_visual_states_and_animation(void) {
         /* Custom storyboard with a destination Opacity setter (0.9) PLUS DragItemThemeAnimation declared
            BEFORE an explicit Opacity=0.8 track: settled opacity must compose the winning 0.8 * 0.65 (~0.52)
            regardless of setters or storyboard declaration order. */
-        static const im_template_setter di_ord_setters[] = {
-            {"ContentBorder", "Opacity", {IM_TVAL_FIXED, 58982, 0, 0, 0, NULL, NULL}},
+        const im_template_setter di_ord_setters[] = {
+            {"ContentBorder", "Opacity", &(const im_template_value){IM_TVAL_FIXED, 58982, 0, 0, 0, NULL, NULL}},
         };
-        static const im_template_anim di_ord_anims[] = {
+        const im_template_anim di_ord_anims[] = {
             {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
             {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, 0, IM_DIR_NONE, false, false, true,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
         };
         static const im_template_state di_ord_states[] = {
             {"Rest", 0, 0, 0, 0},
@@ -1594,13 +1594,13 @@ static int test_visual_states_and_animation(void) {
 
         /* Outgoing Opacity=0.8 state -> DragItem-only state on base 1.0 element:
            must start from 0.8 for continuity and settle at 1.0 * 0.65 (NOT 0.8 * 0.65!). */
-        static const im_template_anim di_out_anims[] = {
+        const im_template_anim di_out_anims[] = {
             {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 0, 0, IM_DIR_NONE, false, false, true,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
             {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
         };
         static const im_template_state di_out_states[] = {
             {"Dimmed", 0, 0, 0, 1},
@@ -1628,13 +1628,13 @@ static int test_visual_states_and_animation(void) {
         if (im_states_sample_fixed(&dsm, "ContentBorder", "Opacity", 240u, 0) != want_drag_op) return 276;
 
         /* Expired transition in Group A must NOT supply DragItem's multiplier base in Group B. */
-        static const im_template_anim exp_anims[] = {
+        const im_template_anim exp_anims[] = {
             {IM_ANIM_DOUBLE, "ContentBorder", "Opacity", 100, 0, IM_DIR_NONE, false, false, true,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_THEME_VALUE, IM_VALUE_ListViewItemDragThemeOpacity, 0, 0, 0, NULL, NULL}, 0, 0},
             {IM_ANIM_DRAG_ITEM_THEME, "ContentBorder", NULL, 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 0},
         };
         static const im_template_transition exp_trans[] = {
             {"A0", "A1", 100, 0, 1},
@@ -1660,22 +1660,22 @@ static int test_visual_states_and_animation(void) {
 
         /* Destination setter Visibility=Collapsed + delayed discrete Visible keyframe at 333 ms:
            setter MUST remain active before 333 ms and switch to Visible at 333 ms. */
-        static const im_template_prop del_props[] = {
-            {"Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+        const im_template_prop del_props[] = {
+            {"Visibility", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
         };
         static const im_template_element del_elems[] = {
             {IM_ELEM_BORDER, "Box", -1, 0, 1},
         };
-        static const im_template_setter del_setters[] = {
-            {"Box", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}},
+        const im_template_setter del_setters[] = {
+            {"Box", "Visibility", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}},
         };
-        static const im_template_keyframe del_kfs[] = {
-            {IM_KF_DISCRETE, 333, {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}, {0, 0, 0, 0}},
+        const im_template_keyframe del_kfs[] = {
+            {IM_KF_DISCRETE, 333, &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}, {0, 0, 0, 0}},
         };
-        static const im_template_anim del_anims[] = {
+        const im_template_anim del_anims[] = {
             {IM_ANIM_OBJECT_KEYFRAMES, "Box", "Visibility", 0, 0, IM_DIR_NONE, false, false, false,
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
-             {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL},
+             &(const im_template_value){IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}, 0, 1},
         };
         static const im_template_state del_states[] = {
             {"S0", 0, 0, 0, 0},
@@ -1799,9 +1799,9 @@ static int test_visual_states_and_animation(void) {
     /* 11. BeginTime: nothing changes before it, also for a user without animations and over the wrap of the clock. */
     {
         im_palette pal = {IM_DARK, {0}};
-        static const im_template_anim late_anims[] = {
+        const im_template_anim late_anims[] = {
             {.kind = IM_ANIM_DOUBLE, .target_name = "Box", .target_property = "Width", .duration_ms = 100, .has_to = true,
-             .to_val = {IM_TVAL_FIXED, 8 * IM_ONE, 0, 0, 0, NULL, NULL}, .begin_ms = 400},
+             .to_val = &(const im_template_value){IM_TVAL_FIXED, 8 * IM_ONE, 0, 0, 0, NULL, NULL}, .begin_ms = 400},
         };
         static const im_template_state late_states[] = {{"A", 0, 0, 0, 0}, {"B", 0, 0, 0, 1}};
         static const im_template_group late_groups[] = {{"G", 0, 2, 0, 0}};
@@ -1824,17 +1824,17 @@ static int test_visual_states_and_animation(void) {
             }
         }
         /* Delayed color and object animations must hold state A's captured starting value during BeginTime. */
-        static const im_template_setter co_setters[] = {
-            {"Box", "Fill", {IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFF102030u, (int32_t)0xFF102030u, -1, NULL, NULL}},
-            {"Box", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+        const im_template_setter co_setters[] = {
+            {"Box", "Fill", &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFF102030u, (int32_t)0xFF102030u, (int32_t)0xFF102030u, -1, NULL, NULL}},
+            {"Box", "Visibility", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
         };
-        static const im_template_anim co_anims[] = {
+        const im_template_anim co_anims[] = {
             {.kind = IM_ANIM_COLOR_KEYFRAMES, .target_name = "Box", .target_property = "Fill", .begin_ms = 400, .kf_start = 0, .kf_count = 1},
             {.kind = IM_ANIM_OBJECT_KEYFRAMES, .target_name = "Box", .target_property = "Visibility", .begin_ms = 400, .kf_start = 1, .kf_count = 1},
         };
-        static const im_template_keyframe co_all_kfs[] = {
-            {IM_KF_LINEAR_COLOR, 100, {IM_TVAL_COLOR, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, -1, NULL, NULL}, {0, 0, 0, 0}},
-            {IM_KF_DISCRETE, 0, {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}, {0, 0, 0, 0}},
+        const im_template_keyframe co_all_kfs[] = {
+            {IM_KF_LINEAR_COLOR, 100, &(const im_template_value){IM_TVAL_COLOR, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, (int32_t)0xFFD0E0F0u, -1, NULL, NULL}, {0, 0, 0, 0}},
+            {IM_KF_DISCRETE, 0, &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}, {0, 0, 0, 0}},
         };
         static const im_template_state co_states[] = {{"A", 0, 2, 0, 0}, {"B", 0, 0, 0, 2}};
         static const im_template_group co_groups[] = {{"G", 0, 2, 0, 0}};

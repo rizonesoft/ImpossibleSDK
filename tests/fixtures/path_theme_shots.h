@@ -14,19 +14,19 @@ static const im_template_element path_theme_shots_elements[] = {
 };
 
 static const im_template_prop path_theme_shots_props[] = {
-    {"Width", {IM_TVAL_FIXED, 3145728, 0, 0, 0, NULL, NULL}},
-    {"Height", {IM_TVAL_FIXED, 2097152, 0, 0, 0, NULL, NULL}},
-    {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
-    {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
-    {"Fill", {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
-    {"Data", {IM_TVAL_PATH, 0, 5, 0, 0, NULL, NULL}},
-    {"Width", {IM_TVAL_FIXED, 3145728, 0, 0, 0, NULL, NULL}},
-    {"Height", {IM_TVAL_FIXED, 2097152, 0, 0, 0, NULL, NULL}},
-    {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
-    {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
-    {"Stroke", {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
-    {"StrokeThickness", {IM_TVAL_FIXED, 393216, 0, 0, 0, NULL, NULL}},
-    {"Data", {IM_TVAL_PATH, 5, 5, 0, 0, NULL, NULL}},
+    {"Width", &(const im_template_value){IM_TVAL_FIXED, 3145728, 0, 0, 0, NULL, NULL}},
+    {"Height", &(const im_template_value){IM_TVAL_FIXED, 2097152, 0, 0, 0, NULL, NULL}},
+    {"HorizontalAlignment", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"VerticalAlignment", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"Fill", &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
+    {"Data", &(const im_template_value){IM_TVAL_PATH, 0, 5, 0, 0, NULL, NULL}},
+    {"Width", &(const im_template_value){IM_TVAL_FIXED, 3145728, 0, 0, 0, NULL, NULL}},
+    {"Height", &(const im_template_value){IM_TVAL_FIXED, 2097152, 0, 0, 0, NULL, NULL}},
+    {"HorizontalAlignment", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"VerticalAlignment", &(const im_template_value){IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"Stroke", &(const im_template_value){IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
+    {"StrokeThickness", &(const im_template_value){IM_TVAL_FIXED, 393216, 0, 0, 0, NULL, NULL}},
+    {"Data", &(const im_template_value){IM_TVAL_PATH, 5, 5, 0, 0, NULL, NULL}},
 };
 
 static const im_template_path_seg path_theme_shots_path_segs[] = {

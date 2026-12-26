@@ -320,14 +320,18 @@ class Generated(unittest.TestCase):
 
         # Round-trip listing must match the complete ordered element, state, and transition inventory for all compiled templates.
         listed = subprocess.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=300, check=True).stdout
-        blocks = {}
-        current = None
-        for line in listed.splitlines():
-            if line.startswith("TEMPLATE["):
-                current = line.split("] ", 1)[1].split(": setters=", 1)[0]
-                blocks[current] = []
-            elif current is not None:
-                blocks[current].append(line.strip())
+
+        def inventory(text):
+            blocks, current = {}, None
+            for line in text.splitlines():
+                if line.startswith("TEMPLATE["):
+                    current = line.split("] ", 1)[1].split(": setters=", 1)[0]
+                    blocks[current] = []
+                elif current is not None:
+                    blocks[current].append(line.strip())
+            return blocks
+
+        blocks = inventory(listed)
         expected_inventory = {
             "DefaultButtonStyle (Button)": [
                 "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
@@ -1064,6 +1068,8 @@ class Generated(unittest.TestCase):
                 "TRANSITION Decade -> Year dur=0ms anims=13",
             ],
             "CalendarViewDayItem (CalendarViewDayItem)": [],
+            # The navigation view has as many parts as all of the others; tests/test_control_navigation_view.py names its states.
+            **inventory((ROOT / "tests/fixtures/navigation_templates.txt").read_text(encoding="utf-8")),
         }
         self.assertEqual(blocks, expected_inventory)
 
@@ -1976,8 +1982,14 @@ class TemplateCompiler(unittest.TestCase):
 
         c_h = compile_reposition('FromHorizontalOffset="4"')
         c_v = compile_reposition('FromVerticalOffset="4"')
-        emitted_h = tpl_mod.emit(c_h)["template_data.c"]
-        emitted_v = tpl_mod.emit(c_v)["template_data.c"]
+        def emitted(compiler):
+            """The tables with each value written out where they point to it."""
+            text = tpl_mod.emit(compiler)["template_data.c"]
+            values = re.search(r"im_template_values\[\] = \{\n(.*?)\n\};", text, re.S).group(1).split(",\n")
+            return re.sub(r"&im_template_values\[(\d+)\]", lambda m: values[int(m.group(1))].strip().removesuffix(","), text)
+
+        emitted_h = emitted(c_h)
+        emitted_v = emitted(c_v)
         self.assertIn(
             'true, false, false, {IM_TVAL_FIXED, 262144, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}',
             emitted_h,
@@ -1989,8 +2001,8 @@ class TemplateCompiler(unittest.TestCase):
 
         c_bh = compile_reposition('FromHorizontalOffset="{Binding Offset}"')
         c_bv = compile_reposition('FromVerticalOffset="{Binding Offset}"')
-        emitted_bh = tpl_mod.emit(c_bh)["template_data.c"]
-        emitted_bv = tpl_mod.emit(c_bv)["template_data.c"]
+        emitted_bh = emitted(c_bh)
+        emitted_bv = emitted(c_bv)
         self.assertIn(
             'true, false, false, {IM_TVAL_BINDING, IM_BIND_DATA, IM_BIND_ONE_WAY, 0, 0, "Offset", NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}',
             emitted_bh,
@@ -2001,7 +2013,7 @@ class TemplateCompiler(unittest.TestCase):
         )
 
         c_mix = compile_reposition('FromHorizontalOffset="{Binding Offset}" FromVerticalOffset="4"')
-        emitted_mix = tpl_mod.emit(c_mix)["template_data.c"]
+        emitted_mix = emitted(c_mix)
         self.assertIn(
             'true, true, false, {IM_TVAL_BINDING, IM_BIND_DATA, IM_BIND_ONE_WAY, 0, 0, "Offset", NULL}, {IM_TVAL_FIXED, 262144, 0, 0, 0, NULL, NULL}',
             emitted_mix,

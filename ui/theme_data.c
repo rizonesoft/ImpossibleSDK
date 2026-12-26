@@ -987,20 +987,28 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushPressed */
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushSubMenuOpened */
     {0, 1, 18, 0}, /* NavigationViewBackButtonBackground */
-    {0, 1, 68, 0}, /* NavigationViewDefaultPaneBackground */
-    {0, 1, 36, 0}, /* NavigationViewExpandedPaneBackground */
+    {0, 1, 72, 0}, /* NavigationViewButtonBackgroundDisabled */
+    {0, 1, 39, 0}, /* NavigationViewButtonBackgroundPointerOver */
+    {0, 1, 41, 0}, /* NavigationViewButtonBackgroundPressed */
+    {0, 1, 29, 0}, /* NavigationViewButtonForegroundDisabled */
+    {0, 1, 21, 0}, /* NavigationViewButtonForegroundPointerOver */
+    {0, 1, 44, 0}, /* NavigationViewButtonForegroundPressed */
+    {0, 1, 153, 0}, /* NavigationViewContentBackground */
+    {0, 1, 48, 0}, /* NavigationViewContentGridBorderBrush */
+    {0, 1, 34, 0}, /* NavigationViewDefaultPaneBackground */
+    {0, 1, 168, 0}, /* NavigationViewExpandedPaneBackground */
     {0, 1, 18, 0}, /* NavigationViewItemBackground */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundChecked */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundCheckedDisabled */
-    {0, 1, 47, 0}, /* NavigationViewItemBackgroundCheckedPointerOver */
-    {0, 1, 49, 0}, /* NavigationViewItemBackgroundCheckedPressed */
+    {0, 1, 39, 0}, /* NavigationViewItemBackgroundCheckedPointerOver */
+    {0, 1, 41, 0}, /* NavigationViewItemBackgroundCheckedPressed */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundDisabled */
-    {0, 1, 47, 0}, /* NavigationViewItemBackgroundPointerOver */
-    {0, 1, 49, 0}, /* NavigationViewItemBackgroundPressed */
-    {0, 1, 18, 0}, /* NavigationViewItemBackgroundSelected */
-    {0, 1, 18, 0}, /* NavigationViewItemBackgroundSelectedDisabled */
-    {0, 1, 47, 0}, /* NavigationViewItemBackgroundSelectedPointerOver */
-    {0, 1, 49, 0}, /* NavigationViewItemBackgroundSelectedPressed */
+    {0, 1, 39, 0}, /* NavigationViewItemBackgroundPointerOver */
+    {0, 1, 41, 0}, /* NavigationViewItemBackgroundPressed */
+    {0, 1, 39, 0}, /* NavigationViewItemBackgroundSelected */
+    {0, 1, 39, 0}, /* NavigationViewItemBackgroundSelectedDisabled */
+    {0, 1, 41, 0}, /* NavigationViewItemBackgroundSelectedPointerOver */
+    {0, 1, 39, 0}, /* NavigationViewItemBackgroundSelectedPressed */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrush */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushChecked */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushCheckedDisabled */
@@ -1015,17 +1023,21 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushSelectedPressed */
     {0, 1, 21, 0}, /* NavigationViewItemForeground */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundChecked */
-    {0, 1, 51, 0}, /* NavigationViewItemForegroundCheckedDisabled */
+    {0, 1, 29, 0}, /* NavigationViewItemForegroundCheckedDisabled */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundCheckedPointerOver */
-    {0, 1, 21, 0}, /* NavigationViewItemForegroundCheckedPressed */
-    {0, 1, 51, 0}, /* NavigationViewItemForegroundDisabled */
+    {0, 1, 44, 0}, /* NavigationViewItemForegroundCheckedPressed */
+    {0, 1, 29, 0}, /* NavigationViewItemForegroundDisabled */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundPointerOver */
-    {0, 1, 21, 0}, /* NavigationViewItemForegroundPressed */
+    {0, 1, 44, 0}, /* NavigationViewItemForegroundPressed */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundSelected */
-    {0, 1, 51, 0}, /* NavigationViewItemForegroundSelectedDisabled */
+    {0, 1, 29, 0}, /* NavigationViewItemForegroundSelectedDisabled */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
-    {0, 1, 21, 0}, /* NavigationViewItemForegroundSelectedPressed */
-    {0, 1, 68, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 44, 0}, /* NavigationViewItemForegroundSelectedPressed */
+    {0, 1, 44, 0}, /* NavigationViewItemHeaderForeground */
+    {0, 1, 18, 0}, /* NavigationViewItemIconBackground */
+    {0, 1, 58, 0}, /* NavigationViewItemSeparatorForeground */
+    {0, 1, 4, 0}, /* NavigationViewSelectionIndicatorForeground */
+    {0, 1, 168, 0}, /* NavigationViewTopPaneBackground */
     {0, 1, 34, 0}, /* NumberBoxPopupBackground */
     {0, 1, 50, 0}, /* NumberBoxPopupBorderBrush */
     {0, 1, 44, 0}, /* NumberBoxPopupIndicatorForeground */
@@ -1201,29 +1213,29 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* ScrollBarButtonBorderBrushPointerOver */
     {0, 1, 18, 0}, /* ScrollBarButtonBorderBrushPressed */
     {0, 1, 55, 0}, /* ScrollBarButtonForegroundThemeBrush */
-    {0, 1, 168, 0}, /* ScrollBarButtonPointerOverBackgroundThemeBrush */
-    {0, 1, 168, 0}, /* ScrollBarButtonPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarButtonPointerOverBackgroundThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarButtonPointerOverBorderThemeBrush */
     {0, 1, 20, 0}, /* ScrollBarButtonPointerOverForegroundThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarButtonPressedBackgroundThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarButtonPressedBorderThemeBrush */
     {0, 1, 21, 0}, /* ScrollBarButtonPressedForegroundThemeBrush */
     {0, 1, 18, 0}, /* ScrollBarForeground */
-    {0, 1, 169, 0}, /* ScrollBarPanningBackgroundThemeBrush */
-    {0, 1, 170, 0}, /* ScrollBarPanningBorderThemeBrush */
+    {0, 1, 171, 0}, /* ScrollBarPanningBackgroundThemeBrush */
+    {0, 1, 172, 0}, /* ScrollBarPanningBorderThemeBrush */
     {0, 1, 86, 0}, /* ScrollBarPanningThumbBackground */
     {0, 1, 88, 0}, /* ScrollBarPanningThumbBackgroundDisabled */
     {0, 1, 86, 0}, /* ScrollBarThumbBackground */
-    {0, 1, 169, 0}, /* ScrollBarThumbBackgroundThemeBrush */
+    {0, 1, 171, 0}, /* ScrollBarThumbBackgroundThemeBrush */
     {0, 1, 18, 0}, /* ScrollBarThumbBorderBrush */
-    {0, 1, 171, 0}, /* ScrollBarThumbBorderThemeBrush */
+    {0, 1, 173, 0}, /* ScrollBarThumbBorderThemeBrush */
     {0, 1, 86, 0}, /* ScrollBarThumbFill */
     {0, 1, 88, 0}, /* ScrollBarThumbFillDisabled */
     {0, 1, 86, 0}, /* ScrollBarThumbFillPointerOver */
     {0, 1, 86, 0}, /* ScrollBarThumbFillPressed */
-    {0, 1, 168, 0}, /* ScrollBarThumbPointerOverBackgroundThemeBrush */
-    {0, 1, 172, 0}, /* ScrollBarThumbPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarThumbPointerOverBackgroundThemeBrush */
+    {0, 1, 174, 0}, /* ScrollBarThumbPointerOverBorderThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarThumbPressedBackgroundThemeBrush */
-    {0, 1, 173, 0}, /* ScrollBarThumbPressedBorderThemeBrush */
+    {0, 1, 175, 0}, /* ScrollBarThumbPressedBorderThemeBrush */
     {0, 1, 137, 0}, /* ScrollBarTrackBackgroundThemeBrush */
     {0, 1, 137, 0}, /* ScrollBarTrackBorderThemeBrush */
     {0, 1, 34, 0}, /* ScrollBarTrackFill */
@@ -1237,8 +1249,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 137, 0}, /* SemanticZoomButtonBackgroundThemeBrush */
     {0, 1, 137, 0}, /* SemanticZoomButtonBorderThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonForegroundThemeBrush */
-    {0, 1, 168, 0}, /* SemanticZoomButtonPointerOverBackgroundThemeBrush */
-    {0, 1, 168, 0}, /* SemanticZoomButtonPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* SemanticZoomButtonPointerOverBackgroundThemeBrush */
+    {0, 1, 170, 0}, /* SemanticZoomButtonPointerOverBorderThemeBrush */
     {0, 1, 20, 0}, /* SemanticZoomButtonPointerOverForegroundThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonPressedBackgroundThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonPressedBorderThemeBrush */
@@ -1261,7 +1273,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 21, 0}, /* SliderThumbBackgroundThemeBrush */
     {1, 2, 77, 196608}, /* SliderThumbBorderBrush */
     {0, 1, 21, 0}, /* SliderThumbBorderThemeBrush */
-    {0, 1, 174, 0}, /* SliderThumbDisabledBackgroundThemeBrush */
+    {0, 1, 176, 0}, /* SliderThumbDisabledBackgroundThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPointerOverBackgroundThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPointerOverBorderThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPressedBackgroundThemeBrush */
@@ -1272,17 +1284,17 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 20, 0}, /* SliderTickMarkInlineDisabledForegroundThemeBrush */
     {0, 1, 154, 0}, /* SliderTickMarkOutsideDisabledForegroundThemeBrush */
     {0, 1, 154, 0}, /* SliderTickmarkOutsideBackgroundThemeBrush */
-    {0, 1, 175, 0}, /* SliderTrackBackgroundThemeBrush */
-    {0, 1, 176, 0}, /* SliderTrackDecreaseBackgroundThemeBrush */
-    {0, 1, 177, 0}, /* SliderTrackDecreaseDisabledBackgroundThemeBrush */
-    {0, 1, 178, 0}, /* SliderTrackDecreasePointerOverBackgroundThemeBrush */
-    {0, 1, 179, 0}, /* SliderTrackDecreasePressedBackgroundThemeBrush */
-    {0, 1, 175, 0}, /* SliderTrackDisabledBackgroundThemeBrush */
+    {0, 1, 177, 0}, /* SliderTrackBackgroundThemeBrush */
+    {0, 1, 178, 0}, /* SliderTrackDecreaseBackgroundThemeBrush */
+    {0, 1, 179, 0}, /* SliderTrackDecreaseDisabledBackgroundThemeBrush */
+    {0, 1, 180, 0}, /* SliderTrackDecreasePointerOverBackgroundThemeBrush */
+    {0, 1, 181, 0}, /* SliderTrackDecreasePressedBackgroundThemeBrush */
+    {0, 1, 177, 0}, /* SliderTrackDisabledBackgroundThemeBrush */
     {0, 1, 86, 0}, /* SliderTrackFill */
     {0, 1, 88, 0}, /* SliderTrackFillDisabled */
     {0, 1, 86, 0}, /* SliderTrackFillPointerOver */
     {0, 1, 86, 0}, /* SliderTrackFillPressed */
-    {0, 1, 180, 0}, /* SliderTrackPointerOverBackgroundThemeBrush */
+    {0, 1, 182, 0}, /* SliderTrackPointerOverBackgroundThemeBrush */
     {0, 1, 131, 0}, /* SliderTrackPressedBackgroundThemeBrush */
     {0, 1, 4, 0}, /* SliderTrackValueFill */
     {0, 1, 6, 0}, /* SliderTrackValueFillDisabled */
@@ -1291,8 +1303,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 121, 0}, /* SmokeFillColorDefault */
     {0, 1, 121, 0}, /* SmokeFillColorDefaultBrush */
     {0, 1, 63, 0}, /* SolidBackgroundFillColorBase */
-    {0, 1, 181, 0}, /* SolidBackgroundFillColorBaseAlt */
-    {0, 1, 181, 0}, /* SolidBackgroundFillColorBaseAltBrush */
+    {0, 1, 183, 0}, /* SolidBackgroundFillColorBaseAlt */
+    {0, 1, 183, 0}, /* SolidBackgroundFillColorBaseAltBrush */
     {0, 1, 63, 0}, /* SolidBackgroundFillColorBaseBrush */
     {0, 1, 34, 0}, /* SolidBackgroundFillColorQuarternary */
     {0, 1, 34, 0}, /* SolidBackgroundFillColorQuarternaryBrush */
@@ -1300,11 +1312,11 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 103, 0}, /* SolidBackgroundFillColorQuinaryBrush */
     {0, 1, 32, 0}, /* SolidBackgroundFillColorSecondary */
     {0, 1, 32, 0}, /* SolidBackgroundFillColorSecondaryBrush */
-    {0, 1, 183, 0}, /* SolidBackgroundFillColorSenary */
-    {0, 1, 183, 0}, /* SolidBackgroundFillColorSenaryBrush */
-    {0, 1, 184, 0}, /* SolidBackgroundFillColorTertiary */
-    {0, 1, 184, 0}, /* SolidBackgroundFillColorTertiaryBrush */
-    {0, 1, 185, 0}, /* SolidBackgroundFillColorTransparent */
+    {0, 1, 185, 0}, /* SolidBackgroundFillColorSenary */
+    {0, 1, 185, 0}, /* SolidBackgroundFillColorSenaryBrush */
+    {0, 1, 186, 0}, /* SolidBackgroundFillColorTertiary */
+    {0, 1, 186, 0}, /* SolidBackgroundFillColorTertiaryBrush */
+    {0, 1, 168, 0}, /* SolidBackgroundFillColorTransparent */
     {0, 1, 49, 0}, /* SplitButtonBackground */
     {0, 1, 28, 0}, /* SplitButtonBackgroundChecked */
     {0, 1, 49, 0}, /* SplitButtonBackgroundCheckedDisabled */
@@ -1734,15 +1746,15 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 49, 0}, /* ThumbBackground */
     {0, 1, 51, 0}, /* ThumbBackgroundPointerOver */
     {0, 1, 56, 0}, /* ThumbBackgroundPressed */
-    {0, 1, 169, 0}, /* ThumbBackgroundThemeBrush */
+    {0, 1, 171, 0}, /* ThumbBackgroundThemeBrush */
     {0, 1, 18, 0}, /* ThumbBorderBrush */
     {0, 1, 18, 0}, /* ThumbBorderBrushPointerOver */
     {0, 1, 18, 0}, /* ThumbBorderBrushPressed */
-    {0, 1, 171, 0}, /* ThumbBorderThemeBrush */
-    {0, 1, 168, 0}, /* ThumbPointerOverBackgroundThemeBrush */
-    {0, 1, 172, 0}, /* ThumbPointerOverBorderThemeBrush */
+    {0, 1, 173, 0}, /* ThumbBorderThemeBrush */
+    {0, 1, 170, 0}, /* ThumbPointerOverBackgroundThemeBrush */
+    {0, 1, 174, 0}, /* ThumbPointerOverBorderThemeBrush */
     {0, 1, 55, 0}, /* ThumbPressedBackgroundThemeBrush */
-    {0, 1, 173, 0}, /* ThumbPressedBorderThemeBrush */
+    {0, 1, 175, 0}, /* ThumbPressedBorderThemeBrush */
     {0, 1, 39, 0}, /* TimePickerButtonBackground */
     {0, 1, 72, 0}, /* TimePickerButtonBackgroundDisabled */
     {0, 1, 39, 0}, /* TimePickerButtonBackgroundFocused */
@@ -1929,15 +1941,15 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 12, 0}, /* ToggleSwitchStrokeOnPressed */
     {0, 1, 21, 0}, /* ToggleSwitchThumbBackgroundThemeBrush */
     {0, 1, 21, 0}, /* ToggleSwitchThumbBorderThemeBrush */
-    {0, 1, 174, 0}, /* ToggleSwitchThumbDisabledBackgroundThemeBrush */
-    {0, 1, 174, 0}, /* ToggleSwitchThumbDisabledBorderThemeBrush */
+    {0, 1, 176, 0}, /* ToggleSwitchThumbDisabledBackgroundThemeBrush */
+    {0, 1, 176, 0}, /* ToggleSwitchThumbDisabledBorderThemeBrush */
     {0, 1, 21, 0}, /* ToggleSwitchThumbPointerOverBackgroundThemeBrush */
     {0, 1, 21, 0}, /* ToggleSwitchThumbPointerOverBorderThemeBrush */
     {0, 1, 21, 0}, /* ToggleSwitchThumbPressedBackgroundThemeBrush */
     {0, 1, 21, 0}, /* ToggleSwitchThumbPressedForegroundThemeBrush */
     {0, 1, 262, 0}, /* ToggleSwitchTrackBackgroundThemeBrush */
     {0, 1, 18, 0}, /* ToggleSwitchTrackBorderThemeBrush */
-    {0, 1, 177, 0}, /* ToggleSwitchTrackDisabledBackgroundThemeBrush */
+    {0, 1, 179, 0}, /* ToggleSwitchTrackDisabledBackgroundThemeBrush */
     {0, 1, 264, 0}, /* ToggleSwitchTrackPointerOverBackgroundThemeBrush */
     {0, 1, 131, 0}, /* ToggleSwitchTrackPressedBackgroundThemeBrush */
     {0, 1, 68, 0}, /* ToolTipBackground */
@@ -1948,17 +1960,22 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 21, 0}, /* ToolTipForeground */
     {0, 1, 21, 0}, /* ToolTipForegroundBrush */
     {0, 1, 243, 0}, /* ToolTipForegroundThemeBrush */
-    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundPointerOver */
-    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundPressed */
+    {0, 1, 39, 0}, /* TopNavigationViewItemBackgroundPointerOver */
+    {0, 1, 41, 0}, /* TopNavigationViewItemBackgroundPressed */
     {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelected */
-    {0, 1, 56, 0}, /* TopNavigationViewItemForeground */
-    {0, 1, 51, 0}, /* TopNavigationViewItemForegroundDisabled */
-    {0, 1, 65, 0}, /* TopNavigationViewItemForegroundPointerOver */
-    {0, 1, 65, 0}, /* TopNavigationViewItemForegroundPressed */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPointerOver */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPressed */
+    {0, 1, 21, 0}, /* TopNavigationViewItemForeground */
+    {0, 1, 29, 0}, /* TopNavigationViewItemForegroundDisabled */
+    {0, 1, 21, 0}, /* TopNavigationViewItemForegroundPointerOver */
+    {0, 1, 44, 0}, /* TopNavigationViewItemForegroundPressed */
     {0, 1, 21, 0}, /* TopNavigationViewItemForegroundSelected */
+    {0, 1, 21, 0}, /* TopNavigationViewItemForegroundSelectedPointerOver */
+    {0, 1, 44, 0}, /* TopNavigationViewItemForegroundSelectedPressed */
     {0, 1, 28, 0}, /* TopNavigationViewItemRevealBackgroundFocused */
     {0, 1, 21, 0}, /* TopNavigationViewItemRevealContentForegroundFocused */
     {0, 1, 21, 0}, /* TopNavigationViewItemRevealIconForegroundFocused */
+    {0, 1, 58, 0}, /* TopNavigationViewItemSeparatorForeground */
     {0, 1, 18, 0}, /* TreeViewItemBackground */
     {0, 1, 18, 0}, /* TreeViewItemBackgroundDisabled */
     {0, 1, 47, 0}, /* TreeViewItemBackgroundPointerOver */
@@ -2980,20 +2997,28 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushPressed */
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushSubMenuOpened */
     {0, 1, 18, 0}, /* NavigationViewBackButtonBackground */
-    {0, 1, 69, 0}, /* NavigationViewDefaultPaneBackground */
-    {0, 1, 37, 0}, /* NavigationViewExpandedPaneBackground */
+    {0, 1, 73, 0}, /* NavigationViewButtonBackgroundDisabled */
+    {0, 1, 40, 0}, /* NavigationViewButtonBackgroundPointerOver */
+    {0, 1, 42, 0}, /* NavigationViewButtonBackgroundPressed */
+    {0, 1, 30, 0}, /* NavigationViewButtonForegroundDisabled */
+    {0, 1, 43, 0}, /* NavigationViewButtonForegroundPointerOver */
+    {0, 1, 45, 0}, /* NavigationViewButtonForegroundPressed */
+    {0, 1, 154, 0}, /* NavigationViewContentBackground */
+    {0, 1, 59, 0}, /* NavigationViewContentGridBorderBrush */
+    {0, 1, 35, 0}, /* NavigationViewDefaultPaneBackground */
+    {0, 1, 169, 0}, /* NavigationViewExpandedPaneBackground */
     {0, 1, 18, 0}, /* NavigationViewItemBackground */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundChecked */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundCheckedDisabled */
-    {0, 1, 48, 0}, /* NavigationViewItemBackgroundCheckedPointerOver */
-    {0, 1, 50, 0}, /* NavigationViewItemBackgroundCheckedPressed */
+    {0, 1, 40, 0}, /* NavigationViewItemBackgroundCheckedPointerOver */
+    {0, 1, 42, 0}, /* NavigationViewItemBackgroundCheckedPressed */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundDisabled */
-    {0, 1, 48, 0}, /* NavigationViewItemBackgroundPointerOver */
-    {0, 1, 50, 0}, /* NavigationViewItemBackgroundPressed */
-    {0, 1, 18, 0}, /* NavigationViewItemBackgroundSelected */
-    {0, 1, 18, 0}, /* NavigationViewItemBackgroundSelectedDisabled */
-    {0, 1, 48, 0}, /* NavigationViewItemBackgroundSelectedPointerOver */
-    {0, 1, 50, 0}, /* NavigationViewItemBackgroundSelectedPressed */
+    {0, 1, 40, 0}, /* NavigationViewItemBackgroundPointerOver */
+    {0, 1, 42, 0}, /* NavigationViewItemBackgroundPressed */
+    {0, 1, 40, 0}, /* NavigationViewItemBackgroundSelected */
+    {0, 1, 40, 0}, /* NavigationViewItemBackgroundSelectedDisabled */
+    {0, 1, 42, 0}, /* NavigationViewItemBackgroundSelectedPointerOver */
+    {0, 1, 40, 0}, /* NavigationViewItemBackgroundSelectedPressed */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrush */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushChecked */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushCheckedDisabled */
@@ -3006,19 +3031,23 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushSelectedDisabled */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushSelectedPointerOver */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushSelectedPressed */
-    {0, 1, 20, 0}, /* NavigationViewItemForeground */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundChecked */
-    {0, 1, 52, 0}, /* NavigationViewItemForegroundCheckedDisabled */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundCheckedPointerOver */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundCheckedPressed */
-    {0, 1, 52, 0}, /* NavigationViewItemForegroundDisabled */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundPointerOver */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundPressed */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundSelected */
-    {0, 1, 52, 0}, /* NavigationViewItemForegroundSelectedDisabled */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
-    {0, 1, 20, 0}, /* NavigationViewItemForegroundSelectedPressed */
-    {0, 1, 69, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 43, 0}, /* NavigationViewItemForeground */
+    {0, 1, 43, 0}, /* NavigationViewItemForegroundChecked */
+    {0, 1, 30, 0}, /* NavigationViewItemForegroundCheckedDisabled */
+    {0, 1, 43, 0}, /* NavigationViewItemForegroundCheckedPointerOver */
+    {0, 1, 45, 0}, /* NavigationViewItemForegroundCheckedPressed */
+    {0, 1, 30, 0}, /* NavigationViewItemForegroundDisabled */
+    {0, 1, 43, 0}, /* NavigationViewItemForegroundPointerOver */
+    {0, 1, 45, 0}, /* NavigationViewItemForegroundPressed */
+    {0, 1, 43, 0}, /* NavigationViewItemForegroundSelected */
+    {0, 1, 30, 0}, /* NavigationViewItemForegroundSelectedDisabled */
+    {0, 1, 43, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
+    {0, 1, 45, 0}, /* NavigationViewItemForegroundSelectedPressed */
+    {0, 1, 45, 0}, /* NavigationViewItemHeaderForeground */
+    {0, 1, 18, 0}, /* NavigationViewItemIconBackground */
+    {0, 1, 59, 0}, /* NavigationViewItemSeparatorForeground */
+    {0, 1, 3, 0}, /* NavigationViewSelectionIndicatorForeground */
+    {0, 1, 169, 0}, /* NavigationViewTopPaneBackground */
     {0, 1, 35, 0}, /* NumberBoxPopupBackground */
     {0, 1, 59, 0}, /* NumberBoxPopupBorderBrush */
     {0, 1, 45, 0}, /* NumberBoxPopupIndicatorForeground */
@@ -3194,29 +3223,29 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* ScrollBarButtonBorderBrushPointerOver */
     {0, 1, 18, 0}, /* ScrollBarButtonBorderBrushPressed */
     {0, 1, 55, 0}, /* ScrollBarButtonForegroundThemeBrush */
-    {0, 1, 168, 0}, /* ScrollBarButtonPointerOverBackgroundThemeBrush */
-    {0, 1, 168, 0}, /* ScrollBarButtonPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarButtonPointerOverBackgroundThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarButtonPointerOverBorderThemeBrush */
     {0, 1, 20, 0}, /* ScrollBarButtonPointerOverForegroundThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarButtonPressedBackgroundThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarButtonPressedBorderThemeBrush */
     {0, 1, 21, 0}, /* ScrollBarButtonPressedForegroundThemeBrush */
     {0, 1, 18, 0}, /* ScrollBarForeground */
-    {0, 1, 169, 0}, /* ScrollBarPanningBackgroundThemeBrush */
-    {0, 1, 170, 0}, /* ScrollBarPanningBorderThemeBrush */
+    {0, 1, 171, 0}, /* ScrollBarPanningBackgroundThemeBrush */
+    {0, 1, 172, 0}, /* ScrollBarPanningBorderThemeBrush */
     {0, 1, 46, 0}, /* ScrollBarPanningThumbBackground */
     {0, 1, 89, 0}, /* ScrollBarPanningThumbBackgroundDisabled */
     {0, 1, 46, 0}, /* ScrollBarThumbBackground */
-    {0, 1, 169, 0}, /* ScrollBarThumbBackgroundThemeBrush */
+    {0, 1, 171, 0}, /* ScrollBarThumbBackgroundThemeBrush */
     {0, 1, 18, 0}, /* ScrollBarThumbBorderBrush */
-    {0, 1, 171, 0}, /* ScrollBarThumbBorderThemeBrush */
+    {0, 1, 173, 0}, /* ScrollBarThumbBorderThemeBrush */
     {0, 1, 46, 0}, /* ScrollBarThumbFill */
     {0, 1, 89, 0}, /* ScrollBarThumbFillDisabled */
     {0, 1, 46, 0}, /* ScrollBarThumbFillPointerOver */
     {0, 1, 46, 0}, /* ScrollBarThumbFillPressed */
-    {0, 1, 168, 0}, /* ScrollBarThumbPointerOverBackgroundThemeBrush */
-    {0, 1, 172, 0}, /* ScrollBarThumbPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* ScrollBarThumbPointerOverBackgroundThemeBrush */
+    {0, 1, 174, 0}, /* ScrollBarThumbPointerOverBorderThemeBrush */
     {0, 1, 55, 0}, /* ScrollBarThumbPressedBackgroundThemeBrush */
-    {0, 1, 173, 0}, /* ScrollBarThumbPressedBorderThemeBrush */
+    {0, 1, 175, 0}, /* ScrollBarThumbPressedBorderThemeBrush */
     {0, 1, 137, 0}, /* ScrollBarTrackBackgroundThemeBrush */
     {0, 1, 137, 0}, /* ScrollBarTrackBorderThemeBrush */
     {0, 1, 35, 0}, /* ScrollBarTrackFill */
@@ -3230,8 +3259,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 137, 0}, /* SemanticZoomButtonBackgroundThemeBrush */
     {0, 1, 137, 0}, /* SemanticZoomButtonBorderThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonForegroundThemeBrush */
-    {0, 1, 168, 0}, /* SemanticZoomButtonPointerOverBackgroundThemeBrush */
-    {0, 1, 168, 0}, /* SemanticZoomButtonPointerOverBorderThemeBrush */
+    {0, 1, 170, 0}, /* SemanticZoomButtonPointerOverBackgroundThemeBrush */
+    {0, 1, 170, 0}, /* SemanticZoomButtonPointerOverBorderThemeBrush */
     {0, 1, 20, 0}, /* SemanticZoomButtonPointerOverForegroundThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonPressedBackgroundThemeBrush */
     {0, 1, 55, 0}, /* SemanticZoomButtonPressedBorderThemeBrush */
@@ -3254,7 +3283,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 21, 0}, /* SliderThumbBackgroundThemeBrush */
     {2, 2, 79, 196608}, /* SliderThumbBorderBrush */
     {0, 1, 21, 0}, /* SliderThumbBorderThemeBrush */
-    {0, 1, 174, 0}, /* SliderThumbDisabledBackgroundThemeBrush */
+    {0, 1, 176, 0}, /* SliderThumbDisabledBackgroundThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPointerOverBackgroundThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPointerOverBorderThemeBrush */
     {0, 1, 21, 0}, /* SliderThumbPressedBackgroundThemeBrush */
@@ -3265,17 +3294,17 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 20, 0}, /* SliderTickMarkInlineDisabledForegroundThemeBrush */
     {0, 1, 154, 0}, /* SliderTickMarkOutsideDisabledForegroundThemeBrush */
     {0, 1, 154, 0}, /* SliderTickmarkOutsideBackgroundThemeBrush */
-    {0, 1, 175, 0}, /* SliderTrackBackgroundThemeBrush */
-    {0, 1, 176, 0}, /* SliderTrackDecreaseBackgroundThemeBrush */
-    {0, 1, 177, 0}, /* SliderTrackDecreaseDisabledBackgroundThemeBrush */
-    {0, 1, 178, 0}, /* SliderTrackDecreasePointerOverBackgroundThemeBrush */
-    {0, 1, 179, 0}, /* SliderTrackDecreasePressedBackgroundThemeBrush */
-    {0, 1, 175, 0}, /* SliderTrackDisabledBackgroundThemeBrush */
+    {0, 1, 177, 0}, /* SliderTrackBackgroundThemeBrush */
+    {0, 1, 178, 0}, /* SliderTrackDecreaseBackgroundThemeBrush */
+    {0, 1, 179, 0}, /* SliderTrackDecreaseDisabledBackgroundThemeBrush */
+    {0, 1, 180, 0}, /* SliderTrackDecreasePointerOverBackgroundThemeBrush */
+    {0, 1, 181, 0}, /* SliderTrackDecreasePressedBackgroundThemeBrush */
+    {0, 1, 177, 0}, /* SliderTrackDisabledBackgroundThemeBrush */
     {0, 1, 46, 0}, /* SliderTrackFill */
     {0, 1, 89, 0}, /* SliderTrackFillDisabled */
     {0, 1, 46, 0}, /* SliderTrackFillPointerOver */
     {0, 1, 46, 0}, /* SliderTrackFillPressed */
-    {0, 1, 180, 0}, /* SliderTrackPointerOverBackgroundThemeBrush */
+    {0, 1, 182, 0}, /* SliderTrackPointerOverBackgroundThemeBrush */
     {0, 1, 131, 0}, /* SliderTrackPressedBackgroundThemeBrush */
     {0, 1, 3, 0}, /* SliderTrackValueFill */
     {0, 1, 7, 0}, /* SliderTrackValueFillDisabled */
@@ -3284,20 +3313,20 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 121, 0}, /* SmokeFillColorDefault */
     {0, 1, 121, 0}, /* SmokeFillColorDefaultBrush */
     {0, 1, 64, 0}, /* SolidBackgroundFillColorBase */
-    {0, 1, 168, 0}, /* SolidBackgroundFillColorBaseAlt */
-    {0, 1, 168, 0}, /* SolidBackgroundFillColorBaseAltBrush */
+    {0, 1, 170, 0}, /* SolidBackgroundFillColorBaseAlt */
+    {0, 1, 170, 0}, /* SolidBackgroundFillColorBaseAltBrush */
     {0, 1, 64, 0}, /* SolidBackgroundFillColorBaseBrush */
     {0, 1, 21, 0}, /* SolidBackgroundFillColorQuarternary */
     {0, 1, 21, 0}, /* SolidBackgroundFillColorQuarternaryBrush */
-    {0, 1, 182, 0}, /* SolidBackgroundFillColorQuinary */
-    {0, 1, 182, 0}, /* SolidBackgroundFillColorQuinaryBrush */
+    {0, 1, 184, 0}, /* SolidBackgroundFillColorQuinary */
+    {0, 1, 184, 0}, /* SolidBackgroundFillColorQuinaryBrush */
     {0, 1, 33, 0}, /* SolidBackgroundFillColorSecondary */
     {0, 1, 33, 0}, /* SolidBackgroundFillColorSecondaryBrush */
     {0, 1, 21, 0}, /* SolidBackgroundFillColorSenary */
     {0, 1, 21, 0}, /* SolidBackgroundFillColorSenaryBrush */
     {0, 1, 35, 0}, /* SolidBackgroundFillColorTertiary */
     {0, 1, 35, 0}, /* SolidBackgroundFillColorTertiaryBrush */
-    {0, 1, 186, 0}, /* SolidBackgroundFillColorTransparent */
+    {0, 1, 169, 0}, /* SolidBackgroundFillColorTransparent */
     {0, 1, 50, 0}, /* SplitButtonBackground */
     {0, 1, 28, 0}, /* SplitButtonBackgroundChecked */
     {0, 1, 50, 0}, /* SplitButtonBackgroundCheckedDisabled */
@@ -3727,15 +3756,15 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 50, 0}, /* ThumbBackground */
     {0, 1, 52, 0}, /* ThumbBackgroundPointerOver */
     {0, 1, 55, 0}, /* ThumbBackgroundPressed */
-    {0, 1, 169, 0}, /* ThumbBackgroundThemeBrush */
+    {0, 1, 171, 0}, /* ThumbBackgroundThemeBrush */
     {0, 1, 18, 0}, /* ThumbBorderBrush */
     {0, 1, 18, 0}, /* ThumbBorderBrushPointerOver */
     {0, 1, 18, 0}, /* ThumbBorderBrushPressed */
-    {0, 1, 171, 0}, /* ThumbBorderThemeBrush */
-    {0, 1, 168, 0}, /* ThumbPointerOverBackgroundThemeBrush */
-    {0, 1, 172, 0}, /* ThumbPointerOverBorderThemeBrush */
+    {0, 1, 173, 0}, /* ThumbBorderThemeBrush */
+    {0, 1, 170, 0}, /* ThumbPointerOverBackgroundThemeBrush */
+    {0, 1, 174, 0}, /* ThumbPointerOverBorderThemeBrush */
     {0, 1, 55, 0}, /* ThumbPressedBackgroundThemeBrush */
-    {0, 1, 173, 0}, /* ThumbPressedBorderThemeBrush */
+    {0, 1, 175, 0}, /* ThumbPressedBorderThemeBrush */
     {0, 1, 25, 0}, /* TimePickerButtonBackground */
     {0, 1, 73, 0}, /* TimePickerButtonBackgroundDisabled */
     {0, 1, 25, 0}, /* TimePickerButtonBackgroundFocused */
@@ -3941,17 +3970,22 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 43, 0}, /* ToolTipForeground */
     {0, 1, 43, 0}, /* ToolTipForegroundBrush */
     {0, 1, 243, 0}, /* ToolTipForegroundThemeBrush */
-    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundPointerOver */
-    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundPressed */
+    {0, 1, 40, 0}, /* TopNavigationViewItemBackgroundPointerOver */
+    {0, 1, 42, 0}, /* TopNavigationViewItemBackgroundPressed */
     {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelected */
-    {0, 1, 55, 0}, /* TopNavigationViewItemForeground */
-    {0, 1, 52, 0}, /* TopNavigationViewItemForegroundDisabled */
-    {0, 1, 66, 0}, /* TopNavigationViewItemForegroundPointerOver */
-    {0, 1, 66, 0}, /* TopNavigationViewItemForegroundPressed */
-    {0, 1, 20, 0}, /* TopNavigationViewItemForegroundSelected */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPointerOver */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPressed */
+    {0, 1, 43, 0}, /* TopNavigationViewItemForeground */
+    {0, 1, 30, 0}, /* TopNavigationViewItemForegroundDisabled */
+    {0, 1, 43, 0}, /* TopNavigationViewItemForegroundPointerOver */
+    {0, 1, 45, 0}, /* TopNavigationViewItemForegroundPressed */
+    {0, 1, 43, 0}, /* TopNavigationViewItemForegroundSelected */
+    {0, 1, 43, 0}, /* TopNavigationViewItemForegroundSelectedPointerOver */
+    {0, 1, 45, 0}, /* TopNavigationViewItemForegroundSelectedPressed */
     {0, 1, 28, 0}, /* TopNavigationViewItemRevealBackgroundFocused */
     {0, 1, 21, 0}, /* TopNavigationViewItemRevealContentForegroundFocused */
     {0, 1, 21, 0}, /* TopNavigationViewItemRevealIconForegroundFocused */
+    {0, 1, 59, 0}, /* TopNavigationViewItemSeparatorForeground */
     {0, 1, 18, 0}, /* TreeViewItemBackground */
     {0, 1, 18, 0}, /* TreeViewItemBackgroundDisabled */
     {0, 1, 48, 0}, /* TreeViewItemBackgroundPointerOver */
@@ -4973,7 +5007,15 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushPressed */
     {0, 1, 18, 0}, /* MenuFlyoutSubItemRevealBorderBrushSubMenuOpened */
     {0, 1, 8, 0}, /* NavigationViewBackButtonBackground */
-    {0, 1, 2, 0}, /* NavigationViewDefaultPaneBackground */
+    {0, 1, 8, 0}, /* NavigationViewButtonBackgroundDisabled */
+    {0, 1, 5, 0}, /* NavigationViewButtonBackgroundPointerOver */
+    {0, 1, 5, 0}, /* NavigationViewButtonBackgroundPressed */
+    {0, 1, 19, 0}, /* NavigationViewButtonForegroundDisabled */
+    {0, 1, 22, 0}, /* NavigationViewButtonForegroundPointerOver */
+    {0, 1, 22, 0}, /* NavigationViewButtonForegroundPressed */
+    {0, 1, 2, 0}, /* NavigationViewContentBackground */
+    {0, 1, 18, 0}, /* NavigationViewContentGridBorderBrush */
+    {0, 1, 8, 0}, /* NavigationViewDefaultPaneBackground */
     {0, 1, 2, 0}, /* NavigationViewExpandedPaneBackground */
     {0, 1, 8, 0}, /* NavigationViewItemBackground */
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundChecked */
@@ -4987,7 +5029,7 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 18, 0}, /* NavigationViewItemBackgroundSelectedDisabled */
     {0, 1, 5, 0}, /* NavigationViewItemBackgroundSelectedPointerOver */
     {0, 1, 5, 0}, /* NavigationViewItemBackgroundSelectedPressed */
-    {0, 1, 11, 0}, /* NavigationViewItemBorderBrush */
+    {0, 1, 18, 0}, /* NavigationViewItemBorderBrush */
     {0, 1, 11, 0}, /* NavigationViewItemBorderBrushChecked */
     {0, 1, 18, 0}, /* NavigationViewItemBorderBrushCheckedDisabled */
     {0, 1, 22, 0}, /* NavigationViewItemBorderBrushCheckedPointerOver */
@@ -5011,7 +5053,11 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 19, 0}, /* NavigationViewItemForegroundSelectedDisabled */
     {0, 1, 22, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
     {0, 1, 22, 0}, /* NavigationViewItemForegroundSelectedPressed */
-    {0, 1, 2, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 11, 0}, /* NavigationViewItemHeaderForeground */
+    {0, 1, 18, 0}, /* NavigationViewItemIconBackground */
+    {0, 1, 26, 0}, /* NavigationViewItemSeparatorForeground */
+    {0, 1, 22, 0}, /* NavigationViewSelectionIndicatorForeground */
+    {0, 1, 8, 0}, /* NavigationViewTopPaneBackground */
     {0, 1, 8, 0}, /* NumberBoxPopupBackground */
     {0, 1, 26, 0}, /* NumberBoxPopupBorderBrush */
     {0, 1, 11, 0}, /* NumberBoxPopupIndicatorForeground */
@@ -5937,14 +5983,19 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 5, 0}, /* TopNavigationViewItemBackgroundPointerOver */
     {0, 1, 5, 0}, /* TopNavigationViewItemBackgroundPressed */
     {0, 1, 5, 0}, /* TopNavigationViewItemBackgroundSelected */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPointerOver */
+    {0, 1, 18, 0}, /* TopNavigationViewItemBackgroundSelectedPressed */
     {0, 1, 11, 0}, /* TopNavigationViewItemForeground */
     {0, 1, 19, 0}, /* TopNavigationViewItemForegroundDisabled */
     {0, 1, 22, 0}, /* TopNavigationViewItemForegroundPointerOver */
     {0, 1, 22, 0}, /* TopNavigationViewItemForegroundPressed */
     {0, 1, 22, 0}, /* TopNavigationViewItemForegroundSelected */
+    {0, 1, 11, 0}, /* TopNavigationViewItemForegroundSelectedPointerOver */
+    {0, 1, 11, 0}, /* TopNavigationViewItemForegroundSelectedPressed */
     {0, 1, 5, 0}, /* TopNavigationViewItemRevealBackgroundFocused */
     {0, 1, 22, 0}, /* TopNavigationViewItemRevealContentForegroundFocused */
     {0, 1, 22, 0}, /* TopNavigationViewItemRevealIconForegroundFocused */
+    {0, 1, 26, 0}, /* TopNavigationViewItemSeparatorForeground */
     {0, 1, 18, 0}, /* TreeViewItemBackground */
     {0, 1, 18, 0}, /* TreeViewItemBackgroundDisabled */
     {0, 1, 5, 0}, /* TreeViewItemBackgroundPointerOver */
@@ -6154,6 +6205,8 @@ const im_stop im_theme_stops[] = {
     {0, -1, 0x38FFFFFF, 65536},
     {0, -1, 0xFFE5E5E5, 65536},
     {0, -1, 0xFF7A7A7A, 65536},
+    {0, -1, 0x00202020, 65536},
+    {0, -1, 0x00F3F3F3, 65536},
     {0, -1, 0xFFDADADA, 65536},
     {0, -1, 0xFFCDCDCD, 65536},
     {0, -1, 0x7D9A9A9A, 65536},
@@ -6171,8 +6224,6 @@ const im_stop im_theme_stops[] = {
     {0, -1, 0xFFFDFDFD, 65536},
     {0, -1, 0xFF373737, 65536},
     {0, -1, 0xFF282828, 65536},
-    {0, -1, 0x00202020, 65536},
-    {0, -1, 0x00F3F3F3, 65536},
     {0, -1, 0xCC1F1F1F, 65536},
     {0, -1, 0xFF858585, 65536},
     {0, -1, 0xFF393939, 65536},
@@ -6556,13 +6607,46 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 0}, /* MenuFlyoutSubItemBorderThickness */
     {65536, 65536, 65536, 65536}, /* MenuFlyoutSubItemRevealBorderThickness */
     {2097152}, /* MenuFlyoutThemeMinHeight */
-    {2621440}, /* NavigationBackButtonHeight */
+    {2359296}, /* NavigationBackButtonHeight */
     {2621440}, /* NavigationBackButtonWidth */
-    {655360, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
-    {2621440}, /* NavigationViewCompactPaneLength */
-    {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
-    {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
-    {2621440}, /* NavigationViewTopPaneHeight */
+    {2621440}, /* NavigationViewAutoSuggestAreaHeight */
+    {1048576, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
+    {65536, 65536, 65536, 65536}, /* NavigationViewBorderThickness */
+    {0, 262144, 0, 262144}, /* NavigationViewButtonHolderGridMargin */
+    {0, 0, 0, 0}, /* NavigationViewCompactItemContentPresenterMargin */
+    {0, 196608, 0, 262144}, /* NavigationViewCompactItemSeparatorMargin */
+    {3145728}, /* NavigationViewCompactPaneLength */
+    {65536, 65536, 0, 0}, /* NavigationViewContentGridBorderThickness */
+    {524288, 0, 0, 0}, /* NavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewContentMargin */
+    {0, 0, 0, 0}, /* NavigationViewContentPresenterMargin */
+    {3670016, 2883584, 0, 0}, /* NavigationViewHeaderMargin */
+    {2621440}, /* NavigationViewIconBoxWidth */
+    {65536, 65536, 65536, 65536}, /* NavigationViewItemBorderThickness */
+    {262144, 131072, 262144, 131072}, /* NavigationViewItemButtonMargin */
+    {0, 131072, 0, 131072}, /* NavigationViewItemChildrenMenuFlyoutPadding */
+    {262144, -65536, 524288, -65536}, /* NavigationViewItemContentPresenterMargin */
+    {0, 0, -917504, 0}, /* NavigationViewItemExpandChevronMargin */
+    {524288}, /* NavigationViewItemExpandedGlyphFontSize */
+    {1048576, 0, 1048576, 0}, /* NavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* NavigationViewItemMargin */
+    {1048576}, /* NavigationViewItemOnLeftIconBoxHeight */
+    {0, 0, 0, 0}, /* NavigationViewItemOnLeftIconBoxMargin */
+    {2359296}, /* NavigationViewItemOnLeftMinHeight */
+    {65536}, /* NavigationViewItemSeparatorHeight */
+    {0, 196608, 0, 262144}, /* NavigationViewItemSeparatorMargin */
+    {0, 65536, 0, 0}, /* NavigationViewMinimalContentGridBorderThickness */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentMargin */
+    {-1572864, 2883584, 0, 0}, /* NavigationViewMinimalHeaderMargin */
+    {-65536, 196608, -65536, 196608}, /* NavigationViewPaneContentGridMargin */
+    {2621440}, /* NavigationViewPaneHeaderRowMinHeight */
+    {524288, 262144, 0, 0}, /* NavigationViewPaneTitlePresenterMargin */
+    {1048576}, /* NavigationViewSelectionIndicatorHeight */
+    {131072}, /* NavigationViewSelectionIndicatorRadius */
+    {196608}, /* NavigationViewSelectionIndicatorWidth */
+    {0, 0, 0, 0}, /* NavigationViewToggleBorderThickness */
+    {3145728}, /* NavigationViewTopPaneHeight */
     {655360, 0, 0, 0}, /* NumberBoxIconMargin */
     {7864320}, /* NumberBoxMinWidth */
     {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
@@ -6573,7 +6657,8 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {-1769472}, /* NumberBoxPopupVerticalOffset */
     {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
-    {2621440}, /* PaneToggleButtonHeight */
+    {1048576}, /* PaneOverlayShadowDepth */
+    {2359296}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
     {2621440}, /* PaneToggleButtonWidth */
     {786432}, /* PasswordBoxIconFontSize */
@@ -6735,6 +6820,31 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* ToolTipBorderThemeThickness */
     {786432}, /* ToolTipContentThemeFontSize */
     {20971520}, /* ToolTipMaxWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewAutoSuggestBoxMargin */
+    {0, 65536, 0, 0}, /* TopNavigationViewContentGridBorderThickness */
+    {0, 0, 0, 0}, /* TopNavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* TopNavigationViewContentMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemContentOnlyContentPresenterMargin */
+    {-786432, 0, 0, 0}, /* TopNavigationViewItemContentOnlyExpandChevronMargin */
+    {524288, -65536, 786432, -65536}, /* TopNavigationViewItemContentPresenterMargin */
+    {-1048576, 0, 0, 0}, /* TopNavigationViewItemExpandChevronMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemIconOnlyExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemMargin */
+    {786432, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowContentPresenterMargin */
+    {-262144, 0, -524288, 0}, /* TopNavigationViewItemOnOverflowExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemOnOverflowExpandChevronPadding */
+    {1048576, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowNoIconContentPresenterMargin */
+    {196608, 0, 262144, 0}, /* TopNavigationViewItemSeparatorMargin */
+    {65536}, /* TopNavigationViewItemSeparatorWidth */
+    {2621440}, /* TopNavigationViewOverflowButtonHeight */
+    {0, 0, 0, 0}, /* TopNavigationViewOverflowButtonMargin */
+    {2621440}, /* TopNavigationViewOverflowButtonWidth */
+    {0, 131072, 0, 131072}, /* TopNavigationViewOverflowMenuPadding */
+    {3145728}, /* TopNavigationViewPaneCustomContentMinWidth */
+    {2621440}, /* TopNavigationViewSettingsButtonHeight */
+    {2621440}, /* TopNavigationViewSettingsButtonWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewTopNavGridMargin */
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
@@ -7042,13 +7152,46 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 0}, /* MenuFlyoutSubItemBorderThickness */
     {65536, 65536, 65536, 65536}, /* MenuFlyoutSubItemRevealBorderThickness */
     {2097152}, /* MenuFlyoutThemeMinHeight */
-    {2621440}, /* NavigationBackButtonHeight */
+    {2359296}, /* NavigationBackButtonHeight */
     {2621440}, /* NavigationBackButtonWidth */
-    {655360, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
-    {2621440}, /* NavigationViewCompactPaneLength */
-    {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
-    {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
-    {2621440}, /* NavigationViewTopPaneHeight */
+    {2621440}, /* NavigationViewAutoSuggestAreaHeight */
+    {1048576, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
+    {65536, 65536, 65536, 65536}, /* NavigationViewBorderThickness */
+    {0, 262144, 0, 262144}, /* NavigationViewButtonHolderGridMargin */
+    {0, 0, 0, 0}, /* NavigationViewCompactItemContentPresenterMargin */
+    {0, 196608, 0, 262144}, /* NavigationViewCompactItemSeparatorMargin */
+    {3145728}, /* NavigationViewCompactPaneLength */
+    {65536, 65536, 0, 0}, /* NavigationViewContentGridBorderThickness */
+    {524288, 0, 0, 0}, /* NavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewContentMargin */
+    {0, 0, 0, 0}, /* NavigationViewContentPresenterMargin */
+    {3670016, 2883584, 0, 0}, /* NavigationViewHeaderMargin */
+    {2621440}, /* NavigationViewIconBoxWidth */
+    {65536, 65536, 65536, 65536}, /* NavigationViewItemBorderThickness */
+    {262144, 131072, 262144, 131072}, /* NavigationViewItemButtonMargin */
+    {0, 131072, 0, 131072}, /* NavigationViewItemChildrenMenuFlyoutPadding */
+    {262144, -65536, 524288, -65536}, /* NavigationViewItemContentPresenterMargin */
+    {0, 0, -917504, 0}, /* NavigationViewItemExpandChevronMargin */
+    {524288}, /* NavigationViewItemExpandedGlyphFontSize */
+    {1048576, 0, 1048576, 0}, /* NavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* NavigationViewItemMargin */
+    {1048576}, /* NavigationViewItemOnLeftIconBoxHeight */
+    {0, 0, 0, 0}, /* NavigationViewItemOnLeftIconBoxMargin */
+    {2359296}, /* NavigationViewItemOnLeftMinHeight */
+    {65536}, /* NavigationViewItemSeparatorHeight */
+    {0, 196608, 0, 262144}, /* NavigationViewItemSeparatorMargin */
+    {0, 65536, 0, 0}, /* NavigationViewMinimalContentGridBorderThickness */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentMargin */
+    {-1572864, 2883584, 0, 0}, /* NavigationViewMinimalHeaderMargin */
+    {-65536, 196608, -65536, 196608}, /* NavigationViewPaneContentGridMargin */
+    {2621440}, /* NavigationViewPaneHeaderRowMinHeight */
+    {524288, 262144, 0, 0}, /* NavigationViewPaneTitlePresenterMargin */
+    {1048576}, /* NavigationViewSelectionIndicatorHeight */
+    {131072}, /* NavigationViewSelectionIndicatorRadius */
+    {196608}, /* NavigationViewSelectionIndicatorWidth */
+    {0, 0, 0, 0}, /* NavigationViewToggleBorderThickness */
+    {3145728}, /* NavigationViewTopPaneHeight */
     {655360, 0, 0, 0}, /* NumberBoxIconMargin */
     {7864320}, /* NumberBoxMinWidth */
     {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
@@ -7059,7 +7202,8 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {-1769472}, /* NumberBoxPopupVerticalOffset */
     {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
-    {2621440}, /* PaneToggleButtonHeight */
+    {1048576}, /* PaneOverlayShadowDepth */
+    {2359296}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
     {2621440}, /* PaneToggleButtonWidth */
     {786432}, /* PasswordBoxIconFontSize */
@@ -7221,6 +7365,31 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* ToolTipBorderThemeThickness */
     {786432}, /* ToolTipContentThemeFontSize */
     {20971520}, /* ToolTipMaxWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewAutoSuggestBoxMargin */
+    {0, 65536, 0, 0}, /* TopNavigationViewContentGridBorderThickness */
+    {0, 0, 0, 0}, /* TopNavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* TopNavigationViewContentMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemContentOnlyContentPresenterMargin */
+    {-786432, 0, 0, 0}, /* TopNavigationViewItemContentOnlyExpandChevronMargin */
+    {524288, -65536, 786432, -65536}, /* TopNavigationViewItemContentPresenterMargin */
+    {-1048576, 0, 0, 0}, /* TopNavigationViewItemExpandChevronMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemIconOnlyExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemMargin */
+    {786432, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowContentPresenterMargin */
+    {-262144, 0, -524288, 0}, /* TopNavigationViewItemOnOverflowExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemOnOverflowExpandChevronPadding */
+    {1048576, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowNoIconContentPresenterMargin */
+    {196608, 0, 262144, 0}, /* TopNavigationViewItemSeparatorMargin */
+    {65536}, /* TopNavigationViewItemSeparatorWidth */
+    {2621440}, /* TopNavigationViewOverflowButtonHeight */
+    {0, 0, 0, 0}, /* TopNavigationViewOverflowButtonMargin */
+    {2621440}, /* TopNavigationViewOverflowButtonWidth */
+    {0, 131072, 0, 131072}, /* TopNavigationViewOverflowMenuPadding */
+    {3145728}, /* TopNavigationViewPaneCustomContentMinWidth */
+    {2621440}, /* TopNavigationViewSettingsButtonHeight */
+    {2621440}, /* TopNavigationViewSettingsButtonWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewTopNavGridMargin */
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
@@ -7528,13 +7697,46 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {0, 0, 0, 0}, /* MenuFlyoutSubItemBorderThickness */
     {65536, 65536, 65536, 65536}, /* MenuFlyoutSubItemRevealBorderThickness */
     {2097152}, /* MenuFlyoutThemeMinHeight */
-    {2621440}, /* NavigationBackButtonHeight */
+    {2359296}, /* NavigationBackButtonHeight */
     {2621440}, /* NavigationBackButtonWidth */
-    {655360, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
-    {2621440}, /* NavigationViewCompactPaneLength */
-    {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
-    {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
-    {2621440}, /* NavigationViewTopPaneHeight */
+    {2621440}, /* NavigationViewAutoSuggestAreaHeight */
+    {1048576, 0, 1048576, 0}, /* NavigationViewAutoSuggestBoxMargin */
+    {65536, 65536, 65536, 65536}, /* NavigationViewBorderThickness */
+    {0, 262144, 0, 262144}, /* NavigationViewButtonHolderGridMargin */
+    {0, 0, 0, 0}, /* NavigationViewCompactItemContentPresenterMargin */
+    {0, 196608, 0, 262144}, /* NavigationViewCompactItemSeparatorMargin */
+    {3145728}, /* NavigationViewCompactPaneLength */
+    {65536, 65536, 0, 0}, /* NavigationViewContentGridBorderThickness */
+    {524288, 0, 0, 0}, /* NavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewContentMargin */
+    {0, 0, 0, 0}, /* NavigationViewContentPresenterMargin */
+    {3670016, 2883584, 0, 0}, /* NavigationViewHeaderMargin */
+    {2621440}, /* NavigationViewIconBoxWidth */
+    {65536, 65536, 65536, 65536}, /* NavigationViewItemBorderThickness */
+    {262144, 131072, 262144, 131072}, /* NavigationViewItemButtonMargin */
+    {0, 131072, 0, 131072}, /* NavigationViewItemChildrenMenuFlyoutPadding */
+    {262144, -65536, 524288, -65536}, /* NavigationViewItemContentPresenterMargin */
+    {0, 0, -917504, 0}, /* NavigationViewItemExpandChevronMargin */
+    {524288}, /* NavigationViewItemExpandedGlyphFontSize */
+    {1048576, 0, 1048576, 0}, /* NavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* NavigationViewItemMargin */
+    {1048576}, /* NavigationViewItemOnLeftIconBoxHeight */
+    {0, 0, 0, 0}, /* NavigationViewItemOnLeftIconBoxMargin */
+    {2359296}, /* NavigationViewItemOnLeftMinHeight */
+    {65536}, /* NavigationViewItemSeparatorHeight */
+    {0, 196608, 0, 262144}, /* NavigationViewItemSeparatorMargin */
+    {0, 65536, 0, 0}, /* NavigationViewMinimalContentGridBorderThickness */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentGridCornerRadius */
+    {0, 0, 0, 0}, /* NavigationViewMinimalContentMargin */
+    {-1572864, 2883584, 0, 0}, /* NavigationViewMinimalHeaderMargin */
+    {-65536, 196608, -65536, 196608}, /* NavigationViewPaneContentGridMargin */
+    {2621440}, /* NavigationViewPaneHeaderRowMinHeight */
+    {524288, 262144, 0, 0}, /* NavigationViewPaneTitlePresenterMargin */
+    {1048576}, /* NavigationViewSelectionIndicatorHeight */
+    {131072}, /* NavigationViewSelectionIndicatorRadius */
+    {196608}, /* NavigationViewSelectionIndicatorWidth */
+    {0, 0, 0, 0}, /* NavigationViewToggleBorderThickness */
+    {3145728}, /* NavigationViewTopPaneHeight */
     {655360, 0, 0, 0}, /* NumberBoxIconMargin */
     {7864320}, /* NumberBoxMinWidth */
     {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
@@ -7545,7 +7747,8 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {-1769472}, /* NumberBoxPopupVerticalOffset */
     {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
-    {2621440}, /* PaneToggleButtonHeight */
+    {1048576}, /* PaneOverlayShadowDepth */
+    {2359296}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
     {2621440}, /* PaneToggleButtonWidth */
     {786432}, /* PasswordBoxIconFontSize */
@@ -7707,6 +7910,31 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* ToolTipBorderThemeThickness */
     {786432}, /* ToolTipContentThemeFontSize */
     {20971520}, /* ToolTipMaxWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewAutoSuggestBoxMargin */
+    {0, 65536, 0, 0}, /* TopNavigationViewContentGridBorderThickness */
+    {0, 0, 0, 0}, /* TopNavigationViewContentGridCornerRadius */
+    {0, 0, 0, 0}, /* TopNavigationViewContentMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemContentOnlyContentPresenterMargin */
+    {-786432, 0, 0, 0}, /* TopNavigationViewItemContentOnlyExpandChevronMargin */
+    {524288, -65536, 786432, -65536}, /* TopNavigationViewItemContentPresenterMargin */
+    {-1048576, 0, 0, 0}, /* TopNavigationViewItemExpandChevronMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemIconOnlyExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemInnerHeaderMargin */
+    {0, 0, 0, 0}, /* TopNavigationViewItemMargin */
+    {786432, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowContentPresenterMargin */
+    {-262144, 0, -524288, 0}, /* TopNavigationViewItemOnOverflowExpandChevronMargin */
+    {786432, 0, 786432, 0}, /* TopNavigationViewItemOnOverflowExpandChevronPadding */
+    {1048576, 0, 1310720, 0}, /* TopNavigationViewItemOnOverflowNoIconContentPresenterMargin */
+    {196608, 0, 262144, 0}, /* TopNavigationViewItemSeparatorMargin */
+    {65536}, /* TopNavigationViewItemSeparatorWidth */
+    {2621440}, /* TopNavigationViewOverflowButtonHeight */
+    {0, 0, 0, 0}, /* TopNavigationViewOverflowButtonMargin */
+    {2621440}, /* TopNavigationViewOverflowButtonWidth */
+    {0, 131072, 0, 131072}, /* TopNavigationViewOverflowMenuPadding */
+    {3145728}, /* TopNavigationViewPaneCustomContentMinWidth */
+    {2621440}, /* TopNavigationViewSettingsButtonHeight */
+    {2621440}, /* TopNavigationViewSettingsButtonWidth */
+    {262144, 0, 262144, 0}, /* TopNavigationViewTopNavGridMargin */
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
@@ -8700,6 +8928,14 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "MenuFlyoutSubItemRevealBorderBrushPressed",
     "MenuFlyoutSubItemRevealBorderBrushSubMenuOpened",
     "NavigationViewBackButtonBackground",
+    "NavigationViewButtonBackgroundDisabled",
+    "NavigationViewButtonBackgroundPointerOver",
+    "NavigationViewButtonBackgroundPressed",
+    "NavigationViewButtonForegroundDisabled",
+    "NavigationViewButtonForegroundPointerOver",
+    "NavigationViewButtonForegroundPressed",
+    "NavigationViewContentBackground",
+    "NavigationViewContentGridBorderBrush",
     "NavigationViewDefaultPaneBackground",
     "NavigationViewExpandedPaneBackground",
     "NavigationViewItemBackground",
@@ -8738,6 +8974,10 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "NavigationViewItemForegroundSelectedDisabled",
     "NavigationViewItemForegroundSelectedPointerOver",
     "NavigationViewItemForegroundSelectedPressed",
+    "NavigationViewItemHeaderForeground",
+    "NavigationViewItemIconBackground",
+    "NavigationViewItemSeparatorForeground",
+    "NavigationViewSelectionIndicatorForeground",
     "NavigationViewTopPaneBackground",
     "NumberBoxPopupBackground",
     "NumberBoxPopupBorderBrush",
@@ -9664,14 +9904,19 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "TopNavigationViewItemBackgroundPointerOver",
     "TopNavigationViewItemBackgroundPressed",
     "TopNavigationViewItemBackgroundSelected",
+    "TopNavigationViewItemBackgroundSelectedPointerOver",
+    "TopNavigationViewItemBackgroundSelectedPressed",
     "TopNavigationViewItemForeground",
     "TopNavigationViewItemForegroundDisabled",
     "TopNavigationViewItemForegroundPointerOver",
     "TopNavigationViewItemForegroundPressed",
     "TopNavigationViewItemForegroundSelected",
+    "TopNavigationViewItemForegroundSelectedPointerOver",
+    "TopNavigationViewItemForegroundSelectedPressed",
     "TopNavigationViewItemRevealBackgroundFocused",
     "TopNavigationViewItemRevealContentForegroundFocused",
     "TopNavigationViewItemRevealIconForegroundFocused",
+    "TopNavigationViewItemSeparatorForeground",
     "TreeViewItemBackground",
     "TreeViewItemBackgroundDisabled",
     "TreeViewItemBackgroundPointerOver",
@@ -10012,9 +10257,42 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "MenuFlyoutThemeMinHeight",
     "NavigationBackButtonHeight",
     "NavigationBackButtonWidth",
+    "NavigationViewAutoSuggestAreaHeight",
     "NavigationViewAutoSuggestBoxMargin",
+    "NavigationViewBorderThickness",
+    "NavigationViewButtonHolderGridMargin",
+    "NavigationViewCompactItemContentPresenterMargin",
+    "NavigationViewCompactItemSeparatorMargin",
     "NavigationViewCompactPaneLength",
+    "NavigationViewContentGridBorderThickness",
+    "NavigationViewContentGridCornerRadius",
+    "NavigationViewContentMargin",
+    "NavigationViewContentPresenterMargin",
+    "NavigationViewHeaderMargin",
+    "NavigationViewIconBoxWidth",
+    "NavigationViewItemBorderThickness",
+    "NavigationViewItemButtonMargin",
+    "NavigationViewItemChildrenMenuFlyoutPadding",
+    "NavigationViewItemContentPresenterMargin",
+    "NavigationViewItemExpandChevronMargin",
+    "NavigationViewItemExpandedGlyphFontSize",
     "NavigationViewItemInnerHeaderMargin",
+    "NavigationViewItemMargin",
+    "NavigationViewItemOnLeftIconBoxHeight",
+    "NavigationViewItemOnLeftIconBoxMargin",
+    "NavigationViewItemOnLeftMinHeight",
+    "NavigationViewItemSeparatorHeight",
+    "NavigationViewItemSeparatorMargin",
+    "NavigationViewMinimalContentGridBorderThickness",
+    "NavigationViewMinimalContentGridCornerRadius",
+    "NavigationViewMinimalContentMargin",
+    "NavigationViewMinimalHeaderMargin",
+    "NavigationViewPaneContentGridMargin",
+    "NavigationViewPaneHeaderRowMinHeight",
+    "NavigationViewPaneTitlePresenterMargin",
+    "NavigationViewSelectionIndicatorHeight",
+    "NavigationViewSelectionIndicatorRadius",
+    "NavigationViewSelectionIndicatorWidth",
     "NavigationViewToggleBorderThickness",
     "NavigationViewTopPaneHeight",
     "NumberBoxIconMargin",
@@ -10027,6 +10305,7 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "NumberBoxPopupVerticalOffset",
     "NumberBoxSpinButtonBorderThickness",
     "OverlayCornerRadius",
+    "PaneOverlayShadowDepth",
     "PaneToggleButtonHeight",
     "PaneToggleButtonSize",
     "PaneToggleButtonWidth",
@@ -10189,6 +10468,31 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "ToolTipBorderThemeThickness",
     "ToolTipContentThemeFontSize",
     "ToolTipMaxWidth",
+    "TopNavigationViewAutoSuggestBoxMargin",
+    "TopNavigationViewContentGridBorderThickness",
+    "TopNavigationViewContentGridCornerRadius",
+    "TopNavigationViewContentMargin",
+    "TopNavigationViewItemContentOnlyContentPresenterMargin",
+    "TopNavigationViewItemContentOnlyExpandChevronMargin",
+    "TopNavigationViewItemContentPresenterMargin",
+    "TopNavigationViewItemExpandChevronMargin",
+    "TopNavigationViewItemIconOnlyExpandChevronMargin",
+    "TopNavigationViewItemInnerHeaderMargin",
+    "TopNavigationViewItemMargin",
+    "TopNavigationViewItemOnOverflowContentPresenterMargin",
+    "TopNavigationViewItemOnOverflowExpandChevronMargin",
+    "TopNavigationViewItemOnOverflowExpandChevronPadding",
+    "TopNavigationViewItemOnOverflowNoIconContentPresenterMargin",
+    "TopNavigationViewItemSeparatorMargin",
+    "TopNavigationViewItemSeparatorWidth",
+    "TopNavigationViewOverflowButtonHeight",
+    "TopNavigationViewOverflowButtonMargin",
+    "TopNavigationViewOverflowButtonWidth",
+    "TopNavigationViewOverflowMenuPadding",
+    "TopNavigationViewPaneCustomContentMinWidth",
+    "TopNavigationViewSettingsButtonHeight",
+    "TopNavigationViewSettingsButtonWidth",
+    "TopNavigationViewTopNavGridMargin",
     "TreeViewItemBorderThemeThickness",
     "TreeViewItemContentHeight",
     "TreeViewItemMinHeight",

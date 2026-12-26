@@ -104,8 +104,8 @@ im_fixed im_anim_eval_fixed(const im_template_anim *anim, const im_template_keyf
 
     switch (anim->kind) {
     case IM_ANIM_DOUBLE: {
-        im_fixed from = anim->has_from ? im_template_value_to_fixed(&anim->from_val, palette, start_val) : start_val;
-        im_fixed to = anim->has_to ? im_template_value_to_fixed(&anim->to_val, palette, from) : from;
+        im_fixed from = anim->has_from ? im_template_value_to_fixed(anim->from_val, palette, start_val) : start_val;
+        im_fixed to = anim->has_to ? im_template_value_to_fixed(anim->to_val, palette, from) : from;
         if (reduced_motion || anim->duration_ms == 0u || elapsed >= anim->duration_ms) return to;
         return im_lerp_fixed_ratio(from, to, elapsed, anim->duration_ms);
     }
@@ -113,13 +113,13 @@ im_fixed im_anim_eval_fixed(const im_template_anim *anim, const im_template_keyf
         if (!keyframes || anim->kf_count == 0u) return start_val;
         const im_template_keyframe *kfs = &keyframes[anim->kf_start];
         if (reduced_motion) {
-            return im_template_value_to_fixed(&kfs[anim->kf_count - 1u].value, palette, start_val);
+            return im_template_value_to_fixed(kfs[anim->kf_count - 1u].value, palette, start_val);
         }
         im_fixed prev_val = start_val;
         uint32_t prev_t = 0u;
         for (uint16_t i = 0; i < anim->kf_count; i++) {
             const im_template_keyframe *kf = &kfs[i];
-            im_fixed kf_val = im_template_value_to_fixed(&kf->value, palette, prev_val);
+            im_fixed kf_val = im_template_value_to_fixed(kf->value, palette, prev_val);
             if (elapsed < kf->key_time_ms) {
                 uint32_t seg_dur = kf->key_time_ms - prev_t;
                 uint32_t seg_el = elapsed - prev_t;
@@ -153,7 +153,7 @@ im_fixed im_anim_eval_fixed(const im_template_anim *anim, const im_template_keyf
     }
     case IM_ANIM_DRAG_OVER_THEME: {
         uint32_t dur = im_anim_duration_ms(anim, keyframes);
-        im_fixed mag = anim->has_to ? im_template_value_to_fixed(&anim->to_val, palette, 0) : 0;
+        im_fixed mag = anim->has_to ? im_template_value_to_fixed(anim->to_val, palette, 0) : 0;
         im_fixed to = (anim->direction == IM_DIR_LEFT || anim->direction == IM_DIR_TOP) ? -mag : mag;
         if (reduced_motion || dur == 0u || elapsed >= dur) return to;
         return im_spline_lerp_fixed_ratio(start_val, to, IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2, elapsed, dur);
@@ -180,7 +180,7 @@ uint32_t im_anim_eval_color(const im_template_anim *anim, const im_template_keyf
     if (!anim || !keyframes || anim->kf_count == 0u) return start_argb;
     const im_template_keyframe *kfs = &keyframes[anim->kf_start];
     if (reduced_motion) {
-        return im_template_value_to_argb(&kfs[anim->kf_count - 1u].value, palette);
+        return im_template_value_to_argb(kfs[anim->kf_count - 1u].value, palette);
     }
     uint32_t elapsed = im_anim_elapsed_ms(start_ms, now_ms);
     if (!begun(anim, &elapsed)) return start_argb;
@@ -188,7 +188,7 @@ uint32_t im_anim_eval_color(const im_template_anim *anim, const im_template_keyf
     uint32_t prev_t = 0u;
     for (uint16_t i = 0; i < anim->kf_count; i++) {
         const im_template_keyframe *kf = &kfs[i];
-        uint32_t kf_argb = im_template_value_to_argb(&kf->value, palette);
+        uint32_t kf_argb = im_template_value_to_argb(kf->value, palette);
         if (elapsed < kf->key_time_ms) {
             uint32_t seg_dur = kf->key_time_ms - prev_t;
             uint32_t seg_el = elapsed - prev_t;
@@ -208,7 +208,7 @@ bool im_anim_eval_object(const im_template_anim *anim, const im_template_keyfram
     if (!anim || !keyframes || anim->kf_count == 0u || !out_val) return false;
     const im_template_keyframe *kfs = &keyframes[anim->kf_start];
     if (reduced_motion) {
-        *out_val = kfs[anim->kf_count - 1u].value;
+        *out_val = *kfs[anim->kf_count - 1u].value;
         return true;
     }
     uint32_t elapsed = im_anim_elapsed_ms(start_ms, now_ms);
@@ -216,7 +216,7 @@ bool im_anim_eval_object(const im_template_anim *anim, const im_template_keyfram
     bool found = false;
     for (uint16_t i = 0; i < anim->kf_count; i++) {
         if (elapsed >= kfs[i].key_time_ms) {
-            *out_val = kfs[i].value;
+            *out_val = *kfs[i].value;
             found = true;
         } else {
             break;

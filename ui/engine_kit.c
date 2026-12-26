@@ -245,9 +245,9 @@ bool im_engine_template_resolve_nested(im_engine_template_id id, const char *ele
         for (uint32_t p = 0u; p < el->prop_count; p++) {
             const im_template_prop *pr = &im_template_props[el->prop_start + p];
             if (!eng_streq(pr->name, prop_name)) continue;
-            if (pr->value.kind != IM_TVAL_NESTED_TEMPLATE) return false;
-            if (pr->value.a < 0 || pr->value.a >= (int32_t)IM_TEMPLATE_COUNT) return false;
-            if (out_nested_id) *out_nested_id = (im_engine_template_id)pr->value.a;
+            if (pr->value->kind != IM_TVAL_NESTED_TEMPLATE) return false;
+            if (pr->value->a < 0 || pr->value->a >= (int32_t)IM_TEMPLATE_COUNT) return false;
+            if (out_nested_id) *out_nested_id = (im_engine_template_id)pr->value->a;
             return true;
         }
     }
