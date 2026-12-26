@@ -159,14 +159,15 @@ class Site:
 
     # The pages of docs/guide
 
-    def target(self, href, where):
+    def target(self, href, where, base_dir=None):
         if "://" in href or href.startswith(("#", "mailto:")):
             if not href.startswith(("https://", "#", "mailto:")):
                 self.fault(f"{where}: no link a page may have: {href}")
                 return "#"
             return href
         path, _, part = href.partition("#")
-        there = (self.root / "docs/guide" / path).resolve()
+        base = base_dir if base_dir is not None else (self.root / "docs/guide")
+        there = (base / path).resolve()
         if ":" in path or not there.is_relative_to(self.root.resolve()) or not there.exists():
             self.fault(f"{where}: leads nowhere: {href}")
             return "#"
@@ -228,7 +229,7 @@ class Site:
         for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
             self.fault(f"{where}: {wrong}")
         body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                      lambda href: self.target(href, where))
+                      lambda href: self.target(href, where, base_dir=path.parent))
         for word, shown in pictures.items():
             if f"<p>{word}</p>" not in body:
                 self.fault(f"{where}: a picture stands where a page cannot show it: put an empty line before and after it")

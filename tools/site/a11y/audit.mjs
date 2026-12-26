@@ -252,6 +252,8 @@ try {
       .catch(() => faults.push('index.html: copy button did not confirm Copied'));
     const match = await copyPage.evaluate(() => window.__copiedText === document.querySelector('.code code').textContent);
     if (!match) faults.push('index.html: clipboard text did not match code block');
+  } else if (program) {
+    faults.push('index.html: missing .code .copy button');
   }
   await copyCtx.close();
 

@@ -1006,11 +1006,12 @@ class Website(Program):
                 self.assertEqual(code == 0, right, (same, commit, repository))
 
     def test_building_page_is_published_linked_and_indexed(self):
-        (self.root / "docs/building.md").write_text("# Building\n\nBuild on Windows or WSL.\n\n## Steps\n\n```sh\npython3 ../SDK/tools/app_build.py . --no-test\n```\n", encoding="utf-8")
+        (self.root / "docs/building.md").write_text("# Building\n\nBuild on Windows or WSL, or see [Start](guide/start.md).\n\n## Steps\n\n```sh\npython3 ../SDK/tools/app_build.py . --no-test\n```\n", encoding="utf-8")
         self.guide("start", "# Start\n\nRead [Building](../building.md) first.\n")
         files = self.site()
         self.assertIn("docs/building.html", files)
         self.assertIn('href="building.html"', files["docs/start.html"])
+        self.assertIn('href="start.html"', files["docs/building.html"])
         self.assertIn('href="docs/building.html"', files["index.html"])
         self.assertIn("docs/building.md", files["docs/building.html"])
         self.assertTrue(any(e["u"] == "building.html" for e in json.loads(files["docs/search.json"])))
