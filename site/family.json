@@ -123,7 +123,7 @@
     {"kind": "live", "owner": "ImpossibleFonts", "consumer": "ImpossibleFonts", "to": "https://fonts.impossibleos.co/", "record": true, "turns": 500},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/apps", "consumer": "ImpossibleBrand", "to": "icons/apps"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/approved", "consumer": "ImpossibleBrand", "to": "icons/approved"},
-    {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color", "consumer": "ImpossibleBrand", "to": "icons/color", "part": true},
+    {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color", "consumer": "ImpossibleBrand", "to": "icons/color", "part": true, "but": ["LICENSE.md"]},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/defs", "consumer": "ImpossibleBrand", "to": "icons/defs"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/polish", "consumer": "ImpossibleBrand", "to": "icons/polish"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/src", "consumer": "ImpossibleBrand", "to": "icons/src"},

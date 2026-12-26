@@ -131,7 +131,7 @@ class Map(unittest.TestCase):
             ({"owner": "Nobody"}, "rows[0].owner: \"Nobody\" is no public"), ({"consumer": "Secret"}, "rows[0].consumer: \"Secret\" is no public"),
             ({"kind": "borrow"}, "rows[0].kind: must be one of"), ({"to": "../out"}, "rows[0].to: \"../out\" is no path"), ({"from": "/etc/passwd"}, "rows[0].from:"),
             ({"to": "a/.git/hooks"}, "rows[0].to:"), ({"to": "--output=x"}, "rows[0].to:"), ({"to": "a\\b"}, "rows[0].to:"), ({"to": ""}, "rows[0].to:"), ({"to": 5}, "rows[0].to:"),
-            ({"to": "SET"}, "rows[1]: Taker set has a row already"), ({"extra": 1}, "rows[0]: a row of kind copy has"), ({"part": "yes"}, "rows[0].part:"), ({"key": ["a"]}, "rows[0]: a row"),
+            ({"to": "SET"}, "rows[1]: Taker set has a row already"), ({"extra": 1}, "rows[0]: a row of kind copy has"), ({"part": "yes"}, "rows[0].part:"), ({"but": ["a"]}, "rows[0].but:"), ({"part": True, "but": ["../a"]}, "rows[0].but:"), ({"key": ["a"]}, "rows[0]: a row"),
         ):
             with self.subTest(change):
                 data = copy.deepcopy(DATA)
@@ -183,6 +183,8 @@ class Rows(Case):
         self.assertIn(("some", "behind", "1 behind: x.png"), self.said())
         self.commit("Taker", {"some/x.png": "mine", "some/z.png": "z"})
         self.assertIn(("some", "changed", "1 changed: x.png; 1 gone: z.png"), self.said())
+        self.data["rows"][2]["but"] = ["x.png"]  # a file that the taker keeps as its own, as a notice of its own licence
+        self.assertIn(("some", "gone", "1 gone: z.png"), self.said())
 
     def test_rows_read_what_is_released_and_not_the_working_tree(self):
         for name, path in (("Owner", "art/a.svg"), ("Taker", "pictures/a.svg")):
@@ -440,6 +442,12 @@ class Repair(Case):
         count = self.git(self.far, "rev-list", "--count", "main")
         self.assertEqual(self.repair(), ([], []))  # a second run finds nothing
         self.assertEqual(self.git(self.far, "rev-list", "--count", "main"), count)
+
+    def test_repair_leaves_a_file_that_the_consumer_keeps_as_its_own(self):
+        self.data["rows"][2]["but"] = ["x.png"]
+        self.commit("Taker", {"some/x.png": "mine", "some/y.png": "old"})
+        self.repair()
+        self.assertEqual([self.shown("some/x.png"), self.shown("some/y.png")], ["mine", "y"])
 
     def test_repair_takes_the_sum_and_the_commit_of_a_picture_along(self):
         def words(one, two, commit):

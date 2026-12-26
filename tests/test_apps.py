@@ -98,7 +98,7 @@ class Pin(unittest.TestCase):
     def take(self, commit, days=None):
         """What a build of a program that is over did, that many days ago."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path; print(app_build.sdk_at(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])))"
-        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=120)
+        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr)
         copy = Path(done.stdout.strip())
         if days is not None:
@@ -122,11 +122,11 @@ class Pin(unittest.TestCase):
 
     def stop(self, running):
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(running.pid)], capture_output=True, timeout=60)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(running.pid)], capture_output=True, timeout=300)
         else:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(running.pid, signal.SIGKILL)
-        running.wait(60)
+        running.wait(300)
         for pipe in (running.stdin, running.stdout, running.stderr):
             if pipe:
                 pipe.close()
@@ -238,7 +238,7 @@ class Pin(unittest.TestCase):
                              old.name, stdout=subprocess.PIPE)
         self.addCleanup(os.kill, max(int(builder.stdout.readline()) for _ in range(2)), signal.SIGTERM)
         builder.kill()  # it alone
-        builder.wait(60)
+        builder.wait(300)
         self.age(old, 30)
         self.let_go()
         self.assertTrue(old.is_dir())

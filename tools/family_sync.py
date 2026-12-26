@@ -42,7 +42,7 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ani", ".jpg", ".wav", ".mp3", ".ogg", ".flac", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review", "but"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "record", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -80,13 +80,15 @@ def check_rows(data):
         for name in ("from", "to"):
             if name in row and not (name == "to" and kind == "live" and re.fullmatch(r"https://[a-z0-9.-]+/", str(row[name]))) and not safe(row[name]):
                 faults.append(f"{where}.{name}: {json.dumps(row[name])} is no path inside the repository")
-        for name in ("key", "args", "names"):
+        for name in ("key", "args", "names", "but"):
             if name in row and not (isinstance(row[name], list) and row[name] and all(isinstance(k, str) and k for k in row[name])):
                 faults.append(f"{where}.{name}: must be a list of words")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
         if kind == "live" and sum(key in row for key in ("from", "names", "record")) != 1 or isinstance(row.get("names"), list) and not safe(row["names"][:1] and row["names"][0]):
             faults.append(f"{where}: a website that is not built here has in names its tool and the words that make it print the name of every file, as a list in JSON, or record where its own repository builds it again and compares it")
+        if "but" in row and (not row.get("part") or not isinstance(row["but"], list) or not all(safe(path) for path in row["but"])):
+            faults.append(f"{where}.but: names files of a folder with part that the consumer keeps as its own")
         if "turns" in row and not (type(row["turns"]) is int and 50 <= row["turns"] <= 2000):
             faults.append(f"{where}.turns: is how many files one look reads of a large website, 50 to 2000")
         if "proof" in row and not re.fullmatch(r"[a-z0-9-]+\.yml", str(row["proof"])):
@@ -306,7 +308,7 @@ class Family:
             words = {}
             for path, name in consumer.files(row["to"]).items():
                 path = path[len(row["to"]) + 1:]
-                if theirs.get(path) != name:
+                if theirs.get(path) != name and path not in row.get("but", ()):
                     word = "gone" if path not in theirs else "behind" if name in owner.older(f"{row['from']}/{path}") else "changed"
                     words.setdefault(word, []).append(path)
             word = next((w for w in ("changed", "gone", "behind") if w in words), "in step")
@@ -774,7 +776,7 @@ def take(family, row, root):
             old[name] = head.split()[1]
     want = {to: files[source]} if source in files else {f"{to}/{path[len(source) + 1:]}": blob for path, blob in files.items()}
     if row.get("part"):
-        want = {name: blob for name, blob in want.items() if name in old}
+        want = {name: blob for name, blob in want.items() if name in old and name[len(to) + 1:] not in row.get("but", ())}
     new = {name: blob for name, blob in want.items() if old.get(name) != blob}
     for name in sorted({*new, *old}):
         at = root / name
