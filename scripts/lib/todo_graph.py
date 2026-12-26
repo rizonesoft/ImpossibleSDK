@@ -1231,10 +1231,15 @@ def plan_record(root, report, ref, commits=None, start=None):
             # the receipts folder (findings and receipts, another section's too), with zero code or test files touched.
             fwd = _git(root, "merge-base", "--is-ancestor", start, candidate, timeout=30)
             if fwd.returncode == 0:
-                # each commit's own files, not the two ends compared: code that came and went again was built all the same
-                diff = _git(root, "log", "-m", "--no-renames", "--name-only", "--format=", f"{start}..{candidate}", timeout=30)
-                changed = [ln.strip() for ln in diff.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
-                plan_only = diff.returncode == 0 and bool(changed) and all(
+                # each commit's own files, not the two ends compared: code that came and went again was built all the same.
+                # A merge's own files are where it differs from the merge git makes itself: `-m` would list what each
+                # side built before they met, and `-c` would miss a merge that takes the other side's old file and so
+                # undoes code. For more than two parents git cannot say, so such a merge is never plan-only.
+                diff = _git(root, "log", "--remerge-diff", "--no-renames", "--name-only", "-z",
+                            "--format=", f"{start}..{candidate}", timeout=30)
+                octopus = _git(root, "rev-list", "--min-parents=3", f"{start}..{candidate}", timeout=30)
+                changed = [f for f in diff.stdout.decode("utf-8", "replace").split("\0") if f]
+                plan_only = diff.returncode == octopus.returncode == 0 and not octopus.stdout.strip() and bool(changed) and all(
                     f.startswith(("todo/", f"{receipts_folder(root)}/")) for f in changed
                 )
         require(ancestor.returncode == 0 or plan_only,

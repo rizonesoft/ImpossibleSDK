@@ -414,7 +414,7 @@
     },
     "scripts/lib/todo_graph.py": {
       "kit": "todo",
-      "sha256": "e78b4a3c2eefb67688b7619202cf09481318ef348767b68d69a40e5189ee917f"
+      "sha256": "79f56c05ca4e037ed54677f14c3af58e3d8f334fa0aaaed5a9d6b0a8fae97238"
     },
     "scripts/lib/unattended.py": {
       "kit": "unattended",
