@@ -121,7 +121,7 @@ jobs:
       issues: write
   site:
     needs: repair
-    if: always()
+    if: ${{ !failure() && !cancelled() }}
     uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
     permissions:
       contents: read
