@@ -789,6 +789,35 @@ class Look(Navigation):
                 inks = {p for row in view.picture(self.folder).part(*view.is_["parts"]["title"]) for p in row}
                 self.assertGreater(len(inks), 8, "letters with soft edges")
 
+    def test_the_search_button_under_the_pointer_looks_as_an_entry_does(self):
+        """NavigationView gives this one button the brushes of its entries: with those of a common button it was too light."""
+        for theme in (LIGHT, DARK):
+            for press in (False, True):
+                with self.subTest(theme=theme, press=press):
+                    corner = []
+                    for name in ("PaneAutoSuggestButton", "Home"):
+                        view = self.view("keys LeftCompact")
+                        view("theme", theme)
+                        view.pointer("move", *view.at(name))
+                        if press:
+                            view.pointer("down", *view.at(name))
+                        view("time", 700)
+                        x, y, w, h = view.is_["parts"]["search_button"] if name != "Home" else view.is_["items"][str(view.n("Home"))]["plate"]
+                        corner.append(view.picture(self.folder).part(x + 6, y + 4, 1, 1)[0][0])
+                    self.assertEqual(corner[0], corner[1])
+
+    def test_a_heading_stands_where_winui_has_it(self):
+        """WinUI gives the line of a heading the height of the font's hhea table: 17 units in a row of 40, with the baseline 13 below its top."""
+        for scale, base in ((100, 25), (200, 51)):
+            with self.subTest(scale=scale):
+                view = self.view("keys Left")
+                view("place", *AT, view.width, view.height, scale)
+                view("time", 700)
+                x, y, w, h = view.is_["items"][str(view.n("Group"))]["row"]
+                rows = view.picture(self.folder, scale).part(x, y, w, h)
+                inked = [k for k, line in enumerate(rows) if min(p >> 16 for p in line) < 0xc8]
+                self.assertEqual(inked[-1] + 1, base)
+
     def test_symbols_grow_with_the_scale(self):
         size = {}
         for scale in (100, 150, 200):
