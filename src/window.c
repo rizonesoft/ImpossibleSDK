@@ -1253,6 +1253,7 @@ static void detach_window_uia(im_window_state *st) {
     void *ctx = st->uia_ctx;
     st->uia_getobject_fn = NULL;
     st->uia_dispatch_fn = NULL;
+    st->uia_announce_fn = NULL;
     st->uia_detach_fn = NULL;
     st->uia_ctx = NULL;
     fn(ctx);

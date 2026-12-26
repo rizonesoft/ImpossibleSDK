@@ -185,6 +185,7 @@
           "EnumClipboardFormats",
           "GetClipboardData",
           "GetClipboardFormatNameW",
+          "GetClipboardSequenceNumber",
           "OpenClipboard",
           "RegisterClipboardFormatW",
           "SetClipboardData"
