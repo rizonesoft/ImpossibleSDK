@@ -370,6 +370,10 @@ _SITE_STATIC_FILES = frozenset({"404.html", "CNAME", "robots.txt", "sitemap.xml"
 _SITE_DIRS = frozenset({"docs", "img"})
 
 
+def _raise_walk_error(error):
+    raise error
+
+
 def _is_site(path, expected_origin=None):
     path = Path(path)
     sitemap = path / "sitemap.xml"
@@ -387,7 +391,7 @@ def _is_site(path, expected_origin=None):
         if loc.startswith(origin_match[1]):
             rel = loc[len(origin_match[1]):]
             allowed_pages.add("index.html" if rel == "" else (rel + "index.html" if rel.endswith("/") else rel))
-    for root, dirs, files in os.walk(path, followlinks=False):
+    for root, dirs, files in os.walk(path, followlinks=False, onerror=_raise_walk_error):
         base = Path(root)
         rel_root = base.relative_to(path)
         for name in dirs:
@@ -436,7 +440,7 @@ def _snapshot(out):
     if out.is_symlink():
         return ("symlink", os.readlink(out))
     entries = []
-    for root, dirs, files in os.walk(out, followlinks=False):
+    for root, dirs, files in os.walk(out, followlinks=False, onerror=_raise_walk_error):
         dirs.sort()
         files.sort()
         base = Path(root)
@@ -522,7 +526,7 @@ def _recover_locked(out, expected_origin=None):
         backup.rmdir()
         return False
     backup_origin = _site_origin(backup)
-    if not backup_origin or (expected_origin and backup_origin != expected_origin):
+    if not backup_origin or (expected_origin and backup_origin != expected_origin) or not _is_site(backup, backup_origin):
         raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
     if out.exists() or out.is_symlink():
         if out.is_dir() and not out.is_symlink() and not any(out.iterdir()):
@@ -530,7 +534,7 @@ def _recover_locked(out, expected_origin=None):
             backup.rename(out)
             return True
         out_origin = _site_origin(out)
-        if out_origin and out_origin == backup_origin and (not expected_origin or out_origin == expected_origin):
+        if out_origin and out_origin == backup_origin and (not expected_origin or out_origin == expected_origin) and _is_site(out, backup_origin):
             _rm_backup(backup)
             return False
         raise SiteError([f"{out}: conflicts with backup {backup} and is not this site; leaving both intact"])

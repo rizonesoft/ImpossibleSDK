@@ -1174,6 +1174,28 @@ class Website(Program):
             program_site.write({"index.html": "new", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, mixed)
         self.assertEqual((mixed / "keep.txt").read_text(encoding="utf-8"), "user work")
         self.assertEqual((mixed / "index.html").read_text(encoding="utf-8"), "good")
+        self.assertEqual((mixed / "sitemap.xml").read_text(encoding="utf-8"), first["sitemap.xml"])
+        # A mixed backup alongside a valid site must be refused without deleting either directory.
+        mixed_prev = program_site._backup_of(out)
+        program_site.write(first, mixed_prev)
+        (mixed_prev / "keep-prev.txt").write_text("user backup", encoding="utf-8")
+        with self.assertRaisesRegex(program_site.SiteError, "does not belong"):
+            program_site.recover(out, expected_origin=origin)
+        self.assertEqual((mixed_prev / "keep-prev.txt").read_text(encoding="utf-8"), "user backup")
+        self.assertEqual((mixed_prev / "sitemap.xml").read_text(encoding="utf-8"), first["sitemap.xml"])
+        self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "good")
+        shutil.rmtree(mixed_prev)
+        # Directory enumeration errors in os.walk must propagate instead of bypassing ownership/snapshot checks.
+        def failing_walk(_top, followlinks=False, onerror=None):
+            err = PermissionError(13, "denied")
+            if onerror:
+                onerror(err)
+            return iter(())
+        with mock.patch.object(program_site.os, "walk", failing_walk):
+            with self.assertRaises(PermissionError):
+                program_site._is_site(out, origin)
+            with self.assertRaises(PermissionError):
+                program_site._snapshot(out)
         # _lock_out must not call unlock when locking itself fails (preserving the original OSError).
         if os.name == "nt":
             import msvcrt
