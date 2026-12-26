@@ -33,9 +33,9 @@ permissions:
   contents: read
 
 concurrency:
-  # A commit that passed has a queue of its own: a late run of an older one would push the newest out of a common queue.
-  group: program-site-${{ github.ref }}-${{ inputs.commit }}
-  cancel-in-progress: false
+  # One FIFO queue per ref: a late older run never displaces the newest pending publication.
+  group: program-site-${{ github.ref }}
+  queue: max
 
 jobs:
   build:
@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       address: ${{ steps.program.outputs.address }}
+      commit: ${{ steps.program.outputs.checked }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,10 +76,11 @@ jobs:
           if not address:
               print("::notice::app.json names no page.address, so this program has no website yet")
           passed = os.environ["PASSED"]
-          if passed and subprocess.check_output(["git", "-C", "program", "rev-parse", "HEAD"], text=True).strip() != passed:
+          checked = subprocess.check_output(["git", "-C", "program", "rev-parse", "HEAD"], text=True).strip() if (Path("program/.git").exists()) else ""
+          if passed and checked != passed:
               print("::notice::main has moved on since its checks passed, and the run of the newer commit publishes")
               address = ""
-          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"address={address}\ncommit={commit}\n")
+          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"address={address}\ncommit={commit}\nchecked={checked}\n")
           PY
       - uses: actions/checkout@v7
         if: steps.program.outputs.commit != ''
@@ -135,16 +137,16 @@ jobs:
       - name: Main is still the commit that passed
         id: newest
         env:
-          PASSED: ${{ inputs.commit }}
+          CHECKED: ${{ needs.build.outputs.commit }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         shell: bash
         run: |
           now="$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main | cut -f1)"
           test -n "$now"
-          if [ -z "$PASSED" ] || [ "$now" = "$PASSED" ]; then
+          if [ -n "$CHECKED" ] && [ "$now" = "$CHECKED" ]; then
             echo "is=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::main has moved on since its checks passed, and the run of the newer commit publishes"
+            echo "::notice::main has moved on since this build was checked, and the run of the newer commit publishes"
           fi
       - id: deployment
         if: steps.newest.outputs.is == 'yes'
@@ -162,7 +164,7 @@ jobs:
       - name: The live website is this build, byte for byte
         env:
           ADDRESS: ${{ needs.build.outputs.address }}
-          PASSED: ${{ inputs.commit }}
+          CHECKED: ${{ needs.build.outputs.commit }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         shell: bash
         run: |
@@ -170,7 +172,7 @@ jobs:
           python3 SDK/tools/site/live.py same _site --base "$ADDRESS" --wait 600 || code=$?
           [ "$code" = 3 ] || exit "$code"  # 0 is this build, 3 another one, and everything else a look that did not take place
           now="$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main | cut -f1)"
-          if [ -n "$PASSED" ] && [ -n "$now" ] && [ "$now" != "$PASSED" ]; then
+          if [ -n "$CHECKED" ] && [ -n "$now" ] && [ "$now" != "$CHECKED" ]; then
             echo "::notice::a newer commit publishes meanwhile, and its run looks at the live website"
             exit 0
           fi
