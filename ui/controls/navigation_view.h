@@ -116,6 +116,9 @@ typedef struct im_nav_event {
     bool refuse;
 } im_nav_event;
 
+/* What the view says by itself, for the program to translate. */
+typedef enum im_nav_word_id { IM_NAV_WORD_SETTINGS = 0, IM_NAV_WORD_BACK, IM_NAV_WORD_OPEN, IM_NAV_WORD_CLOSE, IM_NAV_WORD_SEARCH, IM_NAV_WORD_MORE, IM_NAV_WORDS } im_nav_word_id;
+
 /* The fonts of the view. They have to live as long as it. */
 typedef struct im_nav_fonts {
     const im_font *body, *semibold;
@@ -172,7 +175,8 @@ struct im_navigation_view {
 
     im_allocator alloc;
     im_nav_fonts fonts;
-    const char *settings_text, *title; /* the program's; settings_text NULL is an English one */
+    const char *title;         /* the program's */
+    const char *words[IM_NAV_WORDS]; /* the program's, or NULL for the English one */
     im_nav_places places;
     im_nav_pane pane;
     im_nav_display display;
@@ -205,7 +209,8 @@ struct im_navigation_view {
     im_nav_motion marking;     /* the mark of the chosen entry */
     uint32_t mark_id;          /* the entry that carries it: the chosen one, or the one that hides it; or 0 */
     im_rect mark, mark_was;    /* where it stands in its list and where it came from, without the scrolling */
-    int mark_list, mark_was_list, mark_depth, mark_was_depth;
+    im_rect plate, plate_was;  /* the plates of those two entries, which their marks do not leave */
+    int mark_list, mark_was_list;
 
     im_nav_part hot, pressed, focus;
     int32_t hot_item, pressed_item, focus_item;
@@ -230,7 +235,9 @@ struct im_navigation_view {
     im_tooltip *tip;           /* the program's, for the names in a closed compact pane; or NULL */
 
     im_peer_tree *peer_tree;
-    im_peer_id peer_id, part_peers[IM_NAV_PART_PAGE + 1], pane_peer, list_peers[IM_NAV_LISTS], popup_peer;
+    im_peer_id peer_id, part_peers[IM_NAV_PART_PAGE], pane_peer, title_peer, list_peers[IM_NAV_LISTS];
+    im_peer_id acting;         /* the peer that a client uses right now: the tree tells of it by itself */
+    bool acting_expands;
 };
 #define IM_NAV_NO_FLYOUT (-1)
 #define IM_NAV_REST (-2)
@@ -257,6 +264,10 @@ bool im_navigation_view_set_lengths(im_navigation_view *ctl, im_fixed compact_fr
 
 /* What the program has in the view. The title is copied by nobody and has to stay. False for a negative size. */
 bool im_navigation_view_set_places(im_navigation_view *ctl, const im_nav_places *places, const char *title, uint32_t now_ms);
+
+/* What the view says by itself, in the language of the program: `words` has IM_NAV_WORDS of them, by their numbers, and NULL is the English one.
+   They are copied by nobody and have to stay. */
+void im_navigation_view_set_words(im_navigation_view *ctl, const char *const *words, uint32_t now_ms);
 
 /* Which of its own buttons the view shows, and whether there is a way back. */
 void im_navigation_view_set_buttons(im_navigation_view *ctl, bool back, bool back_enabled, bool toggle, bool settings, uint32_t now_ms);

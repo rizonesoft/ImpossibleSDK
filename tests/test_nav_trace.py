@@ -68,10 +68,11 @@ class View:
             raise AssertionError(f"the driver ended with {self.pipe.wait(60)} at {words}")
         self.is_ = json.loads(line)
         self.events += self.is_["events"]
+        self.heard += self.is_.get("heard", [])
         return self.is_
 
     def start(self, name):
-        self.events, self.name = [], name
+        self.events, self.heard, self.name = [], [], name
         self("new")
         self.entries = counted() if name.startswith("overflow") else long() if name.startswith("long") else filled()
         self.rich = "rich" in name or name.startswith(("keys Left", "keys LeftCompact", "keys Top", "keys minimal", "mouse", "told", "right to left"))
@@ -99,7 +100,7 @@ class View:
             number = self.numbers.setdefault(one["name"], len(self.numbers) + 1)
             self.names[number] = one["name"]
             self.say("add", number, KINDS[one["kind"]], depth, int(footer), int(one["disabled"]), int(one.get("not_chosen", False)), ord(one["letter"]) if one["letter"] else 0,
-                     -1 if one["badge"] is None else one["badge"], one["text"].encode().hex() or "-")
+                     -1 if one["badge"] is None else one["badge"], one["text"].encode().hex() or "-", one["name"].encode().hex())
             for child in one["children"]:
                 add(child, depth + 1, footer)
         for one in self.entries:
@@ -149,7 +150,7 @@ class View:
 
     def do(self, what):
         """One step of the recording. A word that is not known here is an error."""
-        self.events, self.before, self.earlier = [], getattr(self, "step", None), getattr(self, "before", None)
+        self.events, self.heard, self.before, self.earlier = [], [], getattr(self, "step", None), getattr(self, "before", None)
         self.step = what
         if what in ("start", "always"):
             if what == "always":
@@ -417,6 +418,32 @@ def ordered(events):
     return "; ".join(pane + [e for e in events if not e.startswith("Pane")])
 
 
+# What a client reads of a thing when nothing else is said, and the patterns of ours by their bits.
+PLAIN = {"enabled": True, "focusable": False, "at": -1, "of": -1, "level": -1, "landmark": "None", "selected": None, "expand": None}
+OURS = {1 << 0: "Invoke", 1 << 4: "ExpandCollapse", 1 << 5: "Selection", 1 << 6: "SelectionItem", 1 << 7: "Scroll"}
+
+
+def outline(node, depth=0):
+    """The tree of a client, a line for each thing. Left out are what the program has in the view, and what is there only because WinUI is made of
+    panels: a group around the entries inside an entry, the viewport of a row at the top, the bars, which the scroll view tests, and the light-dismiss
+    layer of SplitView, for which the button of the pane does the same."""
+    if node is None or node["id"] in ("Search", "Inside", "LightDismiss") or node["type"] == "ScrollBar" or node["type"] == "Text" and not node["id"]:
+        return []
+    through = node["id"] == "NavigationViewItemMenuItemsHost" or node["type"] == "Pane" and not node["id"]
+    patterns = node["patterns"]
+    if isinstance(patterns, int):
+        patterns = [word for bit, word in OURS.items() if patterns & bit]
+    patterns = "+".join(sorted(set(patterns) - {"Text", "Window", "ScrollItem"}))
+    said = dict(node, landmark={0: "None", 4: "Navigation"}.get(node["landmark"], node["landmark"]))
+    more = " ".join(f"{key}={said[key]}" for key, plain in PLAIN.items() if said.get(key, plain) != plain)
+    name = "" if node["type"] == "Pane" else node["name"]
+    kind = node["cls"].rpartition(".")[2].replace("ScrollViewer", "ScrollView")  # ours is the newer one of the two
+    lines = [] if through else [f"{'  ' * depth}{node['type']} {name!r} #{node['id']} .{kind} {patterns} {more}".rstrip()]
+    for child in node["children"] or []:
+        lines += outline(child, depth + (not through))
+    return lines
+
+
 class NavigationTraceTests(unittest.TestCase):
     alone = "it plays an hour of recorded steps"
 
@@ -487,6 +514,26 @@ class NavigationTraceTests(unittest.TestCase):
         self.assertEqual(wrong[:40], [], f"{len(wrong)} differences in {steps} steps")
         self.assertEqual([MEANT[k] for k in range(len(MEANT)) if k not in used], [], "nothing needs these any more")
         self.assertEqual(steps, sum(len(case["steps"]) for case in self.trace["cases"]))
+
+    def test_a_client_reads_the_tree_that_winui_told(self):
+        cases = [case for case in self.trace["cases"] if case["name"].startswith("told")]
+        self.assertEqual(len(cases), 3)
+        for case in cases:
+            view = View(self.exe)
+            view.start(case["name"])
+            self.assertTrue(view("peers")["done"])
+            for number, step in enumerate(case["steps"]):
+                if number:
+                    view.do(step["what"])
+                if not step.get("more"):
+                    continue
+                view.say("tell")
+                view.pipe.stdin.flush()
+                own = json.loads(view.pipe.stdout.readline())
+                if own["children"] and own["children"][-1]["type"] == "Pane":
+                    own["children"].pop()  # the flyout, which the recorder did not look into: it is another window there
+                self.assertEqual(outline(own), outline(step["more"]), f"{case['name']}, step {number}: {step['what']}")
+            self.assertEqual(view.close(), 0)
 
 
 if __name__ == "__main__":
