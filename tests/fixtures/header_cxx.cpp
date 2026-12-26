@@ -72,6 +72,7 @@
 #include "gesture.h"
 #include "glyphs.h"
 #include "gpos.h"
+#include "navigation_view_internal.h"
 #include "number.h"
 #include "paragraph.h"
 #include "caret.h"

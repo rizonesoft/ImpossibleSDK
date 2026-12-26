@@ -243,6 +243,7 @@ struct im_navigation_view {
     im_gesture_recognizer gesture;
     uint32_t turn;             /* counts what changes the choice or the pane, so that a call sees that its listener did */
     uint32_t pane_turn;        /* counts what opens, closes or moves the pane, for the same reason */
+    bool unsaid;               /* a pane that closes has yet to tell of it, for the lists in it come first */
     bool closing;              /* a listener hears that the pane is about to close; opening it then keeps it */
     uint32_t clock;
     bool *ended;
@@ -354,9 +355,10 @@ uint32_t im_navigation_view_focused(const im_navigation_view *ctl);
 /* Go on to now_ms. True while something moves, so that the caller asks for the next frame. */
 bool im_navigation_view_step(im_navigation_view *ctl, uint32_t now_ms);
 
-/* Paint the view without what the program has in it, and then, over everything else, its open pane and its flyout. An open pane that lies over the
-   page is part of the second one. False when something could not be drawn. */
+/* Paint the view without what the program has in it, and without a pane that lies over the page. False when something could not be drawn. */
 bool im_navigation_view_draw(im_navigation_view *ctl, im_surface *surface, uint32_t now_ms);
+
+/* After that and over everything else: a pane that lies over the page, and the flyout. False when something could not be drawn. */
 bool im_navigation_view_draw_over(im_navigation_view *ctl, im_surface *surface, uint32_t now_ms);
 
 /* Create or return the automation peer: WinUI's tree, a Custom with the Selection pattern and its buttons, lists and entries. */

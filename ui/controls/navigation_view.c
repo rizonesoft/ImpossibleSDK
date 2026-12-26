@@ -706,6 +706,12 @@ im_fixed im_nav_page_shift(const im_navigation_view *ctl, uint32_t now_ms) {
 /* The pane has come to where it went. */
 static bool arrived(im_navigation_view *ctl) {
     if (!ctl->moving.on) return true;
+    if (ctl->unsaid) { /* a listener of the lists that close with the pane has moved it on before it could tell of itself */
+        const uint32_t mine = ctl->pane_turn;
+        ctl->unsaid = false;
+        if (!tell_of(ctl, IM_NAV_PANE_CLOSING, 0)) return false;
+        if (mine != ctl->pane_turn || !ctl->moving.on) return true;
+    }
     ctl->moving.on = false;
     return tell_of(ctl, ctl->open ? IM_NAV_PANE_OPENED : IM_NAV_PANE_CLOSED, 0);
 }
@@ -759,6 +765,7 @@ static bool open_pane(im_navigation_view *ctl, uint32_t now_ms) {
     const uint32_t mine = ++ctl->pane_turn;
     const im_fixed from = im_nav_pane_width(ctl, now_ms);
     ctl->open = true; /* before it is told, so that a listener can close it */
+    ctl->unsaid = false;
     ctl->kept_shut = false;
     ctl->stale = true;
     set_out(ctl, from, now_ms);
@@ -800,6 +807,7 @@ static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
     mine = ++ctl->pane_turn;
     const im_fixed from = im_nav_pane_width(ctl, now_ms);
     ctl->open = false;
+    ctl->unsaid = must;
     ctl->stale = true;
     set_out(ctl, from, now_ms);
     for (int32_t i = 0; i < ctl->count; i = ctl->items[i].end) {
@@ -814,7 +822,10 @@ static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
         i = im_nav_root(ctl, im_nav_find(ctl, id));
         if (i < 0) break;
     }
-    if (must && mine == ctl->pane_turn && !tell_of(ctl, IM_NAV_PANE_CLOSING, 0)) return false;
+    if (ctl->unsaid && mine == ctl->pane_turn) {
+        ctl->unsaid = false;
+        if (!tell_of(ctl, IM_NAV_PANE_CLOSING, 0)) return false;
+    }
     return mine != ctl->pane_turn || ctl->moving.ms || arrived(ctl);
 }
 
@@ -1277,7 +1288,7 @@ static im_nav_part part_at(const im_navigation_view *ctl, im_fixed x, im_fixed y
             *item = ctl->lists[l].rows[r];
             *list = l;
             const im_rect c = im_nav_row_parts(ctl, l, r).chevron;
-            *chevron = !across(ctl, l) && !empty(c) && contains(c, x, y);
+            *chevron = !across(ctl, l) && !empty(c) && contains(finger ? im_touch_target(c, least) : c, x, y);
             return IM_NAV_PART_ITEM;
         }
     }

@@ -3724,7 +3724,7 @@ class ReferenceHarness(unittest.TestCase):
         tpl = ROOT / "ui/template_data.c"
         compiled = check_pkg.parse_compiled_templates(tpl)
         self.assertEqual(compiled["DefaultTitleBarStyle"]["target"], "controls:TitleBar")
-        targets = {entry["target"].removeprefix("controls:") for entry in compiled.values()}
+        targets = {check_pkg.package_target(entry) for entry in compiled.values()}
         package = {"missing_controls": []}
         check_pkg.verify_missing_controls(package, tpl, pkg_target_types=targets)
         with self.assertRaisesRegex(check_pkg.PackageDrift, "TitleBar.*absent"):
@@ -11599,6 +11599,15 @@ class ControlsContractTests(unittest.TestCase):
                 check_control._run_control_unittest(hangs)
             time.sleep(4)
             self.assertFalse(late.exists(), "a process that the tests started outlives them")
+
+    def test_what_the_tests_of_a_control_build_for_all_of_them_is_there(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            tests = Path(folder, "test_control_built.py")
+            tests.write_text("import unittest\ndef setUpModule():\n    global EXE\n    EXE = 1\n"
+                             "class T(unittest.TestCase):\n    def test_a(self): self.assertEqual(EXE, 1)\n", encoding="utf-8")
+            self.assertEqual(check_control._run_control_unittest(tests), (True, {"_im_checked_control_test.T.test_a"}, set(), 0, 0))
 
     def test_the_tests_of_a_control_end_with_the_proof(self):
         sys.path.insert(0, str(ROOT / "tools"))

@@ -286,6 +286,7 @@ if spec is None or spec.loader is None:
     print(json.dumps({"ok": False, "passed": [], "failed": [], "skipped": 0, "errors": 1}))
     sys.exit(0)
 mod = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = mod  # unittest looks there for setUpModule
 try:
     spec.loader.exec_module(mod)
 except BaseException:

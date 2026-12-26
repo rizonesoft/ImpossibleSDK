@@ -29,9 +29,15 @@ def setUpModule():
 class View(trace.View):
     """The view of the recordings, with short words for what the tests here do."""
 
+    listened, every = (), []  # the acts of the listener, and all that was told, where `events` is what the last step told
+
     def __call__(self, *words):
         """Nothing is asked of a view that has ended."""
-        return self.is_ if words[0] not in ("new", "words") and hasattr(self, "is_") and not self.is_["alive"] else super().__call__(*words)
+        if words[0] not in ("new", "words") and hasattr(self, "is_") and not self.is_["alive"]:
+            return self.is_
+        super().__call__(*words)
+        self.every += self.is_["events"]
+        return self.is_
 
     def at(self, name, dx=20, dy=18):
         x, y, *_ = self.of(name)
@@ -53,7 +59,12 @@ class View(trace.View):
         self("keyup", trace.KEYS[key], bits)
         return used
 
+    def again(self):
+        """Listen as before, from the first act on."""
+        self.listen(*self.listened)
+
     def listen(self, *acts):
+        self.listened = acts
         for n, (kind, act, *of) in enumerate(acts):
             self("also" if n else "listen", kind, act, *of or [0])
 
@@ -95,7 +106,7 @@ class Picture:
 
 def state(view):
     """What stands, without what one call told."""
-    return {k: v for k, v in view.is_.items() if k not in ("used", "done", "events", "heard", "now", "refused")}
+    return {k: v for k, v in view.is_.items() if k not in ("used", "done", "events", "heard", "now", "refused", "left")}
 
 
 class Navigation(unittest.TestCase):
@@ -125,7 +136,7 @@ def acts():
         (INVOKED, "mouse Top", lambda v: (v.click("Mail"), v("time", 400), v.click("Inbox"))),
         (CHOSEN, "keys Left", lambda v: v.click("Home")),
         (CHOSEN, "keys Left", lambda v: v("choose", v.n("Home"))),
-        (CHOSEN, "keys Left", lambda v: (v("listen", -1, 0), v("choose", v.n("Home")), v("listen", CHOSEN, END), v("set", 0))),
+        (CHOSEN, "keys Left", lambda v: (v("listen", -1, 0), v("choose", v.n("Home")), v.again(), v("set", 0))),
         (CHOSEN, "keys Left", lambda v: v("ask", "select", b"Home".hex())),
         (CHOSEN, "overflow", lambda v: (v("place", *AT, 400, 300), v.click("TopNavOverflowButton"), v("time", 400), v.click("Item8"))),
         (EXPANDING, "keys Left", lambda v: v.click("Mail")),
@@ -178,6 +189,87 @@ class Listeners(Navigation):
                 self.assertTrue(view("new")["done"], "all of it was given back")
                 seen.add(kind)
         self.assertEqual(seen, set(range(11)))
+
+    def holds(self, view):
+        """What the events told, one after the other, leads to what stands now."""
+        chosen, open_, listed = None, None, {}
+        for kind, of, before, *_ in view.every:
+            if kind == "SelectionChanged":
+                if chosen is not None:
+                    self.assertEqual(before, chosen, "each choice goes on from the one before it")
+                self.assertNotEqual(of, before)
+                chosen = of
+            elif kind in ("Expanding", "Collapsed"):
+                self.assertNotEqual(listed.get(of), kind, "an entry does not open twice")
+                listed[of] = kind
+            elif kind in ("PaneOpened", "PaneClosed"):
+                self.assertEqual(open_, {"PaneOpened": "PaneOpening", "PaneClosed": "PaneClosing"}[kind], "a pane has begun what it ends")
+                open_ = kind
+            elif kind == "PaneOpening":
+                self.assertNotEqual(open_, kind)
+                open_ = kind
+            elif kind == "PaneClosing":  # again when the first one was given up
+                open_ = kind
+        if chosen is not None:
+            self.assertEqual(view.is_["selected"], chosen)
+        if open_ and not view.is_["top"]:
+            self.assertIn(open_, ("PaneOpened", "PaneClosing") if view.is_["open"] else ("PaneClosed",), "a pane that stays has only been about to close")
+        for of, kind in listed.items():
+            if str(of) in view.is_["items"]:
+                self.assertEqual(view.is_["items"][str(of)]["expanded"], int(kind == "Expanding"), view.names[of])
+        self.assertEqual(sum(one.get("selected") is True for one in self.all_of(view.tree())), int(view.chosen() is not None and str(view.is_["selected"]) in view.is_["items"]))
+
+    def all_of(self, node):
+        yield node
+        for child in node["children"] or []:
+            yield from self.all_of(child)
+
+    def test_each_event_can_change_the_view_and_the_event_of_that_change_too(self):
+        """Other entries, another choice, a pane that opens, closes or stands elsewhere: in an event of each kind, and in the event that this raises."""
+        view, ran = self.view(peers=True), set()
+        def changes(plain):
+            return {
+                "entries": [(ENTRIES, 1)], "choice": [(CHOOSE, plain)], "opens": [(TURN, 1)], "closes": [(TURN, 0)], "top": [(PANE, PANES["Top"])], "minimal": [(PANE, PANES["LeftMinimal"])],
+                "choice, entries": [(CHOOSE, plain), (CHOSEN, ENTRIES, 1)], "choice, top": [(CHOOSE, plain), (CHOSEN, PANE, PANES["Top"])],
+                "opens, choice": [(TURN, 1), (OPENING, CHOOSE, plain)], "closes, choice": [(TURN, 0), (CLOSING, CHOOSE, plain)], "closes, entries": [(TURN, 0), (CLOSING, ENTRIES, 1)],
+                "minimal, entries": [(PANE, PANES["LeftMinimal"]), (DISPLAY, ENTRIES, 1)], "minimal, choice": [(PANE, PANES["LeftMinimal"]), (DISPLAY, CHOOSE, plain)],
+                "expanded, closes": [(PANE, PANES["Left"]), (DISPLAY, TURN, 0)]}
+
+        names = list(changes(0))
+        first_of = {}
+        for number, (kind, name, act) in enumerate(acts()):
+            whole = first_of.setdefault(kind, number) == number or number in (4, 9)  # every change for one act of a kind, and for the lists at the top; one for each other
+            for change in names if whole else [names[number % len(names)]]:
+                with self.subTest(NAMES[kind], act=number, change=change):
+                    self.assertTrue(view("new")["done"], "all of it was given back")
+                    view.start(name)
+                    view("peers")
+                    home, plain = ("Item1", "Item3") if name == "overflow" else ("Home", "Plain")
+                    first, *then = changes(view.n(plain))[change]
+                    view.listen((kind, *first), *then)
+                    view.events, view.every = [], []
+                    try:
+                        act(view)
+                    except KeyError:  # the change took away what the act goes on with
+                        pass
+                    view("time", 1400)
+                    self.assertTrue(view.is_["alive"])
+                    done = view.is_["left"] == 0
+                    if done:
+                        ran.add((kind, change))
+                        if "choice" in change and "entries" not in change:
+                            self.assertEqual(view.chosen(), plain)
+                        if "entries" in change:
+                            self.assertLessEqual(set(view.is_["items"]), {str(view.n(home)), str(SETTINGS)})
+                            self.assertIn(view.chosen(), (None, home, "SettingsItem"))
+                            self.assertLessEqual({one["id"] for one in items(view.tree())}, {home, "SettingsItem"})
+                        if "top" in change:
+                            self.assertEqual(view.is_["top"], 1)
+                        if "minimal" in change:
+                            self.assertEqual((view.is_["top"], trace.MODES[view.is_["mode"]]), (0, "Minimal"))
+                    self.holds(view)
+        self.assertEqual({(kind, change) for kind in range(11) for change in names if ", " not in change} - ran, set())
+        self.assertEqual([change for change in names if not any(other == change for _, other in ran)], [], "each second change was made")
 
     def test_the_view_can_end_when_a_client_hears_of_it(self):
         for n, (_, name, act) in enumerate(acts()):
@@ -381,11 +473,8 @@ class Rows(Navigation):
         for k in range(1100):
             view.say("add", k + 1, 0, k, 0, 0, 0, 65 if k % 2 else 0, -1, b"Deep".hex(), b"deep".hex())
         self.assertTrue(view("set")["done"])
-        for k in range(1099):
-            view.say("expand", k + 1, 1)
-        view.pipe.stdin.flush()
-        for k in range(1099):
-            self.assertIn('"done": 1', view.pipe.stdout.readline())
+        for k in range(1099):  # one at a time: a pipe of Windows holds few answers that nobody has read
+            self.assertTrue(view("expand", k + 1, 1)["done"])
         for mode, scale in (("Left", 100), ("LeftCompact", 300), ("Top", 200), ("Left", 300)):
             with self.subTest(mode, scale=scale):
                 view("place", *AT, 700, 560, scale)
@@ -715,33 +804,68 @@ class Peers(Navigation):
 
 
 class Touch(Navigation):
-    def parts(self, view):
-        """Every button, entry and chevron with its place."""
-        for name in ("NavigationViewBackButton", "TogglePaneButton", "PaneAutoSuggestButton", "TopNavOverflowButton"):
-            try:
-                yield name, view.of(name)
-            except KeyError:
-                pass
+    BUTTONS = {"NavigationViewBackButton": BACK, "TogglePaneButton": TOGGLE, "PaneAutoSuggestButton": SEARCH_BUTTON, "TopNavOverflowButton": trace.OVERFLOW}
+
+    def targets(self, view):
+        """Every button, entry and chevron that is on: what a finger presses there, and its place."""
+        for name, part in self.BUTTONS.items():
+            if place := view.is_["parts"].get({"NavigationViewBackButton": "back", "TogglePaneButton": "toggle", "PaneAutoSuggestButton": "search_button", "TopNavOverflowButton": "overflow"}[name]):
+                yield name, (part, 0, 0), place
         for number, one in view.is_["items"].items():
-            if "text" in one or "icon" in one:
-                yield view.names[int(number)], one["row"]
+            name = view.names[int(number)]
+            x, y, w, h = one["row"]
+            place = view.is_["parts"][("menu", "footer", "flyout")[one["list"]]]
+            if name in ("Off", "Group") or not ("text" in one or "icon" in one) or y < place[1] or y + h > place[1] + place[3]:
+                continue
+            yield name, (ITEM, int(number), 0), one["row"]
+            if "chevron" in one and not view.is_["top"]:
+                yield f"the chevron of {name}", (ITEM, int(number), 1), one["chevron"]
 
     def test_a_finger_has_40_units_everywhere(self):
+        """At each corner of 40 x 40 units around its middle a finger presses that very thing, and at one of them it does what it does in the middle."""
+        def does(view, at, what="@"):
+            view.pointer(what + "down", *at)
+            view.events = []
+            view.pointer(what + "up", *at)
+            view("time", 700)
+            return want, view.told(), view.chosen(), view.is_["open"], sorted((number, one["expanded"]) for number, one in view.is_["items"].items())
+
+        view, seen = self.view(), set()
+
+        def fresh(name, density):
+            self.assertTrue(view("new")["done"])
+            view.start(name)
+            self.assertTrue(view("density", density)["done"])
+            view("expand", view.n("Mail"), int(name != "mouse LeftCompact" and "Top" not in name))
+            view("time", 700)
+
         for density in (0, 1):
-            for name in ("mouse Left", "mouse LeftCompact", "mouse Top"):
-                view = self.view(name)
-                self.assertTrue(view("density", density)["done"])
-                for part, (x, y, w, h) in list(self.parts(view)):
-                    if part in ("Off", "Group"):
-                        continue
-                    with self.subTest(name, part=part, density=density):
-                        middle, half_w, half_h = (x + w / 2, y + h / 2), max(w, 40) / 2 - .5, max(h, 40) / 2 - .5
-                        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                            at = middle[0] + dx * half_w, middle[1] + dy * half_h
+            for name in ("mouse Left", "mouse LeftCompact", "mouse Top", "keys minimal"):
+                fresh(name, density)
+                targets = list(self.targets(view))
+                for thing, want, (x, y, w, h) in targets:
+                    middle, half_w, half_h = (x + w / 2, y + h / 2), max(w, 40) / 2 - .5, max(h, 40) / 2 - .5
+                    if chevron := next((place for _, other, place in targets if other == (*want[:2], 1) != want), None):  # it has the far end of the row
+                        middle, half_w = ((x + chevron[0]) / 2, y + h / 2), (chevron[0] - x) / 2 - .5
+                    seen.add(want[0] * 10 + want[2])
+                    corners = [(middle[0] + dx * half_w, middle[1] + dy * half_h) for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+                    with self.subTest(name, thing=thing, density=density):
+                        pressed = []
+                        for at in (middle, *corners):
                             view.pointer("@down", *at)
-                            pressed = view.is_["pressed"]
+                            pressed.append((view.is_["pressed"], *view.is_["under"]))
                             view.pointer("@cancel", *at)
-                            self.assertNotEqual(pressed, 0, (dx, dy))
+                        # Where the targets of two buttons meet, each has all of its own place.
+                        self.assertEqual(pressed, [next((other for _, other, (a, b, c, d) in targets if other[0] != ITEM and a <= at[0] < a + c and b <= at[1] < b + d), want) for at in (middle, *corners)])
+                        if not density:
+                            done = []
+                            for at in (middle, corners[len(seen) % 4]):
+                                fresh(name, density)
+                                done.append(does(view, at))
+                            fresh(name, density)
+                            self.assertEqual(*done)
+                            self.assertNotEqual(done[0], (want, *does(view, (690, 550))[1:]), "a finger does something there")
+        self.assertEqual(seen, {BACK * 10, TOGGLE * 10, SEARCH_BUTTON * 10, trace.OVERFLOW * 10, ITEM * 10, ITEM * 10 + 1})
 
     def test_what_is_not_a_click_presses_nothing(self):
         view = self.view()

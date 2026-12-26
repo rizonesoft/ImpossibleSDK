@@ -183,7 +183,7 @@ static bool brief; /* say only the entries that are in view */
 
 static void say_all(bool used, bool done) {
     printf("{\"used\": %d, \"done\": %d, \"events\": [%s], \"now\": %u, \"alive\": %d", used, done, events, now, alive);
-    printf(", \"refused\": %d", refused);
+    printf(", \"refused\": %d, \"left\": %d", refused, act_count - act_next);
     refused = 0;
     if (with_peers) printf(", \"heard\": [%s]", said);
     if (with_tip) printf(", \"tip\": [\"%s\", %d]", tip.text ? tip.text : "", tip.is_open);
@@ -191,8 +191,9 @@ static void say_all(bool used, bool done) {
         puts("}");
         return;
     }
-    printf(", \"mode\": %d, \"open\": %d, \"top\": %d, \"selected\": %u, \"mark\": %u, \"focus\": [%d, %u], \"seen\": %d, \"hot\": [%d, %d], \"pressed\": %d, \"pane\": %.3f, \"parts\": {", (int)nav.display, nav.open, im_nav_top(&nav), im_navigation_view_chosen(&nav), nav.mark_id,
-           nav.has_focus ? (int)nav.focus : -1, im_navigation_view_focused(&nav), nav.focus_seen, (int)nav.hot, (int)nav.hot_item, (int)nav.pressed, im_nav_pane_width(&nav, now) / 65536.0);
+    printf(", \"mode\": %d, \"open\": %d, \"top\": %d, \"selected\": %u, \"mark\": %u, \"focus\": [%d, %u], \"seen\": %d, \"hot\": [%d, %d], \"pressed\": %d, \"under\": [%u, %d], \"pane\": %.3f, \"parts\": {", (int)nav.display, nav.open, im_nav_top(&nav), im_navigation_view_chosen(&nav), nav.mark_id,
+           nav.has_focus ? (int)nav.focus : -1, im_navigation_view_focused(&nav), nav.focus_seen, (int)nav.hot, (int)nav.hot_item, (int)nav.pressed,
+           nav.pressed == IM_NAV_PART_ITEM && nav.pressed_item >= 0 ? nav.items[nav.pressed_item].id : 0u, nav.pressed_chevron, im_nav_pane_width(&nav, now) / 65536.0);
     const im_nav_parts *p = &nav.parts;
     say_rect("pane", p->pane), say_rect("back", p->back), say_rect("toggle", p->toggle), say_rect("title", p->title), say_rect("search", p->search), say_rect("search_button", p->search_button);
     say_rect("custom", p->custom), say_rect("foot", p->foot), say_rect("items", p->items), say_rect("line", p->line), say_rect("overflow", p->overflow), say_rect("content", p->content);
@@ -248,6 +249,13 @@ static bool paint(const im_palette *palette, im_fixed scale, const char *path, c
 
 static int by_size(const void *a, const void *b) { return *(const long *)a < *(const long *)b ? -1 : *(const long *)a > *(const long *)b; }
 
+/* Windows counts the time of a process in steps of 15.6 ms. */
+#ifdef _WIN32
+#define COST_CLOCK CLOCK_MONOTONIC
+#else
+#define COST_CLOCK CLOCK_PROCESS_CPUTIME_ID
+#endif
+
 /* What a user does with a pane, each with the frame that shows it, or that frame alone: the median of 20 in microseconds of the processor, after 5
    that are not counted. 0 is a key, 1 a step of the wheel, 2 another width, 3 the way to an entry out of sight and 4 a frame. */
 static long cost(int what, const im_palette *palette, im_fixed scale, im_rect bounds) {
@@ -262,7 +270,7 @@ static long cost(int what, const im_palette *palette, im_fixed scale, im_rect bo
     for (int n = -5; n < 20; n++) {
         struct timespec from, to;
         now += 16;
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &from);
+        clock_gettime(COST_CLOCK, &from);
         if (what == 0) (void)im_navigation_view_on_event(&nav, &(im_input_event){.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN, .timestamp_ms = now}, scale);
         if (what == 1) (void)im_navigation_view_on_event(&nav, &(im_input_event){.kind = IM_INPUT_POINTER_WHEEL, .wheel_dy = n & 8 ? 120 : -120, .timestamp_ms = now,
                                                                                 .dev_x = nav.bounds.left + 100 * IM_ONE, .dev_y = nav.bounds.top + 200 * IM_ONE}, scale);
@@ -270,7 +278,7 @@ static long cost(int what, const im_palette *palette, im_fixed scale, im_rect bo
         if (what == 3 && !im_navigation_view_focus(&nav, IM_NAV_PART_ITEM, n & 1 ? first : last, true, now)) return -1;
         (void)im_navigation_view_step(&nav, now);
         if (!im_navigation_view_draw(&nav, &surface, now) || !im_navigation_view_draw_over(&nav, &surface, now)) return -1;
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &to);
+        clock_gettime(COST_CLOCK, &to);
         if (n >= 0) took[n] = (to.tv_sec - from.tv_sec) * 1000000L + (to.tv_nsec - from.tv_nsec) / 1000;
     }
     im_layer_destroy(&layers);

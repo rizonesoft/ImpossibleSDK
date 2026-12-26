@@ -50,6 +50,7 @@ class View:
 
     def __init__(self, exe):
         self.pipe = private_desktop.popen([str(exe), str(ROOT / "fonts" / "selawk.ttf"), str(ROOT / "fonts" / "selawksb.ttf")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.pipe.stdout.reconfigure(encoding="utf-8")  # Windows reads a pipe in the code page of the user
         self.numbers, self.names = {"SettingsItem": SETTINGS}, {SETTINGS: "SettingsItem"}
 
     def close(self):
@@ -314,11 +315,14 @@ class View:
                 look[f"{name}.SelectionIndicator"] += " opacity 0"
             if number != SETTINGS and self.find(name)["disabled"] and not is_["top"] and f"{name}.LayoutRoot" in look:
                 look[f"{name}.LayoutRoot"] += " opacity 0.3"
-        for own, there in PARTS.items():
-            if own in is_["parts"] and (own not in ("menu", "footer") or not is_["top"]):
+        for own, there in (PARTS | (TOP if is_["top"] else LEFT)).items():
+            if own in is_["parts"]:
                 if own == "back" and is_["mode"] == 0 and is_["open"]:
                     there = "NavigationViewCloseButton"  # another button in the same place there
                 look[there] = place(is_["parts"][own])
+                if own == "line":  # it is drawn in the middle of its room
+                    x, y, w, h = is_["parts"][own]
+                    look[f"{there}.SeparatorLine"] = place([x, y + 3, w, 1])
         if self.name.startswith("right"):  # the recording counts from the right edge there
             for thing, what in look.items():
                 at = what.split()
@@ -329,7 +333,10 @@ class View:
 
 
 PARTS = {"back": "NavigationViewBackButton", "toggle": "TogglePaneButton", "title": "PaneTitleTextBlock", "search_button": "PaneAutoSuggestButton", "overflow": "TopNavOverflowButton", "page": "Page",
-         "menu": "MenuItemsScrollViewer", "footer": "FooterItemsScrollViewer", "line": "VisualItemsSeparator", "items": "ItemsContainerGrid"}
+         "line": "VisualItemsSeparator", "content": "ContentRoot", "header": "HeaderContent", "popup": "FlyoutRootGrid"}
+# WinUI has two of these, one for a pane at the side and one for a pane at the top; the one that is not used keeps the place that it had last.
+LEFT = {"menu": "MenuItemsScrollViewer", "footer": "FooterItemsScrollViewer", "items": "ItemsContainerGrid", "pane": "PaneRoot", "search": "PaneAutoSuggestBoxPresenter", "custom": "PaneCustomContentBorder", "foot": "FooterContentBorder"}
+TOP = {"menu": "TopNavMenuItemsHost", "footer": "TopFooterMenuItemsHost", "pane": "TopNavArea", "search": "TopPaneAutoSuggestBoxPresenter", "custom": "PaneCustomContentOnTopPane", "foot": "PaneFooterOnTopPane"}
 
 
 def place(r):
@@ -379,11 +386,14 @@ def told(events, names):
 CASES = {"places Left": 18, "places Left rich": 18, "places LeftCompact": 19, "places LeftCompact rich": 19, "places LeftMinimal": 19, "places LeftMinimal rich": 19, "places Top": 8,
          "places Top rich": 8, "widths": 14, "widths rich": 14, "widths opened": 14, "modes": 17, "keys Left": 47, "keys LeftCompact": 47, "keys Top": 47, "keys minimal": 14, "keys in a top list": 9,
          "mouse Left": 19, "mouse LeftCompact": 15, "mouse Top": 9, "refused": 21, "overflow none": 34, "overflow Item6": 35, "moves Left": 14, "moves the pane": 9, "moves Top": 8,
-         "moves the items": 3, "told Left": 8, "told LeftCompact": 8, "told Top": 7, "long open": 21, "long closed": 21, "widths Left": 7, "widths LeftCompact": 7, "widths LeftMinimal": 7,
+         "moves out of the rest at the Top": 5, "moves the items": 3, "told Left": 8, "told LeftCompact": 8, "told Top": 7, "long open": 21, "long closed": 21, "widths Left": 7, "widths LeftCompact": 7, "widths LeftMinimal": 7,
          "widths Top": 7, "right to left Left": 12, "right to left LeftCompact": 12, "right to left LeftMinimal": 12, "right to left Top": 12, "ends elsewhere": 6}
 
-# Parts of the recording that the view has no part for: what they are made of stands above, or draws nothing.
-LEFT_OUT = {"PaneHeaderContentBorder", "ContentRoot", "ContentGrid", "HeaderContent", "ShadowCaster", "LightDismissLayer", "FlyoutRootGrid", "FlyoutContentGrid", "TopNavArea", "TopNavGrid"}
+# Every name of the recording is compared but these, for which the view has no part.
+LEFT_OUT = {
+    "PaneContentGrid": "a panel that draws nothing, around the parts of the pane", "PaneHeaderContentBorder": "the same", "PaneTitleHolder": "the same, around the title", "AutoSuggestArea": "the same, around the search box",
+    "TopNavGrid": "the same, in the pane at the top", "FlyoutContentGrid": "the same, in the flyout", "ContentGrid": "the same, in one of the entries",
+    "ShadowCaster": "it draws only the shadow, which the films show", "LightDismissLayer": "it draws nothing, and is what a click beside the pane falls on"}
 
 # Where the view does something else, and means to: cases, steps (None for all), things, what stands there, why. A rule that nothing needs any more fails the test.
 # Each value of ours that a rule lets through stands in tests/fixtures/nav_meant.json, by case, step and thing: another one, one more and one that is
@@ -392,7 +402,12 @@ MEANT = [
     (".*", (0, 0), "EVENTS", "DisplayModeChanged .*|", "a new view tells how it stands, and not that a pane closed which was never open"),
     (".*", None, "focus", "Other", "a view that the program opens or fills takes the focus from nobody"),
     (".*", None, "MenuItemsScrollViewer", r"0 \d+ 320 2[78]6", "the heights are shared out again as soon as a list opens or closes; WinUI waits for another reason, and has no line until then"),
-    (".*", None, "VisualItemsSeparator", "0 432 320 8|away", "the same"),
+    (".*", None, r"VisualItemsSeparator(\.SeparatorLine)?", "0 432 320 8|0 435 320 1|away", "the same"),
+    (".*", None, "PaneCustomContentOnTopPane", "away", "the program has nothing there, and WinUI measures the room that is free"),
+    ("keys in a top list|overflow .*|moves out of the rest at the Top", None, "FlyoutRootGrid", r"\d+ 48 \d+ \d+", "the list of the rest is another flyout in WinUI, of which the recorder has only the entries"),
+    ("(places|told) LeftCompact.*", (7, 18), "FlyoutRootGrid", "away", "the flyout of a closed pane goes when the pane opens; WinUI leaves an empty one there"),
+    ("places .*", (16, 17), "PaneRoot", "away", "a pane that is not to be seen has no place"),
+    ("modes", (16, 16), "HeaderContent", "68 45 632 38", "the header stands still while the pane opens over it; WinUI moves it by 12 units, for it forgets how wide the closed pane is"),
     (".*(Left|Minimal).*", (13, 13), r"Sent\.SelectionIndicator", "35 .* 3 16", "the mark stands at the closed list that holds the chosen entry, where WinUI loses it"),
     (".*Minimal.*", (14, 18), r"Mail\.SelectionIndicator", "4 .* 3 16", "the same"),
     ("mouse LeftCompact", (13, 14), r"(Home|Mail)\.SelectionIndicator", ".*", "the mark goes to the entry that a click chose in a pane that closes with it; WinUI leaves it behind"),
@@ -404,14 +419,16 @@ MEANT = [
     ("modes", (2, 5), "EVENTS", "", "a mode that stays as it was is not told again"),
     ("modes", (5, 9), ".*", ".*", "the header is as wide at the top as its text from the start; WinUI holds 72 units until it is measured again"),
     ("modes", (10, 10), ".*", ".*", "a closed list is as wide as the pane that holds it; WinUI leaves the entries at 48 of 60 units"),
-    (".*", None, "Page", r"0 49 [123]\d0 \d+", "the page is as wide as the view, and not 320 at least with its end cut off"),
+    (".*", None, "Page|ContentRoot", r"0 4[89] [123]\d0 \d+", "the page is as wide as the view, and not 320 at least with its end cut off"),
     ("keys Top", (19, 99), ".*", ".*", "the chosen entry always comes out of the list of the rest when it has room at the top, chosen by the program too. All that the keys do afterwards follows from it: tests/test_control_navigation_view.py has it"),
     ("keys minimal", (10, 11), ".*", ".*", "Escape closes the pane from the search box too, which keeps it for itself in WinUI"),
     ("keys in a top list", (6, 8), ".*", ".*", "an entry that is wider than all of the room stays in the list of the rest, where WinUI pushes the settings out of the view"),
-    ("overflow Item6", (11, 15), "(Item1|Item6|SettingsItem|TopNavOverflowButton).*", ".*", "the same"),
+    ("overflow Item6", (11, 15), "(Item1|Item6|SettingsItem|TopNavOverflowButton|TopNavMenuItemsHost|TopFooterMenuItemsHost).*", ".*", "the same"),
     ("overflow .*", (27, 31), "focus", "Item[78]", "the entry that was chosen in the list of the rest has the focus at the top, and not the button"),
     ("overflow .*", (32, 34), "focus", "TopNavOverflowButton", "the focus goes to what is nearest when an entry is taken away"),
-    ("moves Top", (4, 9), "EVENTS|(Off|Plain|TopNavOverflowButton).*", ".*", "an entry that the program chooses comes out of the list of the rest, and its page from the side where it stands"),
+    ("moves out of the rest at the Top", (3, 4), "TopNavOverflowButton", "459 4 40 40", "an entry is left in the list of the rest, so its button stays; WinUI shows none until it measures again"),
+    ("moves out of the rest at the Top", (3, 3), "focus", "Plain", "the entry that was chosen in the list of the rest has the focus at the top, and not another one"),
+    ("moves Top", (4, 9), "EVENTS|(Off|Plain|TopNavOverflowButton|TopNavMenuItemsHost).*", ".*", "an entry that the program chooses comes out of the list of the rest, and its page from the side where it stands"),
     ("mouse Left", (8, 9), "focus", "Mail", "a list that closes over the focus gives it to the entry it hangs from, and not to the next one"),
     ("mouse Left", (10, 11), "focus", "Mail", "an entry that is off takes the focus from nobody"),
     ("mouse LeftCompact", (9, 13), "focus", "Mail|Home", "a pane that closes leaves the focus at the entry when that can still be seen, and not at the button"),
@@ -459,11 +476,28 @@ def outline(node, depth=0):
 # How long the recorder had filmed before something began to move: the same for all pictures of a film.
 BEGAN = {("moves Left", 3): 74, ("moves Left", 4): 80, ("moves Left", 5): 74, ("moves Left", 6): 70, ("moves Left", 7): 78, ("moves Left", 8): 72, ("moves Left", 10): 60, ("moves Left", 12): 74,
          ("moves Left", 13): 60, ("moves the pane", 1): 116, ("moves the pane", 2): 92, ("moves the pane", 4): 106, ("moves the pane", 5): 76, ("moves the pane", 7): 80, ("moves the pane", 8): 80,
-         ("moves Top", 2): 74, ("moves Top", 3): 94, ("moves Top", 6): 66, ("moves Top", 7): 74, ("moves the items", 1): 60, ("moves the items", 2): 60}
-# In WinUI the mark of an entry shrinks on its place when the next one comes out of the flyout for the rest, which has no place yet. Ours goes there.
-# The film after it has one picture, from before anything moved.
+         ("moves Top", 2): 74, ("moves Top", 3): 94, ("moves Top", 6): 66, ("moves Top", 7): 74, ("moves out of the rest at the Top", 3): 304, ("moves out of the rest at the Top", 4): 300, ("moves the items", 1): 60, ("moves the items", 2): 60}
+# An entry in the list of the rest that the program chooses stays there in WinUI, and the mark goes away. Ours comes out of it, as one that the user chooses
+# does in both: "moves out of the rest at the Top" has the films of that, and of the way back.
 NO_FILM = {("moves Top", 4), ("moves Top", 5)}
 FRAME, STEP = 16, 4  # a picture of the recorder is as old as one frame of its display at most, in ms
+# How long each film is, in ms. The recorder looked every ms and kept what was new: while there is nothing new, all stood still. Its display had a picture
+# each 48 ms, so what stands longer than two of them is looked at every 48 ms too, or closer when that is not enough.
+FILMED, STILL = {"moves the pane": (0, 700, 500, 0, 500, 500, 0, 700, 500), "moves out of the rest at the Top": (1100,) * 5}, 48
+
+
+def instants(film, began, length):
+    """Ten instants of a film or more from when something began to move: which picture stood there, and how many ms after the beginning."""
+    frames = film["frames"]
+    for pace in (STILL, STILL // 2, FRAME):
+        out = []
+        for k, one in enumerate(frames):
+            end = frames[k + 1]["ms"] if k + 1 < len(frames) else length
+            still = range(round(one["ms"]) + STILL, round(end) - STILL, pace) if end - one["ms"] > 2 * STILL else []
+            out += [(k, at - began) for at in (round(one["ms"]), *still) if at >= began]
+        if len(out) >= 10:
+            break
+    return out
 
 
 def without_text(line):
@@ -537,7 +571,7 @@ class NavigationTraceTests(unittest.TestCase):
         cls.trace = json.loads((ROOT / "reference" / "nav_trace.json").read_text(encoding="utf-8"))
 
     def differences(self, view, step, real, first):
-        """Each thing that is not as it was recorded, with what stands here and there."""
+        """Each thing that is not as it was recorded, with what stands here and there, and why where that is worked out and not looked up in MEANT."""
         own, found = view.look(), {}
         events, there = told(view.events, view.names), ordered(step["events"])
         # WinUI tells that a pane beside the page is open or closed with the next thing that happens, or before it has moved. Here it is when it stands still.
@@ -545,28 +579,36 @@ class NavigationTraceTests(unittest.TestCase):
                          if step["what"] != "click Page 500 200" or view.is_["mode"] or not view.is_["open"] else [], (step["what"], events))
         events = ordered(events)
         if events != there:
-            found["EVENTS"] = events, there
+            found["EVENTS"] = events, there, None
         top, narrow = view.is_["top"], not view.is_["open"]
-        names = set(PARTS.values()) | {name for name in real if name.split(".")[0] in view.numbers} | {"mode", "open", "selected", "focus", "size"} | set(own)
+        unused = set((LEFT if top else TOP).values())
+        names = set(real) | set(own) | set(PARTS.values()) | set((TOP if top else LEFT).values())
         view.lowered = (first is False and view.lowered) or bool(own.get("VisualItemsSeparator") and real.get("VisualItemsSeparator", "away") == "away")
         lowered = view.lowered and own.get("VisualItemsSeparator")
         far = .5 if view.name.startswith("long") else .02  # a list stands at whole units there, and its wheel goes to where the time says here
-        for name in sorted(names - LEFT_OUT):
-            a, b = own.get(name), real.get(name)
+        for name in sorted(names - LEFT_OUT.keys() - unused):
+            a, b, why = own.get(name), real.get(name), None
+            if name == "FlyoutRootGrid" and b and b != "away":  # the edge of the flyout is around it
+                x, y, w, h, *more = b.split()
+                b = " ".join([f"{float(x) - 1:g}", f"{float(y) - 3:g}", f"{float(w) + 2:g}", f"{float(h) + 6:g}", *more])
             if agrees(name, a, b, far) or name == "focus" and {a, b} == {"Other", "none"}:
                 continue
-            if top and name in ("MenuItemsScrollViewer", "FooterItemsScrollViewer") or narrow and not top and name in ("Group", "PaneTitleTextBlock"):
-                continue  # not there, or there and not to be seen
-            if name == "PaneTitleTextBlock" and a and b and a.split()[0] == b.split()[0]:
-                continue  # the place of the title is all of the room there
-            if name.endswith("SelectionIndicator") and b and b.split()[2:4] not in (["3", "16"], ["16", "3"], ["2", "24"]):
-                continue  # recorded on its way: tests of the movement look at that
-            if lowered and a and b and len(a.split()) > 3 and name not in ("MenuItemsScrollViewer", "VisualItemsSeparator"):
+            if name == "PaneTitleTextBlock" and a and b:
+                why = "the place of the title is all of the room there, with the text in the middle of it"
+                x, y, w, h = map(float, a.split())
+                left, up, wide, high = map(float, b.split()[:4])
+                if x != left or wide > w or abs(y + h / 2 - up - high / 2) > 1:
+                    why = None
+            elif narrow and not top and name in ("Group", "PaneTitleTextBlock"):
+                why = "there in WinUI, and not to be seen, or only here"
+            elif name.endswith("SelectionIndicator") and b and b.split()[2:4] not in (["3", "16"], ["16", "3"], ["2", "24"]):
+                why = "recorded on its way; the films look at that"
+            elif lowered and a and b and len(a.split()) > 3 and name not in ("MenuItemsScrollViewer", "VisualItemsSeparator"):
                 at = a.split()
-                at[1] = f"{float(at[1]) + 10:g}"  # the room of the line, by which a list at its end stands higher
+                at[1] = f"{float(at[1]) + 10:g}"
                 if agrees(name, " ".join(at), b):
-                    continue
-            found[name] = a, b
+                    why = "the room of the line, by which a list at its end stands higher"
+            found[name] = a, b, why
         return found
 
     def test_every_recorded_step_is_as_it_was_or_as_it_is_meant(self):
@@ -587,13 +629,13 @@ class NavigationTraceTests(unittest.TestCase):
                 if n:
                     view.do(step["what"])
                 steps += 1
-                for name, (own, there) in self.differences(view, step, real, n == 0).items():
+                for name, (own, there, why) in self.differences(view, step, real, n == 0).items():
                     rule = next((k for k, (cases, at, names, meant, _why) in enumerate(MEANT) if re.fullmatch(cases, case["name"]) and (at is None or at[0] <= n <= at[1])
                                  and re.fullmatch(names, name) and re.fullmatch(meant, "away" if own is None else own)), None)
-                    if rule is None:
+                    if rule is None and why is None:
                         wrong.append(f"{case['name']}:{n} {step['what']}: {name} is {own}, and was {there}")
                     else:
-                        used.add(rule)
+                        used |= {rule} - {None}
                         meant.setdefault(case["name"], {}).setdefault(str(n), {})[name] = own
         self.assertEqual(view.close(), 0)
         self.assertEqual(wrong[:40], [], f"{len(wrong)} differences in {steps} steps")
@@ -643,26 +685,29 @@ class NavigationTraceTests(unittest.TestCase):
                         view.do(step["what"])
                         continue
                     seen.add(key)
-                    shots = [(k, round(one["ms"]) - BEGAN[key] + d) for k, one in enumerate(film["frames"]) if one["ms"] >= BEGAN[key] for d in range(-FRAME, FRAME + 1, STEP)]
+                    at_all = instants(film, BEGAN[key], FILMED.get(case["name"], (800,) * 99)[n])
+                    self.assertGreaterEqual(len(at_all), 10, key)
+                    shots = [(i, when + d) for i, (_, when) in enumerate(at_all) for d in range(-FRAME, FRAME + 1, STEP)]
                     own, plain = {}, view.wait
 
                     def wait(ms):
                         if ms != 750:
                             return plain(ms)
                         at = 0
-                        for k, when in sorted(shots, key=lambda one: one[1]):
+                        for i, when in sorted(shots, key=lambda one: one[1]):
                             if when > at:
                                 plain(when - at)
                                 at = when
                             file.unlink(missing_ok=True)
                             self.assertTrue(view("film", file, AT[0] + film["x"], AT[1] + film["y"], film["width"], film["height"])["done"])
-                            own.setdefault(k, []).append([p & 0xffffff for p in memoryview(file.read_bytes()).cast("I")])
+                            own.setdefault(i, []).append([p & 0xffffff for p in memoryview(file.read_bytes()).cast("I")])
                         plain(max(750 - at, 1))
                     view.wait = wait
                     view.do(step["what"])
                     view.wait = plain
                     pane = case["name"] == "moves the pane"
-                    for k, pictures in own.items():
+                    for i, pictures in own.items():
+                        k, when = at_all[i]
                         real = [int(color, 16) for count, color in film["frames"][k]["runs"] for _ in range(count)]
                         if pane and "left" in step["what"]:
                             far = off([page_edge(real)], [[page_edge(one)] for one in pictures])
@@ -671,11 +716,14 @@ class NavigationTraceTests(unittest.TestCase):
                         elif pane:
                             real = without_text(real)
                             far = min(alone(real, one, 3) + alone(one, real, 3) for one in map(without_text, pictures))
-                        elif case["name"] == "moves Top":
-                            far = off(mark_ends(real), [mark_ends(one) for one in pictures])
+                        elif "Top" in case["name"]:
+                            ends = mark_ends(real)
+                            # What is a unit or two wide as it leaves the end of its entry has both ends within two units of there, where ours may have gone.
+                            whole = [e for a, b in zip(ends[::2], ends[1::2]) if b - a > 2 for e in (a, b)]
+                            far = min(off(one, [mark_ends(own) for own in pictures]) for one in (ends, whole))
                         else:
                             far = min(alone(real, one, 40) + alone(one, real, 40) for one in pictures)
-                        with self.subTest(case=case["name"], step=step["what"], ms=film["frames"][k]["ms"]):
+                        with self.subTest(case=case["name"], step=step["what"], ms=when + BEGAN[key]):
                             self.assertLessEqual(far, 2)
                 self.assertEqual(view.close(), 0)
         self.assertEqual(seen, set(BEGAN))

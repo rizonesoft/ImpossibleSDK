@@ -62,8 +62,10 @@ bool im_nav_rows_drawn(const im_navigation_view *ctl, int list, int32_t *first, 
 /* How far a list is scrolled, in DIPs. */
 int64_t im_nav_offset(const im_navigation_view *ctl, int list);
 
-/* How much of an open or closed pane is seen at a time, in DIPs. */
+/* How wide the pane is when it is open, in DIPs. */
 im_fixed im_nav_open_width(const im_navigation_view *ctl);
+
+/* How much of an open or closed pane is seen at a time, in DIPs. */
 im_fixed im_nav_pane_width(const im_navigation_view *ctl, uint32_t now_ms);
 
 /* How far a pane over the page stands from its place while it moves, in DIPs. */

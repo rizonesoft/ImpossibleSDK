@@ -393,7 +393,23 @@ public static class NavTrace
         await Case("moves Top", n => { n.PaneDisplayMode = NavigationViewPaneDisplayMode.Top; }, async () =>
         {
             await Do("Home", () => nav.SelectedItem = Get("Home"));
-            foreach (var (from, to) in new[] { ("Home", "Mail"), ("Mail", "Home"), ("Home", "Plain"), ("Plain", "Home"), ("Home", "Help"), ("Help", "Home") }) await Move($"{from} to {to}", () => nav.SelectedItem = Get(to), Mark(from), Mark(to), true);
+            foreach (var (from, to) in new[] { ("Home", "Mail"), ("Mail", "Home"), ("Home", "Plain"), ("Plain", "Home"), ("Home", "Help"), ("Help", "Home") })
+            {
+                // An entry that comes out of the list of the rest has no place yet, and one that goes back loses it: all of the row then.
+                bool rest = from == "Plain" || to == "Plain";
+                await Move($"{from} to {to}", () => nav.SelectedItem = Get(to), rest ? Mark("Home") : Mark(from), rest ? nav : Mark(to), true);
+            }
+        });
+        await Case("moves out of the rest at the Top", n => { n.PaneDisplayMode = NavigationViewPaneDisplayMode.Top; }, async () =>
+        {
+            Action Clicks(string name) => async () =>
+            {
+                var on = Part<FrameworkElement>(name);
+                Script.MoveMouse(window, on, 20, 18); await Task.Delay(80);
+                Script.MouseButton(window, on, 20, 18, true); await Task.Delay(60); Script.MouseButton(window, on, 20, 18, false);
+            };
+            await Do("Home", () => nav.SelectedItem = Get("Home")); await Click("TopNavOverflowButton");
+            await Move("click Plain 20 18", Clicks("Plain"), Mark("Home"), nav, true, 1100); await Move("click Home 20 18", Clicks("Home"), Mark("Home"), nav, true, 1100);
         });
         await Case("moves the items", n => { n.PaneDisplayMode = NavigationViewPaneDisplayMode.Left; }, async () =>
         {
