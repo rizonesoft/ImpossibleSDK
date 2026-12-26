@@ -116,8 +116,10 @@ void im_scroll_view_layout(im_scroll_view *ctl, im_rect bounds, im_fixed content
    Ask im_scroll_view_at, and draw from there. Home and End go there at once. It has no zoom, anchor or snap points. */
 void im_scroll_view_layout_long(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, int64_t content_h, uint32_t now_ms);
 
-/* How far down the view stands, from the beginning of all of the content, and how high that is. */
+/* How far down the view stands, from the beginning of all of the content. */
 int64_t im_scroll_view_at(const im_scroll_view *ctl);
+
+/* How high all of the content is. */
 int64_t im_scroll_view_content_h(const im_scroll_view *ctl);
 
 /* Stand that far down at once. False when nothing had to move. */

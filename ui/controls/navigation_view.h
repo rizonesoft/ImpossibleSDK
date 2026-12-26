@@ -320,10 +320,16 @@ bool im_navigation_view_focus(im_navigation_view *ctl, im_nav_part part, uint32_
 /* Do what a click on a part does; `id` is the entry for IM_NAV_PART_ITEM. False when it does nothing. */
 bool im_navigation_view_activate(im_navigation_view *ctl, im_nav_part part, uint32_t id, uint32_t now_ms);
 
-/* The switches that every control has. */
+/* Turn the view on or off. One that is off takes no input, closes its open list and lets go of the focus. */
 void im_navigation_view_set_enabled(im_navigation_view *ctl, bool enabled, uint32_t now_ms);
+
+/* Mirror the view for a language that is read from right to left. */
 void im_navigation_view_set_rtl(im_navigation_view *ctl, bool rtl, uint32_t now_ms);
+
+/* The palette, the size of text and whether anything moves, as the user has set them in Windows. */
 void im_navigation_view_set_appearance(im_navigation_view *ctl, const im_appearance *look, uint32_t now_ms);
+
+/* 0 is the standard density and 1 the compact one; the entries are as high in both, as WinUI's. False for anything else. */
 bool im_navigation_view_set_density(im_navigation_view *ctl, int density);
 
 /* Place the view at a scale (16.16). */
