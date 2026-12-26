@@ -188,6 +188,14 @@ class Program(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^Own: bad.ico cannot be read"):
             self.lay("own")
 
+    def test_a_write_that_breaks_off_leaves_the_old_file_and_nothing_else(self):
+        folder = self.lay()
+        before = {path.name: path.read_bytes() for path in folder.iterdir()}
+        (self.program / "identity/icon.ico").write_bytes(ico({s: png(s, way=1) for s in ALL}))
+        with mock.patch("os.replace", side_effect=PermissionError(13, "in use")), self.assertRaises(PermissionError):
+            self.lay()
+        self.assertEqual({path.name: path.read_bytes() for path in folder.iterdir()}, before)
+
     def test_an_icon_that_did_not_change_is_not_read_or_written_again(self):
         files = sorted(self.lay().iterdir())
         before = [path.stat().st_mtime_ns for path in files]
@@ -224,6 +232,9 @@ class Program(unittest.TestCase):
         self.assertEqual(without["Plain"], without["aid"])  # the same source without an icon, in app.json and not
         (self.program / "identity/icon.ico").write_bytes(ico({s: png(s) for s in ALL if s != 16}))
         self.assertIn("error: Plain: identity/icon.ico has no frame of 16", self.build(1))
+        # Another icon in the same folder, after one that was refused: the next build has it.
+        (self.program / "identity/icon.ico").write_bytes(ico({s: png(s, way=2) for s in ALL}))
+        self.assertEqual(app_icon.in_program(self.build()["Plain"]), app_icon.frames((self.program / "identity/icon.ico").read_bytes(), "new"))
 
     def build(self, code=0):
         command, timeout = workers.limited([sys.executable, str(ROOT / "tools/app_build.py"), str(self.program), "--any-sdk", "--no-test", "--out", str(self.out)], 1800)

@@ -157,9 +157,13 @@ def of(program):
 
 def _write(path, data):
     file, half = tempfile.mkstemp(prefix=path.name, dir=path.parent)  # new and its own, so that no link can stand there
-    with os.fdopen(file, "wb") as open_file:
-        open_file.write(data)
-    os.replace(half, path)  # a link that stands there goes, and what it names stays
+    try:
+        with os.fdopen(file, "wb") as open_file:
+            open_file.write(data)
+        os.replace(half, path)  # a link that stands there goes, and what it names stays
+    except OSError:  # a full disk, or a file that somebody holds open: the old one stays whole
+        os.unlink(half)
+        raise
 
 
 def lay(program, name, folder):

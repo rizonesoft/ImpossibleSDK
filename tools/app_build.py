@@ -468,7 +468,7 @@ def give_icons(program, out):
             if target not in own:
                 try:
                     app_icon.lay(program, exe, Path(out) / "generated/icons" / target)
-                except ValueError as error:
+                except (ValueError, OSError) as error:
                     raise SystemExit(f"error: {error}") from None
                 given.append(target)
     return given
