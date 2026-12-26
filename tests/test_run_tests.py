@@ -30,16 +30,28 @@ def note(name, seconds):
 """
 
 
+CLOCK = re.compile(r"\btime\.(time|monotonic|perf_counter)(_ns)?\(\)")
+
+
 def measures_time(text):
-    """The classes of a test file that hold how long something took against less than a minute, and have no mark to run alone."""
+    """The classes of a test file that compare how long something took with less than HANG seconds, and have no mark to run alone. The time can
+    stand in the comparison itself or in a name that was given it, on either side."""
     found = []
     for kind in (node for node in ast.parse(text).body if isinstance(node, ast.ClassDef)):
         if any(isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "alone" for node in kind.body):
             continue
-        for call in ast.walk(kind):
-            if isinstance(call, ast.Call) and ast.unparse(call.func) in ("self.assertLess", "self.assertLessEqual") and isinstance(call.args[1], ast.Constant) \
-                    and call.args[1].value < 60 and re.fullmatch(r"[\w.]*time\.\w+\(\) - \w+", ast.unparse(call.args[0])):
-                found.append(kind.name)
+        for test in (node for node in ast.walk(kind) if isinstance(node, ast.FunctionDef)):
+            nodes = list(ast.walk(test))
+            took = {ast.unparse(name) for node in nodes if isinstance(node, ast.Assign) for name in node.targets
+                    if any(isinstance(part, ast.BinOp) and isinstance(part.op, ast.Sub) and CLOCK.search(ast.unparse(part)) for part in ast.walk(node.value))}
+            for node in nodes:
+                sides = (node.args[:2] if isinstance(node, ast.Call) and re.fullmatch(r"self\.assert(Less|Greater|AlmostEqual).*", ast.unparse(node.func)) else
+                         [node.left, *node.comparators] if isinstance(node, ast.Compare) else [])
+                short = any(isinstance(side, ast.Constant) and isinstance(side.value, (int, float)) and side.value < HANG for side in sides)
+                elapsed = any(ast.unparse(part) in took or isinstance(part, ast.BinOp) and isinstance(part.op, ast.Sub) and CLOCK.search(ast.unparse(part))
+                              for side in sides for part in ast.walk(side))
+                if short and elapsed:
+                    found.append(kind.name)
     return found
 
 
@@ -75,8 +87,13 @@ class Limits(unittest.TestCase):
         found = [f"{path.name}: {name}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
                  for name in measures_time(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], 'give the class an alone = "it measures ..."')
-        for limit, body, says in (("began, 5", "", ["T"]), ("began, 5.0", "", ["T"]), ("began, 60", "", []), ("began, 5", '    alone = "it measures time"\n', [])):
-            self.assertEqual(measures_time(f"class T:\n{body}    def test_it(self):\n        self.assertLess(time.monotonic() - {limit})\n"), says)
+        elapsed = "self.assertLess(time.monotonic() - began, {})"
+        for line, says in ((elapsed.format(5), ["T"]), (elapsed.format("5.0"), ["T"]), (elapsed.format(60), ["T"]), (elapsed.format(HANG), []),
+                           ("took = time.perf_counter() - began; self.assertLess(took, 60)", ["T"]), ("took = round(time.time() - began, 1); self.assertTrue(took < 9)", ["T"]),
+                           ("self.assertGreater(20, time.monotonic() - began)", ["T"]), ("self.assertLess(abs(said - time.time()), 60.0)", ["T"]),
+                           ("assert time.monotonic() - began < 8", ["T"]), ("self.assertLess(count, 5)", []), ("deadline = time.monotonic() + 5", [])):
+            self.assertEqual(measures_time(f"class T:\n    def test_it(self):\n        {line}\n"), says, line)
+            self.assertEqual(measures_time(f'class T:\n    alone = "it measures time"\n    def test_it(self):\n        {line}\n'), [], line)
 
     def test_a_limit_that_is_the_subject_of_a_test_may_be_short(self):
         self.assertEqual(short_limits("subprocess.run(x, timeout=30)\nprivate_desktop.run(x, timeout=300)\n"), [1])
@@ -226,15 +243,15 @@ class Runner(unittest.TestCase):
             import subprocess
             class T(unittest.TestCase):
                 def test_it(self):
-                    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-                    Path("pid").write_text(str(child.pid)); time.sleep(120)
+                    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(900)"])
+                    Path("pid").write_text(str(child.pid)); time.sleep(900)
         """)
         began = time.monotonic()
         with mock.patch.object(run_tests, "LIMIT", 8):
             good, said = self.run_all("test_hangs")
         self.assertFalse(good)
         self.assertIn("was stopped after 8 s and gave no result", said)
-        self.assertLess(time.monotonic() - began, 60)
+        self.assertLess(time.monotonic() - began, HANG)  # it did not wait for the 900 s; a busy machine may take its time
         self.gone(int((self.at / "pid").read_text()))
 
     def gone(self, pid):

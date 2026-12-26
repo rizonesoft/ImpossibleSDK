@@ -89,14 +89,16 @@ class ThreadSanitizerHost(unittest.TestCase):
             for hooks in (False, True):
                 exe = Path(td) / f"thread_tsan_{int(hooks)}"
                 self._build(exe, [ROOT / "src/thread.c"], hooks)
+                began = time.time()
                 rc, out, err = run_with_watchdog([str(exe)])
+                ended = time.time()
                 self.assertIsNotNone(rc, f"stalled at step {last_step(out)} (hooks={hooks})")
                 self.assertEqual(rc, 0, f"hooks={hooks} step {last_step(out)}\n{out[-2000:]}\n{err[-4000:]}")
                 self.assertIn("thread_test: OK 800000", out)
                 self.assertNotIn("ThreadSanitizer", err)
                 m_wall = re.search(r"^wall_ns: (\d+)$", out, re.MULTILINE)
                 self.assertIsNotNone(m_wall, "wall_ns line missing from fixture output")
-                self.assertLess(abs(int(m_wall.group(1)) / 1e9 - time.time()), 60.0)
+                self.assertTrue(began - 60 <= int(m_wall.group(1)) / 1e9 <= ended + 60, "the clock of the wall is another one")
 
     def test_noop_unlock_is_caught(self):
         src = (ROOT / "src/thread.c").read_text(encoding="utf-8")
@@ -403,13 +405,15 @@ int im_main(void) {
                 self.assertEqual(link.returncode, 0, f"{name}: {link.stderr}")
                 if not can_run_windows_programs():
                     self.skipTest("Windows execution requires a Windows or WSL host")
+                began = time.time()
                 rc, out, err = run_with_watchdog([str(exe)])
+                ended = time.time()
                 self.assertIsNotNone(rc, f"{name} stalled at step {last_step(out)}")
                 self.assertEqual(rc, 0, f"{name} step {last_step(out)}\n{out[-2000:]}\n{err[-2000:]}")
                 self.assertIn("thread_test: OK 800000", out)
                 m_wall = re.search(r"^wall_ns: (\d+)$", out, re.MULTILINE)
                 self.assertIsNotNone(m_wall, f"{name}: wall_ns line missing from fixture output")
-                self.assertLess(abs(int(m_wall.group(1)) / 1e9 - time.time()), 60.0)
+                self.assertTrue(began - 60 <= int(m_wall.group(1)) / 1e9 <= ended + 60, "the clock of the wall is another one")
 
 
 if __name__ == "__main__":
