@@ -178,7 +178,10 @@ def lay(program, name, folder):
         if made.is_symlink() or made.is_junction():
             raise ValueError(f"{made} is a link, so nothing is written there")
         made.mkdir(exist_ok=True)
-    frames(data, f"{said}: {icon}")  # each time, because a newer SDK may refuse what an older one took
+    try:
+        frames(data, f"{said}: {icon}")  # each time, because a newer SDK may refuse what an older one took
+    except ValueError as why:
+        raise ValueError(f"{why}. Put an .ico with {', '.join(map(str, NEEDED))} pixels there, for example from https://icons.impossibleos.co") from None
     for path, holds in ((folder / "icon.ico", data), (folder / "app.rc", b'1 ICON "icon.ico"\n')):  # beside it, so that no path of this computer comes near the program
         if path.is_symlink():
             raise ValueError(f"{path} is a link, so nothing is written there")

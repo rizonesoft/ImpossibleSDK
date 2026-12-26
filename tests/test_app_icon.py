@@ -182,7 +182,7 @@ class Program(unittest.TestCase):
         self.assertEqual(sorted(app_icon.of(self.program)), ["named", "own"])
 
     def test_an_icon_that_lacks_a_frame_or_is_not_there_is_refused_by_name(self):
-        with self.assertRaisesRegex(ValueError, "^Own: bad.ico has no frame of 64"):
+        with self.assertRaisesRegex(ValueError, "^Own: bad.ico has no frame of 64: .*[.] Put an .ico with 16, 24, 32, 48, 64, 256 pixels there"):
             self.lay("own")
         (self.program / "bad.ico").unlink()
         with self.assertRaisesRegex(ValueError, "^Own: bad.ico cannot be read"):
