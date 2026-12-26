@@ -104,6 +104,15 @@ static known holds(const im_text_box *tb) {
 static char told[4096];
 static size_t told_len;
 
+/* Where the choice began and how long it was at each `s`, in UTF-16 units. */
+static char chosen[1 << 14];
+static size_t chosen_len;
+static uint32_t units(const char *utf8, uint32_t len) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < len; i++) count += ((unsigned char)utf8[i] & 0xC0) != 0x80 ? 1u + ((unsigned char)utf8[i] >= 0xF0) : 0u;
+    return count;
+}
+
 /* What the program does once, inside of one of its own answers, and in which one: the letter that `told` has for it. */
 static char answers_in;
 static int answers;
@@ -113,6 +122,10 @@ static void tell(im_text_box *tb, char what) {
     const bool text = now.text != knows.text, moved = text || now.anchor != knows.anchor || now.active != knows.active;
     if (told_len + 1u < sizeof told) told[told_len++] = (what == 't' && !text) || (what == 's' && !moved) ? (char)(what - 32) : what;
     if (what == 't') knows.text = now.text;
+    if (what == 's' && chosen_len + 32u < sizeof chosen) {
+        const uint32_t from = im_edit_start(&tb->edit);
+        chosen_len += (size_t)snprintf(chosen + chosen_len, 32, "%u:%u ", units(tb->edit.text, from), units(tb->edit.text + from, im_edit_end(&tb->edit) - from));
+    }
     if (what == 's') knows.anchor = now.anchor, knows.active = now.active;
     if (what != answers_in) return;
     answers_in = 0;
@@ -356,7 +369,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "end_it")) end_it = a;
         else if (!strcmp(word, "answers")) answers_in = (char)a, answers = (int)b, tb.edit.allow = asked, tb.edit.allow_ctx = &tb;
         else if (!strcmp(word, "hears")) hears = (char)a, hears_and = (int)b;
-        else if (!strcmp(word, "told")) {
+        else if (!strcmp(word, "chosen")) {
+            printf("%.*s\n", (int)chosen_len, chosen);
+            fflush(stdout);
+            chosen_len = 0;
+            free(text);
+            continue;
+        } else if (!strcmp(word, "told")) {
             told[told_len] = '\0';
             printf("[%s]\n", told);
             fflush(stdout);
@@ -463,6 +482,19 @@ int main(int argc, char **argv) {
             im_caret_rect at = {0};
             (void)im_caret_rect_for_pos(&tb.para, (im_caret_pos){(uint32_t)a, b ? IM_CARET_TRAILING : IM_CARET_LEADING}, IM_ONE, &at);
             printf("%.4f %.4f %.4f\n", (double)at.x / tb.para_scale, (double)at.y / tb.para_scale, (double)at.height / tb.para_scale);
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "cells")) {
+            /* The cell of each letter: its first byte, its left and right edge and the top of its line. */
+            for (uint32_t i = 0; i < tb.para.line_count; i++) {
+                const im_para_line *l = &tb.para.lines[i];
+                for (uint32_t k = l->glyph_start; k < l->glyph_start + l->glyph_count; k++) {
+                    const im_para_glyph *g = &tb.para.glyphs[k];
+                    printf("%u %.4f %.4f %.4f ", g->byte_offset, (double)g->x / tb.para_scale, (double)(g->x + g->advance) / tb.para_scale, (double)l->y / tb.para_scale);
+                }
+            }
+            printf("\n");
             fflush(stdout);
             free(text);
             continue;

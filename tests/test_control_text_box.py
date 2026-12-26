@@ -755,6 +755,24 @@ class TestControlTextBox(unittest.TestCase):
             box.key("End")("no_digit", 1)("compose", 1, 0, 1, "1")
             box("commit", text="1")
             self.assertEqual((box.text, box.anchor, box.undo), ("abc", 3, 0))
+        for start, end in ((1, 1), (1, 3)):  # with steps from before: the refused commit leaves what a refused letter leaves, as in WinUI
+            for steps_back in (0, 1):
+                with self.subTest(refused=(start, end), steps_back=steps_back), self.box("abc") as box, self.box("abc") as other:
+                    for one in (box, other):
+                        one.key("End").type("d").key("Left").type("e")
+                        for _ in range(steps_back):
+                            one("do", 3)
+                        self.assertEqual((one.undo, one.redo), (1, steps_back))
+                        one("select", start, end)("no_digit", 1)
+                    text = box.text
+                    box("compose", 1, 0, 1, "1")
+                    self.assertEqual((box.text, box.anchor, box.active, box.undo, box.redo), (text, start, end, 1, steps_back), "what is only shown takes no step away")
+                    box("compose")
+                    self.assertEqual((box.text, box.anchor, box.active, box.undo, box.redo), (text, start, end, 1, steps_back), "and a cancel none either")
+                    box("compose", 1, 0, 1, "1")("commit", text="1")
+                    other.type("1")
+                    self.assertEqual((box.text, box.anchor, box.active, box.undo, box.redo), (text, start, end, 0, 0))
+                    self.assertEqual(box.stands[:5], other.stands[:5])
 
     def test_a_letter_whose_other_case_is_longer_or_shorter(self):
         """It is drawn in that case, and what is copied and where the caret stands are still those of the text itself."""
@@ -1010,6 +1028,24 @@ class TestControlTextBox(unittest.TestCase):
             box("clip", text="a1").key("V", CTRL)
             self.assertEqual(box.text, "abcDEfg")
 
+    def test_the_caret_comes_back_into_sight_with_the_focus(self):
+        """From behind the button that comes with it and from wherever the wheel took it, but a press leaves the text under it where it is."""
+        with self.box("wide words " * 8, width=200) as box:
+            box("focus", 1).key("End")
+            seen = box.across
+            box("focus", 0)
+            self.assertLess(box.across, seen - 20)  # the room of the button is the text's
+            self.assertEqual(box("focus", 1).across, seen)
+        with self.box("\n".join(map(str, range(40))), height=90, lines=1) as box:
+            box("focus", 1)("focus", 0).at("wheel", 60, 40, -360)("time", 400)
+            down = box.down
+            self.assertGreater(down, 40)
+            box.at("move", 20, 40).at("down", 20, 40).at("up", 20, 40)
+            self.assertEqual((box.down, box.anchor > 5), (down, True))
+            box("select", 0, 0)("focus", 0).at("wheel", 60, 40, -360)("time", 400)
+            self.assertGreater(box.down, 0)
+            self.assertEqual(box("focus", 1)("time", 400).down, 0)
+
     def test_what_a_screen_reader_gets(self):
         with self.box() as box:
             self.assertEqual(box.peer()["name"], "")
@@ -1041,6 +1077,39 @@ class TestControlTextBox(unittest.TestCase):
             self.assertIn("n", box.peer()["heard"])  # it is told why nothing came
             box("lines", 1, 0)("most", 0)
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
+
+    def test_a_client_hears_of_each_change_once(self):
+        """A value, a text and a choice, in that order, for a new text; a choice alone for another one; the focus when it comes; and nothing
+        for what an input method only shows."""
+        what = {"a letter": (lambda box: box.type("y"), "vts"), "Back": (lambda box: box.key("Back"), "vts"), "Left": (lambda box: box.key("Left"), "s"),
+                "Shift and Home": (lambda box: box.key("Home", SHIFT), "s"), "a click": (lambda box: box.at("down", 40, 16).at("up", 40, 16), "s"),
+                "a drag": (lambda box: box.at("down", 30, 16).at("move", 60, 16).at("up", 60, 16), "ss"), "a finger": (lambda box: box.at("@down", 40, 16)("time", 32).at("@up", 40, 16), "s"),
+                "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "vts"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "vts"),
+                "what is composed": (lambda box: box("compose", 1, 0, 1, "y"), ""), "a cancel": (lambda box: box("compose", 1, 0, 1, "y")("compose"), ""),
+                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "vts"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "vts"),
+                "leaving": (lambda box: box("focus", 0), ""), "coming back": (lambda box: box("focus", 0)("focus", 1), "f"),
+                "the text of the program": (lambda box: box("set", text="new"), "vts"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
+                "the same choice": (lambda box: box("select", 8, 8), ""), "a refused letter": (lambda box: box("no_digit", 1).type("1"), "ns")}
+        entries = {"Paste": ("vts", 0), "Undo": ("vts", 0), "Select All": ("s", 0), "Cut": ("vts", 1), "Copy": ("", 1), "Redo": ("vts", 2)}
+        for name, (do, hears) in what.items():
+            with self.subTest(name), self.box("abc def") as box:
+                box("focus", 1).key("End").type("x").peer()
+                do(box)
+                self.assertEqual((box.peer()["heard"], box("time", 600).peer()["heard"]), (hears, ""))
+        for name, (hears, state) in entries.items():
+            for by_menu in (0, 1):
+                with self.subTest(name, by_menu=by_menu), self.box("abc def") as box:
+                    box("focus", 1)("clip", text="P").key("End").type("x")
+                    if state:
+                        box("do", 5 if state == 1 else 3)
+                    if by_menu:
+                        box("shows_menu", 1).key("F10", SHIFT)
+                    box.peer()
+                    if by_menu:
+                        box("in_menu", 0, box.seen()["menu"].index(name))
+                    else:
+                        box("do", ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All").index(name))
+                    self.assertEqual(box.peer()["heard"], hears)
 
     def test_what_a_client_hears_later(self):
         """Another description, a rule that refuses, and a part of the window that is switched off with the box in it."""
@@ -1124,40 +1193,71 @@ class TestControlTextBox(unittest.TestCase):
         set another text, take a step back, commit, switch the box off or select. What it did stands: the edit that it was asked about does
         not come on top of it, and nothing is read or written that is gone."""
         END, SET, UNDO, COMMIT, OFF, SELECT = range(6)
-        changes = {"type": lambda box: box("char", 97), "over": lambda box: box("key", KEYS["Insert"])("select", 1, 1)("char", 97),
-                   "paste": lambda box: box("key", ord("V"), CTRL), "back": lambda box: box("key", 8), "cut": lambda box: box("do", 0),
-                   "set": lambda box: box("set", text="other"), "commit": lambda box: box("commit", text="x"),
-                   "leave": lambda box: box("compose", 1, 0, 1, "x")("focus", 0), "undo": lambda box: box("do", 3), "redo": lambda box: box("do", 3)("do", 4)}
-        for name, change in changes.items():
+        nothing = lambda box: box
+        changes = {  # what comes before it, the change, and what the box holds after it when nobody interferes
+            "type": (nothing, lambda box: box("char", 97), ("a1 two three four", 1, 1)),
+            "over": (lambda box: box("key", KEYS["Insert"])("select", 1, 1), lambda box: box("char", 97), ("oae1 two three four", 2, 2)),
+            "paste": (nothing, lambda box: box("key", ord("V"), CTRL), ("PP1 two three four", 2, 2)),
+            "back": (nothing, lambda box: box("key", 8), ("1 two three four", 0, 0)),
+            "cut": (nothing, lambda box: box("do", 0), ("1 two three four", 0, 0)),
+            "set": (nothing, lambda box: box("set", text="other"), ("other", 0, 0)),
+            "commit": (nothing, lambda box: box("commit", text="x"), ("x1 two three four", 1, 1)),
+            "leave": (lambda box: box("compose", 1, 0, 1, "x"), lambda box: box("focus", 0), ("x1 two three four", 1, 1)),
+            "drop": (nothing, lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), ("one1 twddo three four", 7, 9)),
+            "clear": (lambda box: box.at("move", 404, 16).at("down", 404, 16), lambda box: box.at("up", 404, 16), ("", 0, 0)),
+            "undo": (nothing, lambda box: box("do", 3), (WORDS, 3, 3)),
+            "redo": (lambda box: box("do", 3), lambda box: box("do", 4), ("one1 two three four", 4, 4))}
+        for name, (before, change, (text, anchor, active)) in changes.items():
             for where in "ast":
                 for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
+                    if where == "a" and name in ("undo", "redo"):
+                        continue  # steps back and on ask nobody
                     with self.subTest(change=name, where=where, what=what), self.box(WORDS) as box:
-                        box("clip", text="PP")("select", 3, 3)("char", 49)("select", 0, 3).ask("told")
+                        box("clip", text="PP")("focus", 1)("select", 3, 3)("char", 49)("select", 0, 3)
+                        before(box).ask("told")
+                        had, start, end = box.text, box.anchor, box.active
                         box("answers", ord(where), what)
                         box.left = None
-                        had = box.text
                         change(box)
-                        told = box.ask("told")
-                        if where not in told:
-                            self.assertIn(name, ("undo", "redo"))  # steps back and on ask nobody
-                            continue
+                        told = box.ask("told").strip("[]")
                         self.assertEqual(box.left, 0 if what == END else None)
-                        if where == "a" and what == SET:
-                            self.assertEqual((box.text, box.anchor, box.active, box.undo), ("nested", 0, 0, 0))
-                            self.assertEqual(told.count("t"), 1)
-                        if where == "a" and what == SELECT:
-                            self.assertEqual((box.text, box.anchor, box.active, told), (had, 0, 0, "[sas]" if name == "over" else "[as]"))
-                        if where == "a" and what == UNDO:
-                            self.assertEqual((box.text, box.redo), (WORDS, 1))
-                        if where == "a" and what == COMMIT:
-                            self.assertEqual(box.text[:3 if name == "over" else 2], "ozzne1"[:3] if name == "over" else "zz")
-                            self.assertNotIn("other", box.text)
+                        if what == END:
+                            self.assertEqual(told[told.index(where):], where, "an ended box tells nothing more")
+                            continue
+                        stood = (had, start, end) if where == "a" else (text, anchor, active)
+                        now, low, high = stood
+                        if what == SET:
+                            want = "nested", 0, 0
+                        elif what == SELECT:
+                            want = now, 0, 0
+                        elif what == COMMIT:
+                            want = now[:low] + "zz" + now[high:], low + 2, low + 2
+                        elif what == OFF:
+                            want = text, anchor, active
+                        elif where == "a" or name in ("type", "over"):
+                            want = WORDS, 3, 3
+                        elif name in ("set", "clear", "undo"):
+                            want = stood  # there is no step to take back
+                        elif name == "redo":
+                            want = WORDS, 3, 3
+                        else:
+                            want = had, start, end
+                        self.assertEqual((box.text, box.anchor, box.active), want)
+                        self.assertEqual(box("time", 16).ask("told"), "[]", "nothing comes later")
+                        # What it is told in the end is what it did: no text is told as a new one after that, and no choice.
+                        nested = told[told.index(where) + 1:]
+                        self.assertNotIn("s", nested.partition("t")[2] if what in (SET, UNDO, COMMIT) else "", told)
+                        self.assertLessEqual(nested.count("t"), 2 if where == "t" else 1, told)
+                        if where == "a" and what in (SET, COMMIT, SELECT):
+                            self.assertEqual(told.count("t"), int(what != SELECT), "the change that it was asked about is not made")
         for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
             with self.subTest(menu=what), self.box(WORDS) as box:
                 box("select", 0, 3)("answers", ord("m"), what)
                 box.left = None
                 box.key("F10", SHIFT)
                 self.assertEqual(box.left, 0 if what == END else None)
+                if what != END:  # the menu is asked for before anything changes, so that what it did is all there is
+                    self.assertEqual((box.text, box.anchor, box.active), {SET: ("nested", 0, 0), COMMIT: ("zz" + WORDS[3:], 2, 2), SELECT: (WORDS, 0, 0)}.get(what, (WORDS, 0, 3)))
 
     def test_a_finger_has_40_units(self):
         """The box and its button, in both densities: a tap up to the edge of 40 by 40 does what one in the middle does, one beyond it does

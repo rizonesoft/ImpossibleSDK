@@ -148,6 +148,7 @@ struct im_text_box {
     im_menu_item menu_items[IM_TEXT_BOX_COMMANDS];
     im_command *menu_commands[IM_TEXT_BOX_COMMANDS];
 
+    bool focus_by_press; /* the press that brings the focus then puts the caret somewhere itself */
     bool *destroyed;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;

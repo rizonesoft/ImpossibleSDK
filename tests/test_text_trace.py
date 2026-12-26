@@ -18,30 +18,67 @@ MENU = ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All")
 # is equal, and when it differs by anything else.
 MENU_OPEN = "The menu is a pop-up that takes no focus here: the box keeps its caret, its choice and its button, and the menu gives nothing back."
 BY_A_HAIR = "The column of the caret lies in the middle of a letter to less than a tenth of a unit, and the two engines round it apart."
+AIMED = "The recorder went to a whole pixel of the screen, so that a press in the middle of a letter now and then met its other half."
+SAMPLED = "How far a held mouse has come, and past which letters, hangs on when the timer of the scrolling falls."
+ONCE = "WinUI makes a refused edit, takes it back and then puts the choice back, and tells of a choice for each; here it is told once, where it ends."
 DIFFERENT = {
-    ("lines", 4): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6]}, BY_A_HAIR),
-    ("lines", 12): ({"start": 42, "from": [114.0, 18.6, 18.6], "to": [114.0, 18.6, 18.6]}, BY_A_HAIR),
-    ("clicks in lines", 3): ({"length": 0, "offset": [0.0, 16.1], "to": [40.5, 74.5, 18.6]},
+    ("lines", 4): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6], "told": ["s 69:0"]}, BY_A_HAIR),
+    ("lines", 11): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6], "told": ["s 69:0"]}, "It goes back up in the column of the step before."),
+    ("clicks", 2): ({"told": ["s 1:0", "s 0:4"]}, AIMED), ("clicks", 20): ({"told": ["s 36:0", "s 35:3"]}, AIMED),
+    ("clicks", 32): ({"told": ["s 57:0", "s 56:2"]}, AIMED), ("clicks", 34): ({"told": ["s 60:0", "s 58:3"]}, AIMED),
+    ("drags", 5): ({"told": ["s 13:0", "s 11:6", "s 11:9", "s 11:11", "s 11:17"]}, AIMED), ("drags", 9): ({"told": ["s 13:0", "s 11:6"]}, AIMED),
+    **{("drags", n): ({"start": 9, "length": 12, "from": [59.4, 0.0, 18.6], "told": ["s 21:0", "s 19:2", "s 18:3", "s 16:5", "s 15:6", "s 14:7", "s 12:9", "s 11:10", "s 9:12"]},
+                      AIMED) for n in (13, 14)},
+    ("clicks in lines", 3): ({"length": 0, "offset": [0.0, 16.1], "to": [40.5, 74.5, 18.6], "told": ["s 86:0"]},
                              "A click on the last line brings it into sight. The text moves under the mouse, and WinUI takes that for a drag."),
-    ("drag out of a line, held", 2): ({"length": 51}, "How far a held mouse gets in 0.4 s hangs on when the first step of its timer falls: 48 there."),
-    ("drags", 13): ({"start": 9, "length": 12}, BY_A_HAIR), ("drags", 14): ({"start": 9, "length": 12}, BY_A_HAIR),
-    ("a new edit after an undo", 10): ({"told": "t"}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
+    ("clicks in lines", 8): ({"told": ["s 3:0", "s 3:1", "s 3:2", "s 3:3", "s 3:25", "s 3:26", "s 3:28"]}, SAMPLED),
+    ("clicks in lines", 10): ({"told": ["s 6:0", "s 6:21", "s 6:49", "s 6:73", "s 6:80", "s 6:90"]}, SAMPLED),
+    ("clicks in lines", 11): ({"told": ["s 84:0", "s 84:1", "s 79:5", "s 55:29", "s 56:28", "s 29:55", "s 9:75", "s 10:74"]}, SAMPLED),
+    ("drag out of a line, held", 2): ({"length": 51, "offset": [159.2, 0.0], "to": [378.1, 0.0, 18.6], "told": [
+        "s 7:0", "s 7:4", "s 7:7", "s 7:11", "s 7:14", "s 7:17", "s 7:22", "s 7:25", "s 7:27", "s 7:31", "s 7:34", "s 7:38", "s 7:41", "s 7:44", "s 7:47", "s 7:49", "s 7:51"]}, SAMPLED),
+    ("drag out of a line, held", 3): ({"start": 34, "length": 37, "from": [210.8, 0.0, 18.6], "told": [
+        "s 34:0", "s 34:4", "s 34:7", "s 34:12", "s 34:16", "s 34:20", "s 34:22", "s 34:25", "s 34:27", "s 34:29", "s 34:35", "s 34:37"]}, "It begins where the step before had scrolled to."),
+    ("drag out of a line, held", 4): ({"told": ["s 61:0", "s 59:2", "s 57:4", "s 55:6", "s 53:8", "s 50:11", "s 47:14", "s 44:17", "s 41:20", "s 38:23", "s 35:26", "s 31:30", "s 27:34", "s 24:37",
+                                                "s 20:41", "s 16:45", "s 14:47", "s 10:51", "s 6:55", "s 3:58", "s 0:61"]}, SAMPLED),
+    ("digits only", 1): ({"told": ["s 1:0", "t", "s 2:0", "t", "s 2:0", "s 3:0", "t"]}, ONCE), ("digits only", 4): ({"told": ["s 1:1"]}, ONCE),
+    ("digits only", 5): ({"told": ["s 1:1"]}, ONCE), ("digits only", 7): ({"told": ["s 3:0"]}, ONCE),
+    ("a new edit after an undo", 10): ({"told": ["t"]}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
     **{("the menu", n): ({"clear": True, "focus": True}, MENU_OPEN) for n in (6, 9, 12, 24, 26, 28, 29)},
     **{("the menu", n): ({"focus": True}, MENU_OPEN) for n in (3, 15, 18, 21)},
     ("a finger", 5): ({"menu": []}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
-    ("a finger", 6): ({"length": 3, "to": [50.3, 0.0, 18.6]}, "The menu that is open over the choice there takes the first of the two taps."),
+    ("a finger", 6): ({"length": 3, "to": [50.3, 0.0, 18.6], "told": ["s 4:0", "s 4:3"]}, "The menu that is open over the choice there takes the first of the two taps."),
     ("a finger", 10): ({"clear": True, "focus": True}, MENU_OPEN),
-    ("a finger", 15): ({"start": 13, "from": [86.4, 0.0, 18.6], "to": [86.4, 0.0, 18.6]}, "A handle keeps its distance to the finger that drags it, so that the caret is not under it."),
+    ("a finger", 15): ({"start": 13, "from": [86.4, 0.0, 18.6], "to": [86.4, 0.0, 18.6], "told": ["s 6:0", "s 7:0", "s 9:0", "s 10:0", "s 11:0", "s 12:0", "s 13:0"]},
+                       "A handle keeps its distance to the finger that drags it, so that the caret is not under it."),
 }
+
+
+# How much wider a letter is there, where it comes from another font than here: the recording's own widths, which add up at each place.
+WIDER = {"\u65e5": 1.2, "\u672c": 1.1, "\u8a9e": .4, "\u30ab": -2.1, "\u30ca": -2.8, "\U0001f600": 2.3, "\ufb01": -3.9,
+         "\u05e9": -1.8, "\u05dc": -5.2, "\u05d5": -10, "\u05dd": -2.5, "\u05e2": -5.1}
+NEAR = 1.5  # one unit, and the half that the recorder rounds away
 
 
 def units(text):
     return len(text.encode("utf-16-le")) // 2
 
 
-def once(told):
-    """The same thing told several times is told once: a drag is looked at more often there, and a paste of the same text says so again."""
-    return re.sub(r"(.)\1+", r"\1", told.lower())
+def happened(told):
+    """What the real box told, in its order: `s 4:7` for the choice that it had announced before, `t` for the text. It says a choice again
+    when nothing changed, which a drag does at each move of the mouse; that is no event here."""
+    announced, events, last = [], [], None
+    for kind, _, rest in (one.partition(":") for one in told):
+        if kind == "selecting":
+            announced.append(rest)
+        elif kind == "selected":
+            now = announced.pop(0)
+            if now != last:
+                events.append("s " + now)
+            last = now
+        elif kind == "changed":
+            events.append("t")
+            last = None
+    return events
 
 
 class Player:
@@ -68,7 +105,7 @@ class Player:
         if run["only_read"]:
             box("read_only", 1)
         self.place()
-        box("time", 400).ask("told")
+        box("time", 400).ask("told"), box.ask("chosen")
 
     def place(self):
         width = self.run["width"] or self.box("natural").done / 65536
@@ -223,7 +260,7 @@ class Player:
                     break
                 box("do", 3)
             self.undone = count
-            box.ask("told")
+            box.ask("told"), box.ask("chosen")  # the recorder stepped back before this act and noted only its end
         elif act.startswith("set selected text"):
             if run == "read only":
                 self.choose(0, 1)
@@ -283,6 +320,32 @@ class Player:
         want = ["|".join((label, key, hint)) for label, on, _, key, hint in (one.split("|") for one in shown)]
         return [one for one in self.box.ask("entries").split("\t") if one], want
 
+    def cells(self):
+        """First byte, left edge, right edge and top of each letter that is shown."""
+        numbers = [float(n) for n in self.box.ask("cells").split()]
+        return sorted(zip(map(int, numbers[::4]), numbers[1::4], numbers[2::4], numbers[3::4]))
+
+    def cell(self, byte):
+        """Where the recorder saw a place: the left edge of its letter, and at the end of the text the right edge of the last one, or the line
+        end that is the last one, on the line before."""
+        raw = self.box.text.encode()
+        if byte == len(raw) and raw.endswith(b"\n"):
+            x, y, tall = self.where(byte - 1)
+            return x + 3.8, y, tall  # which is as wide as a space there
+        x, y, tall = self.where(byte)
+        shown = [one for one in self.cells() if one[0] <= byte]
+        if self.mirrored and shown and (shown[-1][0] == byte or byte == len(raw)):
+            x = shown[-1][2 if byte == len(raw) else 1]
+        return x, y, tall
+
+    def wider(self, x, y):
+        """How far the letters of other fonts before a place in its line move it there."""
+        raw, all_of, more = self.box.text.encode(), self.cells() if set(self.box.text) & set(WIDER) else [], 0
+        for one, after in zip(all_of, [*all_of[1:], (len(raw),)]):
+            if abs(one[3] - y) < 1 and (one[1] >= x - .01 if self.mirrored else one[2] <= x + .01):
+                more += sum(WIDER.get(letter, 0) for letter in raw[one[0]:after[0]].decode(errors="ignore"))
+        return -more if self.mirrored else more
+
     def state(self, real):
         box, raw = self.box, self.box.text.encode()
         _ = None if getattr(self, "menu", 0) else box.ask("entries")  # of an earlier menu
@@ -292,13 +355,15 @@ class Player:
                 "clear": box.clear, "focus": not self.other, "size": [round(self.width), round(high)]}
         want = {"text": real["text"].replace("\r", "\n"), **{key: real[key] for key in ("start", "length", "undo", "redo", "clear", "focus")},
                 "size": [round(n) for n in real["size"]]}
-        # The recorder asked for the place of the end of the text by the last character, which stands on the line before when it is a line end.
-        last = {key: at == len(raw) and raw.endswith(b"\n") for key, at in (("from", start), ("to", end))}
-        for key, value in {"offset": [box.across, box.down], "from": self.where(start), "to": self.where(end)}.items():
-            # A character of another script comes from another font than there, which is up to 8 units wider or narrower.
-            far = sum(one >= "\u0300" and not 0xDC00 <= ord(one) < 0xE000 for one in box.text)
-            if real[key] and not last.get(key) and (abs(value[0] - real[key][0]) > 1.5 + 8 * far or any(abs(a - b) > 1.5 for a, b in zip(value[1:], real[key][1:]))):
-                mine[key], want[key] = [round(n, 1) for n in value], real[key]
+        across, wide = box.across, real["viewport"][0]
+        shifts = [self.wider(across, 0), self.wider(across + wide, 0)]  # the text was scrolled to one of its edges
+        if min(abs(across + more - real["offset"][0]) for more in shifts) > NEAR or abs(box.down - real["offset"][1]) > NEAR:
+            mine["offset"], want["offset"] = [round(across, 1), round(box.down, 1)], real["offset"]
+        for key, byte in ("from", start), ("to", end):
+            x, y, tall = self.cell(byte)
+            x += self.wider(x, y)
+            if real[key] and any(abs(a - b) > NEAR for a, b in zip((x, y, tall), real[key])):
+                mine[key], want[key] = [round(n, 1) for n in (x, y, tall)], real[key]
         return mine, want
 
 
@@ -328,18 +393,15 @@ class TextTraceTest(unittest.TestCase):
                     if number:
                         player.play(act)
                     mine, want = player.state(step["state"])
-                    told = box.ask("told").strip("[]").replace("m", "").replace("a", "")
-                    there = "".join({"selected": "s", "text": "t", "changed": "t"}.get(one.split(":")[0], "") for one in step["told"])
-                    mine["told"], want["told"] = once(told), once(there)
+                    chosen = iter(box.ask("chosen").split())
+                    told = ["s " + next(chosen) if one == "s" else one for one in box.ask("told").lower() if one in "st"]
+                    mine["told"], want["told"] = told, happened(step["told"])
                     different = {key: (mine[key], want[key]) for key in mine if mine[key] != want[key]}
                     if different:
                         if {key: ours for key, (ours, _) in different.items()} == DIFFERENT.get((run["name"], number), (None,))[0]:
                             seen.add((run["name"], number))
                         else:
                             wrong.append((run["name"], number, act, different))
-                        if mine["text"] == want["text"] and {"start", "length"} & set(different):
-                            player.choose(want["start"], want["length"])
-                            box.ask("told")
                     player.now = step["state"]
         self.assertEqual(wrong, [], "\n" + "\n".join(map(str, wrong)))
         self.assertEqual(seen, set(DIFFERENT), "a step that is meant to differ is equal: take it out of the table")
