@@ -1596,8 +1596,7 @@ class Drift(Program):
         self.assertTrue(program_site._is_site(out))
         # Damaged .git metadata raises SiteError explicitly.
         damaged = self.root.parent / "damaged"
-        shutil.copytree(near, damaged)
-        shutil.rmtree(damaged / ".git")
+        shutil.copytree(near, damaged, ignore=shutil.ignore_patterns(".git"))
         (damaged / ".git").write_text("broken gitdir", encoding="utf-8")
         with self.assertRaisesRegex(program_pages.PageError, "git commit could not be established"):
             program_pages.site(damaged, members=MEMBERS)
@@ -1712,7 +1711,8 @@ class Drift(Program):
         # Real _git_auth_env propagates local and includeIf http.*.extraheader to git env only, never to _safe_env.
         extra_cfg = near.parent / "auth-include.cfg"
         extra_cfg.write_text("[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic inc456\n", encoding="utf-8")
-        self.git(near, "config", "--local", f"includeIf.gitdir:{(near / '.git').resolve().as_posix()}.path", extra_cfg.as_posix())
+        include_key = f"includeIf.gitdir/i:{near.resolve().as_posix()}/.path"
+        self.git(near, "config", "--local", include_key, extra_cfg.as_posix())
         auth = program_repair._git_auth_env(near)
         self.assertEqual(auth["GIT_CONFIG_COUNT"], "1")
         self.assertEqual(auth["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
@@ -1721,19 +1721,28 @@ class Drift(Program):
             safe = program_repair._safe_env()
         self.assertFalse([k for k in safe if "GIT_CONFIG_" in k])
         self.assertEqual(safe["PYTHONDONTWRITEBYTECODE"], "1")
-        self.git(near, "config", "--local", "--unset-all", f"includeIf.gitdir:{(near / '.git').resolve().as_posix()}.path")
+        self.git(near, "config", "--local", "--unset-all", include_key)
         extra_cfg.unlink()
         # program_pages._take() strips tokens and sets PYTHONDONTWRITEBYTECODE=1 before launching capture.
+        import contextlib
         captured_env = {}
+
+        @contextlib.contextmanager
+        def fake_cap_dir(prefix, repo=None):
+            with tempfile.TemporaryDirectory(dir=near.parent, prefix=prefix) as d:
+                yield Path(d)
 
         def fake_pd_run(cmd, env=None, **kw):
             captured_env.update(env or {})
             return mock.Mock(returncode=1)
 
         with mock.patch.dict(os.environ, GH_TOKEN="secret", MY_SECRET="s2", GIT_CONFIG_COUNT="1"), \
+                mock.patch.object(program_pages.windows_capture, "capture_temp_dir", fake_cap_dir), \
+                mock.patch.object(program_pages.private_desktop, "_wsl_to_win", lambda p: str(p)), \
                 mock.patch.object(program_pages.private_desktop, "run", fake_pd_run), \
                 self.assertRaises(program_pages.PageError):
             program_pages._take(near / "missing.exe", "main", "light", repository=near)
+        self.assertTrue(captured_env)
         self.assertFalse([k for k in captured_env if any(w in k.upper() for w in ("TOKEN", "SECRET", "GIT_CONFIG_"))])
         self.assertEqual(captured_env.get("PYTHONDONTWRITEBYTECODE"), "1")
         # extra_check treats exit code 2 or Python tracebacks as OperationalError, while clean exit code 1 returns faults.
