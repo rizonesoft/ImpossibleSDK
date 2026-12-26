@@ -1197,7 +1197,7 @@ def plan_record(root, report, ref, commits=None, start=None):
     section's own findings file (so another section's plan review cannot stand in for it), holds exactly one plan
     review returned by a reviewer of another model family, ending in the plan prompt's `PLAN:` and `OVERALL:` verdict
     lines, and its candidate is the commit the build began at (`start`) or an ancestor of it, except when the section has
-    a kept chain from `replan` (`kept_chain_files`), where its candidate must equal `start` (the correction commit)."""
+    a kept chain from `replan` (`kept_chain_files`), where its candidate must be `start` (the correction commit) or a plan-only refinement of it, never an earlier one."""
     require(isinstance(report, str), f"receipt plan is malformed: {ref}")
     require(not KEPT_CHAIN.search(report),
             f"{report} is a kept earlier review chain (`replan`): --plan names the section's own findings file: {ref}")
@@ -1225,13 +1225,14 @@ def plan_record(root, report, ref, commits=None, start=None):
     if start is not None:  # stamping: the plan was reviewed before the build began
         ancestor = _git(root, "merge-base", "--is-ancestor", candidate, start, timeout=30)
         plan_only = False
-        if ancestor.returncode != 0 and not kept_chain_files(root, ref):
+        if ancestor.returncode != 0:
             # Allow plan-only refinement commits between `start` and `candidate` (such as revising the section after
             # an incomplete plan-review attempt) when every changed file in `start..candidate` is inside `todo/` or
             # the receipts folder (findings and receipts, another section's too), with zero code or test files touched.
             fwd = _git(root, "merge-base", "--is-ancestor", start, candidate, timeout=30)
             if fwd.returncode == 0:
-                diff = _git(root, "diff", "--no-renames", "--name-only", f"{start}..{candidate}", timeout=30)
+                # each commit's own files, not the two ends compared: code that came and went again was built all the same
+                diff = _git(root, "log", "-m", "--no-renames", "--name-only", "--format=", f"{start}..{candidate}", timeout=30)
                 changed = [ln.strip() for ln in diff.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
                 plan_only = diff.returncode == 0 and bool(changed) and all(
                     f.startswith(("todo/", f"{receipts_folder(root)}/")) for f in changed
@@ -1240,9 +1241,9 @@ def plan_record(root, report, ref, commits=None, start=None):
                 f"the plan review's candidate {candidate} is not the commit the build began "
                 f"at ({start}) or an ancestor of it: review the plan before the build: {ref}")
         if kept_chain_files(root, ref):
-            require(candidate == start,
-                    f"the re-planned section's plan review must review the correction commit ({start}), not an "
-                    f"earlier commit ({candidate}): {ref}")
+            require(candidate == start or plan_only,
+                    f"the re-planned section's plan review must review the correction commit ({start}) or a "
+                    f"plan-only commit after it, not an earlier commit ({candidate}): {ref}")
     return {"report": report, "candidate": candidate, "reviewer": entry["reviewer"], "model": entry["model"],
             "effort": entry["effort"], "lenses": entry["lenses"] or []}
 
@@ -1262,16 +1263,20 @@ def committed_pin(root, sha, ref):
 
 def stood_in(entry, routed, writer, pin, root, sha, ref):
     """Whether the pin's [fallback] reviewed this pass because the routed reviewer returned none: the findings name both.
-    A section that began before its pin had one is held to the pin at the stamped commit."""
+    A section that began before its pin had one is held to the pin at the stamped commit. Which of several stand-ins it was
+    does not matter: their order is a matter of cost, and a pin that gains one leaves the reviews already made standing."""
     dispatch = review_dispatch()
-    fallback_for = getattr(dispatch.review_pin, "fallback_for", None)
-    if fallback_for is None or routed not in [s["reviewer"] for s in entry["skipped"]]:
+    fallbacks_for = getattr(dispatch.review_pin, "fallbacks_for", None)
+    if fallbacks_for is None:  # a reviewer kit from before a pin could name several
+        fallback_for = getattr(dispatch.review_pin, "fallback_for", lambda pin, writer: None)
+        def fallbacks_for(pin, writer):
+            return [entry for entry in (fallback_for(pin, writer),) if entry]
+    if routed not in [s["reviewer"] for s in entry["skipped"]]:
         return False
     if "fallback" not in pin:
         pin = {**pin, "fallback": committed_pin(root, sha, ref).get("fallback")}
-    stand_in = fallback_for(pin, writer)
-    return stand_in is not None and (entry["reviewer"], entry["cli"], entry["model"]) == \
-        (dispatch.review_pin.FALLBACK, stand_in["cli"], stand_in["model"])
+    return entry["reviewer"] == dispatch.review_pin.FALLBACK and \
+        (entry["cli"], entry["model"]) in [(s["cli"], s["model"]) for s in fallbacks_for(pin, writer)]
 
 
 def pin_schedule(root, sha, ref):
