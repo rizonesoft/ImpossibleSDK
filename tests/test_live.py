@@ -107,7 +107,11 @@ class BadgeComparison(unittest.TestCase):
     def test_a_moved_or_misnamed_badge_is_refused(self):
         spec = {**self.specs["info_badge-value-42"], "scale": 1.0}
         node = {"Type": "InfoBadge", "Rect": {"X": 30, "Y": 20, "Width": 24, "Height": 16}, "Children": []}
-        record = {"layout": {"Type": "Grid", "Children": [node]}}
+        digits = {"ControlType": "Text", "Name": "42", "Rect": {"X": 34, "Y": 20, "Width": 16, "Height": 14}, "Patterns": ["Text"]}
+
+        def tree(**text):
+            return {"ControlType": "InfoBadge", "Name": "", "Children": [{**digits, **text}]}
+        record = {"layout": {"Type": "Grid", "Children": [node]}, "automation": tree()}
 
         def dump(left=30, content=20, role=21, name=b"42", flags=(1 | (1 << 10)),
                  owner_name=b"Mail, 42", inv=b"controls:InfoBadge"):
@@ -121,9 +125,20 @@ class BadgeComparison(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 badge_window.check_dump(spec, bad, record)
         with self.assertRaises(AssertionError):
-            badge_window.check_dump(spec, dump(), {"layout": {"Type": "Grid", "Children": []}})
+            badge_window.check_dump(spec, dump(), {**record, "layout": {"Type": "Grid", "Children": []}})
+        # WinUI's own tree decides what a screen reader finds: a letter is hidden there, and a dot has no text at all.
+        for real in (tree(IsRaw=True), tree(Name="43"), tree(Patterns=["Text", "Invoke"]), tree(Rect={**digits["Rect"], "X": 50}),
+                     {**tree(), "Children": []}, {**tree(), "Children": [digits, digits]}):
+            with self.assertRaises(AssertionError):
+                badge_window.check_dump(spec, dump(), {**record, "automation": real})
+        letter = {**spec, "properties": {"GlyphSource": "!"}}
+        badge_window.check_dump(letter, dump(role=0, name=b"!", flags=1, owner_name=b"Mail"), {**record, "automation": tree(Name="!", IsRaw=True)})
+        with self.assertRaises(AssertionError):
+            badge_window.check_dump(letter, dump(name=b"!", owner_name=b"Mail"), {**record, "automation": tree(Name="!", IsRaw=True)})
+        dot = {**spec, "properties": {}}
+        badge_window.check_dump(dot, dump(role=0, name=b"", flags=1, owner_name=b"Mail"), {**record, "automation": {**tree(), "Children": []}})
         # A mirrored layout counts from the right: 96 wide, 42 from there, is 30 from the left.
-        mirrored = {"layout": {"Type": "Grid", "Rect": {"X": 0, "Y": 0, "Width": 96, "Height": 56},
+        mirrored = {**record, "layout": {"Type": "Grid", "Rect": {"X": 0, "Y": 0, "Width": 96, "Height": 56},
                                "Children": [{**node, "Rect": {**node["Rect"], "X": 42}}]}}
         badge_window.check_dump({**spec, "flow_direction": "RightToLeft"}, dump(), mirrored)
         with self.assertRaises(AssertionError):

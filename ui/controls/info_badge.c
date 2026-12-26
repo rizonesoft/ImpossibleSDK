@@ -39,14 +39,18 @@ static const char *im_state_info_badge(const im_info_badge_options *o) {
     return o->letter ? "FontIcon" : "Dot";
 }
 
-/* The digits of the number, shortened to the most the caller shows. */
-static size_t write_number(const im_info_badge_options *o, char out[IM_INFO_BADGE_TEXT_MAX]) {
-    bool more = o->most > 0 && o->value > o->most;
-    uint32_t v = (uint32_t)(more ? o->most : o->value);
+static size_t write_digits(uint32_t v, char out[IM_INFO_BADGE_TEXT_MAX]) {
     char digits[10];
     size_t n = 0, len = 0;
     do digits[n++] = (char)('0' + v % 10u); while (v /= 10u);
     while (n) out[len++] = digits[--n];
+    return len;
+}
+
+/* The digits of the number, shortened to the most the caller shows. */
+static size_t write_number(const im_info_badge_options *o, char out[IM_INFO_BADGE_TEXT_MAX]) {
+    bool more = o->most > 0 && o->value > o->most;
+    size_t len = write_digits((uint32_t)(more ? o->most : o->value), out);
     if (more) out[len++] = '+';
     return len;
 }
@@ -146,72 +150,145 @@ void im_info_badge_init(im_info_badge *badge) {
     *badge = (im_info_badge){.options = {.value = IM_INFO_BADGE_NO_VALUE, .text_scale = 100}};
 }
 
+static void forget_name(im_info_badge *b) {
+    if (b->owner_name) b->named_alloc.free(b->named_alloc.ctx, b->owner_name, b->owner_name_len + 1);
+    b->owner_name = NULL;
+    b->owner_name_len = 0;
+    b->named_tree = NULL;
+    b->named = IM_PEER_NONE;
+}
+
 static void removed(im_peer_tree *tree, im_peer_id id, IM_CONTEXT void *ctx) {
     im_info_badge *b = ctx;
-    if (b->tree == tree && b->peer == id) {
-        b->tree = NULL;
-        b->peer = IM_PEER_NONE;
-    }
+    if (b->tree != tree || b->peer != id) return;
+    b->tree = NULL;
+    b->peer = IM_PEER_NONE;
+    if (b->named_tree == tree) forget_name(b);
+}
+
+/* The owner's own name with the whole number of these options. */
+static im_peer_result name_with(const im_info_badge_options *o, im_peer_tree *tree, im_peer_id owner, const char *name, size_t len) {
+    if (o->value < 0) return im_peer_set_name(tree, owner, name, len);
+    char digits[IM_INFO_BADGE_TEXT_MAX];
+    size_t count = write_digits((uint32_t)o->value, digits), n = 0;
+    if (len > SIZE_MAX - 2 - count) return IM_PEER_ERR_INVALID;
+    char *full = o->alloc.alloc(o->alloc.ctx, len + 2 + count);
+    if (!full) return IM_PEER_ERR_NO_MEMORY;
+    for (size_t i = 0; i < len; ++i) full[n++] = name[i];
+    if (len) { full[n++] = ','; full[n++] = ' '; }
+    for (size_t i = 0; i < count; ++i) full[n++] = digits[i];
+    im_peer_result r = im_peer_set_name(tree, owner, full, n);
+    o->alloc.free(o->alloc.ctx, full, len + 2 + count);
+    return r;
 }
 
 void im_info_badge_destroy(im_info_badge *badge) {
     if (!badge) return;
-    if (badge->tree) (void)im_peer_remove(badge->tree, badge->peer);
+    im_info_badge old = *badge;
     im_info_badge_init(badge);
+    if (old.tree) (void)im_peer_remove(old.tree, old.peer);
+    if (old.named_tree) (void)im_peer_set_name(old.named_tree, old.named, old.owner_name, old.owner_name_len);
+    forget_name(&old);
 }
 
-/* A dot or an icon says nothing by itself, so only a badge with text is an element for a screen reader. */
+/* A dot, an icon or a letter says nothing by itself, so only a badge with a number is an element for a screen reader, as WinUI's. */
 static uint32_t peer_flags(const im_info_badge *b) {
-    return IM_PEER_STATE_ENABLED | (b->text_len ? IM_PEER_STATE_CONTROL_ELEMENT : 0u);
+    return IM_PEER_STATE_ENABLED | (b->options.value >= 0 ? IM_PEER_STATE_CONTROL_ELEMENT : 0u);
 }
 
 static im_peer_result publish(im_info_badge *live, const im_info_badge *src) {
-    if (!live->tree) return IM_PEER_OK;
-    im_peer_result r = im_peer_set_bounds(live->tree, live->peer, src->bounds);
+    im_peer_result r = IM_PEER_OK;
+    if (live->tree) r = im_peer_set_bounds(live->tree, live->peer, src->bounds);
     if (r == IM_PEER_OK && live->tree) r = im_peer_set_state_flags(live->tree, live->peer, peer_flags(src));
-    return r == IM_PEER_OK && live->tree ? im_peer_set_content(live->tree, live->peer, src->text_len ? src->text : "", src->text_len) : r;
+    if (r == IM_PEER_OK && live->tree)
+        r = im_peer_set_content(live->tree, live->peer, src->text_len ? src->text : "", src->text_len);
+    return r;
+}
+
+/* The owner may be gone, and a listener may end the badge while it is told. */
+static im_peer_result publish_name(im_info_badge *live, const im_info_badge_options *o) {
+    if (!live->named_tree) return IM_PEER_OK;
+    im_peer_info info;
+    if (im_peer_get_info(live->named_tree, live->named, &info) != IM_PEER_OK) {
+        forget_name(live);
+        return IM_PEER_OK;
+    }
+    return name_with(o, live->named_tree, live->named, live->owner_name, live->owner_name_len);
+}
+
+static bool place(im_info_badge *b) {
+    bool start = b->corner == IM_INFO_BADGE_TOP_START || b->corner == IM_INFO_BADGE_BOTTOM_START;
+    bool top = b->corner == IM_INFO_BADGE_TOP_END || b->corner == IM_INFO_BADGE_TOP_START;
+    bool left = start != b->options.flow_rtl;
+    int64_t gap = b->margin[start ? 0 : 2];
+    int64_t x = left ? b->around.left + gap : b->around.right - gap - b->width;
+    int64_t y = top ? (int64_t)b->around.top + b->margin[1] : (int64_t)b->around.bottom - b->margin[3] - b->height;
+    if (x < INT32_MIN || y < INT32_MIN || x + b->width > INT32_MAX || y + b->height > INT32_MAX) return false;
+    b->bounds = (im_rect){(im_fixed)x, (im_fixed)y, (im_fixed)(x + b->width), (im_fixed)(y + b->height)};
+    return true;
+}
+
+/* A letter that the font lacks would be an empty box, and an icon that does not exist nothing at all. */
+static bool can_show(const im_info_badge_options *o) {
+    im_icon_id icon = icon_of(o);
+    if (o->value >= 0) return true;
+    if (icon != IM_ICON_NONE) return im_icon_is_known(icon);
+    return !o->letter || (o->font && im_font_glyph_index(o->font, o->letter));
+}
+
+/* Show the new state to the peers, and the old one again when that fails. */
+static bool take(im_info_badge *badge, const im_info_badge *next) {
+    im_info_badge prev = *badge;
+    const uint32_t turn = badge->turn = prev.turn == UINT32_MAX ? 1u : prev.turn + 1u;
+    im_peer_result r = publish(badge, next);
+    if (r == IM_PEER_OK && badge->turn == turn) r = publish_name(badge, &next->options);
+    /* A listener that changed or ended the badge has the last word. */
+    if (badge->turn != turn) return badge->width > 0;
+    if (r != IM_PEER_OK) {
+        (void)publish(badge, &prev);
+        return false;
+    }
+    im_info_badge now = *badge;
+    *badge = *next;
+    badge->turn = turn;
+    badge->tree = now.tree;
+    badge->peer = now.peer;
+    badge->named_tree = now.named_tree;
+    badge->named = now.named;
+    badge->named_alloc = now.named_alloc;
+    badge->owner_name = now.owner_name;
+    badge->owner_name_len = now.owner_name_len;
+    badge->owner = now.owner;
+    badge->ctx = now.ctx;
+    return true;
 }
 
 bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *options, uint32_t now_ms) {
     if (!badge || !options || options->value < IM_INFO_BADGE_NO_VALUE || options->most < 0 || options->width < 0 ||
         options->height < 0 || options->text_scale < 100 || options->text_scale > 300 ||
-        (unsigned)options->kind > IM_INFO_BADGE_CRITICAL || (unsigned)options->density > 1u) return false;
+        (unsigned)options->kind > IM_INFO_BADGE_CRITICAL || (unsigned)options->density > 1u || !can_show(options)) return false;
     im_info_badge next = *badge;
     next.options = *options;
     if (!measure(&next)) return false;
     im_engine_states_init(&next.states, IM_ENGINE_TEMPLATE_INFO_BADGE, &options->palette);
     im_engine_states_go_to(&next.states, im_state_info_badge(options), now_ms);
-    next.bounds.right = next.bounds.left + next.width;
-    next.bounds.bottom = next.bounds.top + next.height;
-    im_info_badge prev = *badge;
-    if (publish(badge, &next) != IM_PEER_OK) {
-        (void)publish(badge, &prev);
-        return false;
+    if (!next.attached) {
+        next.around = next.bounds;
+        next.corner = options->flow_rtl ? IM_INFO_BADGE_TOP_END : IM_INFO_BADGE_TOP_START;
+        for (int i = 0; i < 4; ++i) next.margin[i] = 0;
     }
-    next.tree = badge->tree;
-    next.peer = badge->peer;
-    *badge = next;
-    return true;
+    return place(&next) && take(badge, &next);
 }
 
 bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_corner corner, const im_fixed margin[4]) {
-    static const im_fixed none[4];
-    if (!badge || badge->width <= 0 || (unsigned)corner > IM_INFO_BADGE_BOTTOM_START) return false;
-    if (!margin) margin = none;
-    bool start = corner == IM_INFO_BADGE_TOP_START || corner == IM_INFO_BADGE_BOTTOM_START;
-    bool top = corner == IM_INFO_BADGE_TOP_END || corner == IM_INFO_BADGE_TOP_START;
-    bool left = start != badge->options.flow_rtl;
-    im_fixed gap = margin[start ? 0 : 2];
-    im_fixed x = left ? owner.left + gap : owner.right - gap - badge->width;
-    im_fixed y = top ? owner.top + margin[1] : owner.bottom - margin[3] - badge->height;
-    im_rect old_bounds = badge->bounds;
-    badge->bounds = (im_rect){x, y, x + badge->width, y + badge->height};
-    if (publish(badge, badge) != IM_PEER_OK) {
-        badge->bounds = old_bounds;
-        (void)publish(badge, badge);
-        return false;
-    }
-    return true;
+    if (!badge || badge->width <= 0 || (unsigned)corner > IM_INFO_BADGE_BOTTOM_START || owner.right < owner.left ||
+        owner.bottom < owner.top) return false;
+    im_info_badge next = *badge;
+    next.attached = true;
+    next.around = owner;
+    next.corner = corner;
+    for (int i = 0; i < 4; ++i) next.margin[i] = margin ? margin[i] : 0;
+    return place(&next) && take(badge, &next);
 }
 
 static int64_t pixels64(im_fixed dip, im_fixed scale) {
@@ -292,12 +369,20 @@ bool im_info_badge_activate(im_info_badge *ctl) {
     return true;
 }
 
-/* A finger needs more room than a badge has. */
-static im_rect on_touch(im_rect r) {
-    im_fixed x = IM_TOUCH_MIN_DIP * IM_ONE - (r.right - r.left), y = IM_TOUCH_MIN_DIP * IM_ONE - (r.bottom - r.top);
-    if (x > 0) { r.left -= x / 2; r.right += x - x / 2; }
-    if (y > 0) { r.top -= y / 2; r.bottom += y - y / 2; }
-    return r;
+/* A finger needs more room than a badge has, but takes nothing from a neighbour of its owner. */
+static void on_touch(const im_info_badge *b, int64_t r[4]) {
+    const int64_t least = IM_TOUCH_MIN_DIP * IM_ONE;
+    const int64_t own[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
+    const int64_t around[4] = {b->around.left, b->around.top, b->around.right, b->around.bottom};
+    for (int k = 0; k < 2; ++k) {
+        int64_t more = least - (own[k + 2] - own[k]);
+        r[k] = own[k] - (more > 0 ? more / 2 : 0);
+        r[k + 2] = own[k + 2] + (more > 0 ? more - more / 2 : 0);
+        if (!b->attached || around[k + 2] - around[k] < least) continue;
+        int64_t low = around[k] < own[k] ? around[k] : own[k], high = around[k + 2] > own[k + 2] ? around[k + 2] : own[k + 2];
+        if (r[k] < low) r[k] = low;
+        if (r[k + 2] > high) r[k + 2] = high;
+    }
 }
 
 /* The barrel button and the eraser are not a press. */
@@ -307,9 +392,10 @@ static bool on_pen(const im_input_event *e) {
 }
 
 static bool on_pointer(im_info_badge *b, const im_input_event *e, im_fixed scale) {
-    im_rect r = e->device == IM_DEVICE_TOUCH ? on_touch(b->bounds) : b->bounds;
+    int64_t r[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
+    if (e->device == IM_DEVICE_TOUCH) on_touch(b, r);
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
-    bool inside = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    bool inside = x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
     if (e->kind == IM_INPUT_POINTER_DOWN) {
         if (b->pressed || !inside || !b->owner || (e->device == IM_DEVICE_PEN && !on_pen(e))) return false;
         b->pressed = true;
@@ -374,20 +460,36 @@ im_peer_result im_info_badge_create_peer(im_info_badge *badge, im_peer_tree *tre
     return IM_PEER_OK;
 }
 
-im_peer_result im_info_badge_name_owner(const im_info_badge *badge, im_peer_tree *tree, im_peer_id owner,
+im_peer_result im_info_badge_name_owner(im_info_badge *badge, im_peer_tree *tree, im_peer_id owner,
                                         const char *name, size_t len) {
-    if (!badge || !tree || (!name && len)) return IM_PEER_ERR_INVALID;
+    if (!badge || !tree || (!name && len) || len == SIZE_MAX) return IM_PEER_ERR_INVALID;
     const im_info_badge_options *o = &badge->options;
-    if (o->value < 0 || !badge->text_len) return im_peer_set_name(tree, owner, name, len);
-    if (len > SIZE_MAX - 2 - IM_INFO_BADGE_TEXT_MAX) return IM_PEER_ERR_INVALID;
-    size_t size = len + 2 + badge->text_len;
-    char *full = o->alloc.alloc(o->alloc.ctx, size);
-    if (!full) return IM_PEER_ERR_NO_MEMORY;
-    size_t n = 0;
-    for (size_t i = 0; i < len; ++i) full[n++] = name[i];
-    if (len) { full[n++] = ','; full[n++] = ' '; }
-    for (size_t i = 0; i < badge->text_len; ++i) full[n++] = badge->text[i];
-    im_peer_result r = im_peer_set_name(tree, owner, full, n);
-    o->alloc.free(o->alloc.ctx, full, size);
-    return r;
+    if (!o->alloc.alloc || !o->alloc.free) return IM_PEER_ERR_INVALID;
+    char *copy = o->alloc.alloc(o->alloc.ctx, len + 1);
+    if (!copy) return IM_PEER_ERR_NO_MEMORY;
+    for (size_t i = 0; i < len; ++i) copy[i] = name[i];
+    copy[len] = 0;
+    const im_info_badge_options now = *o;
+    im_peer_info info;
+    im_info_badge old = *badge;
+    /* Another owner than before has its own name back first, so that a failure leaves no number behind. */
+    bool moves = old.named_tree && (old.named_tree != tree || old.named != owner) &&
+                 im_peer_get_info(old.named_tree, old.named, &info) == IM_PEER_OK;
+    const uint32_t turn = badge->turn;
+    im_peer_result r = moves ? im_peer_set_name(old.named_tree, old.named, old.owner_name, old.owner_name_len) : IM_PEER_OK;
+    if (r == IM_PEER_OK && badge->turn == turn) {
+        r = name_with(&now, tree, owner, copy, len);
+        if (r != IM_PEER_OK && moves && badge->turn == turn) (void)publish_name(badge, &now);
+    }
+    if (r != IM_PEER_OK || badge->turn != turn || badge->owner_name != old.owner_name) {
+        now.alloc.free(now.alloc.ctx, copy, len + 1);
+        return r != IM_PEER_OK ? r : IM_PEER_ERR_REMOVED;
+    }
+    forget_name(badge);
+    badge->named_tree = tree;
+    badge->named = owner;
+    badge->named_alloc = now.alloc;
+    badge->owner_name = copy;
+    badge->owner_name_len = len;
+    return IM_PEER_OK;
 }

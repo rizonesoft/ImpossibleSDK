@@ -251,9 +251,9 @@ Call `im_calendar_view_set_today` when the day changes, and `im_calendar_view_cr
 
 Put an `im_info_badge` from `ui/controls/info_badge.h` on the element. Initialize it once with `im_info_badge_init` and call `im_info_badge_update` with your options. A `value` of 0 or more shows a number. Set `most` to 99 to show a larger number as `99+`. Leave `value` at `IM_INFO_BADGE_NO_VALUE` for an icon, a letter or, without either, a plain dot. The `kind` chooses the colour, and `symbol` adds the icon that WinUI gives that kind.
 
-Call `im_info_badge_attach` with the rectangle of the element, a corner and a margin. Corners and margins mirror in right-to-left layouts. Paint with `im_info_badge_draw` after the element. The badge takes no focus. Set `owner` to the action of the element so that a press on the badge does the same thing.
+Call `im_info_badge_attach` with the rectangle of the element, a corner and a margin. Corners and margins mirror in right-to-left layouts. Paint with `im_info_badge_draw` after the element. Attach it once: an update that makes the badge wider keeps its corner. When the element itself moves, call it again. The badge takes no focus. Set `owner` to the action of the element so that a press on the badge does the same thing.
 
-People who use a screen reader need the number too. Call `im_info_badge_name_owner` after each update and the element reads as "Mail, 12". `samples/gallery/info_badge.c` shows every kind and corner.
+People who use a screen reader need the number too. Call `im_info_badge_name_owner` once. The element then reads as "Mail, 12", and each update changes that too. It says the whole number, also where the badge shows `99+`. `samples/gallery/info_badge.c` shows every kind and corner.
 
 ## Can Impossible OS take it?
 

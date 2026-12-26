@@ -272,14 +272,28 @@ def check_dump(spec, data, record):
     if not 0 <= content[0] <= content[2] <= bounds[2] - bounds[0]:
         raise AssertionError(f"{spec['id']}: the content {content} leaves the badge")
     props = badge_of(spec)["properties"]
-    if name != str(props.get("Value", props.get("GlyphSource", ""))):
-        raise AssertionError(f"{spec['id']}: the peer is named {name!r}")
-    if (role == 21) != bool(name):
-        raise AssertionError(f"{spec['id']}: role {role} for {name!r}")
+    # What WinUI tells a screen reader. The badge has no peer there, only its text; the button of a corner case is not the badge's.
+    def below(node):
+        for child in node.get("Children") or ():
+            if child["ControlType"] != "Button":
+                yield child
+                yield from below(child)
+    real = [n for n in below(record["automation"]) if n["ControlType"] == "Text"]
+    said = [n for n in real if not n.get("IsRaw")]
+    if len(real) > 1 or any(set(n["Patterns"]) - {"Text"} for n in real):
+        raise AssertionError(f"{spec['id']}: WinUI's badge is {record['automation']}")
+    if bool(state_flags & (1 << 10)) != bool(said):
+        raise AssertionError(f"{spec['id']}: a screen reader finds {name!r}: {bool(state_flags & (1 << 10))}, in WinUI: {bool(said)}")
+    if (real[0]["Name"] if real else "") != name and not has_foreign_ink(spec):
+        raise AssertionError(f"{spec['id']}: the peer is named {name!r}, WinUI's {real[0]['Name'] if real else ''!r}")
+    if said:
+        box = said[0]["Rect"]  # the kit's peer is as large as the badge, WinUI's as its digits
+        if box["X"] < want[0] - slack or box["Y"] < want[1] - slack or box["X"] + box["Width"] > want[2] + slack or box["Y"] + box["Height"] > want[3] + slack:
+            raise AssertionError(f"{spec['id']}: WinUI's text {box} leaves the badge {want}")
+    if role != (21 if said else 0) or not state_flags & 1:
+        raise AssertionError(f"{spec['id']}: role {role}, state {state_flags:#x}")
     if inv != "controls:InfoBadge":
         raise AssertionError(f"{spec['id']}: inventory id {inv!r}")
-    if not (state_flags & 1) or bool(state_flags & (1 << 10)) != bool(name):
-        raise AssertionError(f"{spec['id']}: state_flags {state_flags:#x} for {name!r}")
     want_owner = f"Mail, {props['Value']}" if "Value" in props and props["Value"] >= 0 else "Mail"
     if owner_name != want_owner:
         raise AssertionError(f"{spec['id']}: owner name {owner_name!r}, want {want_owner!r}")

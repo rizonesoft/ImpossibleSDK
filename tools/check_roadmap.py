@@ -83,6 +83,20 @@ ROADMAP_SECTION_MAP: dict[tuple[str, int], str] = {
     ("10-platform-services-TODO-01-audio-system.md", 6): "D06 T01 §7",
 }
 
+# Items that another section of the SDK owns than the rest of their section: three controls stand in one there.
+ROADMAP_ITEM_MAP: dict[tuple[str, int, int], str] = {
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 3): "D05 T01 §45",
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 4): "D05 T01 §44",
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 5): "D05 T01 §44",
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 6): "D05 T01 §44",
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 7): "D05 T01 §44",
+}
+
+
+def owner(filename: str, sec: int, idx: int) -> str | None:
+    return ROADMAP_ITEM_MAP.get((filename, sec, idx)) or ROADMAP_SECTION_MAP.get((filename, sec))
+
+
 # Detailed item-level answers for TODO-19 S1, S2, S3, S12, S14 & S22 and TODO-05 S7 & S8 and TODO-06 S7.
 DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     # TODO-19 §1 (Control Authoring Contract)
@@ -265,7 +279,7 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 6): (
         "test",
-        "tests/fixtures/info_badge.c checks that a number joins the name of its owner. The range value of a rating ships in D05 T01 §26.",
+        "tests/fixtures/info_badge.c checks that the whole number joins the name of its owner. The range value of a rating ships in D05 T01 §26.",
     ),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 7): (
         "test",
@@ -539,7 +553,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
         if (fn, sec) not in ANSWER_REQUIRED_SECTIONS:
             continue
         disp, note = DETAILED_ANSWERS[(fn, sec, idx)]
-        target = ROADMAP_SECTION_MAP[(fn, sec)]
+        target = owner(fn, sec, idx)
         k = item_key(fn, sec, idx, text)
         lines.append(f"- `{k}` -> `{target}` [{disp}]: {note}")
 
@@ -550,7 +564,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
     ])
 
     for fn, sec, idx, text in items:
-        target = ROADMAP_SECTION_MAP[(fn, sec)]
+        target = owner(fn, sec, idx)
         k = item_key(fn, sec, idx, text)
         lines.append(f"- `{k}` -> `{target}`")
 
@@ -611,7 +625,7 @@ def check_roadmap(root: pathlib.Path) -> list[str]:
 
     required_keys: set[str] = set()
     for k, (fn, sec, idx) in sorted(expected_keys.items()):
-        exp_section = ROADMAP_SECTION_MAP.get((fn, sec))
+        exp_section = owner(fn, sec, idx)
         if exp_section is not None and k in mapped and mapped[k] != exp_section:
             errors.append(f"mapping {k}: mapped to {mapped[k]!r}, expected {exp_section!r}")
         if (fn, sec) in ANSWER_REQUIRED_SECTIONS:

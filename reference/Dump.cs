@@ -99,7 +99,7 @@ public static class Dump
         PatternInterface.TableItem,
         PatternInterface.ScrollItem,
     };
-    private static bool calendar;
+    private static bool calendar, badge;
 
     public static LayoutNode DumpLayout(FrameworkElement frameRoot, double logicalScale = 1.0, bool includeDesiredSize = false, bool includeTextLines = false)
     {
@@ -285,6 +285,7 @@ public static class Dump
     public static AutomationNode DumpAutomation(FrameworkElement frameRoot, FrameworkElement targetRoot, double logicalScale = 1.0, double layoutNormalizeScale = 1.0)
     {
         calendar = targetRoot is CalendarView;
+        badge = HasBadge(targetRoot);
         double hostDpi = frameRoot.XamlRoot?.RasterizationScale ?? 1.0;
         double totalScale = hostDpi * (logicalScale > 0 ? logicalScale : 1.0);
         double inv = totalScale > 0 ? 1.0 / totalScale : 1.0;
@@ -337,6 +338,14 @@ public static class Dump
         }
 
         return WalkPeer(peer, frameOrigin, inv, targetRoot is MenuFlyoutPresenter);
+    }
+
+    private static bool HasBadge(DependencyObject root)
+    {
+        if (root is InfoBadge) return true;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (HasBadge(VisualTreeHelper.GetChild(root, i))) return true;
+        return false;
     }
 
     private static (FrameworkElement Element, AutomationPeer Peer)? FindFirstPeerElement(DependencyObject root)
@@ -431,7 +440,7 @@ public static class Dump
             Patterns = patterns,
             Rect = rect,
         };
-        if (calendar && !peer.IsControlElement()) node.IsRaw = true;
+        if ((calendar || badge) && !peer.IsControlElement()) node.IsRaw = true;
 
         if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer))
         {

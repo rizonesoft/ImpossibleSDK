@@ -72,14 +72,25 @@ typedef struct im_info_badge {
     im_fixed width, height;   /* the size of the badge */
     im_rect content;          /* the number, letter or icon, from the badge's corner */
     im_rect bounds;
+    bool attached;            /* im_info_badge_attach gave these, and an update keeps the badge in its corner */
+    im_rect around;
+    im_info_badge_corner corner;
+    im_fixed margin[4];
     char text[IM_INFO_BADGE_TEXT_MAX];
     size_t text_len;
-    void (*owner)(IM_CONTEXT void *ctx); /* what a press on the badge does: the action of its owner, or NULL */
+    /* What a press on the badge does: the action of its owner. NULL while the owner is disabled or has none. It may end the badge. */
+    void (*owner)(IM_CONTEXT void *ctx);
     IM_CONTEXT void *ctx;
     uint32_t pointer;
     bool pressed;
     im_peer_tree *tree;
     im_peer_id peer;
+    im_peer_tree *named_tree; /* im_info_badge_name_owner gave these: the owner and a copy of its own name */
+    im_peer_id named;
+    im_allocator named_alloc;
+    char *owner_name;
+    size_t owner_name_len;
+    uint32_t turn;            /* counts the changes, so that one which a listener makes is seen */
 } im_info_badge;
 
 /* Return the compiled WinUI template key in im_templates[]. */
@@ -88,17 +99,21 @@ const char *im_template_info_badge(void);
 /* Make an empty badge. It has no size before its first update. */
 void im_info_badge_init(im_info_badge *badge);
 
-/* Take new options and measure. False leaves the badge as it was: a value below -1, a number without a font, or no memory. */
+/* Take new options and measure. A badge that was attached stays in its corner, and an owner that was named is named again.
+   False leaves all of it as it was: a value below -1, a number without a font, a letter that the font lacks, an icon that
+   does not exist, or no memory. */
 bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *options, uint32_t now_ms);
 
 /* Put the badge in a corner of its owner, with a margin of left, top, right and bottom that mirrors with the direction.
-   Call it again after an update that changes the size. */
+   Call it again when the owner moves; an update keeps the corner by itself. A badge that is larger than its owner stands
+   over the other edge. False for an owner that is turned round or a place outside of the numbers. */
 bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_corner corner, const im_fixed margin[4]);
 
 /* Paint the badge at its bounds. */
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
 
-/* A press on the badge does what its owner does; with a finger the target is at least 40 units.
+/* A press on the badge does what its owner does. A finger has 40 units around the badge. Beside an owner of 40 units or
+   more it ends with the owner, so that it takes nothing from a neighbour.
    A key is taken only to cancel a press under way (Escape). */
 bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_fixed scale);
 
@@ -108,11 +123,14 @@ bool im_info_badge_activate(im_info_badge *ctl);
 /* Create the peer below the owner's peer. */
 im_peer_result im_info_badge_create_peer(im_info_badge *badge, im_peer_tree *tree, im_peer_id owner, im_peer_id *out_id);
 
-/* Name the owner with its own name and the number, as "Mail, 12". Without a number the owner has its own name. */
-im_peer_result im_info_badge_name_owner(const im_info_badge *badge, im_peer_tree *tree, im_peer_id owner,
+/* Name the owner with its own name and the number, as "Mail, 12", and keep it so in every later update. The number is whole
+   where the badge shows "99+". Without a number, and when the badge is destroyed, the owner has its own name. When a
+   listener changes or ends the badge in the meantime this fails, and may be called again. */
+im_peer_result im_info_badge_name_owner(im_info_badge *badge, im_peer_tree *tree, im_peer_id owner,
                                         const char *name, size_t len);
 
-/* Remove the peer and forget the owner. */
+/* Remove the peer, give the owner its own name back and forget it. A tree or an owner that goes first takes the peer along
+   and the badge forgets both. A badge that named an owner and has no peer is destroyed before the tree. */
 void im_info_badge_destroy(im_info_badge *badge);
 
 #ifdef __cplusplus

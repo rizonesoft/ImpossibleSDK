@@ -147,6 +147,79 @@ static int refusals(void) {
     return 0;
 }
 
+static bool same(im_rect a, im_rect b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
+
+/* What cannot be shown is refused, the badge that was there stays, and the next good one is taken. */
+static int unknown(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain(), bad;
+    o.value = 7;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    const im_rect was = b.bounds;
+    bad = plain();
+    bad.letter = 0x4E2D; /* Selawik has no Chinese */
+    CHECK(!im_info_badge_update(&b, &bad, 0) && same(b.bounds, was) && b.text[0] == '7' && in_state(&b, "Value"));
+    bad = plain();
+    bad.icon = (im_icon_id)0x7FFFFFF;
+    CHECK(!im_info_badge_update(&b, &bad, 0) && same(b.bounds, was) && b.text[0] == '7' && in_state(&b, "Value"));
+    /* A number is shown before either of them, so they do not matter there. */
+    bad.letter = 0x4E2D;
+    bad.value = 8;
+    CHECK(im_info_badge_update(&b, &bad, 0) && b.text[0] == '8');
+    o = plain();
+    o.letter = '!';
+    CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "FontIcon"));
+    im_info_badge_destroy(&b);
+    return 0;
+}
+
+/* Owners of every size, a badge that grows in its corner, and places at the end of the numbers. */
+static int owners(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    static const im_fixed sizes_of[] = {0, 1, D(4), D(16), D(17), D(200)};
+    for (int rtl = 0; rtl < 2; ++rtl)
+        for (size_t i = 0; i < sizeof(sizes_of) / sizeof(*sizes_of); ++i)
+            for (int c = 0; c < 4; ++c) {
+                const im_rect owner = {D(300), D(100), D(300) + sizes_of[i], D(100) + sizes_of[i]};
+                o = plain();
+                o.flow_rtl = rtl != 0;
+                o.value = 5;
+                CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_attach(&b, owner, (im_info_badge_corner)c, NULL));
+                for (int grow = 0; grow < 3; ++grow) {
+                    const bool left = (c == IM_INFO_BADGE_TOP_START || c == IM_INFO_BADGE_BOTTOM_START) != (rtl != 0);
+                    const bool top = c == IM_INFO_BADGE_TOP_START || c == IM_INFO_BADGE_TOP_END;
+                    CHECK(left ? b.bounds.left == owner.left : b.bounds.right == owner.right);
+                    CHECK(top ? b.bounds.top == owner.top : b.bounds.bottom == owner.bottom);
+                    CHECK(b.bounds.right - b.bounds.left == b.width && b.bounds.bottom - b.bounds.top == b.height);
+                    const im_fixed was = b.width;
+                    o.value = grow ? 5 : 99999;
+                    o.text_scale = grow == 1 ? 300 : 100;
+                    o.density = grow == 1; /* WinUI has one size for both */
+                    CHECK(im_info_badge_update(&b, &o, 0) && b.width != was);
+                }
+            }
+    o = plain();
+    o.value = 5;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    const im_rect was = b.bounds;
+    CHECK(!im_info_badge_attach(&b, (im_rect){D(10), 0, 0, D(10)}, IM_INFO_BADGE_TOP_END, NULL) && same(b.bounds, was));
+    CHECK(!im_info_badge_attach(&b, (im_rect){0, D(10), D(10), 0}, IM_INFO_BADGE_TOP_END, NULL) && same(b.bounds, was));
+    CHECK(!im_info_badge_attach(&b, (im_rect){INT32_MAX - 1, 0, INT32_MAX, D(10)}, IM_INFO_BADGE_TOP_START, NULL) && same(b.bounds, was));
+    CHECK(!im_info_badge_attach(&b, (im_rect){INT32_MIN, INT32_MIN, INT32_MIN + 1, INT32_MIN + 1}, IM_INFO_BADGE_TOP_END, NULL) && same(b.bounds, was));
+    /* A badge with just enough room there has none for a longer number. */
+    o = plain();
+    o.value = 5;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    CHECK(im_info_badge_attach(&b, (im_rect){INT32_MAX - b.width, 0, INT32_MAX, D(16)}, IM_INFO_BADGE_TOP_START, NULL));
+    o.value = 99999;
+    CHECK(!im_info_badge_update(&b, &o, 0) && b.options.value == 5 && b.bounds.right == INT32_MAX);
+    im_info_badge_destroy(&b);
+    return 0;
+}
+
 static int corners(void) {
     im_info_badge b;
     im_info_badge_init(&b);
@@ -207,11 +280,14 @@ static int input(void) {
     }
     im_input_event key = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE};
     CHECK(!im_info_badge_input(&b, &key, IM_ONE));
-    /* The mouse has the badge itself, a finger 40 units around its middle: 38 to 78. */
+    /* The mouse has the badge itself, a finger 40 units around its middle, 38 to 78, but only from 50, where the owner begins:
+       before it a neighbour can stand. */
     e.kind = IM_INPUT_POINTER_DOWN;
     e.dev_x = D(39);
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
     e.device = IM_DEVICE_TOUCH;
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    e.dev_x = D(67); /* beside the badge */
     CHECK(im_info_badge_input(&b, &e, IM_ONE));
     e.kind = IM_INPUT_POINTER_UP;
     e.dev_x = D(77);
@@ -229,6 +305,37 @@ static int input(void) {
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
     e.pen_flags = IM_PEN_FLAG_IN_CONTACT;
     CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    /* An owner that is disabled while the press is under way does nothing, and takes no new press. */
+    b.owner = NULL;
+    e.kind = IM_INPUT_POINTER_UP;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE) && done == 3);
+    e.kind = IM_INPUT_POINTER_DOWN;
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE) && !b.pressed);
+    /* Two neighbours of 48 units, each with a badge at its end: a finger near their border presses the one it is on. */
+    int hits[2] = {0};
+    im_info_badge pair[2];
+    for (int i = 0; i < 2; ++i) {
+        im_info_badge_init(&pair[i]);
+        CHECK(im_info_badge_update(&pair[i], &o, 0));
+        CHECK(im_info_badge_attach(&pair[i], (im_rect){D(48 * i), 0, D(48 * i + 48), D(48)},
+                                   i ? IM_INFO_BADGE_TOP_START : IM_INFO_BADGE_TOP_END, NULL));
+        pair[i].owner = count;
+        pair[i].ctx = &hits[i];
+    }
+    for (int x = 21; x < 75; ++x) {
+        int taken = 0, was[2] = {hits[0], hits[1]};
+        for (int i = 0; i < 2; ++i) {
+            e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(8)};
+            taken += im_info_badge_input(&pair[i], &e, IM_ONE);
+            e.kind = IM_INPUT_POINTER_UP;
+            (void)im_info_badge_input(&pair[i], &e, IM_ONE);
+        }
+        CHECK(taken == 1 && hits[x >= 48] == was[x >= 48] + 1 && hits[x < 48] == was[x < 48]);
+    }
+    /* Around an owner that is smaller than a finger there are 40 units all the same. */
+    CHECK(im_info_badge_attach(&pair[0], (im_rect){D(50), D(50), D(66), D(66)}, IM_INFO_BADGE_TOP_END, NULL));
+    e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(38), .dev_y = D(77)};
+    CHECK(im_info_badge_input(&pair[0], &e, IM_ONE));
     return 0;
 }
 
@@ -277,6 +384,10 @@ static int automation(void) {
     CHECK(named(&tree, id, ""));
     CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK && named(&tree, mail, "Mail"));
     /* A dot is not an element of its own, and is one again when it gets a number. */
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && !(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT));
+    /* Neither is a letter: WinUI hides it from a screen reader as well. */
+    o.letter = '!';
+    CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "!"));
     CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && !(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT));
     o.value = 14;
     CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "14"));
@@ -333,6 +444,213 @@ static int automation(void) {
     im_info_badge_destroy(&b);
     im_peer_tree_destroy(&tree);
 
+    CHECK(!heap.live);
+    return 0;
+}
+
+/* One update keeps the number, the place and the owner's name together. */
+static int names(void) {
+    im_allocator a = {allocate, resize, release, &heap};
+    im_peer_tree tree;
+    CHECK(im_peer_tree_init(&tree, a) == IM_PEER_OK);
+    im_peer_desc button = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
+                           .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
+    im_peer_id window, mail, news, id;
+    CHECK(im_peer_create(&tree, IM_PEER_NONE, &button, &window) == IM_PEER_OK);
+    CHECK(im_peer_create(&tree, window, &button, &mail) == IM_PEER_OK && im_peer_create(&tree, window, &button, &news) == IM_PEER_OK);
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    o.value = 12;
+    o.most = 99;
+    CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK);
+    char mine[] = "Mail";
+    CHECK(im_info_badge_name_owner(&b, &tree, mail, mine, 4) == IM_PEER_OK && named(&tree, mail, "Mail, 12"));
+    mine[0] = 'X'; /* the badge has a copy */
+    static const struct { int32_t value; const char *shown, *owner; } turns[] = {
+        {13, "13", "Mail, 13"}, {99, "99", "Mail, 99"}, {100, "99+", "Mail, 100"}, {120, "99+", "Mail, 120"},
+        {99999, "99+", "Mail, 99999"}, {INT32_MAX, "99+", "Mail, 2147483647"}, {IM_INFO_BADGE_NO_VALUE, "", "Mail"}, {0, "0", "Mail, 0"}};
+    for (size_t i = 0; i < sizeof(turns) / sizeof(*turns); ++i) {
+        o.value = turns[i].value;
+        CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, turns[i].shown) && named(&tree, mail, turns[i].owner));
+    }
+    o.value = 120;
+    o.most = 0; /* without a limit the number is whole, as WinUI's */
+    CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "120") && named(&tree, mail, "Mail, 120"));
+    /* No memory, at every allocation: the badge, its text and both names stay, and the next try is taken. */
+    const im_rect was = b.bounds;
+    size_t live = heap.live;
+    o.value = 7777;
+    bool ok = false;
+    size_t tries = 0;
+    for (size_t i = 1; !ok; ++i) {
+        CHECK(i < 100);
+        heap.calls = 0;
+        heap.fail = i;
+        ok = im_info_badge_update(&b, &o, 0);
+        heap.fail = 0;
+        if (ok) break;
+        ++tries;
+        CHECK(b.options.value == 120 && same(b.bounds, was) && heap.live == live);
+        CHECK(named(&tree, id, "120") && named(&tree, mail, "Mail, 120"));
+    }
+    CHECK(tries > 3 && named(&tree, id, "7777") && named(&tree, mail, "Mail, 7777"));
+    for (size_t i = 1, done = 0; !done; ++i) {
+        CHECK(i < 100);
+        live = heap.live;
+        heap.calls = 0;
+        heap.fail = i;
+        done = im_info_badge_name_owner(&b, &tree, news, "News", 4) == IM_PEER_OK;
+        heap.fail = 0;
+        if (!done) CHECK(heap.live == live && named(&tree, mail, "Mail, 7777") && named(&tree, news, "Mail"));
+    }
+    CHECK(named(&tree, news, "News, 7777") && named(&tree, mail, "Mail")); /* the owner before has its own name back */
+    im_info_badge_destroy(&b);
+    CHECK(named(&tree, news, "News") && !im_peer_is_alive(&tree, id));
+    /* The making of a peer without memory leaves none behind, and works afterwards. */
+    im_info_badge_init(&b);
+    CHECK(im_info_badge_update(&b, &o, 0));
+    tries = 0;
+    for (size_t i = 1, done = 0; !done; ++i) {
+        CHECK(i < 100);
+        im_peer_info info;
+        live = heap.live;
+        heap.calls = 0;
+        heap.fail = i;
+        done = im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK;
+        heap.fail = 0;
+        CHECK(im_peer_get_info(&tree, mail, &info) == IM_PEER_OK && info.child_count == (done ? 1u : 0u));
+        if (!done) { ++tries; CHECK(!b.tree && !b.peer && heap.live == live && b.text_len == 4 && named(&tree, mail, "Mail")); }
+    }
+    CHECK(tries > 0 && named(&tree, id, "7777"));
+    /* The owner goes, and then the tree: the badge has forgotten both. */
+    CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK);
+    CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && !b.tree && !b.named_tree && !b.owner_name);
+    CHECK(im_info_badge_create_peer(&b, &tree, news, &id) == IM_PEER_OK);
+    CHECK(im_info_badge_name_owner(&b, &tree, news, "News", 4) == IM_PEER_OK);
+    im_peer_tree_destroy(&tree);
+    CHECK(!b.tree && !b.named_tree);
+    o.value = 1;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    im_info_badge_destroy(&b);
+    CHECK(!heap.live);
+    return 0;
+}
+
+typedef struct meddler { im_info_badge *badge; im_info_badge_options o; int how, left; } meddler;
+static void meddle(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
+    meddler *m = ctx;
+    (void)tree;
+    if (ev->kind != IM_PEER_EVENT_PROPERTY_CHANGED || ev->property != IM_PEER_PROP_NAME || m->left-- != 0) return;
+    if (m->how == 0) im_info_badge_destroy(m->badge);
+    else (void)im_info_badge_update(m->badge, &m->o, 0);
+}
+static void ends_it(void *ctx) { im_info_badge_destroy(ctx); }
+
+/* The badge is ended or changed by the one it tells: at its own name, and at its owner's. */
+static int listeners(void) {
+    im_allocator a = {allocate, resize, release, &heap};
+    for (int how = 0; how < 2; ++how)
+        for (int at = 0; at < 2; ++at) {
+            im_peer_tree tree;
+            CHECK(im_peer_tree_init(&tree, a) == IM_PEER_OK);
+            im_peer_desc button = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
+                                   .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
+            im_peer_id mail, id;
+            CHECK(im_peer_create(&tree, IM_PEER_NONE, &button, &mail) == IM_PEER_OK);
+            im_info_badge b;
+            im_info_badge_init(&b);
+            im_info_badge_options o = plain();
+            o.value = 1;
+            CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK);
+            CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK);
+            meddler m = {&b, o, how, at};
+            m.o.value = 3;
+            uint64_t listener = 0;
+            CHECK(im_peer_add_listener(&tree, meddle, &m, &listener) == IM_PEER_OK);
+            o.value = 2;
+            CHECK(im_info_badge_update(&b, &o, 0) == (how == 1));
+            if (how == 0) CHECK(b.width == 0 && !b.tree && !b.owner_name && named(&tree, mail, "Mail"));
+            else CHECK(b.options.value == 3 && named(&tree, id, "3") && named(&tree, mail, "Mail, 3"));
+            im_info_badge_destroy(&b);
+            im_peer_tree_destroy(&tree);
+            CHECK(!heap.live);
+        }
+    /* The owner's action ends the badge. */
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    o.value = 1;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    b.owner = ends_it;
+    b.ctx = &b;
+    im_input_event e = {.kind = IM_INPUT_POINTER_DOWN, .dev_x = D(8), .dev_y = D(8)};
+    CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    e.kind = IM_INPUT_POINTER_UP;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE) && b.width == 0 && !b.owner && !b.pressed);
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    /* WinUI's template has no storyboard, so a change of state is over at once, with and without reduced animation. */
+    im_info_badge_init(&b);
+    CHECK(im_info_badge_update(&b, &o, 1000) && in_state(&b, "Value"));
+    o.value = IM_INFO_BADGE_NO_VALUE;
+    CHECK(im_info_badge_update(&b, &o, 1000) && in_state(&b, "Dot") && b.width == D(4));
+    im_info_badge_destroy(&b);
+    return 0;
+}
+
+/* Each badge of the gallery page, against the same badge drawn by itself. */
+static int page_badges(void) {
+    static uint32_t alone[640 * 320];
+    for (int rtl = 0; rtl < 2; ++rtl) {
+        im_palette p = {IM_DARK, {0}};
+        for (size_t i = 0; i < sizeof(p.slot) / sizeof(*p.slot); ++i) p.slot[i] = 0xFF000000u | (uint32_t)(i * 0x35B1D7u & 0xFFFFFFu);
+        im_surface s = {pixels, 640, 320, 640, p, 2 * IM_ONE, NULL, NULL, NULL, false}, t = s;
+        t.pixels = alone;
+        for (size_t i = 0; i < 640u * 320u; ++i) pixels[i] = 0x123456;
+        CHECK(gallery_page_info_badge(&p, &s, &font, (im_allocator){allocate, resize, release, &heap}, rtl != 0) == 28);
+        for (int n = 0; n < 28; ++n) {
+            im_info_badge b;
+            im_info_badge_init(&b);
+            im_info_badge_options o = plain();
+            o.palette = p;
+            o.flow_rtl = rtl != 0;
+            im_rect owner = {D(176), D(16), D(296), D(80)};
+            im_fixed margin[4] = {0};
+            int corner = n - 24, kind = n / 4, what = n % 4;
+            const bool on_element = n >= 24;
+            if (on_element) {
+                o.kind = IM_INFO_BADGE_CRITICAL;
+                o.value = 128;
+                o.most = 99;
+            } else {
+                o.kind = (im_info_badge_kind)kind;
+                if (what == 1) o.value = 3 + 9 * kind;
+                if (what == 2) { o.icon = IM_ICON_ACCEPT; o.symbol = kind != 0; }
+                if (what == 3) o.letter = '!';
+                owner = (im_rect){D(40 * what), D(24 * kind), D(40 * what + 40), D(24 * kind + 24)};
+                for (int i = 0; i < 4; ++i) margin[i] = D(4);
+                corner = IM_INFO_BADGE_TOP_START;
+            }
+            for (size_t i = 0; i < 640u * 320u; ++i) alone[i] = 0x123456;
+            if (on_element) im_fill(&t, (im_rect){D(352), D(32), D(592), D(160)}, (im_radii){D(8), D(8), D(8), D(8)}, IM_BRUSH_ButtonBackground);
+            CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_attach(&b, owner, (im_info_badge_corner)corner, margin));
+            CHECK(im_info_badge_draw(&b, &t));
+            static const char *const states[] = {"Dot", "Value", "Icon", "FontIcon"};
+            if (on_element) CHECK(b.text_len == 3 && !memcmp(b.text, "99+", 3));
+            else if (what != 2) CHECK(in_state(&b, states[what]));
+            int colours = 0;
+            uint32_t first = 0;
+            for (int y = 2 * (b.bounds.top / IM_ONE); y < 2 * (b.bounds.bottom / IM_ONE); ++y)
+                for (int x = 2 * (b.bounds.left / IM_ONE); x < 2 * (b.bounds.right / IM_ONE); ++x) {
+                    CHECK(pixels[y * 640 + x] == alone[y * 640 + x]);
+                    if (alone[y * 640 + x] == 0x123456) continue;
+                    if (!colours) { first = alone[y * 640 + x]; colours = 1; }
+                    else if (alone[y * 640 + x] != first) colours = 2;
+                }
+            CHECK(colours == 2 || (!on_element && what == 0 && colours)); /* only a dot has nothing on it */
+            im_info_badge_destroy(&b);
+        }
+    }
     CHECK(!heap.live);
     return 0;
 }
@@ -733,5 +1051,5 @@ int main(int argc, char **argv) {
     CHECK(im_font_init(&font, data, n));
     CHECK(!strcmp(im_template_info_badge(), IM_INFO_BADGE_TEMPLATE_KEY));
     CHECK(!strcmp(im_template_info_badge(), im_templates[IM_TEMPLATE_INFO_BADGE].key));
-    return sizes() || refusals() || corners() || input() || automation() || page() || contrast_backplate();
+    return sizes() || refusals() || unknown() || corners() || owners() || input() || automation() || names() || listeners() || page() || page_badges() || contrast_backplate();
 }
