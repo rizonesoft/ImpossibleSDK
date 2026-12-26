@@ -49,7 +49,7 @@ python tools/app_build.py ../Hello
 
 The commit the program is built with. `app_build.py` uses exactly that one: when your SDK checkout has moved on or has local changes, it copies the pinned commit out of the history and builds with the copy. Change the commit in `sdk.json` to move to a newer SDK. `--any-sdk` builds with the checkout as it is, for working on both at once.
 
-The copies are folders named `sdk-<commit>` in `%LOCALAPPDATA%\ImpossibleSDK` on Windows and in `~/.cache/impossible-sdk` on Linux, or in the folder that `IMPOSSIBLE_TOOLS` names. A copy that no build took for 7 days is deleted before the next new one is made, ten at a time. The one that was used last stays, and so does any that a running build uses or that somebody changed. A copy that is gone comes back by itself when a program needs it. When the build says that an old copy stays, it names the reason, and you may delete that folder yourself.
+The copies are folders named `sdk-<commit>` in `%LOCALAPPDATA%\ImpossibleSDK` on Windows and in `~/.cache/impossible-sdk` on Linux, or in the folder that `IMPOSSIBLE_TOOLS` names. A copy that no build took for 7 days is deleted when the next new one is made, or once a day, ten at a time. The one that was used last stays, and so does any that a running build uses or that somebody changed. A copy that is gone comes back by itself when a program needs it. When the build says that an old copy stays, it names the reason, and you may delete that folder yourself. A build that cannot write in the folder makes a copy for itself in the temporary folder and deletes it at its end.
 
 ## What is app.json?
 

@@ -994,6 +994,27 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.assertEqual(ended[2:], ["runs/5/cancel", "runs/6/cancel"])
         self.assertNotIn(old, self.git(self.root / "remote.git", "branch", "--list"))
 
+    def test_a_run_that_github_lists_late_is_ended_and_its_branch_stays_until_then(self):
+        for late, ends_first in ((2, True), (6, False)):  # after a few seconds, and only when the proof of the newer commit is there
+            with self.subTest(late):
+                folder, looks, ended = self.started(f"a{late}.c", "1"), [], []
+                old = f"contribute/{folder.name}/{'0' * 12}"
+                self.git(folder, "push", "-q", "origin", f"HEAD:refs/heads/{old}")
+
+                def github(path, *options):
+                    if path.endswith("/cancel"):
+                        ended.append(path)
+                    elif old in path:
+                        looks.append(path)
+                    return json.dumps({"workflow_runs": [{"id": 5, "status": "queued"}] if len(looks) > late else []})
+
+                def proves(*_):
+                    self.assertEqual((bool(ended), old in contribute.branches(folder)), (ends_first, not ends_first))
+
+                with mock.patch.object(contribute, "github", github), mock.patch.object(contribute.time, "sleep"):
+                    contribute.finish(folder, self.root / "A", proves)
+                self.assertEqual(ended, ["runs/5/cancel"])
+
     def test_a_commit_that_comes_back_is_judged_by_its_new_runs(self):
         folder, looks = self.started("a.c", "1"), []
         old = [{**run, "id": run["id"] + 90} for run in self.look(("completed", "cancelled"))[0]]

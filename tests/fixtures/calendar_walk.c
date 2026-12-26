@@ -174,6 +174,7 @@ typedef struct sight {
     const char *header;
     im_calendar_zoom zoom;
     int focus;
+    bool ring;                  /* the focus is drawn, as after a key and for a screen reader, and not after a press */
 } sight;
 
 /* Whether the pointer, in the middle of what it was put on, is over this. */
@@ -188,9 +189,12 @@ static void words_picture(const char *step, const char *what, im_rect at, bool o
     if (!others && only && count) number_fault(step, what, count);
 }
 
+enum { RING = 100 }; /* pixels that a ring has at least */
+static im_rect ring_place(int focus) { return focus < 0 ? part(focus == ON_HEADER ? IM_CALENDAR_PART_HEADER : focus == ON_PREVIOUS ? IM_CALENDAR_PART_PREVIOUS : IM_CALENDAR_PART_NEXT) : day(focus); }
+
 /* Waits until nothing moves and holds everything that a user or a screen reader can tell against `is`: the words, the days, the header, the zoom
    and the focus, and then the picture against that of the step before. Words that stayed are the same to the pixel. The days of May are held against
-   the last picture of May, over other pages and zooms: a day whose fill or mark is another looks another way, and every other day is the same. */
+   the last picture of May, over other pages and zooms: a day whose fill, mark or ring is another looks another way, and every other day is the same. */
 static void stands(sight is) {
     static sight was = {.says = "", .header = ""};
     static im_rect was_over;
@@ -218,12 +222,19 @@ static void stands(sight is) {
     const int focus = !view->has_focus ? NOWHERE : im_calendar_view_focused_day(view, &on) ? on - MAY : ON_HEADER + (int)view->focus;
     if (focus != is.focus) number_fault(step, "focus", focus);
 
+    if (view->focus_seen != is.ring) fault(step, "focus", is.ring ? "is not drawn" : "is drawn");
+
     const im_rect header = part(IM_CALENDAR_PART_HEADER);
     const bool turned = !same(is.header, was.header);
     words_picture(step, "picture of the header", header, turned, !memcmp(&g_pointer, &was_over, sizeof was_over) && is.focus == was.focus);
     if (im_peer_get_info(&g_it->page.peers, g_it->page.line, &line) != IM_PEER_OK) fault(step, "words", "without a peer");
     else words_picture(step, "picture of the words", line.bounds, !same(is.says, was.says), true);
     const bool is_may = same(is.header, "May 2016");
+    if (!turned && (is.ring != was.ring || (is.ring && is.focus != was.focus))) { /* the ring comes, goes, or goes elsewhere */
+        const int left = was.ring ? changed(g_before, ring_place(was.focus), 0) : RING, came = is.ring ? changed(g_before, ring_place(is.focus), 0) : RING;
+        if (left < RING) number_fault(step, "picture of where the focus was", left);
+        if (came < RING) number_fault(step, "picture of the focus", came);
+    }
     for (int one = 1; one <= 31 && is_may && may.today; one++) {
         const im_rect at = day(one);
         const int count = changed(g_may, at, 1);
@@ -231,7 +242,7 @@ static void stands(sight is) {
         const bool over = is_under(at, g_pointer), under = is_under(at, may.over);
         if (filled != was_filled || (one == g_day) != (one == may.today)) {
             if (count < 100) number_fault(step, "picture of a day that changes, May", one);
-        } else if (count && over == under && (one == is.focus) == (one == may.is.focus) && !(filled && (is.shown_first != may.is.shown_first || is.shown_last != may.is.shown_last))) {
+        } else if (count && over == under && (is.ring && one == is.focus) == (may.is.ring && one == may.is.focus) && !(filled && (is.shown_first != may.is.shown_first || is.shown_last != may.is.shown_last))) {
             number_fault(step, "picture of a day that stays, May", one);
         }
     }
@@ -261,64 +272,64 @@ static void script(void) {
     const im_calendar_zoom month = IM_CALENDAR_ZOOM_MONTH, year = IM_CALENDAR_ZOOM_YEAR, decade = IM_CALENDAR_ZOOM_DECADE;
     const char *const three = "May 4, 2016 to May 6, 2016: 3 days", *const twenty = "From May 20, 2016 to?";
     begin("at first");
-    stands((sight){"Choose the first day", 0, 0, 0, 0, "May 2016", month, NOWHERE});
+    stands((sight){"Choose the first day", 0, 0, 0, 0, "May 2016", month, NOWHERE, false});
 
     click("one end", day(4));
-    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 4, "May 2016", month, 4});
+    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 4, "May 2016", month, 4, false});
     begin("the days up to the pointer");
     point(day(6));
-    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 6, "May 2016", month, 4});
+    stands((sight){"From May 4, 2016 to?", 4, 4, 4, 6, "May 2016", month, 4, false});
     click("the other end", day(6));
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6, false});
 
     click("another range", day(20));
-    stands((sight){twenty, 20, 20, 20, 20, "May 2016", month, 20});
+    stands((sight){twenty, 20, 20, 20, 20, "May 2016", month, 20, false});
     click("over a day that nobody can choose", day(28));
-    stands((sight){"May 26, 2016 can not be chosen", 20, 20, 20, 28, "May 2016", month, 28});
+    stands((sight){"May 26, 2016 can not be chosen", 20, 20, 20, 28, "May 2016", month, 28, false});
     key("Escape", VK_ESCAPE);
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 28});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 28, false});
 
     click("the next page", part(IM_CALENDAR_PART_NEXT));
-    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT});
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT, false});
     click("the page before", part(IM_CALENDAR_PART_PREVIOUS));
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS, false});
     begin("the wheel");
     POINT at = {(short)LOWORD(middle(day(11))), (short)HIWORD(middle(day(11)))};
     ClientToScreen(native(), &at);
     for (int i = 0; i < 6; i++) SendMessageW(native(), WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(at.x, at.y));
-    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_PREVIOUS});
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_PREVIOUS, false});
     back_to_may("back");
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_PREVIOUS, false});
 
     click("out to the year", part(IM_CALENDAR_PART_HEADER));
-    stands((sight){three, 4, 6, 4, 6, "2016", year, ON_HEADER});
+    stands((sight){three, 4, 6, 4, 6, "2016", year, ON_HEADER, false});
     /* The header goes off here, and the arrow beside it takes the focus, as in WinUI. */
     click("out to the decade", part(IM_CALENDAR_PART_HEADER));
-    stands((sight){three, 4, 6, 4, 6, "2010 - 2019", decade, ON_PREVIOUS});
+    stands((sight){three, 4, 6, 4, 6, "2010 - 2019", decade, ON_PREVIOUS, false});
     click("in to a year", item(MAY + 366));
-    stands((sight){three, 4, 6, 4, 6, "2017", year, 365 + 6});
+    stands((sight){three, 4, 6, 4, 6, "2017", year, 365 + 6, false});
     click("in to a month", item(MAY + 366 + 62));
-    stands((sight){three, 4, 6, 4, 6, "July 2017", month, 365 + 61 + 6});
+    stands((sight){three, 4, 6, 4, 6, "July 2017", month, 365 + 61 + 6, false});
     back_to_may("back again");
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 6, false});
 
     im_calendar_view *view = &g_it->page.view;
     const im_calendar_items items = im_calendar_view_items(view, IM_CALENDAR_ZOOM_MONTH);
     const im_peer_id on_ten = view->item_peers[im_calendar_items_find(&items, MAY + 10) - view->peer_first];
     begin("a screen reader goes to a day");
     if (!calendar_uia_focus(g_window, &g_it->page.peers, on_ten, g_it)) fault(g_open, "a screen reader", "can not focus a day");
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 10});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, 10, true});
     begin("a screen reader goes to an arrow");
     if (!calendar_uia_focus(g_window, &g_it->page.peers, view->part_peers[IM_CALENDAR_PART_NEXT], g_it)) fault(g_open, "a screen reader", "can not focus an arrow");
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT, true});
     key("and Space on an arrow", VK_SPACE);
-    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT});
+    stands((sight){three, 4, 6, 4, 6, "June 2016", month, ON_NEXT, true});
     back_to_may("back once more");
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT, true});
 
     begin("the next day begins");
     g_day = 18;
-    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT});
+    stands((sight){three, 4, 6, 4, 6, "May 2016", month, ON_NEXT, true});
 }
 
 static bool walk_run(im_window *window, bool one_frame) {

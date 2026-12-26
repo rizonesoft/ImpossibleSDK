@@ -502,14 +502,21 @@ def branches(folder):
 
 def replaced(folder, branch):
     """End what GitHub still runs for the older commits of this folder, and take their branches away: nobody waits for that answer
-    now, and every run holds seven machines. An older head that is finished again is built anew."""
+    now, and every run holds seven machines. An older head that is finished again is built anew. GitHub lists a run some seconds after
+    its push: a branch without one is asked again, and stays for a later call when none has come by then."""
     for old in branches(folder):
         if old == branch:
             continue
         try:
-            runs = json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]
+            for wait in (5, 10, 15, 0):
+                runs = json.loads(github(f"runs?branch={old}&per_page=100"))["workflow_runs"]
+                if runs or not wait:
+                    break
+                time.sleep(wait)
         except (OSError, subprocess.SubprocessError, ValueError):
             continue  # its branch stays, so the next finish finds them
+        if not runs:
+            continue
         left = 0
         for run in runs:
             try:
@@ -574,6 +581,7 @@ def through(folder, head, prove):
                     write(folder, {**place, "failed": True})  # those on top of it need not wait; a run started again on GitHub still counts
                 raise
         else:
+            replaced(folder, f"contribute/{folder.name}/{tested[:12]}")  # what GitHub did not list or end the first time
             if wait_for(place):
                 commit = land(folder, head, tested, place["on"])
                 if commit:

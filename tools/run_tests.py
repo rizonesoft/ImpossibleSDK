@@ -247,15 +247,17 @@ def learn(runs):
     found, speeds, urls = {"linux": {}, "windows": {}, "live": {}}, {"linux": [], "windows": []}, []
     for run in runs:
         log = subprocess.run(["gh", "run", "view", run, "--log"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", timeout=600).stdout
-        seen = set()
+        seen, shares = set(), {}
         for job, lines in itertools.groupby(log.splitlines(keepends=True), key=lambda line: line.split("\t")[0]):
             lines, system = "".join(lines), re.match(r"build \((windows|ubuntu)-latest|(live) \(", job)
             if not system:
                 continue
             host = "live" if system[2] else "windows" if system[1] == "windows" else "linux"
             took = {name: int(seconds) for name, seconds in re.findall(r" time: (test_\w+(?:\.\w+)?) (\d+)\s*$", lines, re.M)}
-            if took:
+            share = re.search(r"\b(\d+)/(\d+)\)$", job)
+            if took and share:
                 seen.add(host)
+                shares.setdefault((host, int(share[2])), set()).add(int(share[1]))
             compiled = _compiled(lines) if host in speeds else 1
             if not compiled:
                 raise SystemExit(f"run_tests: run {run}: the log of {job} does not show how long the SDK took to compile")
@@ -263,8 +265,8 @@ def learn(runs):
                 speeds[host].append(compiled)
             for name, seconds in took.items():
                 found[host].setdefault(name, []).append((seconds, compiled))
-        if seen != set(found):
-            raise SystemExit(f"run_tests: run {run} is no full Build of both systems and the live tests")
+        if seen != set(found) or any(of != set(range(1, most + 1)) for (_, most), of in shares.items()):
+            raise SystemExit(f"run_tests: run {run} is no full Build: the times of a share of a system or of the live tests are not in its log")
         urls.append(subprocess.run(["gh", "run", "view", run, "--json", "url", "--jq", ".url"], cwd=ROOT, check=True, capture_output=True, text=True, timeout=60).stdout.strip())
     middle = {"live": 1, **{host: statistics.median(all_of) for host, all_of in speeds.items()}}
     new = TIMES.with_suffix(".new")

@@ -146,7 +146,7 @@ class Pin(unittest.TestCase):
         (copies["noticed"] / "tools/__pycache__/mine").write_text("nor is this")
         (copies["old"] / "__pycache__").mkdir()
         (copies["old"] / "__pycache__/app_json.cpython-314.pyc").write_bytes(b"compiled")
-        others = [self.cache / "llvm-1", self.cache / "sdk-notes", self.cache / ".gone-sdk-notes", self.cache / f"sdk-{'0' * 40}"]
+        others = [self.cache / "llvm-1", self.cache / "sdk-notes", self.cache / ".gone-sdk-notes", self.cache / f".gone-sdk-{'1' * 40}", self.cache / f"sdk-{'0' * 40}"]
         for folder in others:
             folder.mkdir()
             (folder / "file").write_text("something else")
@@ -159,7 +159,6 @@ class Pin(unittest.TestCase):
         (self.cache / f"sdk-{linked}.used").touch()
         self.age(self.cache / f"sdk-{linked}", 90)
         (self.cache / "sdk-file").write_text("a file")
-        (self.cache / f".gone-sdk-{'1' * 40}/tools").mkdir(parents=True)  # a removal that was killed
         holder = self.start("app_build.sdk_at(sys.argv[4], sdk, cache); print('held', flush=True); sys.stdin.read()", held, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.assertEqual(holder.stdout.readline().strip(), "held")
         for name, days in (("old", 7.01), ("young", 6.9), ("edited", 30), ("noticed", 30), ("held", 30), ("future", -400)):
@@ -169,7 +168,7 @@ class Pin(unittest.TestCase):
         self.stop(holder)
         self.assertEqual({name for name, copy in copies.items() if not copy.is_dir()}, {"old"})
         self.assertEqual([p for p in (*(o / "file" for o in others), elsewhere / "file", self.cache / "sdk-file", copies["noticed"] / "tools/__pycache__/mine", made) if not p.exists()], [])
-        self.assertEqual({p.name for p in self.cache.glob(".gone-*")}, {".gone-sdk-notes", ".gone-sdk-notes.used"})
+        self.assertEqual(sorted(self.cache.glob(".gone-*")), sorted(p for folder in others[2:4] for p in (folder, Path(f"{folder}.used"))))
         self.assertIn(copies["edited"].name, said)
         self.assertIn("its files are not those of its commit", said)
         self.assertEqual((self.take(old)[0] / "file").read_text(), "commit 0")  # it comes back, and by then nobody holds the other
@@ -208,29 +207,51 @@ class Pin(unittest.TestCase):
         self.let_go()
         self.assertTrue(whole.is_dir(), "the newest that is whole")
 
-    def test_a_copy_that_a_build_takes_this_moment_stays_without_a_lock_of_the_cache(self):
+    def test_a_deletion_that_was_killed_is_ended_by_the_next_one_and_only_what_it_wrote_down(self):
+        first, second, third, last = self.commits(4)
+        copies = [self.take(commit)[0] for commit in (first, second, last)]
+        again = self.take(third)[0]
+        for copy in copies[:2]:
+            self.age(copy, 30)
+        for copy, stops in ((copies[0], mock.patch.object(app_build.shutil, "rmtree", side_effect=KeyboardInterrupt)), (copies[1], mock.patch.object(Path, "rename", side_effect=KeyboardInterrupt))):
+            with stops, self.assertRaises(KeyboardInterrupt):
+                app_build._delete(copy)
+        self.assertEqual([copy.is_dir() for copy in copies], [False, True, True])  # one in its new folder, one not moved yet
+        mine = self.cache / ".gone-mine"
+        mine.mkdir()
+        (mine / "file").write_text("mine")
+        (self.cache / f"{again.name}.used").write_text("../elsewhere")  # and no folder outside
+        Path(self.temp.name, "elsewhere").mkdir()
+        self.let_go()
+        self.assertEqual(sorted(self.cache.glob(".gone-*")), [mine])
+        self.assertEqual([(mine / "file").read_text(), Path(self.temp.name, "elsewhere").is_dir(), again.is_dir()], ["mine", True, True])
+        self.assertEqual([copy.is_dir() for copy in copies], [False, False, True])
+        self.assertFalse(copies[0].with_name(f"{copies[0].name}.used").exists())
+
+    def test_a_copy_that_cannot_move_keeps_its_time_and_is_read_whole_meanwhile(self):
         old, _ = (self.take(commit)[0] for commit in self.commits(2))
         self.age(old, 30)
-        rename, seen = Path.rename, []
+        note = old.with_name(f"{old.name}.used")
+        was = note.stat().st_mtime
+        with mock.patch.object(Path, "rename", side_effect=lambda to: (_ for _ in ()).throw(PermissionError("open"))), mock.patch.object(app_build, "_in_use", return_value=False):
+            self.assertIn("open", self.let_go())
+        self.assertEqual([(old / "file").read_text(), note.read_text(), note.stat().st_mtime, list(self.cache.glob(".gone-*"))], ["commit 0", "", was, []])
 
-        def between(path, to):  # after the cleaning saw that nobody has it, and before it has another name
-            if path == old and not seen:
-                seen.append(self.start("print(app_build._take(cache / sys.argv[4]), flush=True); sys.stdin.read()", old.name, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
-                self.assertEqual(seen[0].stdout.readline().strip(), "True")
-                self.age(old, 30)
-            return rename(path, to)
-        with mock.patch.object(Path, "rename", between):
-            self.let_go()
-        self.assertEqual([len(seen), (old / "file").read_text(), list(self.cache.glob(".gone-*"))], [1, "commit 0", []])
-        self.stop(seen[0])
-        self.let_go()
-        self.assertFalse(old.is_dir())
-
-    def test_a_note_that_was_deleted_with_its_copy_holds_nothing(self):
-        old, _ = (self.take(commit)[0] for commit in self.commits(2))
-        with mock.patch.object(app_build.os.path, "samestat", return_value=False):
-            self.assertFalse(app_build._take(old))
-        self.assertEqual(app_build._held, [])
+    def test_a_cache_is_cleaned_once_a_day_without_a_new_copy(self):
+        old, new = self.commits(2)
+        copy = self.take(old)[0]
+        self.take(new)
+        self.age(copy, 30)
+        self.take(new)
+        self.assertTrue(copy.is_dir(), "cleaned today")
+        os.utime(self.cache / app_build.CLEANED, (time.time() - 1.01 * 86400,) * 2)
+        self.take(new)
+        self.assertFalse(copy.is_dir())
+        self.age(self.cache / f"sdk-{new}", 30)
+        os.utime(self.cache / app_build.CLEANED, (1, 1))
+        with mock.patch.object(app_build, "_unpack") as made:  # what the build itself takes does not go first
+            app_build.sdk_at(new, self.sdk, self.cache)
+        made.assert_not_called()
 
     def test_what_a_build_started_holds_the_copy_after_the_build_was_killed(self):
         old, _ = (self.take(commit)[0] for commit in self.commits(2))
@@ -252,6 +273,8 @@ class Pin(unittest.TestCase):
         self.assertIn(f"no build took for {app_build.KEEP // 86400} days", page)
         self.assertEqual(app_build.AT_ONCE, 10)
         self.assertIn("ten at a time", page)
+        self.assertEqual(app_build.DAY, 24 * 3600)
+        self.assertIn("or once a day", page)
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": "%LOCALAPPDATA%"}):
             os.environ.pop("IMPOSSIBLE_TOOLS", None)
             for system in ("windows", "linux"):
@@ -284,21 +307,32 @@ class Pin(unittest.TestCase):
             if ".gone-" in str(folder) and not more:
                 raise PermissionError("in use")
             return delete(folder, **more)
-        def cleaned():
-            """Another build cleans the cache, after a month."""
-            self.age(cache / f"sdk-{third}", 30)
-            self.take(self.commits(1)[0])
-        for what, broken in (("lock", mock.patch.object(bootstrap._DirLock, "__enter__", side_effect=locked)), ("note", mock.patch.object(app_build, "_in_use", side_effect=PermissionError("no"))),
-                             ("time", mock.patch.object(app_build.os, "utime", side_effect=OSError(28, "no space"))), ("files", mock.patch.object(app_build.shutil, "rmtree", side_effect=refuse))):
+        for what, broken in (("no lock", mock.patch.object(bootstrap._DirLock, "__enter__", side_effect=locked)), ("no lock may be written", mock.patch.object(bootstrap._DirLock, "__enter__", lambda lock: lock)),
+                             ("no note", mock.patch.object(app_build, "_note", return_value=cache / "none/there")), ("no time", mock.patch.object(app_build.os, "utime", side_effect=OSError(28, "no space")))):
+            for there in (False, True):  # a copy that nobody can hold is not used: the build gets one of its own
+                with self.subTest(what, there=there), contextlib.redirect_stderr(io.StringIO()):
+                    if there:
+                        self.take(third)
+                    with broken:
+                        copy = app_build.sdk_at(third, self.sdk, cache)
+                    self.assertEqual([(copy / "file").read_text(), copy.name, copy.parent == cache, app_build._held], ["commit 2", f"sdk-{third}", False, []])
+                    app_build.atexit.unregister(delete)
+                    delete(copy.parent)
+            for left in cache.glob(f"sdk-{third}*"):
+                delete(left) if left.is_dir() else left.unlink()
+        for what, broken in (("held", mock.patch.object(app_build, "_in_use", side_effect=PermissionError("no"))), ("files", mock.patch.object(app_build.shutil, "rmtree", side_effect=refuse))):
             with self.subTest(what), broken, contextlib.redirect_stderr(io.StringIO()):
-                self.assertTrue((app_build.sdk_at(third, self.sdk, cache) / "file").is_file())
-            if what in ("lock", "time"):  # what the build has is held, whatever could not be written
-                cleaned()
-                self.assertTrue((cache / f"sdk-{third}/file").is_file(), what)
+                self.assertEqual(app_build.sdk_at(third, self.sdk, cache).parent, cache)
             app_build.give_back()
             delete(cache / f"sdk-{third}")
         self.take(third)
         self.assertEqual([p.name for p in (old, *cache.glob(".gone-*")) if p.exists()], [])
+
+    def test_the_copy_of_its_own_goes_with_the_process(self):
+        commit = self.commits(1)[0]
+        done = self.start("app_build._take = lambda copy: False; copy = app_build.sdk_at(sys.argv[4], sdk, cache); print(copy, (copy / 'file').is_file())", commit, stdout=subprocess.PIPE)
+        copy, there = done.communicate(timeout=300)[0].split()
+        self.assertEqual([there, Path(copy).parent.exists(), done.returncode], ["True", False, 0])
 
     def test_builds_that_make_and_take_copies_at_once_all_get_theirs(self):
         commits = self.commits(4)

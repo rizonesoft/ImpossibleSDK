@@ -113,6 +113,29 @@ class Runner(unittest.TestCase):
             self.assertLessEqual(sum(found[other][0] <= found[name][0] < found[other][1] for other in names), 2)
         self.assertGreaterEqual(min(found[name][0] for name in names if "alone" in name), max(found[name][1] for name in names if "alone" not in name))
 
+    def test_a_quick_one_that_fails_is_told_before_a_long_one_beside_it_ends(self):
+        self.module("test_long", """
+            class T(unittest.TestCase):
+                def test_it(self): note("long", 3)
+        """)
+        self.module("test_quick", """
+            class T(unittest.TestCase):
+                def test_it(self): self.fail("planted")
+        """)
+        told = {}
+
+        class Said(io.StringIO):
+            def write(self, text):
+                for name in ("test_quick", "test_long"):
+                    if f"==== {name}" in text:
+                        told[name] = (time.time(), text)
+                return super().write(text)
+
+        with contextlib.redirect_stdout(Said()):
+            self.assertFalse(run_tests.run(self.at, ["test_long", "test_quick"], most=2, took={"test_long.T": 60, "test_quick.T": 1}))
+        self.assertIn("planted", told["test_quick"][1])
+        self.assertLess(told["test_quick"][0], self.when()["long"][1])
+
     def test_the_short_ones_start_first_and_then_the_longest(self):
         rows = [[f"test_x.{name}", [name], None, None] for name in ("Long", "Longer", "Quick", "New")] + [["test_y.Alone", ["a"], "time", None], ["test_z.T", ["z"], None, None]]
         took = {"test_x.Long": 60, "test_x.Longer": 90, "test_x.Quick": 5, "test_y.Alone": 1, "test_z.T": 19}
@@ -221,7 +244,7 @@ class Runner(unittest.TestCase):
             """The log of one computer, which compiled the SDK in so many seconds."""
             steps = [f"2026-12-24T10:00:00.1234567Z [1/2] Linking a tool", "2026-12-24T10:00:01.1234567Z [1/467] Building", f"2026-12-24T10:{(1 + compiled) // 60:02}:{(1 + compiled) % 60:02}.1Z [467/467] Linking"]
             return "".join(f"{name}\tBuild and test\t{line}\n" for line in [*(steps if compiled else []), *(f"2026-12-24T11:00:00.1Z {line}" for line in lines)])
-        live = job("live (2/3)", 0, "time: test_live_it 99") + job("live (3/3)", 0, "time: test_live_so 0")
+        live = job("live (1/3)", 0, "time: test_live_one 5") + job("live (2/3)", 0, "time: test_live_it 99") + job("live (3/3)", 0, "time: test_live_so 0")
         logs = {"7": job("scope", 0, "nothing") + job("build (ubuntu-latest, ~/x, 1/2)", 40, "time: test_slow.T 12") + job("build (ubuntu-latest, ~/x, 2/2)", 80, "time: test_other.T 100")
                 + job("build (windows-latest, ~/x, 1/1)", 100, "time: test_slow.T 34", "nothing") + live}
         done = lambda command, **_: mock.Mock(stdout=f"https://example.invalid/{command[3]}\n" if "--json" in command else logs[command[3]])  # noqa: E731
@@ -229,29 +252,35 @@ class Runner(unittest.TestCase):
             run_tests.learn(["7"])
             # One Linux computer was twice as fast as the other, so what it took counts for more: 60 s is the middle of 40 and 80.
             self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_other.T": 75, "test_slow.T": 18}, {"test_slow.T": 34}))
-            self.assertEqual(run_tests.times("live"), {"test_live_it": 99, "test_live_so": 0})
-            logs["8"] = (job("build (ubuntu-latest, ~/x, 1/2)", 60, "time: test_slow.T 20", "time: test_other.T 75") + job("build (windows-latest, ~/x, 1/1)", 100, "time: test_slow.T 90") + live)
+            self.assertEqual(run_tests.times("live"), {"test_live_it": 99, "test_live_one": 5, "test_live_so": 0})
+            logs["8"] = (job("build (ubuntu-latest, ~/x, 1/2)", 60, "time: test_slow.T 20") + job("build (ubuntu-latest, ~/x, 2/2)", 60, "time: test_other.T 75")
+                         + job("build (windows-latest, ~/x, 1/1)", 100, "time: test_slow.T 90") + live)
             logs["9"] = logs["8"].replace("test_slow.T 90", "test_slow.T 36")
             run_tests.learn(["7", "8", "9"])
             self.assertEqual((run_tests.times("linux"), run_tests.times("windows")), ({"test_other.T": 75, "test_slow.T": 20}, {"test_slow.T": 36}))
             self.assertEqual(json.loads((self.at / "times.json").read_text(encoding="utf-8"))["from"], [f"https://example.invalid/{n}" for n in (7, 8, 9)])
-            for wrong, says in ((logs["7"].replace("time: test_live", "test_live"), "no full Build"), (logs["7"].replace("/467]", "/x]").replace("[1/2]", "[x]"), "how long the SDK took to compile")):
+            before, whole = (self.at / "times.json").read_bytes(), logs["7"]
+            for wrong, says in ((whole.replace("time: test_live", "test_live"), "no full Build"), *((whole.replace(f"time: {name}", name), "no full Build") for name in ("test_live_one", "test_live_so", "test_other", "test_slow.T 12")),
+                                ("".join(line for line in whole.splitlines(True) if not line.startswith("build (ubuntu-latest, ~/x, 1/2)")), "no full Build"), (whole.replace("/467]", "/x]").replace("[1/2]", "[x]"), "how long the SDK took to compile")):
                 logs["7"] = wrong  # live tests that say no times, and a computer whose speed nobody knows
                 with self.subTest(says), self.assertRaisesRegex(SystemExit, says):
                     run_tests.learn(["7"])
+                self.assertEqual((self.at / "times.json").read_bytes(), before)
 
 
 class Dealt(unittest.TestCase):
     def rows(self, host):
-        """What the tests/times.json of a system holds, as the run lists it, with the marks that stand in the tests."""
-        marks = {}
+        """All classes with tests, as the run lists them, those too that tests/times.json does not know, with the marks that stand in the tests."""
+        marks, names = {}, []
         for path in (ROOT / "tests").glob("test_*.py"):
             for name, body in re.findall(r"^class (\w+)[^\n]*\n(.*?)(?=^\S|\Z)", path.read_text(encoding="utf-8"), re.M | re.S):
+                if re.search(r"^    (async )?def test_", body, re.M) and path.stem != "test_live":
+                    names.append(f"{path.stem}.{name}")
                 for mark, words in re.findall(r"^    (alone|apart) = (.*)$", body, re.M):
                     self.assertRegex(words, r'^"[^"]{8,}"$', path.name)
                     marks[f"{path.stem}.{name}"] = (words, None) if mark == "alone" else (None, words)
         self.assertIn("test_program_limits.RealWindow", marks)
-        return [[name, [f"{name}.test"], *marks.get(name, (None, None))] for name in run_tests.times(host)]
+        return [[name, [f"{name}.test"], *marks.get(name, (None, None))] for name in sorted({*names, *run_tests.times(host)})]
 
     def test_every_part_is_in_one_shard_and_a_new_one_too(self):
         for host in ("windows", "linux"):
