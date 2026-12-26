@@ -54,7 +54,7 @@ Sections: 68 | Checklist items: 377
 | [x]    | D01 T02 §5  | Caret, hit testing and selection                    | windows-host, display-session | 6     |
 | [x]    | D08 T01 §2  | The `app.json` format                               | none                          | 7     |
 | [x]    | D08 T01 §16 | Contributions land in a line, one proof each        | none                          | 7     |
-| [ ]    | D08 T01 §17 | A full Build in 25 minutes                          | none                          | 8     |
+| [x]    | D08 T01 §17 | A full Build in 25 minutes                          | none                          | 8     |
 | [x]    | D09 T02 §1  | Test-only build path for test programs              | windows-host                  | 5     |
 | [x]    | D09 T02 §2  | Opaque `im_window` type                             | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records             | windows-host                  | 6     |
@@ -307,7 +307,7 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 15 | Checklist items: 79
+Sections: 15 | Checklist items: 80
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -324,7 +324,7 @@ Sections: 15 | Checklist items: 79
 | [ ]    | D08 T01 §12 | Release archive                                       | windows-host                  | 6     |
 | [x]    | D08 T01 §14 | Shared Windows capture helper for WSL test runners    | windows-host                  | 3     |
 | [ ]    | D08 T01 §15 | Bound serialized supervisor error payload to PIPE_BUF | none                          | 2     |
-| [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 6     |
+| [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 7     |
 | [x]    | D08 T01 §19 | The cache lets old copies of the SDK go               | none                          | 4     |
 
 ### Phase 7: Platform for outside toolkits
@@ -372,6 +372,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 145/310 verified sections, 68 ready to run now.
+Progress: 146/310 verified sections, 68 ready to run now.
 
-Checklist: 934/2245 items completed (includes Commit items).
+Checklist: 935/2246 items completed (includes Commit items).

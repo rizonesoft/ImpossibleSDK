@@ -49,7 +49,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | 14 | §14 | Shared Windows capture helper for WSL test runners | -- | [x] |
 | 15 | §15 | Bound serialized supervisor error payload to PIPE_BUF | §14 | [ ] |
 | 16 | §16 | Contributions land in a line, one proof each | -- | [x] |
-| 17 | §17 | A full Build in 25 minutes | -- | [ ] |
+| 17 | §17 | A full Build in 25 minutes | -- | [x] |
 | 18 | §18 | The shares of a Build follow its measured times | §17 | [ ] |
 | 19 | §19 | The cache lets old copies of the SDK go | -- | [x] |
 
@@ -455,9 +455,12 @@ A full `Build` takes 40 to 100 minutes on each of seven machines, and all reposi
 - [x] Run the classes of a shard beside each other in `tools/run_tests.py`, as many as `tools/workers.py` allows (two in the queue of a PC, one for each processor on a hosted runner), and alone, after them, those that measure time or need the desktop or the clipboard. Done when: a test starts classes that write when they ran, sees some overlap, never more than allowed, and none beside an `alone` one; every listed test runs once and one that never ran fails the shard; a failing class fails it and its output is whole; one that hangs is ended with what it started. Cheaper substitute: more shards.
 - [x] Deal the modules to the shards by the seconds of real Builds in `tools/run_tests.py`, each set to the speed of the machine that it was measured on, and start the quick ones first. Done when: `--times` reads that speed from the log by how long the machine compiled the SDK, takes the middle one of several Builds, and refuses a log without it or without the times of any shard or live part, which leaves the old weights as they are; by those seconds, over every class that the tests hold and not only the known ones, the longest shard of each system is at most a tenth longer than the shortest; the review file holds, for a Build that was dealt this way, the time of each shard and of the same compile beside it; and the weights name the runs that they come from. Cheaper substitute: a count of tests.
 - [x] Prove it on GitHub. Done when: in one green full Build each of its jobs, the three `live` parts among them, takes 25 minutes or less from its start to its end, with its run number, each time and the numbers of before in the review file; the wait for a machine stands apart. Cheaper substitute: a time of this machine. **Corrected 2026-12-26:** there are four `live` parts since `8dba27cf6`, and each of them is held to the same time.
-- [ ] Commit: `tools: a full Build in 25 minutes`
+- [x] Commit: `tools: a full Build in 25 minutes`
 
 **Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_prove tests.test_contribute tests.test_site` and the modules that changed exit 0 on Linux and on Windows, and a full Build on GitHub is green, each of its jobs in 25 minutes or less from its own start to its own end.
+
+> **Verified:** 2026-12-26 | §17 | 7049545c4ae4980d5a84bc4ca4899d49a0abc8a2
+> **Review:** `docs/reviews/d08-t01-s17.json`
 
 ## 18. The shares of a Build follow its measured times
 
@@ -477,6 +480,7 @@ Follow-up P3 from `D08 T01 §17` (`docs/reviews/08-release/D08-T01-s17.md`, gap 
 - [ ] Run the failed classes of a red Build again by one command, `python3 tools/run_tests.py --failed <run>`, to look into them; the proof stays a whole Build (completion review of `D08 T01 §17`, gap 3). Done when: a planted log with two failed classes runs these two and no other, one that is green runs none and says so, and `tools/contribute.py` takes no such run as a proof. Cheaper substitute: copy the names by hand.
 - [ ] Count the copies of the SDK in a real cache once `D08 T01 §19` is a week old, on 2027-01-02 or later, and repair the daily cleaning of `tools/app_build.py` if they did not become fewer (request `1798230709329948-7a6346`, completion review of `D08 T01 §19`, gap 6). Done when: `ls -d ~/.cache/impossible-sdk/sdk-*/ | wc -l` is below the 133 of 2026-12-25 on a PC that built a program in that week, and the number stands in the answer to the request. Cheaper substitute: the tests with times that are set.
 - [ ] Renew `tests/times.json` from the last green full Build of main when `tools/contribute.py finish` builds the commits that land. Done when: a planted run with other times changes the shares in the commits that land, the same run gives the same shares twice, and a run that cannot be read leaves the file as it is. Cheaper substitute: `tools/run_tests.py --times <run>` by hand.
+- [ ] Take the green full Build of a contribution's branch as the proof of main when main ends at that very commit, in `candidates` and `proof` of `scripts/build_scope.py`. On 24 December 12 and on 25 December 5 Builds of such branches were green, and main then ran each again for about 25 minutes (heads-up `1798122258907379-4f0a6e`). Done when: a planted main at the commit of a green branch Build runs no share and links that Build; one with another commit, a red, a cancelled or an incomplete Build, or a Build of a branch that is not `contribute/`, runs in full. Cheaper substitute: a second Build of the same commit.
 - [ ] Commit: `tools: the shares of a Build follow its measured times`
 
 **Test checkpoint:** `python3 -m unittest tests.test_run_tests tests.test_contribute` exits 0.
