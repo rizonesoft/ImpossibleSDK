@@ -956,7 +956,8 @@ def main():
             print(f"::warning::not known: {text}")
         for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
             print(f"::notice::{text}")
-        program_repair.tell(args.repository, left, sure=not (unknown or operational or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
+        if not operational:
+            program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown or operational))  # nobody answered or an operational failure occurred
     family = Family(load())
     if args.command == "site":

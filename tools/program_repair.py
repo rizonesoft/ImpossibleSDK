@@ -439,7 +439,7 @@ def tell(repository, faults, run=subprocess.run, title=TITLE, sure=True, run_url
     body = f"{ours}\n\n{said}\n\nThis issue closes itself when nothing is left.{footer}"
     if not issue:
         gh("issue", "create", "--title", title, "--body-file", "-", text=body)
-    elif _comparable_body(issue["body"]) != _comparable_body(body):
+    elif sure and _comparable_body(issue["body"]) != _comparable_body(body):
         gh("issue", "edit", str(issue["number"]), "--body-file", "-", text=body)
 
 
@@ -586,13 +586,14 @@ def main(argv=None):
             shutil.rmtree(read_repo, ignore_errors=True)
     for fault in faults:
         print(f"::warning::{fault}")
-    tell(
-        args.repository,
-        faults,
-        sure=not (unknown or operational_error or repaired),
-        run_url=_run_url(),
-        has_readme_kit=has_readme_kit,
-    )
+    if not operational_error:
+        tell(
+            args.repository,
+            faults,
+            sure=not (unknown or repaired),
+            run_url=_run_url(),
+            has_readme_kit=has_readme_kit,
+        )
     return int(bool(unknown or operational_error))
 
 

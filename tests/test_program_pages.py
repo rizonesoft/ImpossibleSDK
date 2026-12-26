@@ -1536,10 +1536,13 @@ class Drift(Program):
             program_repair.tell("rizonesoft/Sample", faults, run=gh)
             self.assertEqual([c[1] for c in calls], ["list", *([does] if does else [])])
             if does == "edit":  # what it says may still be so where somebody did not answer, and one that a person wrote is theirs
+                body_before = issues[0]["body"]
                 program_repair.tell("rizonesoft/Sample", [], run=gh, sure=False)
+                program_repair.tell("rizonesoft/Sample", ["partial"], run=gh, sure=False)
+                self.assertEqual(issues[0]["body"], body_before)
                 mine = [{**issues[0], "body": "I wrote this."}]
                 program_repair.tell("rizonesoft/Sample", [], run=lambda command, **more: calls.append(command[1:3]) or mock.Mock(stdout=json.dumps(mine)))
-                self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list"])
+                self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list", "list"])
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
 
@@ -1836,11 +1839,28 @@ class Drift(Program):
         with mock.patch.object(program_pages, "screenshots", side_effect=program_pages.PageError(["capture timed out"])):
             with self.assertRaisesRegex(program_repair.OperationalError, "capture timed out"):
                 program_repair.repair_screenshots(near, build_cmd=YES, proof=YES, expected_sdk=pin_a)
-        # Readback verifies sdk.json did not move after repair.
+        # Readback verifies sdk.json did not move after repair, and operational errors skip tell().
         with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
                 mock.patch.object(program_repair, "_verify_pin", side_effect=program_repair.OperationalError("sdk.json moved in between")), \
-                mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
+                mock.patch.object(program_repair, "tell") as tell_mock:
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+            tell_mock.assert_not_called()
+        # Combined page drift followed by operational failure in extra_check leaves an open bot issue untouched (zero gh calls).
+        combined_bot = [{"number": 9, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    existing\n", "author": {"login": "github-actions[bot]"}}]
+        combined_calls = []
+
+        def gh_combined(command, **more):
+            combined_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        real_tell_combined = program_repair.tell
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "check", return_value=(["README.md: stale"], [])), \
+                mock.patch.object(program_repair, "extra_check", side_effect=program_repair.OperationalError("timed out")), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_combined, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a, "--check", "x"]), 1)
+        self.assertEqual(combined_calls, [])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
         with mock.patch.object(program_pages, "screenshots", return_value=[]):

@@ -650,8 +650,10 @@ class Repair(Case):
             self.assertIn("put right: a\n", out.getvalue())
             if operational:
                 self.assertIn("::error::proof failed\n", out.getvalue())
+                tell.assert_not_called()
+            else:
+                self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["c"]), not unknown))
             self.assertIn("::warning::c\n", out.getvalue())
-            self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["c"]), not (unknown or operational)))
 
     @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
     def test_repair_leaves_a_text_that_is_a_link(self):
@@ -686,11 +688,18 @@ class Repair(Case):
         words = ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker", "--proof", *YES]
         for unknown, partly, sure in ([], [], True), ([], ["the live page was not read"], False), (["Owner did not answer"], [], False):
             family.partly = partly
+            family.operational = []
             with self.subTest(unknown=unknown, partly=partly), mock.patch.object(sys, "argv", words), mock.patch.object(family_sync, "Family", return_value=family), \
                     mock.patch.object(family_sync, "repair", return_value=(["a"], ["b"], unknown)) as did, mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(family_sync.main(), int(bool(unknown)))
                 self.assertIs(did.call_args.args[0], family)
                 self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["b"]), sure))
+        family.partly = []
+        family.operational = ["proof failed"]
+        with self.subTest(operational=True), mock.patch.object(sys, "argv", words), mock.patch.object(family_sync, "Family", return_value=family), \
+                mock.patch.object(family_sync, "repair", return_value=(["a"], ["b"], [])), mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 1)
+            tell.assert_not_called()
 
     def test_repair_moves_a_pin_only_with_its_proof(self):
         new = self.commit("Owner", {"new.txt": "1"}, days=9)
@@ -769,7 +778,7 @@ class Repair(Case):
                 mock.patch.object(family_sync, "repair", return_value=([], ["tiers update failed"], [])), \
                 mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(family_sync.main(), 1)
-            self.assertFalse(tell.call_args.kwargs["sure"])
+            tell.assert_not_called()
 
     def test_repair_takes_nothing_that_the_build_refuses_or_that_needs_a_review(self):
         self.commit("Owner", {"art/a.svg": "newer"}, days=9)
