@@ -160,7 +160,7 @@ def _write(path, data):
     try:
         with os.fdopen(file, "wb") as open_file:
             open_file.write(data)
-        os.replace(half, path)  # a link that stands there goes, and what it names stays
+        os.replace(half, path)
     except OSError:  # a full disk, or a file that somebody holds open: the old one stays whole
         os.unlink(half)
         raise
@@ -178,12 +178,12 @@ def lay(program, name, folder):
         if made.is_symlink() or made.is_junction():
             raise ValueError(f"{made} is a link, so nothing is written there")
         made.mkdir(exist_ok=True)
-    script, copy = folder / "app.rc", folder / "icon.ico"
-    if not script.is_symlink() and script.is_file() and not copy.is_symlink() and copy.is_file() and copy.read_bytes() == data:
-        return  # read before, and an unchanged file is not compiled again
-    frames(data, f"{said}: {icon}")
-    _write(copy, data)
-    _write(script, b'1 ICON "icon.ico"\n')  # beside it, so that no path of this computer comes near the program
+    frames(data, f"{said}: {icon}")  # each time, because a newer SDK may refuse what an older one took
+    for path, holds in ((folder / "icon.ico", data), (folder / "app.rc", b'1 ICON "icon.ico"\n')):  # beside it, so that no path of this computer comes near the program
+        if path.is_symlink():
+            raise ValueError(f"{path} is a link, so nothing is written there")
+        if not path.is_file() or path.read_bytes() != holds:  # an unchanged file is not compiled again
+            _write(path, holds)
 
 
 def in_program(data):

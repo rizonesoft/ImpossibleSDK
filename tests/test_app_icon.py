@@ -196,12 +196,21 @@ class Program(unittest.TestCase):
             self.lay()
         self.assertEqual({path.name: path.read_bytes() for path in folder.iterdir()}, before)
 
-    def test_an_icon_that_did_not_change_is_not_read_or_written_again(self):
+    def test_an_icon_that_did_not_change_is_judged_again_and_not_written_again(self):
         files = sorted(self.lay().iterdir())
         before = [path.stat().st_mtime_ns for path in files]
-        with mock.patch.object(app_icon, "frames", side_effect=AssertionError):
-            self.lay()
+        self.lay()
         self.assertEqual(([path.name for path in files], [path.stat().st_mtime_ns for path in files]), (["app.rc", "icon.ico"], before))
+
+        with mock.patch.object(app_icon, "frames", side_effect=ValueError("a newer rule")), self.assertRaisesRegex(ValueError, "a newer rule"):
+            self.lay()
+
+    def test_a_script_that_was_cut_off_is_written_again(self):
+        script = self.lay() / "app.rc"
+        whole = script.read_bytes()
+        script.write_bytes(b"")
+        self.lay()
+        self.assertEqual(script.read_bytes(), whole)
 
     @unittest.skipIf(os.name == "nt", "a link needs a right of its own on Windows")
     def test_nothing_is_written_through_a_link(self):
@@ -209,8 +218,9 @@ class Program(unittest.TestCase):
         other.write_bytes(b"mine")
         (folder / "app.rc").unlink()
         (folder / "app.rc").symlink_to(other)
-        self.lay()
-        self.assertEqual((other.read_bytes(), (folder / "app.rc").is_symlink()), (b"mine", False))
+        with self.assertRaisesRegex(ValueError, "app.rc is a link"):
+            self.lay()
+        self.assertEqual(other.read_bytes(), b"mine")
         folder.rename(self.program.parent / "elsewhere")
         folder.symlink_to(self.program.parent / "elsewhere")
         with self.assertRaisesRegex(ValueError, "is a link"):
