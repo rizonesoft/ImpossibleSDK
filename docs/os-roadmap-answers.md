@@ -2,7 +2,7 @@
 
 Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
 
-## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)
+## Detailed Answers
 
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::1::93158be3` -> `D01 T01 §14` [test]: tools/check_control.py rejects raw hex colour literals in ui/controls/*.c; tested by planted fault in tests/test_ui.py.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::2::6418bfa5` -> `D01 T01 §14` [reason]: CTRL_COLOR_* belonged to the legacy OS widget header; SDK controls use compiled WinUI theme tokens from D01 T01 §2/§14.
@@ -58,6 +58,13 @@ Every checklist item in `docs/os-roadmap/` is mapped below by stable item identi
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S4::7::5b69628e` -> `D05 T01 §9` [test]: tests/test_control_text_box.py checks what is composed, its caret and its commit. D07 T01 §5 receives it from Windows.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S4::8::63e477ba` -> `D05 T01 §9` [reason]: CTRL_TEXTBOX and its call sites are in the OS, which replaces them when it takes up ui/controls/text_box.c.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S4::9::743f0fae` -> `D05 T01 §9` [test]: Delivered by D05 T01 §9 (ui/controls/text_box.c); the password and search boxes follow in their own sections.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::1::08a66374` -> `D05 T01 §10` [reason]: docs/design/controls.md is the design of the OS. The measurements it takes are in ui/template_data.c and reference/cases/number_box.json.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::2::db5c2bad` -> `D05 T01 §10` [test]: tests/test_number.py reads and writes the numbers of eight languages as a real NumberBox does, tests/test_number_trace.py plays its limits and its wrapping.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::3::c10caefa` -> `D05 T01 §10` [test]: tests/test_number_trace.py steps with inline and compact buttons, held ones too, at the values and times of a real NumberBox.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::4::d6afd495` -> `D05 T01 §10` [test]: tests/test_number_trace.py plays the arrows, the pages, Enter, Escape and the wheel as a real NumberBox takes them.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::5::296a4b5a` -> `D05 T01 §10` [test]: tests/test_number.py calculates in exact decimals: 2+3*4 is 14, and a malformed sum is refused.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::6::63468096` -> `D05 T01 §10` [test]: tests/test_number_trace.py restores the last number after abc. As in WinUI there is no state for it: the description says what is wrong.
+- `08-graphics-ui-TODO-19-fluent-component-library.md::S5::7::5d56997f` -> `D05 T01 §10` [test]: Delivered by D05 T01 §10 (ui/controls/number_box.c); tests/test_control_number_box.py.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::1::d0cedde3` -> `D05 T01 §24` [reason]: The measurements are WinUI's own, in ui/template_data.c and in recordings of the real view such as reference/calendar_trace.json. Impossible OS keeps controls.md.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::2::836ac2ed` -> `D05 T01 §24` [test]: ui/controls/calendar_view.c has the grid, the three zooms, the names of 30 locales, today, and no, one, several days or a range. tests/test_control_calendar_view.py checks them and tests/test_live.py compares them with real WinUI.
 - `08-graphics-ui-TODO-19-fluent-component-library.md::S8::3::c181dc3c` -> `D05 T01 §24` [test]: tests/test_control_calendar_view.py holds each key of a recording of real WinUI against the view, right to left too.

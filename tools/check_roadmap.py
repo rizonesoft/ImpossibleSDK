@@ -19,6 +19,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 8),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 4),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
@@ -612,7 +613,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
         "",
         "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
         "",
-        "## Detailed Answers (TODO-19 §1, §2, §3, §11, §12, §14, §22 and TODO-05 §7, §8, §9 and TODO-06 §7)",
+        "## Detailed Answers",
         "",
     ]
 
@@ -641,6 +642,8 @@ def generate_answers_doc(root: pathlib.Path) -> str:
 
 def check_roadmap(root: pathlib.Path) -> list[str]:
     errors: list[str] = []
+    for fn, sec in sorted({(fn, sec) for fn, sec, _ in DETAILED_ANSWERS} - ANSWER_REQUIRED_SECTIONS):
+        errors.append(f"{fn} §{sec} has answers that nothing requires: add it to ANSWER_REQUIRED_SECTIONS")
     roadmap_dir = root / "docs" / "os-roadmap"
     answers_path = root / "docs" / "os-roadmap-answers.md"
     if not roadmap_dir.is_dir():

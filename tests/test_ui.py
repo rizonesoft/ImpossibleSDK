@@ -12314,7 +12314,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 96 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 103 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -12372,6 +12372,16 @@ class ControlsContractTests(unittest.TestCase):
             )
             self.assertNotEqual(r3.returncode, 0, "missing required S3 answer must fail check_roadmap.py")
             self.assertIn("missing detailed answer", r3.stderr)
+
+            # The same for each answer about the number box; and answers that no section asks for are a fault of the checker itself.
+            for n in range(1, 8):
+                fewer = re.sub(rf"(?m)^- `[^`]*-19-fluent-component-library\.md::S5::{n}::[^`]*` -> `[^`]*` \[.*\n", "", orig_ans)
+                self.assertNotEqual(fewer, orig_ans)
+                ans_path.write_text(fewer, encoding="utf-8")
+                self.assertTrue(any("missing detailed answer" in e and f"::S5::{n}::" in e for e in check_roadmap.check_roadmap(tr)), n)
+            number_box = ("08-graphics-ui-TODO-19-fluent-component-library.md", 5)
+            with mock.patch.object(check_roadmap, "ANSWER_REQUIRED_SECTIONS", check_roadmap.ANSWER_REQUIRED_SECTIONS - {number_box}):
+                self.assertTrue(any("answers that nothing requires" in e for e in check_roadmap.check_roadmap(ROOT)))
 
             # An answer whose text is taken out, in the button family -> fails.
             emptied = re.sub(r"(?m)^(- `[^`]*-19-fluent-component-library\.md::S2::4::[^`]*` -> `[^`]*` \[test\]:) .*$", r"\1 ", orig_ans)
