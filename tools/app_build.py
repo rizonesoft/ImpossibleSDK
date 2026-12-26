@@ -55,16 +55,31 @@ def _note(copy):
 
 
 def _take(copy):
-    """Note that a build uses this copy now, and hold the note until this process ends, however it ends."""
+    """Note that a build uses this copy now, and hold the note until this process and the ones that it hands the note to end, however they end.
+    False when the note was deleted meanwhile, with its copy: then the copy has to be made again."""
     try:
-        held = open(_note(copy), "ab")  # Windows removes no file that Python has open
-        _held.append(held)
-        os.utime(_note(copy))
-        if os.name != "nt":
-            import fcntl
-            fcntl.flock(held, fcntl.LOCK_SH)
+        try:
+            held = open(_note(copy), "ab")  # Windows removes and renames no file that Python has open
+        except OSError:
+            held = open(_note(copy), "rb")  # one that cannot be written can be held all the same
     except OSError:
-        pass  # a cache that cannot be written loses no copy either
+        return True  # there is no note to be had, and what has none is never deleted
+    _held.append(held)
+    with contextlib.suppress(OSError):
+        os.set_inheritable(held.fileno(), True)
+    if os.name != "nt":
+        import fcntl
+        with contextlib.suppress(OSError):
+            fcntl.flock(held, fcntl.LOCK_SH)
+    with contextlib.suppress(OSError):  # held first: a copy whose time cannot be renewed is in use all the same
+        os.utime(_note(copy))
+    try:
+        if os.path.samestat(os.fstat(held.fileno()), os.stat(_note(copy))):
+            return True
+    except OSError:
+        pass
+    _held.pop().close()
+    return False
 
 
 def give_back():
@@ -81,7 +96,7 @@ def _in_use(copy):
             return True
         return False
     import fcntl
-    with open(_note(copy), "ab") as note:
+    with open(_note(copy), "rb") as note:
         try:
             fcntl.flock(note, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -89,11 +104,15 @@ def _in_use(copy):
     return False
 
 
-def _archive(commit, sdk):
-    """The files of a commit in the history of an SDK, as a tar archive."""
+def _git(sdk):
     safe = str(sdk.resolve()).replace("\\", "/")
     safe = f"%(prefix)/{safe}" if safe.startswith("//") else safe
-    return subprocess.run(["git", "-c", f"safe.directory={safe}", "-C", str(sdk), "archive", "--format=tar", commit], capture_output=True, check=True).stdout
+    return ["git", "-c", f"safe.directory={safe}", "-C", str(sdk)]
+
+
+def _archive(commit, sdk):
+    """The files of a commit in the history of an SDK, as a tar archive."""
+    return subprocess.run([*_git(sdk), "archive", "--format=tar", commit], capture_output=True, check=True).stdout
 
 
 def _files(archive):
@@ -116,38 +135,74 @@ def _alone(cache):
 
 
 def _is_whole(copy, files):
-    """Whether a copy holds these files and no others."""
-    for made in copy.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
-        shutil.rmtree(made, ignore_errors=True)
-    there = {p.relative_to(copy).as_posix(): p for p in copy.rglob("*") if not p.is_dir()}
+    """Whether a copy holds these files and no others. Whoever imports a tool of the copy leaves compiled ones, which are no part of the commit."""
+    there = {p.relative_to(copy).as_posix(): p for p in copy.rglob("*") if (p.is_symlink() or not p.is_dir()) and not (p.suffix == ".pyc" and p.parent.name == "__pycache__")}
     return set(there) == set(files) and all(there[name].read_bytes() == data for name, data in files.items())
+
+
+def _drop_compiled(copy):
+    for made in copy.rglob("__pycache__"):
+        for one in made.glob("*.pyc"):
+            one.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            made.rmdir()  # with something else in it, it stays, and the copy is not whole
+
+
+def _copies(cache, sdk):
+    """The folders of a cache that have the name of a commit in the history of this SDK. Nothing else in the cache is looked into or noted."""
+    named = [p for p in cache.glob("sdk-*") if re.fullmatch(r"sdk-[0-9a-f]{40}", p.name) and p.is_dir() and p.resolve() == cache.resolve() / p.name]  # no link
+    asked = subprocess.run([*_git(sdk), "cat-file", "--batch-check=%(objecttype)"], input="".join(f"{p.name[4:]}\n" for p in named), capture_output=True, text=True, check=True).stdout.splitlines()
+    return [p for p, kind in zip(named, asked, strict=True) if kind == "commit"]
+
+
+def _delete(copy):
+    """Delete a copy unless a build took it, also one that has no lock of the cache and took it this moment."""
+    aside = copy.with_name(f".gone-{copy.name}")
+    copy.rename(aside)
+    try:
+        if not _in_use(copy):
+            _note(copy).unlink()  # Windows refuses it when a build took the copy just now
+            shutil.rmtree(aside)
+            return True
+    except OSError:
+        if not _note(copy).exists():  # the copy is given up, and what is left of it goes the next time
+            raise
+    if not copy.exists():  # otherwise that build made it again
+        aside.rename(copy)
+    return False
 
 
 def _let_go(cache, sdk):
     """Delete the oldest copies that no build took for KEEP seconds, and only what the history of this SDK can make again. The caller has the
-    lock of the cache, so none is taken meanwhile. What cannot be deleted stays, and no build fails for it."""
-    for left in cache.glob(".gone-sdk-*"):  # of a removal that did not end
-        shutil.rmtree(left, ignore_errors=True)
-    noted = []
-    for copy in cache.glob("sdk-*"):
-        if not re.fullmatch(r"sdk-[0-9a-f]{40}", copy.name) or not copy.is_dir() or copy.resolve() != cache.resolve() / copy.name:  # a link
-            continue
-        try:
+    lock of the cache. What cannot be deleted stays and takes no other's turn, and no build fails for it."""
+    whole = lambda copy: _is_whole(copy, _files(_archive(copy.name[4:], sdk)))  # noqa: E731
+    noted, gone = [], 0
+    try:
+        for left in cache.glob(".gone-sdk-*"):  # of a removal that did not end
+            if re.fullmatch(r"\.gone-sdk-[0-9a-f]{40}", left.name) and not left.is_symlink():
+                shutil.rmtree(left, ignore_errors=True)
+        for copy in _copies(cache, sdk):
             if not _note(copy).is_file():  # from before there were notes: its time begins now
                 _note(copy).touch()
             noted.append((_note(copy).stat().st_mtime, copy))
-        except OSError:
-            pass  # a cache that cannot be written
-    for used, copy in sorted(noted)[:-1][:AT_ONCE]:
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"note: no old copy of the SDK is deleted now: {error}", file=sys.stderr)
+        return
+    noted.sort()
+    newest = None
+    for used, copy in noted:
         try:
-            if time.time() - used <= KEEP or _in_use(copy):
+            if gone == AT_ONCE or time.time() - used <= KEEP:
+                break
+            if _in_use(copy):
                 continue
-            if not _is_whole(copy, _files(_archive(copy.name[4:], sdk))):
+            if newest is None:  # the last whole one stays, whatever its age
+                newest = next((other for _, other in reversed(noted) if whole(other)), copy)
+            if copy == newest:
+                break
+            if not whole(copy):
                 raise OSError("its files are not those of its commit")
-            aside = copy.with_name(f".gone-{copy.name}")
-            copy.rename(aside)
-            _note(copy).unlink()
-            shutil.rmtree(aside)
+            gone += _delete(copy)
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"note: the old copy {copy} stays: {error}", file=sys.stderr)
 
@@ -166,9 +221,11 @@ def sdk_at(commit, sdk=SDK, cache=None):
     target = (cache or bootstrap.tools_root()) / f"sdk-{commit}"
     target.parent.mkdir(parents=True, exist_ok=True)
     with _alone(target.parent) as alone:
-        if not target.is_dir():
-            if alone:
-                _let_go(target.parent, sdk)
+        if alone and not target.is_dir():
+            _let_go(target.parent, sdk)
+        while not (target.is_dir() and _take(target) and target.is_dir()):  # without the lock, somebody may delete it between the two
+            if target.is_dir():
+                continue
             with tempfile.TemporaryDirectory(dir=target.parent) as temp:
                 with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
                     bundle.extractall(Path(temp, "sdk"), filter="data")
@@ -177,7 +234,7 @@ def sdk_at(commit, sdk=SDK, cache=None):
                 except OSError:
                     if not target.is_dir():  # otherwise another build copied it first
                         raise
-        _take(target)
+    _drop_compiled(target)
     if not _is_whole(target, _files(archive)):
         raise SystemExit(f"error: {target} is not the SDK at that commit: delete it and build again")
     return target
@@ -551,7 +608,7 @@ def main():
         if not args.no_test and os.name == "nt" and private_desktop.should_use_private_desktop(del_env):
             private_desktop.run(del_cmd, check=True, env=del_env, timeout=None)
         else:
-            subprocess.run(del_cmd, check=True, env=del_env)
+            subprocess.run(del_cmd, check=True, env=del_env, close_fds=False)  # it holds the copy too, should this process end before it
     elif args.only_limits:
         hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
     else:

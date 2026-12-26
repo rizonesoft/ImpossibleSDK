@@ -622,7 +622,7 @@ def main():
         parser.error("site needs --out DIR, or --check without it")
     try:
         if args.command in ("readme", "check") and (tool := pinned_tool(args.program)):
-            raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]]).returncode)
+            raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]], close_fds=False).returncode)  # it holds the copy of the SDK too
         if args.command == "check":
             old, unknown = check(args.program, args.built, pictures=not args.no_pictures, online=args.live)
             for text in unknown:
