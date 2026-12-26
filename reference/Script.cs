@@ -509,6 +509,13 @@ public static class Script
         if (pen) SendPen(place, flags); else SendTouch(place, flags);
     }
 
+    /// <summary>A button of the mouse, pressed or let go at a place of the target.</summary>
+    internal static void MouseButton(Window window, FrameworkElement target, double x, double y, bool down, bool right = false)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "button");
+        SendMouse(TargetScreenPoint(window, target, x, y, false, "button"), right ? (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP) : (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP));
+    }
+
     internal static void MoveMouse(Window window, FrameworkElement target, double x, double y)
     {
         EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
@@ -602,7 +609,7 @@ public static class Script
         }
     }
 
-    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step, bool shift = false, bool caption = false)
+    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step, bool shift = false, bool caption = false, bool alt = false)
     {
         const ushort VK_SHIFT = 0x10;
         const ushort VK_CONTROL = 0x11;
@@ -626,6 +633,7 @@ public static class Script
                 throw new InvalidOperationException("Unexpected caption chord");
             downKeys.Add((ushort)VirtualKey.Menu);
         }
+        if (alt) downKeys.Add((ushort)VirtualKey.Menu);
         if (ctrl) downKeys.Add(VK_CONTROL);
         if (shift) downKeys.Add(VK_SHIFT);
         downKeys.Add(vk);

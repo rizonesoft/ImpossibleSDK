@@ -13,9 +13,9 @@ import kit_objects
 import private_desktop
 
 
-def built(name, folder, *language):
+def built(name, folder, *language, flags=()):
     """The program of tests/fixtures/<name>.c with the kit's portable code, compiled four files at a time.
-    language is what the compiler is told of the program's own file, as in "-std=c++23"."""
+    language is what the compiler is told of the program's own file, as in "-std=c++23"; flags are for every file."""
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         raise AssertionError("C compiler required to execute the scroll view control test")
@@ -24,8 +24,9 @@ def built(name, folder, *language):
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
     if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
         watch = []
+    watch += flags
     sources = [*map(pathlib.Path, kit_objects.kit(ROOT)), ROOT / "tests" / "fixtures" / f"{name}.c"]
-    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c", "calendar_page": "calendar_view.c"}.get(name)
+    page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c", "calendar_page": "calendar_view.c", "text_box": "text_box.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
 

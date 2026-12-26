@@ -177,6 +177,10 @@ im_fixed im_scroller_place(const im_scroller *s, int axis, bool centred);
    is IM_ONE; every other offset is only kept in range. */
 void im_scroller_resize(im_scroller *s, im_fixed viewport_w, im_fixed viewport_h, im_fixed extent_w, im_fixed extent_h);
 
+/* The content is counted from another place in one direction, `by` further back: its offset, and what is under way, move with it.
+   For content that is longer than a fixed-point number can say, of which the view holds a piece. Call im_scroller_resize after it. */
+void im_scroller_rebase(im_scroller *s, int axis, im_fixed by);
+
 /* Put the snap points of a direction in force. NULL takes them away. */
 void im_scroller_set_snap(im_scroller *s, int axis, const im_scroller_snap *snap);
 

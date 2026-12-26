@@ -91,6 +91,17 @@ typedef enum im_engine_template_id {
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
 #define IM_HOST_DEFAULT_CARET_BLINK_MS 530u
 
+/* What kind of text is wanted, for a keyboard on the screen and an input method (WinUI's InputScope). */
+typedef enum im_text_scope {
+    IM_TEXT_SCOPE_NONE = -1, /* nothing takes text */
+    IM_TEXT_SCOPE_DEFAULT = 0,
+    IM_TEXT_SCOPE_URL,
+    IM_TEXT_SCOPE_EMAIL,
+    IM_TEXT_SCOPE_NUMBER,
+    IM_TEXT_SCOPE_TELEPHONE,
+    IM_TEXT_SCOPE_SEARCH
+} im_text_scope;
+
 /* Result status returned by host service callbacks and engine host wrappers. */
 typedef enum im_host_result {
     IM_HOST_OK = 0,
@@ -296,6 +307,10 @@ im_host_result im_engine_host_clipboard_set_utf8(const im_host *host, const char
 
 /* Query the host's caret blink period in milliseconds (returns IM_HOST_INVALID when host or out_ms is NULL). */
 im_host_result im_engine_host_caret_blink_ms(const im_host *host, uint32_t *out_ms);
+
+/* Tell the host what kind of text the control with the focus takes now, and where its caret stands in DIPs of the window. With
+   IM_TEXT_SCOPE_NONE nothing takes text any more and the caret is not read. IM_HOST_UNSUPPORTED when the host has no use for either. */
+im_host_result im_engine_host_text_input(const im_host *host, im_text_scope scope, im_rect caret);
 
 #ifdef __cplusplus
 }

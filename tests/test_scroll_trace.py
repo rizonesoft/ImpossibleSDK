@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import scroll_replay
-from test_control_scroll_view import built
+from native_fixture import built
 
 RUNS = {*scroll_replay.WHEEL, *scroll_replay.TOUCH, "zoom_2", "scroll_400", "scroll_1900", "velocity_1000", "velocity_edge", "touch_over_and_back", "snap_wheel_after_rest", "snap_scroll_Default", "snap_scroll_Ignore", "snap_key_page",
         *(f"key_{ctrl}{key}" for ctrl in ("", "ctrl_") for key in scroll_replay.KEYS),

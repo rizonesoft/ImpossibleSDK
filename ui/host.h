@@ -14,8 +14,8 @@
 extern "C" {
 #endif
 
-/* Current host callback table ABI version (v1..v5 + v6: regional number format). */
-#define IM_HOST_VERSION 6u
+/* Current host callback table ABI version (v1..v6 + v7: the kind of text that is wanted). */
+#define IM_HOST_VERSION 7u
 
 /* Digit substitution mode matching Windows LOCALE_IDIGITSUBSTITUTION. */
 typedef enum im_digit_substitution {
@@ -119,6 +119,9 @@ struct im_host {
 
     /* v6 additions: live user regional number formatting settings. */
     im_host_result (*number_format)(IM_CONTEXT void *ctx, im_number_format *out);
+
+    /* v7 additions: what kind of text the control with the focus takes, or IM_TEXT_SCOPE_NONE. */
+    im_host_result (*text_input)(IM_CONTEXT void *ctx, im_text_scope scope);
 };
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -141,6 +144,9 @@ struct im_host {
 
 /* Byte size of the v6 host prefix (through number_format). */
 #define IM_HOST_V6_SIZE ((uint32_t)(offsetof(im_host, number_format) + sizeof(((im_host *)0)->number_format)))
+
+/* Byte size of the v7 host prefix (through text_input). */
+#define IM_HOST_V7_SIZE ((uint32_t)(offsetof(im_host, text_input) + sizeof(((im_host *)0)->text_input)))
 
 /* Validate that host has a supported version (1..IM_HOST_VERSION) and readable header size. */
 im_host_result im_host_accept(const im_host *host, const char **out_reason);
@@ -183,6 +189,9 @@ im_host_result im_host_caret_blink_ms(const im_host *host, uint32_t *out_ms);
 
 /* Inform host input method of active caret/composition rectangle; returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_ime_set_rect(const im_host *host, im_rect rect);
+
+/* Tell the host what kind of text is wanted now, IM_TEXT_SCOPE_NONE for none; returns IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_text_input(const im_host *host, im_text_scope scope);
 
 /* Ask host to open a UTF-8 URL; returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_open_url(const im_host *host, const char *utf8_url);

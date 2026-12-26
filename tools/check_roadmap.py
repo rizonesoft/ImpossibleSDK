@@ -18,6 +18,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 8),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
@@ -284,6 +285,43 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 11, 7): (
         "test",
         "tests/test_control_info_badge.py covers the badge. The rating ships in D05 T01 §26 and the person picture in D05 T01 §45.",
+    ),
+    # TODO-19 §4 (Text Box Family)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 1): (
+        "test",
+        "tests/test_control_text_box.py plays the keys, the mouse and a finger with its two handles. tests/test_edit.py holds the text to a recorded WinUI TextBox.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 2): (
+        "test",
+        "tests/test_live.py compares the accent line, placeholder, header, description and clear button with real WinUI in 180 frames.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 3): (
+        "test",
+        "tests/test_control_text_box.py checks the clipboard, undo, redo and the menu, which offers a command only when it has something to do. The box carries these commands out itself; D05 T01 §42 offers them as `im_command` of `ui/command.h`.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 4): (
+        "test",
+        "tests/test_control_text_box.py checks the limit, read-only, the kind of text that the host is told, wrapping and scrolling. D07 T01 §5 tells Windows.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 5): (
+        "need",
+        "D05 T01 §37 owns the password box: its dots, the reveal button, the refused copy and the wipe.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 6): (
+        "need",
+        "D05 T01 §40 owns the search box and its query event. The clear button is the one of ui/controls/text_box.c.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 7): (
+        "test",
+        "tests/test_control_text_box.py checks what is composed, its caret and its commit. D07 T01 §5 receives it from Windows.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 8): (
+        "reason",
+        "CTRL_TEXTBOX and its call sites are in the OS, which replaces them when it takes up ui/controls/text_box.c.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 4, 9): (
+        "test",
+        "Delivered by D05 T01 §9 (ui/controls/text_box.c); the password and search boxes follow in their own sections.",
     ),
     # TODO-19 §12 (Flyout and Menu Flyout)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12, 1): (

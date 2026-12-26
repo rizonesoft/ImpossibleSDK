@@ -15,6 +15,7 @@ import unittest
 from collections import Counter
 from unittest import mock
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -4507,6 +4508,11 @@ class Drawing(unittest.TestCase):
             size, view = spec["children"][0]["properties"], props.get("View", [0, 0, 1])
             kv.extend([f"scroll_w={size['Width']}", f"scroll_h={size['Height']}", f"scroll_x={view[0]}", f"scroll_y={view[1]}",
                        f"scroll_zoom={round(view[2] * 100)}"])
+        if spec.get("case_group") == "text_box":
+            kv[0] = "kind=TextBoxPage"
+            kv = [k for k in kv if not k.startswith("ctrl_h=")] + [f"ctrl_h={props['Margin'][1]}"]  # as high as it wants, below that
+            kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
+                       f"many_lines={int(props.get('AcceptsReturn', False))}", f"wrap={int(props.get('TextWrapping') == 'Wrap')}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):
@@ -4546,6 +4552,24 @@ class Drawing(unittest.TestCase):
         self.assertGreater(sum(r > 100 and g == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
         self.assertGreater(sum(g > 100 and r == 0 for r, g in zip(pixels[2::4], pixels[1::4])), 50)
 
+    def drawn_frames(self, name, count, header, switch, matrix, *more):
+        """All that the live comparison asks for, before a real control has to be there."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        rows = [r for r in matrix(ref_run.load_case_specs(ROOT / f"reference/cases/{name}.json")) if r["scale"] == (3 if r["theme"] == "Light" else 1)]
+        self.assertEqual(len(rows), count)
+
+        def drawn(row):
+            width, height = (round(row["frame"][side] * row["scale"]) for side in ("width", "height"))
+            kv = self._spec_to_control_file_kv(row, width, height, ["FF000000"] * 7, [*more])
+            path = Path(folder) / (row["id"] + ".txt")
+            path.write_text("\n".join([*kv, switch, ""]), encoding="utf-8")
+            done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
+                                        ref_run.to_win_path(path)], capture_output=True, timeout=300)
+            return row["id"], done.returncode, len(done.stdout) - header - width * height * 4
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder, ThreadPoolExecutor(2) as pool:
+            self.assertEqual([r for r in pool.map(drawn, rows) if r[1:] != (0, 0)], [])
+
     def test_every_scroll_view_frame_is_drawn(self):
         """All that the live comparison asks for, before a real ScrollView has to be there."""
         sys.path.insert(0, str(ROOT / "reference"))
@@ -4570,6 +4594,44 @@ class Drawing(unittest.TestCase):
                 done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file",
                                             ref_run.to_win_path(path)], capture_output=True, timeout=300)
                 self.assertEqual((done.returncode, len(done.stdout)), (0, DUMP + width * height * 4), row["id"])
+
+    def test_every_text_box_frame_is_drawn(self):
+        from text_window import DUMP, state_matrix
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        self.drawn_frames("text_box", 15 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+
+    def test_a_text_box_frame_with_a_fault_is_told(self):
+        """The comparison with WinUI's frame, on frames that are made here: blocks for letters, and each fault in one of them."""
+        from text_window import check_text_frame
+        for scale in (1, 1.5, 3):
+            width, height = round(120 * scale), round(60 * scale)
+            places = {"BorderElement": [[10, 20, 110, 52]] * 2, "ContentElement": [[14, 24, 100, 48]] * 2}
+
+            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40):
+                rows = [[(240, 240, 240, 255)] * width for _ in range(height)]
+
+                def fill(left, top, right, bottom, color):
+                    for y in range(round(top * scale), round(bottom * scale)):
+                        rows[y][round(left * scale):round(right * scale)] = [(color, color, color, 255)] * (round(right * scale) - round(left * scale))
+                fill(10, 20, 110, 52, 252)
+                for i in range(int(scale + .5)):  # as thick as our own lines are
+                    rows[round(52 * scale) - 1 - i][round(10 * scale):round(110 * scale)] = [(line, line, line, 255)] * round(100 * scale)
+                for left, right in letters:
+                    fill(left, 30 + down, right, 42 + down, text)
+                return bytes(c for row in rows for pixel in row for c in pixel)
+
+            def check(own):
+                real = bytearray(frame())
+                if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
+                    y = round(52 * scale) - 2
+                    real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
+                check_text_frame({"id": "x", "scale": scale, "theme": "Light", "flow_direction": "LeftToRight", "properties": {}}, places, width, bytes(real), own)
+            check(frame())
+            for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
+                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():
+                with self.subTest(scale=scale, fault=name), self.assertRaises(AssertionError):
+                    check(own)
 
     def test_every_calendar_frame_is_drawn(self):
         """All that the live comparison asks for, before a real CalendarView has to be there, and the colours of a contrast theme."""
@@ -12156,7 +12218,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 87 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 96 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

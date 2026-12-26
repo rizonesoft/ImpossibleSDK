@@ -313,7 +313,7 @@ static bool test_window_settingchange_and_retry(void) {
     w.event = win_nf_event;
     w.user = &ctx;
     im_win_host_init(&ctx.host, &w);
-    CHECK(ctx.host.version == IM_HOST_VERSION && ctx.host.size == IM_HOST_V6_SIZE, "im_win_host_init sets v6");
+    CHECK(ctx.host.version == IM_HOST_VERSION && ctx.host.size == IM_HOST_V7_SIZE, "im_win_host_init sets v7");
 
     im_allocator alloc = im_host_allocator(&ctx.host);
     CHECK(im_tree_init(&ctx.tree, alloc), "nf tree init");
