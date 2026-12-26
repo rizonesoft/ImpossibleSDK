@@ -6313,11 +6313,12 @@ int main(void) {{
         self.assertEqual(len({text for _, _, text in corpus}), 200)
         self.assertEqual(len(corpus), 200)
         self.assertEqual(len(set(corpus)), 200, "corpus must contain 200 distinct (flow, width, text) cases")
+        # The Arabic word is of letters that do not join the next one, and looks the same with and without the joining of D01 T02 section 12.
         sel_cases = [
             # (flow, mw, a_byte, b_byte, text) spanning disjoint visual runs on LTR, RTL, Arabic, and wrapped lines
             (0, 0, 1, len("ab \u05e9\u05dc".encode("utf-8")), "ab \u05e9\u05dc\u05d5\u05dd cd"),
             (1, 0, len("\u05e9".encode("utf-8")), len("\u05e9\u05dc\u05d5\u05dd a".encode("utf-8")), "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd"),
-            (0, 0, 2, len("hi \u0633\u0644".encode("utf-8")), "hi \u0633\u0644\u0627\u0645 ok"),
+            (0, 0, 2, len("hi \u062f\u0648".encode("utf-8")), "hi \u062f\u0648\u0631\u0627 ok"),
             (0, 140, 2, len("hello \u05e9\u05dc\u05d5\u05dd world \u05e2\u05d5".encode("utf-8")), "hello \u05e9\u05dc\u05d5\u05dd world \u05e2\u05d5\u05dc\u05dd"),
         ]
         batch_lines = [f"BIDI {flow} {mw} 20 {txt.encode('utf-8').hex()}" for (flow, mw, txt) in corpus]
@@ -6328,7 +6329,7 @@ int main(void) {{
         caret_cases = [
             (0, 0, "ab \u05e9\u05dc\u05d5\u05dd cd", "R,R,R,R,R,R,R,R,R,R,L,L,H,E"),
             (1, 0, "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd", "L,L,L,L,L,L,L,L,L,L,R,R,H,E"),
-            (0, 0, "hi \u0633\u0644\u0627\u0645 ok", "R,R,R,R,R,R,R,R,R,L,L,H,E"),
+            (0, 0, "hi \u062f\u0648\u0631\u0627 ok", "R,R,R,R,R,R,R,R,R,L,L,H,E"),
             (0, 140, "ab \u05e9\u05dc\u05d5\u05dd cd \u05e2\u05d5\u05dc\u05dd ef", "R,R,R,R,R,R,D,R,R,U,H,E"),
         ]
         batch_lines.extend(

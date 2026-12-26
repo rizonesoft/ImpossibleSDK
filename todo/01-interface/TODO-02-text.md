@@ -337,7 +337,7 @@ UAX 9 order for drawing, the caret and selection.
 
 **Measured 2026-12-19 (live WinUI RTL probe deferred from `main` to unblock `D07 T01 §39` and Calculator's `D07 T01 §40`):** On Build `50546386260` (`eff728a`), 180 of 200 mixed-direction paragraphs matched real WinUI 3 (`TextBlock` with `TextReadingOrder.UseFlowDirection` and start/end `TextPointer` rects); all 20 mismatches were `pat == 7` (`\u2067...\u2069` RLI..PDI isolates) because DirectWrite ignores Unicode 6.3 isolate controls whereas `parts/unicode/unicode.c` implements full Unicode 16.0 UAX #9. Local execution of `Reference.exe` on the host exits 77 without `IMPOSSIBLE_DISPLAY=desktop`, so `test_bidi_200_paragraphs_live_parity` was removed from `tests/test_live.py` on `main` while leaving §9 open; re-add it with RLE..PDF (`\u202b...\u202c`) or non-isolate mixed patterns once `§39` and `§40` are stamped.
 
-**Corrected 2026-12-27:** the comparison with real WinUI is back in `tests/test_live.py`. The 20 paragraphs with an isolate (RLI and PDI) are compared with a real one as an embedding (RLE and PDF), which DirectWrite knows, and the isolates themselves with the order that UAX 9 gives. The caret is compared after each of its 53 key strokes: line, place and byte.
+**Corrected 2026-12-27:** the comparison with real WinUI is back in `tests/test_live.py`. The 20 paragraphs with an isolate (RLI and PDI) are compared with a real one as an embedding (RLE and PDF), which DirectWrite knows, and the isolates themselves with the order that UAX 9 gives. The selection and the keys go through an Arabic word whose letters do not join each other: the joined forms, which are narrower, are §12. The caret is compared after each of its 53 key strokes: line, place and byte.
 
 ## 10. Glyph substitution
 
