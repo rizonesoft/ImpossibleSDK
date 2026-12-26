@@ -39,7 +39,7 @@ addEventListener('keydown', e => { /* one Escape closes one thing, wherever the 
 });
 
 /* Search: every word has to be in the page's title, a heading or the text below it. A site without docs has no search. */
-const box = $('#q'), list = $('#results'), status = $('#q-status'), retry = $('#q-retry');
+const box = $('#q'), list = $('#results'), resultsBox = $('#results-box'), status = $('#q-status'), retry = $('#q-retry');
 let entries, shown = [], at = -1;
 let asked = 0, controller = null;
 const setStatus = text => { if (status) status.textContent = text; };
@@ -47,6 +47,7 @@ const close = () => {
   asked++;
   if (controller) { controller.abort(); controller = null; }
   list.hidden = true;
+  if (resultsBox) resultsBox.hidden = true;
   if (retry) retry.hidden = true;
   shown = [];
   box.setAttribute('aria-expanded', 'false');
@@ -114,6 +115,7 @@ async function find() {
     setStatus(hits.length + (hits.length === 1 ? ' result found.' : ' results found.'));
   }
   list.hidden = false;
+  if (resultsBox) resultsBox.hidden = false;
   box.removeAttribute('aria-activedescendant');
   box.setAttribute('aria-expanded', 'true');
   at = -1;

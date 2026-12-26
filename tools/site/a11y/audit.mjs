@@ -191,24 +191,63 @@ try {
       if (!await reader.locator('#q-retry').isVisible()) faults.push('a broken list to search in: retry button is not visible');
       await reader.unroute('**/search.json');
     }
+    // Narrow-viewport retry button must not overlap the error message.
+    await reader.setViewportSize({width: 390, height: 844});
+    await reader.route('**/search.json', route => route.abort());
+    await reader.goto(`${base}/${sample}`);
+    if (await reader.locator('#menu').isVisible()) await reader.click('#menu');
+    await reader.fill('#q', entry.t);
+    await reader.waitForSelector('#q-retry:visible', {timeout: 5000}).catch(() => faults.push('narrow viewport: retry button is not visible'));
+    const overlap = await reader.evaluate(() => {
+      const msg = document.querySelector('#results .none')?.getBoundingClientRect();
+      const btn = document.querySelector('#q-retry')?.getBoundingClientRect();
+      if (!msg || !btn) return false;
+      return msg.bottom > btn.top + 1 && msg.top < btn.bottom - 1 && msg.right > btn.left + 1 && msg.left < btn.right - 1;
+    });
+    if (overlap) faults.push('narrow viewport: retry button overlaps search error message');
+    await reader.unroute('**/search.json');
+    await reader.setViewportSize({width: 1440, height: 900});
     // Recover via #q-retry without reloading, retaining the typed query.
     await reader.click('#q-retry');
     await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
       .catch(() => faults.push('retry button did not recover search without reloading'));
     if (!await reader.locator('#q').inputValue()) faults.push('retry button cleared the query');
-    // Delayed response dismissed with Escape must not populate results or announcements.
-    let release;
-    await reader.route('**/search.json', route => new Promise(resolve => { release = () => route.continue().then(resolve).catch(resolve); }));
+    // Delayed response dismissed with Escape must abort the fetch and not populate results, announcements, or cache.
+    const releases = [];
+    let aborted = 0, fetched = 0;
+    const onFailed = req => {
+      if (req.url().includes('/search.json') && req.failure()?.errorText?.includes('ERR_ABORTED')) aborted++;
+    };
+    reader.on('requestfailed', onFailed);
+    await reader.route('**/search.json', route => {
+      fetched++;
+      return new Promise(resolve => releases.push(() => { Promise.resolve(route.continue()).catch(() => {}); resolve(); }));
+    });
     await reader.goto(`${base}/${sample}`);
     await reader.keyboard.press('Control+k');
-    await reader.keyboard.type(entry.t);
+    await reader.keyboard.type('a');
     await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
       .catch(() => faults.push('loading search status was not announced'));
     await reader.keyboard.press('Escape');
-    if (release) await release();
+    while (releases.length) await releases.shift()();
     await reader.waitForTimeout(150);
+    if (!aborted) faults.push('Escape did not abort the pending search request');
     if (!await reader.evaluate(() => document.querySelector('#results').hidden)) faults.push('dismissed pending search still opened results');
     if (await reader.evaluate(() => document.querySelector('#q-status')?.textContent || '')) faults.push('dismissed pending search kept status announcement');
+    // Query replacement must abort the earlier pending fetch and show results for the new query.
+    const fetchedBefore = fetched, abortedBefore = aborted;
+    await reader.fill('#q', 'z');
+    await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
+      .catch(() => faults.push('replacement query did not announce Searching'));
+    await reader.waitForTimeout(50);
+    if (fetched <= fetchedBefore) faults.push('new query after aborted search reused stale cached index instead of fetching');
+    await reader.fill('#q', entry.t);
+    await reader.waitForTimeout(50);
+    if (aborted <= abortedBefore) faults.push('replacing a pending query did not abort the previous search request');
+    while (releases.length) await releases.shift()();
+    await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
+      .catch(() => faults.push('replacement query did not render results'));
+    reader.off('requestfailed', onFailed);
     await reader.unroute('**/search.json');
     await reader.close();
   }

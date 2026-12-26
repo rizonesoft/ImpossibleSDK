@@ -33,9 +33,9 @@ permissions:
   contents: read
 
 concurrency:
-  # One queue per ref: a late scheduled or older push run never races a newer publication.
+  # One FIFO queue per ref: a late older run never displaces the newest pending publication.
   group: program-site-${{ github.ref }}
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:

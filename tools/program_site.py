@@ -1,7 +1,9 @@
 """The website of a program: a home page and the pages of docs/guide, from site/program and the facts of app.json.
 tools/program_pages.py starts it. Every page is checked before a file is written."""
+import contextlib
 import html
 import json
+import os
 import re
 import secrets
 import shutil
@@ -106,8 +108,9 @@ class Site:
                       for href, text, title, on in links)
         search = ('<div class="search"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search docs" autocomplete="off" role="combobox" '
                   'aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-keyshortcuts="/ Control+k Meta+k"><kbd aria-hidden="true">/</kbd>'
-                  '<span id="q-status" class="sr" role="status" aria-live="polite"></span><button id="q-retry" class="retry" type="button" hidden>Retry search</button>'
-                  '<ul id="results" class="results" role="listbox" aria-label="Search results" hidden></ul></div>') if self.docs else ""
+                  '<span id="q-status" class="sr" role="status" aria-live="polite"></span>'
+                  '<div id="results-box" class="results-box" hidden><ul id="results" class="results" role="listbox" aria-label="Search results" hidden></ul>'
+                  '<button id="q-retry" class="retry" type="button" hidden>Retry search</button></div></div>') if self.docs else ""
         return self.fill("header.html", base=base, label=clean(self.fact["label"]), nav=nav, search=search).rstrip("\n")
 
     def footer(self):
@@ -243,15 +246,26 @@ class Site:
         self.docs.append({"name": stem, "title": title[2:].strip(), "lead": lead[1], "body": body[lead.end():], "source": source_path})
 
     def read(self):
-        for path in sorted((self.root / "docs/guide").glob("*.md")):
+        guide_dir = self.root / "docs/guide"
+        for path in sorted(guide_dir.glob("*.md")):
             where = f"docs/guide/{path.name}"
-            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink() or not self.own(where):
-                self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
-                if not path.is_file():
-                    continue  # any other is read all the same, for what else is wrong with it
+            if path.is_symlink() or not self.own(where):
+                self.fault(f"{where}: must be a file of the program itself, with no symlink along the way")
+                continue
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index":
+                self.fault(f"{where}: must be called by small letters, digits and single dashes, not index")
             self._read_doc(path, where, path.stem, where)
-        if self.own("docs/building.md") and not any(d["name"] == "building" for d in self.docs):
-            self._read_doc(self.root / "docs/building.md", "docs/building.md", "building", "docs/building.md")
+        if not self._no_symlinks(guide_dir, self.root) and not self.faults:
+            self.fault("docs/guide: must be a folder of the program itself, with no symlink along the way")
+        building_raw = self.root / "docs/building.md"
+        if building_raw.is_symlink() or (building_raw.exists() and not self._no_symlinks(building_raw, self.root)):
+            self.fault("docs/building.md: must be a file of the program itself, with no symlink along the way")
+            return
+        if self.own("docs/building.md"):
+            if any(d["name"] == "building" for d in self.docs):
+                self.fault("docs/building.md: collides with docs/guide/building.md (both map to docs/building.html)")
+                return
+            self._read_doc(building_raw, "docs/building.md", "building", "docs/building.md")
 
     def document(self, doc):
         side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)
@@ -337,57 +351,126 @@ def _backup_of(out):
     return out.parent / f".{out.name}.prev"
 
 
+def _origin_of(files):
+    found = re.search(r"<loc>https://[^/<]+/", str(files.get("sitemap.xml") or ""))
+    return found[0] if found else None
+
+
+def _is_site(path, expected_origin=None):
+    path = Path(path)
+    sitemap = path / "sitemap.xml"
+    if not path.is_dir() or path.is_symlink() or not sitemap.is_file() or sitemap.is_symlink():
+        return False
+    text = sitemap.read_text(encoding="utf-8", errors="replace")
+    if expected_origin:
+        return expected_origin in text
+    return bool(re.search(r"<loc>https://[^/<]+/", text))
+
+
+def _snapshot(out):
+    out = Path(out)
+    if not out.exists() and not out.is_symlink():
+        return ("absent",)
+    if out.is_symlink():
+        return ("symlink", os.readlink(out))
+    st = out.stat()
+    sitemap = out / "sitemap.xml"
+    data = sitemap.read_bytes() if sitemap.is_file() and not sitemap.is_symlink() else None
+    return ("dir", st.st_dev, st.st_ino, data)
+
+
+@contextlib.contextmanager
+def _lock_out(out):
+    out = Path(out)
+    lock_path = out.parent / f".{out.name}.lock"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
 def _check_out(out, boundary=None):
     out = Path(out)
-    if out.is_symlink():
+    out_abs = Path(os.path.abspath(out))
+    if out_abs.is_symlink():
         raise SiteError([f"{out}: output directory must not be a symlink"])
     if boundary is not None:
-        base = Path(boundary).resolve()
-        if not out.resolve().is_relative_to(base):
-            raise SiteError([f"{out}: output directory is outside {base}"])
-        cur = out.parent
+        base_abs = Path(os.path.abspath(boundary))
+        if not out_abs.is_relative_to(base_abs):
+            raise SiteError([f"{out}: output directory is outside {base_abs.resolve()}"])
+        # Walk lexically from out_abs up to base_abs before calling resolve(), so escaping symlink ancestors are caught.
+        cur = out_abs.parent
         while True:
             if cur.is_symlink():
                 raise SiteError([f"{out}: output directory has a symlink ancestor: {cur}"])
-            if cur == Path(boundary) or cur.resolve() == base or cur == cur.parent:
+            if cur == base_abs or cur == cur.parent:
                 break
             cur = cur.parent
+        base_real = base_abs.resolve()
+        if not out_abs.resolve().is_relative_to(base_real):
+            raise SiteError([f"{out}: output directory is outside {base_real}"])
 
 
-def recover(out):
-    """Restore a prior site left in the deterministic sibling backup after an interrupted swap."""
+def _recover_locked(out, expected_origin=None):
+    """Restore a prior site left in the deterministic sibling backup after an interrupted swap, verifying ownership first."""
     out = Path(out)
     backup = _backup_of(out)
-    if not backup.exists():
+    if not backup.exists() and not backup.is_symlink():
         return False
-    if out.exists() and (out / "sitemap.xml").is_file():
-        shutil.rmtree(backup, ignore_errors=True)
-        return False
-    if out.exists():
-        broken = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}.broken."))
-        shutil.rmtree(broken, ignore_errors=True)
-        out.rename(broken)
-        try:
+    if not _is_site(backup, expected_origin):
+        raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
+    if out.exists() or out.is_symlink():
+        if out.is_dir() and not out.is_symlink() and not any(out.iterdir()):
+            out.rmdir()
             backup.rename(out)
-        except BaseException:
-            broken.rename(out)
-            raise
-        shutil.rmtree(broken, ignore_errors=True)
-    else:
-        backup.rename(out)
+            return True
+        if _is_site(out, expected_origin):
+            shutil.rmtree(backup, ignore_errors=True)
+            return False
+        raise SiteError([f"{out}: conflicts with backup {backup} and is not this site; leaving both intact"])
+    backup.rename(out)
     return True
 
 
-def stage(files, out, boundary=None):
+def recover(out, expected_origin=None):
+    out = Path(out)
+    if not out.parent.exists():
+        return False
+    with _lock_out(out):
+        return _recover_locked(out, expected_origin=expected_origin)
+
+
+def stage(files, out, boundary=None, _state=None):
     """Write a complete site into a sibling temporary directory after checking destination safety."""
     out = Path(out)
+    origin = _origin_of(files)
     _check_out(out, boundary)
-    recover(out)
-    mine = re.search(r"<loc>https://[^/<]+/", str(files.get("sitemap.xml")))
-    old = out / "sitemap.xml"
-    if out.exists() and any(out.iterdir()) and not (mine and old.is_file() and mine[0] in old.read_text(encoding="utf-8", errors="replace")):
-        raise SiteError([f"{out}: holds something else than a site"])
     out.parent.mkdir(parents=True, exist_ok=True)
+    with _lock_out(out):
+        _recover_locked(out, expected_origin=origin)
+        if out.exists() and any(out.iterdir()) and not _is_site(out, origin):
+            raise SiteError([f"{out}: holds something else than a site"])
+        snap = _snapshot(out)
+    if _state is not None:
+        _state.update(boundary=boundary, origin=origin, expected=snap)
     new = Path(tempfile.mkdtemp(dir=out.parent, prefix=out.name + "."))
     try:
         for name, data in files.items():
@@ -401,24 +484,32 @@ def stage(files, out, boundary=None):
         raise
 
 
-def promote(staged, out):
-    """Swap a verified staged site into out using a recoverable deterministic sibling backup."""
+def promote(staged, out, boundary=None, expected=None, origin=None):
+    """Swap a verified staged site into out under lock using a recoverable deterministic sibling backup."""
     out = Path(out)
     staged = Path(staged)
     backup = _backup_of(out)
     try:
-        if out.exists():
-            if backup.exists():
+        _check_out(out, boundary)
+        with _lock_out(out):
+            if expected is not None and _snapshot(out) != expected:
+                raise SiteError([f"{out}: destination changed during staging or audit; leaving it untouched"])
+            if out.exists() and any(out.iterdir()) and not _is_site(out, origin):
+                raise SiteError([f"{out}: holds something else than a site"])
+            if (backup.exists() or backup.is_symlink()) and not _is_site(backup, origin):
+                raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
+            if out.exists():
+                if backup.exists():
+                    shutil.rmtree(backup, ignore_errors=True)
+                out.rename(backup)  # the old site is whole until the new one stands
+                try:
+                    staged.rename(out)
+                except BaseException:
+                    backup.rename(out)
+                    raise
                 shutil.rmtree(backup, ignore_errors=True)
-            out.rename(backup)  # the old site is whole until the new one stands
-            try:
+            else:
                 staged.rename(out)
-            except BaseException:
-                backup.rename(out)
-                raise
-            shutil.rmtree(backup, ignore_errors=True)
-        else:
-            staged.rename(out)
     except BaseException:
         shutil.rmtree(staged, ignore_errors=True)
         raise
@@ -426,5 +517,6 @@ def promote(staged, out):
 
 def write(files, out, boundary=None):
     """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
-    staged = stage(files, out, boundary=boundary)
-    promote(staged, out)
+    state = {}
+    staged = stage(files, out, boundary=boundary, _state=state)
+    promote(staged, out, **state)

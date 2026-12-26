@@ -538,7 +538,7 @@ class SiteLinks(SiteCopy, unittest.TestCase):
             "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
             "global.fetch = async (url) => {\n"
             "  if (url !== 'docs/search.json') throw new Error('unexpected search URL: ' + url);\n"
-            "  return { json: async () => JSON.parse(fs.readFileSync(process.argv[1], 'utf8')) };\n"
+            "  return { ok: true, json: async () => JSON.parse(fs.readFileSync(process.argv[1], 'utf8')) };\n"
             "};\n"
             + app_js +
             "\n(async () => {\n"

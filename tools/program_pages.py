@@ -621,6 +621,8 @@ def main():
     args = parser.parse_args()
     if args.command == "site" and args.check == bool(args.out):
         parser.error("site needs --out DIR, or --check without it")
+    if args.command == "site" and args.check and args.audit:
+        parser.error("site --audit cannot be used with --check")
     try:
         if args.command in ("readme", "check") and (tool := pinned_tool(args.program)):
             raise SystemExit(subprocess.run([sys.executable, "-B", str(tool), *sys.argv[1:]], close_fds=False).returncode)  # it holds the copy of the SDK too
@@ -639,16 +641,19 @@ def main():
             files = site(args.program)
             if args.out:
                 try:
-                    boundary = args.program if args.out.resolve().is_relative_to(args.program.resolve()) else None
+                    out_abs = Path(os.path.abspath(args.out))
+                    prog_abs = Path(os.path.abspath(args.program))
+                    boundary = args.program if out_abs.is_relative_to(prog_abs) else None
                     if args.audit:
-                        staged = program_site.stage(files, args.out, boundary=boundary)
+                        state = {}
+                        staged = program_site.stage(files, args.out, boundary=boundary, _state=state)
                         audit_script = SDK / "tools/site/a11y/audit.mjs"
                         try:
                             run = subprocess.run(["node", str(audit_script), str(staged), "program"])
                             if run.returncode:
                                 shutil.rmtree(staged, ignore_errors=True)
                                 raise PageError([f"audit failed (exit {run.returncode}); previous site at {args.out} kept"])
-                            program_site.promote(staged, args.out)
+                            program_site.promote(staged, args.out, **state)
                         except BaseException:
                             if staged.exists():
                                 shutil.rmtree(staged, ignore_errors=True)
