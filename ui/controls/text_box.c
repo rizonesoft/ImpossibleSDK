@@ -1033,6 +1033,7 @@ static bool on_bars(im_text_box *tb, const im_input_event *ev, im_fixed scale, u
 }
 
 static bool take_focus(im_text_box *tb, im_focus_manager *focus, uint32_t now_ms) {
+    tb->focus_by_press = true;
     if (focus && tb->node) {
         bool gone = false, *outer = tb->destroyed;
         tb->destroyed = &gone;
@@ -1043,7 +1044,8 @@ static bool take_focus(im_text_box *tb, im_focus_manager *focus, uint32_t now_ms
         }
         tb->destroyed = outer;
     }
-    if (!tb->focused) im_text_box_set_focus(tb, true, now_ms);
+    if (!tb->focused && !set_focus(tb, true, now_ms)) return false;
+    tb->focus_by_press = false;
     return true;
 }
 
@@ -1763,6 +1765,7 @@ void im_text_box_set_text_scale(im_text_box *tb, im_fixed scale) {
 
 /* False when the box is gone after it. */
 static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
+    const bool had = tb->focused;
     tb->focused = focused && usable(tb);
     if (!tb->focused) {
         let_go(tb);
@@ -1771,6 +1774,9 @@ static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
     }
     im_caret_blink_set_focus(&tb->blink, tb->host, tb->focused, now_ms);
     (void)im_state_common(tb, now_ms);
+    /* The caret comes back into sight with the focus (CTextBoxBase::RaisePendingBringLastVisibleRectIntoView), also from behind the button
+       that comes with it. Under a press the text stays where it is. */
+    if (tb->focused && !had && !tb->focus_by_press) reveal(tb, now_ms);
     tell_host(tb);
     if (!tell_peer(tb)) return false;
     watch w;
