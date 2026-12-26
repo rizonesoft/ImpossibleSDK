@@ -81,6 +81,7 @@
       "name": "Window",
       "functions": {
         "user32.dll": [
+          "AddClipboardFormatListener",
           "AdjustWindowRectExForDpi",
           "BeginPaint",
           "ClientToScreen",
@@ -124,6 +125,7 @@
           "PostQuitMessage",
           "RegisterClassExW",
           "ReleaseCapture",
+          "RemoveClipboardFormatListener",
           "ScreenToClient",
           "SendMessageW",
           "SetCapture",

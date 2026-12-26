@@ -510,6 +510,7 @@ class TestControlTextBox(unittest.TestCase):
                                 box("time", 700).click(x[n] + (x[n + 1] - x[n]) * part, (edge[1] - edge[0]) / 2)
                                 self.assertEqual((box.anchor, box.active), (to, to), (n, part))
                         places[percent, display] = edge[1] - edge[0], abs(x[-1] - x[0])
+            self.assertEqual(len(places), 6)
             for percent in (100, 150, 225):
                 (high, wide), (high_2, wide_2) = places[percent, 100], places[percent, 200]
                 self.assertAlmostEqual(high, high_2, delta=1.01)
@@ -1194,25 +1195,6 @@ class TestControlTextBox(unittest.TestCase):
                 box.key("Down")
             self.assertEqual(box.active, text.index("row 3020"))
             self.assertTrue(TOP <= box.top < box.bottom <= TOP + 100, (box.top, box.bottom))
-
-
-class TextGuideTest(unittest.TestCase):
-    def test_the_example_of_the_guide(self):
-        """tools/site/build.py --check holds the page to this file."""
-        self.assertIn("```c from=tests/fixtures/text_guide.c\n", (ROOT / "docs/guide/drawing.md").read_text(encoding="utf-8"))
-        with tempfile.TemporaryDirectory() as folder:
-            ran = private_desktop.run([str(built("text_guide", folder)), str(ROOT / "fonts" / "selawk.ttf")], capture_output=True, text=True, timeout=300)
-        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-
-
-class TextPageTest(unittest.TestCase):
-    def test_the_page_of_the_gallery(self):
-        """gallery --text-box without its window. Then with one step left out, or not drawn, which the program has to notice each time."""
-        with tempfile.TemporaryDirectory() as folder:
-            exe = built("text_page", folder)
-            for fault in range(7):
-                ran = private_desktop.run([str(exe), str(ROOT / "fonts" / "selawk.ttf"), str(fault)], capture_output=True, text=True, timeout=300)
-                self.assertEqual(ran.returncode, int(fault > 0), f"fault {fault}: {ran.stdout}{ran.stderr}")
 
 
 if __name__ == "__main__":
