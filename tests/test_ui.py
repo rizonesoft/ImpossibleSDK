@@ -4782,13 +4782,14 @@ class Drawing(unittest.TestCase):
             width, height = round(120 * scale), round(60 * scale)
             places = {"BorderElement": [[10, 20, 110, 52]] * 2, "ContentElement": [[14, 24, 100, 48]] * 2}
 
-            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40):
+            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40, button=(103, 109)):
                 rows = [[(240, 240, 240, 255)] * width for _ in range(height)]
 
                 def fill(left, top, right, bottom, color):
                     for y in range(round(top * scale), round(bottom * scale)):
                         rows[y][round(left * scale):round(right * scale)] = [(color, color, color, 255)] * (round(right * scale) - round(left * scale))
                 fill(10, 20, 110, 52, 252)
+                fill(button[0], 26, button[1], 46, 60)
                 for i in range(int(scale + .5)):  # as thick as our own lines are
                     rows[round(52 * scale) - 1 - i][round(10 * scale):round(110 * scale)] = [(line, line, line, 255)] * round(100 * scale)
                 for left, right in letters:
@@ -4800,10 +4801,14 @@ class Drawing(unittest.TestCase):
                 if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
                     y = round(52 * scale) - 2
                     real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
+                    for y in range(39, 69):  # and a button that begins at an odd unit begins in the middle of a pixel
+                        for x, color in ((154, 156), (163, 156)):
+                            real[(y * width + x) * 4:(y * width + x) * 4 + 3] = bytes((color,) * 3)
                 check_text_frame({"id": "x", "scale": scale, "theme": "Light", "flow_direction": "LeftToRight", "properties": {}}, places, width, bytes(real), own)
             check(frame())
             for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
-                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():
+                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100),
+                              "no button": frame(button=(103, 103)), "a button aside": frame(button=(101, 107))}.items():
                 with self.subTest(scale=scale, fault=name), self.assertRaises(AssertionError):
                     check(own)
 
@@ -11512,6 +11517,29 @@ class ControlsContractTests(unittest.TestCase):
                 check_control._run_control_unittest(hangs)
             time.sleep(4)
             self.assertFalse(late.exists(), "a process that the tests started outlives them")
+
+    def test_the_tests_of_a_control_end_with_the_proof(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            tests, ran = Path(folder, "test_control_four.py"), Path(folder, "ran")
+            tests.write_text("import unittest\nclass T(unittest.TestCase):\n"
+                             f"    def setUp(self): open({str(ran)!r}, 'a').write(self._testMethodName[-1])\n"
+                             "    def test_a(self): pass\n"
+                             "    def test_b(self):\n        with self.subTest(1): self.fail()\n"
+                             "    def test_c(self): self.fail()\n"
+                             "    def test_d(self): pass\n", encoding="utf-8")
+
+            def run(**until):
+                ran.write_text("")
+                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
+                self.assertEqual((ok, skipped, errors), (True, 0, 0))
+                return ran.read_text(), "".join(sorted(name[-1] for name in passed)), "".join(sorted(name[-1] for name in failed))
+            self.assertEqual(run(), ("abcd", "ad", "bc"))
+            self.assertEqual(run(until_failed="ab"), ("ab", "a", "b"))  # c and d are not said to have passed
+            self.assertEqual(run(until_failed="cd"), ("abc", "a", "bc"))
+            self.assertEqual(run(until_passed="bd"), ("abcd", "ad", "bc"))
+            self.assertEqual(run(until_passed="a"), ("a", "a", ""))
 
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")

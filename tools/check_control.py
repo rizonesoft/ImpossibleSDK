@@ -271,8 +271,9 @@ RUN_LIMIT = 600  # seconds for the tests of one control, with others at work bes
 _objects = None  # where the tests that this process runs keep the objects of sources that no planted fault touches
 
 
-def _run_control_unittest(test_path: pathlib.Path) -> tuple[bool, set[str], set[str], int, int]:
-    """Run unittest module at test_path in an isolated subprocess.
+def _run_control_unittest(test_path: pathlib.Path, until_failed: set[str] = frozenset(), until_passed: set[str] = frozenset()) -> tuple[bool, set[str], set[str], int, int]:
+    """Run unittest module at test_path in an isolated subprocess. With a planted fault one test is the proof: the run ends with the first of
+    until_failed that fails, or of until_passed that passes.
 
     Returns (ran_ok, passed_names, failed_names, skipped_count, error_count).
     """
@@ -300,11 +301,19 @@ def _collect(s):
         else:
             all_ids.append(item.id())
 _collect(suite)
-res = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
-failed_ids = {t.id() for t, _ in res.failures}
-error_ids = {t.id() for t, _ in res.errors}
-skipped_ids = {t.id() for t, _ in res.skipped}
-passed_ids = [tid for tid in all_ids if tid not in failed_ids and tid not in error_ids and tid not in skipped_ids]
+wanted = json.load(sys.stdin)
+done = set()
+def _ids(found):  # a part of a test counts for the test
+    return {getattr(t, "test_case", t).id() for t, _ in found}
+class Result(unittest.TextTestResult):
+    def stopTest(self, test):
+        super().stopTest(test)
+        done.add(test.id())
+        if test.id() in wanted["failed"] and test.id() in _ids(self.failures) or test.id() in wanted["passed"] and test.id() not in _ids(self.failures + self.errors + self.skipped):
+            self.stop()
+res = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0, resultclass=Result).run(suite)
+failed_ids, error_ids, skipped_ids = _ids(res.failures), _ids(res.errors), _ids(res.skipped)
+passed_ids = [tid for tid in all_ids if tid in done and tid not in failed_ids and tid not in error_ids and tid not in skipped_ids]
 print(json.dumps({
     "ok": res.testsRun > 0 and len(res.skipped) == 0 and len(res.errors) == 0,
     "passed": passed_ids,
@@ -335,11 +344,11 @@ print(json.dumps({
 
     try:
         proc = subprocess.Popen([sys.executable, "-B", "-c", runner, str(test_path)], env=env, text=True, start_new_session=True,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return False, set(), set(), 0, 1
     try:
-        said, _ = proc.communicate(timeout=RUN_LIMIT)
+        said, _ = proc.communicate(json.dumps({"failed": sorted(until_failed), "passed": sorted(until_passed)}), timeout=RUN_LIMIT)
     except BaseException as late:  # with the compilers and programs that it started
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
@@ -513,7 +522,7 @@ def _check_control_test_file(
     if reg_mut_c is not None and base_passed:
         with _tf.TemporaryDirectory() as td:
             mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, reg_mut_c)
-            _, _, reg_failed, reg_skip, reg_err = _run_control_unittest(mut_test)
+            _, _, reg_failed, reg_skip, reg_err = _run_control_unittest(mut_test, until_failed=base_passed)
             if reg_skip == 0 and reg_err == 0:
                 has_reg = bool(base_passed & reg_failed)
 
@@ -527,7 +536,7 @@ def _check_control_test_file(
         if beh_pos_c is not None:
             with _tf.TemporaryDirectory() as td:
                 mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, beh_pos_c)
-                _, beh_passed, _, beh_skip, beh_err = _run_control_unittest(mut_test)
+                _, beh_passed, _, beh_skip, beh_err = _run_control_unittest(mut_test, until_passed=base_failed)
                 if beh_skip == 0 and beh_err == 0:
                     has_beh = bool(base_failed & beh_passed)
     elif base_passed:
@@ -538,7 +547,7 @@ def _check_control_test_file(
                 beh_neg_c = init_neg
             with _tf.TemporaryDirectory() as td:
                 mut_test = _stage_mutation_root(eff_root, pathlib.Path(td), name, beh_neg_c)
-                _, _, beh_failed, beh_skip, beh_err = _run_control_unittest(mut_test)
+                _, _, beh_failed, beh_skip, beh_err = _run_control_unittest(mut_test, until_failed=base_passed)
                 if beh_skip == 0 and beh_err == 0:
                     has_beh = bool(base_passed & beh_failed)
 
