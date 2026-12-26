@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import app_icon
 import app_json
 import bootstrap
 import check_imports
@@ -447,6 +448,28 @@ def _load_target_parts(out, out_root, target_name, *, required):
         raise SystemExit(f"error: {err}") from None
 
 
+def give_icons(program, out, sdk=SDK):
+    """Lay the icon of every program of app.json ready for CMake and say which programs have one."""
+    try:
+        entries = app_json.program_entries(app_json.load_file(Path(program) / "app.json", tiers_path=Path(sdk) / "abi/tiers.json"))
+    except app_json.AppJsonError:
+        return []  # no app.json, or one that verify_app_manifest refuses with its fault
+    try:
+        return app_icon.prepare(program, out, entries)
+    except ValueError as error:
+        raise SystemExit(f"error: {error}") from None
+
+
+def hold_icons(built, given):
+    """Say of every program that has an icon file which sizes Windows finds in its executable."""
+    for prog, exe, data in built:
+        if exe.stem not in given:
+            continue
+        shown = app_icon.in_program(data)
+        print(f"{prog['name']}: icon {', '.join(map(str, sorted(shown)))}" if shown else
+              f"{prog['name']}: no icon: its own resource script names none, or its CMake target is not called {exe.stem}", flush=True)
+
+
 def verify_app_manifest(program, out, sdk=SDK):
     """Validate <program>/app.json and verify every declared executable's measured tier equals its declared tier.
     Returns each program with its executable and the bytes of it."""
@@ -637,8 +660,10 @@ def main():
         hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
     else:
         _prepare_cmake_file_api(out)
-        build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
+        icons = give_icons(program, out)
+        build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK, "IMPOSSIBLE_ICONS": ";".join(icons)})
         built = verify_app_manifest(program, out, sdk=SDK)
+        hold_icons(built, icons)
         hold_source(out, built)
         if not args.no_test:
             hold_limits(built, out, program)
