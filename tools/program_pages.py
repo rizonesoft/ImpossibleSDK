@@ -546,16 +546,18 @@ def outward(files, address, repository, get=_get):
         said = list(zip(urls, pool.map(lambda url: get(url)[0], urls)))
     wrong = {404: "is not there any more", 410: "is not there any more", UNTRUSTED: "has no good certificate"}
     return ([f"the website links to {url}, which {wrong[status]}" for url, status in said if status in wrong],
-            [f"the link of the website to {url}: {status or 'no answer'}" for url, status in said if status not in wrong and (status == 0 or status >= 500)])
+            [f"the link of the website to {url}: {status or 'no answer'}" for url, status in said if status not in wrong and (status in (0, 429) or status >= 500)])
 
 
-def check(program, built=None, pictures=True, online=False, members=None, get=_get, live_site=True):
+def check(program, built=None, pictures=True, online=False, members=None, get=_get, live_site=True, incomplete=None):
     """(what is not as the program says, what is not known because nobody answered). Nothing is written."""
     old, unknown = [], []
     try:
         fact, members = facts(program), members or family()
         old += [f"README.md: the part {name} is old: run python3 tools/program_pages.py readme" for name in readme(program, members=members)]
     except PageError as error:
+        if incomplete is not None:
+            incomplete.append("readme")
         return error.faults, []
     if fact["repository"] and fact["repository"] not in [m["repository"] for m in members]:
         old.append(f"site/family.json of Impossible SDK: {fact['repository']} is missing")
@@ -564,12 +566,16 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
         try:
             old += [f"docs/screenshots: {name} is old: run python3 tools/program_pages.py screenshots" for name in screenshots(program, built, look=True)]
         except PageError as error:
+            if incomplete is not None:
+                incomplete.append("screenshots")
             old += error.faults
     files = None
     if fact["address"] and fact["repository"]:
         try:
             files = site(program, members=members)
         except PageError as error:
+            if incomplete is not None:
+                incomplete.append("site")
             old += error.faults
     else:
         old += held_back(Path(program), fact)

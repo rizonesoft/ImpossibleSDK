@@ -349,6 +349,7 @@ class Family:
     def live(self, row):
         """Every file of the website against the site that its tool builds. Where that needs more than this computer has: the commit that
         the first page names, and every file against site.json, in which the build of that commit wrote their digests."""
+        self._last_complete = False
         owner, consumer = self.repo(row["owner"]), self.repo(row["consumer"])
         if "from" not in row:
             status, body = self.get(f"{row['to']}?at={int(self.now.timestamp())}")
@@ -440,6 +441,7 @@ class Family:
             ]))
         if part:
             self._last_partly = part
+        self._last_complete = not (unknown or silent or part)
         return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
@@ -556,15 +558,21 @@ class Family:
     def judge(self, row):
         self._last_unreachable = ""
         self._last_partly = ""
+        self._last_complete = row["kind"] != "live"
         try:
             word, more = getattr(self, row["kind"])(row)
             notes = [f"{n}: {self.repos[n].note}" for n in sorted({row["owner"], row["consumer"]}) if self.repos[n].note]
-            if notes and word == "in step":  # it was so when somebody last answered
-                word = "unreachable"
+            if notes:
+                self._last_complete = False
+                self._last_unreachable = "; ".join(filter(None, [self._last_unreachable, *notes]))
+                if word == "in step":  # it was so when somebody last answered
+                    word = "unreachable"
             return word, "; ".join(filter(None, [more, *notes]))
         except Unreachable as error:
+            self._last_complete = False
             return "unreachable", str(error)
         except tarfile.TarError as error:  # such as a link that leads out of the repository
+            self._last_complete = False
             return "changed", str(error)
 
     def without_row(self):
@@ -845,6 +853,8 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
                 unknown.append(f"{said}: {family._last_unreachable}")
             if getattr(family, "_last_partly", ""):
                 family.partly.append(f"{said}: {family._last_partly}")
+            elif not getattr(family, "_last_complete", True) and not getattr(family, "_last_unreachable", ""):
+                family.partly.append(f"{said}: {more}")
             continue
         if row.get("review"):
             left.append(f"{said}: {word}, and it moves only with a review: {more}")

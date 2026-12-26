@@ -1875,6 +1875,32 @@ class Drift(Program):
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
         self.assertEqual(page_err_calls, ["list"])
         self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # site() raising PageError inside real program_pages.check() skips published/outward and marks check_incomplete so open issue stays intact.
+        site_err_calls = []
+
+        def gh_site_err(command, **more):
+            site_err_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        real_check_fn = program_pages.check
+        about_ok = {"description": MANIFEST["page"]["line"], "homepage": MANIFEST["page"]["address"].rstrip("/"), "topics": MANIFEST["page"]["topics"]}
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "family", return_value=MEMBERS), \
+                mock.patch.object(program_pages, "site", side_effect=program_pages.PageError(["invalid guide"])) as site_mock, \
+                mock.patch.object(program_pages, "check", lambda *a, **kw: real_check_fn(*a, **{**kw, "get": lambda u, **g: (200, json.dumps(about_ok).encode("utf-8"))})), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_site_err, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        site_mock.assert_called_once()
+        self.assertEqual(site_err_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # outward() treats HTTP 429 as unknown alongside HTTP 404 faults.
+        mixed_files = {"index.html": '<a href="https://gone.example/">a</a><a href="https://limit.example/">b</a>'}
+        out_old, out_unknown = program_pages.outward(
+            mixed_files, "https://sample.example/", "https://github.com/rizonesoft/Sample",
+            get=lambda url: (404, b"") if "gone.example" in url else (429, b""),
+        )
+        self.assertTrue(any("gone.example" in f for f in out_old), out_old)
+        self.assertTrue(any("limit.example" in u and "429" in u for u in out_unknown), out_unknown)
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
         with mock.patch.object(program_pages, "screenshots", return_value=[]):

@@ -536,6 +536,7 @@ def _parse_args(argv):
 def main(argv=None):
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     faults, unknown, operational_error, repaired = [], [], False, False
+    check_incomplete = []
     read_repo = None
     has_readme_kit = (args.checkout / "tools/readme_kit.py").is_file()
     try:
@@ -565,7 +566,7 @@ def main(argv=None):
         has_readme_kit = (read_repo / "tools/readme_kit.py").is_file()
         if not page_error:
             try:
-                old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired)
+                old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired, incomplete=check_incomplete)
                 faults += old
             except program_pages.PageError as error:
                 page_error = True
@@ -592,7 +593,7 @@ def main(argv=None):
         tell(
             args.repository,
             faults,
-            sure=not (unknown or repaired or page_error),
+            sure=not (unknown or repaired or page_error or check_incomplete),
             run_url=_run_url(),
             has_readme_kit=has_readme_kit,
         )

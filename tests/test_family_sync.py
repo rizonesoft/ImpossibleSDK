@@ -1090,14 +1090,11 @@ class Docs(Case):
                 return 200, first + b"stale"
             return 200, data[name]
 
-        fam_part = family_sync.Family(self.data, beside=None, cache=self.root / "cache-part", get=get_partial, there=lambda url: 200,
+        def make_part_family(cache_name):
+            return family_sync.Family(self.data, beside=None, cache=self.root / cache_name, get=get_partial, there=lambda url: 200,
                                       now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
                                       addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
-            done, left, unknown = family_sync.repair(fam_part, "Taker", clean_taker)
-        self.assertEqual((done, unknown), ([], []))
-        self.assertEqual(len(left), 1)
-        self.assertEqual(len(fam_part.partly), 1)
+
         bot_issues = [{"number": 11, "title": family_sync.TITLE, "body": "A machine cannot put this right:\n\n    existing\n", "author": {"login": "github-actions[bot]"}}]
         gh_calls = []
 
@@ -1107,13 +1104,19 @@ class Docs(Case):
 
         real_tell = program_repair.tell
         words = ["family_sync.py", "repair", str(clean_taker), "--repository", "rizonesoft/Taker"]
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
-                mock.patch.object(sys, "argv", words), \
-                mock.patch.object(family_sync, "load", return_value=self.data), \
-                mock.patch.object(family_sync, "Family", return_value=fam_part), \
-                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(family_sync.main(), 0)
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            fam_direct = make_part_family("cache-part-direct")
+            done, left, unknown = family_sync.repair(fam_direct, "Taker", clean_taker)
+            self.assertEqual((done, unknown), ([], []))
+            self.assertEqual(len(left), 1)
+            self.assertEqual(len(fam_direct.partly), 1)
+            fam_cli = make_part_family("cache-part-cli")
+            with mock.patch.object(sys, "argv", words), \
+                    mock.patch.object(family_sync, "load", return_value=self.data), \
+                    mock.patch.object(family_sync, "Family", return_value=fam_cli), \
+                    mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(family_sync.main(), 0)
         self.assertEqual(gh_calls, ["list"])
         self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
 
@@ -1134,6 +1137,23 @@ class Docs(Case):
                 mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(family_sync.main(), 1)
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
+        # Case 3: early return in live() (HTTP 200 error page with no commit link) marks scan incomplete so open issue is not overwritten.
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py"]}]
+        fam_early = family_sync.Family(self.data, beside=None, cache=self.root / "cache-early",
+                                       get=lambda url, token=None: (200, b"<html>error</html>"),
+                                       there=lambda url: 200,
+                                       now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                       addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        gh_calls.clear()
+        with mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=self.data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_early), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 0)
         self.assertEqual(gh_calls, ["list"])
         self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
 
