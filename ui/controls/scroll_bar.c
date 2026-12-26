@@ -599,6 +599,8 @@ static void drag(im_scroll_bar *c) { /* The last thing that is done with the bar
     (void)move_to(c, (im_fixed)(to < c->minimum ? c->minimum : to > c->maximum ? c->maximum : to), true, NULL);
 }
 
+static bool on_pen(const im_input_event *e) { return im_input_pen_is_tip(e); }
+
 static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale, uint32_t now_ms) {
     if (!c->is_enabled || shown(c) != IM_SCROLL_BAR_MOUSE_INDICATOR) return false;
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
@@ -609,7 +611,7 @@ static bool on_pointer(im_scroll_bar *c, const im_input_event *e, im_fixed scale
     bool over = hit != IM_SCROLL_BAR_NOTHING || inside(c->bounds, x, y);
     switch (e->kind) {
     case IM_INPUT_POINTER_DOWN:
-        if (held || hit == IM_SCROLL_BAR_NOTHING || (e->device == IM_DEVICE_PEN && !im_input_pen_is_tip(e))) return held;
+        if (held || hit == IM_SCROLL_BAR_NOTHING || (e->device == IM_DEVICE_PEN && !on_pen(e))) return held;
         c->pressed = hit;
         c->hot = hit;
         c->pressed_touch = touch;

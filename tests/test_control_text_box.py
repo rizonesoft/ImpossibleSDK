@@ -984,6 +984,11 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual(reads(0)["seen_end"], len(box.text))
             box("show", 7, 8, 1)
             self.assertEqual(reads(0)["seen"], 7)
+            for lines, end in (("line 00\nline 01\nline 02", 8), ("line 00\r\nline 01\r\nline 02", 8), ("\nline 01\nline 02", 1)):
+                box("set", text=lines)("place", 200, 32, 100)("show", len(box.text), len(box.text))
+                self.assertGreater(box.down, 15)
+                box("show", 0, end)
+                self.assertEqual(box.down, 0, "a line end belongs to the line that it ends")
             self.assertEqual(reads(len(box.text) + 1)["line_is"] != 0, True)
             box("read_only", 1)
             self.assertEqual((box.peer(2, 2, 5)["result"], box.peer()["chosen"], box.peer(1, text="x")["result"] != 0), (0, (2, 5), True))
@@ -1102,8 +1107,8 @@ class TestControlTextBox(unittest.TestCase):
                 "Shift and Home": (lambda box: box.key("Home", SHIFT), "s"), "a click": (lambda box: box.at("down", 40, 16).at("up", 40, 16), "s"),
                 "a drag": (lambda box: box.at("down", 30, 16).at("move", 60, 16).at("up", 60, 16), "ss"), "a finger": (lambda box: box.at("@down", 40, 16)("time", 32).at("@up", 40, 16), "s"),
                 "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "vts"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "vts"),
-                "what is composed": (lambda box: box("compose", 1, 0, 1, "y"), ""), "a cancel": (lambda box: box("compose", 1, 0, 1, "y")("compose"), ""),
-                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "vts"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "vts"),
+                "what is composed": (lambda box: box("compose", 1, 0, 1, "y"), "c"), "a cancel": (lambda box: box("compose", 1, 0, 1, "y")("compose"), "cc"),
+                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "cvds"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "cvds"),
                 "leaving": (lambda box: box("focus", 0), ""), "coming back": (lambda box: box("focus", 0)("focus", 1), "f"),
                 "the text of the program": (lambda box: box("set", text="new"), "vts"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
                 "the same choice": (lambda box: box("select", 8, 8), ""), "a refused letter": (lambda box: box("no_digit", 1).type("1"), "ns")}
@@ -1127,6 +1132,19 @@ class TestControlTextBox(unittest.TestCase):
                     else:
                         box("do", ("Cut", "Copy", "Paste", "Undo", "Redo", "Select All").index(name))
                     self.assertEqual(box.peer()["heard"], hears)
+
+    def test_a_client_is_given_what_an_input_method_makes(self):
+        with self.box("abc", 200) as box:
+            box("focus", 1).key("End")
+            box.peer()
+            for do, told in (lambda: box("compose", 1, 0, 1, "ka"), "ka"), (lambda: box("compose", 1, 0, 1, "kan"), "kan"), (lambda: box("commit", text="KAN"), "KAN"), \
+                    (lambda: box("compose", 1, 0, 1, "x"), "x"), (lambda: box("compose"), ""):
+                do()
+                self.assertEqual(box.ask("composed_told"), f"[{told}]")
+            self.assertEqual(box.text, "abcKAN")
+            box("most", 8)
+            box("commit", text="12345")
+            self.assertEqual((box.text, box.ask("composed_told")), ("abcKAN12", "[12]"))
 
     def test_what_a_client_hears_later(self):
         """Another description, a rule that refuses, and a part of the window that is switched off with the box in it."""
