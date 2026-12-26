@@ -107,7 +107,8 @@ class BadgeComparison(unittest.TestCase):
     def test_a_moved_or_misnamed_badge_is_refused(self):
         spec = {**self.specs["info_badge-value-42"], "scale": 1.0}
         node = {"Type": "InfoBadge", "Rect": {"X": 30, "Y": 20, "Width": 24, "Height": 16}, "Children": []}
-        digits = {"ControlType": "Text", "Name": "42", "Rect": {"X": 34, "Y": 20, "Width": 16, "Height": 14}, "Patterns": ["Text"]}
+        digits = {"ControlType": "Text", "Name": "42", "Rect": {"X": 34, "Y": 20, "Width": 16, "Height": 14}, "Patterns": ["Text"],
+                  "IsEnabled": True, "HasKeyboardFocus": False}
 
         def tree(**text):
             return {"ControlType": "InfoBadge", "Name": "", "Children": [{**digits, **text}]}
@@ -120,14 +121,14 @@ class BadgeComparison(unittest.TestCase):
                     struct.pack("<I", flags) + owner_name.ljust(32, b"\0") + inv.ljust(32, b"\0"))
         badge_window.check_dump(spec, dump(), record)
         for bad in (dump(left=31), dump(content=25), dump(role=0), dump(name=b"43"),
-                    dump(flags=0), dump(flags=1), dump(flags=1 << 10), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
+                    dump(flags=0), dump(flags=1), dump(flags=1 << 10), dump(flags=3 | 1 << 10), dump(flags=5 | 1 << 10), dump(owner_name=b"Mail"), dump(inv=b"controls:Other"),
                     dump()[:-1]):
             with self.assertRaises(AssertionError):
                 badge_window.check_dump(spec, bad, record)
         with self.assertRaises(AssertionError):
             badge_window.check_dump(spec, dump(), {**record, "layout": {"Type": "Grid", "Children": []}})
         # WinUI's own tree decides what a screen reader finds: a letter is hidden there, and a dot has no text at all.
-        for real in (tree(IsRaw=True), tree(Name="43"), tree(Patterns=["Text", "Invoke"]), tree(Rect={**digits["Rect"], "X": 50}),
+        for real in (tree(IsRaw=True), tree(Name="43"), tree(Patterns=["Text", "Invoke"]), tree(IsEnabled=False), tree(HasKeyboardFocus=True), tree(Rect={**digits["Rect"], "X": 50}),
                      {**tree(), "Children": []}, {**tree(), "Children": [digits, digits]}):
             with self.assertRaises(AssertionError):
                 badge_window.check_dump(spec, dump(), {**record, "automation": real})

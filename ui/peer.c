@@ -453,27 +453,38 @@ static void emit_subtree_eff_diffs(im_peer_tree *tree, const eff_snap_entry *bef
     }
 }
 
+/* Refuses a cycle: walks the ancestors of the new parent, and fails closed where the limit of depth comes before the root. */
+static im_peer_result can_stand_below(const im_peer_tree *tree, im_peer_id id, im_peer_id parent) {
+    if (id == parent) return IM_PEER_ERR_INVALID;
+    if (parent == IM_PEER_NONE) return IM_PEER_OK;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = im_peer_resolve_slot(tree, parent, &slot);
+    if (r != IM_PEER_OK) return r;
+    im_peer_id up = parent;
+    for (uint32_t depth = 0u; up != IM_PEER_NONE; depth++) {
+        if (depth >= IM_PEER_MAX_TREE_DEPTH || up == id) return IM_PEER_ERR_INVALID;
+        if (im_peer_resolve_slot(tree, up, &slot) != IM_PEER_OK || !slot) return IM_PEER_ERR_INVALID;
+        up = slot->parent;
+    }
+    return IM_PEER_OK;
+}
+
+static void emit_structure(im_peer_tree *tree, im_peer_event_kind kind, im_peer_id parent, im_peer_id child) {
+    if (parent == IM_PEER_NONE || !im_peer_is_alive(tree, parent)) return;
+    im_peer_event ev;
+    im_peer_memzero(&ev, sizeof(ev));
+    ev.kind = kind;
+    ev.peer = parent;
+    ev.related_peer = child;
+    (void)im_peer_raise_event(tree, &ev);
+}
+
 im_peer_result im_peer_reparent(im_peer_tree *tree, im_peer_id id, im_peer_id new_parent) {
     im_peer_slot *slot = NULL;
     im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
     if (r != IM_PEER_OK) return r;
-    if (id == new_parent) return IM_PEER_ERR_INVALID;
-    if (new_parent != IM_PEER_NONE) {
-        im_peer_slot *np = NULL;
-        r = im_peer_resolve_slot(tree, new_parent, &np);
-        if (r != IM_PEER_OK) return r;
-        /* Prevent cycles: walk ancestors of new_parent; fail closed if depth limit is hit without reaching root. */
-        im_peer_id anc = new_parent;
-        uint32_t depth = 0u;
-        while (anc != IM_PEER_NONE) {
-            if (depth >= IM_PEER_MAX_TREE_DEPTH) return IM_PEER_ERR_INVALID;
-            if (anc == id) return IM_PEER_ERR_INVALID;
-            im_peer_slot *as = NULL;
-            if (im_peer_resolve_slot(tree, anc, &as) != IM_PEER_OK || !as) return IM_PEER_ERR_INVALID;
-            anc = as->parent;
-            depth++;
-        }
-    }
+    r = can_stand_below(tree, id, new_parent);
+    if (r != IM_PEER_OK) return r;
     if (slot->parent == new_parent) return IM_PEER_OK;
     eff_snap_entry stack_snaps[64];
     eff_snap_entry *snaps = stack_snaps;
@@ -492,22 +503,8 @@ im_peer_result im_peer_reparent(im_peer_tree *tree, im_peer_id id, im_peer_id ne
     unlink_from_parent(tree, id, slot);
     link_under_parent(tree, id, slot, new_parent);
     im_peer_dispatch_enter(tree);
-    if (old_parent != IM_PEER_NONE && im_peer_is_alive(tree, old_parent)) {
-        im_peer_event ev;
-        im_peer_memzero(&ev, sizeof(ev));
-        ev.kind = IM_PEER_EVENT_STRUCTURE_CHILD_REMOVED;
-        ev.peer = old_parent;
-        ev.related_peer = id;
-        (void)im_peer_raise_event(tree, &ev);
-    }
-    if (new_parent != IM_PEER_NONE && im_peer_is_alive(tree, new_parent)) {
-        im_peer_event ev;
-        im_peer_memzero(&ev, sizeof(ev));
-        ev.kind = IM_PEER_EVENT_STRUCTURE_CHILD_ADDED;
-        ev.peer = new_parent;
-        ev.related_peer = id;
-        (void)im_peer_raise_event(tree, &ev);
-    }
+    emit_structure(tree, IM_PEER_EVENT_STRUCTURE_CHILD_REMOVED, old_parent, id);
+    emit_structure(tree, IM_PEER_EVENT_STRUCTURE_CHILD_ADDED, new_parent, id);
     emit_subtree_eff_diffs(tree, snaps, snap_count);
     if (heap_bytes > 0u) {
         tree->alloc.free(tree->alloc.ctx, snaps, heap_bytes);
@@ -654,6 +651,101 @@ im_peer_result im_peer_set_name(im_peer_tree *tree, im_peer_id id, const char *u
     im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
     if (r != IM_PEER_OK) return r;
     return update_name_affecting_str(tree, id, &slot->explicit_name, utf8, len);
+}
+
+/* What a peer was before im_peer_change_all() changed it. */
+typedef struct peer_before {
+    peer_name_snap name;
+    im_peer_str content;      /* the copy for the peer, and then what stood there */
+    im_rect bounds;
+    im_peer_id parent;
+    eff_snap_entry eff;
+} peer_before;
+
+static void tell_change(im_peer_tree *tree, const im_peer_change *c, const peer_before *b) {
+    im_peer_slot *slot = NULL;
+    if ((c->what & IM_PEER_CHANGE_PARENT) && im_peer_resolve_slot(tree, c->peer, &slot) == IM_PEER_OK && slot->parent != b->parent) {
+        emit_structure(tree, IM_PEER_EVENT_STRUCTURE_CHILD_REMOVED, b->parent, c->peer);
+        if (im_peer_resolve_slot(tree, c->peer, &slot) == IM_PEER_OK)
+            emit_structure(tree, IM_PEER_EVENT_STRUCTURE_CHILD_ADDED, slot->parent, c->peer);
+        emit_subtree_eff_diffs(tree, &b->eff, 1u);
+    }
+    if ((c->what & IM_PEER_CHANGE_BOUNDS) && im_peer_resolve_slot(tree, c->peer, &slot) == IM_PEER_OK) {
+        const im_rect now = slot->bounds;
+        if (now.left != b->bounds.left || now.top != b->bounds.top || now.right != b->bounds.right || now.bottom != b->bounds.bottom)
+            im_peer_emit_prop_bounds(tree, c->peer, b->bounds, now);
+    }
+    if ((c->what & (IM_PEER_CHANGE_NAME | IM_PEER_CHANGE_CONTENT)) && im_peer_is_alive(tree, c->peer)) {
+        peer_name_snap now;
+        (void)peer_snap_name(tree, c->peer, &now);
+        im_peer_emit_prop_text(tree, c->peer, IM_PEER_PROP_NAME, b->name.ptr, b->name.cmp_len, now.ptr, now.cmp_len);
+        peer_snap_free(tree->alloc, &now);
+    }
+}
+
+im_peer_result im_peer_change_all(im_peer_tree *tree, const im_peer_change *changes, size_t count) {
+    peer_before before[IM_PEER_CHANGES_MAX];
+    if (!tree || (count && !changes) || count > IM_PEER_CHANGES_MAX) return IM_PEER_ERR_INVALID;
+    im_peer_result r = IM_PEER_OK;
+    size_t ready = 0;
+    for (; ready < count && r == IM_PEER_OK; ready++) {
+        const im_peer_change *c = &changes[ready];
+        peer_before *b = &before[ready];
+        im_peer_slot *slot = NULL;
+        im_peer_memzero(b, sizeof(*b));
+        r = im_peer_resolve_slot(tree, c->peer, &slot);
+        for (size_t i = 0; i < ready && r == IM_PEER_OK; i++)
+            if (changes[i].peer == c->peer) r = IM_PEER_ERR_INVALID;
+        if (r == IM_PEER_OK && (c->what & IM_PEER_CHANGE_PARENT)) {
+            r = can_stand_below(tree, c->peer, c->parent);
+            if (slot->first_child != IM_PEER_NONE) r = IM_PEER_ERR_INVALID;
+        }
+        if (r == IM_PEER_OK && (c->what & IM_PEER_CHANGE_CONTENT) && c->content_len)
+            r = im_peer_str_set(tree->alloc, &b->content, c->content, c->content_len, NULL);
+        if (r != IM_PEER_OK) break;
+        b->bounds = slot->bounds;
+        b->parent = slot->parent;
+        b->eff = (eff_snap_entry){c->peer, im_peer_effective_flags(tree, slot)};
+        if (c->what & (IM_PEER_CHANGE_NAME | IM_PEER_CHANGE_CONTENT)) (void)peer_snap_name(tree, c->peer, &b->name);
+    }
+    if (r != IM_PEER_OK) {
+        for (size_t i = 0; i <= ready && i < count; i++) {
+            im_peer_str_free(tree->alloc, &before[i].content);
+            peer_snap_free(tree->alloc, &before[i].name);
+        }
+        return r;
+    }
+    /* From here nothing can fail. */
+    for (size_t i = 0; i < count; i++) {
+        const im_peer_change *c = &changes[i];
+        im_peer_slot *slot = NULL;
+        (void)im_peer_resolve_slot(tree, c->peer, &slot);
+        if (c->what & IM_PEER_CHANGE_BOUNDS) slot->bounds = c->bounds;
+        if (c->what & IM_PEER_CHANGE_CONTROL_ELEMENT)
+            slot->state_flags = c->is_control_element ? slot->state_flags | IM_PEER_STATE_CONTROL_ELEMENT : slot->state_flags & ~IM_PEER_STATE_CONTROL_ELEMENT;
+        if (c->what & IM_PEER_CHANGE_CONTENT) {
+            im_peer_str_free(tree->alloc, &slot->content_text);
+            slot->content_text = before[i].content;
+        }
+        if (c->what & IM_PEER_CHANGE_NAME) {
+            im_peer_str_free(tree->alloc, &slot->explicit_name);
+            slot->explicit_name = (im_peer_str){c->name, c->name ? c->name_len : 0u};
+            if (!c->name_len) im_peer_str_free(tree->alloc, &slot->explicit_name);
+        }
+        if ((c->what & IM_PEER_CHANGE_PARENT) && slot->parent != c->parent) {
+            unlink_from_parent(tree, c->peer, slot);
+            link_under_parent(tree, c->peer, slot, c->parent);
+        }
+    }
+    im_peer_change told[IM_PEER_CHANGES_MAX]; /* a listener may end whoever keeps the list */
+    for (size_t i = 0; i < count; i++) told[i] = changes[i];
+    im_peer_dispatch_enter(tree);
+    for (size_t i = 0; i < count; i++) {
+        tell_change(tree, &told[i], &before[i]);
+        peer_snap_free(tree->alloc, &before[i].name);
+    }
+    im_peer_dispatch_leave(tree);
+    return IM_PEER_OK;
 }
 
 im_peer_result im_peer_set_header(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len) {

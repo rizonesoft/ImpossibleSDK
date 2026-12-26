@@ -12,9 +12,10 @@
 
 int gallery_page_info_badge(const im_palette *palette, im_surface *surface, const im_font *font, im_allocator alloc, bool rtl);
 
-typedef struct budget { size_t calls, fail, live; } budget;
+/* `fail` is the call that finds no memory, and with `stays` each one after it as well. */
+typedef struct budget { size_t calls, fail, live; bool stays; } budget;
 
-static bool spend(budget *b) { return ++b->calls != b->fail; }
+static bool spend(budget *b) { return ++b->calls != b->fail && !(b->stays && b->fail && b->calls > b->fail); }
 static void *allocate(void *ctx, size_t size) {
     budget *b = ctx;
     if (!spend(b)) return NULL;
@@ -44,6 +45,8 @@ static im_info_badge_options plain(void) {
     return (im_info_badge_options){.alloc = {allocate, resize, release, &heap}, .font = &font,
                                    .value = IM_INFO_BADGE_NO_VALUE, .text_scale = 100};
 }
+
+static void ends_it(void *ctx) { im_info_badge_destroy(ctx); }
 
 static bool in_state(const im_info_badge *b, const char *name) {
     im_state_machine sm;
@@ -149,20 +152,41 @@ static int refusals(void) {
 
 static bool same(im_rect a, im_rect b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
 
+static bool named(im_peer_tree *tree, im_peer_id id, const char *want) {
+    char name[64];
+    size_t len = 0;
+    return im_peer_compute_name(tree, id, name, sizeof(name), &len) == IM_PEER_OK && len == strlen(want) &&
+           !memcmp(name, want, len);
+}
+
 /* What cannot be shown is refused, the badge that was there stays, and the next good one is taken. */
 static int unknown(void) {
+    im_peer_tree tree;
+    CHECK(im_peer_tree_init(&tree, (im_allocator){allocate, resize, release, &heap}) == IM_PEER_OK);
+    im_peer_desc button = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
+                           .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
+    im_peer_id mail, id;
+    CHECK(im_peer_create(&tree, IM_PEER_NONE, &button, &mail) == IM_PEER_OK);
     im_info_badge b;
     im_info_badge_init(&b);
     im_info_badge_options o = plain(), bad;
     o.value = 7;
-    CHECK(im_info_badge_update(&b, &o, 0));
-    const im_rect was = b.bounds;
-    bad = plain();
-    bad.letter = 0x4E2D; /* Selawik has no Chinese */
-    CHECK(!im_info_badge_update(&b, &bad, 0) && same(b.bounds, was) && b.text[0] == '7' && in_state(&b, "Value"));
-    bad = plain();
-    bad.icon = (im_icon_id)0x7FFFFFF;
-    CHECK(!im_info_badge_update(&b, &bad, 0) && same(b.bounds, was) && b.text[0] == '7' && in_state(&b, "Value"));
+    CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_attach(&b, (im_rect){0, 0, D(80), D(40)}, IM_INFO_BADGE_TOP_END, NULL));
+    CHECK(im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK && im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK);
+    b.owner = ends_it;
+    b.ctx = &b;
+    im_peer_info was, now;
+    CHECK(im_peer_get_info(&tree, id, &was) == IM_PEER_OK);
+    for (int i = 0; i < 2; ++i) {
+        im_info_badge before;
+        memcpy(&before, &b, sizeof(b));
+        bad = plain();
+        if (i) bad.icon = (im_icon_id)0x7FFFFFF;
+        else bad.letter = 0x4E2D; /* Selawik has no Chinese */
+        CHECK(!im_info_badge_update(&b, &bad, 0) && !memcmp(&before, &b, sizeof(b)));
+        CHECK(named(&tree, id, "7") && named(&tree, mail, "Mail, 7") && im_peer_get_info(&tree, id, &now) == IM_PEER_OK);
+        CHECK(same(now.bounds, was.bounds) && now.state_flags == was.state_flags && now.parent == mail);
+    }
     /* A number is shown before either of them, so they do not matter there. */
     bad.letter = 0x4E2D;
     bad.value = 8;
@@ -171,6 +195,8 @@ static int unknown(void) {
     o.letter = '!';
     CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "FontIcon"));
     im_info_badge_destroy(&b);
+    im_peer_tree_destroy(&tree);
+    CHECK(!heap.live);
     return 0;
 }
 
@@ -216,6 +242,17 @@ static int owners(void) {
     CHECK(im_info_badge_attach(&b, (im_rect){INT32_MAX - b.width, 0, INT32_MAX, D(16)}, IM_INFO_BADGE_TOP_START, NULL));
     o.value = 99999;
     CHECK(!im_info_badge_update(&b, &o, 0) && b.options.value == 5 && b.bounds.right == INT32_MAX);
+    /* There is a place in DIPs whose pixels are no number any more: nothing is painted, and nothing goes over. */
+    im_surface s = {pixels, 320, 160, 320, {IM_CONTRAST, {0}}, 2 * IM_ONE, NULL, NULL, NULL, false};
+    for (size_t i = 0; i < 320u * 160u; ++i) pixels[i] = 0x123456;
+    for (int side = 0; side < 4; ++side) {
+        const im_fixed far = side & 1 ? D(16380) : -D(16390), x = side & 2 ? far : 0, y = side & 2 ? 0 : far;
+        o.value = 5;
+        o.palette = s.palette;
+        CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_attach(&b, (im_rect){x, y, x + D(16), y + D(16)}, IM_INFO_BADGE_TOP_START, NULL));
+        CHECK(im_info_badge_draw(&b, &s));
+        for (size_t i = 0; i < 320u * 160u; ++i) CHECK(pixels[i] == 0x123456);
+    }
     im_info_badge_destroy(&b);
     return 0;
 }
@@ -280,20 +317,21 @@ static int input(void) {
     }
     im_input_event key = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE};
     CHECK(!im_info_badge_input(&b, &key, IM_ONE));
-    /* The mouse has the badge itself, a finger 40 units around its middle, 38 to 78, but only from 50, where the owner begins:
-       before it a neighbour can stand. */
+    /* The mouse has the badge itself, 50 to 66. A finger has 40 units, and since the owner begins at 50 and a neighbour can stand before
+       it they are 50 to 90. */
     e.kind = IM_INPUT_POINTER_DOWN;
-    e.dev_x = D(39);
+    e.dev_x = D(67);
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
     e.device = IM_DEVICE_TOUCH;
+    e.dev_x = D(49);
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
-    e.dev_x = D(67); /* beside the badge */
+    e.dev_x = D(50);
     CHECK(im_info_badge_input(&b, &e, IM_ONE));
     e.kind = IM_INPUT_POINTER_UP;
-    e.dev_x = D(77);
+    e.dev_x = D(89);
     CHECK(im_info_badge_input(&b, &e, IM_ONE) && done == 3);
     e.kind = IM_INPUT_POINTER_DOWN;
-    e.dev_x = D(78);
+    e.dev_x = D(90);
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
     /* At 150 percent the same place is further out. */
     e.dev_x = D(116);
@@ -322,7 +360,7 @@ static int input(void) {
         pair[i].owner = count;
         pair[i].ctx = &hits[i];
     }
-    for (int x = 21; x < 75; ++x) {
+    for (int x = 8; x < 88; ++x) {
         int taken = 0, was[2] = {hits[0], hits[1]};
         for (int i = 0; i < 2; ++i) {
             e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(8)};
@@ -332,18 +370,24 @@ static int input(void) {
         }
         CHECK(taken == 1 && hits[x >= 48] == was[x >= 48] + 1 && hits[x < 48] == was[x < 48]);
     }
+    /* In each corner of an owner of 40 units a finger has all of the owner, also for a dot. */
+    for (int corner = 0; corner < 8; ++corner) {
+        im_info_badge_options dot = plain();
+        dot.value = corner & 4 ? 5 : IM_INFO_BADGE_NO_VALUE;
+        CHECK(im_info_badge_update(&pair[1], &dot, 0));
+        CHECK(im_info_badge_attach(&pair[1], (im_rect){D(100), D(100), D(140), D(140)}, (im_info_badge_corner)(corner & 3), NULL));
+        for (int y = 98; y < 142; ++y)
+            for (int x = 98; x < 142; ++x) {
+                e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(x), .dev_y = D(y)};
+                CHECK(im_info_badge_input(&pair[1], &e, IM_ONE) == (x >= 100 && x < 140 && y >= 100 && y < 140));
+                pair[1].pressed = false;
+            }
+    }
     /* Around an owner that is smaller than a finger there are 40 units all the same. */
     CHECK(im_info_badge_attach(&pair[0], (im_rect){D(50), D(50), D(66), D(66)}, IM_INFO_BADGE_TOP_END, NULL));
     e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .dev_x = D(38), .dev_y = D(77)};
     CHECK(im_info_badge_input(&pair[0], &e, IM_ONE));
     return 0;
-}
-
-static bool named(im_peer_tree *tree, im_peer_id id, const char *want) {
-    char name[64];
-    size_t len = 0;
-    return im_peer_compute_name(tree, id, name, sizeof(name), &len) == IM_PEER_OK && len == strlen(want) &&
-           !memcmp(name, want, len);
 }
 
 typedef struct removal_ctx { im_peer_id owner; bool active, fired; } removal_ctx;
@@ -448,6 +492,82 @@ static int automation(void) {
     return 0;
 }
 
+/* What a listener heard, and what it does at the first event: moves the second peer once more. */
+typedef struct heard { int count; im_peer_event_kind kind[16]; im_peer_id peer[16]; im_rect at[16]; im_peer_id second; bool meddles; } heard;
+static void hear(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
+    heard *h = ctx;
+    if (h->count == 16) return;
+    h->kind[h->count] = ev->kind;
+    h->peer[h->count] = ev->peer;
+    h->at[h->count++] = ev->new_bounds;
+    if (h->meddles) {
+        h->meddles = false;
+        (void)im_peer_set_bounds(tree, h->second, (im_rect){0, 0, D(3), D(3)});
+    }
+}
+
+/* im_peer_change_all by itself: all or nothing, and what is told is what is so. */
+static int changes(void) {
+    im_peer_tree tree;
+    CHECK(im_peer_tree_init(&tree, (im_allocator){allocate, resize, release, &heap}) == IM_PEER_OK);
+    im_peer_desc d = {.role = IM_ROLE_BUTTON, .class_name = "Button", .state_flags = IM_PEER_STATE_ENABLED};
+    im_peer_id top, left, right, one, two, gone;
+    CHECK(im_peer_create(&tree, IM_PEER_NONE, &d, &top) == IM_PEER_OK && im_peer_create(&tree, top, &d, &left) == IM_PEER_OK);
+    CHECK(im_peer_create(&tree, top, &d, &right) == IM_PEER_OK && im_peer_create(&tree, left, &d, &one) == IM_PEER_OK);
+    CHECK(im_peer_create(&tree, left, &d, &two) == IM_PEER_OK && im_peer_create(&tree, left, &d, &gone) == IM_PEER_OK);
+    CHECK(im_peer_remove(&tree, gone) == IM_PEER_OK);
+    heard h = {.second = two};
+    uint64_t listener = 0;
+    CHECK(im_peer_add_listener(&tree, hear, &h, &listener) == IM_PEER_OK);
+    const im_rect box = {0, 0, D(2), D(2)};
+    im_peer_change c[2] = {{.peer = one, .what = IM_PEER_CHANGE_CONTENT | IM_PEER_CHANGE_BOUNDS | IM_PEER_CHANGE_PARENT, .bounds = box,
+                            .content = "Hello", .content_len = 5, .parent = right},
+                           {.peer = gone, .what = IM_PEER_CHANGE_BOUNDS, .bounds = box}};
+    const size_t live = heap.live;
+    im_peer_info info;
+    /* The second is gone, is the first again, would stand below itself, or has children: nothing of the first is kept. */
+    for (int i = 0; i < 4; ++i) {
+        c[1].peer = i == 0 ? gone : i == 1 ? one : i == 2 ? two : left;
+        c[1].what = i < 2 ? IM_PEER_CHANGE_BOUNDS : IM_PEER_CHANGE_PARENT;
+        c[1].parent = i == 2 ? two : right;
+        CHECK(im_peer_change_all(&tree, c, 2) != IM_PEER_OK && heap.live == live && !h.count && named(&tree, one, ""));
+        CHECK(im_peer_get_info(&tree, one, &info) == IM_PEER_OK && info.parent == left && !info.bounds.right);
+    }
+    /* A move is told to both parents, then the place and the name. */
+    CHECK(im_peer_change_all(&tree, c, 1) == IM_PEER_OK && named(&tree, one, "Hello") && h.count == 4);
+    CHECK(h.kind[0] == IM_PEER_EVENT_STRUCTURE_CHILD_REMOVED && h.peer[0] == left && h.kind[1] == IM_PEER_EVENT_STRUCTURE_CHILD_ADDED && h.peer[1] == right);
+    CHECK(h.peer[2] == one && same(h.at[2], box) && h.peer[3] == one);
+    CHECK(im_peer_get_info(&tree, one, &info) == IM_PEER_OK && info.parent == right);
+    CHECK(im_peer_change_all(&tree, c, 1) == IM_PEER_OK && h.count == 4); /* nothing new, and nothing told */
+    /* A listener that changes the second peer at the news of the first is not told an older place after its own. */
+    h.count = 0;
+    h.meddles = true;
+    c[0].bounds = c[1].bounds = (im_rect){0, 0, D(5), D(5)};
+    c[1].peer = two;
+    c[1].what = IM_PEER_CHANGE_BOUNDS;
+    CHECK(im_peer_change_all(&tree, c, 2) == IM_PEER_OK && h.count == 3 && h.peer[2] == two && h.at[2].right == D(3));
+    CHECK(im_peer_get_info(&tree, two, &info) == IM_PEER_OK && info.bounds.right == D(3));
+    CHECK(im_peer_change_all(&tree, c, IM_PEER_CHANGES_MAX + 1) == IM_PEER_ERR_INVALID && im_peer_change_all(&tree, NULL, 0) == IM_PEER_OK);
+    im_peer_tree_destroy(&tree);
+    CHECK(!heap.live);
+    /* What the new peer of a badge says about itself is right from its start. */
+    for (int i = 0; i < 3; ++i) {
+        CHECK(im_peer_tree_init(&tree, (im_allocator){allocate, resize, release, &heap}) == IM_PEER_OK);
+        CHECK(im_peer_create(&tree, IM_PEER_NONE, &d, &top) == IM_PEER_OK);
+        im_info_badge b;
+        im_info_badge_init(&b);
+        im_info_badge_options o = plain();
+        if (i == 1) o.letter = '!';
+        if (i == 2) o.value = 0;
+        CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_create_peer(&b, &tree, top, &one) == IM_PEER_OK);
+        CHECK(im_peer_get_info(&tree, one, &info) == IM_PEER_OK && !(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT) == (i < 2));
+        im_info_badge_destroy(&b);
+        im_peer_tree_destroy(&tree);
+    }
+    CHECK(!heap.live);
+    return 0;
+}
+
 /* One update keeps the number, the place and the owner's name together. */
 static int names(void) {
     im_allocator a = {allocate, resize, release, &heap};
@@ -483,7 +603,9 @@ static int names(void) {
     o.value = 7777;
     bool ok = false;
     size_t tries = 0;
-    for (size_t i = 1; !ok; ++i) {
+    for (size_t k = 2; !ok; ++k) {
+        const size_t i = k / 2;
+        heap.stays = k & 1; /* that one call, and then it and all after it */
         CHECK(i < 100);
         heap.calls = 0;
         heap.fail = i;
@@ -493,19 +615,41 @@ static int names(void) {
         ++tries;
         CHECK(b.options.value == 120 && same(b.bounds, was) && heap.live == live);
         CHECK(named(&tree, id, "120") && named(&tree, mail, "Mail, 120"));
+        im_peer_info info;
+        CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && same(info.bounds, was));
     }
-    CHECK(tries > 3 && named(&tree, id, "7777") && named(&tree, mail, "Mail, 7777"));
-    for (size_t i = 1, done = 0; !done; ++i) {
+    CHECK(tries > 6 && named(&tree, id, "7777") && named(&tree, mail, "Mail, 7777"));
+    /* A new place needs no new name, and so no memory. */
+    heap.calls = 0;
+    heap.stays = true;
+    CHECK(im_info_badge_attach(&b, (im_rect){0, 0, D(200), D(40)}, IM_INFO_BADGE_TOP_END, NULL) && named(&tree, mail, "Mail, 7777"));
+    const size_t place_calls = heap.calls;
+    im_peer_info info;
+    CHECK(place_calls <= 1 && im_peer_get_info(&tree, id, &info) == IM_PEER_OK && same(info.bounds, b.bounds) && info.parent == mail);
+    for (size_t k = 2, done = 0; !done; ++k) {
+        const size_t i = k / 2;
         CHECK(i < 100);
         live = heap.live;
         heap.calls = 0;
+        heap.stays = k & 1;
         heap.fail = i;
         done = im_info_badge_name_owner(&b, &tree, news, "News", 4) == IM_PEER_OK;
         heap.fail = 0;
+        CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.parent == (done ? news : mail));
         if (!done) CHECK(heap.live == live && named(&tree, mail, "Mail, 7777") && named(&tree, news, "Mail"));
     }
     CHECK(named(&tree, news, "News, 7777") && named(&tree, mail, "Mail")); /* the owner before has its own name back */
+    /* It stands below the owner that it names, so it cannot be put below another, and the one before may go. */
+    CHECK(im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_ERR_INVALID);
+    CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && b.peer == id && named(&tree, news, "News, 7777"));
+    CHECK(im_peer_create(&tree, window, &button, &mail) == IM_PEER_OK);
+    /* The end gives the name back without any memory. */
+    heap.calls = 0;
+    heap.fail = 1;
+    heap.stays = true;
     im_info_badge_destroy(&b);
+    heap.fail = 0;
+    heap.stays = false;
     CHECK(named(&tree, news, "News") && !im_peer_is_alive(&tree, id));
     /* The making of a peer without memory leaves none behind, and works afterwards. */
     im_info_badge_init(&b);
@@ -537,44 +681,79 @@ static int names(void) {
     return 0;
 }
 
-typedef struct meddler { im_info_badge *badge; im_info_badge_options o; int how, left; } meddler;
+/* Ends or changes the badge at the event numbered `at`, and keeps the last that it was told of each peer. */
+typedef struct meddler { im_info_badge *badge; im_info_badge_options o; int how, left; bool done; im_peer_id id, mail; char told[2][32]; im_rect at; } meddler;
 static void meddle(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
     meddler *m = ctx;
     (void)tree;
-    if (ev->kind != IM_PEER_EVENT_PROPERTY_CHANGED || ev->property != IM_PEER_PROP_NAME || m->left-- != 0) return;
+    const bool property = ev->kind == IM_PEER_EVENT_PROPERTY_CHANGED;
+    if (property && ev->property == IM_PEER_PROP_NAME && ev->new_text_len < sizeof(m->told[0])) {
+        char *to = m->told[ev->peer == m->mail];
+        memcpy(to, ev->new_text, ev->new_text_len);
+        to[ev->new_text_len] = 0;
+    }
+    if (property && ev->property == IM_PEER_PROP_BOUNDING_RECT) m->at = ev->new_bounds;
+    if (m->left-- != 0) return;
+    m->done = true;
     if (m->how == 0) im_info_badge_destroy(m->badge);
     else (void)im_info_badge_update(m->badge, &m->o, 0);
 }
-static void ends_it(void *ctx) { im_info_badge_destroy(ctx); }
 
-/* The badge is ended or changed by the one it tells: at its own name, and at its owner's. */
+/* The badge is ended or changed by the one it tells, at each event of an update, of the first name and of the making of the peer. */
 static int listeners(void) {
     im_allocator a = {allocate, resize, release, &heap};
-    for (int how = 0; how < 2; ++how)
-        for (int at = 0; at < 2; ++at) {
-            im_peer_tree tree;
-            CHECK(im_peer_tree_init(&tree, a) == IM_PEER_OK);
-            im_peer_desc button = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
-                                   .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
-            im_peer_id mail, id;
-            CHECK(im_peer_create(&tree, IM_PEER_NONE, &button, &mail) == IM_PEER_OK);
-            im_info_badge b;
-            im_info_badge_init(&b);
-            im_info_badge_options o = plain();
-            o.value = 1;
-            CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK);
-            CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK);
-            meddler m = {&b, o, how, at};
-            m.o.value = 3;
-            uint64_t listener = 0;
-            CHECK(im_peer_add_listener(&tree, meddle, &m, &listener) == IM_PEER_OK);
-            o.value = 2;
-            CHECK(im_info_badge_update(&b, &o, 0) == (how == 1));
-            if (how == 0) CHECK(b.width == 0 && !b.tree && !b.owner_name && named(&tree, mail, "Mail"));
-            else CHECK(b.options.value == 3 && named(&tree, id, "3") && named(&tree, mail, "Mail, 3"));
-            im_info_badge_destroy(&b);
-            im_peer_tree_destroy(&tree);
-            CHECK(!heap.live);
+    for (int step = 0; step < 4; ++step)
+        for (int how = 0; how < 2; ++how) {
+            int events = 0;
+            for (bool more = true; more; ++events) {
+                im_peer_tree tree;
+                CHECK(events < 20 && im_peer_tree_init(&tree, a) == IM_PEER_OK);
+                im_peer_desc button = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
+                                       .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
+                im_peer_id window, mail, news, id = IM_PEER_NONE;
+                CHECK(im_peer_create(&tree, IM_PEER_NONE, &button, &window) == IM_PEER_OK);
+                CHECK(im_peer_create(&tree, window, &button, &mail) == IM_PEER_OK && im_peer_create(&tree, window, &button, &news) == IM_PEER_OK);
+                im_info_badge b;
+                im_info_badge_init(&b);
+                im_info_badge_options o = plain();
+                o.value = 1;
+                CHECK(im_info_badge_update(&b, &o, 0));
+                if (step > 0) CHECK(im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK);
+                if (step > 1) CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK);
+                meddler m = {.badge = &b, .o = o, .how = how, .left = events, .id = id, .mail = mail};
+                m.o.value = 3;
+                uint64_t listener = 0;
+                CHECK(im_peer_add_listener(&tree, meddle, &m, &listener) == IM_PEER_OK);
+                o.value = 99999;
+                const im_peer_result r = step == 0 ? im_info_badge_create_peer(&b, &tree, mail, &id) :
+                                         step == 1 ? im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) :
+                                         step == 2 ? (im_info_badge_update(&b, &o, 0) ? IM_PEER_OK : IM_PEER_ERR_NO_MEMORY) :
+                                         im_info_badge_name_owner(&b, &tree, news, "News", 4);
+                more = m.done;
+                const bool ended = m.done && how == 0;
+                CHECK(r == (step == 0 && ended ? IM_PEER_ERR_REMOVED : IM_PEER_OK));
+                const char *count = m.done ? "3" : step == 2 ? "99999" : "1";
+                char full[32];
+                snprintf(full, sizeof(full), step == 3 ? "News, %s" : "Mail, %s", count);
+                if (ended) {
+                    im_peer_info info;
+                    CHECK(b.width == 0 && !b.tree && !b.owner_name && named(&tree, mail, "Mail") && named(&tree, news, step == 3 ? "News" : "Mail"));
+                    CHECK(im_peer_get_info(&tree, window, &info) == IM_PEER_OK && info.child_count == 2);
+                    CHECK(im_peer_get_info(&tree, mail, &info) == IM_PEER_OK && !info.child_count);
+                    CHECK(im_peer_get_info(&tree, news, &info) == IM_PEER_OK && !info.child_count);
+                } else {
+                    im_peer_info info;
+                    CHECK(named(&tree, id, count) && im_peer_get_info(&tree, id, &info) == IM_PEER_OK && same(info.bounds, b.bounds));
+                    CHECK(info.parent == (step == 3 ? news : mail));
+                    if (step) CHECK(named(&tree, step == 3 ? news : mail, full) && (step < 3 || named(&tree, mail, "Mail")));
+                    /* Nobody is left with an older number than the badge has. */
+                    if (step == 2) CHECK(!strcmp(m.told[0], count) && !strcmp(m.told[1], full) && (same(m.at, b.bounds) || m.done));
+                }
+                im_info_badge_destroy(&b);
+                im_peer_tree_destroy(&tree);
+                CHECK(!heap.live);
+            }
+            CHECK(events > (step == 2 ? 3 : 1)); /* each event had its turn, and then none */
         }
     /* The owner's action ends the badge. */
     im_info_badge b;
@@ -1051,5 +1230,5 @@ int main(int argc, char **argv) {
     CHECK(im_font_init(&font, data, n));
     CHECK(!strcmp(im_template_info_badge(), IM_INFO_BADGE_TEMPLATE_KEY));
     CHECK(!strcmp(im_template_info_badge(), im_templates[IM_TEMPLATE_INFO_BADGE].key));
-    return sizes() || refusals() || unknown() || corners() || owners() || input() || automation() || names() || listeners() || page() || page_badges() || contrast_backplate();
+    return sizes() || refusals() || unknown() || corners() || owners() || input() || automation() || changes() || names() || listeners() || page() || page_badges() || contrast_backplate();
 }

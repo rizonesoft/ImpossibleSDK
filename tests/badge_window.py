@@ -290,7 +290,9 @@ def check_dump(spec, data, record):
         box = said[0]["Rect"]  # the kit's peer is as large as the badge, WinUI's as its digits
         if box["X"] < want[0] - slack or box["Y"] < want[1] - slack or box["X"] + box["Width"] > want[2] + slack or box["Y"] + box["Height"] > want[3] + slack:
             raise AssertionError(f"{spec['id']}: WinUI's text {box} leaves the badge {want}")
-    if role != (21 if said else 0) or not state_flags & 1:
+    # Enabled, with the focus of the keyboard, an element for a screen reader: as recorded, and a badge without text is enabled. Nothing else.
+    flags = (real[0]["IsEnabled"] if real else True) | (real[0]["HasKeyboardFocus"] if real else False) << 1 | bool(said) << 10
+    if role != (21 if said else 0) or state_flags != flags:
         raise AssertionError(f"{spec['id']}: role {role}, state {state_flags:#x}")
     if inv != "controls:InfoBadge":
         raise AssertionError(f"{spec['id']}: inventory id {inv!r}")

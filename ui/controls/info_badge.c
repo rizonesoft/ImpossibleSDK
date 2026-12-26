@@ -151,7 +151,7 @@ void im_info_badge_init(im_info_badge *badge) {
 }
 
 static void forget_name(im_info_badge *b) {
-    if (b->owner_name) b->named_alloc.free(b->named_alloc.ctx, b->owner_name, b->owner_name_len + 1);
+    if (b->owner_name) b->names.free(b->names.ctx, b->owner_name, b->owner_name_len + 1);
     b->owner_name = NULL;
     b->owner_name_len = 0;
     b->named_tree = NULL;
@@ -166,54 +166,44 @@ static void removed(im_peer_tree *tree, im_peer_id id, IM_CONTEXT void *ctx) {
     if (b->named_tree == tree) forget_name(b);
 }
 
-/* The owner's own name with the whole number of these options. */
-static im_peer_result name_with(const im_info_badge_options *o, im_peer_tree *tree, im_peer_id owner, const char *name, size_t len) {
-    if (o->value < 0) return im_peer_set_name(tree, owner, name, len);
+/* The owner's own name with the whole number of these options, from the allocator of the tree, which keeps it. NULL without memory. */
+static char *full_name(im_allocator alloc, const im_info_badge_options *o, const char *name, size_t len, size_t *out_len) {
     char digits[IM_INFO_BADGE_TEXT_MAX];
-    size_t count = write_digits((uint32_t)o->value, digits), n = 0;
-    if (len > SIZE_MAX - 2 - count) return IM_PEER_ERR_INVALID;
-    char *full = o->alloc.alloc(o->alloc.ctx, len + 2 + count);
-    if (!full) return IM_PEER_ERR_NO_MEMORY;
+    const size_t count = o->value < 0 ? 0 : write_digits((uint32_t)o->value, digits), gap = count && len ? 2 : 0;
+    if (len > SIZE_MAX - 1 - gap - count) return NULL;
+    char *full = alloc.alloc(alloc.ctx, len + gap + count + 1);
+    if (!full) return NULL;
+    size_t n = 0;
     for (size_t i = 0; i < len; ++i) full[n++] = name[i];
-    if (len) { full[n++] = ','; full[n++] = ' '; }
+    if (gap) { full[n++] = ','; full[n++] = ' '; }
     for (size_t i = 0; i < count; ++i) full[n++] = digits[i];
-    im_peer_result r = im_peer_set_name(tree, owner, full, n);
-    o->alloc.free(o->alloc.ctx, full, len + 2 + count);
-    return r;
+    full[n] = 0;
+    *out_len = n;
+    return full;
+}
+
+/* A program can take the owner away before the badge has a peer below it, and then nobody tells the badge. */
+static void look_after_owner(im_info_badge *b) {
+    if (b->named_tree && !im_peer_is_alive(b->named_tree, b->named)) forget_name(b);
 }
 
 void im_info_badge_destroy(im_info_badge *badge) {
     if (!badge) return;
+    look_after_owner(badge);
     im_info_badge old = *badge;
     im_info_badge_init(badge);
+    if (old.named_tree) {
+        /* The tree takes the copy itself, so this needs no memory. */
+        const im_peer_change back = {.peer = old.named, .what = IM_PEER_CHANGE_NAME, .name = old.owner_name, .name_len = old.owner_name_len};
+        if (im_peer_change_all(old.named_tree, &back, 1) == IM_PEER_OK) old.owner_name = NULL;
+        forget_name(&old);
+    }
     if (old.tree) (void)im_peer_remove(old.tree, old.peer);
-    if (old.named_tree) (void)im_peer_set_name(old.named_tree, old.named, old.owner_name, old.owner_name_len);
-    forget_name(&old);
 }
 
 /* A dot, an icon or a letter says nothing by itself, so only a badge with a number is an element for a screen reader, as WinUI's. */
 static uint32_t peer_flags(const im_info_badge *b) {
     return IM_PEER_STATE_ENABLED | (b->options.value >= 0 ? IM_PEER_STATE_CONTROL_ELEMENT : 0u);
-}
-
-static im_peer_result publish(im_info_badge *live, const im_info_badge *src) {
-    im_peer_result r = IM_PEER_OK;
-    if (live->tree) r = im_peer_set_bounds(live->tree, live->peer, src->bounds);
-    if (r == IM_PEER_OK && live->tree) r = im_peer_set_state_flags(live->tree, live->peer, peer_flags(src));
-    if (r == IM_PEER_OK && live->tree)
-        r = im_peer_set_content(live->tree, live->peer, src->text_len ? src->text : "", src->text_len);
-    return r;
-}
-
-/* The owner may be gone, and a listener may end the badge while it is told. */
-static im_peer_result publish_name(im_info_badge *live, const im_info_badge_options *o) {
-    if (!live->named_tree) return IM_PEER_OK;
-    im_peer_info info;
-    if (im_peer_get_info(live->named_tree, live->named, &info) != IM_PEER_OK) {
-        forget_name(live);
-        return IM_PEER_OK;
-    }
-    return name_with(o, live->named_tree, live->named, live->owner_name, live->owner_name_len);
 }
 
 static bool place(im_info_badge *b) {
@@ -236,37 +226,34 @@ static bool can_show(const im_info_badge_options *o) {
     return !o->letter || (o->font && im_font_glyph_index(o->font, o->letter));
 }
 
-/* Show the new state to the peers, and the old one again when that fails. */
+/* Become `next`, and tell the peers. The badge changes first, so that a listener finds all of it new and may change or end it; after
+   the peers have changed the badge is not touched, since it can be gone. */
 static bool take(im_info_badge *badge, const im_info_badge *next) {
-    im_info_badge prev = *badge;
-    const uint32_t turn = badge->turn = prev.turn == UINT32_MAX ? 1u : prev.turn + 1u;
-    im_peer_result r = publish(badge, next);
-    if (r == IM_PEER_OK && badge->turn == turn) r = publish_name(badge, &next->options);
-    /* A listener that changed or ended the badge has the last word. */
-    if (badge->turn != turn) return badge->width > 0;
-    if (r != IM_PEER_OK) {
-        (void)publish(badge, &prev);
-        return false;
+    const im_info_badge prev = *badge;
+    im_peer_change c[2];
+    size_t count = 0, len = 0;
+    char *name = NULL;
+    if (next->tree)
+        c[count++] = (im_peer_change){.peer = next->peer, .what = IM_PEER_CHANGE_BOUNDS | IM_PEER_CHANGE_CONTROL_ELEMENT | IM_PEER_CHANGE_CONTENT,
+                                      .bounds = next->bounds, .is_control_element = next->options.value >= 0,
+                                      .content = badge->text, .content_len = next->text_len};
+    if (next->named_tree && next->options.value != prev.options.value) {
+        name = full_name(next->names, &next->options, next->owner_name, next->owner_name_len, &len);
+        if (!name) return false;
+        c[count++] = (im_peer_change){.peer = next->named, .what = IM_PEER_CHANGE_NAME, .name = name, .name_len = len};
     }
-    im_info_badge now = *badge;
     *badge = *next;
-    badge->turn = turn;
-    badge->tree = now.tree;
-    badge->peer = now.peer;
-    badge->named_tree = now.named_tree;
-    badge->named = now.named;
-    badge->named_alloc = now.named_alloc;
-    badge->owner_name = now.owner_name;
-    badge->owner_name_len = now.owner_name_len;
-    badge->owner = now.owner;
-    badge->ctx = now.ctx;
-    return true;
+    if (!count || im_peer_change_all(next->tree ? next->tree : next->named_tree, c, count) == IM_PEER_OK) return true;
+    *badge = prev;
+    if (name) next->names.free(next->names.ctx, name, len + 1);
+    return false;
 }
 
 bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *options, uint32_t now_ms) {
     if (!badge || !options || options->value < IM_INFO_BADGE_NO_VALUE || options->most < 0 || options->width < 0 ||
         options->height < 0 || options->text_scale < 100 || options->text_scale > 300 ||
         (unsigned)options->kind > IM_INFO_BADGE_CRITICAL || (unsigned)options->density > 1u || !can_show(options)) return false;
+    look_after_owner(badge);
     im_info_badge next = *badge;
     next.options = *options;
     if (!measure(&next)) return false;
@@ -283,6 +270,7 @@ bool im_info_badge_update(im_info_badge *badge, const im_info_badge_options *opt
 bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_corner corner, const im_fixed margin[4]) {
     if (!badge || badge->width <= 0 || (unsigned)corner > IM_INFO_BADGE_BOTTOM_START || owner.right < owner.left ||
         owner.bottom < owner.top) return false;
+    look_after_owner(badge);
     im_info_badge next = *badge;
     next.attached = true;
     next.around = owner;
@@ -297,6 +285,11 @@ static int64_t pixels64(im_fixed dip, im_fixed scale) {
 
 static im_fixed pixels(im_fixed dip, im_fixed scale) {
     return (im_fixed)pixels64(dip, scale);
+}
+
+static bool has_pixel(im_fixed dip, im_fixed scale) {
+    const int64_t v = pixels64(dip, scale), room = (int64_t)16 * IM_ONE; /* for a plate that stands half a unit lower */
+    return v >= INT32_MIN + room && v <= INT32_MAX - room;
 }
 
 static im_fixed clamp_fixed(int64_t v) {
@@ -315,6 +308,9 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface) {
     im_surface s = *surface;
     s.palette = o->palette;
     im_rect b = badge->bounds;
+    /* In pixels a place can leave the numbers that holds in DIPs. No surface reaches so far. */
+    if (!s.transform && (!has_pixel(b.left, s.scale) || !has_pixel(b.top, s.scale) || !has_pixel(b.right, s.scale) ||
+                         !has_pixel(b.bottom, s.scale))) return true;
     im_rect r = s.transform ? b : (im_rect){pixels(b.left, s.scale), pixels(b.top, s.scale),
                                             pixels(b.right, s.scale), pixels(b.bottom, s.scale)};
     im_fixed radius = (r.bottom - r.top) / 2;
@@ -380,8 +376,9 @@ static void on_touch(const im_info_badge *b, int64_t r[4]) {
         r[k + 2] = own[k + 2] + (more > 0 ? more - more / 2 : 0);
         if (!b->attached || around[k + 2] - around[k] < least) continue;
         int64_t low = around[k] < own[k] ? around[k] : own[k], high = around[k + 2] > own[k + 2] ? around[k + 2] : own[k + 2];
-        if (r[k] < low) r[k] = low;
-        if (r[k + 2] > high) r[k + 2] = high;
+        const int64_t by = r[k] < low ? low - r[k] : r[k + 2] > high ? high - r[k + 2] : 0;
+        r[k] += by; /* it stays as large, and moves into the owner */
+        r[k + 2] += by;
     }
 }
 
@@ -439,57 +436,62 @@ bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_f
 
 im_peer_result im_info_badge_create_peer(im_info_badge *badge, im_peer_tree *tree, im_peer_id owner, im_peer_id *out_id) {
     if (!badge || !tree || !out_id) return IM_PEER_ERR_INVALID;
+    look_after_owner(badge);
+    if ((badge->tree && badge->tree != tree) || (badge->named_tree && badge->named_tree != tree)) return IM_PEER_ERR_TREE_MISMATCH;
+    if (badge->named_tree && badge->named != owner) return IM_PEER_ERR_INVALID; /* it stands below the owner that it names */
     if (badge->tree) {
-        if (badge->tree != tree) return IM_PEER_ERR_TREE_MISMATCH;
-        *out_id = badge->peer;
-        return IM_PEER_OK;
+        const im_peer_id id = badge->peer;
+        const im_peer_change c = {.peer = id, .what = IM_PEER_CHANGE_PARENT, .parent = owner};
+        const im_peer_result r = im_peer_change_all(tree, &c, 1);
+        if (r == IM_PEER_OK) *out_id = id;
+        return r;
     }
     im_peer_desc desc = {
         .role = IM_ROLE_TEXT, .class_name = "TextBlock",
         .inventory_id = IM_INFO_BADGE_INVENTORY_ID, .bounds = badge->bounds,
         .state_flags = peer_flags(badge),
         .content_text = badge->text, .content_text_len = badge->text_len,
-        .on_removed = removed, .pattern_ctx = badge
+        .on_removed = removed, .pattern_ctx = badge,
+        .owner_tree = &badge->tree, .owner_id = &badge->peer /* set before a listener hears of it, which may end the badge */
     };
-    im_peer_id id = IM_PEER_NONE;
-    im_peer_result r = im_peer_create(tree, owner, &desc, &id);
-    if (r != IM_PEER_OK) return r;
-    badge->tree = tree;
-    badge->peer = id;
-    *out_id = id;
-    return IM_PEER_OK;
+    return im_peer_create(tree, owner, &desc, out_id);
 }
 
 im_peer_result im_info_badge_name_owner(im_info_badge *badge, im_peer_tree *tree, im_peer_id owner,
                                         const char *name, size_t len) {
     if (!badge || !tree || (!name && len) || len == SIZE_MAX) return IM_PEER_ERR_INVALID;
-    const im_info_badge_options *o = &badge->options;
-    if (!o->alloc.alloc || !o->alloc.free) return IM_PEER_ERR_INVALID;
-    char *copy = o->alloc.alloc(o->alloc.ctx, len + 1);
-    if (!copy) return IM_PEER_ERR_NO_MEMORY;
+    look_after_owner(badge);
+    if ((badge->tree && badge->tree != tree) || (badge->named_tree && badge->named_tree != tree)) return IM_PEER_ERR_TREE_MISMATCH;
+    const im_allocator names = tree->alloc;
+    im_info_badge old = *badge;
+    size_t full_len = 0;
+    char *copy = names.alloc(names.ctx, len + 1);
+    char *full = copy ? full_name(names, &old.options, name, len, &full_len) : NULL;
+    if (!full) {
+        if (copy) names.free(names.ctx, copy, len + 1);
+        return IM_PEER_ERR_NO_MEMORY;
+    }
     for (size_t i = 0; i < len; ++i) copy[i] = name[i];
     copy[len] = 0;
-    const im_info_badge_options now = *o;
-    im_peer_info info;
-    im_info_badge old = *badge;
-    /* Another owner than before has its own name back first, so that a failure leaves no number behind. */
-    bool moves = old.named_tree && (old.named_tree != tree || old.named != owner) &&
-                 im_peer_get_info(old.named_tree, old.named, &info) == IM_PEER_OK;
-    const uint32_t turn = badge->turn;
-    im_peer_result r = moves ? im_peer_set_name(old.named_tree, old.named, old.owner_name, old.owner_name_len) : IM_PEER_OK;
-    if (r == IM_PEER_OK && badge->turn == turn) {
-        r = name_with(&now, tree, owner, copy, len);
-        if (r != IM_PEER_OK && moves && badge->turn == turn) (void)publish_name(badge, &now);
-    }
-    if (r != IM_PEER_OK || badge->turn != turn || badge->owner_name != old.owner_name) {
-        now.alloc.free(now.alloc.ctx, copy, len + 1);
-        return r != IM_PEER_OK ? r : IM_PEER_ERR_REMOVED;
-    }
-    forget_name(badge);
+    /* The owner before has its own name back, and the peer goes along. All of it happens or nothing. */
+    const bool moves = old.named_tree && old.named != owner;
+    im_peer_change c[3];
+    size_t count = 0;
+    c[count++] = (im_peer_change){.peer = owner, .what = IM_PEER_CHANGE_NAME, .name = full, .name_len = full_len};
+    if (moves) c[count++] = (im_peer_change){.peer = old.named, .what = IM_PEER_CHANGE_NAME, .name = old.owner_name, .name_len = old.owner_name_len};
+    if (old.tree) c[count++] = (im_peer_change){.peer = old.peer, .what = IM_PEER_CHANGE_PARENT, .parent = owner};
     badge->named_tree = tree;
     badge->named = owner;
-    badge->named_alloc = now.alloc;
+    badge->names = names;
     badge->owner_name = copy;
     badge->owner_name_len = len;
+    const im_peer_result r = im_peer_change_all(tree, c, count);
+    if (r != IM_PEER_OK) {
+        *badge = old;
+        names.free(names.ctx, copy, len + 1);
+        names.free(names.ctx, full, full_len + 1);
+        return r;
+    }
+    if (!moves) forget_name(&old);
     return IM_PEER_OK;
 }

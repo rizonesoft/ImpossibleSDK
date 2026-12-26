@@ -691,6 +691,31 @@ im_peer_result im_peer_remove(im_peer_tree *tree, im_peer_id id);
 /* Reparent a live peer under new_parent (refusing cycles and cross-tree handles). */
 im_peer_result im_peer_reparent(im_peer_tree *tree, im_peer_id id, im_peer_id new_parent);
 
+/* What an im_peer_change changes. */
+#define IM_PEER_CHANGE_BOUNDS 1u
+#define IM_PEER_CHANGE_CONTROL_ELEMENT 2u
+#define IM_PEER_CHANGE_CONTENT 4u
+#define IM_PEER_CHANGE_NAME 8u
+#define IM_PEER_CHANGE_PARENT 16u
+#define IM_PEER_CHANGES_MAX 4
+
+/* One of the changes that im_peer_change_all() makes together. */
+typedef struct im_peer_change {
+    im_peer_id peer;
+    uint32_t what;            /* IM_PEER_CHANGE_* */
+    im_rect bounds;
+    bool is_control_element;
+    const char *content;      /* copied */
+    size_t content_len;
+    char *name;               /* name_len + 1 bytes of the tree's allocator, which the tree keeps when all is changed, or NULL */
+    size_t name_len;
+    im_peer_id parent;        /* for a peer without children */
+} im_peer_change;
+
+/* Make up to IM_PEER_CHANGES_MAX changes, each of another peer. All of them or, when memory runs out or a peer is gone, none.
+   Listeners hear of it after all is changed. They may change the peers again: what is told is always the state at that moment. */
+im_peer_result im_peer_change_all(im_peer_tree *tree, const im_peer_change *changes, size_t count);
+
 /* Move a child after a sibling, or to the front with IM_PEER_NONE. Keep its identity and focus. */
 im_peer_result im_peer_move_after(im_peer_tree *tree, im_peer_id id, im_peer_id previous);
 
