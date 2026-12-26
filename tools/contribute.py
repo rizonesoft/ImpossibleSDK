@@ -51,6 +51,8 @@ WORK = Path(os.environ.get("IMPOSSIBLE_TOOLS", Path.home() / ".cache/impossible-
 STARTED, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "proved", "landed"))
 PROGRAM = "contribute-program"  # beside them: the folder that start was run from
 RUNS = {"Build", "pre-commit commits"}  # GitHub runs both for every commit
+# what git says of a worktree that another command is just making or removing
+HALF_MADE = r"(could not open '|failed to read )\S*worktrees/[^/']+/\w+(' for writing)?: No such file"
 PROOF_LIMIT = 6 * 60 * 60  # seconds: a Build takes about an hour and a half, after its wait for machines
 PLACE = "contribute-place"  # beside them too: what a finish is proving, on what it stands and since when. The line is all of these
 GONE = 10 * 60  # seconds: a finish that was stopped may be started again so long before those on top of it go on without it
@@ -74,7 +76,7 @@ def newest():
         try:
             return git(SDK, "fetch", "-q", "origin", "main")
         except SystemExit as error:
-            if not left or not re.search("incorrect old value|cannot lock ref", str(error)):
+            if not left or not re.search(f"incorrect old value|cannot lock ref|{HALF_MADE}", str(error)):
                 raise
         time.sleep(0.1)
 
@@ -198,15 +200,21 @@ def below(place):
     return False
 
 
-def checkout(folder, revision):
-    """A worktree of the SDK. WORKAROUND: git (2.53 and 2.56 seen) lists a new worktree a moment before it writes what keeps the worktree
-    from being pruned. A prune at that moment, which git may start by itself after any command of another session, takes it away again."""
+def worktree(*arguments):
+    """Add or remove a worktree of the SDK. WORKAROUND: git (2.53, 2.55 and 2.56 seen) lists a new worktree a moment before it writes what
+    keeps the worktree from being pruned, and one that goes a moment longer than its files. A prune at that moment, which git may start by
+    itself after any command of another session, takes the new one away again, and a command that reads the list then ends with nothing done."""
     for turn in range(5):
         try:
-            return git(SDK, "worktree", "add", "-q", "--detach", str(folder), revision)
+            return git(SDK, "worktree", *arguments)
         except SystemExit as error:
-            if turn == 4 or not re.search(r"could not open '.*worktrees/[^/']+/\w+' for writing: No such file", str(error)):
+            if turn == 4 or not re.search(HALF_MADE, str(error)):
                 raise
+        time.sleep(0.1)
+
+
+def checkout(folder, revision):
+    return worktree("add", "-q", "--detach", str(folder), revision)
 
 
 def start():
@@ -403,7 +411,7 @@ def placed(head, main, proven=None, told=True):
                 refreshed(tested, main, merged, told)
             return git(tested, "rev-parse", "HEAD")
         finally:
-            git(SDK, "worktree", "remove", "--force", str(tested))
+            worktree("remove", "--force", str(tested))
 
 
 def land(folder, head, commit, on=None):
@@ -646,7 +654,7 @@ def pinned(folder, program, pin, head, commit):
     # last, after all that takes time: git removes a clean folder with whatever was committed in it
     if git(folder, "rev-parse", "HEAD") != head or git(folder, "status", "--porcelain"):
         raise SystemExit(f"contribute: {commit[:12]} is pushed and pinned, and {folder} has newer work: commit it and run finish again")
-    git(SDK, "worktree", "remove", str(folder))
+    worktree("remove", str(folder))
     print(f"Impossible SDK {commit[:12]} is pushed and {program.name} is pinned to it")
 
 
