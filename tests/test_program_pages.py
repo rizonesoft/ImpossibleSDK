@@ -1595,8 +1595,18 @@ class Drift(Program):
         self.assertIn("footer span+span{display:block;line-height:2}", css)
         self.assertIn("footer span+span a{padding:0 2px;margin-inline:0 -2px;border-radius:3px}", css)
         self.assertIn("footer span+span a:focus-visible{outline-offset:0}", css)
-        self.assertIn("footer span+span{margin-top:-2px}footer span+span a:not(:has(code)){margin-inline-start:-2px}", css)
+        marker = "@media(max-width:768px){"
+        start = css.find(marker)
+        self.assertNotEqual(start, -1, "missing @media(max-width:768px) block")
+        depth, end = 1, start + len(marker)
+        while end < len(css) and depth:
+            depth += (css[end] == "{") - (css[end] == "}")
+            end += 1
+        mobile_block = css[start + len(marker):end - 1]
+        self.assertIn("footer span+span{margin-top:-2px}", mobile_block)
+        self.assertIn("footer span+span a:not(:has(code)){margin-inline-start:-2px}", mobile_block)
         self.assertNotIn("footer span+span{gap:", css)
+        self.assertIsNone(re.search(r"footer span\+span\{[^}]*display\s*:\s*flex", css))
         out = self.root.parent / "site-out"
         program_site.write(built, out)
         self.assertTrue(program_site._is_site(out))
