@@ -1695,12 +1695,13 @@ A dot, number or icon on another element.
 **Job:** the user sees that something is new.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A program gives any number, a character that the font lacks, an icon that does not exist, an owner of any size and text of 100 to 300 percent. Memory can run out in an update and in the making of a peer. The owner's action may end the badge while it runs. One thread owns a badge. No files, links or network.
 
 **Build order:**
 
 1. Compile the template and lay it out in `ui/controls/info_badge.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/info_badge.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/info_badge.c`. Done when: the state matrix row passes.
+2. Add states, behaviour and the peer in `ui/controls/info_badge.c`. Done when: the automation dump is equal and a press does the owner's action. WinUI's badge has no input of its own, so there is no script to record.
+3. Show it in `samples/gallery/info_badge.c`. Done when: `test_live_info_badge` passes.
 
 - [ ] Compile into `ui/template_data.c` the template `InfoBadge` of `controls/dev/InfoBadge/InfoBadge_themeresources.xaml` (states Dot, Icon, FontIcon, Value). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
 - [ ] Draw every state from the theme data in `ui/controls/info_badge.c`, with its cases in `reference/cases/info_badge.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
@@ -1710,7 +1711,7 @@ A dot, number or icon on another element.
 - [ ] Add its value to the owner's name in `ui/controls/info_badge.c`. Done when: the dump equals real WinUI's. Cheaper substitute: silence.
 - [ ] Give the automation peer in `ui/controls/info_badge.c`: Text within its owner, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
 - [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/info_badge.c`. Done when: `tools/check_control.py info_badge` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/info_badge.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
+- [ ] Add the page `samples/gallery/info_badge.c`. Done when: the page shows a dot, a number, a shortened number, an icon and a letter, and `test_live_info_badge` compares each with real WinUI. Cheaper substitute: a screenshot.
 - [ ] Answer each item of §11 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
 - [ ] Commit: `controls: info badge`
 
