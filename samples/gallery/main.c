@@ -13,6 +13,7 @@
 #include "buttons.h"
 #include "scroll.h"
 #include "calendar_view.h"
+#include "navigation_view.h"
 #include "text_box.h"
 #include "glyphs.h"
 #include "controls/listview.h"
@@ -1752,6 +1753,85 @@ static int run_texts(bool one_frame) {
     return ran ? 0 : 1;
 }
 
+/* The page of samples/gallery/navigation_view.c in a window of its own. */
+typedef struct navigation_window {
+    gallery_navigation page;
+    im_host host;
+    im_win_font_buffer font_bytes[2];
+    im_font fonts[2];
+    im_glyph_cache letters; /* those that were drawn, for the next frame */
+    im_appearance look;
+    im_fixed width, height, scale;
+    bool open, read; /* read: a screen reader can read it */
+} navigation_window;
+
+static bool navigation_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
+    navigation_window *w = context;
+    (void)tree;
+    if (!gallery_navigation_focus_peer(&w->page, peer, im_host_now_ms(&w->host))) return false;
+    return im_window_invalidate(window, 0, 0, 4096, 4096);
+}
+
+static void navigation_paint(im_window *window, im_canvas *canvas) {
+    navigation_window *w = window->user;
+    if (!w->open) return;
+    if (!w->read && (w->read = im_uia_attach(window, &w->page.peers))) /* which needs the window to be there */
+        im_uia_set_focus_callback(window, navigation_uia_focus, w);
+    const uint32_t now = im_host_now_ms(&w->host);
+    im_appearance look;
+    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+        w->look = look;
+        gallery_navigation_look(&w->page, &look, now);
+        w->scale = 0; /* the text may take another size */
+    }
+    im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width, .glyphs = &w->letters,
+                          .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f), .palette = w->look.palette, .premul_alpha = window->backdrop_active};
+    const im_fixed width = (im_fixed)(((int64_t)canvas->width << 32) / surface.scale), height = (im_fixed)(((int64_t)canvas->height << 32) / surface.scale);
+    if (width != w->width || height != w->height || surface.scale != w->scale)
+        gallery_navigation_place(&w->page, w->width = width, w->height = height, w->scale = surface.scale, now);
+    const uint32_t ground = window->backdrop_active ? 0u : im_brush_over(&surface.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, surface.scale);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
+    if (gallery_navigation_draw(&w->page, &surface, now)) (void)im_window_request_frame(window, 16u);
+}
+
+static bool navigation_event(im_window *window, const im_event *event) {
+    navigation_window *w = window->user;
+    im_input_event input;
+    if (!w->open || !w->scale || !im_win_event_to_input(event, &input)) return false;
+    const bool used = gallery_navigation_input(&w->page, &input);
+    (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    return used;
+}
+
+static void navigation_tick(im_window *window) {
+    if (((navigation_window *)window->user)->open) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+}
+
+static int run_navigation(bool one_frame) {
+    static navigation_window w;
+    static const char *const families[] = {"Segoe UI", "Segoe UI Semibold"};
+    im_window window = {.title = L"Impossible UI Gallery: navigation", .width = GALLERY_NAV_WIDTH, .height = GALLERY_NAV_HEIGHT,
+                        .user = &w, .paint = navigation_paint, .event = navigation_event, .tick = navigation_tick};
+    im_win_host_init(&w.host, &window);
+    if (im_host_appearance(&w.host, &w.look) != IM_HOST_OK) im_appearance_defaults(&w.look);
+    bool fonts = true;
+    for (int i = 0; i < 2; i++) {
+        im_win_font_buffer *bytes = &w.font_bytes[i];
+        fonts = fonts && (im_win_fonts_find_family(families[i], bytes) || im_win_fonts_find_family("Consolas", bytes)) &&
+                im_font_init_face(&w.fonts[i], bytes->data, bytes->size, bytes->face_index);
+    }
+    const im_nav_fonts all = {.body = &w.fonts[0], .semibold = &w.fonts[1]};
+    w.open = im_glyph_cache_init(&w.letters, im_host_allocator(&w.host), (size_t)1 << 20) && fonts &&
+             gallery_navigation_open(&w.page, &all, im_host_allocator(&w.host), &w.look);
+    const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
+    im_uia_detach(&window);
+    gallery_navigation_close(&w.page);
+    im_glyph_cache_destroy(&w.letters);
+    for (int i = 0; i < 2; i++) im_win_font_buffer_free(&w.font_bytes[i]);
+    if (ran && one_frame) (void)im_print("gallery --navigation: ok\n");
+    return ran ? 0 : 1;
+}
+
 int im_main(void) {
     bool one_frame = im_has_argument(L"--one-frame");
     bool walk = im_has_argument(L"--walk");
@@ -1769,6 +1849,7 @@ int im_main(void) {
     if (im_has_argument(L"--scroll")) return run_scroll(one_frame);
     if (im_has_argument(L"--calendar")) return run_calendar(one_frame);
     if (im_has_argument(L"--text-box")) return run_texts(one_frame);
+    if (im_has_argument(L"--navigation")) return run_navigation(one_frame);
     gallery_state st = {0};
     im_window window = {
         .title = L"Impossible UI Gallery", .width = 480, .height = 420,

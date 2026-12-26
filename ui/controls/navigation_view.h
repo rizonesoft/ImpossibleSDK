@@ -208,7 +208,8 @@ struct im_navigation_view {
     im_fixed from_w;           /* how much of it was seen when that began */
     im_nav_motion marking;     /* the mark of the chosen entry */
     uint32_t mark_id;          /* the entry that carries it: the chosen one, or the one that hides it; or 0 */
-    im_rect mark, mark_was;    /* where it stands in its list and where it came from, without the scrolling */
+    im_rect mark, mark_was;    /* where it stands in its list and where it came from, as if its row were the first one in sight */
+    int64_t mark_down, mark_was_down; /* how far down those rows are in their lists */
     im_rect plate, plate_was;  /* the plates of those two entries, which their marks do not leave */
     int mark_list, mark_was_list;
 

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "accent.h"
 #include "layer.h"
 #include "resources.h"
@@ -172,6 +173,8 @@ static void say_rect(const char *name, im_rect r) {
     printf("\"%s\": [%.3f, %.3f, %.3f, %.3f], ", name, (r.left - nav.bounds.left) / 65536.0, (r.top - nav.bounds.top) / 65536.0, (r.right - r.left) / 65536.0, (r.bottom - r.top) / 65536.0);
 }
 
+static bool brief; /* say only the entries that are in view */
+
 static void say_all(bool used, bool done) {
     printf("{\"used\": %d, \"done\": %d, \"events\": [%s], \"now\": %u, \"alive\": %d", used, done, events, now, alive);
     if (with_peers) printf(", \"heard\": [%s]", said);
@@ -190,7 +193,9 @@ static void say_all(bool used, bool done) {
     bool first = true;
     for (int l = 0; l < IM_NAV_LISTS && im_nav_pane_seen(&nav); l++) {
         if (nav.lists[l].place.right <= nav.lists[l].place.left) continue;
-        for (int32_t r = 0; r < nav.lists[l].count; r++) {
+        int32_t from = 0, to = nav.lists[l].count - 1;
+        if (brief && !im_nav_rows_seen(&nav, l, &from, &to)) continue;
+        for (int32_t r = from; r <= to; r++) {
             const im_nav_item *it = &nav.items[nav.lists[l].rows[r]];
             const im_nav_item_parts q = im_nav_row_parts(&nav, l, r);
             printf("%s\"%u\": {\"list\": %d, \"expanded\": %d, ", first ? "" : ", ", it->id, l, it->expanded);
@@ -231,6 +236,38 @@ static bool paint(const im_palette *palette, im_fixed scale, const char *path, c
     im_layer_destroy(&layers);
     free(pixels);
     return ok;
+}
+
+static int by_size(const void *a, const void *b) { return *(const long *)a < *(const long *)b ? -1 : *(const long *)a > *(const long *)b; }
+
+/* What a user does with a pane, each with the frame that shows it, or that frame alone: the median of 20 in microseconds of the processor, after 5
+   that are not counted. 0 is a key, 1 a step of the wheel, 2 another width, 3 the way to an entry out of sight and 4 a frame. */
+static long cost(int what, const im_palette *palette, im_fixed scale, im_rect bounds) {
+    enum { WIDTH = 960, HEIGHT = 680 };
+    static uint32_t pixels[WIDTH * HEIGHT];
+    im_layer_ctx layers;
+    im_surface surface = {.pixels = pixels, .width = WIDTH, .height = HEIGHT, .stride = WIDTH, .scale = scale, .palette = *palette};
+    im_layer_init(&layers, &surface, (im_allocator){take, again, drop, NULL}, 256u << 20);
+    surface.layers = &layers;
+    const uint32_t first = nav.items[nav.lists[0].rows[1]].id, last = nav.items[nav.lists[0].rows[nav.lists[0].count - 2]].id;
+    long took[20];
+    for (int n = -5; n < 20; n++) {
+        struct timespec from, to;
+        now += 16;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &from);
+        if (what == 0) (void)im_navigation_view_on_event(&nav, &(im_input_event){.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN, .timestamp_ms = now}, scale);
+        if (what == 1) (void)im_navigation_view_on_event(&nav, &(im_input_event){.kind = IM_INPUT_POINTER_WHEEL, .wheel_dy = n & 8 ? 120 : -120, .timestamp_ms = now,
+                                                                                .dev_x = nav.bounds.left + 100 * IM_ONE, .dev_y = nav.bounds.top + 200 * IM_ONE}, scale);
+        if (what == 2) im_navigation_view_layout(&nav, (im_rect){bounds.left, bounds.top, bounds.right - (n & 1) * 20 * IM_ONE, bounds.bottom}, scale, now);
+        if (what == 3 && !im_navigation_view_focus(&nav, IM_NAV_PART_ITEM, n & 1 ? first : last, true, now)) return -1;
+        (void)im_navigation_view_step(&nav, now);
+        if (!im_navigation_view_draw(&nav, &surface, now) || !im_navigation_view_draw_over(&nav, &surface, now)) return -1;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &to);
+        if (n >= 0) took[n] = (to.tv_sec - from.tv_sec) * 1000000L + (to.tv_nsec - from.tv_nsec) / 1000;
+    }
+    im_layer_destroy(&layers);
+    qsort(took, 20, sizeof *took, by_size);
+    return took[10];
 }
 
 int main(int argc, char **argv) {
@@ -289,7 +326,7 @@ int main(int argc, char **argv) {
             with_peers = deaf_end = with_tip = false;
             if (held) return 2;
             for (size_t i = 0; i < entry_count; i++) free((void *)(uintptr_t)entries[i].text), free((void *)(uintptr_t)entries[i].automation_id);
-            entry_count = 0, badge_count = 0;
+            entry_count = 0, badge_count = 0, brief = false;
             alive = done = im_navigation_view_init(&nav, &look.palette, &fonts, alloc);
             nav.on_event = on_event;
             scale = IM_ONE, act_count = act_next = 0;
@@ -381,6 +418,19 @@ int main(int argc, char **argv) {
                 if (alive) im_navigation_view_set_words(&nav, words, now);
                 free(old);
             }
+        }
+        else if (!strcmp(word, "brief")) brief = NUM(1) != 0;
+        else if (!strcmp(word, "many")) { /* so many entries more, with numbers from one on; each tenth one has the next nine inside */
+            for (long i = 0; i < NUM(1); i++) {
+                char text[32];
+                (void)snprintf(text, sizeof text, "Entry %ld", NUM(2) + i);
+                entries[entry_count] = (im_nav_entry){.id = (uint32_t)(NUM(2) + i), .depth = i % 10 != 0, .letter = i % 2 ? 'x' : 0, .text = strcpy(malloc(strlen(text) + 1), text)};
+                entry_count++;
+            }
+        } else if (!strcmp(word, "cost")) {
+            printf("%ld\n", cost((int)NUM(1), &look.palette, scale, bounds));
+            fflush(stdout);
+            continue;
         }
         else if (!strcmp(word, "fail")) left = NUM(1) - 1;
         else if (!strcmp(word, "film")) { /* a picture of a part, added to a file: file x y width height */

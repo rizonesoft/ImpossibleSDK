@@ -237,13 +237,13 @@ im_rect im_nav_shown(const im_navigation_view *ctl, im_rect r) {
     return (im_rect){b.left + r.left, b.top + r.top, b.left + r.right, b.top + r.bottom};
 }
 
-im_fixed im_nav_offset(const im_navigation_view *ctl, int list) {
-    return im_nav_top(ctl) && list != IM_NAV_FLYOUT ? 0 : ctl->lists[list].scroll.view.scroller.axis[IM_SCROLLER_Y].offset;
+int64_t im_nav_offset(const im_navigation_view *ctl, int list) {
+    return im_nav_top(ctl) && list != IM_NAV_FLYOUT ? 0 : im_scroll_view_at(&ctl->lists[list].scroll.view);
 }
 
 static bool across(const im_navigation_view *ctl, int list) { return im_nav_top(ctl) && list != IM_NAV_FLYOUT; }
 
-static im_rect row_rect(const im_navigation_view *ctl, int list, int32_t row) {
+static im_rect row_from(const im_navigation_view *ctl, int list, int32_t row, int64_t offset) {
     const im_nav_list *l = &ctl->lists[list];
     im_rect r = l->place;
     if (across(ctl, list)) {
@@ -252,17 +252,19 @@ static im_rect row_rect(const im_navigation_view *ctl, int list, int32_t row) {
         r.left += (im_fixed)((int64_t)l->at[row] * 1024);
         return r;
     }
-    const int64_t top = (int64_t)l->place.top + (int64_t)l->at[row] * IM_ONE - im_nav_offset(ctl, list), bottom = (int64_t)l->place.top + (int64_t)l->at[row + 1] * IM_ONE - im_nav_offset(ctl, list);
+    const int64_t top = (int64_t)l->place.top + (int64_t)l->at[row] * IM_ONE - offset, bottom = (int64_t)l->place.top + (int64_t)l->at[row + 1] * IM_ONE - offset;
     r.top = held(top, -2 * SIDE_MOST, 2 * SIDE_MOST - 1);
     r.bottom = held(bottom, -2 * SIDE_MOST, 2 * SIDE_MOST - 1);
     return r;
 }
 
+static im_rect row_rect(const im_navigation_view *ctl, int list, int32_t row) { return row_from(ctl, list, row, im_nav_offset(ctl, list)); }
+
 /* A box of a size in the middle of what is left and right, or above and below. */
 static im_fixed middle(im_fixed from, im_fixed to, im_fixed size) { return from + (to - from - size) / 2; }
 
-im_nav_item_parts im_nav_row_parts(const im_navigation_view *ctl, int list, int32_t row) {
-    im_nav_item_parts p = {.row = row_rect(ctl, list, row)};
+static im_nav_item_parts parts_from(const im_navigation_view *ctl, int list, int32_t row, int64_t offset) {
+    im_nav_item_parts p = {.row = row_from(ctl, list, row, offset)};
     const int32_t i = ctl->lists[list].rows[row];
     const im_nav_item *it = &ctl->items[i];
     const im_rect r = p.row;
@@ -325,6 +327,8 @@ im_nav_item_parts im_nav_row_parts(const im_navigation_view *ctl, int list, int3
     p.text = (im_rect){text, text_y, most_of(right, text), text_y + line};
     return p;
 }
+
+im_nav_item_parts im_nav_row_parts(const im_navigation_view *ctl, int list, int32_t row) { return parts_from(ctl, list, row, im_nav_offset(ctl, list)); }
 
 bool im_nav_rows_seen(const im_navigation_view *ctl, int list, int32_t *first, int32_t *last) {
     return im_nav_pane_seen(ctl) && im_nav_rows_drawn(ctl, list, first, last);
@@ -504,15 +508,15 @@ static bool place_lists(im_navigation_view *ctl, uint32_t now_ms) {
         im_nav_watch_begin(ctl, &w);
         /* The footer keeps its lower edge where it is, so that the settings are in sight from the start: VerticalAnchorRatio is 1 there. */
         im_scroller *s = &l->scroll.view.scroller;
-        const im_scroller_axis was = s->axis[IM_SCROLLER_Y];
-        const int64_t from_end = (int64_t)was.extent - was.offset - was.viewport;
-        im_scroll_pane_layout(&l->scroll, there ? im_nav_shown(ctl, l->place) : (im_rect){0}, there ? l->place.right - l->place.left : 0,
-                              there ? least_of(l->at[l->count], 32000) * IM_ONE : 0, ctl->scale, now_ms);
+        const im_scroll_view *v = &l->scroll.view;
+        const int64_t was = im_scroll_view_at(v), had = im_scroll_view_content_h(v);
+        const im_fixed was_seen = s->axis[IM_SCROLLER_Y].viewport;
+        im_scroll_pane_layout_long(&l->scroll, there ? im_nav_shown(ctl, l->place) : (im_rect){0}, there ? l->place.right - l->place.left : 0,
+                              there ? (int64_t)l->at[l->count] * IM_ONE : 0, ctl->scale, now_ms);
         if (!im_nav_lives(ctl, &w)) return false;
-        const im_scroller_axis is = s->axis[IM_SCROLLER_Y];
-        if (i != IM_NAV_FOOTER || !there || (is.viewport == was.viewport && is.extent == was.extent)) continue;
-        const im_fixed to = from_end <= 0 || !was.viewport ? im_scroller_max(s, IM_SCROLLER_Y) : held((int64_t)was.offset + was.viewport - is.viewport, 0, im_scroller_max(s, IM_SCROLLER_Y));
-        if (to != is.offset) (void)im_scroll_pane_scroll_to(&l->scroll, 0, to, 0, now_ms);
+        const im_fixed seen = s->axis[IM_SCROLLER_Y].viewport;
+        if (i != IM_NAV_FOOTER || !there || (seen == was_seen && im_scroll_view_content_h(v) == had)) continue;
+        (void)im_scroll_pane_stand(&l->scroll, had - was - was_seen <= 0 || !was_seen ? INT64_MAX : was + was_seen - seen, now_ms);
         if (!im_nav_lives(ctl, &w)) return false;
     }
     return true;
@@ -549,12 +553,12 @@ bool im_nav_bring(im_navigation_view *ctl, int32_t i, uint32_t now_ms) {
     int32_t row;
     if (!im_nav_where(ctl, i, &list, &row) || across(ctl, list)) return true;
     im_nav_list *l = &ctl->lists[list];
-    const im_fixed top = held((int64_t)l->at[row] * IM_ONE, 0, INT_MAX), bottom = held((int64_t)l->at[row + 1] * IM_ONE, 0, INT_MAX), at = im_nav_offset(ctl, list), h = l->place.bottom - l->place.top;
-    const im_fixed to = top < at ? top : bottom > at + h ? bottom - h : at;
+    const int64_t top = (int64_t)l->at[row] * IM_ONE, bottom = (int64_t)l->at[row + 1] * IM_ONE, at = im_nav_offset(ctl, list), h = l->place.bottom - l->place.top;
+    const int64_t to = top < at ? top : bottom > at + h ? bottom - h : at;
     if (to == at) return true;
     im_nav_watch w;
     im_nav_watch_begin(ctl, &w);
-    (void)im_scroll_pane_scroll_to(&l->scroll, 0, to, 0, now_ms);
+    (void)im_scroll_pane_stand(&l->scroll, to, now_ms);
     return im_nav_lives(ctl, &w);
 }
 
@@ -914,25 +918,28 @@ static void follow_mark(im_navigation_view *ctl, uint32_t now_ms) {
     int32_t on = ctl->laid_out && (im_nav_pane_seen(ctl) || im_nav_leaving(ctl)) ? ctl->chosen : -1;
     int list = 0;
     int32_t row = 0;
+    int64_t down = 0;
     im_rect now = {0}, plate = {0};
     while (on >= 0 && !find_row(ctl, on, &list, &row)) on = ctl->items[on].parent;
     const uint32_t id = on < 0 ? 0 : ctl->items[on].id;
     if (on >= 0) {
-        const im_nav_item_parts at = im_nav_row_parts(ctl, list, row);
-        const im_fixed by = im_nav_offset(ctl, list);
-        now = moved(at.mark, by);
-        plate = moved(at.plate, by);
+        if (!across(ctl, list)) down = (int64_t)ctl->lists[list].at[row] * IM_ONE;
+        const im_nav_item_parts at = parts_from(ctl, list, row, down);
+        now = at.mark;
+        plate = at.plate;
     }
     if (id != ctl->mark_id) {
         ctl->mark_was = ctl->mark;
         ctl->plate_was = ctl->plate;
         ctl->mark_was_list = ctl->mark_list;
+        ctl->mark_was_down = ctl->mark_down;
         ctl->marking = (im_nav_motion){.start_ms = now_ms, .ms = 600u, .on = !ctl->reduced_motion && !empty(ctl->mark) && !empty(now)};
         ctl->mark_id = id;
     }
     ctl->mark = now;
     ctl->plate = plate;
     ctl->mark_list = list;
+    ctl->mark_down = down;
 }
 
 /* AnimateSelectionChanged: on one line the two marks are one that stretches from the old place to the new one, and else each shrinks or grows.
@@ -949,13 +956,14 @@ bool im_nav_mark_at(const im_navigation_view *ctl, int list, bool leaves, uint32
     const im_rect other = leaves ? ctl->mark : ctl->mark_was;
     const int own_list = leaves ? ctl->mark_was_list : ctl->mark_list, other_list = leaves ? ctl->mark_list : ctl->mark_was_list;
     if (empty(own) || own_list != list || (leaves && !moves)) return false;
-    own = moved(own, -im_nav_offset(ctl, own_list));
-    *out = (im_nav_mark){.rest = own, .plate = moved(leaves ? ctl->plate_was : ctl->plate, -im_nav_offset(ctl, own_list)), .opacity = IM_ONE};
+    const im_fixed down = held((leaves ? ctl->mark_was_down : ctl->mark_down) - im_nav_offset(ctl, own_list), -SIDE_MOST, SIDE_MOST);
+    own = moved(own, down);
+    *out = (im_nav_mark){.rest = own, .plate = moved(leaves ? ctl->plate_was : ctl->plate, down), .opacity = IM_ONE};
     if (moves) {
         const bool wide = im_nav_top(ctl) && own.right - own.left > own.bottom - own.top;
         const bool line = own_list == IM_NAV_FLYOUT || other_list == IM_NAV_FLYOUT ? own_list == other_list && own.left == other.left : im_nav_top(ctl) || own.left == other.left;
         im_fixed *low = wide ? &own.left : &own.top, *high = wide ? &own.right : &own.bottom;
-        const im_fixed there = wide ? other.left : other.top - im_nav_offset(ctl, other_list), size = *high - *low;
+        const im_fixed there = wide ? other.left : other.top + held((leaves ? ctl->mark_down : ctl->mark_was_down) - im_nav_offset(ctl, other_list), -SIDE_MOST, SIDE_MOST), size = *high - *low;
         if (line) {
             const im_fixed from = leaves ? 0 : there - *low, to = leaves ? there - *low : 0, far = from < to ? to - from : from - to;
             const im_fixed most = (im_fixed)((int64_t)far * IM_ONE / size) + IM_ONE;
@@ -1880,7 +1888,7 @@ bool im_navigation_view_step(im_navigation_view *ctl, uint32_t now_ms) {
     const bool scrolls = im_nav_scrolls(ctl);
     ctl->clock = now_ms;
     for (int i = 0; i < IM_NAV_LISTS; i++) {
-        const im_fixed was = im_nav_offset(ctl, i);
+        const int64_t was = im_nav_offset(ctl, i);
         im_nav_watch w;
         im_nav_watch_begin(ctl, &w);
         busy = im_scroll_pane_step(&ctl->lists[i].scroll, now_ms) || busy;

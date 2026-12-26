@@ -51,7 +51,7 @@ bool im_nav_rows_seen(const im_navigation_view *ctl, int list, int32_t *first, i
 /* The same, and also in a pane that is on its way out and that nothing can touch any more. */
 bool im_nav_rows_drawn(const im_navigation_view *ctl, int list, int32_t *first, int32_t *last);
 /* How far a list is scrolled, in DIPs. */
-im_fixed im_nav_offset(const im_navigation_view *ctl, int list);
+int64_t im_nav_offset(const im_navigation_view *ctl, int list);
 /* How much of an open or closed pane is seen at a time, in DIPs. */
 im_fixed im_nav_open_width(const im_navigation_view *ctl);
 im_fixed im_nav_pane_width(const im_navigation_view *ctl, uint32_t now_ms);

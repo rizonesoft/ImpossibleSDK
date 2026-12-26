@@ -8,6 +8,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import private_desktop
 import test_nav_trace as trace
 from test_nav_trace import AT, BACK, ITEM, PAGE, PANES, SEARCH, SEARCH_BUTTON, SETTINGS, TOGGLE, entry
 from test_control_scroll_view import built
@@ -580,6 +581,123 @@ class Touch(Navigation):
         view.click(shown)
         self.assertEqual(view.chosen(), shown, "a press hits what is seen")
 
+    def test_the_bar_moves_the_list_and_presses_no_entry(self):
+        view = self.view("long open")
+        view("open", 1)
+        view("time", 700)
+        x, y, w, h = view.of("MenuItemsScrollViewer")
+        view.pointer("move", x + w - 8, y + h / 2)
+        view("time", 200)
+        for word, where in (("move", h / 2), ("down", h - 30), ("up", h - 30)):  # the track goes on by what is seen
+            view.pointer(word, x + w - 8, y + where)
+        view("time", 1500)
+        self.assertLess(view.of("M1")[1], y - h / 2)
+        self.assertEqual((view.is_["selected"], view.is_["pressed"]), (0, 0))
+
+
+class Many(Navigation):
+    """5,000 entries of 40 units are 200,000, which is more than a fixed-point number of the kit holds. What they cost is in tests/test_navigation_view_cost.py."""
+
+    def many(self, count=5000, first=1, peers=False):
+        view = self.view("places Left", peers)
+        view("clear")
+        view("brief", 1)
+        view("many", count, first)
+        self.assertTrue(view("set")["done"])
+        for n in range(first, first + count, 10):
+            self.assertTrue(view("expand", n, 1)["done"])
+        view("time", 1000)
+        return view
+
+    def rows(self, view):
+        return {int(k): one["row"] for k, one in view.is_["items"].items() if one["list"] == 0}
+
+    def test_every_entry_can_be_reached_and_pressed(self):
+        view = self.many(peers=True)
+        x, y, w, h = view.is_["parts"]["menu"]
+        for at in (1, 799, 800, 820, 2500, 4999, 5000, 3):
+            with self.subTest(entry=at):
+                self.assertTrue(view("give", ITEM, at)["done"])
+                view("time", 700)
+                shown = self.rows(view)
+                self.assertIn(at, shown)
+                self.assertTrue(y <= shown[at][1] and shown[at][1] + shown[at][3] <= y + h, shown[at])
+                self.assertEqual(sorted(shown), list(range(min(shown), max(shown) + 1)))
+                other = min((k for k in shown if k % 10 != 1 and y <= shown[k][1] <= y + h - 40), key=lambda k: abs(k - at) if k != at else 99)
+                view.pointer("move", x + 60, shown[other][1] + 20)
+                view.pointer("down", x + 60, shown[other][1] + 20)
+                view.pointer("up", x + 60, shown[other][1] + 20)
+                view("time", 700)
+                self.assertEqual((view.is_["selected"], view.is_["mark"]), (other, other))
+                mark = view.is_["items"][str(other)]["mark"]
+                rows = view.picture(FOLDER.name).part(*mark)
+                self.assertEqual({p for row in rows[4:-4] for p in row[1:2]}, {0x0067c0}, "the mark stands on its entry")
+
+    def test_keys_and_the_bar_go_from_end_to_end(self):
+        view = self.many()
+        x, y, w, h = view.is_["parts"]["menu"]
+        view("give", ITEM, 1)
+        for key, at in (("End", 5000), ("Up", 4999), ("Down", 5000), ("Home", 1), ("Down", 2)):
+            view.key(key)
+            view("time", 700)
+            self.assertEqual(view.is_["focus"], [ITEM, at], key)
+            self.assertIn(at, self.rows(view))
+        view.pointer("move", x + w - 8, y + 80)
+        view("time", 200)
+        view.pointer("move", x + w - 8, y + 26)
+        view.pointer("down", x + w - 8, y + 26)
+        for step in range(1, 40):
+            view.pointer("move", x + w - 8, y + 26 + step * h / 20)
+        self.assertIn(5000, self.rows(view))
+        view.pointer("up", x + w - 8, y + 26 + 2 * h)
+        view("time", 1000)
+        self.assertEqual(max(self.rows(view)), 5000)
+
+    def test_a_new_long_list_keeps_what_stays(self):
+        view = self.many()
+        view("choose", 4444)
+        view("give", ITEM, 4445)
+        view("expand", 11, 0)
+        view("time", 700)
+        view("clear")
+        view("many", 4990, 11)  # ten less at the beginning, so that all others stand elsewhere
+        view.events = []
+        self.assertTrue(view("set")["done"])
+        view("time", 700)
+        self.assertEqual((view.is_["selected"], view.is_["focus"], view.events), (4444, [ITEM, 4445], []))
+        view.key("Down")  # the list stands where it stood, as a real one does, and the next key brings the focus into view
+        view("time", 700)
+        self.assertEqual(view.is_["focus"], [ITEM, 4446])
+        self.assertIn(4446, self.rows(view))
+        view("give", ITEM, 11)
+        shown = self.rows(view)
+        self.assertEqual((sorted(shown)[:2], view.is_["items"]["11"]["expanded"], view.is_["items"]["21"]["expanded"]), ([11, 21], 0, 1))
+
+    def test_a_badge_stays_on_its_entry(self):
+        """When the list scrolls, and when the pane opens, closes, gets another width or goes to the top: where the pixels of the badge are, too."""
+        view = self.view("long open")
+        view("open", 1)
+        view("time", 700)
+        steps = [("wheel down", lambda: view.pointer("wheel", 60, 200, -120)), ("the end", lambda: view("give", ITEM, view.n("M30"))), ("closed", lambda: view("open", 0)), ("open", lambda: view("open", 1)),
+                 ("wide", lambda: view("lengths", 641, 1008, 400, 60)), ("the end again", lambda: view("give", ITEM, view.n("M30"))), ("top", lambda: view("pane", PANES["Top"])), ("left", lambda: view("pane", PANES["Left"]))]
+        seen = 0
+        for what, act in steps:
+            act()
+            view("time", 1500)
+            for name in ("M3", "M28"):
+                one = view.is_["items"].get(str(view.n(name)))
+                box = view.is_["parts"]["popup" if one and one["list"] == 2 else "items"] if not view.is_["top"] else [0, 0, 700, 48]
+                if not one or one["row"][1] < box[1] or one["row"][1] + one["row"][3] > box[1] + box[3] or "badge" not in one:
+                    continue
+                (x, y, w, h), row = one["badge"], one["row"]
+                with self.subTest(step=what, entry=name):
+                    self.assertTrue(row[0] <= x and x + w <= row[0] + row[2] and row[1] <= y and y + h <= row[1] + row[3], (row, one["badge"]))
+                    if what != "closed" or y + h < box[1] + view.is_["parts"]["menu"][3]:
+                        ring = view.picture(FOLDER.name).part(x + w / 2 - 1, y + 1, 2, 2)
+                        self.assertEqual({p for line in ring for p in line}, {0x0067c0})
+                        seen += 1
+        self.assertGreaterEqual(seen, 5)
+
 
 class Tooltip(Navigation):
     """The names, where the pane shows only pictures."""
@@ -712,6 +830,20 @@ def items(peer):
     """The entries below a peer, in the order in which a client reads them."""
     out = [peer] if peer["type"] in ("ListItem", "TabItem") and "in" in peer else []
     return out + [one for child in peer["children"] for one in items(child)]
+
+
+class GalleryPage(unittest.TestCase):
+    def test_the_page_of_the_gallery(self):
+        """gallery --navigation without its window. Then with one step left out, which the program has to notice each time."""
+        with tempfile.TemporaryDirectory() as folder:
+            command = [str(built("navigation_page", folder)), str(ROOT / "fonts" / "selawk.ttf"), str(ROOT / "fonts" / "selawksb.ttf")]
+            whole = private_desktop.run([*command, "0"], capture_output=True, text=True, timeout=300)
+            self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+            steps = int(whole.stdout)
+            self.assertGreaterEqual(steps, 26)
+            for fault in range(1, steps + 1):
+                ran = private_desktop.run([*command, str(fault)], capture_output=True, text=True, timeout=300)
+                self.assertEqual(ran.returncode, 1, f"without step {fault}: {ran.stdout}{ran.stderr}")
 
 
 if __name__ == "__main__":
