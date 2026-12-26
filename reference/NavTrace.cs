@@ -425,6 +425,49 @@ public static class NavTrace
                 ((ISelectionItemProvider)Peer("Mail").GetPattern(PatternInterface.SelectionItem)).RemoveFromSelection(); await Task.Delay(700); Told("Mail removed");
                 if (mode != NavigationViewPaneDisplayMode.Top) { nav.IsPaneOpen = !nav.IsPaneOpen; await Task.Delay(700); Told("pane"); }
             }, 890);
+
+        // 9. Lists that are longer than the pane, a mode that the program chose while the width changes, right to left, and a press that ends elsewhere.
+        group = 9;
+        void Long(NavigationView n)
+        {
+            foreach (int k in Enumerable.Range(1, 30)) { var one = Item($"M{k}", $"Entry {k}", "X"); if (k is 3 or 28) one.InfoBadge = new InfoBadge { Value = k }; n.MenuItems.Add(one); }
+            foreach (int k in Enumerable.Range(1, 14)) n.FooterMenuItems.Add(Item($"F{k}", $"Foot {k}", "Y"));
+        }
+        async Task Wheel(string name, int notches)
+        {
+            Script.MoveMouse(window, Part<FrameworkElement>(name), 30, 18); await Task.Delay(80);
+            foreach (int _ in Enumerable.Range(0, Math.Abs(notches))) { Script.SendWheel(window, Part<FrameworkElement>(name), Math.Sign(notches) * 120, false); await Task.Delay(60); }
+            await Task.Delay(700); Note($"wheel {name} {notches}");
+        }
+        foreach (bool open in new[] { true, false })
+            await Case($"long {(open ? "open" : "closed")}", n => { n.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact; n.IsSettingsVisible = false; n.IsPaneOpen = open; Long(n); }, async () =>
+            {
+                await Do("pane", () => nav.IsPaneOpen = open);
+                await Wheel("MenuItemsScrollViewer", -3); await Wheel("FooterItemsScrollViewer", -2); await Wheel("FooterItemsScrollViewer", 9); await Wheel("MenuItemsScrollViewer", -40); await Wheel("MenuItemsScrollViewer", 40);
+                Get("M1").Focus(FocusState.Keyboard); await Task.Delay(300); Note("M1");
+                foreach (var key in new[] { VirtualKey.End, VirtualKey.Home, VirtualKey.Down, VirtualKey.Down, VirtualKey.End, VirtualKey.Tab, VirtualKey.End, VirtualKey.Home }) await Press(key, wait: 700);
+                await Do("select M20", () => nav.SelectedItem = Get("M20")); await Do("select F14", () => nav.SelectedItem = Get("F14"));
+                await Do("height 300", () => nav.Height = 300); await Do("height 900", () => nav.Height = 900); await Do("fewer", () => { while (nav.FooterMenuItems.Count > 2) nav.FooterMenuItems.RemoveAt(2); });
+            }, 700, 500, false);
+        foreach (var mode in new[] { NavigationViewPaneDisplayMode.Left, NavigationViewPaneDisplayMode.LeftCompact, NavigationViewPaneDisplayMode.LeftMinimal, NavigationViewPaneDisplayMode.Top })
+            await Case($"widths {mode}", n => n.PaneDisplayMode = mode, async () => { foreach (double w in new double[] { 1200, 800, 500, 200, 640, 1008 }) await Do($"width {w}", () => nav.Width = w, 500); }, 700);
+        group = 10;
+        foreach (var mode in new[] { NavigationViewPaneDisplayMode.Left, NavigationViewPaneDisplayMode.LeftCompact, NavigationViewPaneDisplayMode.LeftMinimal, NavigationViewPaneDisplayMode.Top })
+            await Case($"right to left {mode}", n => { n.PaneDisplayMode = mode; n.FlowDirection = FlowDirection.RightToLeft; Rich(n); }, async () =>
+            {
+                await Do("open", () => nav.IsPaneOpen = true); await Do("select Mail", () => nav.SelectedItem = Get("Mail")); Get("Mail").Focus(FocusState.Keyboard); await Task.Delay(80); Note("Mail");
+                foreach (var key in new[] { VirtualKey.Right, VirtualKey.Left, VirtualKey.Left, VirtualKey.Enter, VirtualKey.Down, VirtualKey.Left, VirtualKey.Right, VirtualKey.Escape }) await Press(key);
+            }, 890);
+        await Case("ends elsewhere", n => n.PaneDisplayMode = NavigationViewPaneDisplayMode.Left, async () =>
+        {
+            async Task Slide(string from, double x, string to, double tx)
+            {
+                var a = Part<FrameworkElement>(from); var b = Part<FrameworkElement>(to);
+                Script.MoveMouse(window, a, x, 18); await Task.Delay(80); Script.MouseButton(window, a, x, 18, true); await Task.Delay(80);
+                Script.MoveMouse(window, b, tx, 18); await Task.Delay(80); Script.MouseButton(window, b, tx, 18, false); await Task.Delay(700); Note($"press {from} {R(x)}, release {to} {R(tx)}");
+            }
+            await Slide("Home", 20, "Mail", 20); await Slide("Mail", 290, "Mail", 100); await Slide("Mail", 100, "Mail", 290); await Slide("Mail", 290, "Home", 100); await Slide("Home", 20, "Home", 200);
+        });
         Save();
     }
 }

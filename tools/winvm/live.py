@@ -51,7 +51,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10, "number": 4, "nav": 8}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10, "number": 4, "nav": 10}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
