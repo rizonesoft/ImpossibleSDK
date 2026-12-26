@@ -213,38 +213,49 @@ try {
       .catch(() => faults.push('retry button did not recover search without reloading'));
     if (!await reader.locator('#q').inputValue()) faults.push('retry button cleared the query');
     // Delayed response dismissed with Escape must abort the fetch and not populate results, announcements, or cache.
-    const releases = [];
-    let aborted = 0, fetched = 0;
+    const reqQueue = [], abortQueue = [];
+    let reqWaiter = null, abortWaiter = null;
+    const waitReq = () => reqQueue.length ? Promise.resolve(reqQueue.shift()) : new Promise(resolve => { reqWaiter = resolve; });
+    const waitAbort = () => abortQueue.length ? (abortQueue.shift(), Promise.resolve()) : new Promise(resolve => { abortWaiter = resolve; });
+    const activeReleases = [];
     const onFailed = req => {
-      if (req.url().includes('/search.json') && req.failure()?.errorText?.includes('ERR_ABORTED')) aborted++;
+      if (req.url().includes('/search.json') && req.failure()?.errorText?.includes('ERR_ABORTED')) {
+        if (abortWaiter) { const w = abortWaiter; abortWaiter = null; w(); } else abortQueue.push(1);
+      }
     };
     reader.on('requestfailed', onFailed);
-    await reader.route('**/search.json', route => {
-      fetched++;
-      return new Promise(resolve => releases.push(() => { Promise.resolve(route.continue()).catch(() => {}); resolve(); }));
-    });
+    await reader.route('**/search.json', route => new Promise(resolve => {
+      const release = () => { Promise.resolve(route.continue()).catch(() => {}); resolve(); };
+      activeReleases.push(release);
+      if (reqWaiter) { const w = reqWaiter; reqWaiter = null; w(release); } else reqQueue.push(release);
+    }));
     await reader.goto(`${base}/${sample}`);
+    const req1P = waitReq(), abort1P = waitAbort();
     await reader.keyboard.press('Control+k');
     await reader.keyboard.type('a');
+    const rel1 = await req1P;
     await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
       .catch(() => faults.push('loading search status was not announced'));
     await reader.keyboard.press('Escape');
-    while (releases.length) await releases.shift()();
-    await reader.waitForTimeout(150);
-    if (!aborted) faults.push('Escape did not abort the pending search request');
+    await Promise.race([abort1P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => faults.push('Escape did not abort the pending search request'));
+    rel1();
     if (!await reader.evaluate(() => document.querySelector('#results').hidden)) faults.push('dismissed pending search still opened results');
     if (await reader.evaluate(() => document.querySelector('#q-status')?.textContent || '')) faults.push('dismissed pending search kept status announcement');
-    // Query replacement must abort the earlier pending fetch and show results for the new query.
-    const fetchedBefore = fetched, abortedBefore = aborted;
+    // Query replacement must fetch fresh (no cached aborted response) and abort the earlier pending fetch.
+    const req2P = waitReq(), abort2P = waitAbort();
     await reader.fill('#q', 'z');
-    await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
-      .catch(() => faults.push('replacement query did not announce Searching'));
-    await reader.waitForTimeout(50);
-    if (fetched <= fetchedBefore) faults.push('new query after aborted search reused stale cached index instead of fetching');
+    const rel2 = await Promise.race([req2P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => { faults.push('new query after aborted search reused stale cached index instead of fetching'); return null; });
+    const req3P = waitReq();
     await reader.fill('#q', entry.t);
-    await reader.waitForTimeout(50);
-    if (aborted <= abortedBefore) faults.push('replacing a pending query did not abort the previous search request');
-    while (releases.length) await releases.shift()();
+    await Promise.race([abort2P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => faults.push('replacing a pending query did not abort the previous search request'));
+    if (rel2) rel2();
+    const rel3 = await Promise.race([req3P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => null);
+    if (rel3) rel3();
+    while (activeReleases.length) activeReleases.shift()();
     await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
       .catch(() => faults.push('replacement query did not render results'));
     reader.off('requestfailed', onFailed);

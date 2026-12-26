@@ -1022,53 +1022,55 @@ class Website(Program):
         self.assertIn('aria-keyshortcuts="/ Control+k Meta+k"', files["index.html"])
         self.assertIn("delete document.documentElement.dataset.theme", files["index.html"])
 
-    def test_site_refuses_symlinks_and_out_of_boundary_outputs(self):
+    @unittest.skipIf(os.name == "nt", "Windows makes a link only for an administrator")
+    def test_site_refuses_symlinks(self):
         real_shot = self.root / "docs/screenshots/first-run-light.png"
         self.assertTrue(real_shot.is_file(), f"missing fixture screenshot: {real_shot}")
-        if hasattr(os, "symlink"):
-            copy = self.root / "docs/screenshots/real-first-run-light.png"
-            copy.write_bytes(real_shot.read_bytes())
-            real_shot.unlink()
-            os.symlink(copy, real_shot)
-            with self.assertRaises(program_pages.PageError):
-                self.site()
-            real_shot.unlink()
-            copy.rename(real_shot)
-            # Symlinked guide file must be refused without reading the target.
-            secret = self.root.parent / "secret.md"
-            secret.write_text("# Secret\n\nDo not read.\n", encoding="utf-8")
-            guide_link = self.root / "docs/guide/secret.md"
-            os.symlink(secret, guide_link)
-            real_read_text = Path.read_text
-            read_paths = []
+        copy = self.root / "docs/screenshots/real-first-run-light.png"
+        copy.write_bytes(real_shot.read_bytes())
+        real_shot.unlink()
+        os.symlink(copy, real_shot)
+        with self.assertRaises(program_pages.PageError):
+            self.site()
+        real_shot.unlink()
+        copy.rename(real_shot)
+        # Symlinked guide file must be refused without reading the target.
+        secret = self.root.parent / "secret.md"
+        secret.write_text("# Secret\n\nDo not read.\n", encoding="utf-8")
+        guide_link = self.root / "docs/guide/secret.md"
+        os.symlink(secret, guide_link)
+        real_read_text = Path.read_text
+        read_paths = []
 
-            def spy_read(path, *args, **kwargs):
-                read_paths.append(Path(path))
-                return real_read_text(path, *args, **kwargs)
-            with mock.patch.object(Path, "read_text", spy_read), self.assertRaises(program_pages.PageError):
-                self.site()
-            self.assertNotIn(guide_link, read_paths)
-            self.assertNotIn(secret, read_paths)
-            guide_link.unlink()
-            secret.unlink()
-            # Escaping symlink ancestor inside program must still be caught by boundary check.
-            outside_dir = self.root.parent / "escaped-build"
-            outside_dir.mkdir(exist_ok=True)
-            build_link = self.root / "build"
-            os.symlink(outside_dir, build_link)
-            with mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--out", str(build_link / "site")]), \
+        def spy_read(path, *args, **kwargs):
+            read_paths.append(Path(path))
+            return real_read_text(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_text", spy_read), self.assertRaises(program_pages.PageError):
+            self.site()
+        self.assertNotIn(guide_link, read_paths)
+        self.assertNotIn(secret, read_paths)
+        guide_link.unlink()
+        secret.unlink()
+        # Escaping symlink ancestor inside program (including build/../site) must be caught before collapsing '..'.
+        outside_dir = self.root.parent / "escaped-build"
+        outside_dir.mkdir(exist_ok=True)
+        build_link = self.root / "build"
+        os.symlink(outside_dir, build_link)
+        for bad_out in (build_link / "site", build_link / ".." / "site"):
+            with mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--out", str(bad_out)]), \
                     self.assertRaises(SystemExit):
                 program_pages.main()
-            self.assertFalse((outside_dir / "site").exists())
-            build_link.unlink()
+        self.assertFalse((outside_dir / "site").exists())
+        build_link.unlink()
         out_link = self.root.parent / "site-link"
         target_dir = self.root.parent / "site-real"
         target_dir.mkdir(exist_ok=True)
-        if hasattr(os, "symlink"):
-            os.symlink(target_dir, out_link)
-            with self.assertRaisesRegex(program_site.SiteError, "symlink"):
-                program_site.write({"index.html": "x", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, out_link)
-            out_link.unlink()
+        os.symlink(target_dir, out_link)
+        with self.assertRaisesRegex(program_site.SiteError, "symlink"):
+            program_site.write({"index.html": "x", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, out_link)
+        out_link.unlink()
+
+    def test_site_refuses_out_of_boundary_outputs_and_collisions(self):
         outside = self.root.parent / "outside-site"
         with self.assertRaisesRegex(program_site.SiteError, "outside"):
             program_site.write({"index.html": "x", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, outside, boundary=self.root)
@@ -1090,6 +1092,21 @@ class Website(Program):
         first = {"index.html": "good", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}
         origin = "<loc>https://sample.impossibleos.co/"
         program_site.write(first, out)
+        # Empty backup left behind is cleaned automatically; empty out is never moved into backup.
+        backup = program_site._backup_of(out)
+        backup.mkdir()
+        self.assertFalse(program_site.recover(out, expected_origin=origin))
+        self.assertFalse(backup.exists())
+        # Two different site origins with recover(out) (no expected_origin) must conflict safely.
+        other_site = self.root.parent / "other-site"
+        other_backup = program_site._backup_of(other_site)
+        program_site.write({"index.html": "other", "sitemap.xml": "<loc>https://other.impossibleos.co/</loc>"}, other_site)
+        program_site.write(first, other_backup)
+        with self.assertRaisesRegex(program_site.SiteError, "conflicts with backup"):
+            program_site.recover(other_site)
+        self.assertEqual((other_site / "index.html").read_text(encoding="utf-8"), "other")
+        self.assertTrue((other_backup / "index.html").is_file())
+        shutil.rmtree(other_backup)
         # Unrelated backup alongside unrelated out must never be deleted or overwritten.
         unrelated = self.root.parent / "unrelated"
         unrelated.mkdir()
@@ -1102,7 +1119,6 @@ class Website(Program):
         self.assertEqual((unrelated / "keep.txt").read_text(encoding="utf-8"), "user data")
         self.assertEqual((unrelated_prev / "prev.txt").read_text(encoding="utf-8"), "manual backup")
         # Simulate crash between renaming out -> .prev and new -> out.
-        backup = program_site._backup_of(out)
         out.rename(backup)
         self.assertFalse(out.exists())
         self.assertTrue(program_site.recover(out, expected_origin=origin))
@@ -1121,15 +1137,15 @@ class Website(Program):
         with mock.patch.object(Path, "write_bytes", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
             program_site.write({"index.html": "new", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, out)
         self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "good")
-        # Destination changed during staging/audit prevents promote() from overwriting it.
+        # Destination change outside sitemap.xml during staging/audit prevents promote() from overwriting it.
         state = {}
         staged = program_site.stage({"index.html": "new", "sitemap.xml": "<loc>https://sample.impossibleos.co/</loc>"}, out, _state=state)
-        (out / "sitemap.xml").write_text("<loc>https://sample.impossibleos.co/</loc><!-- changed -->", encoding="utf-8")
+        (out / "index.html").write_text("edited by user", encoding="utf-8")
         with self.assertRaisesRegex(program_site.SiteError, "destination changed"):
             program_site.promote(staged, out, **state)
-        self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "good")
+        self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "edited by user")
         self.assertFalse(staged.exists())
-        (out / "sitemap.xml").write_text("<loc>https://sample.impossibleos.co/</loc>", encoding="utf-8")
+        (out / "index.html").write_text("good", encoding="utf-8")
         # Restore sharing violation during promote() propagates while keeping backup intact for recover().
         real_rename = Path.rename
 

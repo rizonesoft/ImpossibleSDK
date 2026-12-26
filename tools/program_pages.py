@@ -643,7 +643,8 @@ def main():
                 try:
                     out_abs = Path(os.path.abspath(args.out))
                     prog_abs = Path(os.path.abspath(args.program))
-                    boundary = args.program if out_abs.is_relative_to(prog_abs) else None
+                    raw_in_prog = args.out.absolute().is_relative_to(args.program.absolute())
+                    boundary = args.program if (raw_in_prog or out_abs.is_relative_to(prog_abs)) else None
                     if args.audit:
                         state = {}
                         staged = program_site.stage(files, args.out, boundary=boundary, _state=state)

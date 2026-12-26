@@ -1,6 +1,7 @@
 """The website of a program: a home page and the pages of docs/guide, from site/program and the facts of app.json.
 tools/program_pages.py starts it. Every page is checked before a file is written."""
 import contextlib
+import hashlib
 import html
 import json
 import os
@@ -356,15 +357,38 @@ def _origin_of(files):
     return found[0] if found else None
 
 
-def _is_site(path, expected_origin=None):
+def _site_origin(path):
     path = Path(path)
     sitemap = path / "sitemap.xml"
     if not path.is_dir() or path.is_symlink() or not sitemap.is_file() or sitemap.is_symlink():
+        return None
+    found = re.search(r"<loc>https://[^/<]+/", sitemap.read_text(encoding="utf-8", errors="replace"))
+    return found[0] if found else None
+
+
+def _is_site(path, expected_origin=None):
+    origin = _site_origin(path)
+    if not origin:
         return False
-    text = sitemap.read_text(encoding="utf-8", errors="replace")
-    if expected_origin:
-        return expected_origin in text
-    return bool(re.search(r"<loc>https://[^/<]+/", text))
+    return origin == expected_origin if expected_origin else True
+
+
+def _rm_backup(backup):
+    """Remove a backup directory deleting sitemap.xml last, so an interrupted cleanup stays recognizable."""
+    backup = Path(backup)
+    if not backup.exists() and not backup.is_symlink():
+        return
+    sitemap = backup / "sitemap.xml"
+    for entry in sorted(backup.iterdir()):
+        if entry == sitemap:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    if sitemap.exists() or sitemap.is_symlink():
+        sitemap.unlink()
+    backup.rmdir()
 
 
 def _snapshot(out):
@@ -373,10 +397,26 @@ def _snapshot(out):
         return ("absent",)
     if out.is_symlink():
         return ("symlink", os.readlink(out))
+    entries = []
+    for root, dirs, files in os.walk(out, followlinks=False):
+        dirs.sort()
+        files.sort()
+        base = Path(root)
+        rel_root = base.relative_to(out)
+        for name in dirs:
+            p = base / name
+            rel = (rel_root / name).as_posix()
+            entries.append((rel, "symlink", os.readlink(p)) if p.is_symlink() else (rel, "dir"))
+        for name in files:
+            p = base / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink():
+                entries.append((rel, "symlink", os.readlink(p)))
+            else:
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                entries.append((rel, "file", p.stat().st_size, digest))
     st = out.stat()
-    sitemap = out / "sitemap.xml"
-    data = sitemap.read_bytes() if sitemap.is_file() and not sitemap.is_symlink() else None
-    return ("dir", st.st_dev, st.st_ino, data)
+    return ("dir", st.st_dev, st.st_ino, tuple(entries))
 
 
 @contextlib.contextmanager
@@ -409,23 +449,25 @@ def _lock_out(out):
 
 def _check_out(out, boundary=None):
     out = Path(out)
-    out_abs = Path(os.path.abspath(out))
-    if out_abs.is_symlink():
+    raw_abs = out.absolute()
+    if raw_abs.is_symlink():
         raise SiteError([f"{out}: output directory must not be a symlink"])
     if boundary is not None:
-        base_abs = Path(os.path.abspath(boundary))
-        if not out_abs.is_relative_to(base_abs):
-            raise SiteError([f"{out}: output directory is outside {base_abs.resolve()}"])
-        # Walk lexically from out_abs up to base_abs before calling resolve(), so escaping symlink ancestors are caught.
-        cur = out_abs.parent
-        while True:
-            if cur.is_symlink():
+        if ".." in out.parts:
+            raise SiteError([f"{out}: output directory must not contain '..'"])
+        base_abs = Path(boundary).absolute()
+        out_norm = Path(os.path.abspath(out))
+        base_norm = Path(os.path.abspath(boundary))
+        if not out_norm.is_relative_to(base_norm):
+            raise SiteError([f"{out}: output directory is outside {base_norm.resolve()}"])
+        # Walk every prefix before resolving so symlink ancestors (even before '..') are always caught.
+        cur = Path(raw_abs.anchor)
+        for part in raw_abs.parts[1:]:
+            cur = cur / part
+            if cur.is_symlink() and (cur == out_norm or cur.is_relative_to(base_norm)):
                 raise SiteError([f"{out}: output directory has a symlink ancestor: {cur}"])
-            if cur == base_abs or cur == cur.parent:
-                break
-            cur = cur.parent
-        base_real = base_abs.resolve()
-        if not out_abs.resolve().is_relative_to(base_real):
+        base_real = base_norm.resolve()
+        if not out_norm.resolve().is_relative_to(base_real):
             raise SiteError([f"{out}: output directory is outside {base_real}"])
 
 
@@ -435,15 +477,20 @@ def _recover_locked(out, expected_origin=None):
     backup = _backup_of(out)
     if not backup.exists() and not backup.is_symlink():
         return False
-    if not _is_site(backup, expected_origin):
+    if backup.is_dir() and not backup.is_symlink() and not any(backup.iterdir()):
+        backup.rmdir()
+        return False
+    backup_origin = _site_origin(backup)
+    if not backup_origin or (expected_origin and backup_origin != expected_origin):
         raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
     if out.exists() or out.is_symlink():
         if out.is_dir() and not out.is_symlink() and not any(out.iterdir()):
             out.rmdir()
             backup.rename(out)
             return True
-        if _is_site(out, expected_origin):
-            shutil.rmtree(backup, ignore_errors=True)
+        out_origin = _site_origin(out)
+        if out_origin and out_origin == backup_origin and (not expected_origin or out_origin == expected_origin):
+            _rm_backup(backup)
             return False
         raise SiteError([f"{out}: conflicts with backup {backup} and is not this site; leaving both intact"])
     backup.rename(out)
@@ -496,18 +543,24 @@ def promote(staged, out, boundary=None, expected=None, origin=None):
                 raise SiteError([f"{out}: destination changed during staging or audit; leaving it untouched"])
             if out.exists() and any(out.iterdir()) and not _is_site(out, origin):
                 raise SiteError([f"{out}: holds something else than a site"])
-            if (backup.exists() or backup.is_symlink()) and not _is_site(backup, origin):
-                raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
-            if out.exists():
+            if (backup.exists() or backup.is_symlink()):
+                if backup.is_dir() and not backup.is_symlink() and not any(backup.iterdir()):
+                    backup.rmdir()
+                elif not _is_site(backup, origin):
+                    raise SiteError([f"{backup}: backup does not belong to this site; leaving both intact"])
+            if out.exists() and not any(out.iterdir()):
+                out.rmdir()
+                staged.rename(out)
+            elif out.exists():
                 if backup.exists():
-                    shutil.rmtree(backup, ignore_errors=True)
+                    _rm_backup(backup)
                 out.rename(backup)  # the old site is whole until the new one stands
                 try:
                     staged.rename(out)
                 except BaseException:
                     backup.rename(out)
                     raise
-                shutil.rmtree(backup, ignore_errors=True)
+                _rm_backup(backup)
             else:
                 staged.rename(out)
     except BaseException:
