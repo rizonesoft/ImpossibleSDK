@@ -1,0 +1,644 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-Normal",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-Disabled",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-SpinButtonsCollapsed",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42
+      },
+      "state": "SpinButtonsCollapsed"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-SpinButtonsVisible",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "SpinButtonsVisible"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-SpinButtonsPopup",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact"
+      },
+      "state": "SpinButtonsPopup"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-UpSpinButtonEnabled",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "UpSpinButtonEnabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-UpSpinButtonDisabled",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "UpSpinButtonDisabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Light",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-DownSpinButtonEnabled",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "DownSpinButtonEnabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-DownSpinButtonDisabled",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "DownSpinButtonDisabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-placeholder",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "PlaceholderText": "Type a number",
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-clear",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "InnerState": "ButtonVisible"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 290,
+        "height": 160
+      },
+      "id": "number_box-popup",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact",
+        "PopupInPlace": true
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 290,
+        "height": 160
+      },
+      "id": "number_box-popup-last",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact",
+        "PopupInPlace": true
+      },
+      "state": "DownSpinButtonDisabled"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 290,
+        "height": 160
+      },
+      "id": "number_box-popup-rtl",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact",
+        "PopupInPlace": true
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-rtl",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-focused",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "InnerState": "Focused ButtonVisible"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-hovered",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "InnerState": "PointerOver"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-button-hovered",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "SpinState": "PointerOver"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "id": "number_box-button-pressed",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "SpinState": "Pressed"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 290,
+        "height": 160
+      },
+      "id": "number_box-popup-hovered",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact",
+        "PopupInPlace": true,
+        "SpinState": "PointerOver"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Default",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 290,
+        "height": 160
+      },
+      "id": "number_box-popup-pressed",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "Value": 42,
+        "SpinButtonPlacementMode": "Compact",
+        "PopupInPlace": true,
+        "SpinState": "Pressed"
+      },
+      "state": "Normal"
+    },
+    {
+      "case_group": "number_box",
+      "control": "NumberBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 160
+      },
+      "id": "number_box-large-text",
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Width",
+        "Description": "In pixels",
+        "Value": 42,
+        "SpinButtonPlacementMode": "Inline",
+        "FontSize": 21
+      },
+      "state": "Normal"
+    }
+  ]
+}

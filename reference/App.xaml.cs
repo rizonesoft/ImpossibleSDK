@@ -135,12 +135,18 @@ public partial class App : Application
             return;
         }
         string folder = cli.Length > 1 ? cli[1] : throw new InvalidOperationException("Usage: Reference.exe <out_dir> [--cases <path>]");
+        // What a handler of an event throws, as when a case asks for a state that is not there, reaches no catch below.
+        UnhandledException += (_, thrown) =>
+        {
+            File.WriteAllText(Path.Combine(folder, "error.txt"), $"{thrown.Message}\n{thrown.Exception}");
+            Environment.Exit(1);
+        };
         string? casesPath = null;
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
         int scrollTrace = 0;
         bool barTrace = false;
-        int calendarTrace = 0, textTrace = 0, editTrace = 0;
+        int calendarTrace = 0, textTrace = 0, editTrace = 0, numberTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -171,6 +177,10 @@ public partial class App : Application
             {
                 barTrace = true;
                 i++; // it is recorded in one part
+            }
+            else if (cli[i] == "--number-trace" && i + 1 < cli.Length)
+            {
+                numberTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -209,6 +219,10 @@ public partial class App : Application
             else if (calendarTrace > 0)
             {
                 await CalendarTrace.RunAsync(window, canvas, folder, calendarTrace);
+            }
+            else if (numberTrace > 0)
+            {
+                await NumberTrace.RunAsync(window, canvas, folder, numberTrace);
             }
             else if (contrastFourProbe)
             {
@@ -1037,6 +1051,18 @@ public partial class App : Application
         };
     }
 
+    /* An element of a control's template by its name. */
+    private static FrameworkElement? NamedPart(DependencyObject root, string name)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement part && part.Name == name) return part;
+            if (NamedPart(child, name) is { } found) return found;
+        }
+        return null;
+    }
+
     private static void ApplyProperty(string caseId, FrameworkElement el, string prop, JsonElement val, double scaleFactor)
     {
         switch (prop)
@@ -1090,6 +1116,74 @@ public partial class App : Application
                 }
                 el.Shadow = new ThemeShadow();
                 break;
+            case "Value" when el is NumberBox numbered:
+                numbered.Value = val.GetDouble();
+                break;
+            case "Header" when el is NumberBox headed:
+                headed.Header = val.GetString() ?? "";
+                break;
+            case "PlaceholderText" when el is NumberBox hinted:
+                hinted.PlaceholderText = val.GetString() ?? "";
+                break;
+            case "Description" when el is NumberBox described:
+                described.Description = val.GetString() ?? "";
+                break;
+            case "SpinButtonPlacementMode" when el is NumberBox stepped:
+                stepped.SpinButtonPlacementMode = ParseEnum<NumberBoxSpinButtonPlacementMode>(caseId, prop, val.GetString() ?? "");
+                break;
+            case "InnerState" when el is NumberBox inner:
+            {
+                // A state of the text inside of it, which a pointer or the focus brings.
+                string states = val.GetString() ?? "";
+                inner.Loaded += (_, _) =>
+                {
+                    var box = (Control)NamedPart(inner, "InputBox")!;
+                    box.ApplyTemplate();
+                    foreach (string state in states.Split(' '))
+                        if (!VisualStateManager.GoToState(box, state, false))
+                            throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                };
+                break;
+            }
+            case "SpinState" when el is NumberBox pushed:
+            {
+                // A state of its upper button, in the open pop-up where PopupInPlace shows one.
+                string state = val.GetString() ?? "";
+                pushed.Loaded += (_, _) =>
+                {
+                    var frame = (Panel)pushed.Parent;
+                    var button = (Control)(NamedPart(frame, "PopupUpSpinButton") ?? NamedPart(frame, "UpSpinButton")!);
+                    void Go()
+                    {
+                        button.ApplyTemplate();  // loaded, it may not have been measured yet, and has no states before
+                        if (!VisualStateManager.GoToState(button, state, false))
+                            throw new InvalidOperationException($"{caseId}.{prop}: there is no state '{state}'");
+                    }
+                    if (button.IsLoaded) Go();
+                    else button.Loaded += (_, _) => Go();
+                };
+                break;
+            }
+            case "PopupInPlace" when el is NumberBox open && val.GetBoolean():
+            {
+                // A pop-up is no part of the frame that is rendered, and its shadow in none. So its content moves into the frame, to the
+                // place where the open pop-up shows it.
+                open.Loaded += (_, _) =>
+                {
+                    var popup = (Microsoft.UI.Xaml.Controls.Primitives.Popup)NamedPart(open, "UpDownPopup")!;
+                    var frame = (Panel)open.Parent;
+                    var content = (FrameworkElement)popup.Child;
+                    var at = popup.TransformToVisual(frame).TransformPoint(new Windows.Foundation.Point(popup.HorizontalOffset, popup.VerticalOffset));
+                    popup.Child = null;
+                    content.HorizontalAlignment = HorizontalAlignment.Left;
+                    content.VerticalAlignment = VerticalAlignment.Top;
+                    content.Margin = new Thickness(at.X, at.Y, 0, 0);
+                    content.Translation = default;
+                    content.Shadow = null;
+                    frame.Children.Add(content);
+                };
+                break;
+            }
             case "View" when el is ScrollView scrolled:
             {
                 // [offset x, offset y, zoom] once the view has its presenter: before that a request is lost.

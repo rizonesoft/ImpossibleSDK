@@ -323,6 +323,35 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
         "test",
         "Delivered by D05 T01 §9 (ui/controls/text_box.c); the password and search boxes follow in their own sections.",
     ),
+    # TODO-19 §5 (Number Box)
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 1): (
+        "reason",
+        "docs/design/controls.md is the design of the OS. The measurements it takes are in ui/template_data.c and reference/cases/number_box.json.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 2): (
+        "test",
+        "tests/test_number.py reads and writes the numbers of eight languages as a real NumberBox does, tests/test_number_trace.py plays its limits and its wrapping.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 3): (
+        "test",
+        "tests/test_number_trace.py steps with inline and compact buttons, held ones too, at the values and times of a real NumberBox.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 4): (
+        "test",
+        "tests/test_number_trace.py plays the arrows, the pages, Enter, Escape and the wheel as a real NumberBox takes them.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 5): (
+        "test",
+        "tests/test_number.py calculates in exact decimals: 2+3*4 is 14, and a malformed sum is refused.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 6): (
+        "test",
+        "tests/test_number_trace.py restores the last number after abc. As in WinUI there is no state for it: the description says what is wrong.",
+    ),
+    ("08-graphics-ui-TODO-19-fluent-component-library.md", 5, 7): (
+        "test",
+        "Delivered by D05 T01 §10 (ui/controls/number_box.c); tests/test_control_number_box.py.",
+    ),
     # TODO-19 §12 (Flyout and Menu Flyout)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 12, 1): (
         "test",

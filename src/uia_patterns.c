@@ -1,5 +1,6 @@
 /* Impossible SDK: Windows UI Automation 19 pattern providers in C over ui/peer.h. Tier 1. */
 #include "uia_internal.h"
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -254,14 +255,13 @@ static const IValueProviderVtbl g_val_vtbl = {
 DEFINE_PAT_IUNK(rng, IRangeValueProvider, p_range)
 
 static HRESULT ui_rng_set(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
-    im_fixed fx = *(const im_fixed *)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_range_set_value(b->tree, prov->peer_id, fx));
+    return im_uia_peer_result_to_hr(im_peer_range_set_value(b->tree, prov->peer_id, *(const im_number *)raw));
 }
 static HRESULT STDMETHODCALLTYPE rng_set(IRangeValueProvider *self, double v) {
-    im_fixed fx = 0;
-    if (!im_uia_double_to_fixed(v, &fx)) return E_INVALIDARG;
-    return im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_set, &fx);
+    im_number number;
+    if (!im_uia_double_to_number(v, &number)) return E_INVALIDARG;
+    return im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_set, &number);
 }
 
 static HRESULT ui_rng_info(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -274,7 +274,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_val(IRangeValueProvider *self, double *
     *out = 0.0;
     im_peer_range_info info = {0};
     HRESULT hr = im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_info, &info);
-    if (SUCCEEDED(hr)) *out = im_uia_fixed_to_double(info.value);
+    if (SUCCEEDED(hr)) *out = im_uia_number_to_double(info.value, NAN);
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE rng_get_ro(IRangeValueProvider *self, BOOL *out) {
@@ -290,7 +290,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_max(IRangeValueProvider *self, double *
     *out = 0.0;
     im_peer_range_info info = {0};
     HRESULT hr = im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_info, &info);
-    if (SUCCEEDED(hr)) *out = im_uia_fixed_to_double(info.maximum);
+    if (SUCCEEDED(hr)) *out = im_uia_number_to_double(info.maximum, DBL_MAX);
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE rng_get_min(IRangeValueProvider *self, double *out) {
@@ -298,7 +298,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_min(IRangeValueProvider *self, double *
     *out = 0.0;
     im_peer_range_info info = {0};
     HRESULT hr = im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_info, &info);
-    if (SUCCEEDED(hr)) *out = im_uia_fixed_to_double(info.minimum);
+    if (SUCCEEDED(hr)) *out = im_uia_number_to_double(info.minimum, -DBL_MAX);
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE rng_get_large(IRangeValueProvider *self, double *out) {
@@ -306,7 +306,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_large(IRangeValueProvider *self, double
     *out = 0.0;
     im_peer_range_info info = {0};
     HRESULT hr = im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_info, &info);
-    if (SUCCEEDED(hr)) *out = im_uia_fixed_to_double(info.large_change);
+    if (SUCCEEDED(hr)) *out = im_uia_number_to_double(info.large_change, 0.0);
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE rng_get_small(IRangeValueProvider *self, double *out) {
@@ -314,7 +314,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_small(IRangeValueProvider *self, double
     *out = 0.0;
     im_peer_range_info info = {0};
     HRESULT hr = im_uia_run_on_ui_thread(rng_to_prov(self), ui_rng_info, &info);
-    if (SUCCEEDED(hr)) *out = im_uia_fixed_to_double(info.small_change);
+    if (SUCCEEDED(hr)) *out = im_uia_number_to_double(info.small_change, 0.0);
     return hr;
 }
 

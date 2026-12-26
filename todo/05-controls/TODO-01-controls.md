@@ -455,6 +455,10 @@ The text box of the first controls, completed.
 
 ## 10. Number box
 
+> **Started:** 2026-12-24T11:39Z
+
+**Corrected 2026-12-24:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-24T09:40Z; its review chain is kept as `docs/reviews/05-controls/D05-T01-s10-chain1.md`.
+
 A number typed, stepped or calculated.
 
 **Phase:** 3
@@ -465,28 +469,33 @@ A number typed, stepped or calculated.
 **Job:** the user enters an exact number.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
+**Threat model:** Platforms: `ui/` is portable C11, C23 and C++23 with no OS call, floating point or C library, run on Windows 11 x64 and in WSL; Python 3.12 or newer runs the tests, and real WinUI runs in the Windows guest or on a hosted GitHub runner, never on the user's desktop. Concurrent writers: none, one thread owns a number box and its peer tree; `on_value` may set another number and may also end the box, and each function that called it then returns without touching the box again. Hostile or special filesystem objects: none, no file is opened by the control. Input origin: keys, pointer, touch, pen, wheel, an input method, the clipboard and automation of any process of the user, so a text may be any UTF-8 of any length, a number any of 18 digits below 10 to the 40th power, or none (one that a sum, a step or a program makes larger is none and is refused, and what is smaller than 10 to the power of -40 is 0), and any coordinate and clock value may come. Memory may run out at every step: the number is never lost by it, and its text follows as soon as there is memory.
+
+**Corrected 2026-12-24:** the items below were written before real WinUI had been recorded. What a real NumberBox does with texts, sums, keys, the wheel, its buttons, limits and automation is recorded by `reference/NumberTrace.cs` in the Windows guest (`python3 tools/winvm/live.py --number-trace <file>`) and stands in `reference/number_trace.json`; `reference/scripts/number_box.json` and `tests/state_matrix.json` do not exist. The state matrix is the case file `reference/cases/number_box.json`: 22 cases in 3 themes and 4 scales, 264 frames: each state of the template, and the box while its text has the focus or the mouse, while the mouse is over a button and presses it, beside the text and in the pop-up, and with text half as large again at each scale: the reference is laid out at 100 percent and then enlarged, and the lines of that size are whole pixels high at each scale. Ours are drawn after the same focus and mouse input, WinUI's in the same visual state. The arithmetic stands in `ui/number.c`, in decimals and not in fixed point: 16.16 holds neither 0.1 nor 100000. Eight differences from the real one are wanted. The glyph that shows the compact pop-up keeps its 12 units when the user's texts grow, so that it stays inside of its margin; those of the buttons grow with the text. A decimal 0.1 is exact, where WinUI's double becomes 0.30000000000000004 and is rounded with the next step. NaN, infinity, a power that is no whole number and a result of 10 to the 40th power or more are no numbers here, and of more than 18 digits 18 are kept, the last one rounded. A minus behind the number, as Persian writes it, is not told by `im_host` and is read and written in front; Persian also takes a number that is typed with Latin or Arabic digits and their separators, as Arabic does. A number with more digits than are shown stays the same when it is left without an edit, where WinUI reads its own shorter text back and tells of another number. Automation is refused a number beyond the limits and any change of a disabled box, as RangeValue asks, where WinUI takes the nearest limit and changes a disabled one. The names of the limits are said with a space ("Minimum 0"), where WinUI says "Minimum0". When a program sets both limits at once and they cross, the one that is another than before stays, which gives what WinUI gives for one at a time.
+
+**Corrected 2026-12-24 after the round:** each inline button has 40 units for a finger, and 36 while the button that empties the text stands beside them, which keeps its own 40: WinUI's column for the two is 72 wide. In a sum, the separator of the language is a separator where a digit follows it, so Persian 0/5 is a half, which a real NumberBox reads as a division; 6 / 3 with spaces is one here too.
 
 **Build order:**
 
-1. Compile the template and lay it out in `ui/controls/number_box.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/number_box.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/number_box.c`. Done when: the state matrix row passes.
+1. Compile the templates and lay the box out in `ui/controls/number_box.c`. Done when: the rectangles equal real WinUI's dump.
+2. Add states, behaviour and the peer in `ui/controls/number_box.c`. Done when: the recording `reference/number_trace.json` and the automation dump are equal.
+3. Show it in `samples/gallery/number_box.c`. Done when: the 264 frames of `reference/cases/number_box.json` pass, 176 in `test_live_number_box` and 88 in the contrast run of the job `live` of GitHub's Build.
 
-- [ ] Compile into `ui/template_data.c` the template `NumberBox` of `controls/dev/NumberBox/NumberBox.xaml` (states Normal, Disabled, SpinButtonsCollapsed, SpinButtonsVisible, SpinButtonsPopup, UpSpinButtonEnabled, UpSpinButtonDisabled, DownSpinButtonEnabled, DownSpinButtonDisabled). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
+- [ ] Compile into `ui/template_data.c` the templates `NumberBox`, `NumberBoxTextBoxStyle`, `NumberBoxSpinButtonStyle` and `NumberBoxPopupSpinButtonStyle` of `controls/dev/NumberBox/NumberBox.xaml` (states Normal, Disabled, SpinButtonsCollapsed, SpinButtonsVisible, SpinButtonsPopup, UpSpinButtonEnabled, UpSpinButtonDisabled, DownSpinButtonEnabled, DownSpinButtonDisabled). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
 - [ ] Draw every state from the theme data in `ui/controls/number_box.c`, with its cases in `reference/cases/number_box.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Parse and format by the locale's number form in `ui/controls/number_box.c`. Done when: a table of 60 texts equals real WinUI. Cheaper substitute: one form.
-- [ ] Evaluate simple sums exactly in fixed point in `ui/controls/number_box.c`. Done when: 2+3*4 gives 14 and a malformed sum is refused. Cheaper substitute: no sums.
-- [ ] Step with hidden, inline and compact buttons, small and large in `ui/controls/number_box.c`. Done when: recorded scripts give equal values. Cheaper substitute: inline.
-- [ ] Keep to limits, or wrap, or overwrite invalid text in `ui/controls/number_box.c`. Done when: the three modes equal real WinUI. Cheaper substitute: limits only.
-- [ ] Return to the last good value and show the error state in `ui/controls/number_box.c`. Done when: typing abc restores the value. Cheaper substitute: keeping it.
-- [ ] Handle Up, Down, Page Up, Page Down, Enter and Escape in `ui/controls/number_box.c`. Done when: the script `reference/scripts/number_box.json` gives the events and focus real WinUI gives. Cheaper substitute: pointer only.
-- [ ] Give the automation peer in `ui/controls/number_box.c`: Spinner with RangeValue, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
-- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/number_box.c`. Done when: `tools/check_control.py number_box` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/number_box.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §5 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
+- [ ] Parse and format by the locale's number form in `ui/number.c`. Done when: the 60 texts of the recording are read as real WinUI reads them, and its 25 numbers written and 14 texts read in nine languages and six forms, 14 pairs in all; `otherwise` in `tests/test_number.py` names what is wanted for each that differs. Cheaper substitute: one form.
+- [ ] Evaluate simple sums exactly in decimals in `ui/number.c`. Done when: 2+3*4 gives 14, a malformed sum is refused, and the 63 sums of the recording give the numbers of real WinUI. Cheaper substitute: no sums.
+- [ ] Step with hidden, inline and compact buttons, small and large in `ui/controls/number_box.c`. Done when: the recorded presses, single and held for 2 and 3 seconds, give equal values, a held one at the same moments within 60 ms. Cheaper substitute: inline.
+- [ ] Keep to limits, or wrap, or overwrite invalid text in `ui/controls/number_box.c`. Done when: the cases `wraps`, `keeps_what_is_wrong` and `limits_change` of the recording are equal. Cheaper substitute: limits only.
+- [ ] Return to the last good value in `ui/controls/number_box.c`. Done when: typing abc restores the value, as recorded. WinUI has no error state for it, and there is none here: a program says what is wrong in the description. Cheaper substitute: keeping it.
+- [ ] Handle Up, Down, Page Up, Page Down, Enter, Escape and the wheel in `ui/controls/number_box.c`. Done when: the cases `keys` and `wheel` of the recording give the same number, text, caret, focus and events after every step. Cheaper substitute: pointer only.
+- [ ] Give the automation peer in `ui/controls/number_box.c`: Spinner with RangeValue, with name, state and inventory id. Done when: the case `told` of the recording and the peers of the 264 frames are equal in role, name, state, actions and value, for the box, its text and both buttons, each with its own id of `inventory.json`, but for the differences named above. Cheaper substitute: a name.
+- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/number_box.c`. Done when: `tools/check_control.py number_box` passes every point of the contract, `tests/test_control_number_box.py` presses both buttons with a finger at the edges of their 40 units, beside the text and in the pop-up, in both densities, and without animations each color is there at once. Cheaper substitute: left to right only.
+- [ ] Add the page `samples/gallery/number_box.c` and its rows in `reference/cases/number_box.json`. Done when: the page shows each state, and the job `live` of the Build of the commit under review is green with all 264 frames; a run here that skips them proves nothing. Cheaper substitute: a screenshot.
+- [ ] Answer each item of §5 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason, and `tools/check_roadmap.py` requires it. Cheaper substitute: a summary.
 - [ ] Commit: `controls: number box`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted, and GitHub's Build of the reviewed commit is green in every job: its job `live` holds all 264 frames against real WinUI, and neither a skipped test nor a missing case counts as passed.
 
 ## 11. Combo box
 

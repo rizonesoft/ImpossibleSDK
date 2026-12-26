@@ -1026,6 +1026,10 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 21, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
     {0, 1, 21, 0}, /* NavigationViewItemForegroundSelectedPressed */
     {0, 1, 68, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 34, 0}, /* NumberBoxPopupBackground */
+    {0, 1, 50, 0}, /* NumberBoxPopupBorderBrush */
+    {0, 1, 44, 0}, /* NumberBoxPopupIndicatorForeground */
+    {0, 1, 18, 0}, /* NumberBoxPopupSpinButtonBackground */
     {0, 1, 103, 0}, /* PersonPictureEllipseBadgeFillThemeBrush */
     {0, 1, 21, 0}, /* PersonPictureEllipseBadgeForegroundThemeBrush */
     {0, 1, 49, 0}, /* PersonPictureEllipseBadgeStrokeThemeBrush */
@@ -3015,6 +3019,10 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 20, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
     {0, 1, 20, 0}, /* NavigationViewItemForegroundSelectedPressed */
     {0, 1, 69, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 35, 0}, /* NumberBoxPopupBackground */
+    {0, 1, 59, 0}, /* NumberBoxPopupBorderBrush */
+    {0, 1, 45, 0}, /* NumberBoxPopupIndicatorForeground */
+    {0, 1, 18, 0}, /* NumberBoxPopupSpinButtonBackground */
     {0, 1, 104, 0}, /* PersonPictureEllipseBadgeFillThemeBrush */
     {0, 1, 20, 0}, /* PersonPictureEllipseBadgeForegroundThemeBrush */
     {0, 1, 50, 0}, /* PersonPictureEllipseBadgeStrokeThemeBrush */
@@ -5004,6 +5012,10 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 22, 0}, /* NavigationViewItemForegroundSelectedPointerOver */
     {0, 1, 22, 0}, /* NavigationViewItemForegroundSelectedPressed */
     {0, 1, 2, 0}, /* NavigationViewTopPaneBackground */
+    {0, 1, 8, 0}, /* NumberBoxPopupBackground */
+    {0, 1, 26, 0}, /* NumberBoxPopupBorderBrush */
+    {0, 1, 11, 0}, /* NumberBoxPopupIndicatorForeground */
+    {0, 1, 18, 0}, /* NumberBoxPopupSpinButtonBackground */
     {0, 1, 8, 0}, /* PersonPictureEllipseBadgeFillThemeBrush */
     {0, 1, 11, 0}, /* PersonPictureEllipseBadgeForegroundThemeBrush */
     {0, 1, 11, 0}, /* PersonPictureEllipseBadgeStrokeThemeBrush */
@@ -6551,6 +6563,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
     {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
     {2621440}, /* NavigationViewTopPaneHeight */
+    {655360, 0, 0, 0}, /* NumberBoxIconMargin */
+    {7864320}, /* NumberBoxMinWidth */
+    {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
+    {-1376256}, /* NumberBoxPopupHorizonalOffset */
+    {0, 0, 524288, 0}, /* NumberBoxPopupIndicatorMargin */
+    {1048576}, /* NumberBoxPopupShadowDepth */
+    {0, 0, 0, 0}, /* NumberBoxPopupSpinButtonBorderThickness */
+    {-1769472}, /* NumberBoxPopupVerticalOffset */
+    {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
     {2621440}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
@@ -7028,6 +7049,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
     {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
     {2621440}, /* NavigationViewTopPaneHeight */
+    {655360, 0, 0, 0}, /* NumberBoxIconMargin */
+    {7864320}, /* NumberBoxMinWidth */
+    {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
+    {-1376256}, /* NumberBoxPopupHorizonalOffset */
+    {0, 0, 524288, 0}, /* NumberBoxPopupIndicatorMargin */
+    {1048576}, /* NumberBoxPopupShadowDepth */
+    {0, 0, 0, 0}, /* NumberBoxPopupSpinButtonBorderThickness */
+    {-1769472}, /* NumberBoxPopupVerticalOffset */
+    {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
     {2621440}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
@@ -7505,6 +7535,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {655360, 0, 0, 0}, /* NavigationViewItemInnerHeaderMargin */
     {65536, 65536, 65536, 65536}, /* NavigationViewToggleBorderThickness */
     {2621440}, /* NavigationViewTopPaneHeight */
+    {655360, 0, 0, 0}, /* NumberBoxIconMargin */
+    {7864320}, /* NumberBoxMinWidth */
+    {65536, 65536, 65536, 65536}, /* NumberBoxPopupBorderThickness */
+    {-1376256}, /* NumberBoxPopupHorizonalOffset */
+    {0, 0, 524288, 0}, /* NumberBoxPopupIndicatorMargin */
+    {1048576}, /* NumberBoxPopupShadowDepth */
+    {131072, 131072, 131072, 131072}, /* NumberBoxPopupSpinButtonBorderThickness */
+    {-1769472}, /* NumberBoxPopupVerticalOffset */
+    {0, 65536, 65536, 65536}, /* NumberBoxSpinButtonBorderThickness */
     {524288, 524288, 524288, 524288}, /* OverlayCornerRadius */
     {2621440}, /* PaneToggleButtonHeight */
     {2621440}, /* PaneToggleButtonSize */
@@ -8700,6 +8739,10 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "NavigationViewItemForegroundSelectedPointerOver",
     "NavigationViewItemForegroundSelectedPressed",
     "NavigationViewTopPaneBackground",
+    "NumberBoxPopupBackground",
+    "NumberBoxPopupBorderBrush",
+    "NumberBoxPopupIndicatorForeground",
+    "NumberBoxPopupSpinButtonBackground",
     "PersonPictureEllipseBadgeFillThemeBrush",
     "PersonPictureEllipseBadgeForegroundThemeBrush",
     "PersonPictureEllipseBadgeStrokeThemeBrush",
@@ -9974,6 +10017,15 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "NavigationViewItemInnerHeaderMargin",
     "NavigationViewToggleBorderThickness",
     "NavigationViewTopPaneHeight",
+    "NumberBoxIconMargin",
+    "NumberBoxMinWidth",
+    "NumberBoxPopupBorderThickness",
+    "NumberBoxPopupHorizonalOffset",
+    "NumberBoxPopupIndicatorMargin",
+    "NumberBoxPopupShadowDepth",
+    "NumberBoxPopupSpinButtonBorderThickness",
+    "NumberBoxPopupVerticalOffset",
+    "NumberBoxSpinButtonBorderThickness",
     "OverlayCornerRadius",
     "PaneToggleButtonHeight",
     "PaneToggleButtonSize",

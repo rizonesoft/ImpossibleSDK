@@ -11,6 +11,7 @@
     python3 tools/winvm/live.py --calendar-trace FILE  what a real CalendarView does with the wheel, a finger, its arrows and the keys (reference/calendar_trace.json)
     python3 tools/winvm/live.py --text-trace FILE      what a real TextBox does with the keys, a mouse, a finger, the clipboard and a program (reference/text_trace.json)
     python3 tools/winvm/live.py --edit-trace FILE      the same box again: words in many scripts, marks and signs, limits, long runs of undo (reference/edit_trace.json)
+    python3 tools/winvm/live.py --number-trace FILE  what a real NumberBox holds after each text, key and press (reference/number_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -49,7 +50,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10, "number": 4}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):

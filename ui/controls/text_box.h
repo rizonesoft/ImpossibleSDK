@@ -87,6 +87,8 @@ struct im_text_box {
     bool is_enabled;
     bool flow_rtl;
     im_text_box_align align;   /* im_text_box_set_align */
+    im_fixed tail;             /* DIPs at the end of the box that another control fills, as the buttons of a NumberBox */
+    im_fixed clear_least;      /* DIPs that the clear button is wide at least */
     im_text_scope scope;       /* the host hears it when the box has the focus and can be written in */
     const char *header, *placeholder, *description; /* the program's own strings, ended by a NUL, or NULL */
 
@@ -208,6 +210,9 @@ bool im_text_box_set_align(im_text_box *tb, im_text_box_align align);
 
 /* Mirror it for a language that is written from right to left. */
 void im_text_box_set_rtl(im_text_box *tb, bool rtl);
+
+/* Leave so many DIPs free at the end of the box for another control, and make the clear button at least so wide. */
+void im_text_box_set_tail(im_text_box *tb, im_fixed tail, im_fixed clear_least);
 
 /* The user's text size, 16.16 (1.0 to 3.0). */
 void im_text_box_set_text_scale(im_text_box *tb, im_fixed scale);

@@ -85,7 +85,11 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON = 28,
     IM_ENGINE_TEMPLATE_INFO_BADGE = 29,
     IM_ENGINE_TEMPLATE_SCROLL_BAR = 37,
-    IM_ENGINE_TEMPLATE_CALENDAR_VIEW = 42
+    IM_ENGINE_TEMPLATE_CALENDAR_VIEW = 42,
+    IM_ENGINE_TEMPLATE_NUMBER_BOX_TEXT = 45,
+    IM_ENGINE_TEMPLATE_NUMBER_BOX_SPIN = 46,
+    IM_ENGINE_TEMPLATE_NUMBER_BOX_POPUP_SPIN = 47,
+    IM_ENGINE_TEMPLATE_NUMBER_BOX = 49
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */

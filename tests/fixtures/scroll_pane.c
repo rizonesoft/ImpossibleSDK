@@ -250,7 +250,7 @@ static int automation(void) {
     CHECK(im_scroll_pane_create_peer(&p, &tree, IM_PEER_NONE, &view) == IM_PEER_OK && im_scroll_pane_create_peer(&p, &tree, IM_PEER_NONE, &again) == IM_PEER_OK && view == again);
     CHECK(im_peer_get_children(&tree, view, bars, 4, &count) == IM_PEER_OK && count == 2);
     /* A value that a screen reader sets is where the view is, at once. */
-    CHECK(im_peer_range_set_value(&tree, bars[Y], D(300)) == IM_PEER_OK && offset(&p, Y) == D(300));
+    CHECK(im_peer_range_set_value(&tree, bars[Y], im_number_make(300, 0)) == IM_PEER_OK && offset(&p, Y) == D(300));
     CHECK(im_peer_get_children(&tree, bars[Y], parts, 8, &count) == IM_PEER_OK && count == 5);
     CHECK(im_scroll_view_bar_rect(&p.view, Y).right > 0);
     im_scroll_pane_step(&p, 10);
@@ -347,7 +347,7 @@ static int endings_of_a_pane(void) {
             case DISABLE: im_scroll_pane_set_enabled(&p, false, 10); break;
             case MIRROR: im_scroll_pane_set_rtl(&p, true, 10); break;
             case GO: (void)im_scroll_pane_scroll_to(&p, 0, D(600), 0u, 10); break;
-            case VALUE: (void)im_peer_range_set_value(&tree, bars[Y], D(600)); break;
+            case VALUE: (void)im_peer_range_set_value(&tree, bars[Y], im_number_make(600, 0)); break;
             case PRESS: (void)im_peer_invoke(&tree, parts[4]); break;
             }
             doomed = NULL;
@@ -423,7 +423,7 @@ static int ways(gallery_scroll *page, const im_appearance *look) {
             CHECK(key(p, 0x22, now));
         } else if (way == READER) {
             im_peer_id bar = p->bars[Y].peer_id;
-            CHECK(bar && im_peer_range_set_value(&page->peers, bar, D(300)) == IM_PEER_OK && offset(p, Y) == D(300));
+            CHECK(bar && im_peer_range_set_value(&page->peers, bar, im_number_make(300, 0)) == IM_PEER_OK && offset(p, Y) == D(300));
         } else {
             const im_scroll_bar_part part = way == ARROW ? IM_SCROLL_BAR_SMALL_INCREASE : way == THUMB ? IM_SCROLL_BAR_THUMB : IM_SCROLL_BAR_LARGE_INCREASE;
             send(p, IM_INPUT_POINTER_MOVE, 200, 200, now);

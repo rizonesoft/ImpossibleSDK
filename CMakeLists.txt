@@ -64,7 +64,7 @@ impossible_add_test_program(png-tests CONSOLE TIER 0 SOURCES tests/fixtures/png_
 impossible_add_test_program(write-tests CONSOLE TIER 0 SOURCES tests/fixtures/write_tests.c)
 impossible_add_program(unicode-tests CONSOLE TIER 0 SOURCES tests/fixtures/unicode_tests.c)
 
-impossible_add_test_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c samples/gallery/title_bar.c samples/gallery/menu.c samples/gallery/info_badge.c samples/gallery/content_dialog.c samples/gallery/scroll_view.c samples/gallery/calendar_view.c samples/gallery/text_box.c)
+impossible_add_test_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c samples/gallery/title_bar.c samples/gallery/menu.c samples/gallery/info_badge.c samples/gallery/content_dialog.c samples/gallery/scroll_view.c samples/gallery/calendar_view.c samples/gallery/text_box.c samples/gallery/number_box.c)
 target_include_directories(control-shots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 impossible_add_test_program(calendar-walk CONSOLE TIER 2 SOURCES tests/fixtures/calendar_walk.c samples/gallery/buttons.c samples/gallery/scroll.c samples/gallery/calendar_view.c samples/gallery/text_box.c)
 target_include_directories(calendar-walk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

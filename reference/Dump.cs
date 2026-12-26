@@ -62,6 +62,9 @@ public sealed class AutomationNode
     public string? ExpandState { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsRaw { get; set; }
+    /// <summary>The number of a peer that has one, NaN for none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Value { get; set; }
     public List<string> Patterns { get; set; } = new();
     public RectDto Rect { get; set; } = new();
     public List<AutomationNode> Children { get; set; } = new();
@@ -441,6 +444,9 @@ public static class Dump
             Rect = rect,
         };
         if ((calendar || badge) && !peer.IsControlElement()) node.IsRaw = true;
+
+        if (peer.GetPattern(PatternInterface.RangeValue) is Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider range)
+            node.Value = range.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
         if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer))
         {

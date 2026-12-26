@@ -206,7 +206,8 @@ static bool move_to(im_scroll_bar *c, im_fixed value, bool tell_app, bool *out_c
     tell(c, &t);
     if (c->peer_tree) {
         im_peer_event e = {.kind = IM_PEER_EVENT_PROPERTY_CHANGED, .peer = c->peer_id,
-                           .property = IM_PEER_PROP_RANGE_VALUE, .old_int = old, .new_int = value};
+                           .property = IM_PEER_PROP_RANGE_VALUE, .old_number = im_number_of_fixed(old),
+                           .new_number = im_number_of_fixed(value)};
         (void)im_peer_raise_event(c->peer_tree, &e);
         if (!t.ended) (void)tell_parts(c);
     }
@@ -727,16 +728,18 @@ static im_peer_result range_get(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     const im_scroll_bar *c = ctx;
     (void)tree;
     (void)peer;
-    *out = (im_peer_range_info){.value = c->value, .minimum = c->minimum, .maximum = c->maximum,
-                                .small_change = c->small_change, .large_change = c->large_change,
+    *out = (im_peer_range_info){.value = im_number_of_fixed(c->value), .minimum = im_number_of_fixed(c->minimum),
+                                .maximum = im_number_of_fixed(c->maximum), .small_change = im_number_of_fixed(c->small_change),
+                                .large_change = im_number_of_fixed(c->large_change),
                                 .is_read_only = !c->is_enabled};
     return IM_PEER_OK;
 }
 
-static im_peer_result range_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_fixed value) {
+static im_peer_result range_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_number number) {
     im_scroll_bar *c = ctx;
     (void)tree;
     (void)peer;
+    const im_fixed value = im_number_to_fixed(number);
     if (value < c->minimum || value > c->maximum) return IM_PEER_ERR_OUT_OF_RANGE;
     im_fixed old = c->value;
     c->value = value; /* the tree itself tells its clients */

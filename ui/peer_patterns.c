@@ -275,7 +275,7 @@ im_peer_result im_peer_range_get(im_peer_tree *tree, im_peer_id id, im_peer_rang
     return r;
 }
 
-static im_peer_result im_peer_range_set_value_impl(im_peer_tree *tree, im_peer_id id, im_fixed value) {
+static im_peer_result im_peer_range_set_value_impl(im_peer_tree *tree, im_peer_id id, im_number value) {
     im_peer_slot *slot = NULL;
     im_peer_result r = resolve_pattern(tree, id, IM_PAT_RANGE_VALUE, true, &slot);
     if (r != IM_PEER_OK) return r;
@@ -290,21 +290,24 @@ static im_peer_result im_peer_range_set_value_impl(im_peer_tree *tree, im_peer_i
     ops = slot->pattern_ops;
     ctx = slot->pattern_ctx;
     if (info.is_read_only || (slot->state_flags & IM_PEER_STATE_READONLY) != 0u) return IM_PEER_ERR_READONLY;
-    if (value < info.minimum || value > info.maximum) return IM_PEER_ERR_OUT_OF_RANGE;
+    if (value.none || (!info.minimum.none && im_number_compare(value, info.minimum) < 0) ||
+        (!info.maximum.none && im_number_compare(value, info.maximum) > 0)) return IM_PEER_ERR_OUT_OF_RANGE;
     r = ops->range_set_value(tree, id, ctx, value);
     if (r == IM_PEER_OK && !im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
     if (r == IM_PEER_OK) {
         im_peer_range_info after;
         im_peer_memzero(&after, sizeof(after));
-        if (ops->range_get(tree, id, ctx, &after) == IM_PEER_OK && after.value != info.value) {
-            im_peer_emit_prop_int(tree, id, IM_PEER_PROP_RANGE_VALUE, (int64_t)info.value, (int64_t)after.value);
+        if (ops->range_get(tree, id, ctx, &after) == IM_PEER_OK && im_number_compare(after.value, info.value) != 0) {
+            const im_peer_event ev = {.kind = IM_PEER_EVENT_PROPERTY_CHANGED, .peer = id, .property = IM_PEER_PROP_RANGE_VALUE,
+                                      .old_number = info.value, .new_number = after.value};
+            (void)im_peer_raise_event(tree, &ev);
             if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
         }
     }
     return r;
 }
 
-im_peer_result im_peer_range_set_value(im_peer_tree *tree, im_peer_id id, im_fixed value) {
+im_peer_result im_peer_range_set_value(im_peer_tree *tree, im_peer_id id, im_number value) {
     if (!tree) return IM_PEER_ERR_INVALID;
     im_peer_dispatch_enter(tree);
     im_peer_result r = im_peer_range_set_value_impl(tree, id, value);

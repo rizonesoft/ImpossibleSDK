@@ -205,6 +205,8 @@ void im_uia_dip_rect_to_screen(const im_uia_bridge *bridge, im_rect dip, struct 
 bool im_uia_screen_to_dip(const im_uia_bridge *bridge, double sx, double sy, im_fixed *out_x, im_fixed *out_y);
 bool im_uia_double_to_fixed(double v, im_fixed *out_fx);
 double im_uia_fixed_to_double(im_fixed fx);
+bool im_uia_double_to_number(double v, im_number *out);
+double im_uia_number_to_double(im_number v, double none);
 
 /* Vtables exported by src/uia_fragment.c and src/uia_patterns.c */
 extern const IRawElementProviderFragmentVtbl     g_im_uia_fragment_vtbl;

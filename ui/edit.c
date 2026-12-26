@@ -47,14 +47,19 @@ bool im_edit_init(im_edit *e, im_allocator alloc) {
     return true;
 }
 
-/* Whoever is asking the caller's rule learns that the text it asked about is no more. */
+/* Whoever is asking the caller's rule learns that the text or the selection it asked about is no more. */
 static void overtake(im_edit *e) {
     if (e->overtaken) *e->overtaken = true;
     e->overtaken = NULL;
 }
 
-void im_edit_destroy(im_edit *e) {
+static void overtake_text(im_edit *e) {
+    e->turn++;
     overtake(e);
+}
+
+void im_edit_destroy(im_edit *e) {
+    overtake_text(e);
     if (e->text) e->alloc.free(e->alloc.ctx, e->text, e->text_cap);
     if (e->steps) e->alloc.free(e->alloc.ctx, e->steps, e->step_cap * sizeof *e->steps);
     if (e->changes) e->alloc.free(e->alloc.ctx, e->changes, e->change_cap * sizeof *e->changes);
@@ -257,7 +262,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     e->kept = kept;
     if (!fits) return IM_EDIT_NO_MEMORY;
 
-    overtake(e);
+    overtake_text(e);
     drop_undone(e);
     if (!(join && e->open && e->step_count)) {
         if (e->step_count == IM_EDIT_STEPS) drop_oldest(e);
@@ -351,7 +356,10 @@ im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len) {
     if (len == e->len) {
         uint32_t i = 0u;
         while (i < e->len && utf8[i] == e->text[i]) i++;
-        if (i == e->len) return IM_EDIT_SAME;
+        if (i == e->len) {
+            e->turn++;
+            return IM_EDIT_SAME;
+        }
     }
     im_edit_result done = change(e, 0u, e->len, as_it_is(e, utf8, len), false, 0u, 0u);
     if (done == IM_EDIT_CHANGED || done == IM_EDIT_SAME) {
@@ -414,7 +422,7 @@ bool im_edit_can_redo(const im_edit *e) { return e->step_done < e->step_count; }
 im_edit_result im_edit_undo(im_edit *e) {
     e->cut = false;
     if (e->read_only || !im_edit_can_undo(e)) return IM_EDIT_SAME;
-    overtake(e);
+    overtake_text(e);
     uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
     const im_edit_step *step = &e->steps[--e->step_done];
     for (uint32_t i = end; i-- > step->first;) {
@@ -430,7 +438,7 @@ im_edit_result im_edit_undo(im_edit *e) {
 im_edit_result im_edit_redo(im_edit *e) {
     e->cut = false;
     if (e->read_only || !im_edit_can_redo(e)) return IM_EDIT_SAME;
-    overtake(e);
+    overtake_text(e);
     const im_edit_step *step = &e->steps[e->step_done++];
     uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
     for (uint32_t i = step->first; i < end; i++) {

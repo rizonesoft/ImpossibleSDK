@@ -309,10 +309,10 @@ static int automation(void) {
     im_peer_info info;
     CHECK(im_peer_get_info(tree, id, &info) == IM_PEER_OK && info.role == IM_ROLE_SCROLLBAR);
     im_peer_range_info range;
-    CHECK(im_peer_range_get(tree, id, &range) == IM_PEER_OK && range.maximum == D(300) && range.small_change == D(10) &&
-          range.large_change == D(100) && !range.is_read_only);
-    CHECK(im_peer_range_set_value(tree, id, D(75)) == IM_PEER_OK && b.value == D(75) && told == 1);
-    CHECK(im_peer_range_set_value(tree, id, D(301)) != IM_PEER_OK && b.value == D(75));
+    CHECK(im_peer_range_get(tree, id, &range) == IM_PEER_OK && im_number_compare(range.maximum, im_number_make(300, 0)) == 0 && im_number_compare(range.small_change, im_number_make(10, 0)) == 0 &&
+          im_number_compare(range.large_change, im_number_make(100, 0)) == 0 && !range.is_read_only);
+    CHECK(im_peer_range_set_value(tree, id, im_number_make(75, 0)) == IM_PEER_OK && b.value == D(75) && told == 1);
+    CHECK(im_peer_range_set_value(tree, id, im_number_make(301, 0)) != IM_PEER_OK && b.value == D(75));
     /* What WinUI's own tree holds under the bar: a button at each end, the track on both sides of the thumb, and the thumb. */
     static const char *const said[5] = {"Vertical Small Decrease", "Vertical Large Decrease", "Vertical Thumb",
                                         "Vertical Large Increase", "Vertical Small Increase"};
@@ -352,7 +352,7 @@ static int automation(void) {
     for (int i = 0; i < 5; ++i)
         CHECK(im_peer_get_info(tree, parts[i], &info) == IM_PEER_OK && !(info.effective_state_flags & IM_PEER_STATE_ENABLED));
     CHECK(im_peer_invoke(tree, parts[0]) != IM_PEER_OK && im_peer_invoke(tree, parts[3]) != IM_PEER_OK && b.value == D(75));
-    CHECK(im_peer_range_set_value(tree, id, D(10)) != IM_PEER_OK && b.value == D(75));
+    CHECK(im_peer_range_set_value(tree, id, im_number_make(10, 0)) != IM_PEER_OK && b.value == D(75));
     im_scroll_bar_destroy(&b);
     CHECK(im_peer_get_info(tree, id, &info) != IM_PEER_OK && !b.peer_tree);
     CHECK(im_peer_get_info(tree, parts[4], &info) != IM_PEER_OK);
@@ -554,7 +554,7 @@ static int listeners(void) {
             case MODE: im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_TOUCH_INDICATOR, 0); break;
             case DISABLE: im_scroll_bar_set_enabled(&b, false, 0); break;
             case MIRROR: im_scroll_bar_set_rtl(&b, true); break;
-            case AUTOMATION_VALUE: said = im_peer_range_set_value(&tree, id, D(200)); break;
+            case AUTOMATION_VALUE: said = im_peer_range_set_value(&tree, id, im_number_make(200, 0)); break;
             case AUTOMATION_PRESS: said = im_peer_invoke(&tree, parts[4]); break;
             }
             doomed = NULL;

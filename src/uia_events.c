@@ -1,5 +1,6 @@
 /* Impossible SDK: Windows UI Automation event bridge (property, structure, focus, notification). Tier 1. */
 #include "uia_internal.h"
+#include <math.h>
 #include <string.h>
 
 static SAFEARRAY *make_bounds_safearray(const im_uia_bridge *b, im_rect dip) {
@@ -245,8 +246,8 @@ void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEX
             new_v.vt = VT_BOOL; new_v.boolVal = ev->new_int ? VARIANT_TRUE : VARIANT_FALSE;
             break;
         case IM_PEER_PROP_RANGE_VALUE:
-            old_v.vt = VT_R8; old_v.dblVal = im_uia_fixed_to_double((im_fixed)ev->old_int);
-            new_v.vt = VT_R8; new_v.dblVal = im_uia_fixed_to_double((im_fixed)ev->new_int);
+            old_v.vt = VT_R8; old_v.dblVal = im_uia_number_to_double(ev->old_number, NAN);
+            new_v.vt = VT_R8; new_v.dblVal = im_uia_number_to_double(ev->new_number, NAN);
             break;
         case IM_PEER_PROP_BOUNDING_RECT:
             old_v.parray = make_bounds_safearray(b, ev->old_bounds);

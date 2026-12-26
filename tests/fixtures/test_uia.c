@@ -118,7 +118,8 @@ typedef struct uia_fixture {
     uint32_t text_target_end;
     bool text_scrolled_into_view;
     im_peer_text_run text_runs[30];
-    im_fixed range_val;
+    im_number range_val;
+    bool range_open; /* no limits */
     im_peer_expand_state expand_state;
     bool sel0;
     bool sel1;
@@ -245,17 +246,17 @@ static im_peer_result cb_range_get(im_peer_tree *t, im_peer_id id, void *ctx, im
     (void)t; (void)id;
     uia_fixture *f = (uia_fixture *)ctx;
     out->value = f->range_val;
-    out->minimum = 0;
-    out->maximum = 100 * IM_ONE;
-    out->small_change = 1 * IM_ONE;
-    out->large_change = 10 * IM_ONE;
+    out->minimum = im_number_make(0, 0);
+    out->maximum = im_number_make(1, 2);
+    if (f->range_open) out->minimum = out->maximum = im_number_none();
+    out->small_change = im_number_make(1, 0);
+    out->large_change = im_number_make(1, 1);
     out->is_read_only = false;
     return IM_PEER_OK;
 }
-static im_peer_result cb_range_set(im_peer_tree *t, im_peer_id id, void *ctx, im_fixed v) {
+static im_peer_result cb_range_set(im_peer_tree *t, im_peer_id id, void *ctx, im_number v) {
     (void)t; (void)id;
     uia_fixture *f = (uia_fixture *)ctx;
-    if (v < 0 || v > 100 * IM_ONE) return IM_PEER_ERR_OUT_OF_RANGE;
     f->range_val = v;
     return IM_PEER_OK;
 }
@@ -611,7 +612,7 @@ static bool fixture_init(uia_fixture *f) {
     memset(f, 0, sizeof(*f));
     strcpy(f->value_buf, "hello");
     strcpy(f->password_buf, "TopSecret42!");
-    f->range_val = 20 * IM_ONE;
+    f->range_val = im_number_make(20, 0);
     f->expand_state = IM_EXPAND_COLLAPSED;
     f->sel0 = true;
     f->scroll_h = 0;
@@ -2570,9 +2571,33 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
     IUIAutomationRangeValuePattern *rp = NULL;
     IUIAutomationElement_GetCurrentPatternAs(el_rng, UIA_RangeValuePatternId, &IID_IUIAutomationRangeValuePattern, (void **)&rp);
     hr = IUIAutomationRangeValuePattern_SetValue(rp, 75.0);
-    if (FAILED(hr) || f->range_val != 75 * IM_ONE) { fprintf(stderr, "RangeValue SetValue failed\n"); goto done; }
+    if (FAILED(hr) || im_number_compare(f->range_val, im_number_make(75, 0))) { fprintf(stderr, "RangeValue SetValue failed\n"); goto done; }
     hr = IUIAutomationRangeValuePattern_SetValue(rp, 250.0);
-    if (SUCCEEDED(hr) || f->range_val != 75 * IM_ONE) { fprintf(stderr, "RangeValue out-of-range not rejected\n"); goto done; }
+    if (SUCCEEDED(hr) || im_number_compare(f->range_val, im_number_make(75, 0))) { fprintf(stderr, "RangeValue out-of-range not rejected\n"); goto done; }
+    f->range_open = true;
+    static const struct { double wanted; int64_t digits; int32_t power; } numbers[] = {
+        {0.1, 1, -1}, {-1234567.891, -1234567891, -3}, {40000.0, 4, 4}, {1e-12, 1, -12}, {5e30, 5, 30}, {0.0, 0, 0}, {123456789012345.0, 123456789012345, 0},
+        {1000000000000001.0, 1000000000000001, 0}, {-9007199254740991.0, -9007199254740991, 0}, {144115188075855872.0, 144115188075855872, 0}, {123456789.1234567, 1234567891234567, -7},
+        {0.30000000000000004, 30000000000000004, -17}, {1.0 / 3.0, 3333333333333333, -16}, {8796093022208.5, 87960930222085, -1}, {9.999999999999999e39, 9999999999999999, 24}, {1e23, 1, 23}, {4.9e-20, 49, -21},
+    };
+    for (size_t i = 0; i < sizeof numbers / sizeof *numbers; i++) {
+        double back = -1.0;
+        hr = IUIAutomationRangeValuePattern_SetValue(rp, numbers[i].wanted);
+        if (FAILED(hr) || im_number_compare(f->range_val, im_number_make(numbers[i].digits, numbers[i].power)) ||
+            FAILED(IUIAutomationRangeValuePattern_get_CurrentValue(rp, &back)) || back != numbers[i].wanted) {
+            fprintf(stderr, "RangeValue %.17g came as %lld e%d and went as %.17g\n", numbers[i].wanted, (long long)f->range_val.digits, (int)f->range_val.power, back);
+            goto done;
+        }
+    }
+    double least = 0.0, most = 0.0, nothing = 0.0;
+    f->range_val = im_number_none();
+    if (FAILED(IUIAutomationRangeValuePattern_get_CurrentMinimum(rp, &least)) || FAILED(IUIAutomationRangeValuePattern_get_CurrentMaximum(rp, &most)) ||
+        FAILED(IUIAutomationRangeValuePattern_get_CurrentValue(rp, &nothing)) || least > -1.7e308 || most < 1.7e308 || nothing == nothing) {
+        fprintf(stderr, "RangeValue without limits or a value: %g %g %g\n", least, most, nothing);
+        goto done;
+    }
+    f->range_open = false;
+    f->range_val = im_number_make(75, 0);
     IUIAutomationRangeValuePattern_Release(rp);
     IUIAutomationElement_Release(el_rng);
 

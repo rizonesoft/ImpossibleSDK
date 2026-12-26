@@ -70,6 +70,7 @@ typedef struct im_edit {
     bool cut;  /* max_length left something out of the last edit */
     bool open; /* what is typed next belongs to the last step */
     bool *overtaken; /* while the rule is asked: set by what changes the text or the selection, or ends the edit */
+    uint32_t turn;   /* another one each time that a text is typed, brought in or set, the same letters too */
 } im_edit;
 
 /* Begin with an empty text of one line. False without memory. */

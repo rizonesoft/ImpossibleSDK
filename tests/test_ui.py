@@ -4513,6 +4513,16 @@ class Drawing(unittest.TestCase):
             kv = [k for k in kv if not k.startswith("ctrl_h=")] + [f"ctrl_h={props['Margin'][1]}"]  # as high as it wants, below that
             kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
                        f"many_lines={int(props.get('AcceptsReturn', False))}", f"wrap={int(props.get('TextWrapping') == 'Wrap')}"])
+        if ctrl_kind == "NumberBox":
+            value = props.get("Value")
+            kv = [k for k in kv if not k.startswith(("ctrl_h=", "text="))] + [f"ctrl_h={props['Margin'][1]}", f"text={'' if value is None else value}"]
+            kv.extend([f"header={_esc(props.get('Header', ''))}", f"description={_esc(props.get('Description', ''))}",
+                       f"spin={('Hidden', 'Compact', 'Inline').index(props.get('SpinButtonPlacementMode', 'Hidden'))}",
+                       f"show_clear={int(props.get('InnerState') == 'ButtonVisible')}",
+                       f"box_focused={int(props.get('InnerState', '').startswith('Focused'))}",
+                       f"box_pointer={1 if props.get('InnerState') == 'PointerOver' else {'PointerOver': 2, 'Pressed': 3}.get(props.get('SpinState'), 0)}",
+                       f"text_percent={round(props.get('FontSize', 14) * 100 / 14)}", f"show_popup={int('PopupInPlace' in props)}",
+                       f"box_disabled={int(not props.get('IsEnabled', True))}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):
@@ -4600,6 +4610,86 @@ class Drawing(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
         self.drawn_frames("text_box", 15 * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+
+    def test_every_number_box_frame_is_drawn(self):
+        from number_window import CASES, DUMP, state_matrix
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        self.drawn_frames("number_box", CASES * 3, DUMP, "text_dump=1", state_matrix, "font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf"))
+
+    def test_each_wrong_peer_of_a_number_box_is_told(self):
+        from number_window import PEER, check_peers
+
+        def real(kind, name, pattern, on=True):
+            return {"ControlType": kind, "Name": name, "AutomationId": "", "IsEnabled": on, "Patterns": [pattern], "Value": "7.5"}
+        theirs = [real("Spinner", "Width", "RangeValue"), real("Edit", "Width", "Value"), real("Button", "Delete", "Invoke"),
+                  real("Button", "Increase", "Invoke"), real("Button", "Decrease", "Invoke")]
+        ours = [[17, 1 << 3, 1, -1, 75, b"Width", b"controls:NumberBox", b""], [5, 1 << 2 | 1 << 19, 1, 0, 0, b"Width", b"controls:TextBox", b"7.5"],
+                [1, 1, 1, 0, 0, b"Increase", b"controls:RepeatButton", b""], [1, 1, 1, 0, 0, b"Decrease", b"controls:RepeatButton", b""]]
+        spec = {"id": "x", "state": "Normal", "properties": {"Header": "Width", "SpinButtonPlacementMode": "Inline"}}
+
+        def check(spec, ours, theirs=theirs, text="7.5"):
+            check_peers(spec, b"".join(PEER.pack(*peer) for peer in ours), theirs, text)
+        check(spec, ours)
+        nothing = [0, 0, 0, 0, 0, b"", b"", b""]
+        none = [{**theirs[0], "Value": "NaN"}, *theirs[1:]]
+        check(spec, [[17, 1 << 3, 1, 1000, 0, *ours[0][5:]], [*ours[1][:7], b""], *ours[2:]], none, "")
+        for i, field, wrong in ((0, 3, 0), (0, 3, 1000), (0, 4, 76), (1, 7, b"7"), (2, 7, b"7.5")):
+            with self.subTest(value=wrong, peer=i), self.assertRaises(AssertionError):
+                check(spec, [[*p[:field], wrong, *p[field + 1:]] if n == i else p for n, p in enumerate(ours)])
+        with self.assertRaises(AssertionError):
+            check(spec, ours, none)
+        with self.assertRaises(AssertionError):
+            check(spec, ours, text="8")
+        check({**spec, "properties": {"Header": "Width"}}, [*ours[:2], nothing, nothing], theirs[:2])
+        off, at_its_least = [*ours[:3], [1, 1, 0, *ours[3][3:]]], [*theirs[:4], real("Button", "Decrease", "Invoke", False)]
+        check(spec, off, at_its_least)
+        for wrong in ((off, theirs), (ours, at_its_least)):  # a button that can be pressed there and not here, and the other way round
+            with self.assertRaises(AssertionError):
+                check(spec, *wrong)
+        for i in range(4):
+            for j, wrong in ((0, 3), (1, 1 << 9), (2, 0), (5, b"Other"), (6, b"controls:Other")):
+                with self.subTest(peer=i, field=j), self.assertRaises(AssertionError):
+                    check(spec, [[*peer[:j], wrong, *peer[j + 1:]] if n == i else peer for n, peer in enumerate(ours)])
+        for i in (0, 1, 3, 4):
+            with self.subTest(gone=i), self.assertRaises(AssertionError):
+                check(spec, ours, theirs[:i] + theirs[i + 1:])
+        with self.assertRaises(AssertionError):
+            check(spec, [*ours[:3], nothing])
+
+    def test_only_a_shadow_is_left_out_of_a_number_box_frame(self):
+        """WinUI's picture of the pop-up has no shadow. What stands under ours is compared all the same, and so is the translucent line at the
+        edge of the pop-up, which has the shadow beside it under it."""
+        from number_window import without_shadow
+        width, height, spec = 64, 56, {"scale": 1}
+        places = {"PopupContentRoot": ([10, 10, 46, 46], None), "shadow": ([5, 5, 51, 51], None)}
+        line, wrong_line = (180, 200, 220), (120, 133, 147)
+
+        def frame(dark, *other, edge=line):
+            rows = [[(200, 220, 240, 255) if x < 48 else (0, 0, 0, 255) for x in range(width)] for _ in range(height)]
+            for y in range(5, 51):
+                for x in range(5, 51):
+                    deep = min(x - 10, 45 - x, y - 10, 45 - y)
+                    if deep > 0:
+                        rows[y][x] = (250, 250, 250, 255)
+                    else:
+                        rows[y][x] = (*(round(c * (1 - dark)) for c in (edge if deep == 0 else rows[y][x][:3])), 255)
+            for x, y, color in other:
+                rows[y][x] = (*color, 255)
+            return bytes(c for row in rows for pixel in row for c in pixel)
+
+        def differ(own, places=places):
+            mixed = without_shadow(spec, places, width, real, own)
+            return [(i // 4 % width, i // 4 // width) for i in range(0, len(real), 4) if max(abs(a - b) for a, b in zip(real[i:i + 3], mixed[i:i + 3])) > 1]
+        real = frame(0)
+        self.assertEqual(differ(frame(0.1)), [])
+        self.assertEqual([at for at in differ(frame(0.3)) if 18 < at[0] < 38 or 18 < at[1] < 38], [])
+        for x, y, color in ((7, 7, (160, 176, 100)), (7, 7, (240, 240, 240)), (7, 7, (20, 22, 24)), (49, 7, (30, 30, 30)), (30, 30, (200, 200, 200)),
+                            (2, 2, (160, 176, 192)), (60, 54, (9, 9, 9)), (30, 10, wrong_line), (10, 30, (250, 250, 250)), (45, 30, (162, 180, 100))):
+            self.assertEqual(differ(frame(0.1, (x, y, color))), [(x, y)], color)
+        for edge in (wrong_line, (250, 250, 250), (200, 220, 240)):  # too dark, as if there were none on either side
+            self.assertGreaterEqual(len(differ(frame(0.1, edge=edge))), 4 * 20, edge)
+        self.assertEqual(without_shadow(spec, {}, width, real, frame(0.2)), frame(0.2))
 
     def test_a_text_box_frame_with_a_fault_is_told(self):
         """The comparison with WinUI's frame, on frames that are made here: blocks for letters, and each fault in one of them."""
@@ -12460,7 +12550,7 @@ static im_peer_result fc_val_ro(im_peer_tree *t, im_peer_id id, void *c, bool *r
 static im_peer_result fc_range_get(im_peer_tree *t, im_peer_id id, void *c, im_peer_range_info *o) {
     (void)t; (void)id; *o = ((fake_ctrl *)c)->range; return IM_PEER_OK;
 }
-static im_peer_result fc_range_set(im_peer_tree *t, im_peer_id id, void *c, im_fixed v) {
+static im_peer_result fc_range_set(im_peer_tree *t, im_peer_id id, void *c, im_number v) {
     (void)t; (void)id; ((fake_ctrl *)c)->range.value = v; return IM_PEER_OK;
 }
 static im_peer_result fc_expand(im_peer_tree *t, im_peer_id id, void *c) {
@@ -12616,7 +12706,7 @@ int main(void) {
     /* 1. All 19+1 UIA patterns + refusal checks. */
     fake_ctrl fc;
     memset(&fc, 0, sizeof(fc));
-    fc.range = (im_peer_range_info){50 * IM_ONE, 0, 100 * IM_ONE, 5 * IM_ONE, 10 * IM_ONE, false};
+    fc.range = (im_peer_range_info){im_number_make(50, 0), im_number_make(0, 0), im_number_make(100, 0), im_number_make(5, 0), im_number_make(10, 0), false};
     fc.win = (im_peer_window_info){true, false, true, false, IM_WINDOW_VISUAL_NORMAL, IM_WINDOW_INTERACTION_READY_FOR_USER_INTERACTION};
     fc.xform = (im_peer_transform_info){true, true, false};
     strcpy(fc.value, "hello");
@@ -12642,8 +12732,8 @@ int main(void) {
     fc.readonly = true;
     CHECK(im_peer_set_value(&pt, p, "blocked", 7) == IM_PEER_ERR_READONLY && strcmp(fc.value, "world") == 0, "SetValue readonly refused");
     fc.readonly = false;
-    CHECK(im_peer_range_set_value(&pt, p, 75 * IM_ONE) == IM_PEER_OK && fc.range.value == 75 * IM_ONE, "RangeValue");
-    CHECK(im_peer_range_set_value(&pt, p, 150 * IM_ONE) == IM_PEER_ERR_OUT_OF_RANGE, "RangeValue out of range");
+    CHECK(im_peer_range_set_value(&pt, p, im_number_make(75, 0)) == IM_PEER_OK && im_number_compare(fc.range.value, im_number_make(75, 0)) == 0, "RangeValue");
+    CHECK(im_peer_range_set_value(&pt, p, im_number_make(150, 0)) == IM_PEER_ERR_OUT_OF_RANGE, "RangeValue out of range");
     CHECK(im_peer_expand(&pt, p) == IM_PEER_OK && fc.expand == IM_EXPAND_EXPANDED, "Expand");
     CHECK(im_peer_collapse(&pt, p) == IM_PEER_OK && fc.expand == IM_EXPAND_COLLAPSED, "Collapse");
     im_peer_selection_info si;

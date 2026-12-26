@@ -41,6 +41,10 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON == (int)IM_TEMPLATE_HYPE
 _Static_assert((int)IM_ENGINE_TEMPLATE_INFO_BADGE == (int)IM_TEMPLATE_INFO_BADGE, "template id mismatch: INFO_BADGE");
 _Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_BAR == (int)IM_TEMPLATE_SCROLL_BAR, "template id mismatch: SCROLL_BAR");
 _Static_assert((int)IM_ENGINE_TEMPLATE_CALENDAR_VIEW == (int)IM_TEMPLATE_CALENDAR_VIEW, "template id mismatch: CALENDAR_VIEW");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_TEXT == (int)IM_TEMPLATE_NUMBER_BOX_TEXT, "template id mismatch: NUMBER_BOX_TEXT");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_SPIN, "template id mismatch: NUMBER_BOX_SPIN");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX_POPUP_SPIN == (int)IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN, "template id mismatch: NUMBER_BOX_POPUP_SPIN");
+_Static_assert((int)IM_ENGINE_TEMPLATE_NUMBER_BOX == (int)IM_TEMPLATE_NUMBER_BOX, "template id mismatch: NUMBER_BOX");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
