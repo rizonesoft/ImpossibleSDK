@@ -40,10 +40,16 @@ class Probe(unittest.TestCase):
         self.assertEqual(self.probe(dotnet_exe="echo '8.0.400 [C:\\dotnet]'"), 1)
         self.assertEqual(self.probe(dotnet_exe="exit 0"), 1)
 
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are shell scripts, and Windows needs no probe")
+class ProbeTime(unittest.TestCase):
+    alone = "it measures how soon the probe answers"
+    probe = Probe.probe
+
     def test_it_answers_before_the_plan_stops_it(self):
         began = time.monotonic()
-        self.assertEqual(self.probe(python_exe="exec /bin/sleep 280", dotnet_exe="exec /bin/sleep 280"), 1)
-        self.assertLess(time.monotonic() - began, 200)  # far from both, so a busy machine changes nothing
+        self.assertEqual(self.probe(python_exe="exec /bin/sleep 20", dotnet_exe="exec /bin/sleep 20"), 1)
+        self.assertLess(time.monotonic() - began, 10)
 
 
 class ClaudeOpusProbe(unittest.TestCase):

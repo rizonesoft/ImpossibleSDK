@@ -553,6 +553,7 @@ class Site(unittest.TestCase):
 
 class Answers(unittest.TestCase):
     """What tools/site/web.py makes of an answer that has no end."""
+    alone = "it measures how soon it gives up"
 
     def test_an_answer_without_an_end_is_none(self):
         import http.server

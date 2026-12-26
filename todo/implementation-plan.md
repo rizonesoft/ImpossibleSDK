@@ -307,7 +307,7 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 15 | Checklist items: 77
+Sections: 15 | Checklist items: 78
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -324,7 +324,7 @@ Sections: 15 | Checklist items: 77
 | [ ]    | D08 T01 §12 | Release archive                                       | windows-host                  | 6     |
 | [x]    | D08 T01 §14 | Shared Windows capture helper for WSL test runners    | windows-host                  | 3     |
 | [ ]    | D08 T01 §15 | Bound serialized supervisor error payload to PIPE_BUF | none                          | 2     |
-| [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 4     |
+| [ ]    | D08 T01 §18 | The shares of a Build follow its measured times       | none                          | 5     |
 | [ ]    | D08 T01 §19 | The cache lets old copies of the SDK go               | none                          | 4     |
 
 ### Phase 7: Platform for outside toolkits
@@ -374,4 +374,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 142/310 verified sections, 69 ready to run now.
 
-Checklist: 920/2236 items completed (includes Commit items).
+Checklist: 920/2237 items completed (includes Commit items).

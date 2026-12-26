@@ -170,7 +170,7 @@ class Pin(unittest.TestCase):
         self.stop(holder)
         self.assertEqual({name for name, copy in copies.items() if not copy.is_dir()}, {"old"})
         self.assertEqual([p for p in (*(o / "file" for o in others), elsewhere / "file", self.cache / "sdk-file", copies["noticed"] / "tools/__pycache__/mine", made) if not p.exists()], [])
-        self.assertEqual({*self.cache.glob(".gone-*")}, {*others[2:4]})
+        self.assertEqual({p for p in self.cache.glob(".gone-*") if p.is_dir()}, {*others[2:4]})
         self.assertIn(copies["edited"].name, said)
         self.assertIn("its files are not those of its commit", said)
         self.assertEqual((self.take(old)[0] / "file").read_text(), "commit 0")  # it comes back, and by then nobody holds the other
@@ -228,17 +228,14 @@ class Pin(unittest.TestCase):
         for folder in stays:
             (folder / "sub").mkdir(parents=True, exist_ok=True)
             (folder / "sub/file").write_text("mine")
-        note = self.cache / f"{copies[3].name}.used"
         if os.name != "nt":
             elsewhere = Path(self.temp.name, "elsewhere")
             app_build.shutil.move(gone / copies[2].name, elsewhere)
             (gone / copies[2].name).symlink_to(elsewhere)
             stays.add(gone / copies[2].name)
-            note.symlink_to(elsewhere / "note")
-        (Path(self.temp.name, "elsewhere/note") if os.name != "nt" else note).write_text("mine")
         self.let_go()
         self.assertEqual(set(gone.iterdir()), stays)
-        self.assertEqual([p.read_text() for p in (note, *(folder / "sub/file" for folder in stays if not folder.is_symlink()))], ["mine"] * 4)
+        self.assertEqual([(folder / "sub/file").read_text() for folder in stays if not folder.is_symlink()], ["mine"] * 3)
         self.assertTrue(copies[3].is_dir())
         self.assertFalse(app_build._note(copies[0]).exists())
 
@@ -251,17 +248,46 @@ class Pin(unittest.TestCase):
         self.assertEqual([(old / "file").read_text(), app_build._note(old).stat().st_mtime, list((self.cache / app_build.OWN / "gone").iterdir())], ["commit 0", was, []])
 
     @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
-    def test_nothing_is_kept_through_a_link(self):
+    def test_nothing_is_kept_or_deleted_through_a_link(self):
         old, new = self.commits(2)
+        copy = self.take(old)[0]
         elsewhere = Path(self.temp.name, "elsewhere")
         elsewhere.mkdir()
-        self.cache.mkdir(exist_ok=True)
-        (self.cache / app_build.OWN).symlink_to(elsewhere)
-        with contextlib.redirect_stderr(io.StringIO()) as said:
-            copy = app_build.sdk_at(old, self.sdk, self.cache)
-        self.addCleanup(app_build.shutil.rmtree, copy.parent)
-        self.assertEqual(([*elsewhere.iterdir()], copy.parent == self.cache), ([], False))
-        self.assertIn("is a link", said.getvalue())
+        (elsewhere / "note").write_text("mine")
+        os.utime(elsewhere / "note", (1, 1))
+        own, note = self.cache / app_build.OWN, app_build._note(copy)
+        for what, link, to in (("the folder", own, elsewhere), ("what is deleted", own / "gone", self.cache), ("a note", note, elsewhere / "note")):
+            with self.subTest(what), contextlib.redirect_stderr(io.StringIO()):
+                if link == note:
+                    note.unlink()
+                else:
+                    app_build.shutil.rmtree(link)
+                link.symlink_to(to)
+                one = app_build.sdk_at(old, self.sdk, self.cache)
+                app_build.atexit.unregister(app_build.shutil.rmtree)
+                self.addCleanup(app_build.shutil.rmtree, one.parent)
+                self.assertNotEqual(one.parent, self.cache)
+                self.let_go() if link == note else None
+                self.assertEqual([p.name for p in elsewhere.iterdir()], ["note"])
+                self.assertEqual([(copy / "file").read_text(), (elsewhere / "note").read_text(), (elsewhere / "note").stat().st_mtime], ["commit 0", "mine", 1])
+                link.unlink()
+                (own / "gone").mkdir(parents=True, exist_ok=True)
+
+    def test_a_copy_that_another_version_of_this_tool_uses_stays(self):
+        """Programs with other versions of the SDK share the cache. Since 380a0a480 they lock and note at these places."""
+        old, new = self.commits(2)
+        copy = self.take(old)[0]
+        self.take(new)
+        self.age(copy, 30)
+        with open(self.cache / f"sdk-{old}.used", "ab") as note:
+            if os.name != "nt":
+                import fcntl
+                fcntl.flock(note, fcntl.LOCK_SH)
+            self.let_go()
+            self.assertTrue(copy.is_dir())
+        self.let_go()
+        self.assertFalse(copy.is_dir())
+        self.assertTrue((self.cache / ".sdk-copies.lock").is_file())
 
     def test_a_cache_is_cleaned_once_a_day_without_a_new_copy(self):
         old, new = self.commits(2)

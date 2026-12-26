@@ -10592,9 +10592,10 @@ class PointerAndGestureTests(unittest.TestCase):
             self.assertIn("POPUP_MOUSE 0", tf.stdout, tf.stdout)
             self.assertIn("POPUP_CANCEL_SEQ DOWN:0 DOWN:1 CANCEL:0 MOVE:1 UP:1", tf.stdout, tf.stdout)
             self.assertIn("POPUP_CANCEL_MOUSE 0", tf.stdout, tf.stdout)
-            # Regression: boundary-crossing step + slightly underdamped spring (k=230, c=30, zeta ~ 0.989)
-            # must match BOTH real WinUI 3 InteractionTracker CI captures (15ms crossing at v=607.6 and
-            # 30ms delayed crossing at v=666.67) from independently established initial conditions
+            # Regression: boundary-crossing step + slightly underdamped spring (k=223, c=29, zeta ~ 0.971)
+            # must match every kind of real WinUI 3 InteractionTracker capture (15ms crossing at v=607.6,
+            # 30ms delayed crossing at v=666.67, and v=685.71 from Build 51868944289, whose spring of k=230, c=30
+            # was 2.09 DIPs off, and from two of eight recordings of one run of the test machine) from independently established initial conditions
             # (start_pos=2000.0, t=0) within 2.0 DIPs at every instant.
             winui_bounce_captures = (
                 (
@@ -10606,6 +10607,21 @@ class PointerAndGestureTests(unittest.TestCase):
                     666.67,
                     [30, 77, 127, 188, 251, 299, 392, 441, 502, 565],
                     [2019.943, 2031.42, 2026.99, 2016.16, 2006.95, 2003.9, 2000.63, 2000.17, 1999.98, 2000.0],
+                ),
+                (
+                    685.71,
+                    [14, 66, 123, 201, 264, 311, 374, 456, 505, 562],
+                    [2010.42, 2024.909, 2021.321, 2010.239, 2004.13, 2002.232, 2000.611, 2000.057, 1999.976, 2000.0],
+                ),
+                (
+                    685.71,
+                    [16, 81, 144, 192, 255, 320, 383, 431, 495, 559],
+                    [2010.865, 2025.272, 2018.626, 2011.534, 2005.504, 2001.899, 2000.613, 2000.176, 1999.996, 2000.0],
+                ),
+                (
+                    685.71,
+                    [16, 80, 143, 191, 254, 318, 382, 430, 493, 557],
+                    [2010.518, 2025.034, 2018.5, 2011.468, 2005.478, 2001.892, 2000.612, 2000.177, 1999.996, 2000.0],
                 ),
             )
             for bvel, dts, wvals in winui_bounce_captures:

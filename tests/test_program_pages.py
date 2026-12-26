@@ -1403,11 +1403,18 @@ class Facts(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual([field for field, _ in self.faults(**change)], [where])
         self.assertEqual(self.faults(highlights=["64 squares, and 3.5 seconds for each"]), [])
+        self.assertEqual([field for field, _ in app_json.validate_data({**MANIFEST, "page": []}, tiers=[0, 1])], ["page"])
+
+
+class FactsTime(unittest.TestCase):
+    alone = "it measures how long an address takes"
+    faults = Facts.faults
+
+    def test_readme_a_long_address_is_judged_at_once(self):
         began = time.monotonic()  # each of these once took longer the longer it was, without an end
         for address in ("https://" + "a" * 180, "https://a.co/" + "a" * 180 + "!", "https://a.co/" + "a." * 90 + "!"):
             self.assertEqual([field for field, _ in self.faults(address=address)], ["page.address"])
         self.assertLess(time.monotonic() - began, 5)
-        self.assertEqual([field for field, _ in app_json.validate_data({**MANIFEST, "page": []}, tiers=[0, 1])], ["page"])
 
 
 class Family(unittest.TestCase):

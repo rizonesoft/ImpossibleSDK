@@ -395,24 +395,6 @@ class Verdict(unittest.TestCase):
         self.assertEqual(len(set(homes)), 3)
         self.assertEqual([home for home in homes if home.exists()], [])
 
-    def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
-        def wait():
-            for _ in range(28000):
-                time.sleep(0.01)
-        program = mock.Mock(waits=[], **{"open.side_effect": wait})
-        begun = time.monotonic()
-
-        def started(command, home, image):
-            end = time.monotonic() + 1  # the time runs out in here
-            while time.monotonic() < end:
-                time.sleep(0.01)
-            return program
-        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
-                mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
-            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
-        program.close.assert_called_once_with()
-        self.assertLess(time.monotonic() - begun, 200)  # far from both, so a busy machine changes nothing
-
     def test_a_program_that_does_not_end_keeps_no_folder(self):
         program, homes = mock.Mock(waits=[], **{"open.side_effect": limits.NotMeasured("enough"), "close.side_effect": subprocess.TimeoutExpired("x", 10)}), []
         with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
@@ -483,6 +465,28 @@ class Verdict(unittest.TestCase):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
                     mock.patch("private_desktop._wsl_to_win", str), self.assertRaises(limits.NotMeasured):
                 limits.measure(FIXTURE)
+
+
+class VerdictTime(unittest.TestCase):
+    alone = "it measures how soon a program is ended"
+
+    def test_time_that_runs_out_while_a_program_starts_still_ends_it(self):
+        def wait():
+            for _ in range(500):
+                time.sleep(0.01)
+        program = mock.Mock(waits=[], **{"open.side_effect": wait})
+        begun = time.monotonic()
+
+        def started(command, home, image):
+            end = time.monotonic() + 1  # the time runs out in here
+            while time.monotonic() < end:
+                time.sleep(0.01)
+            return program
+        with mock.patch("private_desktop.require_private_job"), mock.patch("ctypes.WinDLL", create=True), mock.patch.object(limits, "on_a_share", return_value=False), \
+                mock.patch.object(limits, "Program", side_effect=started), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([str(ROOT / "README.md")], "time", limits.LIMITS, 0.2), 2)
+        program.close.assert_called_once_with()
+        self.assertLess(time.monotonic() - begun, 4)
 
 
 @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")

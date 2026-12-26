@@ -337,18 +337,6 @@ class PosixRunTreeTests(unittest.TestCase):
                     except ProcessLookupError:
                         pass
 
-    def test_blocking_stdin_respects_posix_timeout(self):
-        t0 = time.monotonic()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            private_desktop.run(
-                [sys.executable, "-c", "import time; time.sleep(30)"],
-                input=b"X" * (2 * 1024 * 1024),
-                timeout=0.5,
-                capture_output=True,
-                force_private=False,
-            )
-        self.assertLess(time.monotonic() - t0, 5.0, "blocking stdin write defeated POSIX timeout")
-
     def test_multibyte_utf8_text_capture_respects_byte_limit(self):
         import io
         dest: list = []
@@ -374,6 +362,23 @@ class PosixRunTreeTests(unittest.TestCase):
         # Oversized invalid path must raise OSError cleanly without deadlocking the status pipe.
         with self.assertRaises(OSError):
             windows_capture.run_tree(["/" + "a" * 100000], timeout=3.0, check=False, capture_output=True)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX run_tree process-group tests run on Linux/WSL")
+class PosixTimeoutTests(unittest.TestCase):
+    alone = "it measures how soon a time limit ends a program"
+
+    def test_blocking_stdin_respects_posix_timeout(self):
+        t0 = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            private_desktop.run(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                input=b"X" * (2 * 1024 * 1024),
+                timeout=0.5,
+                capture_output=True,
+                force_private=False,
+            )
+        self.assertLess(time.monotonic() - t0, 5.0, "blocking stdin write defeated POSIX timeout")
 
 
 @unittest.skipUnless(os.name == "nt" or windows_capture.is_wsl(), "Windows execution tests run on Windows and WSL")

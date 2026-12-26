@@ -39,7 +39,8 @@ SDK = Path(__file__).resolve().parents[1]
 KEEP = 7 * 24 * 3600  # seconds for which the cache keeps a copy of the SDK that no build takes
 AT_ONCE = 10  # how many old copies go at a time, since a build waits for it
 DAY = 24 * 3600  # seconds after which a cache is cleaned, also when no copy is new
-OWN = ".sdk-copies"  # the folder of a cache with all that is kept about its copies: the lock, the time of the last cleaning, a note for each, and what is deleted
+LOCK = ".sdk-copies.lock"  # like the notes, where every version of this tool looks, since programs with several of them share a cache
+OWN = ".sdk-copies"  # the folder of a cache with what is being deleted, and the time of the last cleaning
 _held = []  # the open notes of the copies that this process uses
 
 
@@ -54,13 +55,15 @@ def pinned(program):
 
 
 def _note(copy):
-    """The file whose time is that of the last build that took this copy. It is not in the copy, which has the files of its commit only."""
-    return copy.parent / OWN / f"{copy.name}.used"
+    """The file beside a copy whose time is that of the last build that took it. It is not in the copy, which has the files of its commit only."""
+    return copy.with_name(f"{copy.name}.used")
 
 
 def _take(copy):
     """Note that a build uses this copy now, and hold the note until this process and the ones that it hands the note to end, however they end.
     The caller has the lock of the cache. False when the note cannot be held: then nothing keeps another build from deleting the copy."""
+    if _note(copy).is_symlink():
+        return False
     try:
         held = open(_note(copy), "ab")  # Windows removes no file that Python has open
     except OSError:
@@ -119,11 +122,12 @@ def _files(archive):
 @contextlib.contextmanager
 def _alone(cache):
     """Hold the lock under which copies are made, taken and deleted. Gives False where there is none to have."""
-    lock = bootstrap._DirLock(cache / OWN / "lock", allow_readonly=True)
+    lock = bootstrap._DirLock(cache / LOCK, allow_readonly=True)
     try:
-        (cache / OWN).mkdir(exist_ok=True)
-        if (cache / OWN).resolve() != cache.resolve() / OWN:
-            raise ValueError(f"{cache / OWN} is a link")
+        for folder in (OWN, f"{OWN}/gone"):
+            (cache / folder).mkdir(exist_ok=True)
+            if (cache / folder).resolve() != cache.resolve() / folder:
+                raise ValueError(f"{cache / folder} is a link")
         lock.__enter__()
     except (OSError, ValueError) as error:
         print(f"note: the copies of the SDK cannot be locked: {error}", file=sys.stderr)
@@ -158,7 +162,6 @@ def _copies(cache, sdk):
 def _delete(copy):
     """Delete a copy that nobody has. It moves away in one step, so that no build finds a part of it."""
     gone = copy.parent / OWN / "gone"
-    gone.mkdir(exist_ok=True)
     copy.rename(gone / copy.name)
     _note(copy).unlink()
     shutil.rmtree(gone / copy.name)
@@ -176,6 +179,8 @@ def _let_go(cache, sdk):
                 if _is_whole(left, _files(_archive(left.name[4:], sdk)), part=True):
                     shutil.rmtree(left)
         for copy in _copies(cache, sdk):
+            if _note(copy).is_symlink():
+                continue
             if not _note(copy).is_file():  # from before there were notes: its time begins now
                 _note(copy).touch()
             noted.append((_note(copy).stat().st_mtime, copy))

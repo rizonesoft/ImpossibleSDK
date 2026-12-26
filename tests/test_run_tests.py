@@ -30,6 +30,19 @@ def note(name, seconds):
 """
 
 
+def measures_time(text):
+    """The classes of a test file that hold how long something took against less than a minute, and have no mark to run alone."""
+    found = []
+    for kind in (node for node in ast.parse(text).body if isinstance(node, ast.ClassDef)):
+        if any(isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "alone" for node in kind.body):
+            continue
+        for call in ast.walk(kind):
+            if isinstance(call, ast.Call) and ast.unparse(call.func) in ("self.assertLess", "self.assertLessEqual") and isinstance(call.args[1], ast.Constant) \
+                    and call.args[1].value < 60 and re.fullmatch(r"[\w.]*time\.\w+\(\) - \w+", ast.unparse(call.args[0])):
+                found.append(kind.name)
+    return found
+
+
 def short_limits(source):
     """Lines that give a tool or a program less than HANG seconds, where to run out of time is not what is tested."""
     tree, expected = ast.parse(source), set()
@@ -57,6 +70,13 @@ class Limits(unittest.TestCase):
         found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
                  for line in short_limits(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
+
+    def test_a_class_that_measures_time_runs_alone(self):
+        found = [f"{path.name}: {name}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
+                 for name in measures_time(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], 'give the class an alone = "it measures ..."')
+        for limit, body, says in (("began, 5", "", ["T"]), ("began, 5.0", "", ["T"]), ("began, 60", "", []), ("began, 5", '    alone = "it measures time"\n', [])):
+            self.assertEqual(measures_time(f"class T:\n{body}    def test_it(self):\n        self.assertLess(time.monotonic() - {limit})\n"), says)
 
     def test_a_limit_that_is_the_subject_of_a_test_may_be_short(self):
         self.assertEqual(short_limits("subprocess.run(x, timeout=30)\nprivate_desktop.run(x, timeout=300)\n"), [1])
