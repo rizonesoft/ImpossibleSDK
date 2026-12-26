@@ -2280,6 +2280,7 @@ class TemplateCompiler(unittest.TestCase):
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
             "Path": "using:Microsoft.UI.Xaml.Shapes",
+            "Popup": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Geometry": "using:Microsoft.UI.Xaml.Media",
             "RectangleGeometry": "using:Microsoft.UI.Xaml.Media",
             "Transform": "using:Microsoft.UI.Xaml.Media",
@@ -3642,7 +3643,7 @@ class ReferenceHarness(unittest.TestCase):
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
                                "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
-                               "CalendarViewDayItem", "TextBlock")
+                               "CalendarViewDayItem", "TextBlock", "NumberBox")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -4793,13 +4794,14 @@ class Drawing(unittest.TestCase):
             width, height = round(120 * scale), round(60 * scale)
             places = {"BorderElement": [[10, 20, 110, 52]] * 2, "ContentElement": [[14, 24, 100, 48]] * 2}
 
-            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40):
+            def frame(letters=((16, 28), (26, 36), (38, 40)), down=0, line=120, text=40, button=(103, 109)):
                 rows = [[(240, 240, 240, 255)] * width for _ in range(height)]
 
                 def fill(left, top, right, bottom, color):
                     for y in range(round(top * scale), round(bottom * scale)):
                         rows[y][round(left * scale):round(right * scale)] = [(color, color, color, 255)] * (round(right * scale) - round(left * scale))
                 fill(10, 20, 110, 52, 252)
+                fill(button[0], 26, button[1], 46, 60)
                 for i in range(int(scale + .5)):  # as thick as our own lines are
                     rows[round(52 * scale) - 1 - i][round(10 * scale):round(110 * scale)] = [(line, line, line, 255)] * round(100 * scale)
                 for left, right in letters:
@@ -4811,10 +4813,14 @@ class Drawing(unittest.TestCase):
                 if scale == 1.5:  # enlarged: the line of 1.5 pixels is a whole one and a half one
                     y = round(52 * scale) - 2
                     real[y * width * 4:(y + 1) * width * 4] = bytes(c for x in range(width) for c in ((186, 186, 186, 255) if 15 <= x < 165 else (240, 240, 240, 255)))
+                    for y in range(39, 69):  # and a button that begins at an odd unit begins in the middle of a pixel
+                        for x, color in ((154, 156), (163, 156)):
+                            real[(y * width + x) * 4:(y * width + x) * 4 + 3] = bytes((color,) * 3)
                 check_text_frame({"id": "x", "scale": scale, "theme": "Light", "flow_direction": "LeftToRight", "properties": {}}, places, width, bytes(real), own)
             check(frame())
             for name, own in {"a letter gone": frame(((16, 28), (26, 36))), "other letters": frame(((16, 26), (28, 38), (38, 40))),
-                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100)}.items():
+                              "too low": frame(down=3), "no line": frame(line=252), "a pale line": frame(line=200), "pale": frame(text=100),
+                              "no button": frame(button=(103, 103)), "a button aside": frame(button=(101, 107))}.items():
                 with self.subTest(scale=scale, fault=name), self.assertRaises(AssertionError):
                     check(own)
 
@@ -11304,7 +11310,7 @@ class HostEngineInterface(unittest.TestCase):
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
             "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
-            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
+            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c", "number.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
             "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
@@ -11524,6 +11530,29 @@ class ControlsContractTests(unittest.TestCase):
             time.sleep(4)
             self.assertFalse(late.exists(), "a process that the tests started outlives them")
 
+    def test_the_tests_of_a_control_end_with_the_proof(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            tests, ran = Path(folder, "test_control_four.py"), Path(folder, "ran")
+            tests.write_text("import unittest\nclass T(unittest.TestCase):\n"
+                             f"    def setUp(self): open({str(ran)!r}, 'a').write(self._testMethodName[-1])\n"
+                             "    def test_a(self): pass\n"
+                             "    def test_b(self):\n        with self.subTest(1): self.fail()\n"
+                             "    def test_c(self): self.fail()\n"
+                             "    def test_d(self): pass\n", encoding="utf-8")
+
+            def run(**until):
+                ran.write_text("")
+                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
+                self.assertEqual((ok, skipped, errors), (True, 0, 0))
+                return ran.read_text(), "".join(sorted(name[-1] for name in passed)), "".join(sorted(name[-1] for name in failed))
+            self.assertEqual(run(), ("abcd", "ad", "bc"))
+            self.assertEqual(run(until_failed="ab"), ("ab", "a", "b"))  # c and d are not said to have passed
+            self.assertEqual(run(until_failed="cd"), ("abc", "a", "bc"))
+            self.assertEqual(run(until_passed="bd"), ("abcd", "ad", "bc"))
+            self.assertEqual(run(until_passed="a"), ("a", "a", ""))
+
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")
 
@@ -11713,7 +11742,7 @@ class ControlsContractTests(unittest.TestCase):
             for ui_hdr in (ROOT / "ui").glob("*.h"):
                 shutil.copy2(ui_hdr, tr / "ui" / ui_hdr.name)
             shutil.copy2(ROOT / "ui" / "template_data.c", tr / "ui" / "template_data.c")
-            for peer_c in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c"):
+            for peer_c in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c"):
                 shutil.copy2(ROOT / "ui" / peer_c, tr / "ui" / peer_c)
 
             r_new = subprocess.run(
@@ -11900,7 +11929,7 @@ class ControlsContractTests(unittest.TestCase):
                     'im_sample_widget_init(&ctl); return (ctl.visual_state == 0 && ctl.activated_count == 0) ? 0 : 1; }\n',
                     encoding="utf-8",
                 )
-                peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c")]
+                peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c")]
                 r_ic = subprocess.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ic.returncode, 0, r_ic.stdout + r_ic.stderr)

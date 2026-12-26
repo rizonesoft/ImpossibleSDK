@@ -111,6 +111,14 @@ bool im_shape_contains(im_rect shape, im_radii radii, im_fixed x, im_fixed y);
    honoring surface->layers clips, group opacity, and active offscreen layers. */
 void im_fill_argb(im_surface *surface, im_rect shape, im_radii radii, uint32_t argb);
 
+/* In a contrast theme Windows draws text, and a sign that is a letter of a font, in the colour of text or of text that is
+   disabled, whatever the control asked for (Application.HighContrastAdjustment). In other themes the ink is what it was. */
+uint32_t im_text_ink(const im_surface *surface, uint32_t argb, bool enabled);
+
+/* And it lays a plate of the window's colour under it, out to whole pixels, so that it can be read on any ground. The place
+   is that of the text, in device pixels. Nothing is drawn in other themes. */
+void im_text_plate(im_surface *surface, im_rect text);
+
 /* Edges are smoothed. Adjacent corner radii that exceed their shared edge are
    partitioned proportionally along that edge, matching WinUI's geometry rule. */
 void im_fill(im_surface *surface, im_rect shape, im_radii radii, enum im_brush_id brush);

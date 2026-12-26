@@ -826,24 +826,14 @@ bool im_button_next_delay_ms(const im_button *btn, uint32_t now_ms, uint32_t *ou
     return has;
 }
 
-/* In a contrast theme Windows draws text on a plate of the window's colour, in the colour of text or of links, so that
-   it can be read on any ground. It snaps the plate outwards to whole pixels. */
-static void draw_plate(im_surface *surface, im_rect text) {
-    text.left &= ~(IM_ONE - 1);
-    text.top &= ~(IM_ONE - 1);
-    text.right = (text.right + IM_ONE - 1) & ~(IM_ONE - 1);
-    text.bottom = (text.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
-    im_fill_argb(surface, text, (im_radii){ 0, 0, 0, 0 }, surface->palette.slot[IM_SLOT_COLOR_WINDOW]);
-}
-
 /* The text of a button from left on, in the middle of the room, with the plate of a contrast theme and the line under a link. */
 static void draw_text(const im_button *btn, im_surface *surface, im_allocator alloc, const im_text_layout *layout, const im_text_style *style,
                       im_fixed left, im_rect bounds) {
     const bool contrast = surface->palette.theme == IM_CONTRAST;
     im_fixed y = btn_whole(bounds.top + (bounds.bottom - bounds.top - layout->height) / 2);
-    if (contrast && layout->line_count > 0u) {
+    if (layout->line_count > 0u) {
         const im_fixed from = left + layout->lines[0].x;
-        draw_plate(surface, (im_rect){ from, y, from + layout->lines[0].width, y + layout->height });
+        im_text_plate(surface, (im_rect){ from, y, from + layout->lines[0].width, y + layout->height });
     }
     (void)im_text_layout_draw(surface, alloc, layout, style, left, y);
     if (btn->kind == IM_BUTTON_KIND_HYPERLINK && layout->line_count > 0u &&

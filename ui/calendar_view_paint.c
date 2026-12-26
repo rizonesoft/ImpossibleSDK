@@ -51,25 +51,10 @@ static im_fixed text_size_of(const im_calendar_view *ctl, const im_surface *s, i
     return device((im_fixed)(((int64_t)size * ctl->text_scale) >> 16), s->scale);
 }
 
-/* In a contrast theme Windows draws text in the colour of text, or of text that is disabled, whatever the control asked for, and lays a plate of
-   the window's colour under it, out to whole pixels, so that it can be read on any ground (Application.HighContrastAdjustment). */
-static uint32_t adjusted(const im_surface *s, uint32_t ink, bool enabled) {
-    return s->palette.theme == IM_CONTRAST ? s->palette.slot[enabled ? IM_SLOT_COLOR_WINDOW_TEXT : IM_SLOT_COLOR_DISABLED_TEXT] : ink;
-}
-
-/* Nor is anything half there: what a contrast theme shows at all it shows in full (ShouldOverrideRenderOpacity). */
+/* Nothing is half there: what a contrast theme shows at all it shows in full (ShouldOverrideRenderOpacity). */
 static im_fixed shown_by(const im_surface *s, im_fixed opacity) {
     if (opacity <= 0) return 0;
     return opacity >= IM_ONE || s->palette.theme == IM_CONTRAST ? IM_ONE : opacity;
-}
-
-static void draw_plate(im_surface *s, im_rect r) {
-    if (s->palette.theme != IM_CONTRAST) return;
-    r.left &= ~(IM_ONE - 1);
-    r.top &= ~(IM_ONE - 1);
-    r.right = (r.right + IM_ONE - 1) & ~(IM_ONE - 1);
-    r.bottom = (r.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
-    im_fill_argb(s, r, (im_radii){0}, s->palette.slot[IM_SLOT_COLOR_WINDOW]);
 }
 
 typedef enum text_place { TEXT_MIDDLE, TEXT_TOP } text_place;
@@ -94,7 +79,7 @@ static bool write_line(const im_calendar_view *ctl, im_surface *s, const im_font
     }
     if (para.line_count) {
         const im_fixed from = (im_fixed)(box.left + para.lines[0].x);
-        draw_plate(s, (im_rect){from, (im_fixed)y, (im_fixed)(from + para.lines[0].width), (im_fixed)(y + para.height)});
+        im_text_plate(s, (im_rect){from, (im_fixed)y, (im_fixed)(from + para.lines[0].width), (im_fixed)(y + para.height)});
     }
     /* A line that is lower than its font has the room below its letters all the same. */
     if (style.line_height) y += style.line_height - im_font_scale_units(font, font->metrics.ascent - font->metrics.descent, px);
@@ -195,7 +180,7 @@ static bool write_item(const im_calendar_view *ctl, im_surface *s, im_calendar_z
     const bool days = zoom == IM_CALENDAR_ZOOM_MONTH;
     const im_fixed *margin = im_value(&s->palette, days ? IM_VALUE_CalendarViewDayItemMargin : IM_VALUE_CalendarViewMonthYearItemMargin);
     const im_fixed size = *im_value(&s->palette, days ? IM_VALUE_CalendarViewDayItemFontSize : IM_VALUE_CalendarViewMonthYearItemFontSize), scale = s->scale;
-    const uint32_t ink = adjusted(s, ink_of(s, ink_for(i)), i->enabled);
+    const uint32_t ink = im_text_ink(s, ink_of(s, ink_for(i)), i->enabled);
     char text[IM_CALENDAR_NAME_MAX];
     im_rect box = grown(r, -line_width(s, 1));
     if (days) box.bottom -= snapped(device(4 * IM_ONE, scale));
@@ -282,7 +267,7 @@ static bool draw_zoom(const im_calendar_view *ctl, im_surface *s, im_calendar_zo
             const uint32_t ink = im_engine_states_sample_color(&ctl->sm, name, "Foreground", now_ms, ink_of(s, IM_BRUSH_CalendarViewForeground));
             const im_rect box = pixels(s, im_calendar_view_weekday_rect(ctl, column));
             ok = write_line(ctl, s, ctl->fonts.semibold, im_type_ramp(IM_TYPE_CAPTION)->font_size, box, TEXT_MIDDLE, IM_PARA_ALIGN_CENTER,
-                            im_calendar_names_get(ctl->names, IM_CALENDAR_WEEKDAY_SHORT + (ctl->first_weekday + column) % 7), adjusted(s, ink, ctl->is_enabled));
+                            im_calendar_names_get(ctl->names, IM_CALENDAR_WEEKDAY_SHORT + (ctl->first_weekday + column) % 7), im_text_ink(s, ink, ctl->is_enabled));
         }
     const im_rect clip = pixels(s, im_calendar_view_viewport(ctl, zoom));
     if (!ok || clip.right <= clip.left || clip.bottom <= clip.top || !im_calendar_view_seen(ctl, zoom, &first, &last)) return ok;
@@ -336,7 +321,7 @@ static bool draw_arrow(const im_calendar_view *ctl, im_surface *s, im_rect r, bo
     const im_fixed size = text_size_of(ctl, s, *im_value(&s->palette, IM_VALUE_CalendarViewNavigationButtonFontSize));
     const int64_t x = r.left + (int64_t)(r.right - r.left) / 2, top = snapped(r.top + (r.bottom - r.top - size) / 2);
     im_path_seg segs[ARROW_SEGS] = {0};
-    draw_plate(s, (im_rect){(im_fixed)(x - size / 2), (im_fixed)top, (im_fixed)(x + size / 2), (im_fixed)(top + size)});
+    im_text_plate(s, (im_rect){(im_fixed)(x - size / 2), (im_fixed)top, (im_fixed)(x + size / 2), (im_fixed)(top + size)});
     for (int i = 0; i < ARROW_SEGS; i++) {
         im_fixed at[3][2];
         for (int k = 0; k < 3; k++) {
@@ -360,7 +345,7 @@ static bool draw_button(const im_calendar_view *ctl, im_surface *s, im_calendar_
     im_stroke_argb(s, r, round_by(radius), one, im_engine_states_sample_color(sm, "Text", "BorderBrush", now_ms, ink_of(s, IM_BRUSH_CalendarViewNavigationButtonBorderBrush)));
     /* At rest the three have the Foreground of the view, whatever their own resources say. */
     uint32_t ink = im_engine_states_sample_color(sm, "Text", "Foreground", now_ms, ink_of(s, IM_BRUSH_CalendarViewForeground));
-    ink = adjusted(s, ink, im_calendar_view_part_enabled(ctl, part));
+    ink = im_text_ink(s, ink, im_calendar_view_part_enabled(ctl, part));
     if (!header) return draw_arrow(ctl, s, r, part == IM_CALENDAR_PART_NEXT, ink);
     char text[2 * IM_CALENDAR_NAME_MAX + 8];
     (void)im_calendar_view_header(ctl, text, sizeof text);

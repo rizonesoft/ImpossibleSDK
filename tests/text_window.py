@@ -100,11 +100,20 @@ def cells(ink, size, side, aside):
             yield (x, y), of(x, y), min(near), max(near)
 
 
+def beside(frame, other, width, x, y):
+    """Whether a pixel of one frame lies between those that touch its place in the other. What stands there is at most a pixel aside then."""
+    height = len(other) // 4 // width
+    at = (y * width + x) * 4
+    near = [other[(b * width + a) * 4:][:3] for b in range(max(y - 1, 0), min(y + 2, height)) for a in range(max(x - 1, 0), min(x + 2, width))]
+    return all(min(p[c] for p in near) - 10 <= frame[at + c] <= max(p[c] for p in near) + 10 for c in range(3))
+
+
 def check_text_frame(spec, places, width, real, own):
     """Outside of the texts the frame is WinUI's. Inside, where only the antialiasing of the glyphs may differ, there is as much ink
     and it begins and ends at the same places, and so it is in each cell of 4 by 4 units, moved by a pixel at most, or by 2 where
     WinUI's frame is enlarged and its texts begin at whole units; one that ends at the right begins up to a whole unit before ours there. Each
-    line of the border is as strong as there; at 150 and 300 percent it stands a little aside."""
+    line of the border is as strong as there; at 150 and 300 percent it stands a little aside. In the frame that is enlarged to 150 percent what
+    begins at an odd unit begins in the middle of a pixel, and on a screen, as here, at a whole one."""
     cid, scale = spec["id"], spec["scale"]
     if len(real) != len(own) or not real:
         raise AssertionError(f"{cid}: {len(own)} bytes, WinUI has {len(real)}")
@@ -149,7 +158,8 @@ def check_text_frame(spec, places, width, real, own):
         row, own_row = real[y * width * 4:(y + 1) * width * 4], own[y * width * 4:(y + 1) * width * 4]
         if row != own_row:
             wrong += sum(1 for x in range(width) if not skipped[y][x] and row[x * 4:x * 4 + 3] != own_row[x * 4:x * 4 + 3]
-                         and max(abs(row[x * 4 + c] - own_row[x * 4 + c]) for c in range(3)) > 10)
+                         and max(abs(row[x * 4 + c] - own_row[x * 4 + c]) for c in range(3)) > 10
+                         and not (scale == 1.5 and beside(real, own, width, x, y) and beside(own, real, width, x, y)))
     if wrong > max(24, width * height // 500):
         raise AssertionError(f"{cid}: {wrong} of {width * height} pixels around the texts differ from WinUI")
 

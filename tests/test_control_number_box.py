@@ -524,6 +524,29 @@ class Control(Built):
                             self.assertGreater(drawn[0], 100)
                             self.assertEqual(drawn[1] > 1000, buttons == COMPACT)
 
+    def test_a_contrast_theme_has_a_plate_under_the_signs(self):
+        """What WinUI drew: on a pressed button the arrow is white on a square of the window's colour, as large as the sign is, and the rest of the
+        button has the colour of what is chosen, in a pop-up right up to its edges."""
+        WINDOW, CHOSEN = 0x202020, 0x8EE3F0
+        with NumberBox(self.exe, self.picture) as box:
+            for scale in (100, 150, 200, 300):
+                for buttons, sign in (INLINE, 14), (COMPACT, 16):
+                    with self.subTest(scale=scale, buttons=buttons):
+                        box("new"), box("theme", 2), box("place", 220, 32, scale), box("value", "5e0"), box("buttons", buttons), box("focus", 1)
+                        left, top, right, bottom = box.is_["up_at"]
+                        box.mouse("move", (left + right) / 2, top + 5), box.mouse("down", (left + right) / 2, top + 5), box("time", 400)
+                        width = box("paint")["done"]
+                        raw = [p & 0xFFFFFF for p in memoryview(self.picture.read_bytes()).cast("I")]
+                        x0, y0, x1, y1 = (round(n * scale / 100) for n in (left, top, right, bottom))
+                        middle = [raw[y * width + x] for y in range(y0, y1) for x in range(x0, x1) if abs(2 * x + 1 - x0 - x1) < sign * scale / 100 - 1 and abs(2 * y + 1 - y0 - y1) < sign * scale / 100 - 1]
+                        self.assertEqual({p for p in middle if p & 255 != p >> 8 & 255}, set())
+                        self.assertGreater(middle.count(WINDOW), len(middle) * .6)
+                        self.assertGreater(max(middle), 0xD0D0D0)
+                        chosen = sum(raw[y * width + x] == CHOSEN for y in range(y0, y1) for x in range(x0, x1))
+                        side = (scale + 50) // 100 if buttons == INLINE else 0
+                        whole = (x1 - x0 - side) * (y1 - y0 - 2 * side) - round(sign * scale / 100) ** 2
+                        self.assertAlmostEqual(chosen, whole, delta=44 * (scale / 100) ** 2)
+
 
 if __name__ == "__main__":
     unittest.main()
