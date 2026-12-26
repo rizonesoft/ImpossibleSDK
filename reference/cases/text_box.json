@@ -1,0 +1,412 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "text_box-Normal",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card"
+      },
+      "state": "Normal"
+    },
+    {
+      "id": "text_box-Disabled",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card",
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "id": "text_box-PointerOver",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card"
+      },
+      "state": "PointerOver"
+    },
+    {
+      "id": "text_box-Focused",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Dark",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card"
+      },
+      "state": "Focused"
+    },
+    {
+      "id": "text_box-ButtonVisible",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card"
+      },
+      "state": "ButtonVisible"
+    },
+    {
+      "id": "text_box-ButtonCollapsed",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace",
+        "Description": "As on the card"
+      },
+      "state": "ButtonCollapsed"
+    },
+    {
+      "id": "text_box-placeholder-Normal",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 48
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "PlaceholderText": "Type here"
+      },
+      "state": "Normal"
+    },
+    {
+      "id": "text_box-placeholder-Disabled",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 48
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "PlaceholderText": "Type here",
+        "IsEnabled": false
+      },
+      "state": "Disabled"
+    },
+    {
+      "id": "text_box-placeholder-PointerOver",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 48
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "PlaceholderText": "Type here"
+      },
+      "state": "PointerOver"
+    },
+    {
+      "id": "text_box-placeholder-Focused",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Dark",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 48
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "PlaceholderText": "Type here"
+      },
+      "state": "Focused"
+    },
+    {
+      "id": "text_box-wrap",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Text": "The first line is too long for a box of this width.",
+        "TextWrapping": "Wrap"
+      }
+    },
+    {
+      "id": "text_box-lines",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "AcceptsReturn": true,
+        "Text": "One\rTwo\rThree"
+      }
+    },
+    {
+      "id": "text_box-rtl",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "Ada Lovelace"
+      },
+      "state": "ButtonVisible"
+    },
+    {
+      "id": "text_box-rtl-own",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "‏Ada Lovelace"
+      },
+      "state": "ButtonVisible"
+    },
+    {
+      "id": "text_box-ltr-other",
+      "case_group": "text_box",
+      "control": "TextBox",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "properties": {
+        "Width": 200,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Top",
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "Margin": [
+          0,
+          8,
+          0,
+          0
+        ],
+        "Header": "Name",
+        "Text": "‏Ada Lovelace"
+      },
+      "state": "ButtonVisible"
+    }
+  ]
+}

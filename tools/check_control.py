@@ -38,7 +38,7 @@ CONTRACT_POINTS = (
     "test_file",
 )
 
-# Four Phase-1 controls shipped in D01 T01 §7 before Phase-3 authoring sections existed.
+# Three Phase-1 controls shipped in D01 T01 §7 before Phase-3 authoring sections existed.
 # Every deferred point is explicitly assigned to its owning Phase-3 section; any other failure fails --all.
 PHASE1_DEFERRED_OBLIGATIONS: dict[str, dict[str, str]] = {
     ctrl: {
@@ -51,14 +51,13 @@ PHASE1_DEFERRED_OBLIGATIONS: dict[str, dict[str, str]] = {
         "matrix_row": "D05 T01 §55",
         "test_file": "D05 T01 §55",
     }
-    for ctrl in ("button", "listview", "textbox", "toggle")
+    for ctrl in ("button", "listview", "toggle")
 }
 
-# Exact expected inventory IDs for the four Phase-1 controls (prevents swapping valid IDs between controls).
+# Exact expected inventory IDs for the three Phase-1 controls (prevents swapping valid IDs between controls).
 PHASE1_EXACT_INVENTORY_IDS: dict[str, str] = {
     "button": "controls:Button",
     "listview": "controls:ListView",
-    "textbox": "controls:TextBox",
     "toggle": "controls:ToggleSwitch",
 }
 
@@ -706,7 +705,6 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
     phase1_roles = {
         "button": "IM_ROLE_BUTTON",
         "toggle": "IM_ROLE_TOGGLESWITCH",
-        "textbox": "IM_ROLE_EDIT",
         "listview": "IM_ROLE_LIST",
         "menu": "IM_ROLE_MENU",
         "content_dialog": "IM_ROLE_WINDOW",

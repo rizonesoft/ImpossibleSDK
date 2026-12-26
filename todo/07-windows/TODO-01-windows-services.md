@@ -220,6 +220,7 @@ Japanese, Chinese, Korean and other text that is composed before it is entered.
 - [ ] Draw composition underlines inline in `ui/controls/text_box.c`. Done when: frames match real WinUI for each clause kind. Cheaper substitute: a separate box.
 - [ ] Place the candidate window at the caret in `src/ime.c`. Done when: it follows scrolling, scaling and moving. Cheaper substitute: a corner.
 - [ ] Reconvert a selection and cancel a composition in `src/ime.c`. Done when: the text returns exactly. Cheaper substitute: losing it.
+- [ ] Fill `text_input` of the host table in `src/host.c` through `src/ime.c`. Done when: a window asks Windows for the input scope that its text box gives, and for none when nothing takes text. Cheaper substitute: one keyboard for every text.
 - [ ] Turn it off for password boxes in `src/ime.c`. Done when: no composition starts there. Cheaper substitute: on always.
 - [ ] Add the functions to `abi/tiers.json` with what the OS must give. Done when: the import check passes at tier 1. Cheaper substitute: an unchecked call.
 - [ ] Commit: `windows: input methods`
@@ -243,6 +244,7 @@ Files and text dropped from other programs, with the effect shown while dragging
 - [ ] Add the OLE start, drop target and data functions to tier 2 in `abi/tiers.json` with what the OS must give. Done when: a tier 1 program that uses one is refused. Cheaper substitute: an unchecked call.
 - [ ] Accept dropped text through an OLE drop target written in C in `src/drop.c`. Done when: text from another program arrives. Cheaper substitute: files only.
 - [ ] Route enter, over, leave and drop to elements in `ui/drop.c`. Done when: the element under the pointer decides the effect. Cheaper substitute: the window decides.
+- [ ] Give dropped text to the text box under the pointer in `ui/drop.c`, through `im_text_box_drop` of `ui/controls/text_box.h`. Done when: the text stands where the pointer was, is cut at the limit of the box, comes back with one undo, and a read-only or disabled box refuses it. **Added 2026-12-24** from D05 T01 §9. Cheaper substitute: typing it at the caret.
 - [ ] Refuse what no element accepts in `ui/drop.c`. Done when: the pointer shows it and nothing changes. Cheaper substitute: ignoring it later.
 - [ ] Scroll lists while dragging at their edge in `ui/drop.c`. Done when: a script reaches the last row. Cheaper substitute: no scrolling.
 - [ ] Commit: `windows: dropping into a window`

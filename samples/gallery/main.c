@@ -13,8 +13,10 @@
 #include "buttons.h"
 #include "scroll.h"
 #include "calendar_view.h"
+#include "text_box.h"
+#include "glyphs.h"
 #include "controls/listview.h"
-#include "controls/textbox.h"
+#include "controls/text_box.h"
 #include "controls/toggle.h"
 #include "controls/title_bar.h"
 #include "caption_dump.h"
@@ -106,7 +108,7 @@ typedef struct gallery_state {
 
     im_button button;
     im_toggle toggle;
-    im_textbox textbox;
+    im_text_box textbox;
     im_listview listview;
 
     int button_clicks;
@@ -182,7 +184,7 @@ static void on_gallery_focus_changed(im_node *old_n, im_node *new_n, im_focus_st
     uint32_t now_ms = gallery_now_ms(st);
     if (old_n == st->n_button) im_button_on_focus_lost(&st->button, now_ms);
     if (old_n == st->n_toggle) im_toggle_on_focus_lost(&st->toggle, now_ms);
-    im_textbox_set_focus(&st->textbox, new_n == st->n_textbox, now_ms);
+    im_text_box_set_focus(&st->textbox, new_n == st->n_textbox, now_ms);
     im_listview_set_focus(&st->listview, new_n == st->n_listview);
     if (st->has_peers) {
         im_peer_id fp = IM_PEER_NONE;
@@ -278,7 +280,7 @@ static void gallery_clear_hover_on(gallery_state *st, im_node *n, uint32_t now_m
     if (!n) return;
     if (n == st->n_button) (void)im_button_set_hover(&st->button, false, now_ms);
     else if (n == st->n_toggle) (void)im_toggle_set_hover(&st->toggle, false, now_ms);
-    else if (n == st->n_textbox) (void)im_textbox_set_hover(&st->textbox, false, now_ms);
+    else if (n == st->n_textbox) (void)im_text_box_set_hover(&st->textbox, false, now_ms);
     else if (n == st->n_listview) (void)im_listview_set_hover(&st->listview, false);
 }
 
@@ -288,7 +290,7 @@ static void gallery_refresh_appearance(gallery_state *st, const im_appearance *a
     st->caption_dirty = true;
     (void)im_button_refresh_theme(&st->button, &app->palette, now_ms);
     (void)im_toggle_refresh_theme(&st->toggle, &app->palette, now_ms);
-    (void)im_textbox_refresh_theme(&st->textbox, &app->palette, now_ms);
+    (void)im_text_box_set_palette(&st->textbox, &app->palette, now_ms);
     im_listview_refresh_appearance(&st->listview, app);
     im_input_router_apply_appearance(&st->router, app);
 }
@@ -318,7 +320,7 @@ static bool gallery_router_handler(im_routed_event *ev, IM_CONTEXT void *ctx) {
         st->last_hovered = NULL;
         (void)im_button_handle_event(&st->button, &ev->input, st->n_button->absolute_rect, scale, &st->focus, now_ms, &rep);
         (void)im_toggle_handle_event(&st->toggle, &ev->input, st->n_toggle->absolute_rect, scale, &st->focus, now_ms, &rep);
-        (void)im_textbox_handle_event(&st->textbox, &ev->input, st->n_textbox->absolute_rect, scale, &st->focus, now_ms, &rep);
+        (void)im_text_box_on_event(&st->textbox, &ev->input, st->n_textbox->absolute_rect, scale, &st->focus, now_ms, &rep);
         (void)im_listview_handle_event(&st->listview, &ev->input, st->n_listview->absolute_rect, scale, &st->focus, now_ms, &rep);
         gallery_schedule_timers(st, now_ms);
         return false;
@@ -329,7 +331,7 @@ static bool gallery_router_handler(im_routed_event *ev, IM_CONTEXT void *ctx) {
     } else if (ev->current_target == st->n_toggle) {
         handled = im_toggle_handle_event(&st->toggle, &ev->input, st->n_toggle->absolute_rect, scale, &st->focus, now_ms, &rep);
     } else if (ev->current_target == st->n_textbox) {
-        handled = im_textbox_handle_event(&st->textbox, &ev->input, st->n_textbox->absolute_rect, scale, &st->focus, now_ms, &rep);
+        handled = im_text_box_on_event(&st->textbox, &ev->input, st->n_textbox->absolute_rect, scale, &st->focus, now_ms, &rep);
     } else if (ev->current_target == st->n_listview) {
         handled = im_listview_handle_event(&st->listview, &ev->input, st->n_listview->absolute_rect, scale, &st->focus, now_ms, &rep);
     }
@@ -434,12 +436,11 @@ static bool gallery_init_ui(gallery_state *st, im_window *window) {
     st->toggle.on_toggled = on_gallery_toggle;
     st->toggle.on_toggled_ctx = st;
 
-    if (!im_textbox_init(&st->textbox, alloc, active_host, &app.palette)) goto fail;
+    if (!im_text_box_init(&st->textbox, alloc, active_host, &app.palette)) goto fail;
     st->has_textbox = true;
-    im_textbox_attach_node(&st->textbox, st->n_textbox, &app.palette);
-    if (st->has_font) im_textbox_set_font(&st->textbox, &st->font, FX(14));
-    if (st->show_caption) im_textbox_set_labels(&st->textbox, "Search", 6u, NULL, 0u);
-    else im_textbox_set_labels(&st->textbox, "Type here", 9u, NULL, 0u);
+    im_text_box_attach_node(&st->textbox, st->n_textbox, &app.palette);
+    if (st->has_font) im_text_box_set_font(&st->textbox, &st->font, FX(14));
+    im_text_box_set_labels(&st->textbox, NULL, st->show_caption ? "Search" : "Type here", NULL);
 
     if (!im_listview_init(&st->listview, alloc, &app.palette)) goto fail;
     st->has_listview = true;
@@ -476,7 +477,7 @@ static bool gallery_init_ui(gallery_state *st, im_window *window) {
                 (void)im_peer_set_name(&st->peers, st->p_toggle, "Toggle", 6u);
                 (void)im_peer_set_automation_id(&st->peers, st->p_toggle, "GalleryToggle", 13u);
             }
-            if (im_textbox_create_peer(&st->textbox, &st->peers, st->p_root, &st->p_textbox) == IM_PEER_OK) {
+            if (im_text_box_create_peer(&st->textbox, &st->peers, st->p_root, &st->p_textbox) == IM_PEER_OK) {
                 (void)im_peer_set_bounds(&st->peers, st->p_textbox, st->n_textbox->absolute_rect);
                 (void)im_peer_set_name(&st->peers, st->p_textbox, st->show_caption ? "Search" : "Type here", st->show_caption ? 6u : 9u);
                 (void)im_peer_set_automation_id(&st->peers, st->p_textbox, st->show_caption ? "CaptionSearch" : "GalleryTextBox", st->show_caption ? 13u : 14u);
@@ -512,7 +513,7 @@ static void gallery_destroy_ui(gallery_state *st) {
     im_button_destroy(&st->button);
     im_toggle_destroy(&st->toggle);
     if (st->has_textbox) {
-        im_textbox_destroy(&st->textbox);
+        im_text_box_destroy(&st->textbox);
         st->has_textbox = false;
     }
     if (st->has_listview) {
@@ -668,10 +669,8 @@ static bool gallery_caption_paint(gallery_state *st, im_surface *surface, uint32
         if (!gallery_apply_caption(st, options, now)) return false;
     }
     if (st->caption.tree) {
-        size_t length;
-        (void)im_textbox_text(&st->textbox,&length);
         if (!st->p_textbox || !sync_caption_search(&st->caption,st->p_textbox,&st->search_peers,
-                                                   !length,st->textbox.focused)) return false;
+                                                   !st->textbox.edit.len,st->textbox.focused)) return false;
     }
     if (!im_title_bar_draw(&st->caption, surface)) return false;
     if (st->caption_probe && !st->caption_reported) {
@@ -758,11 +757,10 @@ static bool gallery_caption_walk(gallery_state *st) {
     EVENT(.kind=IM_TEXT_INPUT, .codepoint='Z');
     EVENT(.kind=IM_KEY_DOWN, .key=IM_VK_LEFT, .mods=IM_INPUT_MOD_SHIFT);
     uint32_t start, selected;
-    im_textbox_selection_utf16(&st->textbox, &start, &selected);
+    im_text_box_selection_utf16(&st->textbox, &start, &selected);
     EXPECT(start == 1 && selected == 1);
     EVENT(.kind=IM_KEY_DOWN, .key=0x08);
-    size_t length;
-    EXPECT(st->textbox.focused && gallery_streq(im_textbox_text(&st->textbox,&length),"Q"));
+    EXPECT(st->textbox.focused && gallery_streq(st->textbox.edit.text,"Q"));
     EVENT(.kind=IM_KEY_DOWN, .key=IM_VK_LEFT, .mods=IM_INPUT_MOD_ALT);
     EXPECT(st->last_action && gallery_streq(st->last_action,"Back requested") && st->textbox.focused);
     EXPECT(bar->focus == IM_TITLE_OUTSIDE && st->peers.focused_peer == st->p_textbox);
@@ -855,13 +853,13 @@ static void gallery_paint(im_window *window, im_canvas *canvas) {
         im_button_draw(&st->button, &surf, scale_rect(st->n_button->absolute_rect, scale), alloc, now_ms);
         im_toggle_draw(&st->toggle, &surf, scale_rect(st->n_toggle->absolute_rect, scale), alloc, now_ms);
     }
-    if (!st->caption_presentation)
-        im_textbox_draw(&st->textbox, &surf, scale_rect(st->n_textbox->absolute_rect, scale), now_ms);
+    if (!st->caption_presentation) {
+        im_text_box_layout(&st->textbox, st->n_textbox->absolute_rect, scale, now_ms);
+        im_text_box_draw(&st->textbox, &surf, now_ms);
+    }
     if (st->caption_painted && !st->textbox.focused) {
-        size_t length;
-        (void)im_textbox_text(&st->textbox, &length);
         im_rect r = st->n_textbox->absolute_rect;
-        if (!length && r.right - r.left >= FX(108)) {
+        if (!st->textbox.edit.len && r.right - r.left >= FX(108)) {
             im_rect glyph = search_glyph(r,st->caption.options.flow_rtl);
             uint32_t color = im_brush_over(&app.palette, IM_BRUSH_TextControlPlaceholderForeground, 0, r.bottom, scale);
             st->caption_painted = im_icon_draw(&surf, alloc, IM_ICON_SEARCH, IM_ICON_REGULAR, glyph, color, color, false);
@@ -996,7 +994,7 @@ static void gallery_tick(im_window *window) {
     uint32_t now_ms = gallery_now_ms(st);
     bool rep = false, r1 = false, r2 = false;
     (void)im_button_step_repeat(&st->button, now_ms, &r1);
-    (void)im_textbox_step_timers(&st->textbox, now_ms, &r2);
+    r2 = im_text_box_step(&st->textbox, now_ms);
     rep = r1 || r2 || im_engine_states_is_animating(&st->button.sm, now_ms) ||
           im_engine_states_is_animating(&st->toggle.sm, now_ms) ||
           im_engine_states_is_animating(&st->textbox.sm, now_ms);
@@ -1108,13 +1106,11 @@ static int run_gallery_walk(bool native_clipboard) {
     dispatch_win(&st, (im_event){ .kind = IM_KEY_DOWN, .key = 'C', .mods = IM_INPUT_MOD_CTRL, .timestamp_ms = 115u });
     dispatch_win(&st, (im_event){ .kind = IM_KEY_DOWN, .key = IM_VK_RIGHT, .timestamp_ms = 120u });
     dispatch_win(&st, (im_event){ .kind = IM_KEY_DOWN, .key = 'V', .mods = IM_INPUT_MOD_CTRL, .timestamp_ms = 125u });
-    size_t tlen = 0u;
-    const char *ttxt = im_textbox_text(&st.textbox, &tlen);
-    if (!gallery_streq(ttxt, "OKOK")) fail++;
+    if (!gallery_streq(st.textbox.edit.text, "OKOK")) fail++;
     dispatch_win(&st, (im_event){ .kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_INPUT_MOD_CTRL, .timestamp_ms = 130u });
-    if (!gallery_streq(im_textbox_text(&st.textbox, &tlen), "OK")) fail++;
+    if (!gallery_streq(st.textbox.edit.text, "OK")) fail++;
 
-    /* Autonomous caret blink timer progression via gallery_tick wakeups (never calling im_textbox_step_timers directly). */
+    /* Autonomous caret blink timer progression via gallery_tick wakeups (never calling im_text_box_step directly). */
     st.virtual_now_ms = 130u;
     gallery_schedule_timers(&st, st.virtual_now_ms);
     if (!st.textbox.blink.steady) {
@@ -1176,7 +1172,7 @@ static int run_gallery_walk(bool native_clipboard) {
     (void)pump_gallery_ticks(&st, &window, 600u, 80u);
     walk_check(&fail, !st.timer_armed && st.timer_cancels > 0u, "idle scheduler shutdown");
     uint32_t idle_d = 0u;
-    walk_check(&fail, !im_textbox_next_delay_ms(&st.textbox, st.virtual_now_ms, &idle_d), "textbox no next delay");
+    walk_check(&fail, !im_text_box_next_delay_ms(&st.textbox, st.virtual_now_ms, &idle_d), "textbox no next delay");
 
     /* With animations idle, deliver a one-shot just before a known blink deadline. */
     im_caret_blink_set_focus(&st.textbox.blink, &st.host, true, st.virtual_now_ms);
@@ -1358,14 +1354,12 @@ static void print_json_escaped(const char *s, size_t len) {
     }
 }
 
-static void emit_probe_step(const char *name, const im_textbox *tb, bool comma) {
+static void emit_probe_step(const char *name, const im_text_box *tb, bool comma) {
     uint32_t ss = 0u, sl = 0u;
-    size_t tlen = 0u;
-    const char *txt = im_textbox_text(tb, &tlen);
-    im_textbox_selection_utf16(tb, &ss, &sl);
+    im_text_box_selection_utf16(tb, &ss, &sl);
     if (comma) (void)im_print(",");
     (void)im_print("{\"step\":\""); (void)im_print(name);
-    (void)im_print("\",\"text\":\""); print_json_escaped(txt, tlen);
+    (void)im_print("\",\"text\":\""); print_json_escaped(tb->edit.text, tb->edit.len);
     (void)im_print("\",\"sel_start\":"); print_u32_local(ss);
     (void)im_print(",\"sel_len\":"); print_u32_local(sl);
     (void)im_print("}");
@@ -1382,64 +1376,64 @@ static int run_textbox_native_probe(void) {
     im_rect r = { (im_fixed)(0), (im_fixed)(0), (im_fixed)(200 * IM_ONE), (im_fixed)(32 * IM_ONE) };
     bool rep = false;
 
-    im_textbox tb;
-    if (!im_textbox_init(&tb, alloc, &host, &app.palette)) return 1;
-    im_textbox_set_focus(&tb, true, 0u);
+    im_text_box tb;
+    if (!im_text_box_init(&tb, alloc, &host, &app.palette)) return 1;
+    im_text_box_set_focus(&tb, true, 0u);
     (void)im_print("{\"steps\":[");
 
     /* 0. Empty real Windows clipboard paste: atomic no-op preserving selection and text. */
-    (void)im_textbox_set_text(&tb, "Keep", 4u, 5u);
+    (void)im_text_box_set_text(&tb, "Keep", 4u, 5u);
     im_input_event ev = { .kind = IM_INPUT_KEY_DOWN, .key = 'A', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 6u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 6u, &rep);
     ev.key = 'V';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 7u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 7u, &rep);
     emit_probe_step("empty_clipboard_paste", &tb, false);
 
     /* 1. Hello: Ctrl+A -> Ctrl+X -> Ctrl+V -> Ctrl+Z -> Ctrl+Y through real Windows clipboard. */
-    (void)im_textbox_set_text(&tb, "Hello", 5u, 10u);
+    (void)im_text_box_set_text(&tb, "Hello", 5u, 10u);
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'A', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 20u, &rep);
     emit_probe_step("hello_sel_all", &tb, true);
     ev.key = 'X';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 30u, &rep);
     emit_probe_step("hello_cut", &tb, true);
     ev.key = 'V';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 40u, &rep);
     emit_probe_step("hello_paste", &tb, true);
     ev.key = 'Z';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 50u, &rep);
     emit_probe_step("hello_undo", &tb, true);
     ev.key = 'Y';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 60u, &rep);
     emit_probe_step("hello_redo", &tb, true);
 
     /* 2. Single-line CRLF truncation: seed real clipboard with "Line1\r\nLine2", paste into empty single-line TextBox -> "Line1". */
-    (void)im_textbox_set_text(&tb, "", 0u, 70u);
+    (void)im_text_box_set_text(&tb, "", 0u, 70u);
     (void)im_host_clipboard_set_utf8(&host, "Line1\r\nLine2", 12u);
     ev = (im_input_event){ .kind = IM_INPUT_KEY_DOWN, .key = 'V', .mods = IM_INPUT_MOD_CTRL };
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 80u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 80u, &rep);
     emit_probe_step("crlf_single_line_paste", &tb, true);
 
     /* 3. Non-BMP supplementary UTF-16 surrogate pair: "A\xF0\x9F\x98\x80B" (4 UTF-16 code units). */
     const char nonbmp[] = "A\xF0\x9F\x98\x80" "B";
-    (void)im_textbox_set_text(&tb, "", 0u, 90u);
+    (void)im_text_box_set_text(&tb, "", 0u, 90u);
     (void)im_host_clipboard_set_utf8(&host, nonbmp, 6u);
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 100u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 100u, &rep);
     ev.key = 'A';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 110u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 110u, &rep);
     emit_probe_step("nonbmp_paste_sel_all", &tb, true);
 
     /* 4. MaxLength=4 clamping on paste of "123456" -> "1234". */
-    im_textbox_set_max_length(&tb, 4u);
-    (void)im_textbox_set_text(&tb, "", 0u, 120u);
+    tb.edit.max_length = 4u;
+    (void)im_text_box_set_text(&tb, "", 0u, 120u);
     (void)im_host_clipboard_set_utf8(&host, "123456", 6u);
     ev.key = 'V';
-    (void)im_textbox_handle_event(&tb, &ev, r, IM_ONE, NULL, 130u, &rep);
+    (void)im_text_box_on_event(&tb, &ev, r, IM_ONE, NULL, 130u, &rep);
     emit_probe_step("maxlength_4_paste", &tb, true);
-    im_textbox_set_max_length(&tb, 0u);
+    tb.edit.max_length = 0u;
 
     (void)im_print("]}\n");
-    im_textbox_destroy(&tb);
+    im_text_box_destroy(&tb);
     return 0;
 }
 
@@ -1679,6 +1673,85 @@ static int run_calendar(bool one_frame) {
     return ran ? 0 : 1;
 }
 
+/* The page of samples/gallery/text_box.c in a window of its own. */
+typedef struct texts_window {
+    gallery_texts page;
+    im_host host;
+    im_win_font_buffer font_bytes;
+    im_font font;
+    im_glyph_cache letters; /* those that were drawn, for the next frame */
+    im_appearance look;
+    bool open, has_font, read; /* read: a screen reader can read it */
+} texts_window;
+
+static bool texts_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
+    gallery_texts *page = context;
+    (void)tree;
+    for (int i = 0; i < GALLERY_TEXTS; i++)
+        if (page->ids[i] == peer && im_focus_set(&page->focus, page->nodes[i], IM_FOCUS_PROGRAMMATIC)) return im_window_invalidate(window, 0, 0, 4096, 4096);
+    return false;
+}
+
+static void texts_wait(im_window *window, texts_window *w, uint32_t now) {
+    uint32_t delay = 0u;
+    if (gallery_texts_next(&w->page, now, &delay)) (void)im_window_request_frame(window, delay ? delay : 1u);
+}
+
+static void texts_paint(im_window *window, im_canvas *canvas) {
+    texts_window *w = window->user;
+    if (!w->open) return;
+    if (!w->read && (w->read = im_uia_attach(window, &w->page.peers))) /* which needs the window to be there */
+        im_uia_set_focus_callback(window, texts_uia_focus, &w->page);
+    const uint32_t now = im_host_now_ms(&w->host);
+    im_appearance look;
+    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+        w->look = look;
+        gallery_texts_look(&w->page, &look, now);
+    }
+    im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width, .glyphs = &w->letters,
+                          .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f), .palette = w->look.palette, .premul_alpha = window->backdrop_active};
+    const uint32_t ground = window->backdrop_active ? 0u : im_brush_over(&surface.palette, IM_BRUSH_ApplicationPageBackgroundThemeBrush, 0, IM_ONE, surface.scale);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
+    gallery_texts_draw(&w->page, &surface, now);
+    texts_wait(window, w, now);
+}
+
+static bool texts_event(im_window *window, const im_event *event) {
+    texts_window *w = window->user;
+    im_input_event input;
+    if (!w->open || !im_win_event_to_menu_input(event, &input)) return false; /* with the right button, for the menu of a box */
+    const bool paint = gallery_texts_input(&w->page, &input);
+    if (paint) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    return paint;
+}
+
+static void texts_tick(im_window *window) {
+    texts_window *w = window->user;
+    if (!w->open) return;
+    const uint32_t now = im_host_now_ms(&w->host);
+    if (gallery_texts_tick(&w->page, now)) (void)im_window_invalidate(window, 0, 0, 4096, 4096);
+    texts_wait(window, w, now);
+}
+
+static int run_texts(bool one_frame) {
+    static texts_window w;
+    im_window window = {.title = L"Impossible UI Gallery: text boxes", .width = GALLERY_TEXTS_WIDTH, .height = GALLERY_TEXTS_HEIGHT,
+                        .user = &w, .paint = texts_paint, .event = texts_event, .tick = texts_tick};
+    im_win_host_init(&w.host, &window);
+    if (im_host_appearance(&w.host, &w.look) != IM_HOST_OK) im_appearance_defaults(&w.look);
+    w.has_font = (im_win_fonts_find_family("Segoe UI", &w.font_bytes) || im_win_fonts_find_family("Consolas", &w.font_bytes)) &&
+                 im_font_init_face(&w.font, w.font_bytes.data, w.font_bytes.size, w.font_bytes.face_index);
+    w.open = im_glyph_cache_init(&w.letters, im_host_allocator(&w.host), (size_t)1 << 20) &&
+             gallery_texts_open(&w.page, im_host_allocator(&w.host), &w.host, &w.look, w.has_font ? &w.font : NULL);
+    const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
+    im_uia_detach(&window);
+    gallery_texts_close(&w.page);
+    im_glyph_cache_destroy(&w.letters);
+    im_win_font_buffer_free(&w.font_bytes);
+    if (ran && one_frame) (void)im_print("gallery --text-box: ok\n");
+    return ran ? 0 : 1;
+}
+
 int im_main(void) {
     bool one_frame = im_has_argument(L"--one-frame");
     bool walk = im_has_argument(L"--walk");
@@ -1695,6 +1768,7 @@ int im_main(void) {
     if (im_has_argument(L"--buttons")) return run_buttons(one_frame);
     if (im_has_argument(L"--scroll")) return run_scroll(one_frame);
     if (im_has_argument(L"--calendar")) return run_calendar(one_frame);
+    if (im_has_argument(L"--text-box")) return run_texts(one_frame);
     gallery_state st = {0};
     im_window window = {
         .title = L"Impossible UI Gallery", .width = 480, .height = 420,

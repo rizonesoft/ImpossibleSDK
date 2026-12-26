@@ -1,12 +1,12 @@
 /* The host owns the caption buttons and the contents of the three slots. */
 #include "ui/controls/title_bar.h"
-#include "ui/controls/textbox.h"
+#include "ui/controls/text_box.h"
 #include "caption_search.h"
 
 typedef struct gallery_slots {
     const im_title_bar_options *options;
     im_button left, right;
-    im_textbox search;
+    im_text_box search;
 } gallery_slots;
 
 static bool publish_content(im_peer_tree *tree, im_peer_id parent, im_rect bounds,
@@ -42,7 +42,7 @@ static bool publish_slots(im_title_bar *bar, gallery_slots *slots) {
         if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) continue;
         im_peer_id child;
         if (parts[i] == IM_TITLE_CONTENT) {
-            if (im_textbox_create_peer(&slots->search, tree, bar->peer, &child) != IM_PEER_OK ||
+            if (im_text_box_create_peer(&slots->search, tree, bar->peer, &child) != IM_PEER_OK ||
                 im_peer_set_name(tree, child, "Search", 6) != IM_PEER_OK ||
                 im_peer_set_automation_id(tree, child, "CaptionSearch", 13) != IM_PEER_OK) return false;
         } else if (im_button_create_peer(i ? &slots->right : &slots->left, tree, bar->peer, &child) != IM_PEER_OK) {
@@ -69,11 +69,15 @@ static bool gallery_slot(im_title_part part, im_surface *surface, im_rect r, voi
     gallery_slots *slots = ctx;
     const im_title_bar_options *o = slots->options;
     if (part == IM_TITLE_CONTENT) {
-        im_textbox_draw(&slots->search, surface, r, 0);
-        if (surface->scale > 0 && (int64_t)r.right - r.left >= 108LL * surface->scale) {
-            im_rect glyph = search_glyph((im_rect){(im_fixed)((int64_t)r.left*IM_ONE/surface->scale),
-                (im_fixed)((int64_t)r.top*IM_ONE/surface->scale), (im_fixed)((int64_t)r.right*IM_ONE/surface->scale),
-                (im_fixed)((int64_t)r.bottom*IM_ONE/surface->scale)},o->flow_rtl);
+        if (surface->scale <= 0) return false;
+        /* The slot comes in pixels, the box is laid out in DIPs. */
+        const im_rect at = {(im_fixed)((int64_t)r.left*IM_ONE/surface->scale), (im_fixed)((int64_t)r.top*IM_ONE/surface->scale),
+                            (im_fixed)((int64_t)r.right*IM_ONE/surface->scale), (im_fixed)((int64_t)r.bottom*IM_ONE/surface->scale)};
+        im_text_box_set_rtl(&slots->search, o->flow_rtl);
+        im_text_box_layout(&slots->search, at, surface->scale, 0);
+        im_text_box_draw(&slots->search, surface, 0);
+        if ((int64_t)r.right - r.left >= 108LL * surface->scale) {
+            im_rect glyph = search_glyph(at,o->flow_rtl);
             uint32_t color = im_brush_over(&surface->palette, IM_BRUSH_TextControlPlaceholderForeground,
                                            0, r.bottom, surface->scale);
             if (!im_icon_draw(surface, o->alloc, IM_ICON_SEARCH, IM_ICON_REGULAR, glyph, color, color, false))
@@ -95,10 +99,10 @@ bool gallery_page_title_bar(im_surface *surface, const im_font *font, im_allocat
     options.palette = surface->palette;
     gallery_slots slots = {.options = &options};
     if (!options.draw_slot) {
-        if (options.content.present && !im_textbox_init(&slots.search, alloc, NULL, &surface->palette)) return false;
+        if (options.content.present && !im_text_box_init(&slots.search, alloc, NULL, &surface->palette)) return false;
         if (options.content.present) {
-            im_textbox_set_font(&slots.search, font, im_type_ramp(IM_TYPE_BODY)->font_size);
-            im_textbox_set_labels(&slots.search, "Search", 6, NULL, 0);
+            im_text_box_set_font(&slots.search, font, im_type_ramp(IM_TYPE_BODY)->font_size);
+            im_text_box_set_labels(&slots.search, NULL, "Search", NULL);
         }
         im_button_init(&slots.left, IM_BUTTON, &surface->palette);
         im_button_init(&slots.right, IM_BUTTON, &surface->palette);
@@ -124,7 +128,7 @@ bool gallery_page_title_bar(im_surface *surface, const im_font *font, im_allocat
         }
     }
     if (!example->draw_slot) {
-        if (options.content.present) im_textbox_destroy(&slots.search);
+        if (options.content.present) im_text_box_destroy(&slots.search);
         im_button_destroy(&slots.left);
         im_button_destroy(&slots.right);
     }

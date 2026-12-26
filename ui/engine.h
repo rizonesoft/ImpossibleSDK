@@ -91,6 +91,17 @@ typedef enum im_engine_template_id {
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
 #define IM_HOST_DEFAULT_CARET_BLINK_MS 530u
 
+/* What kind of text is wanted, for a keyboard on the screen and an input method (WinUI's InputScope). */
+typedef enum im_text_scope {
+    IM_TEXT_SCOPE_NONE = -1, /* nothing takes text */
+    IM_TEXT_SCOPE_DEFAULT = 0,
+    IM_TEXT_SCOPE_URL,
+    IM_TEXT_SCOPE_EMAIL,
+    IM_TEXT_SCOPE_NUMBER,
+    IM_TEXT_SCOPE_TELEPHONE,
+    IM_TEXT_SCOPE_SEARCH
+} im_text_scope;
+
 /* Result status returned by host service callbacks and engine host wrappers. */
 typedef enum im_host_result {
     IM_HOST_OK = 0,
@@ -163,8 +174,29 @@ typedef enum im_input_event_kind {
     IM_INPUT_NUMBER_FORMAT_CHANGED,
     IM_INPUT_SECONDARY_DOWN,
     IM_INPUT_SECONDARY_UP,
-    IM_INPUT_POINTER_LEAVE
+    IM_INPUT_POINTER_LEAVE,
+    IM_INPUT_COMPOSITION,       /* an input method shows, commits or takes back text: see im_composition */
+    IM_INPUT_CLIPBOARD_CHANGED  /* another program put something on the clipboard */
 } im_input_event_kind;
+
+/* A piece of what is being composed, in bytes: each is underlined, and thicker while the user chooses what it becomes. */
+typedef struct im_composition_clause {
+    uint32_t start, end;
+    bool target;
+} im_composition_clause;
+
+/* What became of the text that an input method composes. */
+typedef enum im_composition_phase { IM_COMPOSITION_SHOWN = 0, IM_COMPOSITION_COMMITTED, IM_COMPOSITION_CANCELLED } im_composition_phase;
+
+/* The text of an input method. The event borrows it for the time of the call. */
+typedef struct im_composition {
+    im_composition_phase phase;
+    const char *utf8; /* no NUL has to follow it; it may be NULL when len is 0 */
+    size_t len;
+    uint32_t caret;   /* where the input method has its caret, in bytes */
+    const im_composition_clause *clauses; /* in order; NULL is one clause */
+    size_t clause_count;
+} im_composition;
 
 /* Portable input event delivered to controls and the host engine. */
 typedef struct im_input_event {
@@ -186,6 +218,7 @@ typedef struct im_input_event {
     int32_t tilt_y;              /* -90..90 degrees Y tilt when IM_POINTER_HAS_TILT_Y is set */
     uint32_t pen_flags;          /* IM_PEN_FLAG_* bitmask when IM_POINTER_HAS_PEN_FLAGS is set */
     bool wheel_is_precise;       /* true for high-resolution wheel or precision touchpad sub-detent deltas */
+    const im_composition *composition; /* for IM_INPUT_COMPOSITION */
     bool key_repeat;             /* true on IM_INPUT_KEY_DOWN when the key was already down before the message */
 } im_input_event;
 
@@ -296,6 +329,10 @@ im_host_result im_engine_host_clipboard_set_utf8(const im_host *host, const char
 
 /* Query the host's caret blink period in milliseconds (returns IM_HOST_INVALID when host or out_ms is NULL). */
 im_host_result im_engine_host_caret_blink_ms(const im_host *host, uint32_t *out_ms);
+
+/* Tell the host what kind of text the control with the focus takes now, and where its caret stands in DIPs of the window. With
+   IM_TEXT_SCOPE_NONE nothing takes text any more and the caret is not read. IM_HOST_UNSUPPORTED when the host has no use for either. */
+im_host_result im_engine_host_text_input(const im_host *host, im_text_scope scope, im_rect caret);
 
 #ifdef __cplusplus
 }

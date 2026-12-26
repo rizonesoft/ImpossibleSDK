@@ -5,7 +5,7 @@
 #include <string.h>
 #include "ui/controls/button.h"
 #include "ui/controls/listview.h"
-#include "ui/controls/textbox.h"
+#include "ui/controls/text_box.h"
 #include "ui/controls/toggle.h"
 #include "ui/focus.h"
 #include "ui/input.h"
@@ -36,7 +36,7 @@ static im_input_router router;
 static im_node *nodes[COUNT];
 static im_button button;
 static im_listview list;
-static im_textbox text;
+static im_text_box text;
 static im_toggle toggle;
 static int clicks, picks, toggles;
 static uint32_t now;
@@ -57,7 +57,7 @@ static bool routed(im_routed_event *e, void *ctx) {
         if (e->current_target != nodes[i] && e->input.kind != IM_INPUT_POINTER_LEAVE) continue;
         bool used = i == BUTTON ? im_button_handle_event(&button, &e->input, places[i], IM_ONE, &focus, now, &paint) :
                     i == LIST ? im_listview_handle_event(&list, &e->input, places[i], IM_ONE, &focus, now, &paint) :
-                    i == TEXT ? im_textbox_handle_event(&text, &e->input, places[i], IM_ONE, &focus, now, &paint) :
+                    i == TEXT ? im_text_box_on_event(&text, &e->input, places[i], IM_ONE, &focus, now, &paint) :
                     im_toggle_handle_event(&toggle, &e->input, places[i], IM_ONE, &focus, now, &paint);
         if (e->current_target == nodes[i]) return used;
     }
@@ -81,14 +81,14 @@ static void key(int vk) {
 }
 
 /* How often each control did what it is for: a click, a row picked, a caret set by the pointer, a switch. */
-static int done(int which) { return which == BUTTON ? clicks : which == LIST ? picks : which == TOGGLE ? toggles : (int)text.nav.active.byte_offset; }
+static int done(int which) { return which == BUTTON ? clicks : which == LIST ? picks : which == TOGGLE ? toggles : (int)text.edit.active; }
 static bool hovers(int which) {
     return which == BUTTON ? button.pointer_over : which == LIST ? list.hovered_index != IM_LISTVIEW_NO_INDEX :
            which == TEXT ? text.pointer_over : toggle.pointer_over;
 }
 static bool held(int which) {
     return which == BUTTON ? button.pointer_pressed : which == LIST ? list.pointer_pressed :
-           which == TEXT ? text.pointer_selecting : toggle.pointer_pressed;
+           which == TEXT ? text.selecting : toggle.pointer_pressed;
 }
 
 static void start(void) {
@@ -116,11 +116,11 @@ static void start(void) {
     im_listview_set_items(&list, 40u, row, NULL);
     list.on_selection_changed = picked;
     im_listview_attach_node(&list, nodes[LIST], NULL);
-    CHECK(im_textbox_init(&text, heap, NULL, &look.palette));
-    im_textbox_set_font(&text, &font, 0);
-    CHECK(im_textbox_set_text(&text, "A line of text", 14u, 0u));
-    im_textbox_set_selection_utf8(&text, 0u, 0u);
-    im_textbox_attach_node(&text, nodes[TEXT], NULL);
+    CHECK(im_text_box_init(&text, heap, NULL, &look.palette));
+    im_text_box_set_font(&text, &font, 0);
+    CHECK(im_text_box_set_text(&text, "A line of text", 14u, 0u));
+    im_text_box_select(&text, 0u, 0u);
+    im_text_box_attach_node(&text, nodes[TEXT], NULL);
     im_toggle_init(&toggle, &look.palette);
     toggle.on_toggled = toggled;
     im_toggle_attach_node(&toggle, nodes[TOGGLE], NULL);
@@ -128,7 +128,7 @@ static void start(void) {
 static void end(void) {
     im_button_destroy(&button);
     im_listview_destroy(&list);
-    im_textbox_destroy(&text);
+    im_text_box_destroy(&text);
     im_toggle_destroy(&toggle);
     im_input_router_destroy(&router);
     im_focus_destroy(&focus);
@@ -138,9 +138,10 @@ static void end(void) {
 static void keyboard(int which) {
     static const int act[COUNT] = {IM_VK_SPACE, IM_VK_DOWN, IM_VK_RIGHT, IM_VK_SPACE};
     for (int i = 0; i <= which; i++) key(IM_VK_TAB);
-    CHECK(im_focus_current(&focus) == nodes[which] && im_engine_node_shows_focus_visual(nodes[which]));
+    /* A text box shows its focus by its own border: UseSystemFocusVisuals is off in its style. */
+    CHECK(im_focus_current(&focus) == nodes[which] && im_engine_node_shows_focus_visual(nodes[which]) == (which != TEXT));
     if (which == LIST) im_listview_set_focus(&list, true);
-    if (which == TEXT) im_textbox_set_focus(&text, true, now);
+    if (which == TEXT) im_text_box_set_focus(&text, true, now);
     int before = done(which);
     key(act[which]);
     CHECK(done(which) == before + 1);
@@ -188,7 +189,7 @@ static void touch(int which) {
         return;
     }
     /* These are 32 high, and a finger reaches 4 more above and below; a mouse does not. */
-    if (which == TEXT) im_textbox_set_selection_utf8(&text, 0u, 0u);
+    if (which == TEXT) im_text_box_select(&text, 0u, 0u);
     before = done(which);
     tap(IM_DEVICE_MOUSE, 50, top - 3, 0u);
     tap(IM_DEVICE_TOUCH, 50, top - 5, 0u);
@@ -200,7 +201,15 @@ static void touch(int which) {
 static void pen(int which) {
     int x = 50, y = places[which].top / IM_ONE + 16, before = done(which);
     const uint32_t others[] = {IM_PEN_FLAG_BARREL, IM_PEN_FLAG_ERASER, IM_PEN_FLAG_INVERTED};
-    for (int i = 0; i < 3; i++) tap(IM_DEVICE_PEN, x, y, others[i] | IM_PEN_FLAG_IN_CONTACT);
+    for (int i = 0; i < 3; i++) {
+        tap(IM_DEVICE_PEN, x, y, others[i] | IM_PEN_FLAG_IN_CONTACT);
+        /* On a text box the barrel button is the right button: without a selection the caret goes there. */
+        if (which == TEXT && i == 0) {
+            CHECK(done(which) != before);
+            im_text_box_select(&text, 0u, 0u);
+            before = done(which);
+        }
+    }
     CHECK(done(which) == before);
     send(IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, x, y, 0u);
     CHECK(hovers(which));

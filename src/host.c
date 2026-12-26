@@ -740,6 +740,9 @@ static bool translate_input(const im_event *wev, im_input_event *out, bool menu)
     case IM_NUMBER_FORMAT_CHANGED:
         out->kind = IM_INPUT_NUMBER_FORMAT_CHANGED;
         return true;
+    case IM_CLIPBOARD_CHANGED:
+        out->kind = IM_INPUT_CLIPBOARD_CHANGED;
+        return true;
     case IM_WINDOW_FOCUS_LOST:
         out->kind = IM_INPUT_FOCUS_LOST;
         return true;

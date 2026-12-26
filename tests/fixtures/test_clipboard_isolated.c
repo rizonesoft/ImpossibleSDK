@@ -40,6 +40,23 @@ static uint64_t qpc_us(void) {
 
 static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
 
+/* How often a window was told that the clipboard is another one. */
+static uint32_t changes;
+static bool on_event(im_window *w, const im_event *event) {
+    (void)w;
+    changes += event->kind == IM_CLIPBOARD_CHANGED;
+    return false;
+}
+static bool hears_a_change(uint32_t before) {
+    const uint64_t ends = now_ms() + 20000u;
+    MSG message;
+    while (changes == before && now_ms() < ends) {
+        while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        Sleep(5);
+    }
+    return changes != before;
+}
+
 /* Hold the clipboard for `ms`. The event says that it is held. */
 static int hold_and_signal(uint32_t ms, const char *name) {
     WCHAR wide[64] = {0};
@@ -270,8 +287,11 @@ static const char *copy_and_say(im_window *window, const char *text, size_t leng
 static int isolated(void) {
     static const char spoken[] = "1\xE2\x81\x84" "3 \xE2\x88\x92" "2 \xF0\x9F\x98\x80";
     /* The window stays open: one that is destroyed would give back a clipboard that was left locked. */
-    im_window owner = {.title = L"Copies", .width = 80, .height = 80, .paint = dummy_paint};
+    im_window owner = {.title = L"Copies", .width = 80, .height = 80, .paint = dummy_paint, .event = on_event};
     CHECK(im_window_open(&owner, false), "a window that copies");
+    CHECK(im_clipboard_set_text(NULL, "one", 3) && hears_a_change(0u), "it hears of what another program copied");
+    const uint32_t before = changes;
+    CHECK(copy_kind(&owner, 0, "two", 3) && hears_a_change(before), "and of its own");
     for (int kind = 0; kind < 3; kind++) {
         for (int stage = 4; stage >= 2; stage -= 2) { /* before the clearing, and after it */
             CHECK(im_clipboard_set_text(NULL, spoken, cstr_len(spoken)) && clipboard_is(spoken), "the old text");

@@ -5061,6 +5061,41 @@ class LiveReference(unittest.TestCase):
                                           capture_output=True, timeout=60)
                     check_script(spec, run.stdout, row)
 
+    def compare_text(self, tmp, out, spec, record, colors):
+        import run as ref_run
+        import test_ui
+        from text_window import DUMP, check_text_dump, check_text_frame
+
+        width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
+        self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
+                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+        kv = test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, ["font=" + ref_run.to_win_path(ROOT / "fonts/selawk.ttf")])
+        source = Path(tmp) / "text.txt"
+        source.write_text("\n".join([*kv, "text_dump=1", ""]), encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        places = check_text_dump(spec, run.stdout[:DUMP], record)
+        check_text_frame(spec, places, width, (out / record["file"]).read_bytes(), run.stdout[DUMP:])
+
+    def test_live_text_box(self):
+        import run as ref_run
+        from text_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/text_box.json"))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), 15*8)
+        page = subprocess.run([str(_sample_binary("gallery.exe")), "--text-box", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertIn("gallery --text-box: ok", page.stdout, page.stderr)  # its window opens and a screen reader can read it
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="text-box-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            data = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            self.assertCountEqual([row["id"] for row in data["cases"]], specs.keys())
+            palette = [data["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                                                        "AccentDark1", "AccentDark2", "AccentDark3")]
+            for row in data["cases"]:
+                with self.subTest(case=row["id"]):
+                    self.compare_text(tmp, out, specs[row["id"]], row, palette)
+
     def compare_menu(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -5435,6 +5470,11 @@ class LiveReference(unittest.TestCase):
                     if s["theme"] == "Contrast"}
             self.assertEqual(len(days), 12*4)
             contrast.update(days)
+            from text_window import state_matrix as text_matrix
+            texts = {s["id"]: s for s in text_matrix(ref_run.load_case_specs(ROOT / "reference/cases/text_box.json"))
+                     if s["theme"] == "Contrast"}
+            self.assertEqual(len(texts), 15*4)
+            contrast.update(texts)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5532,6 +5572,10 @@ class LiveReference(unittest.TestCase):
                 if cid in bars:
                     with self.subTest(case=cid):
                         self.compare_scroll_bar(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in texts:
+                    with self.subTest(case=cid):
+                        self.compare_text(tmp, hc_dir, spec, item, colors)
                     continue
                 self.assertEqual(item["state"], spec["state"], cid)
                 w, h = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))

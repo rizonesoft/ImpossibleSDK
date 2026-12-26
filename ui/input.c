@@ -1249,6 +1249,17 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         return res;
     }
 
+    case IM_INPUT_COMPOSITION:
+    case IM_INPUT_CLIPBOARD_CHANGED: {
+        im_node *target = r->focus ? r->focus->focused : NULL;
+        if (!target || !input_node_attached(r->tree, target) || !im_node_is_effectively_enabled(target)) return res;
+        res.original_target = res.target = target;
+        res.handled = bubble_event_guarded(r, target, ev, 0, 0, &res.target, &res.original_target);
+        if (ev->kind == IM_INPUT_COMPOSITION) res.outcome = IM_INPUT_OUTCOME_TEXT;
+        res.needs_repaint = res.handled;
+        return res;
+    }
+
     case IM_INPUT_TEXT: {
         bool ev_turkic = (ev->mods & IM_INPUT_MOD_TURKIC) != 0u;
         if (r->focus && (ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {

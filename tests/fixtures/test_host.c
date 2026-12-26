@@ -80,6 +80,7 @@ typedef struct rec_host {
     char clip_buf[64];
     size_t clip_len;
     im_rect last_ime_rect;
+    im_text_scope last_scope;
     char last_url[64];
     char last_announce[64];
     size_t last_pick_cap;
@@ -192,6 +193,11 @@ static im_host_result rec_caret_blink(void *ctx, uint32_t *out_ms) {
     return IM_HOST_OK;
 }
 
+static im_host_result rec_text_input(void *ctx, im_text_scope scope) {
+    ((rec_host *)ctx)->last_scope = scope;
+    return IM_HOST_OK;
+}
+
 static im_host_result rec_ime(void *ctx, im_rect rect) {
     rec_host *r = (rec_host *)ctx;
     r->last_ime_rect = rect;
@@ -261,6 +267,7 @@ static void rec_host_init(rec_host *r) {
     r->host.set_cursor = rec_set_cursor;
     r->host.caret_blink_ms = rec_caret_blink;
     r->host.ime_set_rect = rec_ime;
+    r->host.text_input = rec_text_input;
     r->host.open_url = rec_open_url;
     r->host.play_sound = rec_play_sound;
     r->host.file_pick = rec_file_pick;
@@ -622,6 +629,7 @@ int im_main(void) {
             if (im_host_set_cursor(h, IM_CURSOR_IBEAM) != expect) return 25;
             if (im_host_caret_blink_ms(h, &blink) != expect || blink != IM_HOST_DEFAULT_CARET_BLINK_MS) return 26;
             if (im_host_ime_set_rect(h, (im_rect){0, 0, IM_ONE, IM_ONE}) != expect) return 27;
+            if (im_host_text_input(h, IM_TEXT_SCOPE_URL) != expect) return 240;
             if (im_host_open_url(h, "https://sdk.impossibleos.co") != expect) return 28;
             if (im_host_play_sound(h, IM_SOUND_INVOKE) != expect) return 29;
             if (im_host_file_pick(h, IM_FILE_PICK_OPEN, buf, sizeof(buf), &len) != expect || len != 0u || buf[0] != '\0') return 30;
@@ -725,6 +733,10 @@ int im_main(void) {
         if (im_host_ime_set_rect(&rec.host, ime_r) != IM_HOST_OK) return 55;
         if (rec.last_ime_rect.left != ime_r.left || rec.last_ime_rect.top != ime_r.top ||
             rec.last_ime_rect.right != ime_r.right || rec.last_ime_rect.bottom != ime_r.bottom) return 55;
+        if (im_host_text_input(&rec.host, IM_TEXT_SCOPE_EMAIL) != IM_HOST_OK || rec.last_scope != IM_TEXT_SCOPE_EMAIL) return 241;
+        im_host sixth = rec.host; /* a host of the version before has no such entry, whatever stands behind its table */
+        sixth.version = 6u;
+        if (im_host_text_input(&sixth, IM_TEXT_SCOPE_URL) != IM_HOST_UNSUPPORTED || rec.last_scope != IM_TEXT_SCOPE_EMAIL) return 242;
         if (im_host_open_url(&rec.host, "https://sdk.impossibleos.co") != IM_HOST_OK ||
             !str_eq(rec.last_url, "https://sdk.impossibleos.co")) return 56;
         if (im_host_play_sound(&rec.host, IM_SOUND_FOCUS) != IM_HOST_OK) return 57;

@@ -145,6 +145,15 @@ static void shift(im_scroller *s, int i, int64_t by) {
     }
 }
 
+void im_scroller_rebase(im_scroller *s, int axis, im_fixed by) {
+    if (!s || axis < 0 || axis > 1) return;
+    im_scroller_axis *a = &s->axis[axis];
+    a->offset = keep((int64_t)a->offset + by, INT32_MIN + 1, INT32_MAX);
+    if (a->motion == IM_SCROLLER_REST) return;
+    a->from = keep((int64_t)a->from + by, INT32_MIN + 1, INT32_MAX);
+    a->to = keep((int64_t)a->to + by, INT32_MIN + 1, INT32_MAX);
+}
+
 void im_scroller_resize(im_scroller *s, im_fixed viewport_w, im_fixed viewport_h, im_fixed extent_w, im_fixed extent_h) {
     if (!s) return;
     const im_fixed viewport[2] = {viewport_w, viewport_h}, extent[2] = {extent_w, extent_h};

@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 127 | Checklist items: 1254
+Sections: 128 | Checklist items: 1262
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -115,9 +115,10 @@ Sections: 127 | Checklist items: 1254
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §12 | Joining scripts                                       | windows-host                  | 5     |
-| [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 5     |
-| [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 6     |
+| [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 6     |
+| [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 7     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
+| [ ]    | D01 T02 §18 | Text as heavy as WinUI draws it                       | windows-host, display-session | 4     |
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
 | [x]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
@@ -197,8 +198,8 @@ Sections: 127 | Checklist items: 1254
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
 | [ ]    | D05 T03 §8  | Font dialog                                           | windows-host, display-session | 7     |
-| [ ]    | D07 T01 §5  | Input methods                                         | windows-host, display-session | 7     |
-| [ ]    | D07 T01 §6  | Dropping into a window                                | windows-host, display-session | 7     |
+| [ ]    | D07 T01 §5  | Input methods                                         | windows-host, display-session | 8     |
+| [ ]    | D07 T01 §6  | Dropping into a window                                | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §7  | Dragging out of a window                              | windows-host, display-session | 7     |
 | [ ]    | D05 T01 §17 | Tab view                                              | windows-host, display-session | 15    |
 | [ ]    | D05 T01 §21 | Tree view                                             | windows-host, display-session | 13    |
@@ -372,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 146/310 verified sections, 68 ready to run now.
+Progress: 146/311 verified sections, 69 ready to run now.
 
-Checklist: 935/2246 items completed (includes Commit items).
+Checklist: 957/2254 items completed (includes Commit items).

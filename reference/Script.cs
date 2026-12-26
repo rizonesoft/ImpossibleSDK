@@ -602,7 +602,7 @@ public static class Script
         }
     }
 
-    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step, bool shift = false, bool caption = false)
+    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step, bool shift = false, bool caption = false, bool alt = false)
     {
         const ushort VK_SHIFT = 0x10;
         const ushort VK_CONTROL = 0x11;
@@ -626,6 +626,7 @@ public static class Script
                 throw new InvalidOperationException("Unexpected caption chord");
             downKeys.Add((ushort)VirtualKey.Menu);
         }
+        if (alt) downKeys.Add((ushort)VirtualKey.Menu);
         if (ctrl) downKeys.Add(VK_CONTROL);
         if (shift) downKeys.Add(VK_SHIFT);
         downKeys.Add(vk);

@@ -186,6 +186,17 @@ static uint32_t find_run_for_byte(const im_para_run *runs, uint32_t run_count, u
     return lo;
 }
 
+/* Every font that joins a chain raises its generation, so the sum over the runs is another one as soon as a chain grew. */
+static uint64_t fallback_generations(const im_para_run *runs, uint32_t run_count) {
+    uint64_t sum = 0;
+    const im_font_fallback *last = NULL;
+    for (uint32_t i = 0; i < run_count; ++i) {
+        if (runs[i].fallback && runs[i].fallback != last) sum += runs[i].fallback->generation + 1u;
+        last = runs[i].fallback;
+    }
+    return sum;
+}
+
 typedef struct span_item {
     uint32_t cp;
     uint32_t run_idx;
@@ -297,6 +308,23 @@ static bool decor_vec_push(decor_vec *v, im_para_decor_rect d) {
     v->data[v->count++] = d;
     return true;
 }
+
+/* Room for `need` elements of `size` bytes in an array of `*cap`, with some to spare so that typing does not move it at each key. */
+static bool make_room(im_allocator alloc, void **data, uint32_t *cap, uint32_t need, size_t size) {
+    if (need <= *cap) return true;
+    const uint64_t more = (uint64_t)need + need / 4u + 16u;
+    const uint32_t ncap = more > UINT32_MAX ? UINT32_MAX : (uint32_t)more;
+    if ((uint64_t)ncap * size > SIZE_MAX) return false;
+    void *now = *data ? alloc.realloc(alloc.ctx, *data, (size_t)*cap * size, (size_t)ncap * size) : alloc.alloc(alloc.ctx, (size_t)ncap * size);
+    if (!now) return false;
+    *data = now;
+    *cap = ncap;
+    return true;
+}
+
+/* Visits the `n` elements that go from `from` to `to` of one array, each before another one takes its place. */
+#define FOR_MOVED(i, n, from, to) \
+    for (uint32_t i##_k = 0, i; i##_k < (n) && (i = (to) > (from) ? (n) - 1u - i##_k : i##_k, true); ++i##_k)
 
 static void free_vecs(block_vec *bv, line_vec *lv, glyph_vec *gv, decor_vec *dv) {
     if (bv && bv->data) bv->alloc.free(bv->alloc.ctx, bv->data, (size_t)bv->cap * sizeof(im_para_block));
@@ -839,7 +867,7 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     return best_cut;
 }
 
-/* Apply alignment (Left/Center/Right/Justify) to a single line and its glyphs. */
+/* Apply alignment (Left/Center/Right/Justify/Start) to a single line and its glyphs. */
 static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                        const char *text, size_t text_len,
                        const im_para_style *style, int64_t align_w) {
@@ -959,7 +987,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
     int64_t lx = 0;
     if (style->align == IM_PARA_ALIGN_CENTER) {
         lx = (align_w - ln->width) / 2;
-    } else if (style->align == IM_PARA_ALIGN_RIGHT) {
+    } else if (style->align == IM_PARA_ALIGN_RIGHT || (style->align == IM_PARA_ALIGN_START && (ln->base_level & 1u))) {
         lx = align_w - ln->width;
     }
     ln->x = lx;
@@ -1805,7 +1833,7 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
             uint32_t b_lstart = lvec->count;
             uint32_t b_gstart = gvec->count;
             uint32_t frun = (run_count > 0) ? find_run_for_byte(runs, run_count, slice_start) : 0;
-            uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL) ? 1u : 0u;
+            uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL || style->base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;
             if (!emit_line(lvec, gvec, NULL, 0, 0, slice_start, slice_start,
                            runs, frun, style, def_tab, start_y, empty_base, true, false, frun, slice_start)) {
                 return false;
@@ -2192,7 +2220,7 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
         uint32_t b_lstart = lvec->count;
         uint32_t b_gstart = gvec->count;
         uint32_t last_run = (run_count > 0) ? (run_count - 1u) : 0;
-        uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL) ? 1u : 0u;
+        uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL || style->base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;
         ok = emit_line(lvec, gvec, NULL, 0, 0, text_len, text_len,
                        runs, last_run, style, def_tab, cur_y, empty_base, true, false, last_run, text_len);
         if (ok) {
@@ -2270,7 +2298,7 @@ static bool build_full_internal(im_allocator alloc, const char *text, uint32_t t
     for (uint32_t i = 0; i < lvec->count; ++i) {
         if (lvec->data[i].width > max_line_w) max_line_w = lvec->data[i].width;
     }
-    int64_t align_w = (style->max_width > 0) ? eff_w : max_line_w;
+    int64_t align_w = (style->max_width > 0) ? eff_w : max_line_w > style->min_width ? max_line_w : style->min_width;
 
     for (uint32_t bi = 0; bi < bvec->count; ++bi) {
         im_para_block *blk = &bvec->data[bi];
@@ -2375,6 +2403,7 @@ bool im_paragraph_build(im_paragraph *para, im_allocator alloc,
     para->runs = runs_copy;
     para->run_count = run_count;
     para->run_cap = run_count;
+    para->fallback_generation = fallback_generations(runs_copy, run_count);
     para->tab_stops = tabs_copy;
     para->tab_stop_count = style->tab_stop_count;
     para->style = owned_style;
@@ -2569,15 +2598,15 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') collapse_safe = false;
         }
     }
+    /* A fallback font is chosen within a hard paragraph, by its scripts: one that no edit touched keeps its fonts, unless
+       a chain has other fonts now. */
     bool any_fb = false;
-    for (uint32_t i = 0; i < para->run_count && !any_fb; ++i) {
-        if (para->runs[i].fallback != NULL) any_fb = true;
-    }
     for (uint32_t i = 0; i < nrun_count && !any_fb; ++i) {
         if (nruns[i].fallback != NULL) any_fb = true;
     }
+    const uint64_t fb_now = fallback_generations(nruns, nrun_count);
     bool can_incremental =
-        !any_fb &&
+        fallback_generations(para->runs, para->run_count) == para->fallback_generation &&
         collapse_safe &&
         max_lines_nonbinding &&
         (old_def_tab == new_def_tab) &&
@@ -2611,7 +2640,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             ? IM_PARA_NO_WRAP : para->style.wrap;
         bool intra_splice = false;
         uint32_t splice_li = para->blocks[b0].line_start;
-        bool blk_has_bidi = (para->style.base_dir != IM_BIDI_BASE_LTR) || (para->blocks[b0].base_level != 0u);
+        bool blk_has_bidi = any_fb || (para->style.base_dir != IM_BIDI_BASE_LTR) || (para->blocks[b0].base_level != 0u);
         for (uint32_t k = 0; k < para->blocks[b0].glyph_count && !blk_has_bidi; ++k) {
             if (para->glyphs[para->blocks[b0].glyph_start + k].bidi_level != 0u) blk_has_bidi = true;
         }
@@ -2754,30 +2783,20 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             uint32_t suff_decors = para->decor_count - old_suff_dstart;
             uint32_t tot_decors = old_mid_dstart + mid_d.count + suff_decors;
 
-            im_para_block *nb = tot_blocks ? (im_para_block *)alloc.alloc(alloc.ctx, (size_t)tot_blocks * sizeof(im_para_block)) : NULL;
-            im_para_line *nl = tot_lines ? (im_para_line *)alloc.alloc(alloc.ctx, (size_t)tot_lines * sizeof(im_para_line)) : NULL;
-            im_para_glyph *ng = tot_glyphs ? (im_para_glyph *)alloc.alloc(alloc.ctx, (size_t)tot_glyphs * sizeof(im_para_glyph)) : NULL;
-            im_para_decor_rect *nd = tot_decors ? (im_para_decor_rect *)alloc.alloc(alloc.ctx, (size_t)tot_decors * sizeof(im_para_decor_rect)) : NULL;
-
-            if ((tot_blocks && !nb) || (tot_lines && !nl) || (tot_glyphs && !ng) || (tot_decors && !nd)) {
-                if (nb) alloc.free(alloc.ctx, nb, (size_t)tot_blocks * sizeof(im_para_block));
-                if (nl) alloc.free(alloc.ctx, nl, (size_t)tot_lines * sizeof(im_para_line));
-                if (ng) alloc.free(alloc.ctx, ng, (size_t)tot_glyphs * sizeof(im_para_glyph));
-                if (nd) alloc.free(alloc.ctx, nd, (size_t)tot_decors * sizeof(im_para_decor_rect));
+            /* All room first, so that nothing has changed when there is none. */
+            if (!make_room(alloc, (void **)&para->blocks, &para->block_cap, tot_blocks, sizeof(im_para_block)) ||
+                !make_room(alloc, (void **)&para->lines, &para->line_cap, tot_lines, sizeof(im_para_line)) ||
+                !make_room(alloc, (void **)&para->glyphs, &para->glyph_cap, tot_glyphs, sizeof(im_para_glyph)) ||
+                !make_room(alloc, (void **)&para->decors, &para->decor_cap, tot_decors, sizeof(im_para_decor_rect))) {
                 free_vecs(&mid_b, &mid_l, &mid_g, &mid_d);
                 free_run_features(alloc, nruns, nrun_count);
                 alloc.free(alloc.ctx, ntext, (size_t)new_text_cap);
                 alloc.free(alloc.ctx, nruns, (size_t)nrun_cap * sizeof(im_para_run));
                 return false;
             }
+            const int64_t old_mid_end_y = para->blocks[b1].y_start + para->blocks[b1].height;
 
-            /* Prefix copies (unchanged). */
-            if (pref_blocks > 0) copy_bytes(nb, para->blocks, (size_t)pref_blocks * sizeof(im_para_block));
-            if (old_mid_lstart > 0) copy_bytes(nl, para->lines, (size_t)old_mid_lstart * sizeof(im_para_line));
-            if (old_mid_gstart > 0) copy_bytes(ng, para->glyphs, (size_t)old_mid_gstart * sizeof(im_para_glyph));
-            if (old_mid_dstart > 0) copy_bytes(nd, para->decors, (size_t)old_mid_dstart * sizeof(im_para_decor_rect));
-
-            /* Middle copies with shifted array indices. */
+            /* What was laid out anew, with its places in the whole. */
             int64_t mid_end_y = start_y;
             for (uint32_t i = 0; i < mid_b.count; ++i) {
                 im_para_block b = mid_b.data[i];
@@ -2802,26 +2821,21 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                     b.glyph_start += old_mid_gstart;
                     b.decor_start += old_mid_dstart;
                 }
-                nb[pref_blocks + i] = b;
+                mid_b.data[i] = b;
                 mid_end_y = b.y_start + b.height;
             }
             for (uint32_t i = 0; i < mid_l.count; ++i) {
-                im_para_line ln = mid_l.data[i];
-                ln.glyph_start += old_mid_gstart;
-                ln.decor_start += old_mid_dstart;
-                nl[old_mid_lstart + i] = ln;
+                mid_l.data[i].glyph_start += old_mid_gstart;
+                mid_l.data[i].decor_start += old_mid_dstart;
             }
-            if (mid_g.count > 0) copy_bytes(ng + old_mid_gstart, mid_g.data, (size_t)mid_g.count * sizeof(im_para_glyph));
-            if (mid_d.count > 0) copy_bytes(nd + old_mid_dstart, mid_d.data, (size_t)mid_d.count * sizeof(im_para_decor_rect));
 
-            /* Suffix copies with shifted byte offsets, Y coordinates, and indices. */
-            int64_t old_mid_end_y = para->blocks[b1].y_start + para->blocks[b1].height;
+            /* What is behind it moves, with its byte offsets, Y coordinates and indices. What is before it stays. */
             int64_t y_delta = mid_end_y - old_mid_end_y;
             int32_t l_delta = (int32_t)(old_mid_lstart + mid_l.count) - (int32_t)old_suff_lstart;
             int32_t g_delta = (int32_t)(old_mid_gstart + mid_g.count) - (int32_t)old_suff_gstart;
             int32_t d_delta = (int32_t)(old_mid_dstart + mid_d.count) - (int32_t)old_suff_dstart;
 
-            for (uint32_t i = 0; i < suff_blocks; ++i) {
+            FOR_MOVED (i, suff_blocks, b1 + 1u, pref_blocks + mid_b.count) {
                 im_para_block b = para->blocks[b1 + 1u + i];
                 b.byte_start = (uint32_t)((int64_t)b.byte_start + byte_delta);
                 b.byte_end = (uint32_t)((int64_t)b.byte_end + byte_delta);
@@ -2830,66 +2844,57 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                 b.glyph_start = (uint32_t)((int32_t)b.glyph_start + g_delta);
                 b.decor_start = (uint32_t)((int32_t)b.decor_start + d_delta);
                 b.y_start += y_delta;
-                nb[pref_blocks + mid_b.count + i] = b;
+                para->blocks[pref_blocks + mid_b.count + i] = b;
             }
-            for (uint32_t i = 0; i < suff_lines; ++i) {
+            FOR_MOVED (i, suff_lines, old_suff_lstart, old_mid_lstart + mid_l.count) {
                 im_para_line ln = para->lines[old_suff_lstart + i];
                 ln.byte_start = (uint32_t)((int64_t)ln.byte_start + byte_delta);
                 ln.byte_end = (uint32_t)((int64_t)ln.byte_end + byte_delta);
                 ln.glyph_start = (uint32_t)((int32_t)ln.glyph_start + g_delta);
                 ln.decor_start = (uint32_t)((int32_t)ln.decor_start + d_delta);
                 ln.y += y_delta;
-                nl[old_mid_lstart + mid_l.count + i] = ln;
+                para->lines[old_mid_lstart + mid_l.count + i] = ln;
             }
-            for (uint32_t i = 0; i < suff_glyphs; ++i) {
+            FOR_MOVED (i, suff_glyphs, old_suff_gstart, old_mid_gstart + mid_g.count) {
                 im_para_glyph g = para->glyphs[old_suff_gstart + i];
                 g.byte_offset = (uint32_t)((int64_t)g.byte_offset + byte_delta);
                 g.run_index = (uint32_t)((int32_t)g.run_index + suffix_run_delta);
                 g.y += y_delta;
-                ng[old_mid_gstart + mid_g.count + i] = g;
+                para->glyphs[old_mid_gstart + mid_g.count + i] = g;
             }
-            for (uint32_t i = 0; i < suff_decors; ++i) {
+            FOR_MOVED (i, suff_decors, old_suff_dstart, old_mid_dstart + mid_d.count) {
                 im_para_decor_rect d = para->decors[old_suff_dstart + i];
                 d.y += y_delta;
                 d.line_index = (uint32_t)((int32_t)d.line_index + l_delta);
                 d.run_index = (uint32_t)((int32_t)d.run_index + suffix_run_delta);
-                nd[old_mid_dstart + mid_d.count + i] = d;
+                para->decors[old_mid_dstart + mid_d.count + i] = d;
             }
+            if (mid_b.count > 0) copy_bytes(para->blocks + pref_blocks, mid_b.data, (size_t)mid_b.count * sizeof(im_para_block));
+            if (mid_l.count > 0) copy_bytes(para->lines + old_mid_lstart, mid_l.data, (size_t)mid_l.count * sizeof(im_para_line));
+            if (mid_g.count > 0) copy_bytes(para->glyphs + old_mid_gstart, mid_g.data, (size_t)mid_g.count * sizeof(im_para_glyph));
+            if (mid_d.count > 0) copy_bytes(para->decors + old_mid_dstart, mid_d.data, (size_t)mid_d.count * sizeof(im_para_decor_rect));
 
             int64_t max_w = 0;
             for (uint32_t i = 0; i < tot_blocks; ++i) {
-                if (nb[i].max_line_width > max_w) max_w = nb[i].max_line_width;
+                if (para->blocks[i].max_line_width > max_w) max_w = para->blocks[i].max_line_width;
             }
-            int64_t new_h = (tot_blocks > 0) ? (nb[tot_blocks - 1u].y_start + nb[tot_blocks - 1u].height) : 0;
+            int64_t new_h = (tot_blocks > 0) ? (para->blocks[tot_blocks - 1u].y_start + para->blocks[tot_blocks - 1u].height) : 0;
 
-            /* Free old buffers and commit atomically. */
             free_vecs(&mid_b, &mid_l, &mid_g, &mid_d);
             free_run_features(alloc, para->runs, para->run_count);
             alloc.free(alloc.ctx, para->text, (size_t)para->text_cap);
             alloc.free(alloc.ctx, para->runs, (size_t)para->run_cap * sizeof(im_para_run));
-            if (para->blocks) alloc.free(alloc.ctx, para->blocks, (size_t)para->block_cap * sizeof(im_para_block));
-            if (para->lines) alloc.free(alloc.ctx, para->lines, (size_t)para->line_cap * sizeof(im_para_line));
-            if (para->glyphs) alloc.free(alloc.ctx, para->glyphs, (size_t)para->glyph_cap * sizeof(im_para_glyph));
-            if (para->decors) alloc.free(alloc.ctx, para->decors, (size_t)para->decor_cap * sizeof(im_para_decor_rect));
-
             para->text = ntext;
             para->text_len = new_text_len;
             para->text_cap = new_text_cap;
             para->runs = nruns;
             para->run_count = nrun_count;
             para->run_cap = nrun_cap;
-            para->blocks = nb;
+            para->fallback_generation = fb_now;
             para->block_count = tot_blocks;
-            para->block_cap = tot_blocks;
-            para->lines = nl;
             para->line_count = tot_lines;
-            para->line_cap = tot_lines;
-            para->glyphs = ng;
             para->glyph_count = tot_glyphs;
-            para->glyph_cap = tot_glyphs;
-            para->decors = nd;
             para->decor_count = tot_decors;
-            para->decor_cap = tot_decors;
             para->width = max_w;
             para->height = new_h;
             para->last_measured_lines = m_lines;
@@ -2931,6 +2936,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
     para->runs = nruns;
     para->run_count = nrun_count;
     para->run_cap = nrun_cap;
+    para->fallback_generation = fb_now;
     para->blocks = bvec.data;
     para->block_count = bvec.count;
     para->block_cap = bvec.cap;
@@ -3008,6 +3014,11 @@ static bool clip_decor_to_fx(int64_t x, int64_t y, int64_t w, im_fixed h,
 
 bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
                        const im_paragraph *para, int64_t origin_x, int64_t origin_y) {
+    return im_paragraph_draw_part(surface, alloc, para, origin_x, origin_y, 0u, 0u, 0u);
+}
+
+bool im_paragraph_draw_part(im_surface *surface, im_allocator alloc, const im_paragraph *para, int64_t origin_x, int64_t origin_y,
+                            uint32_t part_start, uint32_t part_end, uint32_t part_argb) {
     if (!surface || !para) return false;
     int64_t surf_w_fx = (int64_t)surface->width * (int64_t)IM_ONE;
     int64_t surf_h_fx = (int64_t)surface->height * (int64_t)IM_ONE;
@@ -3040,11 +3051,12 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
             int64_t gx = g->x + (int64_t)g->x_offset + origin_x;
             int64_t gy = g->y - (int64_t)g->y_offset + origin_y;
             int64_t hmargin = (int64_t)r->font_size * 2;
+            const uint32_t argb = g->byte_offset >= part_start && g->byte_offset < part_end ? part_argb : r->color;
             if (identity_xf && (gx + (int64_t)g->advance + hmargin <= 0 || gx - hmargin >= surf_w_fx)) continue;
             if (!rect_in_fx_range(gx, gy, (int64_t)g->advance, r->font_size)) continue;
             if (g->missing_cp != 0u) {
                 if (!im_fallback_draw_missing_glyph(surface, (im_fixed)gx, (im_fixed)gy,
-                                                    r->font_size, r->color, g->missing_cp)) {
+                                                    r->font_size, argb, g->missing_cp)) {
                     return false;
                 }
                 continue;
@@ -3058,7 +3070,7 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
                 }
             }
             if (!im_font_draw_glyph(surface, alloc, draw_cached_use, g->glyph_id,
-                                    (im_fixed)gx, (im_fixed)gy, r->font_size, r->color)) {
+                                    (im_fixed)gx, (im_fixed)gy, r->font_size, argb)) {
                 return false;
             }
         }

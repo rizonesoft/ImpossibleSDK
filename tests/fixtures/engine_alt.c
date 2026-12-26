@@ -569,6 +569,12 @@ im_host_result im_engine_host_caret_blink_ms(const im_host *host, uint32_t *out_
     return IM_HOST_OK;
 }
 
+im_host_result im_engine_host_text_input(const im_host *host, im_text_scope scope, im_rect caret) {
+    (void)scope;
+    (void)caret;
+    return host ? IM_HOST_UNSUPPORTED : IM_HOST_INVALID;
+}
+
 /* ---------- Test-driver adapter (tests/fixtures/engine_alt_test.h) ---------- */
 
 #define ALT_MAX_NODES 64u
