@@ -14861,6 +14861,15 @@ class BidiTests(unittest.TestCase):
             fk = self._compile_and_run_bidi(td, "test_bidi_fk", {"controls/text_box.c": mut_tb2})
             self.assertNotEqual(fk.returncode, 0, "planted fault (TextBox OOM hit-test fallback) must fail")
 
+            # 13 and 14. Planted faults L and M in ui/caret.c: the letters of a ligature counted from the left, and a ligature that is one stop.
+            target_l, target_m = "cl_x1, c + 1u, comp_total, is_rtl);", "if (!all_invis && g0->ligature_components >= 2u"
+            for name, target, planted in (("l", target_l, target_l.replace("is_rtl", "false")), ("m", target_m, target_m.replace("!all_invis", "false && !all_invis"))):
+                self.assertEqual(caret_src.count(target), 1)
+                changed = td / f"caret_{name}.c"
+                changed.write_text(caret_src.replace(target, planted), encoding="utf-8")
+                ran = self._compile_and_run_bidi(td, f"test_bidi_f{name}", {"caret.c": changed})
+                self.assertIn("ligature", ran.stdout, f"planted fault {name} in a ligature must fail")
+
 
 class CommandsAndListsTests(unittest.TestCase):
     """D05 T01 s4: portable im_command, im_accelerator_table, im_access_key_manager, im_list, im_list_view_model, im_selection_model."""

@@ -151,7 +151,8 @@ static im_allocator make_track_alloc(track_alloc *t) {
 }
 
 /* Build a minimal valid in-memory TrueType font with distinct advances for '(' (500) vs ')' (750),
-   Latin, digits, Hebrew (U+05D0..U+05EA), Arabic (U+0627..U+064A), combining marks (0 advance), and ellipsis. */
+   Latin, digits, Hebrew (U+05D0..U+05EA), Arabic (U+0627..U+064A), combining marks (0 advance), and ellipsis. Qof, tsadi and a tsadi that ends
+   a word are one ligature, 1,500 units wide. */
 static void put_be16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)(v & 0xFFu); }
 static void put_be32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)((v >> 16) & 0xFFu);
@@ -172,8 +173,9 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
        3: U+05D0..U+05EA (27 Hebrew letters: gid 102..128)
        4: U+0627..U+064A (36 Arabic letters: gid 129..164)
        5: U+2026..U+2026 (ellipsis: gid 165)
-       6: U+FFFF..U+FFFF (sentinel) */
-    const uint16_t num_glyphs = 166u;
+       6: U+FFFF..U+FFFF (sentinel)
+       and the ligature, which no character has: gid 166 */
+    const uint16_t num_glyphs = 167u;
     const uint16_t seg_count = 7u;
     const uint16_t seg_starts[7] = { 0x0020u, 0x0300u, 0x05B0u, 0x05D0u, 0x0627u, 0x2026u, 0xFFFFu };
     const uint16_t seg_ends[7]   = { 0x007Eu, 0x0302u, 0x05B2u, 0x05EAu, 0x064Au, 0x2026u, 0xFFFFu };
@@ -188,9 +190,12 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
     const uint32_t loca_len = ((uint32_t)num_glyphs + 1u) * 2u;
     const uint32_t glyf_len = 4u;
 
-    const uint32_t num_tables = 7u;
+    const uint32_t gsub_len = 82u;
+
+    const uint32_t num_tables = 8u;
     uint32_t off = 12u + num_tables * 16u;
     uint32_t off_cmap = off; off += (cmap_len + 3u) & ~3u;
+    uint32_t off_gsub = off; off += (gsub_len + 3u) & ~3u;
     uint32_t off_glyf = off; off += (glyf_len + 3u) & ~3u;
     uint32_t off_head = off; off += (head_len + 3u) & ~3u;
     uint32_t off_hhea = off; off += (hhea_len + 3u) & ~3u;
@@ -204,13 +209,13 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
 
     put_be32(d + 0, 0x00010000u);
     put_be16(d + 4, (uint16_t)num_tables);
-    put_be16(d + 6, 64u);
-    put_be16(d + 8, 2u);
-    put_be16(d + 10, 48u);
+    put_be16(d + 6, 128u);
+    put_be16(d + 8, 3u);
+    put_be16(d + 10, 0u);
 
-    const char *tags[7] = { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" };
-    uint32_t offs[7] = { off_cmap, off_glyf, off_head, off_hhea, off_hmtx, off_loca, off_maxp };
-    uint32_t lens[7] = { cmap_len, glyf_len, head_len, hhea_len, hmtx_len, loca_len, maxp_len };
+    const char *tags[8] = { "GSUB", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" };
+    uint32_t offs[8] = { off_gsub, off_cmap, off_glyf, off_head, off_hhea, off_hmtx, off_loca, off_maxp };
+    uint32_t lens[8] = { gsub_len, cmap_len, glyf_len, head_len, hhea_len, hmtx_len, loca_len, maxp_len };
     for (uint32_t i = 0; i < num_tables; ++i) {
         uint8_t *e = d + 12u + i * 16u;
         e[0] = (uint8_t)tags[i][0]; e[1] = (uint8_t)tags[i][1];
@@ -248,9 +253,20 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
         else if (g == (uint16_t)(')' - 0x20u + 1u)) adv = 750u; /* ')' */
         else if (g == 1u) adv = 400u;                  /* space */
         else if (g == 165u) adv = 900u;                /* ellipsis */
+        else if (g == 166u) adv = 1500u;               /* the ligature */
         put_be16(hm + (uint32_t)g * 4u, adv);
         put_be16(hm + (uint32_t)g * 4u + 2u, 0u);
     }
+
+    /* GSUB: one script for all, with the feature liga of one lookup, whose one ligature begins with qof */
+    const uint16_t gsub[41] = {
+        1u, 0u, 10u, 30u, 44u,                                           /* the header: scripts, features, lookups */
+        1u, 0x4446u, 0x4C54u, 8u, 4u, 0u, 0u, 0xFFFFu, 1u, 0u,           /* 'DFLT' */
+        1u, 0x6C69u, 0x6761u, 8u, 0u, 1u, 0u,                            /* 'liga' */
+        1u, 4u, 4u, 0u, 1u, 8u,                                          /* a lookup of ligatures */
+        1u, 20u, 1u, 8u, 1u, 4u, 166u, 3u, 124u, 123u, 1u, 1u, 125u,     /* qof, tsadi, last tsadi */
+    };
+    for (uint32_t i = 0; i < 41u; ++i) put_be16(d + off_gsub + i * 2u, gsub[i]);
 
     /* cmap format 4 */
     uint8_t *cm = d + off_cmap;
@@ -628,6 +644,46 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     im_paragraph_destroy(&pc2);
     if (ta.live_blocks != 0) return fail("leak after paragraph bidi/OOM tests");
     return true;
+}
+
+/* A ligature of three letters in a text to the left: the caret stops after each letter, from right to left, and comes back over the same places; a
+   pointer finds each half of each letter, and a selection of the middle letter is a third of the glyph. */
+static bool test_caret_in_a_ligature(const im_font *f) {
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    const char *txt = "\xD7\xA7\xD7\xA6\xD7\xA5 \xD7\x90\xD7\x91"; /* 30 px of the ligature, a space of 8 and two letters of 12 */
+    static const uint32_t bytes[7] = { 0u, 2u, 4u, 6u, 7u, 9u, 11u };
+    static const int32_t at[7] = { 62, 52, 42, 32, 24, 12, 0 };
+    im_para_run r = { 0u, (uint32_t)s_len(txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+    im_para_style st = { 0 };
+    st.base_dir = IM_BIDI_BASE_RTL;
+    im_paragraph p;
+    if (!im_paragraph_build(&p, alloc, txt, s_len(txt), &r, 1u, &st)) return fail("ligature build");
+    const char *wrong = p.glyph_count != 4u || p.glyphs[0].ligature_components != 3u ? "the three letters are no ligature" : NULL;
+    const int64_t left = p.lines[0].x, mid_y = p.lines[0].y + (int64_t)p.lines[0].height / 2;
+    im_caret_nav nav;
+    im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
+    for (int way = 0; way < 2 && !wrong; ++way) {
+        for (int k = 0; k < 7 && !wrong; ++k) {
+            const int s = way ? 6 - k : k;
+            im_caret_rect c;
+            if (k) im_caret_move(&p, &nav, way ? IM_CARET_MOVE_RIGHT : IM_CARET_MOVE_LEFT, false, 0);
+            if (nav.active.byte_offset != bytes[s]) wrong = "the caret does not stop at each letter of a ligature";
+            else if (!im_caret_rect_for_pos(&p, nav.active, IM_ONE, &c) || c.x != left + at[s] * (int64_t)IM_ONE) wrong = "the caret in a ligature is not between its letters";
+        }
+    }
+    for (int s = 0; s < 3 && !wrong; ++s) {
+        im_caret_hit first, second;
+        if (!im_caret_hit_test(&p, left + (at[s] - 2) * (int64_t)IM_ONE, mid_y, &first) || !im_caret_hit_test(&p, left + (at[s + 1] + 2) * (int64_t)IM_ONE, mid_y, &second) ||
+            first.pos.byte_offset != bytes[s] || second.pos.byte_offset != bytes[s + 1]) wrong = "a pointer on a ligature finds another letter";
+    }
+    im_caret_sel_rect one[2];
+    uint32_t count = 0u;
+    if (!wrong && (!im_caret_selection_rects(&p, (im_caret_pos){ 2u, IM_CARET_LEADING }, (im_caret_pos){ 4u, IM_CARET_LEADING }, one, 2u, &count) || count != 1u ||
+                   one[0].x != left + 42 * (int64_t)IM_ONE || one[0].width != 10 * IM_ONE)) wrong = "the letter in the middle of a ligature is not selected by itself";
+    im_paragraph_destroy(&p);
+    if (wrong) return fail(wrong);
+    return ta.live_blocks == 0 || fail("leak after the ligature test");
 }
 
 static bool test_caret_and_selection_bidi(const im_font *f) {
@@ -1476,6 +1532,7 @@ static int run_all_tests(int argc, char **argv) {
     bool ok = test_bidi_unit_and_edge_cases() &&
               test_paragraph_bidi_and_edits(&sfb.font) &&
               test_caret_and_selection_bidi(&sfb.font) &&
+              test_caret_in_a_ligature(&sfb.font) &&
               test_layout_and_textbox_rtl(&sfb.font);
     raw_free(sfb.data);
     if (!ok) return 1;
