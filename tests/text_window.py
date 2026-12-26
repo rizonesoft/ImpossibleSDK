@@ -120,7 +120,7 @@ def check_text_frame(spec, places, width, real, own):
     focus = spec.get("state") == "Focused" or spec["properties"].get("InnerState", "").startswith("Focused")
     edge = 3 if focus and spec["theme"] == "Contrast" else 2  # there the line of the focus is thick on every side
     for part, inset, below in (("HeaderContentPresenter", 0, 0), ("ContentElement", edge, edge), ("DeleteButton", 8, 8), ("DescriptionPresenter", 0, 1),
-                               ("UpSpinButton", 8, 4), ("DownSpinButton", 8, 4), ("PopupIndicator", 0, 0)):
+                               ("UpSpinButton", 5, 4), ("DownSpinButton", 5, 4), ("PopupIndicator", 0, 0)):
         if part in places:  # the line of the border reaches into the first unit of the description
             texts[part] = [[round(n * scale) for n in (left + inset, top + below, right - inset, bottom - inset)]
                            for left, top, right, bottom in places[part]]
@@ -184,6 +184,8 @@ def check_text_frame(spec, places, width, real, own):
             raise AssertionError(f"{cid}: {part} lies on {tuple(own_ground)}, WinUI's on {tuple(ground)}")
         # The sign on a button is a letter of Microsoft's symbol font there, and our own drawing of the same size here.
         symbol = part in ("DeleteButton", "UpSpinButton", "DownSpinButton", "PopupIndicator")
+        if part in ("DeleteButton", "UpSpinButton", "DownSpinButton") and (own_at[0] == 0 or own_at[2] == own_box[2] - own_box[0] - 1):
+            raise AssertionError(f"{cid}: the sign of {part} is cut off by the box {own_box} it is measured in")
         if abs(much - own_much) > much * (SYMBOL if symbol else 0.05):
             raise AssertionError(f"{cid}: {part} has {own_much:.0f} of ink, WinUI {much}")
         if any(abs(a - b) > 1 + scale for a, b in zip(at, own_at)):
