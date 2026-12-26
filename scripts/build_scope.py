@@ -5,6 +5,10 @@ from pathlib import Path
 import re
 import subprocess
 
+# The jobs of a full Build, as .github/workflows/build.yml starts them. Tests and messages read them here.
+LIVE = 4
+SHARDS = {"ubuntu-latest": 3, "windows-latest": 6}
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
@@ -32,8 +36,8 @@ def github(path):
 
 def missing(jobs):
     """What a full Build has to run and these green jobs do not hold."""
-    required = {f"live ({i}/4)" for i in (1, 2, 3, 4)}
-    for system, count in (("ubuntu-latest", 3), ("windows-latest", 6)):
+    required = {f"live ({i}/{LIVE})" for i in range(1, LIVE+1)}
+    for system, count in SHARDS.items():
         required.update(f"{system} {i}/{count}" for i in range(1, count+1))
     for job in jobs:
         if job["conclusion"] != "success":
@@ -66,9 +70,9 @@ def main():
     chain = candidates(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BEFORE"))
     if chain:
         run = proof(chain)
-        message = f"Code {chain[0]} passed all nine shards and all four live jobs in [Build {run['head_sha']}]({run['html_url']})."
+        message = f"Code {chain[0]} passed all {sum(SHARDS.values())} shards and all {LIVE} live jobs in [Build {run['head_sha']}]({run['html_url']})."
     else:
-        message = "Run all nine build shards and all four live jobs on this revision."
+        message = f"Run all {sum(SHARDS.values())} build shards and all {LIVE} live jobs on this revision."
     print(message)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         print(message, file=summary)

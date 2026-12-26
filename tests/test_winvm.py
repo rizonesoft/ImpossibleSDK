@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools/winvm"))
+sys.path[:0] = [str(ROOT / "tools/winvm"), str(ROOT / "scripts")]
+import build_scope
 import live
 
 SETTINGS = {"name": "machine", "path": "D:\\machine", "avoid": ["other"]}
@@ -52,7 +53,8 @@ class LivePass(unittest.TestCase):
         job = workflow[workflow.index("\n  live:\n"):]
         self.assertIn("run: python reference/live_job.py\n", job)
         self.assertNotIn("continue-on-error", job)
-        self.assertIn('part: ["1/3", "2/3", "3/3"]\n', job)
+        parts = ", ".join(f'"{i}/{build_scope.LIVE}"' for i in range(1, build_scope.LIVE + 1))
+        self.assertIn(f"part: [{parts}]\n", job)
         self.assertIn("IMPOSSIBLE_LIVE_PART: ${{ matrix.part }}\n", job)
 
     def test_every_live_test_is_in_one_part_and_the_parts_are_alike(self):

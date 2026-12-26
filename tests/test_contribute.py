@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in ("tools", "scripts")]
+import build_scope
 if os.name != "nt":
     import contribute
 
@@ -1053,7 +1055,8 @@ elif text != want or pathlib.Path("drifted.c").exists():
             contribute.finish(folder, self.root / "A", contribute.proven)
         self.assertEqual(len(looks), 2)
 
-    ALL = ["live (1/3)", "live (2/3)", "live (3/3)", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 5)) for i in range(1, count + 1))]
+    ALL = [*(f"live ({i}/{build_scope.LIVE})" for i in range(1, build_scope.LIVE + 1)),
+           *(f"build ({system}, ~/x, {i}/{count})" for system, count in build_scope.SHARDS.items() for i in range(1, count + 1))]
 
     def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):
         """One reply of GitHub: its two runs, and how those jobs of Build stand that are not green."""
@@ -1082,23 +1085,23 @@ elif text != want or pathlib.Path("drifted.c").exists():
 
     def test_github_is_waited_for_until_all_is_green(self):
         going = ("in_progress", None)
-        self.proven(None, self.look(build=None), self.look(going, jobs={"live (1/3)": None}), None,
+        self.proven(None, self.look(build=None), self.look(going, jobs={self.ALL[0]: None}), None,
                     self.look(hook=None),  # one that is not listed yet
                     self.look(hook=going), self.look())
         with mock.patch.object(contribute, "PROOF_LIMIT", -1), self.assertRaisesRegex(SystemExit, "finish again"):
-            self.proven(self.look(going, jobs={"live (1/3)": None}))
+            self.proven(self.look(going, jobs={self.ALL[0]: None}))
 
     def test_the_first_job_that_fails_ends_the_wait_and_is_told(self):
         going = ("in_progress", None)
-        with self.assertRaisesRegex(SystemExit, r"(?s)example.invalid/7.*live \(1/3\): failure.*FAIL: test_b \(test_x.X\)"):
-            self.proven(self.look(going, jobs={"live (1/3)": None}), self.look(going, jobs={"live (1/3)": "failure", self.ALL[1]: None}))
+        with self.assertRaisesRegex(SystemExit, rf"(?s)example.invalid/7.*{re.escape(self.ALL[0])}: failure.*FAIL: test_b \(test_x.X\)"):
+            self.proven(self.look(going, jobs={self.ALL[0]: None}), self.look(going, jobs={self.ALL[0]: "failure", self.ALL[1]: None}))
         with self.assertRaisesRegex(SystemExit, "pre-commit commits failed"):
-            self.proven(self.look(going, ("completed", "failure"), jobs={"live (1/3)": None}))
+            self.proven(self.look(going, ("completed", "failure"), jobs={self.ALL[0]: None}))
         with self.assertRaisesRegex(SystemExit, "Build failed"):
             self.proven(self.look(("completed", "cancelled")))
 
     def test_a_green_build_that_left_something_out_proves_nothing(self):
-        for name in ("live (1/3)", self.ALL[-1]):
+        for name in (self.ALL[0], self.ALL[-1]):
             with self.assertRaisesRegex(SystemExit, "did not run"):
                 self.proven(self.look(jobs={name: "skipped"}))
             with self.assertRaisesRegex(SystemExit, "did not run"):
