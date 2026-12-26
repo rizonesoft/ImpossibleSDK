@@ -15,6 +15,7 @@
 #include <math.h>
 #include <impossible/window.h>
 #include <impossible/uia.h>
+#include <impossible/win_host.h>
 #include "../../src/uia_internal.h"
 #include "../../ui/peer.h"
 #include "../../ui/controls/listview.h"
@@ -63,6 +64,7 @@ static bool test_lv_row_provider(void *ctx, uint32_t index, im_list_item *out) {
 
 typedef struct uia_fixture {
     im_window win;
+    im_window plain_win;
     im_peer_tree *tree;
     im_peer_id root;
     im_peer_id btn_invoke;
@@ -1068,10 +1070,12 @@ static ULONG STDMETHODCALLTYPE ev_not_release(IUIAutomationNotificationEventHand
 static HRESULT STDMETHODCALLTYPE ev_not_handle(IUIAutomationNotificationEventHandler *s, IUIAutomationElement *sender,
                                                enum NotificationKind nk, enum NotificationProcessing np,
                                                BSTR display, BSTR activity) {
-    (void)sender; (void)nk; (void)np;
+    (void)sender;
     ev_counts *c = not_to_c(s);
     InterlockedIncrement(&c->notify_client_hits);
-    if (display && wcscmp(display, L"Saved") == 0 && activity && wcscmp(activity, L"save-1") == 0) {
+    if (nk == NotificationKind_ActionCompleted &&
+        np == NotificationProcessing_CurrentThenMostRecent &&
+        display && wcscmp(display, L"Saved") == 0 && activity && wcscmp(activity, L"save-1") == 0) {
         InterlockedIncrement(&c->notify_payload_ok);
     }
     return S_OK;
@@ -1079,6 +1083,62 @@ static HRESULT STDMETHODCALLTYPE ev_not_handle(IUIAutomationNotificationEventHan
 static IUIAutomationNotificationEventHandlerVtbl g_ev_notify_vtbl = {
     ev_not_qi, ev_not_addref, ev_not_release, ev_not_handle
 };
+
+/* Heap-allocated refcounted notification handler so late UIA deliveries/releases never touch a popped stack frame. */
+typedef struct announce_notify_handler {
+    IUIAutomationNotificationEventHandler iface;
+    volatile LONG refcount;
+    const wchar_t *want_display;
+    volatile LONG total_hits;
+    volatile LONG matched_ok;
+} announce_notify_handler;
+
+static HRESULT STDMETHODCALLTYPE ann_not_qi(IUIAutomationNotificationEventHandler *s, REFIID riid, void **ppv) {
+    announce_notify_handler *h = (announce_notify_handler *)s;
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IUIAutomationNotificationEventHandler)) {
+        InterlockedIncrement(&h->refcount);
+        *ppv = &h->iface;
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ann_not_addref(IUIAutomationNotificationEventHandler *s) {
+    announce_notify_handler *h = (announce_notify_handler *)s;
+    return (ULONG)InterlockedIncrement(&h->refcount);
+}
+static ULONG STDMETHODCALLTYPE ann_not_release(IUIAutomationNotificationEventHandler *s) {
+    announce_notify_handler *h = (announce_notify_handler *)s;
+    LONG n = InterlockedDecrement(&h->refcount);
+    if (n == 0) free(h);
+    return (ULONG)n;
+}
+static HRESULT STDMETHODCALLTYPE ann_not_handle(IUIAutomationNotificationEventHandler *s, IUIAutomationElement *sender,
+                                                enum NotificationKind nk, enum NotificationProcessing np,
+                                                BSTR display, BSTR activity) {
+    (void)sender;
+    announce_notify_handler *h = (announce_notify_handler *)s;
+    InterlockedIncrement(&h->total_hits);
+    if (nk == NotificationKind_ActionCompleted &&
+        np == NotificationProcessing_ImportantMostRecent &&
+        display && h->want_display && wcscmp(display, h->want_display) == 0 &&
+        activity && wcscmp(activity, L"status") == 0) {
+        InterlockedIncrement(&h->matched_ok);
+    }
+    return S_OK;
+}
+static IUIAutomationNotificationEventHandlerVtbl g_ann_notify_vtbl = {
+    ann_not_qi, ann_not_addref, ann_not_release, ann_not_handle
+};
+static announce_notify_handler *announce_handler_create(const wchar_t *want_display) {
+    announce_notify_handler *h = (announce_notify_handler *)calloc(1, sizeof(*h));
+    if (!h) return NULL;
+    h->iface.lpVtbl = &g_ann_notify_vtbl;
+    h->refcount = 1;
+    h->want_display = want_display;
+    return h;
+}
 
 static ev_counts *te_to_c(IUIAutomationTextEditTextChangedEventHandler *s) {
     return (ev_counts *)((char *)s - offsetof(ev_counts, text_edit_iface));
@@ -1157,6 +1217,7 @@ typedef struct client_thread_ctx {
 } client_thread_ctx;
 
 #define WM_UIA_TEST_MUTATE    (WM_APP + 40)
+#define WM_UIA_TEST_ANNOUNCE  (WM_APP + 45)
 #define WM_UIA_TEST_STALL     (WM_APP + 41)
 #define WM_UIA_TEST_SETDPI      (WM_APP + 42)
 #define WM_UIA_TEST_PW_TOGGLE   (WM_APP + 43)
@@ -2832,6 +2893,75 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         fprintf(stderr, "Client Notification expected exact 1/1, got %ld/%ld\n", evc.notify_client_hits, evc.notify_payload_ok); goto done;
     }
 
+    /* Verify im_win_host_init + im_host_announce delivers a live UIA notification on the bound window. */
+    {
+        IUIAutomation5 *uia5_ann = NULL;
+        if (FAILED(IUIAutomation_QueryInterface(uia, &IID_IUIAutomation5, (void **)&uia5_ann)) || !uia5_ann) {
+            fprintf(stderr, "IUIAutomation5 unavailable for host announce check\n"); goto done;
+        }
+        announce_notify_handler *ann_att = announce_handler_create(L"Copied");
+        if (!ann_att) {
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "OOM allocating attached announce handler\n"); goto done;
+        }
+        if (FAILED(IUIAutomation5_AddNotificationEventHandler(uia5_ann, root, TreeScope_Subtree, NULL, &ann_att->iface))) {
+            ann_not_release(&ann_att->iface);
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "AddNotificationEventHandler failed for host announce check\n"); goto done;
+        }
+        LRESULT ann_rc = SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 0, 0);
+        for (int i = 0; i < 40 && ann_att->matched_ok < 1; i++) Sleep(25);
+        Sleep(25);
+        IUIAutomation_RemoveAllEventHandlers(uia);
+        LONG att_total = ann_att->total_hits;
+        LONG att_ok = ann_att->matched_ok;
+        ann_not_release(&ann_att->iface);
+        if (ann_rc != (LRESULT)IM_HOST_OK || att_total != 1 || att_ok != 1) {
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "Host announce notification expected rc=0 1/1, got rc=%ld %ld/%ld\n", (long)ann_rc, att_total, att_ok); goto done;
+        }
+        /* Also verify fallback IRawElementProviderSimple delivery on a plain window without im_uia_attach. */
+        HWND plain_hwnd = (HWND)SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 1, 0);
+        if (!plain_hwnd) {
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "Plain announce window open failed\n"); goto done;
+        }
+        IUIAutomationElement *plain_el = NULL;
+        HRESULT hr_plain = IUIAutomation_ElementFromHandle(uia, plain_hwnd, &plain_el);
+        if (FAILED(hr_plain) || !plain_el) {
+            SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 3, 0);
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "ElementFromHandle failed for plain announce window: 0x%08lx\n", (unsigned long)hr_plain); goto done;
+        }
+        announce_notify_handler *ann_plain = announce_handler_create(L"Pasted");
+        if (!ann_plain) {
+            IUIAutomationElement_Release(plain_el);
+            SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 3, 0);
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "OOM allocating plain announce handler\n"); goto done;
+        }
+        if (FAILED(IUIAutomation5_AddNotificationEventHandler(uia5_ann, plain_el, TreeScope_Subtree, NULL, &ann_plain->iface))) {
+            ann_not_release(&ann_plain->iface);
+            IUIAutomationElement_Release(plain_el);
+            SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 3, 0);
+            IUIAutomation5_Release(uia5_ann);
+            fprintf(stderr, "AddNotificationEventHandler failed for plain announce window\n"); goto done;
+        }
+        LRESULT plain_rc = SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 2, 0);
+        for (int i = 0; i < 40 && ann_plain->matched_ok < 1; i++) Sleep(25);
+        Sleep(25);
+        IUIAutomation_RemoveAllEventHandlers(uia);
+        LONG plain_total = ann_plain->total_hits;
+        LONG plain_ok = ann_plain->matched_ok;
+        ann_not_release(&ann_plain->iface);
+        IUIAutomationElement_Release(plain_el);
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_ANNOUNCE, 3, 0);
+        IUIAutomation5_Release(uia5_ann);
+        if (plain_rc != (LRESULT)IM_HOST_OK || plain_total != 1 || plain_ok != 1) {
+            fprintf(stderr, "Plain host announce fallback notification expected rc=0 1/1, got rc=%ld %ld/%ld\n", (long)plain_rc, plain_total, plain_ok); goto done;
+        }
+    }
+
     /* Synchronous cross-thread WM_CLOSE while retaining root element, verifying post-close failure HRESULT */
     if (ctx->hwnd) {
         SendMessageW(ctx->hwnd, WM_CLOSE, 0, 0);
@@ -2876,6 +3006,32 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
         f->text_comp_end = 10u;
         f->text_target_start = 6u;
         f->text_target_end = 8u;
+        return 0;
+    }
+    if (msg == WM_UIA_TEST_ANNOUNCE && f) {
+        if (wParam == 0) {
+            im_host h;
+            im_win_host_init(&h, &f->win);
+            return (LRESULT)im_host_announce(&h, "Copied");
+        }
+        if (wParam == 1) {
+            memset(&f->plain_win, 0, sizeof(f->plain_win));
+            f->plain_win.title = L"PlainAnnounce";
+            f->plain_win.width = 200;
+            f->plain_win.height = 120;
+            f->plain_win.paint = dummy_paint;
+            if (!im_window_open(&f->plain_win, false)) return 0;
+            return (LRESULT)(f->plain_win.state ? f->plain_win.state->native : NULL);
+        }
+        if (wParam == 2) {
+            im_host h;
+            im_win_host_init(&h, &f->plain_win);
+            return (LRESULT)im_host_announce(&h, "Pasted");
+        }
+        if (wParam == 3) {
+            im_window_close(&f->plain_win);
+            return 0;
+        }
         return 0;
     }
     if (msg == WM_UIA_TEST_MUTATE && f && f->tree) {

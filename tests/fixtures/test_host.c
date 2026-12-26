@@ -304,6 +304,8 @@ static void cursor_test_paint(im_window *window, im_canvas *canvas) {
         if (handled != TRUE || SetCursor(ibeam) != arrow) { c->status = 76; return; }
         if (im_host_set_cursor(&c->host, IM_CURSOR_WAIT) != IM_HOST_OK) { c->status = 77; return; }
         if (window->state->cursor != wait) { c->status = 78; return; }
+        /* Open window without im_uia_attach exercises the UiaHostProviderFromHwnd fallback path. */
+        if (im_host_announce(&c->host, "Copied") != IM_HOST_OK) { c->status = 88; return; }
     } else {
         /* Reopened window must retain WAIT selection across close and reopen. */
         if (window->state->cursor != wait) { c->status = 79; return; }
@@ -769,6 +771,10 @@ int im_main(void) {
         im_host wh;
         im_win_host_init(&wh, NULL);
         if (im_host_accept(&wh, NULL) != IM_HOST_OK) return 63;
+        if (!wh.announce) return 84;
+        if (im_host_announce(&wh, NULL) != IM_HOST_INVALID) return 85;
+        if (im_host_announce(&wh, "") != IM_HOST_INVALID) return 86;
+        if (im_host_announce(&wh, "Ready") != IM_HOST_FAILED) return 87;
 
         /* Every size around which src/host.c asks Windows for another one: what was there stays and what is new is zero,
            also where a block was made smaller and larger again in the room that it already had. */

@@ -294,6 +294,266 @@ static im_host_result win_number_format(void *ctx, im_number_format *out) {
     return im_number_format_read_window(window, out) ? IM_HOST_OK : IM_HOST_FAILED;
 }
 
+typedef HRESULT (WINAPI *win_uia_host_from_hwnd_fn)(HWND, void **);
+typedef BOOL    (WINAPI *win_uia_clients_listening_fn)(void);
+typedef HRESULT (WINAPI *win_uia_raise_notify_fn)(void *, int, int, wchar_t *, wchar_t *);
+typedef wchar_t *(WINAPI *win_ole_sys_alloc_len_fn)(const wchar_t *, unsigned int);
+typedef void    (WINAPI *win_ole_sys_free_fn)(wchar_t *);
+typedef ULONG   (WINAPI *win_com_release_fn)(void *);
+
+typedef struct win_announce_api {
+    win_uia_host_from_hwnd_fn host_from_hwnd;
+    win_uia_clients_listening_fn clients_listening;
+    win_uia_raise_notify_fn raise_notify;
+    win_ole_sys_alloc_len_fn sys_alloc_len;
+    win_ole_sys_free_fn sys_free;
+} win_announce_api;
+
+/* Exact System32 DLL loader verified verbatim by tests/test_seed.py. */
+static HMODULE im_win_load_system_dll(const wchar_t *dll_name) {
+    wchar_t path[512];
+    if (!dll_name) return NULL;
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    if (!k32) return NULL;
+    uint32_t len = GetModuleFileNameW(k32, path, 512u);
+    if (len == 0u || len >= 512u) return NULL;
+    size_t slash = (size_t)-1;
+    for (size_t i = 0u; i < (size_t)len; i++) {
+        if (path[i] == L'\\' || path[i] == L'/') slash = i;
+    }
+    if (slash == (size_t)-1) return NULL;
+    size_t pos = slash + 1u;
+    size_t n = 0u;
+    while (dll_name[n] != L'\0') n++;
+    if (pos + n + 1u > 512u) return NULL;
+    for (size_t i = 0u; i <= n; i++) path[pos + i] = dll_name[i];
+    return LoadLibraryW(path);
+}
+
+static const win_announce_api *win_get_announce_api(void) {
+    static int state = 0; /* 0 = uninit, 1 = loading, 2 = done */
+    static win_announce_api api;
+    if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != 2) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&state, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            HMODULE uia = im_win_load_system_dll(L"uiautomationcore.dll");
+            if (uia) {
+                void *f0 = (void *)GetProcAddress(uia, "UiaHostProviderFromHwnd");
+                void *f1 = (void *)GetProcAddress(uia, "UiaClientsAreListening");
+                void *f2 = (void *)GetProcAddress(uia, "UiaRaiseNotificationEvent");
+                api.host_from_hwnd = (win_uia_host_from_hwnd_fn)f0;
+                api.clients_listening = (win_uia_clients_listening_fn)f1;
+                api.raise_notify = (win_uia_raise_notify_fn)f2;
+            }
+            HMODULE ole = im_win_load_system_dll(L"oleaut32.dll");
+            if (ole) {
+                void *g0 = (void *)GetProcAddress(ole, "SysAllocStringLen");
+                void *g1 = (void *)GetProcAddress(ole, "SysFreeString");
+                api.sys_alloc_len = (win_ole_sys_alloc_len_fn)g0;
+                api.sys_free = (win_ole_sys_free_fn)g1;
+            }
+            __atomic_store_n(&state, 2, __ATOMIC_RELEASE);
+        } else {
+            while (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != 2) {
+#if defined(__x86_64__) || defined(__i386__)
+                __builtin_ia32_pause();
+#endif
+            }
+        }
+    }
+    return &api;
+}
+
+/* Byte-stepping UTF-8 decoder matching src/uia.c:uia_utf8_decode_one: valid 1..4-byte sequences decode;
+   any invalid, overlong, surrogate, or > 0x10FFFF sequence emits U+FFFD and advances 1 byte. */
+static size_t win_utf8_decode_one(const char *s, size_t len, uint32_t *out_cp) {
+    const uint8_t *p = (const uint8_t *)s;
+    if (len == 0u) { *out_cp = 0u; return 0u; }
+    uint8_t b0 = p[0];
+    if (b0 < 0x80u) { *out_cp = b0; return 1u; }
+    if ((b0 & 0xE0u) == 0xC0u && len >= 2u && (p[1] & 0xC0u) == 0x80u) {
+        uint32_t cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)(p[1] & 0x3Fu);
+        if (cp >= 0x80u) { *out_cp = cp; return 2u; }
+    } else if ((b0 & 0xF0u) == 0xE0u && len >= 3u &&
+               (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) {
+        uint32_t cp = ((uint32_t)(b0 & 0x0Fu) << 12) | ((uint32_t)(p[1] & 0x3Fu) << 6) | (uint32_t)(p[2] & 0x3Fu);
+        if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) { *out_cp = cp; return 3u; }
+    } else if ((b0 & 0xF8u) == 0xF0u && len >= 4u &&
+               (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+        uint32_t cp = ((uint32_t)(b0 & 0x07u) << 18) | ((uint32_t)(p[1] & 0x3Fu) << 12) |
+                      ((uint32_t)(p[2] & 0x3Fu) << 6) | (uint32_t)(p[3] & 0x3Fu);
+        if (cp >= 0x10000u && cp <= 0x10FFFFu) { *out_cp = cp; return 4u; }
+    }
+    *out_cp = 0xFFFDu;
+    return 1u;
+}
+
+static wchar_t *win_utf8_to_bstr(const win_announce_api *api, const char *utf8) {
+    if (!api || !api->sys_alloc_len || !utf8) return NULL;
+    size_t len = 0u;
+    while (utf8[len] != '\0') len++;
+    size_t wlen = 0u;
+    size_t i = 0u;
+    while (i < len) {
+        uint32_t cp = 0u;
+        size_t adv = win_utf8_decode_one(utf8 + i, len - i, &cp);
+        wlen += (cp > 0xFFFFu) ? 2u : 1u;
+        i += adv;
+    }
+    if (wlen > (size_t)UINT32_MAX) return NULL;
+    wchar_t *b = api->sys_alloc_len(NULL, (unsigned int)wlen);
+    if (!b) return NULL;
+    size_t wpos = 0u;
+    i = 0u;
+    while (i < len) {
+        uint32_t cp = 0u;
+        size_t adv = win_utf8_decode_one(utf8 + i, len - i, &cp);
+        if (cp <= 0xFFFFu) {
+            b[wpos++] = (wchar_t)cp;
+        } else {
+            uint32_t u = cp - 0x10000u;
+            b[wpos++] = (wchar_t)(0xD800u + (u >> 10));
+            b[wpos++] = (wchar_t)(0xDC00u + (u & 0x3FFu));
+        }
+        i += adv;
+    }
+    b[wpos] = L'\0';
+    return b;
+}
+
+typedef struct win_variant_raw {
+    uint64_t raw[3]; /* sizeof(VARIANT) == 24 on x64; all-zero is VT_EMPTY */
+} win_variant_raw;
+
+typedef struct win_announce_provider win_announce_provider;
+
+typedef struct win_raw_provider_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(win_announce_provider *self, const GUID *riid, void **ppv);
+    ULONG   (STDMETHODCALLTYPE *AddRef)(win_announce_provider *self);
+    ULONG   (STDMETHODCALLTYPE *Release)(win_announce_provider *self);
+    HRESULT (STDMETHODCALLTYPE *get_ProviderOptions)(win_announce_provider *self, int *out_opts);
+    HRESULT (STDMETHODCALLTYPE *GetPatternProvider)(win_announce_provider *self, int pattern_id, void **out_unk);
+    HRESULT (STDMETHODCALLTYPE *GetPropertyValue)(win_announce_provider *self, int prop_id, win_variant_raw *out_val);
+    HRESULT (STDMETHODCALLTYPE *get_HostRawElementProvider)(win_announce_provider *self, void **out_host);
+} win_raw_provider_vtbl;
+
+struct win_announce_provider {
+    const win_raw_provider_vtbl *lpVtbl;
+    volatile LONG refcount;
+    HWND hwnd;
+    const win_announce_api *api;
+};
+
+static const GUID k_win_iid_iunknown = {
+    0x00000000u, 0x0000u, 0x0000u, { 0xC0u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x46u }
+};
+static const GUID k_win_iid_raw_simple = {
+    0xd6dd68d1u, 0x86fdu, 0x4332u, { 0x86u, 0x66u, 0x9au, 0xbeu, 0xdeu, 0xa2u, 0xd2u, 0x4cu }
+};
+
+static ULONG STDMETHODCALLTYPE win_announce_prov_addref(win_announce_provider *self) {
+    return (ULONG)InterlockedIncrement(&self->refcount);
+}
+
+static ULONG STDMETHODCALLTYPE win_announce_prov_release(win_announce_provider *self) {
+    LONG n = InterlockedDecrement(&self->refcount);
+    if (n == 0) {
+        HANDLE heap = GetProcessHeap();
+        if (heap) HeapFree(heap, 0, self);
+    }
+    return (ULONG)n;
+}
+
+static HRESULT STDMETHODCALLTYPE win_announce_prov_qi(win_announce_provider *self, const GUID *riid, void **ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (!self || !riid) return E_INVALIDARG;
+    if (memcmp(riid, &k_win_iid_iunknown, sizeof(GUID)) == 0 ||
+        memcmp(riid, &k_win_iid_raw_simple, sizeof(GUID)) == 0) {
+        *ppv = self;
+        InterlockedIncrement(&self->refcount);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+static HRESULT STDMETHODCALLTYPE win_announce_prov_opts(win_announce_provider *self, int *out_opts) {
+    (void)self;
+    if (!out_opts) return E_POINTER;
+    *out_opts = 0x2; /* ProviderOptions_ServerSideProvider */
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE win_announce_prov_pattern(win_announce_provider *self, int pattern_id, void **out_unk) {
+    (void)self;
+    (void)pattern_id;
+    if (!out_unk) return E_POINTER;
+    *out_unk = NULL;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE win_announce_prov_prop(win_announce_provider *self, int prop_id,
+                                                        win_variant_raw *out_val) {
+    (void)self;
+    (void)prop_id;
+    if (!out_val) return E_POINTER;
+    memset(out_val, 0, sizeof(*out_val)); /* VT_EMPTY */
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE win_announce_prov_host(win_announce_provider *self, void **out_host) {
+    if (!out_host) return E_POINTER;
+    *out_host = NULL;
+    if (!self || !self->api || !self->api->host_from_hwnd || !self->hwnd) return E_FAIL;
+    return self->api->host_from_hwnd(self->hwnd, out_host);
+}
+
+static const win_raw_provider_vtbl k_win_announce_prov_vtbl = {
+    win_announce_prov_qi,
+    win_announce_prov_addref,
+    win_announce_prov_release,
+    win_announce_prov_opts,
+    win_announce_prov_pattern,
+    win_announce_prov_prop,
+    win_announce_prov_host
+};
+
+static im_host_result win_announce(void *ctx, const char *utf8_text) {
+    im_window *window = (im_window *)ctx;
+    if (!utf8_text || !utf8_text[0]) return IM_HOST_INVALID;
+    if (!window || !window->state || !window->state->native || window->state->closing) return IM_HOST_FAILED;
+    if (window->state->uia_announce_fn && window->state->uia_ctx) {
+        bool (*fn)(void *, const char *) = window->state->uia_announce_fn;
+        void *uctx = window->state->uia_ctx;
+        return fn(uctx, utf8_text) ? IM_HOST_OK : IM_HOST_FAILED;
+    }
+    const win_announce_api *api = win_get_announce_api();
+    if (!api->clients_listening || !api->host_from_hwnd || !api->raise_notify ||
+        !api->sys_alloc_len || !api->sys_free) {
+        return IM_HOST_UNSUPPORTED;
+    }
+    if (!api->clients_listening()) return IM_HOST_OK;
+    HANDLE heap = GetProcessHeap();
+    if (!heap) return IM_HOST_FAILED;
+    win_announce_provider *prov = (win_announce_provider *)HeapAlloc(heap, 0, sizeof(*prov));
+    if (!prov) return IM_HOST_FAILED;
+    prov->lpVtbl = &k_win_announce_prov_vtbl;
+    prov->refcount = 1;
+    prov->hwnd = window->state->native;
+    prov->api = api;
+    wchar_t *disp = win_utf8_to_bstr(api, utf8_text);
+    wchar_t *act = api->sys_alloc_len(L"status", 6u);
+    im_host_result res = IM_HOST_FAILED;
+    if (disp && act) {
+        /* NotificationKind_ActionCompleted (2), NotificationProcessing_ImportantMostRecent (1). */
+        if (SUCCEEDED(api->raise_notify(prov, 2, 1, disp, act))) res = IM_HOST_OK;
+    }
+    if (disp) api->sys_free(disp);
+    if (act) api->sys_free(act);
+    win_announce_prov_release(prov);
+    return res;
+}
+
 void im_win_host_init(im_host *host, im_window *window) {
     if (!host) return;
     memset(host, 0, sizeof(*host));
@@ -314,6 +574,7 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->popup_close = win_popup_close;
     host->appearance = win_appearance;
     host->number_format = win_number_format;
+    host->announce = win_announce;
 }
 
 typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);
