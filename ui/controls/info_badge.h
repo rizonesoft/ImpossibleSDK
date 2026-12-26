@@ -120,8 +120,8 @@ bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
    of them means the nearest one. An owner that is a node of the router has its press from there and needs neither. */
 void im_info_badge_among(im_info_badge *badge, const im_rect *controls, size_t count);
 
-/* A press on the badge does what its owner does. A finger has 40 units. They stand around the badge, and where its owner ends
-   they move into it. An owner smaller than that has 40 units around it as every control has: im_info_badge_among says what
+/* A press on the badge does what its owner does. A finger has all that is seen of the badge, and 40 units. They stand around
+   it, and where its owner ends they move into the owner. An owner smaller than that has 40 units around it as every control has: im_info_badge_among says what
    else stands there.
    A key is taken only to cancel a press under way (Escape). */
 bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_fixed scale);

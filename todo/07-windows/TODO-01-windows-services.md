@@ -217,7 +217,7 @@ Japanese, Chinese, Korean and other text that is composed before it is entered.
 2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
 
 - [ ] Receive composition text, its clauses and its cursor in `src/ime.c`. Done when: recorded Japanese, Chinese and Korean sessions give the text the user committed. Cheaper substitute: committed text only.
-- [ ] Draw composition underlines inline in `ui/controls/textbox.c`. Done when: frames match real WinUI for each clause kind. Cheaper substitute: a separate box.
+- [ ] Draw composition underlines inline in `ui/controls/text_box.c`. Done when: frames match real WinUI for each clause kind. Cheaper substitute: a separate box.
 - [ ] Place the candidate window at the caret in `src/ime.c`. Done when: it follows scrolling, scaling and moving. Cheaper substitute: a corner.
 - [ ] Reconvert a selection and cancel a composition in `src/ime.c`. Done when: the text returns exactly. Cheaper substitute: losing it.
 - [ ] Turn it off for password boxes in `src/ime.c`. Done when: no composition starts there. Cheaper substitute: on always.

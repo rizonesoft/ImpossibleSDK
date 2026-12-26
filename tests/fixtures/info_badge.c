@@ -441,6 +441,35 @@ static int input(void) {
             CHECK(im_info_badge_input(&small, &e, IM_ONE) == (x >= 88 && x < 128 && y >= 88 && y < 128));
             small.pressed = false;
         }
+    /* What is seen of a badge answers a finger as it answers a mouse, however far a wide one stands out of its owner. */
+    for (int at = 0; at < 4 * 2 * 4 * 2; ++at) {
+        static const int broad[] = {0, 40, 48, 100}, size[] = {8, 16, 40, 60};
+        const int w = size[at / 8 % 4];
+        const im_rect only = {D(200), D(200), D(200 + w), D(200 + w)};
+        o = plain();
+        o.value = 5;
+        o.flow_rtl = at / 4 % 2;
+        CHECK(im_info_badge_attach(&small, only, IM_INFO_BADGE_TOP_END, NULL));
+        for (int width = 0; width < 4; ++width) {
+            o.width = D(broad[width]);
+            CHECK(im_info_badge_update(&small, &o, 0));
+            CHECK(im_info_badge_attach(&small, only, (im_info_badge_corner)(at % 4), NULL));
+            im_info_badge_among(&small, at / 32 ? &only : NULL, 1);
+            int seen = 0;
+            for (int y = 150; y < 320; ++y)
+                for (int x = 60; x < 340; ++x) {
+                    e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .dev_x = D(x), .dev_y = D(y)};
+                    if (!im_info_badge_input(&small, &e, IM_ONE)) continue;
+                    small.pressed = false;
+                    ++seen;
+                    e.device = IM_DEVICE_TOUCH;
+                    CHECK(im_info_badge_input(&small, &e, IM_ONE));
+                    small.pressed = false;
+                }
+            CHECK(seen >= 16 * (broad[width] ? broad[width] : 16));
+        }
+        im_info_badge_among(&small, NULL, 0);
+    }
     /* Alone, without an owner, a badge has its 40 units around it. */
     im_info_badge alone;
     im_info_badge_init(&alone);

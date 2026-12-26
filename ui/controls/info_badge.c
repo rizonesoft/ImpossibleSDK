@@ -375,7 +375,8 @@ static void finger(const im_rect *c, int64_t r[4]) {
     }
 }
 
-/* A finger needs more room than a badge has. It has it in its owner, or around an owner that is itself too small. */
+/* A finger needs more room than a badge has. It has it in its owner, or around an owner that is itself too small: beside what is seen of
+   the badge, which answers a finger in any case. */
 static void on_touch(const im_info_badge *b, int64_t r[4]) {
     int64_t room[4];
     finger(&b->bounds, r);
@@ -442,10 +443,11 @@ static bool on_pen(const im_input_event *e) {
 }
 
 static bool on_pointer(im_info_badge *b, const im_input_event *e, im_fixed scale) {
-    int64_t r[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
+    const int64_t shown[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
+    int64_t r[4] = {shown[0], shown[1], shown[2], shown[3]};
     if (e->device == IM_DEVICE_TOUCH) on_touch(b, r);
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
-    bool inside = holds(r, x, y) && !is_another(b, x, y, e->device == IM_DEVICE_TOUCH);
+    bool inside = (holds(shown, x, y) || holds(r, x, y)) && !is_another(b, x, y, e->device == IM_DEVICE_TOUCH);
     if (e->kind == IM_INPUT_POINTER_DOWN) {
         if (b->pressed || !inside || !b->owner || (e->device == IM_DEVICE_PEN && !on_pen(e))) return false;
         b->pressed = true;
