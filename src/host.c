@@ -400,7 +400,7 @@ static wchar_t *win_utf8_to_bstr(const win_announce_api *api, const char *utf8) 
         wlen += (cp > 0xFFFFu) ? 2u : 1u;
         i += adv;
     }
-    if (wlen > 0x10000u) return NULL;
+    if (wlen > (size_t)UINT32_MAX) return NULL;
     wchar_t *b = api->sys_alloc_len(NULL, (unsigned int)wlen);
     if (!b) return NULL;
     size_t wpos = 0u;

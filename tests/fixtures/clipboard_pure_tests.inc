@@ -189,6 +189,9 @@ static int run_shared_pure_clipboard_tests(void) {
     const uint8_t bodd_nul[5] = { 'A', 0u, 0u, 0u, 0xFFu };
     CHECK(im_clip_decode_unicodetext_bounded(bodd_nul, 5u, 7u, bdst, sizeof(bdst), &blen) == IM_CLIP_PARSE_MALFORMED &&
           blen == 0u && bdst[0] == '\0', "terminated odd-sized block refused");
+    size_t vu16 = 0u, vu8 = 0u;
+    CHECK(im_clip_validate_unicodetext(bodd_nul, 5u, &vu16, &vu8) == IM_CLIP_PARSE_MALFORMED,
+          "validate rejects terminated odd-sized block");
     uint8_t bearly[12];
     im_clip_wr16(bearly + 0, '1');
     im_clip_wr16(bearly + 2, '2');

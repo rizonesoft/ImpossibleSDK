@@ -72,6 +72,7 @@ static HANDLE start_holder(uint32_t ms) {
 }
 
 static bool g_delay_render_ok = true;
+static HANDLE g_delay_rendered_event = NULL;
 
 static LRESULT CALLBACK delay_render_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_RENDERFORMAT && wp == CF_UNICODETEXT) {
@@ -89,17 +90,26 @@ static LRESULT CALLBACK delay_render_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPA
                 }
             }
         }
+        if (g_delay_rendered_event) SetEvent(g_delay_rendered_event);
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static int delay_render_and_signal(bool ok_mode, const char *name) {
+static int delay_render_and_signal(bool ok_mode, const char *base_name) {
     g_delay_render_ok = ok_mode;
-    WCHAR wide[64] = {0};
-    for (int i = 0; name[i] && i < 63; i++) wide[i] = (WCHAR)name[i];
-    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, wide);
-    if (!ready) return 84;
+    WCHAR wide[64] = {0}, ready_name[80], rendered_name[80];
+    for (int i = 0; base_name[i] && i < 63; i++) wide[i] = (WCHAR)base_name[i];
+    wsprintfW(ready_name, L"%s-ready", wide);
+    wsprintfW(rendered_name, L"%s-rendered", wide);
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, ready_name);
+    HANDLE rendered = OpenEventW(EVENT_MODIFY_STATE, FALSE, rendered_name);
+    if (!ready || !rendered) {
+        if (ready) CloseHandle(ready);
+        if (rendered) CloseHandle(rendered);
+        return 84;
+    }
+    g_delay_rendered_event = rendered;
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = delay_render_wndproc;
     wc.hInstance = GetModuleHandleW(NULL);
@@ -108,12 +118,21 @@ static int delay_render_and_signal(bool ok_mode, const char *name) {
     HWND hw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
     if (!hw || !OpenClipboard(hw)) {
         if (hw) DestroyWindow(hw);
+        g_delay_rendered_event = NULL;
         CloseHandle(ready);
+        CloseHandle(rendered);
         return 85;
     }
     EmptyClipboard();
     SetClipboardData(CF_UNICODETEXT, NULL);
     CloseClipboard();
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+        DestroyWindow(hw);
+        g_delay_rendered_event = NULL;
+        CloseHandle(ready);
+        CloseHandle(rendered);
+        return 86;
+    }
     SetEvent(ready);
     CloseHandle(ready);
     MSG msg;
@@ -122,28 +141,43 @@ static int delay_render_and_signal(bool ok_mode, const char *name) {
         DispatchMessageW(&msg);
     }
     DestroyWindow(hw);
+    g_delay_rendered_event = NULL;
+    CloseHandle(rendered);
     return 0;
 }
 
-static HANDLE start_delay_renderer(bool ok_mode) {
-    WCHAR program[MAX_PATH], event[64], command[MAX_PATH + 128];
+static HANDLE start_delay_renderer(bool ok_mode, HANDLE *out_rendered) {
+    if (out_rendered) *out_rendered = NULL;
+    WCHAR program[MAX_PATH], base[64], ready_name[80], rendered_name[80], command[MAX_PATH + 128];
     DWORD length = GetModuleFileNameW(NULL, program, MAX_PATH);
-    if (!length || length >= MAX_PATH) return NULL;
-    wsprintfW(event, L"Local\\im-clipboard-delay-%lu-%d", GetCurrentProcessId(), ok_mode ? 1 : 0);
-    wsprintfW(command, L"\"%s\" --delay-render %s %s", program, event, ok_mode ? L"ok" : L"fail");
-    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, event);
+    if (!length || length >= MAX_PATH || !out_rendered) return NULL;
+    wsprintfW(base, L"Local\\im-clipboard-delay-%lu-%d", GetCurrentProcessId(), ok_mode ? 1 : 0);
+    wsprintfW(ready_name, L"%s-ready", base);
+    wsprintfW(rendered_name, L"%s-rendered", base);
+    wsprintfW(command, L"\"%s\" --delay-render %s %s", program, base, ok_mode ? L"ok" : L"fail");
+    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, ready_name);
+    HANDLE rendered = CreateEventW(NULL, TRUE, FALSE, rendered_name);
     STARTUPINFOW si = {.cb = sizeof(si)};
     PROCESS_INFORMATION pi = {0};
-    if (!ready) return NULL;
+    if (!ready || !rendered) {
+        if (ready) CloseHandle(ready);
+        if (rendered) CloseHandle(rendered);
+        return NULL;
+    }
     if (!CreateProcessW(program, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
         CloseHandle(ready);
+        CloseHandle(rendered);
         return NULL;
     }
     CloseHandle(pi.hThread);
     HANDLE either[2] = {ready, pi.hProcess};
     DWORD first = WaitForMultipleObjects(2, either, FALSE, 10000);
     CloseHandle(ready);
-    if (first == WAIT_OBJECT_0) return pi.hProcess;
+    if (first == WAIT_OBJECT_0) {
+        *out_rendered = rendered;
+        return pi.hProcess;
+    }
+    CloseHandle(rendered);
     TerminateProcess(pi.hProcess, 1);
     CloseHandle(pi.hProcess);
     return NULL;
@@ -402,10 +436,12 @@ static int isolated(void) {
                   bbuf[0] == '\0' && blen == 0u && !GetOpenClipboardWindow(),
                   "lock-held cancel on try_get clears outputs and releases lock");
         }
-        /* Delayed rendering: synchronous WM_RENDERFORMAT yields text on ok, NO_DATA on fail. */
+        /* Delayed rendering: synchronous WM_RENDERFORMAT fires and yields text on ok, NO_DATA on fail. */
         {
-            HANDLE dr_ok = start_delay_renderer(true);
-            CHECK(dr_ok, "start delayed renderer ok");
+            HANDLE rendered_ev = NULL;
+            HANDLE dr_ok = start_delay_renderer(true, &rendered_ev);
+            CHECK(dr_ok && rendered_ev, "start delayed renderer ok");
+            CHECK(IsClipboardFormatAvailable(CF_UNICODETEXT), "delayed-render ok advertised CF_UNICODETEXT");
             uint32_t dr_seq = im_clipboard_sequence();
             bbuf[0] = 'x';
             bbuf[1] = '\0';
@@ -413,12 +449,17 @@ static int isolated(void) {
             CHECK(im_clipboard_try_get_text_bounded(NULL, dr_seq, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
                   blen == 10u && str_eq(bbuf, "delayed-ok"),
                   "delayed-render ok returns rendered text");
+            CHECK(WaitForSingleObject(rendered_ev, 2000) == WAIT_OBJECT_0,
+                  "delayed-render ok invoked WM_RENDERFORMAT");
+            CloseHandle(rendered_ev);
             CHECK(TerminateProcess(dr_ok, 0) && WaitForSingleObject(dr_ok, 10000) == WAIT_OBJECT_0,
                   "end delayed renderer ok");
             CloseHandle(dr_ok);
 
-            HANDLE dr_fail = start_delay_renderer(false);
-            CHECK(dr_fail, "start delayed renderer fail");
+            rendered_ev = NULL;
+            HANDLE dr_fail = start_delay_renderer(false, &rendered_ev);
+            CHECK(dr_fail && rendered_ev, "start delayed renderer fail");
+            CHECK(IsClipboardFormatAvailable(CF_UNICODETEXT), "delayed-render fail advertised CF_UNICODETEXT");
             dr_seq = im_clipboard_sequence();
             bbuf[0] = 'x';
             bbuf[1] = '\0';
@@ -426,6 +467,9 @@ static int isolated(void) {
             CHECK(!im_clipboard_try_get_text_bounded(NULL, dr_seq, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
                   im_clipboard_last_error() == IM_CLIPBOARD_ERR_NO_DATA && bbuf[0] == '\0' && blen == 0u,
                   "delayed-render fail reports NO_DATA");
+            CHECK(WaitForSingleObject(rendered_ev, 2000) == WAIT_OBJECT_0,
+                  "delayed-render fail invoked WM_RENDERFORMAT");
+            CloseHandle(rendered_ev);
             CHECK(TerminateProcess(dr_fail, 0) && WaitForSingleObject(dr_fail, 10000) == WAIT_OBJECT_0,
                   "end delayed renderer fail");
             CloseHandle(dr_fail);
@@ -433,19 +477,19 @@ static int isolated(void) {
         }
         CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CHANGED), "changed") &&
               str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CANCELLED), "cancelled"), "new error names");
-        /* Real busy hold returns in < 50 ms for both non-blocking calls and leaves sequence unchanged. */
+        /* Real busy hold returns in < 16 ms for both non-blocking calls and leaves sequence unchanged. */
         HANDLE hbusy = start_holder(1000);
         CHECK(hbusy, "holder for non-blocking test");
         CHECK(im_clipboard_sequence() == seq3, "non-mutating hold leaves sequence unchanged");
         uint64_t t0 = now_ms();
         committed = true;
         CHECK(!im_clipboard_try_set_text_if_seq(NULL, "no", 2, seq3, &zero_cancel, &committed) &&
-              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !committed && now_ms() - t0 < 50,
-              "try_set BUSY returns under 50 ms");
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !committed && now_ms() - t0 < 16,
+              "try_set BUSY returns under 16 ms");
         t0 = now_ms();
         CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
-              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && now_ms() - t0 < 50,
-              "try_get BUSY returns under 50 ms");
+              im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && now_ms() - t0 < 16,
+              "try_get BUSY returns under 16 ms");
         CHECK(TerminateProcess(hbusy, 0) && WaitForSingleObject(hbusy, 10000) == WAIT_OBJECT_0, "end nb holder");
         CloseHandle(hbusy);
         /* Malformed native CF_UNICODETEXT payloads (Windows stores NUL-terminated invalid UTF-16LE verbatim)

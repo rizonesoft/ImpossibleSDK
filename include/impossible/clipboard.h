@@ -72,7 +72,8 @@ bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len);
    (when non-NULL) to false through cancellation and sequence checks, and to true only once EmptyClipboard() succeeds.
    Returns IM_CLIPBOARD_ERR_BUSY immediately when another program holds the clipboard, IM_CLIPBOARD_ERR_CANCELLED if
    cancel_flag is non-zero before EmptyClipboard(), or IM_CLIPBOARD_ERR_CHANGED if the clipboard sequence differs
-   under the lock. */
+   under the lock. Non-NULL owner is UI-thread-only: worker threads must pass owner == NULL (uses a thread-local
+   message-only owner HWND and never reads shared im_window state). */
 bool im_clipboard_try_set_text_if_seq(im_window *owner, const char *utf8, size_t len, uint32_t expected_seq,
                                       const volatile int32_t *cancel_flag, bool *out_committed);
 
@@ -88,7 +89,8 @@ bool im_clipboard_get_text(im_window *owner, char **out_utf8, size_t *out_len);
    IM_CLIPBOARD_ERR_TOO_LARGE if decoded UTF-8 length would exceed max_utf8_bytes (must be < cap). Note: reading a
    delayed-rendered CF_UNICODETEXT entry still synchronously triggers WM_RENDERFORMAT on the owning process via
    GetClipboardData (reporting IM_CLIPBOARD_ERR_NO_DATA if rendering yields no handle); callers that must never block
-   on an unresponsive delayed-render owner should invoke this from a worker thread. */
+   on an unresponsive delayed-render owner should invoke this from a worker thread with owner == NULL. Non-NULL owner
+   is UI-thread-only: worker threads must pass owner == NULL so they never race with concurrent window close. */
 bool im_clipboard_try_get_text_bounded(im_window *owner, uint32_t expected_seq, size_t max_utf8_bytes,
                                        char *buf, size_t cap, size_t *out_len,
                                        const volatile int32_t *cancel_flag);

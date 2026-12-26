@@ -126,7 +126,8 @@ static bool give_block(UINT format, HGLOBAL block, int fail_stage) {
     return true;
 }
 
-/* Per-operation message-only owner window when owner is NULL or closed (thread-safe, zero stale HWND risk). */
+/* Per-operation message-only owner window when owner is NULL or closed.
+   Non-NULL owner is UI-thread-only: worker threads must pass NULL so they never read owner->state concurrently with close. */
 static HWND acquire_owner_hwnd(im_window *owner, bool *out_temp) {
     *out_temp = false;
     if (owner && owner->state && owner->state->native && !owner->state->closing) {
