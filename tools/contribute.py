@@ -198,11 +198,22 @@ def below(place):
     return False
 
 
+def checkout(folder, revision):
+    """A worktree of the SDK. WORKAROUND: git (2.53 and 2.56 seen) lists a new worktree a moment before it writes what keeps the worktree
+    from being pruned. A prune at that moment, which git may start by itself after any command of another session, takes it away again."""
+    for turn in range(5):
+        try:
+            return git(SDK, "worktree", "add", "-q", "--detach", str(folder), revision)
+        except SystemExit as error:
+            if turn == 4 or not re.search(r"could not open '.*worktrees/[^/']+/\w+' for writing: No such file", str(error)):
+                raise
+
+
 def start():
     newest()
     WORK.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=WORK, prefix="sdk-"))
-    git(SDK, "worktree", "add", "-q", "--detach", str(folder), "origin/main")
+    checkout(folder, "origin/main")
     git(folder, "update-ref", STARTED, "HEAD")
     if Path("sdk.json").is_file():
         inside(folder, PROGRAM).write_text(str(Path.cwd()), encoding="utf-8")
@@ -369,7 +380,7 @@ def placed(head, main, proven=None, told=True):
         return main
     with tempfile.TemporaryDirectory(dir=WORK, prefix="test-") as temp:
         tested = Path(temp, "sdk")
-        git(SDK, "worktree", "add", "-q", "--detach", str(tested), main)
+        checkout(tested, main)
         try:
             plan = plan_of(tested)
             Path(temp, "attributes").write_text(f"/README.md merge=parts\n/{plan} merge=made\n", encoding="utf-8")

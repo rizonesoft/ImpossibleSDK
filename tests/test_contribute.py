@@ -81,6 +81,22 @@ class Contribute(unittest.TestCase):
         self.assertEqual(self.git(self.root / "sdk", "status", "--porcelain"), "?? edited")
         self.git(self.root / "sdk", "cat-file", "-e", self.main())  # the pin can be built at once
 
+    def test_a_prune_of_git_beside_it_stops_no_start(self):
+        """git takes a worktree away that it only just lists, which ended a Build."""
+        real, met = contribute.git, []
+        def git(folder, *arguments, **more):
+            if arguments[:2] == ("worktree", "add") and len(met) < 2:
+                met.append(arguments)
+                raise SystemExit("contribute: git worktree: fatal: could not open '.git/worktrees/sdk-bc9qm5am/locked' for writing: No such file or directory")
+            return real(folder, *arguments, **more)
+        with mock.patch.object(contribute, "git", git):
+            self.assertTrue((self.started("a", "a") / "one").is_file())
+        self.assertEqual(len(met), 2)
+        for fault, tries in (("invalid reference: origin/main", 1), ("could not open '.git/worktrees/x/locked' for writing: No such file or directory", 5)):
+            with mock.patch.object(contribute, "git", side_effect=SystemExit(f"contribute: git worktree: fatal: {fault}")) as asked, self.assertRaises(SystemExit):
+                contribute.checkout(self.root / "x", "origin/main")
+            self.assertEqual(asked.call_count, tries)
+
     def test_two_at_once_both_arrive(self):
         """Both are proven and built side by side: only the push takes turns, and whoever comes second builds once more."""
         folders = [self.started("a", "x"), self.started("b", "y")]
