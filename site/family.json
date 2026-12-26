@@ -10,7 +10,7 @@
     {"name": "Impossible Fonts", "short": "Fonts", "header": true, "kind": "family", "line": "The system fonts, with the widths that documents expect", "site": "https://fonts.impossibleos.co/", "repository": "https://github.com/rizonesoft/ImpossibleFonts"},
     {"name": "Impossible Iodine", "short": "Iodine", "header": false, "kind": "family", "line": "Every interface symbol, to search and to export", "site": "https://iodine.impossibleos.co/", "repository": "https://github.com/rizonesoft/Iodine"},
     {"name": "Calculator", "short": "Calculator", "header": false, "kind": "program", "line": "A calculator", "site": "https://calculator.impossibleos.co/", "repository": "https://github.com/rizonesoft/Calculator"},
-    {"name": "Minesweeper", "short": "Minesweeper", "header": false, "kind": "program", "line": "A mine-finding puzzle whose boards never need a guess", "site": null, "repository": "https://github.com/rizonesoft/Minesweeper"},
+    {"name": "Minesweeper", "short": "Minesweeper", "header": false, "kind": "program", "line": "A mine-finding puzzle whose boards never need a guess", "site": "https://minesweeper.impossibleos.co/", "repository": "https://github.com/rizonesoft/Minesweeper"},
     {"name": "Sudoku", "short": "Sudoku", "header": false, "kind": "program", "line": "Sudoku with a generator, a solver and hints that explain themselves", "site": null, "repository": "https://github.com/rizonesoft/Sudoku"},
     {"name": "Screensavers", "short": "Screensavers", "header": false, "kind": "program", "line": "Six original screensavers for Windows, drawn live", "site": "https://screensavers.impossibleos.co/", "repository": "https://github.com/rizonesoft/Screensavers"},
     {"name": "Heliograph", "short": "Heliograph", "header": false, "kind": "program", "line": "Messages and jobs between agent sessions on one machine", "site": null, "repository": "https://github.com/rizonesoft/Heliograph"}
@@ -43,6 +43,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/minesweeper/banner-dark.png", "consumer": "Minesweeper", "to": "identity/banner-dark.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/minesweeper/banner-light.png", "consumer": "Minesweeper", "to": "identity/banner-light.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/minesweeper/social-preview.png", "consumer": "Minesweeper", "to": "identity/social-preview.png"},
+    {"kind": "live", "owner": "Minesweeper", "consumer": "Minesweeper", "to": "https://minesweeper.impossibleos.co/", "record": true},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Sudoku", "to": "sdk.json"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color/256/sudoku.png", "consumer": "Sudoku", "to": "identity/icon-256.png"},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color/64/sudoku.png", "consumer": "Sudoku", "to": "identity/icon-64.png"},

@@ -109,6 +109,7 @@ typedef struct im_window_state {
     void *worker_ctx;
     LRESULT (*uia_getobject_fn)(void *ctx, HWND hwnd, WPARAM wparam, LPARAM lparam, bool *out_handled);
     LRESULT (*uia_dispatch_fn)(void *ctx, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
+    bool (*uia_announce_fn)(void *ctx, const char *utf8_text);
     void (*uia_detach_fn)(void *ctx);
     void *uia_ctx;
     uint32_t painted_epoch;
@@ -265,6 +266,7 @@ bool im_win_test_native_active_for_hwnd(const im_window *window, HWND active_hwn
 /* Test-only fault-injection hook for multi-format clipboard copy (1=prep, 2=first SetClipboardData, 3=second,
    4=EmptyClipboard, 5=first allocation, 6=second), and how many blocks of a copy are still the SDK's to free. */
 void im_win_clipboard_test_fail_stage(int stage);
+void im_win_clipboard_test_cancel_after_open(volatile int32_t *flag);
 int im_win_clipboard_test_blocks(void);
 
 /* Injectable low-level Windows settings seam for src/appearance.c tests (NULL members fall back to Win32). */

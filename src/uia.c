@@ -1265,6 +1265,31 @@ static void uia_disconnect_bridge(im_uia_bridge *b) {
     }
 }
 
+static bool uia_hook_announce(void *ctx, const char *utf8_text) {
+    im_uia_bridge *b = (im_uia_bridge *)ctx;
+    if (!b || !b->alive || !b->tree || !utf8_text || !utf8_text[0]) return false;
+    const im_uia_api *api = im_uia_get_api();
+    if (!api->ok) return false;
+    if (!api->clients_listening()) return true;
+    if (!api->raise_notify) return false;
+    im_uia_provider *prov = im_uia_provider_create(b, b->tree->root, true);
+    if (!prov) return false;
+    BSTR disp = im_uia_utf8_to_bstr(utf8_text, im_uia_strlen(utf8_text));
+    BSTR act = im_uia_utf8_to_bstr("status", 6u);
+    bool ok = false;
+    if (disp && act) {
+        HRESULT hr = api->raise_notify(&prov->simple,
+                                       NotificationKind_ActionCompleted,
+                                       NotificationProcessing_ImportantMostRecent,
+                                       disp, act);
+        ok = SUCCEEDED(hr);
+    }
+    if (disp) api->sys_free(disp);
+    if (act) api->sys_free(act);
+    im_uia_prov_release(prov);
+    return ok;
+}
+
 static void uia_hook_detach(void *ctx) {
     im_uia_bridge *b = (im_uia_bridge *)ctx;
     if (!b) return;
@@ -1304,6 +1329,7 @@ bool im_uia_attach(struct im_window *window, struct im_peer_tree *tree) {
     window->state->uia_ctx = b;
     window->state->uia_getobject_fn = uia_hook_getobject;
     window->state->uia_dispatch_fn = uia_hook_dispatch;
+    window->state->uia_announce_fn = uia_hook_announce;
     window->state->uia_detach_fn = uia_hook_detach;
     return true;
 }
@@ -1314,6 +1340,7 @@ void im_uia_detach(struct im_window *window) {
     void *ctx = window->state->uia_ctx;
     window->state->uia_getobject_fn = NULL;
     window->state->uia_dispatch_fn = NULL;
+    window->state->uia_announce_fn = NULL;
     window->state->uia_detach_fn = NULL;
     window->state->uia_ctx = NULL;
     fn(ctx);
