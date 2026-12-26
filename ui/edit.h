@@ -14,15 +14,16 @@ extern "C" {
 /* The steps that are kept to be undone; the oldest goes when one more is made. */
 #define IM_EDIT_STEPS 100u
 
-/* The longest text, in bytes. What comes in may be no longer either. */
-#define IM_EDIT_LONGEST ((size_t)INT32_MAX - 1u)
+/* The longest text, in bytes: 16 MiB. What comes in may be no longer either. */
+#define IM_EDIT_LONGEST ((size_t)16 * 1024 * 1024)
 
 /* What became of an edit. */
 typedef enum im_edit_result {
     IM_EDIT_SAME = 0, /* nothing to do, no room left, or the text may not be changed */
     IM_EDIT_CHANGED,
     IM_EDIT_REFUSED,  /* the caller's own rule said no: the text and the selection stay, the undo steps are gone */
-    IM_EDIT_NO_MEMORY, /* nothing was changed */
+    IM_EDIT_NO_MEMORY, /* or the text would be longer than IM_EDIT_LONGEST: nothing was changed */
+    IM_EDIT_BROKEN,    /* what came in is no UTF-8: nothing was changed */
     IM_EDIT_OVERTAKEN  /* the caller's own rule changed the text or the selection, or ended the edit, while it was asked: what it did stands, and e may be gone */
 } im_edit_result;
 
@@ -66,6 +67,7 @@ typedef struct im_edit {
     uint32_t change_count, change_cap;
     char *kept;
     uint32_t kept_len, kept_cap;
+    bool cut;  /* max_length left something out of the last edit */
     bool open; /* what is typed next belongs to the last step */
     bool *overtaken; /* while the rule is asked: set by what changes the text or the selection, or ends the edit */
 } im_edit;
@@ -85,6 +87,9 @@ uint32_t im_edit_end(const im_edit *e);
 /* The UTF-16 units of utf8[0..len-1]. */
 uint32_t im_edit_units(const char *utf8, size_t len);
 
+/* Whether utf8[0..len-1] is good UTF-8, up to a NUL: a text ends there, as WinUI's does. */
+bool im_edit_is_text(const char *utf8, size_t len);
+
 /* The program sets the whole text (WinUI's Text). Another text puts the caret at 0 and clears the undo steps; the same text changes nothing.
    max_length and casing do not touch it. Without many_lines and wraps it ends at the first line end, and a text ends at a NUL. */
 im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len);
@@ -98,8 +103,11 @@ im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len);
 /* The user types one character over the one after the caret, but not over the end of a line. */
 im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len);
 
-/* The user pastes or drops utf8 at the selection. A step of its own. */
+/* The user pastes utf8 in place of the selection. A step of its own. */
 im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len);
+
+/* The user drops utf8 at a place, and has it selected then. What was selected stays, and Undo selects it again. */
+im_edit_result im_edit_drop(im_edit *e, uint32_t at, const char *utf8, size_t len);
 
 /* Backspace: the selection, or the character before the caret, or with `word` back to where that word begins. */
 im_edit_result im_edit_back(im_edit *e, bool word);

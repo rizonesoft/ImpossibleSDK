@@ -27,6 +27,7 @@ DIFFERENT = {
     ("a new edit after an undo", 10): ({"told"}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
     **{("the menu", n): MENU_OPEN for n in (6, 9, 12, 24, 26, 28, 29)}, **{("the menu", n): ({"focus"}, MENU_OPEN[1]) for n in (3, 15, 18, 21)},
     ("a finger", 10): MENU_OPEN,
+    ("a finger", 5): ({"menu"}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
     ("a finger", 6): ({"length", "to"}, "The menu that is open over the choice there takes the first of the two taps."),
     ("a finger", 15): ({"start", "from", "to"}, "A handle keeps its distance to the finger that drags it, so that the caret is not under it."),
 }
@@ -60,6 +61,8 @@ class Player:
         if name.startswith("size "):
             box("name", "header" in name, "placeholder" in name, "description" in name)
         self.set(self.now["text"])
+        if run["name"] == "a finger":
+            box("clip", text="x")
         if run["only_read"]:
             box("read_only", 1)
         self.place()
@@ -259,8 +262,28 @@ class Player:
             self.place()
         box("time", 704)  # past a double click
 
+    def other_things(self, step):
+        """What was recorded beside the state: the entries of the menu that is open, the place of a part, or the clipboard."""
+        word, _, rest = step["act"].partition(" ")
+        if step["act"] == "menus empty, nothing to paste":
+            self.box("clip", text="x")  # the recorder puts something there for all that comes after
+        if word == "clipboard":
+            return bytes.fromhex(self.box.ask("clipped")).decode(), step["held"]
+        if word == "part":
+            numbers = [float(n) for n in self.box.ask("parts").split()]
+            parts = dict(zip(("HeaderContentPresenter", "BorderElement", "ContentElement", "DescriptionPresenter"), zip(*[iter(numbers)] * 4)))
+            parts["PlaceholderTextContentPresenter"] = parts["ContentElement"]
+            mine, want = parts[rest], step["at"]
+            if rest == "DescriptionPresenter" and not want[3]:
+                mine = (0, parts["BorderElement"][1] + parts["BorderElement"][3], want[2], mine[3])  # one without a text is empty here
+            return True, all(abs(a - b) <= 1 for a, b in zip(mine, want)) or (mine, want)
+        shown = [part for bar in ("context", "selection") if step[bar]["open"] for part in step[bar]["primary"] + step[bar]["secondary"]]
+        want = ["|".join((label, key, hint)) for label, on, _, key, hint in (one.split("|") for one in shown)]
+        return [one for one in self.box.ask("entries").split("\t") if one], want
+
     def state(self, real):
         box, raw = self.box, self.box.text.encode()
+        _ = None if getattr(self, "menu", 0) else box.ask("entries")  # of an earlier menu
         high = self.high
         start, end = sorted((box.anchor, box.active))
         mine = {"text": box.text, "start": units(raw[:start].decode()), "length": units(raw[start:end].decode()), "undo": bool(box.undo), "redo": bool(box.redo),
@@ -292,6 +315,12 @@ class TextTraceTest(unittest.TestCase):
                 for number, step in enumerate(run["steps"]):
                     act = step["act"]
                     if "state" not in step:
+                        mine, want = player.other_things(step)
+                        if mine != want:
+                            if (run["name"], number) in DIFFERENT:
+                                seen.add((run["name"], number))
+                            else:
+                                wrong.append((run["name"], number, act, (mine, want)))
                         continue
                     player.number = number
                     if number:

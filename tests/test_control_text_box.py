@@ -510,7 +510,7 @@ class TestControlTextBox(unittest.TestCase):
             box("compose", 0, 0, 0, "cdgh")
             whole, plain = box.picture(self.file), None
             part = box("compose", 2, 0, 2, "cdgh").picture(self.file)
-            box("compose")("commit", text="cdgh")
+            box("commit", text="cdgh")
             plain = box.picture(self.file)
             left, right, top, bottom = (round(n) for n in (LEFT + box.x_of(3), LEFT + box.x_of(7), box.top, box.bottom))
             half = round(LEFT + box.x_of(5))
@@ -650,7 +650,7 @@ class TestControlTextBox(unittest.TestCase):
                 "paste": lambda box: box("clip", text="P")("do", 2), "all": lambda box: box("do", 5), "select": lambda box: box("select", 1, 2),
                 "client": lambda box: box.peer(2, 1, 2) and box("time", 0), "menu": lambda box: box.at("right", 30, 16),
                 "held": lambda box: box.at("@down", 30, 16)("time", 1200).at("@up", 30, 16)}
-        wants = {"undo": ("", ""), "redo": ("abcxy", ""), "cut": ("axy", ""), "paste": ("abcxyP", ""), "all": ("abcxy", "abcxy"),
+        wants = {"undo": ("abc", ""), "redo": ("abcxy", ""), "cut": ("axy", ""), "paste": ("abcxyP", ""), "all": ("abcxy", "abcxy"),
                  "select": ("abcxy", "b"), "client": ("abcxy", "b"), "menu": ("abcxy", ""), "held": ("abcxy", "")}
         for name, do in what.items():
             with self.subTest(name), self.box() as box:
@@ -660,6 +660,242 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertEqual((box.text, box.chosen), wants[name])
                 box.type("z")
                 self.assertIn("z", box.text)
+
+    def test_an_input_method_from_its_first_letter_to_its_last(self):
+        """Over a choice and at a caret: it changes, is committed as one step or taken back, and the limit cuts it only then."""
+        for start, end, before in ((4, 7, "two"), (4, 4, "")):
+            with self.subTest(start=start, end=end), self.box(WORDS) as box:
+                box("select", start, start).type("xy").key("Back").key("Back")("set", text=WORDS)("select", start, end)
+                was = box.stands
+                rest = WORDS[:start], WORDS[end:]
+                for shown in ("a", "ab", "\u3042\u3044"):
+                    box("compose", len(shown.encode()), 0, len(shown.encode()), shown)
+                    self.assertEqual((box.done, box.stands), (1, was), "nothing of it is in the text yet")
+                for how in (lambda: box("commit", 1), lambda: box("compose"), lambda: box("compose", 0, 0, 0, b"\xff"), lambda: box("fail", 1)("compose", 0, 0, 1, "q"),
+                            lambda: box("read_only", 1)("read_only"), lambda: box("on")("on", 1)("focus", 1)):
+                    box("fail")("compose", 1, 0, 1, "n")
+                    how()
+                    self.assertEqual((box("fail").stands, box.chosen), (was, before))
+                    box.key("End").key("Home")("select", start, end)
+                    was = box.stands
+                box.type("p")("compose", 1, 0, 1, "n")("commit", text="new")
+                self.assertEqual((box.done, box.text), (1, rest[0] + "pnew" + rest[1]))
+                box.type("q").key("Z", CTRL)
+                self.assertEqual(box.text, rest[0] + "pnew" + rest[1])
+                box.key("Z", CTRL)
+                self.assertEqual(box.text, rest[0] + "p" + rest[1], "it is one step, and what was typed before it is another")
+                box.key("Z", CTRL)
+                self.assertEqual((box.text, box.chosen), (WORDS, before))
+        with self.box("ab") as box:
+            box.key("End")("most", 4)("compose", 6, 0, 6, "uvwxyz")
+            self.assertGreater(box.x, LEFT + INSIDE + 50, "all of it is shown")
+            box("commit", text="uvwxyz")
+            self.assertEqual(box.text, "abuv")
+        with self.box("abc") as box:  # the program does not want it
+            box.key("End")("no_digit", 1)("compose", 1, 0, 1, "1")
+            box("commit", text="1")
+            self.assertEqual((box.text, box.anchor, box.undo), ("abc", 3, 0))
+
+    def test_each_clause_has_its_line(self):
+        with self.box() as box:
+            box("commit", text="aabbcc")
+            plain = box.picture(self.file)
+            box("set")("compose", 6, 2, 4, "aabbcc")
+            shown = box.picture(self.file)
+            rows = {x: sum(row[x] != other[x] for row, other in zip(shown, plain)) for x in range(LEFT + INSIDE, LEFT + 60)}
+            edges = [LEFT + box("set", text="aabbcc").x_of(at) for at in (0, 2, 4, 6)]
+            for clause, (a, b) in enumerate(zip(edges, edges[1:])):
+                self.assertEqual({rows[x] for x in range(round(a) + 3, round(b) - 2)}, {2 if clause == 1 else 1}, clause)
+            for edge in edges[1:3]:
+                self.assertEqual(min(rows[x] for x in range(round(edge) - 2, round(edge) + 3)), 0, "a gap between two")
+
+    def test_a_text_is_dropped_at_a_place(self):
+        """Before, in and after a choice: it goes in where the pointer is, is chosen then, and is one step to undo."""
+        for at, want in ((0, "NEWone two three four"), (5, "one tNEWwo three four"), (13, "one two threeNEW four")):
+            with self.subTest(at=at), self.box(WORDS) as box:
+                box("select", 4, 7)
+                box.at("drop", box.x_of(at) + .5, 16)
+                self.assertEqual((box.done, box.text), (0, WORDS), "nothing was dropped")
+                x = box.x_of(at) + .5
+                self.assertEqual(self.drop(box, x, "NEW").done, 1)
+                self.assertEqual((box.text, box.chosen, box.anchor), (want, "NEW", at))
+                box.key("Z", CTRL)
+                self.assertEqual((box.text, box.chosen, box.undo), (WORDS, "two", 0))
+                box.key("Y", CTRL)
+                self.assertEqual(box.text, want)
+        with self.box(WORDS) as box:
+            box("select", 4, 7).type("2")
+            for name, set_up, text, back in (("read only", ("read_only", 1), "x", ("read_only", 0)), ("disabled", ("on", 0), "x", ("on", 1)), ("full", ("most", 5), "x", ("most", 0)),
+                                             ("broken", ("time", 0), b"a\xc3", ("time", 0)), ("no memory", ("fail", 1), "x" * 900, ("fail", 0)), ("beside", ("time", 0), "x", ("time", 0))):
+                was = box(*set_up).stands
+                self.assertEqual(self.drop(box, 30, text, 200 if name == "beside" else 16).done, 0, name)
+                self.assertEqual(box(*back).stands, was, name)
+            box("no_digit", 1)
+            self.assertEqual((self.drop(box, 30, "7").done, box.text), (0, "one 2 three four"))
+            self.assertEqual((self.drop(box("no_digit")("most", 18), box.x_of(0) + .5, "abcdef").done, box.text), (1, "abone 2 three four"))
+
+    def drop(self, box, x, text, y=16):
+        return box("drop", round((LEFT + x) * 64), round((TOP + y) * 64), 0, text)
+
+    def test_the_commands_are_there_for_a_tool_bar(self):
+        """Each can be done, and says so, as soon as text, choice, clipboard or history are others, and does what its key does."""
+        def bar(*more):
+            return [(one[0] == "1", int(one[1:])) for one in box.ask("tool_bar", *more).split()]
+        with self.box() as box:
+            self.assertEqual([on for on, _ in bar(1)], [False] * 6)
+            box.type("ab")
+            self.assertEqual(bar(), [(False, 0), (False, 0), (False, 0), (True, 1), (False, 0), (True, 1)])
+            box("select", 0, 1)
+            self.assertEqual(bar(), [(True, 1), (True, 1), (False, 0), (True, 0), (False, 0), (True, 0)])
+            self.assertEqual(box("command", 1).done, 1)
+            self.assertEqual(bar()[2], (True, 1), "its own copy")
+            box("clip")("clip_changed")
+            self.assertEqual(bar()[2], (False, 1), "another program emptied the clipboard")
+            box("clip", text="P")("clip_changed")
+            self.assertEqual(bar()[2], (True, 1))
+            box("command", 2)
+            self.assertEqual((box.text, box.anchor), ("Pb", 1))
+            box("command", 3)
+            self.assertEqual((box.text, box.chosen, [on for on, _ in bar()]), ("ab", "a", [True] * 6))
+            box("command", 4)("command", 5)
+            self.assertEqual((box.text, box.chosen), ("Pb", "Pb"))
+            box("command", 0)
+            self.assertEqual((box.text, bytes.fromhex(box.ask("clipped")).decode(), box("command", 0).done), ("", "Pb", 0))
+            bar()
+            box.type("c")("read_only", 1)
+            self.assertEqual([on for on, _ in bar()], [False, False, False, False, False, True])
+            box("on")
+            self.assertEqual([on for on, _ in bar()], [False] * 6)
+
+    def test_the_scroll_bars(self):
+        """None until the program asks; then each is shown, dragged, paged by its track to both ends, held in range and hidden again."""
+        long = "\n".join("a line that is much wider than the box that it stands in " * 3 for _ in range(60))
+        with self.box(long, 200, 100, lines=0) as box:
+            self.assertEqual(box.ask("thumb", 1).split()[2:4], ["0.00", "0.00"])
+            box("bars")
+            box.at("move", 60, 50)("time", 300)
+            for axis, along, offset in ((1, 1, lambda: box.down), (0, 0, lambda: box.across)):
+                bar = [float(n) for n in box.ask("parts").split()][20 + 4 * axis:][:4]
+                self.assertGreater(bar[2 + along], 60, "it has room along the box")
+                box.at("move", bar[0] + bar[2] / 2, bar[1] + bar[3] / 2)("time", 1200)
+                box.at("move", bar[0] + bar[2] / 2, bar[1] + bar[3] / 2)("time", 600)
+                x, y, w, h, shown = map(float, box.ask("thumb", axis).split())
+                self.assertEqual(shown, 2)
+                was = box.stands
+                middle, start = [x + w / 2, y + h / 2], offset()
+                box.at("move", *middle).at("down", *middle)
+                middle[along] += 400
+                box.at("move", *middle)
+                end = offset()
+                self.assertGreater(end, start + 100)
+                box.at("up", *middle)
+                far = [bar[0] + bar[2] / 2, bar[1] + bar[3] / 2]
+                for name, track, arrow, last in (("start", bar[along] + 13, bar[along] + 5, 0), ("end", bar[along] + bar[2 + along] - 13, bar[along] + bar[2 + along] - 5, end)):
+                    for what, place, most in (("track", track, 200), ("arrow", arrow, 12)):
+                        far[along] = place
+                        box.at("move", *far)
+                        for _ in range(most):
+                            before = offset()
+                            box.at("down", *far)("time", 32).at("up", *far)("time", 32)
+                            if offset() == before:
+                                break
+                        if what == "track":
+                            self.assertLess(abs(offset() - last), 45, "its track pages to the " + name)
+                    self.assertAlmostEqual(offset(), last, delta=1, msg="its arrow goes on to the " + name)
+                self.assertEqual(box.stands, was, "the text is as it was, and nothing was chosen")
+            box("set", text="short")
+            self.assertEqual((box.down, box.across), (0, 0))
+            box("set", text=long).at("move", 60, 50)("time", 300)
+            self.assertNotEqual(box.ask("thumb", 1).split()[3], "0.00")
+            box("bars", 2, 2)
+            self.assertEqual({float(n) for n in box.ask("parts").split()[22:24]}, {0})
+        with self.box("x\n" * 60000, 200, 100, lines=0) as box:  # longer than a bar can count
+            box("bars", 2, 0)("select", 0, 0).at("move", 60, 50)("time", 300)
+            top = float(box.ask("thumb", 1).split()[1])
+            box.key("End", CTRL)("time", 500)
+            self.assertGreater(box.down, 1000000)
+            self.assertGreater(float(box.ask("thumb", 1).split()[1]), top + 20)
+
+    def test_with_reduced_animation_all_is_there_at_once(self):
+        with self.box(LINES, 200, 100, lines=0) as box:
+            box("look", 100, 1).at("wheel", 60, 50, -120)("time", 16)
+            self.assertAlmostEqual(box.down, 48, delta=1)
+            high = box("measure", 200, 0, 100).done
+            self.assertGreater(box("look", 150, 1)("measure", 200, 0, 100).done, high)
+
+    def test_a_pen_a_finger_and_a_mouse_in_turn(self):
+        with self.box(WORDS) as box:
+            x = [box.x_of(at) for at in range(len(WORDS) + 1)]
+            box.at("!down", x[4], 16).at("!move", x[7], 16).at("!up", x[7], 16)("time", 700)
+            self.assertEqual(box.chosen, "two")
+            box.click(x[10], finger="@")("time", 700).click(x[10], finger="@")("time", 700)
+            self.assertEqual(box.chosen, "three")
+            box.click(x[1])("time", 700)
+            self.assertEqual((box.chosen, box.anchor), ("", 1))
+            box.at("!move", x[15], 16).at("!down", x[15], 16).at("!up", x[15], 16)("time", 48).at("!down", x[15], 16).at("!up", x[15], 16)("time", 700)
+            self.assertEqual(box.chosen, "four")
+            was = box.stands
+            box.at("!down", x[2], 16, 4).at("!up", x[2], 16, 4)("time", 700)
+            self.assertEqual(box.stands, was, "its eraser does nothing")
+            box.click(x[5], finger="@")("time", 700)
+            self.assertEqual((box.chosen, box.anchor in (4, 7)), ("", True))
+
+    def test_the_clipboard_is_read_again_while_it_grows(self):
+        with self.box() as box:
+            box("clip", text="grows")("trouble", 7).key("V", CTRL)
+            self.assertEqual(box.text, "grows++")
+            for text in (b"a\xc3", b"\xff"):
+                was = box("trouble")("clip", text=text).stands
+                self.assertEqual(box.key("V", CTRL).stands, was)
+
+    def test_a_client_walks_through_the_text(self):
+        """By line, by place and by what is seen; it chooses in a read-only box, and not in a disabled one."""
+        def reads(at, end=None):
+            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size".split()
+            return dict(zip(keys, map(float, box.ask("reads", at, at + 1 if end is None else end).split())))
+        with self.box("\n".join(f"line {n}" for n in range(20)), 200, 100, lines=1) as box:
+            box.peer()
+            at, lines = 0, []
+            while at < len(box.text):
+                found = reads(at)
+                lines.append(box.text[int(found["start"]):int(found["end"])])
+                at = int(found["end"])
+            self.assertEqual("".join(lines), box.text)
+            self.assertEqual(lines[3], "line 3\n")
+            for byte in (0, 3, 8):
+                found = reads(byte)
+                self.assertEqual((found["count"], found["from"]), (1, byte))
+                self.assertAlmostEqual(found["x"], box("select", byte, byte).x - LEFT, delta=.1)
+            self.assertEqual(reads(0, 9)["count"], 2)
+            self.assertEqual((reads(0)["runs"], reads(0)["run_end"], reads(0)["size"], reads(0)["active"]), (1, len(box.text), 14, 1))
+            self.assertEqual(reads(0)["seen"], 0)
+            self.assertTrue(20 < reads(0)["seen_end"] < 50)
+            self.assertEqual(reads(140)["count"], 0, "what is scrolled away is nowhere")
+            last = box.text.index("line 19")
+            self.assertEqual(box("show", last, last + 7).done, 1)
+            self.assertEqual((reads(last)["count"], reads(0)["count"]), (1, 0))
+            self.assertEqual(reads(0)["seen_end"], len(box.text))
+            box("show", 7, 8, 1)
+            self.assertEqual(reads(0)["seen"], 7)
+            self.assertEqual(reads(len(box.text) + 1)["line_is"] != 0, True)
+            box("read_only", 1)
+            self.assertEqual((box.peer(2, 2, 5)["result"], box.peer()["chosen"], box.peer(1, text="x")["result"] != 0), (0, (2, 5), True))
+            box("on")
+            self.assertEqual((box.peer(2, 0, 1)["result"] != 0, box.peer()["chosen"]), (True, (2, 5)))
+
+    def test_a_refused_edit_is_told_once_with_its_reason(self):
+        with self.box("abc") as box:
+            box.peer()
+            box("most", 3).type("d")
+            self.assertEqual(box.peer()["heard"], "n")
+            box("most", 5)("clip", text="de").key("End").key("V", CTRL)
+            self.assertNotIn("n", box.peer()["heard"], "all of it went in")
+            box("clip", text="f").key("V", CTRL)
+            self.assertEqual(box.peer()["heard"].count("n"), 1)
+            box("most")("no_digit", 1).type("1")
+            self.assertEqual((box.text, box.peer()["heard"]), ("abcde", "n"))
+            box("no_digit")("clip", text=b"\xff").key("V", CTRL)
+            self.assertEqual(box.peer()["heard"], "n")
 
     def test_the_host_knows_what_is_wanted_and_where(self):
         """The keyboard on the screen and the window of an input method: only for a box with the focus that can be written in."""

@@ -42,12 +42,17 @@ static char clip[1 << 19];
 static size_t clip_len;
 
 /* What goes wrong with the clipboard: 1 it cannot be read, 2 it cannot be written, 3 it is taken away between its length and its text,
-   4 a longer text comes there in between, 5 it is not there at all, 6 it has 17 MiB. */
+   4 a longer text comes there in between each time, 5 it is not there at all, 6 it has 17 MiB, 7 a longer text comes twice. */
 static int trouble;
 
 static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
     (void)ctx;
     if (trouble == 5) return IM_HOST_UNSUPPORTED;
+    if (trouble == 7 && buf) { /* a longer text comes there twice, and the third time it is the one that was asked for */
+        static int turn;
+        turn = (turn + 1) % 3;
+        if (turn) clip[clip_len++] = '+';
+    }
     if (trouble == 1 || (trouble == 3 && buf)) return IM_HOST_FAILED;
     if (trouble == 4 && buf) {
         *out_len = cap + 7u;
@@ -105,7 +110,7 @@ static void tell(im_text_box *tb, char what) {
     case 0: im_text_box_destroy(tb); break;
     case 1: (void)im_text_box_set_text(tb, "nested", 6u, clock_ms); break;
     case 2: (void)im_text_box_do(tb, IM_TEXT_BOX_UNDO, clock_ms); break;
-    case 3: (void)im_text_box_commit(tb, "zz", 2u, clock_ms); break;
+    case 3: (void)im_text_box_compose(tb, &(im_composition){.phase = IM_COMPOSITION_COMMITTED, .utf8 = "zz", .len = 2u}, clock_ms); break;
     case 4: im_text_box_set_enabled(tb, false, clock_ms); break;
     default: im_text_box_select(tb, 0u, 0u); break;
     }
@@ -127,26 +132,41 @@ static void on_selection(im_text_box *tb, void *ctx) {
 static im_menu menu;
 static im_menu_row menu_rows[IM_TEXT_BOX_COMMANDS];
 static im_menu_options menu_options;
-static const im_text_box_command *menu_commands;
+static im_command *const *menu_commands;
 static bool shows_menu;
+
+/* What the last menu offered. */
+typedef struct entry { const char *label, *hint; const im_command *command; } entry;
+static entry entries[IM_TEXT_BOX_COMMANDS];
+static size_t entry_count;
+
+/* A tool bar with the same commands: how often each said that it can be done now, or no longer. */
+static unsigned turned[IM_TEXT_BOX_COMMANDS];
+static void on_turn(im_command *command, uint32_t what, void *ctx) {
+    (void)command;
+    if (what & IM_CMD_CHANGED_CAN_EXECUTE) ++*(unsigned *)ctx;
+}
 static bool on_choice(im_menu *m, im_menu_action action, size_t index, void *ctx) {
     if (action == IM_MENU_EXECUTE) {
-        const im_text_box_command chosen = menu_commands[index];
+        im_command *chosen = menu_commands[index];
         im_menu_close(m);
-        return im_text_box_do(ctx, chosen, clock_ms);
+        (void)ctx;
+        return im_command_execute(chosen, NULL);
     }
     if (action == IM_MENU_DISMISS) im_menu_close(m);
     return true;
 }
 
-static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items, const im_text_box_command *commands, size_t count, void *ctx) {
+static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items, im_command *const *commands, size_t count, void *ctx) {
     (void)x;
     (void)y;
     (void)ctx;
     menus = 0;
     menu_commands = commands;
     if (shows_menu && !im_menu_show(&menu, &menu_options, items, count, menu_rows, on_choice, tb)) exit(5);
-    for (size_t i = 0; i < count; i++) menus |= items[i].label ? 1u << commands[i] : 0u;
+    entry_count = 0;
+    for (size_t i = 0; i < count; i++) entries[entry_count++] = (entry){items[i].label, items[i].hint, commands[i]};
+    for (size_t i = 0; i < count; i++) menus |= items[i].label ? 1u << (commands[i] - tb->commands) : 0u;
     tell(tb, 'm');
 }
 
@@ -280,7 +300,7 @@ int main(int argc, char **argv) {
             im_text_box_set_font(&tb, &font, 0);
             im_text_box_set_fallback(&tb, &chain);
             tb.on_text = on_text, tb.on_selection = on_selection, tb.on_menu = on_menu;
-            end_it = false, answers_in = 0, told_len = 0, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, texts = selections = 0;
+            end_it = false, answers_in = 0, told_len = 0, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, entry_count = 0, memset(turned, 0, sizeof turned), texts = selections = 0;
             bounds = (im_rect){40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
             im_text_box_layout(&tb, bounds, scale, now);
             im_text_box_set_focus(&tb, true, now);
@@ -511,6 +531,59 @@ int main(int argc, char **argv) {
             fflush(stdout);
             free(text);
             continue;
+        } else if (!strcmp(word, "entries")) {
+            for (size_t i = 0; i < entry_count; i++) {
+                const im_key_chord key = entries[i].command->keys[0];
+                printf("%s%s|%s%c|%s", i ? "\t" : "", entries[i].label, key.modifiers == IM_INPUT_MOD_CTRL ? "Control-" : "?", (char)key.key, entries[i].hint);
+            }
+            printf("\n");
+            fflush(stdout);
+            entry_count = 0;
+            free(text);
+            continue;
+        } else if (!strcmp(word, "parts")) {
+            const im_rect all[] = {tb.parts.header, tb.parts.box, tb.parts.content, tb.parts.description, tb.parts.clear, im_scroll_view_bar_rect(&tb.view, 0), im_scroll_view_bar_rect(&tb.view, 1)};
+            for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+                printf("%.2f %.2f %.2f %.2f ", (all[i].left - bounds.left) / 65536.0, (all[i].top - bounds.top) / 65536.0, (all[i].right - all[i].left) / 65536.0,
+                       (all[i].bottom - all[i].top) / 65536.0);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "tool_bar")) {
+            /* With 1 it begins to look at the commands. Then: which can be done, and how often each has turned since. */
+            for (int i = 0; a && i < IM_TEXT_BOX_COMMANDS; i++) (void)im_command_add_observer(&tb.commands[i], on_turn, &turned[i]);
+            for (int i = 0; i < IM_TEXT_BOX_COMMANDS; i++) printf("%d%u ", im_command_can_execute(&tb.commands[i], NULL), turned[i]), turned[i] = 0;
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "thumb")) {
+            /* The thumb of a bar, from the box's corner, and whether the bars are shown to a mouse, to a finger or not at all. */
+            im_rect at = {0};
+            if (tb.has_bars) (void)im_scroll_bar_part_rect(&tb.bars[a], IM_SCROLL_BAR_THUMB, &at);
+            printf("%.2f %.2f %.2f %.2f %d\n", (at.left - bounds.left) / 65536.0, (at.top - bounds.top) / 65536.0, (at.right - at.left) / 65536.0, (at.bottom - at.top) / 65536.0,
+                   (int)im_scroll_view_indicator(&tb.view, now));
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "reads")) {
+            /* What a client asks of the text pattern at a byte: its line, its place, what stands at that place, and what is seen. */
+            uint32_t start = 0, end = 0, seen_start = 0, seen_end = 0, from = 0, count = 0, at = 0, runs = 0;
+            bool active = false;
+            im_rect rects[8] = {{0}};
+            im_peer_text_run run = {0};
+            const im_peer_result line_is = im_peer_text_get_line_range(&tree, peer, (uint32_t)a, &start, &end);
+            const im_peer_result rects_are = im_peer_text_get_bounding_rects(&tree, peer, (uint32_t)a, (uint32_t)b, rects, 8, &count);
+            (void)im_peer_text_offset_from_point(&tree, peer, rects[0].left, (rects[0].top + rects[0].bottom) / 2, &from);
+            (void)im_peer_text_get_visible_range(&tree, peer, &seen_start, &seen_end);
+            (void)im_peer_text_get_caret(&tree, peer, &at, &active);
+            (void)im_peer_text_get_runs(&tree, peer, &run, 1, &runs);
+            printf("%d %d %u %u %u %.2f %.2f %.2f %u %u %u %u %d %u %u %.2f\n", line_is, rects_are, start, end, count, (rects[0].left - bounds.left) / 65536.0,
+                   (rects[0].top - bounds.top) / 65536.0, (rects[0].right - rects[0].left) / 65536.0, from, seen_start, seen_end, at, active, runs, run.end, run.font_size / 65536.0);
+            fflush(stdout);
+            free(text);
+            continue;
         } else if (!strcmp(word, "clipped")) {
             for (size_t i = 0; i < clip_len; i++) printf("%02x", (unsigned char)clip[i]);
             printf("\n");
@@ -519,10 +592,31 @@ int main(int argc, char **argv) {
             continue;
         } else if (!strcmp(word, "set")) done = im_text_box_set_text(&tb, text, n, now);
         else if (!strcmp(word, "put")) done = im_edit_put(&tb.edit, text, n), tb.para_stale = true, im_text_box_layout(&tb, bounds, scale, now);
+        else if (!strcmp(word, "drop")) done = im_text_box_drop(&tb, (im_fixed)(a * IM_ONE / 64), (im_fixed)(b * IM_ONE / 64), text, n, now);
+        else if (!strcmp(word, "bars")) im_text_box_set_bars(&tb, (im_scroll_bar_visibility)a, (im_scroll_bar_visibility)b, now);
+        else if (!strcmp(word, "look")) {
+            im_appearance look;
+            im_appearance_defaults(&look);
+            look.palette = palette, look.text_scale_percent = (uint32_t)a, look.reduced_animation = b, look.always_show_scroll_bars = c;
+            im_text_box_set_appearance(&tb, &look, now);
+        } else if (!strcmp(word, "clip_changed")) {
+            const im_input_event of = {.kind = IM_INPUT_CLIPBOARD_CHANGED, .timestamp_ms = now};
+            done = im_text_box_on_event(&tb, &of, bounds, scale, NULL, now, &paint);
+        } else if (!strcmp(word, "command")) done = im_command_execute(&tb.commands[a], NULL);
+        else if (!strcmp(word, "show")) done = im_peer_text_scroll_into_view(&tree, peer, (uint32_t)a, (uint32_t)b, c) == IM_PEER_OK;
+        else if (!strcmp(word, "kept")) done = (int)(tb.edit.kept_cap + tb.edit.step_cap * sizeof *tb.edit.steps + tb.edit.change_cap * sizeof *tb.edit.changes);
         else if (!strcmp(word, "forget")) im_edit_forget(&tb.edit);
         else if (!strcmp(word, "select")) im_text_box_select(&tb, (uint32_t)a, (uint32_t)b);
-        else if (!strcmp(word, "compose")) done = im_text_box_compose(&tb, text, n, (uint32_t)a, (uint32_t)b, (uint32_t)c, now);
-        else if (!strcmp(word, "commit")) done = im_text_box_commit(&tb, text, n, now);
+        else if (!strcmp(word, "compose")) {
+            /* The part from b to c is the one that is being converted. */
+            const im_composition_clause clauses[3] = {{0, (uint32_t)b, false}, {(uint32_t)b, (uint32_t)c, true}, {(uint32_t)c, (uint32_t)n, false}};
+            done = im_text_box_compose(&tb, &(im_composition){.utf8 = text, .len = n, .caret = (uint32_t)a, .clauses = clauses, .clause_count = 3}, now);
+        }
+        else if (!strcmp(word, "commit")) {
+            const im_composition composed = {.phase = a ? IM_COMPOSITION_CANCELLED : IM_COMPOSITION_COMMITTED, .utf8 = text, .len = n};
+            const im_input_event of = {.kind = IM_INPUT_COMPOSITION, .timestamp_ms = now, .composition = &composed};
+            done = im_text_box_on_event(&tb, &of, bounds, scale, NULL, now, &paint);
+        }
         else if (!strcmp(word, "paint")) {
             /* The window of 500 x 300 DIPs with the box in it, as pixels in the second file. */
             const int width = (int)(500 * (int64_t)scale / IM_ONE), height = (int)(300 * (int64_t)scale / IM_ONE);

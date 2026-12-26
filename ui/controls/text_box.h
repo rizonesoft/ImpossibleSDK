@@ -6,13 +6,16 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "caret.h"
+#include "command.h"
 #include "controls/menu.h"
+#include "controls/scroll_bar.h"
 #include "controls/scroll_view.h"
 #include "edit.h"
 #include "engine.h"
 #include "font.h"
 #include "paragraph.h"
 #include "peer.h"
+#include "theme.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,14 +61,15 @@ typedef struct im_text_box_parts {
 } im_text_box_parts;
 
 /* A TextBox. Set the plain fields between two events; `edit` holds the text, its selection and its limits: read them there, and change
-   the text and the selection only with the functions below. It has to stay at its address while it has a peer. */
+   the text and the selection only with the functions below. It has to stay at its address, and its memory has to be there until the call in
+   which it was ended returns. */
 typedef struct im_text_box im_text_box;
 /* The text or the selection is another one. The box may be destroyed in it. */
 typedef void (*im_text_box_fn)(im_text_box *tb, IM_CONTEXT void *ctx);
-/* Asks for the menu at a place in DIPs of the window. The owner of the pop-ups shows `items` and gives the choice to
-   im_text_box_do(tb, commands[index]). */
+/* Asks for the menu at a place in DIPs of the window. The owner of the pop-ups shows `items` and executes commands[index], or binds them
+   for im_menu_flyout. It may show a menu of its own instead. */
 typedef void (*im_text_box_menu_fn)(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item *items,
-                                    const im_text_box_command *commands, size_t count, IM_CONTEXT void *ctx);
+                                    im_command *const *commands, size_t count, IM_CONTEXT void *ctx);
 struct im_text_box {
     im_allocator alloc;
     const im_host *host;
@@ -88,6 +92,8 @@ struct im_text_box {
 
     im_rect bounds;            /* where it was laid out last */
     im_text_box_parts parts;
+    im_scroll_bar bars[2];     /* when the program asked for them: across and down */
+    bool has_bars, bar_moves;
     im_scroll_view view;       /* takes wheel and finger; its content is the piece of the text around `base` */
     int64_t base[2];           /* 48.16 DIPs from the start of the text to the start of that piece */
     int64_t right_edge;        /* of the laid out lines, in its pixels */
@@ -123,16 +129,24 @@ struct im_text_box {
     bool grippers;             /* a finger made the selection: its ends can be dragged */
 
     char *composed;            /* what an input method shows and has not committed */
-    uint32_t composed_len, composed_at, composed_replaces, composed_caret, target_start, target_end;
+    uint32_t composed_len, composed_at, composed_replaces, composed_caret;
+    im_composition_clause *clauses;
+    size_t clause_count;
 
     im_text_box_fn on_text, on_selection;
-    im_text_box_menu_fn on_menu;
+    im_text_box_menu_fn on_menu; /* NULL: it has no menu */
     IM_CONTEXT void *ctx;      /* given to all three */
     bool overtype;             /* the Insert key: what is typed takes the place of the next character */
-    const char *command_labels[IM_TEXT_BOX_COMMANDS]; /* English after init */
-    const char *full_notice;   /* what a screen reader says when max_length stopped the user */
+    /* Standard commands, by im_text_box_command, for its menu and for a tool bar: each does what its key does, and can be executed while
+       that has something to do. im_command_set_label gives them other words. */
+    im_command commands[IM_TEXT_BOX_COMMANDS];
+    uint32_t can;              /* which of them could be executed when that was told last */
+    bool clipboard;            /* there was text on the clipboard then */
+    const char *full_notice;   /* what a screen reader says when max_length stopped the user, */
+    const char *refused_notice; /* when the program's own rule did, */
+    const char *failed_notice; /* and when the text was broken or too long, or memory ran out */
     im_menu_item menu_items[IM_TEXT_BOX_COMMANDS];
-    im_text_box_command menu_commands[IM_TEXT_BOX_COMMANDS];
+    im_command *menu_commands[IM_TEXT_BOX_COMMANDS];
 
     bool *destroyed;
     im_peer_tree *peer_tree;
@@ -204,6 +218,12 @@ void im_text_box_set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
 /* The pointer went to another control (false) or came here. True when something has to be painted. */
 bool im_text_box_set_hover(im_text_box *tb, bool hovered, uint32_t now_ms);
 
+/* Scroll bars across and down: none (as WinUI's TextBox begins), while there is more than fits, or always. */
+void im_text_box_set_bars(im_text_box *tb, im_scroll_bar_visibility across, im_scroll_bar_visibility down, uint32_t now_ms);
+
+/* Follow what the user has set in Windows: the theme, the text size, animations and scroll bars that always show. */
+void im_text_box_set_appearance(im_text_box *tb, const im_appearance *look, uint32_t now_ms);
+
 /* Follow the theme, or another accent colour. True when something has to be painted. */
 bool im_text_box_set_palette(im_text_box *tb, const im_palette *window_palette, uint32_t now_ms);
 
@@ -220,12 +240,14 @@ void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_
 bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bounds, im_fixed scale, im_focus_manager *focus,
                           uint32_t now_ms, bool *out_repaint);
 
-/* What the input method shows now in place of the selection: its text, where its caret stands in it and which part is being converted,
-   all in bytes. Nothing of it is in the text yet. An empty text ends it and leaves the text as it was. */
-bool im_text_box_compose(im_text_box *tb, const char *utf8, size_t len, uint32_t caret, uint32_t target_start, uint32_t target_end, uint32_t now_ms);
+/* What an input method does, as IM_INPUT_COMPOSITION brings it. Text that is shown stands in place of the selection and is not in the text
+   yet; text that is committed is typed there, as one step to undo; one that is taken back leaves the text and the selection as they were, and
+   so does one that is broken or finds no memory: then the answer is false. */
+bool im_text_box_compose(im_text_box *tb, const im_composition *composition, uint32_t now_ms);
 
-/* The input method is done with this text: it is typed in place of what was shown. */
-bool im_text_box_commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms);
+/* The user lets go of a text at a place in DIPs of the window: it goes in there, within the limits, and is selected. One step to undo.
+   False when nothing went in. */
+bool im_text_box_drop(im_text_box *tb, im_fixed x, im_fixed y, const char *utf8, size_t len, uint32_t now_ms);
 
 /* What it paints in, in DIPs of the window: its bounds, and the ends of a selection that a finger can drag. */
 im_rect im_text_box_ink(im_text_box *tb);
