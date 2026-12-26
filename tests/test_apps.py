@@ -273,6 +273,19 @@ class Pin(unittest.TestCase):
                 link.unlink()
                 (own / "gone").mkdir(parents=True, exist_ok=True)
 
+    @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
+    def test_the_time_of_the_last_cleaning_is_not_written_through_a_link(self):
+        old, new = self.commits(2)
+        self.take(old)
+        foreign, mark = Path(self.temp.name, "foreign"), self.cache / app_build.OWN / "cleaned"
+        foreign.write_text("mine")
+        os.utime(foreign, (1, 1))
+        mark.unlink(missing_ok=True)
+        mark.symlink_to(foreign)
+        self.assertFalse(app_build._is_due(self.cache))  # the link is new, whatever it points to
+        self.take(new)
+        self.assertEqual((foreign.read_text(), foreign.stat().st_mtime, mark.is_symlink()), ("mine", 1, False))
+
     def test_a_copy_that_another_version_of_this_tool_uses_stays(self):
         """Programs with other versions of the SDK share the cache. Since 380a0a480 they lock and note at these places."""
         old, new = self.commits(2)

@@ -173,6 +173,7 @@ def _let_go(cache, sdk):
     whole = functools.cache(lambda copy: _is_whole(copy, _files(_archive(copy.name[4:], sdk))))
     noted, gone = [], 0
     try:
+        (cache / OWN / "cleaned").unlink(missing_ok=True)  # what stands here can be a link
         (cache / OWN / "cleaned").touch()
         for left in _copies(cache / OWN / "gone", sdk):  # a deletion that did not end
             with contextlib.suppress(OSError):
@@ -209,7 +210,7 @@ def _let_go(cache, sdk):
 
 def _is_due(cache):
     try:
-        return time.time() - (cache / OWN / "cleaned").stat().st_mtime > DAY
+        return time.time() - (cache / OWN / "cleaned").lstat().st_mtime > DAY
     except OSError:
         return True
 
