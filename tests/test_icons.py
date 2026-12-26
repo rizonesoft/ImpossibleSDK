@@ -310,6 +310,17 @@ sys.exit(icons.main())
         self.assertLessEqual(set(back.ops), {0, 1, 2, 3, 5}, "arcs are compiled to cubics")
         self.assertEqual(len(set(back.coords)), len(back.coords))
         self.assertEqual(len({tuple(back.decode(i)) for i in range(len(back.paths))}), len(back.paths), "equal paths are shared")
+        self.assertLess(len(back.ops), 4096, "and so are equal rows of operations, of which 6,700 paths have some 230")
+
+    def test_a_table_that_a_field_cannot_hold_is_refused(self):
+        pool = compiler.PathPool()
+        with mock.patch.object(compiler, "MAX_INDEX", 3):
+            pool.ops = [0, 1, 1]
+            self.assertEqual(pool._ops_at((1, 1), "here"), 1, "what stands there already takes no room")
+            with self.assertRaisesRegex(RuntimeError, "here: more than 3 operations"):
+                pool._ops_at((5,), "here")
+        with mock.patch.object(compiler, "_compile_part_ops", lambda *_: [(0, 0, 0, 0)] * 256), self.assertRaisesRegex(RuntimeError, "Dot regular 16 px: 256 commands"):
+            compiler.compile_set([("Dot", "DOT", 16, {"styles": ["regular"], "mirror": False, "codepoint": None})], {"Dot": {"fn": lambda grid: []}}, "here")
 
 
 class LandTests(unittest.TestCase):

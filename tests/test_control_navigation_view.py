@@ -225,51 +225,76 @@ class Listeners(Navigation):
             yield from self.all_of(child)
 
     def test_each_event_can_change_the_view_and_the_event_of_that_change_too(self):
-        """Other entries, another choice, a pane that opens, closes or stands elsewhere: in an event of each kind, and in the event that this raises."""
+        """Other entries, another choice, a pane that opens, closes or stands elsewhere: in an event of each kind, and in the event that this raises.
+        Each of them has to be made in each kind of event, and afterwards that stands which was done last."""
         view, ran = self.view(peers=True), set()
+        LEFT, TOP, MINIMAL = PANES["Left"], PANES["Top"], PANES["LeftMinimal"]
+
         def changes(plain):
+            """Each change with the ways to it. Where a pane stands already as the change wants it, nothing would be told, so the other way first takes it elsewhere."""
+            def nested(first, other, then):
+                return [[first, then], [other[0], (other[1], *first), then]]
             return {
-                "entries": [(ENTRIES, 1)], "choice": [(CHOOSE, plain)], "opens": [(TURN, 1)], "closes": [(TURN, 0)], "top": [(PANE, PANES["Top"])], "minimal": [(PANE, PANES["LeftMinimal"])],
-                "choice, entries": [(CHOOSE, plain), (CHOSEN, ENTRIES, 1)], "choice, top": [(CHOOSE, plain), (CHOSEN, PANE, PANES["Top"])],
-                "opens, choice": [(TURN, 1), (OPENING, CHOOSE, plain)], "closes, choice": [(TURN, 0), (CLOSING, CHOOSE, plain)], "closes, entries": [(TURN, 0), (CLOSING, ENTRIES, 1)],
-                "minimal, entries": [(PANE, PANES["LeftMinimal"]), (DISPLAY, ENTRIES, 1)], "minimal, choice": [(PANE, PANES["LeftMinimal"]), (DISPLAY, CHOOSE, plain)],
-                "expanded, closes": [(PANE, PANES["Left"]), (DISPLAY, TURN, 0)]}
+                "entries": [[(ENTRIES, 1)]], "choice": [[(CHOOSE, plain)]], "opens": [[(TURN, 1)]], "closes": [[(TURN, 0)]], "top": [[(PANE, TOP)]], "minimal": [[(PANE, MINIMAL)]],
+                "choice, entries": [[(CHOOSE, plain), (CHOSEN, ENTRIES, 1)]], "choice, top": [[(CHOOSE, plain), (CHOSEN, PANE, TOP)]],
+                "opens, choice": nested((TURN, 1), ((TURN, 0), CLOSED), (OPENING, CHOOSE, plain)),
+                **{f"closes, {what}": [*nested((TURN, 0), ((TURN, 1), OPENED), then), [(PANE, LEFT), (DISPLAY, TURN, 0), then]] for what, then in (("choice", (CLOSING, CHOOSE, plain)), ("entries", (CLOSING, ENTRIES, 1)))},
+                "minimal, entries": nested((PANE, MINIMAL), ((PANE, LEFT), DISPLAY), (DISPLAY, ENTRIES, 1)), "minimal, choice": nested((PANE, MINIMAL), ((PANE, LEFT), DISPLAY), (DISPLAY, CHOOSE, plain)),
+                "expanded, closes": nested((PANE, LEFT), ((PANE, MINIMAL), DISPLAY), (DISPLAY, TURN, 0))}
+
+        def stands(change, home, plain):
+            """What a change that was made to its end leaves behind."""
+            last = change.split(", ")[-1]
+            if "entries" in change:
+                self.assertLessEqual(set(view.is_["items"]), {str(view.n(home)), str(SETTINGS)})
+                self.assertIn(view.chosen(), (None, home, "SettingsItem"))
+                self.assertLessEqual({one["id"] for one in items(view.tree())}, {home, "SettingsItem"})
+            elif "choice" in change:
+                self.assertEqual(view.chosen(), plain)
+            if "top" in change:
+                self.assertEqual(view.is_["top"], 1)
+            if "minimal" in change:
+                self.assertEqual((view.is_["top"], trace.MODES[view.is_["mode"]]), (0, "Minimal"))
+            if "expanded" in change:
+                self.assertEqual(view.is_["top"], 0)
+            if change == "opens":
+                self.assertEqual(view.is_["open"], 1 - view.is_["top"], "at the top there is no pane that opens")
+            if change == "opens, choice":  # a pane over the page closes with a choice, the program's too, as in WinUI
+                self.assertEqual((view.is_["top"], view.is_["open"]), (0, int(trace.MODES[view.is_["mode"]] == "Expanded")))
+            if last == "closes" or change.startswith("closes"):
+                self.assertEqual(view.is_["open"], 0)
 
         names = list(changes(0))
         first_of = {}
         for number, (kind, name, act) in enumerate(acts()):
             whole = first_of.setdefault(kind, number) == number or number in (4, 9)  # every change for one act of a kind, and for the lists at the top; one for each other
             for change in names if whole else [names[number % len(names)]]:
-                with self.subTest(NAMES[kind], act=number, change=change):
-                    self.assertTrue(view("new")["done"], "all of it was given back")
-                    view.start(name)
-                    view("peers")
-                    home, plain = ("Item1", "Item3") if name == "overflow" else ("Home", "Plain")
-                    first, *then = changes(view.n(plain))[change]
-                    view.listen((kind, *first), *then)
-                    view.events, view.every = [], []
-                    try:
-                        act(view)
-                    except KeyError:  # the change took away what the act goes on with
-                        pass
-                    view("time", 1400)
-                    self.assertTrue(view.is_["alive"])
-                    done = view.is_["left"] == 0
+                done = False
+                for way in range(len(changes(0)[change])):
+                    with self.subTest(NAMES[kind], act=number, change=change, way=way):
+                        self.assertTrue(view("new")["done"], "all of it was given back")
+                        view.start(name)
+                        view("peers")
+                        home, plain = ("Item1", "Item3") if name == "overflow" else ("Home", "Plain")
+                        first, *then = changes(view.n(plain))[change][way]
+                        view.listen((kind, *first), *then)
+                        view.events, view.every = [], []
+                        try:
+                            act(view)
+                        except KeyError:  # the change took away what the act goes on with
+                            pass
+                        view("time", 1400)
+                        self.assertTrue(view.is_["alive"])
+                        if view.is_["left"] == 0:
+                            ran.add((kind, change))
+                            stands(change, home, plain)
+                        elif view.is_["left"] == len(then) and "choice" == change.split(", ")[0] and str(view.n(plain)) in view.is_["items"]:  # of the two only the first was made
+                            stands("choice", home, plain)
+                        self.holds(view)
+                        done = view.is_["left"] == 0
                     if done:
-                        ran.add((kind, change))
-                        if "choice" in change and "entries" not in change:
-                            self.assertEqual(view.chosen(), plain)
-                        if "entries" in change:
-                            self.assertLessEqual(set(view.is_["items"]), {str(view.n(home)), str(SETTINGS)})
-                            self.assertIn(view.chosen(), (None, home, "SettingsItem"))
-                            self.assertLessEqual({one["id"] for one in items(view.tree())}, {home, "SettingsItem"})
-                        if "top" in change:
-                            self.assertEqual(view.is_["top"], 1)
-                        if "minimal" in change:
-                            self.assertEqual((view.is_["top"], trace.MODES[view.is_["mode"]]), (0, "Minimal"))
-                    self.holds(view)
-        self.assertEqual({(kind, change) for kind in range(11) for change in names if ", " not in change} - ran, set())
-        self.assertEqual([change for change in names if not any(other == change for _, other in ran)], [], "each second change was made")
+                        break
+        self.assertEqual({(NAMES[kind], change) for kind in range(11) for change in names} - {(NAMES[kind], change) for kind, change in ran}, set(), "each change was made in each event")
 
     def test_the_view_can_end_when_a_client_hears_of_it(self):
         for n, (_, name, act) in enumerate(acts()):
@@ -822,13 +847,13 @@ class Touch(Navigation):
                 yield f"the chevron of {name}", (ITEM, int(number), 1), one["chevron"]
 
     def test_a_finger_has_40_units_everywhere(self):
-        """At each corner of 40 x 40 units around its middle a finger presses that very thing, and at one of them it does what it does in the middle."""
+        """At each corner of 40 x 40 units around its middle a finger presses that very thing, and does what it does in the middle, in both densities."""
         def does(view, at, what="@"):
             view.pointer(what + "down", *at)
             view.events = []
             view.pointer(what + "up", *at)
             view("time", 700)
-            return want, view.told(), view.chosen(), view.is_["open"], sorted((number, one["expanded"]) for number, one in view.is_["items"].items())
+            return view.told(), view.chosen(), view.is_["open"], sorted((number, one["expanded"]) for number, one in view.is_["items"].items())
 
         view, seen = self.view(), set()
 
@@ -842,29 +867,30 @@ class Touch(Navigation):
         for density in (0, 1):
             for name in ("mouse Left", "mouse LeftCompact", "mouse Top", "keys minimal"):
                 fresh(name, density)
-                targets = list(self.targets(view))
+                targets, shapes, middles = list(self.targets(view)), {}, {}
                 for thing, want, (x, y, w, h) in targets:
-                    middle, half_w, half_h = (x + w / 2, y + h / 2), max(w, 40) / 2 - .5, max(h, 40) / 2 - .5
+                    middle, half_w = (x + w / 2, y + h / 2), max(w, 40) / 2 - .5
                     if chevron := next((place for _, other, place in targets if other == (*want[:2], 1) != want), None):  # it has the far end of the row
                         middle, half_w = ((x + chevron[0]) / 2, y + h / 2), (chevron[0] - x) / 2 - .5
+                    shapes[want] = middle, [(middle[0] + dx * half_w, middle[1] + dy * (max(h, 40) / 2 - .5)) for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+                    fresh(name, density)
+                    middles[want] = does(view, middle)
+                fresh(name, density)
+                nothing = does(view, (690, 550))
+                for thing, want, _ in targets:
                     seen.add(want[0] * 10 + want[2])
-                    corners = [(middle[0] + dx * half_w, middle[1] + dy * half_h) for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+                    middle, corners = shapes[want]
                     with self.subTest(name, thing=thing, density=density):
-                        pressed = []
+                        self.assertNotEqual(middles[want], nothing, "a finger does something there")
                         for at in (middle, *corners):
-                            view.pointer("@down", *at)
-                            pressed.append((view.is_["pressed"], *view.is_["under"]))
-                            view.pointer("@cancel", *at)
-                        # Where the targets of two buttons meet, each has all of its own place.
-                        self.assertEqual(pressed, [next((other for _, other, (a, b, c, d) in targets if other[0] != ITEM and a <= at[0] < a + c and b <= at[1] < b + d), want) for at in (middle, *corners)])
-                        if not density:
-                            done = []
-                            for at in (middle, corners[len(seen) % 4]):
-                                fresh(name, density)
-                                done.append(does(view, at))
                             fresh(name, density)
-                            self.assertEqual(*done)
-                            self.assertNotEqual(done[0], (want, *does(view, (690, 550))[1:]), "a finger does something there")
+                            view.pointer("@down", *at)
+                            pressed = view.is_["pressed"], *view.is_["under"]
+                            view.pointer("@cancel", *at)
+                            # Where the targets of two buttons meet, each has all of its own place.
+                            there = next((other for _, other, (a, b, c, d) in targets if other[0] != ITEM and a <= at[0] < a + c and b <= at[1] < b + d), want)
+                            self.assertEqual(pressed, there, at)
+                            self.assertEqual(does(view, at), middles[there], at)
         self.assertEqual(seen, {BACK * 10, TOGGLE * 10, SEARCH_BUTTON * 10, trace.OVERFLOW * 10, ITEM * 10, ITEM * 10 + 1})
 
     def test_what_is_not_a_click_presses_nothing(self):

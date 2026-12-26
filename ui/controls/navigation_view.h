@@ -215,6 +215,7 @@ struct im_navigation_view {
 
     bool open;                 /* the pane is, or on its way */
     bool kept_shut;            /* the user or the program closed it, so width alone does not open it (m_wasForceClosed) */
+    bool said_open;            /* the program opened or closed it since the mode began to change, so the mode does not */
     bool begun;                /* the first layout is done */
     int32_t chosen;            /* or -1 */
     int32_t pinned;            /* the entry at the top that came from behind the button, or -1 */

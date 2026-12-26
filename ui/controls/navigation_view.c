@@ -858,10 +858,12 @@ static bool adapt(im_navigation_view *ctl, uint32_t now_ms) {
     ctl->display = now;
     ctl->stale = true;
     ctl->closing = false;
+    ctl->said_open = false;
     const uint32_t mine = ++ctl->pane_turn;
     if (!arrange(ctl, now_ms) || !tell_of(ctl, IM_NAV_DISPLAY, 0)) return false;
     if (mine != ctl->pane_turn) return true;
-    if (!fits) { if (!close_pane(ctl, true, now_ms)) return false; }
+    if (ctl->said_open) { /* a listener wants the pane as it is, open or not */ }
+    else if (!fits) { if (!close_pane(ctl, true, now_ms)) return false; }
     else if (ctl->pane_shown && !ctl->kept_shut) { if (!open_pane(ctl, now_ms)) return false; }
     if (!im_nav_pane_seen(ctl) && !close_flyout(ctl, now_ms)) return false;
     if (ctl->moving.on) ctl->from_w = from;
@@ -1785,7 +1787,9 @@ void im_navigation_view_set_pane_shown(im_navigation_view *ctl, bool shown, uint
 }
 
 void im_navigation_view_open(im_navigation_view *ctl, bool open, uint32_t now_ms) {
-    if (!ctl || im_nav_top(ctl) || (open == ctl->open && !ctl->closing) || (open && !ctl->pane_shown)) return;
+    if (!ctl || im_nav_top(ctl) || (open && !ctl->pane_shown)) return;
+    ctl->said_open = true;
+    if (open == ctl->open && !ctl->closing) return;
     ctl->kept_shut = !open;
     if (open ? open_pane(ctl, now_ms) : close_pane(ctl, true, now_ms)) settle(ctl, now_ms);
 }
