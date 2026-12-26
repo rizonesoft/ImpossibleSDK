@@ -509,13 +509,6 @@ public static class Script
         if (pen) SendPen(place, flags); else SendTouch(place, flags);
     }
 
-    /// <summary>A button of the mouse, pressed or let go at a place of the target.</summary>
-    internal static void MouseButton(Window window, FrameworkElement target, double x, double y, bool down, bool right = false)
-    {
-        EnsureForeground(WindowNative.GetWindowHandle(window), "button");
-        SendMouse(TargetScreenPoint(window, target, x, y, false, "button"), right ? (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP) : (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP));
-    }
-
     internal static void MoveMouse(Window window, FrameworkElement target, double x, double y)
     {
         EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
