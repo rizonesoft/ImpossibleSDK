@@ -1,4 +1,6 @@
 """Push proof for work records and the Build that covers their code."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -7,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -59,11 +62,11 @@ class BuildScope(unittest.TestCase):
                 if path.endswith("/jobs"):
                     return {"jobs": checks}
                 return {"workflow_runs": runs.get(path.split("head_sha=")[-1], [])}
-            return build_scope.proof([code, tip], api)
+            return build_scope.proof([code, tip], api, sleep=self.fail)
         self.assertEqual(prove({code: [run]}), run)
         equivalent = dict(run, head_sha=tip)
         self.assertEqual(prove({tip: [equivalent]}), equivalent)
-        for change in (dict(conclusion="failure"), dict(status="queued"), dict(event="pull_request"),
+        for change in (dict(conclusion="failure"), dict(event="pull_request"),
                        dict(head_sha=tip), dict(head_branch="other"), dict(conclusion="cancelled")):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 prove({code: [dict(run, **change)], tip: [equivalent]})
@@ -72,6 +75,32 @@ class BuildScope(unittest.TestCase):
         for checks in (jobs[1:], jobs[:-1], [dict(jobs[0], conclusion="skipped"), *jobs[1:]]):
             with self.assertRaises(RuntimeError):
                 prove({code: [run]}, checks)
+
+        # A Build that still runs is neither green nor red.
+        def follow(*states):
+            now, left = [0], list(states)
+            def api(path):
+                if path.endswith("/jobs"):
+                    return {"jobs": jobs}
+                status, conclusion = left.pop(0) if len(left) > 1 else left[0]
+                return {"workflow_runs": [dict(run, status=status, conclusion=conclusion)]}
+            def sleep(seconds):
+                now[0] += seconds
+            return build_scope.proof([code], api, lambda: now[0], sleep), now[0]
+        self.assertEqual(follow(("queued", None), ("in_progress", None), ("completed", "success")), (run, 120))
+        for end in ("failure", "cancelled"):
+            with self.assertRaises(RuntimeError):
+                follow(("in_progress", None), ("completed", end))
+        self.assertEqual(follow(("in_progress", None)), (None, build_scope.WAIT))
+
+    def test_a_push_whose_code_is_not_proven_in_time_gets_a_full_build(self):
+        for run, full in ((None, "true"), (dict(head_sha="a" * 40, html_url="https://example.invalid/10"), "false")):
+            with tempfile.TemporaryDirectory() as temp:
+                env = {"GITHUB_EVENT_NAME": "push", "BEFORE": "b" * 40, "GITHUB_STEP_SUMMARY": f"{temp}/summary", "GITHUB_OUTPUT": f"{temp}/output"}
+                with mock.patch.dict(os.environ, env), mock.patch.object(build_scope, "candidates", return_value=["a" * 40]), \
+                        mock.patch.object(build_scope, "proof", return_value=run), contextlib.redirect_stdout(io.StringIO()):
+                    build_scope.main()
+                self.assertEqual(Path(temp, "output").read_text(encoding="utf-8"), f"full={full}\n")
 
     def test_site_checks_work_records_before_publication(self):
         site = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")

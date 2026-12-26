@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 # The jobs of a full Build, as .github/workflows/build.yml starts them. Tests and messages read them here.
 LIVE = 4
 SHARDS = {"ubuntu-latest": 3, "windows-latest": 6}
+WAIT = 45 * 60  # seconds for the Build of the code to end: its jobs take up to 25 minutes, and it may first wait for machines
 
 
 def git(*args):
@@ -47,14 +49,22 @@ def missing(jobs):
     return sorted(required)
 
 
-def proof(chain, api=github):
+def proof(chain, api=github, clock=time.monotonic, sleep=time.sleep):
+    """The green full Build of the code, waited for while it runs. None: it did not end in time, so nothing is known about the code yet."""
+    until = clock() + WAIT
     for sha in chain:
-        runs = api("workflows/build.yml/runs?branch=main&event=push&head_sha=" + sha)["workflow_runs"]
-        if not runs:
+        def newest():
+            return next(iter(api("workflows/build.yml/runs?branch=main&event=push&head_sha=" + sha)["workflow_runs"]), None)
+        run = newest()
+        if run is None:
             continue
-        run = runs[0]
+        while run["status"] != "completed":
+            if clock() >= until:
+                return None
+            sleep(60)
+            run = newest() or run
         if (run["head_sha"] != sha or run["head_branch"] != "main" or run["event"] != "push"
-                or run["status"] != "completed" or run["conclusion"] != "success"):
+                or run["conclusion"] != "success"):
             raise RuntimeError(f"Expected a green main Build for {sha}, got {run['html_url']}")
         jobs = api(f"runs/{run['id']}/jobs")["jobs"]
         for job in jobs:
@@ -68,8 +78,8 @@ def proof(chain, api=github):
 
 def main():
     chain = candidates(os.environ["GITHUB_EVENT_NAME"], os.environ.get("BEFORE"))
-    if chain:
-        run = proof(chain)
+    run = proof(chain) if chain else None
+    if run:
         message = f"Code {chain[0]} passed all {sum(SHARDS.values())} shards and all {LIVE} live jobs in [Build {run['head_sha']}]({run['html_url']})."
     else:
         message = f"Run all {sum(SHARDS.values())} build shards and all {LIVE} live jobs on this revision."
@@ -77,7 +87,7 @@ def main():
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         print(message, file=summary)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        print("full=" + ("false" if chain else "true"), file=output)
+        print("full=" + ("false" if run else "true"), file=output)
 
 
 if __name__ == "__main__":
