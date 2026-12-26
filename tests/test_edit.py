@@ -48,12 +48,13 @@ class Model:
             text = text[:-1]
         return text
 
-    def change(self, start, end, text, join, anchor, active):
+    def change(self, start, end, text, join, anchor, active, dropped=False):
         if start == end and not text:
             return SAME
         whole = self.text[:start] + text + self.text[end:]
         if self.picky and any(one in "0123456789" for one in whole):
-            self.steps, self.done, self.open = [], 0, False
+            if not dropped:  # what is typed and pasted was in the text, and its going takes the steps along
+                self.steps, self.done, self.open = [], 0, False
             return REFUSED
         del self.steps[self.done:]
         if not (join and self.open and self.steps):
@@ -63,7 +64,7 @@ class Model:
         self.done, self.open = len(self.steps), join
         return CHANGED
 
-    def bring(self, a, b, text, join):
+    def bring(self, a, b, text, join, dropped=False):
         if self.read_only:
             return SAME
         start, end = sorted((a, b))
@@ -73,7 +74,7 @@ class Model:
         came, plain = self.arrived(text, self.casing, room), self.arrived(text, 0, room)
         if not came and (join or start == end):
             return SAME
-        done = self.change(start, end, came, join, *((a, b) if join else (start, end)))
+        done = self.change(start, end, came, join, *((a, b) if join else (start, end)), dropped)
         if done == CHANGED and not join and came != plain:
             self.anchor = self.active = start
         return done
@@ -87,7 +88,7 @@ class Model:
     def drop(self, at, _, text):
         self.last = self.text
         chosen = self.anchor, self.active
-        done = self.bring(at, at, text, False)
+        done = self.bring(at, at, text, False, True)
         if done == CHANGED:
             self.steps[-1]["chosen"] = chosen
             self.anchor, self.active = at, self.steps[-1]["at"]
@@ -437,6 +438,25 @@ class EditTest(unittest.TestCase):
                 was = edit.text
                 edit.say("move", 0, 0)
                 self.assertEqual((edit.say("again", 1, len(was) - 1), edit.text), (CHANGED, was[1:] + was))
+        with Edit(self.exe) as edit:
+            edit.say("set", text="ab")
+            edit.say("case", 1)
+            for _ in range(8):  # one that comes in in another case is looked at before the text moves
+                was = edit.text
+                edit.say("move", 0, 0)
+                self.assertEqual((edit.say("paste_own", 0, len(was)), edit.text), (CHANGED, was.upper() + was))
+                self.assertEqual(edit.active, 0)
+
+    def test_a_refused_drop_leaves_the_steps(self):
+        with Edit(self.exe) as edit:
+            edit.type("ab")
+            edit.say("undo")
+            edit.type("cd")
+            edit.say("no_digit", 1)
+            was = edit.state()
+            self.assertTrue(was[3])
+            self.assertEqual((edit.say("drop", 1, text="7"), edit.state()), (REFUSED, was))
+            self.assertEqual((edit.say("type", text="7"), edit.state()), (REFUSED, (*was[:3], False, False)))
 
     def test_the_oldest_step_goes(self):
         with Edit(self.exe) as edit:

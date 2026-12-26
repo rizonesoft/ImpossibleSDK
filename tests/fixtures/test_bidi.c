@@ -404,7 +404,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 1. Bracket mirroring at odd level changes glyph_id AND measured width ('(' = 500, ')' = 750). */
     const char *rtl_paren = "\xD7\xA9("; /* Hebrew shin + '(' */
-    im_para_run r1 = { 0u, (uint32_t)s_len(rtl_paren), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r1 = { 0u, (uint32_t)s_len(rtl_paren), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st1 = { 0 };
     st1.base_dir = IM_BIDI_BASE_RTL;
     im_paragraph p1;
@@ -424,7 +424,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 2. Directional format controls are invisible zero-width and preserve logical offsets. */
     const char *with_ctrl = "a\xE2\x80\x8F\xD7\xA9"; /* 'a' + RLM + shin */
-    im_para_run r2 = { 0u, (uint32_t)s_len(with_ctrl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r2 = { 0u, (uint32_t)s_len(with_ctrl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st2 = { 0 };
     st2.base_dir = IM_BIDI_BASE_LTR;
     im_paragraph p2;
@@ -437,7 +437,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 3. Combining mark stays attached to its RTL base cluster. */
     const char *rtl_mark = "\xD7\xA9\xD6\xB0\xD7\x9C"; /* shin + sheva + lamed */
-    im_para_run r3 = { 0u, (uint32_t)s_len(rtl_mark), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r3 = { 0u, (uint32_t)s_len(rtl_mark), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st3 = { 0 };
     st3.base_dir = IM_BIDI_BASE_RTL;
     im_paragraph p3;
@@ -450,7 +450,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 4. RTL ellipsis trimming places ellipsis at visual left (x == ln->x). */
     const char *rtl_long = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D";
-    im_para_run r4 = { 0u, (uint32_t)s_len(rtl_long), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r4 = { 0u, (uint32_t)s_len(rtl_long), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st4 = { 0 };
     st4.base_dir = IM_BIDI_BASE_RTL;
     st4.max_width = 70 * IM_ONE;
@@ -472,7 +472,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 4b. RTL word-ellipsis trimming snaps cleanly to a word boundary on visual left. */
     const char *rtl_words = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D \xD7\x98\xD7\x95\xD7\x91"; /* "שלום עולם טוב" */
-    im_para_run r4w = { 0u, (uint32_t)s_len(rtl_words), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r4w = { 0u, (uint32_t)s_len(rtl_words), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st4w = st4;
     st4w.max_width = 120 * IM_ONE;
     st4w.trim = IM_PARA_TRIM_WORD_ELLIPSIS;
@@ -494,8 +494,8 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     {
         const char *m_init = "111 222 333 444 555 666 777 888 999 ";
         const char *m_after = "111 222 333 444 555 666 777 888 999 \xD7\xA9";
-        im_para_run rm1 = { 0u, (uint32_t)s_len(m_init), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
-        im_para_run rm2 = { 0u, (uint32_t)s_len(m_after), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+        im_para_run rm1 = { 0u, (uint32_t)s_len(m_init), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+        im_para_run rm2 = { 0u, (uint32_t)s_len(m_after), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
         im_para_style stm = { 0 };
         stm.base_dir = IM_BIDI_BASE_AUTO;
         stm.max_width = 70 * IM_ONE;
@@ -531,14 +531,14 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     /* 5. Disjoint visual decorations for one styled run split across mixed LTR/RTL visual spans. */
     const char *dec_txt = "ab\xD7\xA9\xD7\x9C";
     im_para_run dec_runs[2] = {
-        { 0u, 1u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL },
-        { 1u, (uint32_t)s_len(dec_txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0x8000FF00u, IM_PARA_DEC_UNDERLINE, false, 0, NULL, 0, 0, 0, NULL }
+        { 0u, 1u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS },
+        { 1u, (uint32_t)s_len(dec_txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0x8000FF00u, IM_PARA_DEC_UNDERLINE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS }
     };
     /* Run 1 covers 'b' + shin + lamed, all contiguous visually (b, lamed, shin); split instead to 'b' + shin only: */
     im_para_run dec_runs2[3] = {
-        { 0u, 1u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL },
-        { 1u, 4u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_UNDERLINE, false, 0, NULL, 0, 0, 0, NULL },
-        { 4u, 6u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL }
+        { 0u, 1u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS },
+        { 1u, 4u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_UNDERLINE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS },
+        { 4u, 6u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS }
     };
     (void)dec_runs;
     im_para_style st5 = { 0 };
@@ -555,7 +555,7 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
 
     /* 6. Incremental im_paragraph_edit vs full rebuild equivalence (AUTO direction flip + hard-break split/merge). */
     const char *init_t = "123\nhello";
-    im_para_run r6 = { 0u, (uint32_t)s_len(init_t), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r6 = { 0u, (uint32_t)s_len(init_t), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st6 = { 0 };
     st6.base_dir = IM_BIDI_BASE_AUTO;
     st6.max_width = 200 * IM_ONE;
@@ -607,8 +607,8 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     /* 8. IM_PARA_WS_COLLAPSE collapses '\n' BEFORE bidi resolution so "\u05D0\u05D1\n\u05D2\u05D3" matches "\u05D0\u05D1 \u05D2\u05D3". */
     const char *col_nl = "\xD7\x90\xD7\x91\n\xD7\x92\xD7\x93";
     const char *col_sp = "\xD7\x90\xD7\x91 \xD7\x92\xD7\x93";
-    im_para_run rc1 = { 0u, (uint32_t)s_len(col_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
-    im_para_run rc2 = { 0u, (uint32_t)s_len(col_sp), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run rc1 = { 0u, (uint32_t)s_len(col_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+    im_para_run rc2 = { 0u, (uint32_t)s_len(col_sp), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style stc = { 0 };
     stc.base_dir = IM_BIDI_BASE_LTR;
     stc.whitespace = IM_PARA_WS_COLLAPSE;
@@ -637,7 +637,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
     /* Mixed LTR+RTL line: "ab" (bytes 0..2) + shin (2..4) + lamed (4..6).
        Visual order left-to-right: a [0,12], b [12,24], lamed [24,36], shin [36,48]. */
     const char *txt = "ab\xD7\xA9\xD7\x9C";
-    im_para_run r = { 0u, (uint32_t)s_len(txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run r = { 0u, (uint32_t)s_len(txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st = { 0 };
     st.base_dir = IM_BIDI_BASE_LTR;
     im_paragraph p;
@@ -746,7 +746,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
 
     /* Visual Left on Hebrew in an LTR paragraph ("\u05D0\u05D1") must reach visual left edge cleanly without cycling! */
     const char *he_ltr = "\xD7\x90\xD7\x91";
-    im_para_run rh = { 0u, (uint32_t)s_len(he_ltr), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run rh = { 0u, (uint32_t)s_len(he_ltr), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style sth = { 0 };
     sth.base_dir = IM_BIDI_BASE_LTR;
     im_paragraph ph;
@@ -788,7 +788,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
 
     /* Ctrl+Right across mixed LTR+Hebrew+LTR ("abc \u05D0\u05D1\u05D2 def") must advance monotonically to end without cycling. */
     const char *mix_words = "abc \xD7\x90\xD7\x91\xD7\x92 def";
-    im_para_run rmw = { 0u, (uint32_t)s_len(mix_words), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run rmw = { 0u, (uint32_t)s_len(mix_words), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_paragraph pmw;
     if (!im_paragraph_build(&pmw, alloc, mix_words, s_len(mix_words), &rmw, 1u, &sth)) return fail("mix_words build");
     im_caret_nav nmw;
@@ -811,7 +811,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
 
     /* Invisible LRM inside LTR ("a\u200Eb") must not create a phantom extra caret stop. */
     const char *lrm_s = "a\xE2\x80\x8E" "b";
-    im_para_run rl = { 0u, (uint32_t)s_len(lrm_s), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run rl = { 0u, (uint32_t)s_len(lrm_s), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_paragraph pl;
     if (!im_paragraph_build(&pl, alloc, lrm_s, s_len(lrm_s), &rl, 1u, &sth)) return fail("lrm_s build");
     im_caret_nav nl;
@@ -839,7 +839,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
     for (int ac = 0; ac < 2; ++ac) {
         const char *as = auto_cases[ac];
         size_t alen = s_len(as);
-        im_para_run ra = { 0u, (uint32_t)alen, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+        im_para_run ra = { 0u, (uint32_t)alen, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
         im_para_style sta = { 0 };
         sta.base_dir = IM_BIDI_BASE_AUTO;
         im_paragraph pa;
@@ -931,7 +931,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
        must paint the 1px stub at the line's logical end caret X, not its visual start. */
     {
         const char *rtl_nl = "\xD7\x90\xD7\x91\n\xD7\x92\xD7\x93"; /* "אב\nגד", '\n' at byte 4..5 */
-        im_para_run rrn = { 0u, (uint32_t)s_len(rtl_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+        im_para_run rrn = { 0u, (uint32_t)s_len(rtl_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
         im_para_style strn = { 0 };
         strn.base_dir = IM_BIDI_BASE_RTL;
         im_paragraph prn;
@@ -949,7 +949,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         im_paragraph_destroy(&prn);
 
         const char *mix_nl = "a \xD7\x90\xD7\x91\nc"; /* "a אב\nc", '\n' at byte 6..7 */
-        im_para_run rmn = { 0u, (uint32_t)s_len(mix_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+        im_para_run rmn = { 0u, (uint32_t)s_len(mix_nl), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
         im_para_style stmn = { 0 };
         stmn.base_dir = IM_BIDI_BASE_LTR;
         im_paragraph pmn;
@@ -979,7 +979,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
             long_buf[lp++] = '\xD7'; long_buf[lp++] = '\x90';
         }
         long_buf[lp] = '\0';
-        im_para_run rlong = { 0u, (uint32_t)lp, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+        im_para_run rlong = { 0u, (uint32_t)lp, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
         im_para_style stlong = { 0 };
         stlong.base_dir = IM_BIDI_BASE_LTR;
         im_paragraph plong;
@@ -1215,7 +1215,7 @@ static int run_probe(const char *font_path, int base_dir_i, int64_t max_w_px, co
     }
     track_alloc ta;
     im_allocator alloc = make_track_alloc(&ta);
-    im_para_run run = { 0u, (uint32_t)tlen, &font, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL };
+    im_para_run run = { 0u, (uint32_t)tlen, &font, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style st = { 0 };
     st.max_width = (max_w_px > 0) ? (im_fixed)(max_w_px * IM_ONE) : 0;
     st.wrap = (max_w_px > 0) ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
@@ -1318,7 +1318,7 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 int64_t mw = parse_i64(toks[2]);
                 int64_t fsz = parse_i64(toks[3]);
                 size_t tlen = decode_hex_utf8(toks[4], utf8, sizeof(utf8));
-                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL };
+                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
                 im_para_style st = { 0 };
                 st.max_width = (mw > 0) ? (im_fixed)(mw * IM_ONE) : 0;
                 st.wrap = (mw > 0) ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
@@ -1349,7 +1349,7 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 uint32_t a_b = (uint32_t)parse_i64(toks[4]);
                 uint32_t b_b = (uint32_t)parse_i64(toks[5]);
                 size_t tlen = decode_hex_utf8(toks[6], utf8, sizeof(utf8));
-                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL };
+                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
                 im_para_style st = { 0 };
                 st.max_width = (mw > 0) ? (im_fixed)(mw * IM_ONE) : 0;
                 st.wrap = (mw > 0) ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
@@ -1376,7 +1376,7 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 int64_t mw = parse_i64(toks[2]);
                 int64_t fsz = parse_i64(toks[3]);
                 size_t tlen = decode_hex_utf8(toks[4], utf8, sizeof(utf8));
-                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL };
+                im_para_run run = { 0u, (uint32_t)tlen, &font, (im_fixed)(fsz * IM_ONE), 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, true, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
                 im_para_style st = { 0 };
                 st.max_width = (mw > 0) ? (im_fixed)(mw * IM_ONE) : 0;
                 st.wrap = (mw > 0) ? IM_PARA_WRAP : IM_PARA_NO_WRAP;

@@ -77,7 +77,7 @@ static size_t utf8_of(uint32_t cp, char out[4]) {
 static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
 static bool keep_composition(im_text_box *tb, uint32_t now_ms);
 static bool commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms);
-static void tell_peer(im_text_box *tb);
+static bool tell_peer(im_text_box *tb);
 static void tell_host(im_text_box *tb);
 static void tell_commands(im_text_box *tb, bool ask);
 static void place_bars(im_text_box *tb, uint32_t now_ms);
@@ -114,37 +114,25 @@ static im_caret_pos caret_pos(const im_text_box *tb) {
     return (im_caret_pos){tb->edit.active, tb->affinity};
 }
 
-/* A TextBox shows each letter in the case that it is set to, also those that the program put there and that it still has as they were. One whose
-   other case takes another number of bytes stays as it is: a place in the shown text is a place in the edited one. */
-static void show_case(char *s, uint32_t len, im_edit_casing casing) {
-    for (uint32_t at = 0; at < len;) {
-        uint32_t cp;
-        const size_t n = im_utf8_decode(s + at, len - at, &cp);
-        char other[4];
-        const uint32_t cased = casing == IM_EDIT_CASE_UPPER ? im_unicode_to_upper(cp) : im_unicode_to_lower(cp);
-        if (cased != cp && utf8_of(cased, other) == n) copy(s + at, other, n);
-        at += (uint32_t)n;
-    }
+/* A TextBox shows each letter in the case that it is set to, also those that the program put there and that it still has as they were.
+   What is typed comes in its case already, and a new setting leaves alone what stands there. */
+static im_edit_casing shown_casing(const im_text_box *tb) {
+    return tb->set_casing == tb->edit.casing ? tb->edit.casing : IM_EDIT_CASE_AS_TYPED;
 }
 
 /* *owned tells whether it has to be freed, with one byte more than *len. NULL without memory. */
 static char *shown_text(const im_text_box *tb, uint32_t *len, bool *owned) {
     const im_edit *e = &tb->edit;
-    /* What is typed comes in its case already, and a new setting leaves alone what stands there. */
-    const bool cased = e->casing != IM_EDIT_CASE_AS_TYPED && tb->set_casing == e->casing;
-    *owned = tb->composed_len > 0 || cased;
+    *owned = tb->composed_len > 0;
     *len = e->len;
     if (!*owned) return e->text;
-    const uint32_t end = tb->composed_len ? tb->composed_at + tb->composed_replaces : e->len;
-    *len = tb->composed_len ? e->len - tb->composed_replaces + tb->composed_len : e->len;
+    const uint32_t end = tb->composed_at + tb->composed_replaces;
+    *len = e->len - tb->composed_replaces + tb->composed_len;
     char *all = tb->alloc.alloc(tb->alloc.ctx, (size_t)*len + 1u);
     if (!all) return NULL;
-    copy(all, e->text, tb->composed_len ? tb->composed_at : e->len);
-    if (tb->composed_len) {
-        copy(all + tb->composed_at, tb->composed, tb->composed_len);
-        copy(all + tb->composed_at + tb->composed_len, e->text + end, e->len - end);
-    }
-    if (cased) show_case(all, *len, e->casing);
+    copy(all, e->text, tb->composed_at);
+    copy(all + tb->composed_at, tb->composed, tb->composed_len);
+    copy(all + tb->composed_at + tb->composed_len, e->text + end, e->len - end);
     all[*len] = 0;
     return all;
 }
@@ -184,8 +172,9 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     /* Right is the end of a line in the direction of the box, as everything else in it. */
     const im_para_align asked = tb->align == IM_TEXT_BOX_CENTER ? IM_PARA_ALIGN_CENTER : tb->align == IM_TEXT_BOX_JUSTIFY ? IM_PARA_ALIGN_JUSTIFY :
         tb->align == IM_TEXT_BOX_RIGHT ? tb->flow_rtl ? IM_PARA_ALIGN_LEFT : IM_PARA_ALIGN_RIGHT : tb->flow_rtl ? IM_PARA_ALIGN_START : IM_PARA_ALIGN_LEFT;
+    const im_edit_casing casing = shown_casing(tb);
     const bool plain = tb->align == IM_TEXT_BOX_LEFT && !tb->flow_rtl;
-    const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback && tb->para_align == tb->align && tb->para_casing == tb->edit.casing &&
+    const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback && tb->para_align == tb->align && tb->para_casing == casing &&
                       tb->para_size == size && tb->para.style.base_dir == base_dir && tb->para.style.wrap == wrap &&
                       (tb->para_width == width || (plain && !tb->wrap && tb->para.style.align == IM_PARA_ALIGN_LEFT));
     if (fits && !tb->para_stale) return true;
@@ -198,7 +187,8 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     im_para_align align = asked;
     for (bool again = !fits || (ok && plain && tb->para.style.align == align && reads_from_right(&tb->para)); again;) {
         if (fits) align = IM_PARA_ALIGN_START;
-        const im_para_run run = {.byte_end = len, .font = tb->font, .font_size = size, .kerning = true, .fallback = tb->fallback};
+        const im_para_run run = {.byte_end = len, .font = tb->font, .font_size = size, .kerning = true, .fallback = tb->fallback,
+                                 .casing = casing == IM_EDIT_CASE_UPPER ? IM_PARA_CASE_UPPER : casing == IM_EDIT_CASE_LOWER ? IM_PARA_CASE_LOWER : IM_PARA_CASE_AS_IT_IS};
         const im_para_style style = {.max_width = tb->wrap ? width : 0, .min_width = width, .align = align, .wrap = wrap, .base_dir = base_dir,
                                      .default_tab_width = scaled(TAB_WIDTH, tb->para_scale)};
         im_paragraph next;
@@ -212,7 +202,7 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
             tb->para_size = size;
             tb->para_width = width;
             tb->para_align = tb->align;
-            tb->para_casing = tb->edit.casing;
+            tb->para_casing = casing;
         }
         again = ok && plain && align == IM_PARA_ALIGN_LEFT && reads_from_right(&tb->para);
         if (again) align = IM_PARA_ALIGN_START;
@@ -342,7 +332,6 @@ static void place_all(im_text_box *tb, uint32_t now_ms) {
     (void)lay_text(tb, scaled(seen.right - seen.left, tb->para_scale));
     measure_text(tb);
     place_text(tb, now_ms);
-    if (has_peer(tb)) (void)im_peer_set_bounds(tb->peer_tree, tb->peer_id, tb->bounds);
 }
 
 /* Where the laid out text begins on the display, in pixels. */
@@ -415,9 +404,6 @@ static bool im_state_common(im_text_box *tb, uint32_t now_ms) {
     did = im_engine_states_go_to(&tb->sm, clear ? "ButtonVisible" : "ButtonCollapsed", now_ms) || did;
     did = im_engine_states_go_to(&tb->clear_sm, !usable(tb) ? "Disabled" : tb->clear_pressed ? "Pressed" : tb->clear_over ? "PointerOver" : "Normal", now_ms) || did;
     if (moved) place_all(tb, now_ms);
-    im_peer_info info; /* a part of the window that holds it may have been switched off or on */
-    if (has_peer(tb) && im_peer_get_info(tb->peer_tree, tb->peer_id, &info) == IM_PEER_OK &&
-        usable(tb) != ((info.state_flags & IM_PEER_STATE_ENABLED) != 0u)) tell_peer(tb);
     return did || moved;
 }
 
@@ -455,8 +441,9 @@ typedef struct before {
     uint32_t anchor, active;
     im_caret_affinity affinity;
     bool put_back; /* by Undo, Redo or a new text of the program, which put the selection somewhere as well */
+    bool refused;  /* by the program: a real TextBox puts the selection back where it was, and tells of it */
 } before;
-static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false}; }
+static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false, false}; }
 
 /* The keyboard on the screen and the window of an input method follow the box that can be written in. */
 static void tell_host(im_text_box *tb) {
@@ -478,7 +465,7 @@ static void tell_host(im_text_box *tb) {
 /* After every change of the text or the selection. True when something changed; *alive is false when the box is gone. */
 static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t now_ms, bool *alive) {
     /* A position in another text is another position, but for these: they tell only of one that moved, as a real TextBox does. */
-    const bool selection = (text && !was.put_back) || was.anchor != tb->edit.anchor || was.active != tb->edit.active;
+    const bool selection = was.refused || (text && !was.put_back) || was.anchor != tb->edit.anchor || was.active != tb->edit.active;
     *alive = true;
     if (text) {
         tb->para_stale = true;
@@ -544,6 +531,7 @@ static bool edited(im_text_box *tb, before was, im_edit_result result, uint32_t 
     if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
+    was.refused = result == IM_EDIT_REFUSED;
     return settle(tb, was, result == IM_EDIT_CHANGED, true, now_ms, &alive);
 }
 
@@ -634,8 +622,8 @@ static char *clipboard_text(const im_text_box *tb, size_t *len, size_t *cap) {
         *cap = need + 1u;
         char *in = tb->alloc.alloc(tb->alloc.ctx, *cap);
         if (!in) return NULL;
-        if (im_engine_host_clipboard_get_utf8(tb->host, in, *cap, len) == IM_HOST_OK && *len < *cap) return in;
-        need = *len; /* 0 when it could not be read */
+        if (im_engine_host_clipboard_get_utf8(tb->host, in, *cap, len) == IM_HOST_OK && *len && *len < *cap) return in;
+        need = *len; /* 0 when it could not be read, and when it is empty by now */
         tb->alloc.free(tb->alloc.ctx, in, *cap);
     }
     return NULL;
@@ -784,7 +772,14 @@ static bool type(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms)
 static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, bool *repaint) {
     const bool shift = ev->mods & IM_INPUT_MOD_SHIFT, ctrl = ev->mods & IM_INPUT_MOD_CTRL, alt = ev->mods & IM_INPUT_MOD_ALT;
     const bool writable = !tb->edit.read_only;
-    if (tb->composed_len) return false; /* the input method has the keys */
+    /* The input method has the keys, but for those that go elsewhere in the text or change it whole: they take in what is composed first. */
+    const bool elsewhere = (ev->key >= IM_VK_PRIOR && ev->key <= IM_VK_DOWN) || (!alt && ctrl != shift && ev->key == IM_VK_INSERT) ||
+                           (ctrl && !alt && (ev->key == 'A' || ev->key == 'C' || ev->key == 'V' || ev->key == 'X' || ev->key == 'Y' || ev->key == 'Z'));
+    if (tb->composed_len) {
+        if (!elsewhere) return false;
+        *repaint = true;
+        if (!keep_composition(tb, now_ms)) return true;
+    }
     if (im_menu_context_key(ev)) {
         const im_rect at = im_text_box_caret(tb);
         return ask_menu(tb, at.left, at.bottom);
@@ -1505,7 +1500,8 @@ bool im_text_box_drop(im_text_box *tb, im_fixed x, im_fixed y, const char *utf8,
     if (!usable(tb) || tb->edit.read_only || !hit(tb, x, y, &pos, &character)) return false;
     const before was = stand(tb);
     const im_edit_result result = im_edit_drop(&tb->edit, pos.byte_offset, utf8, len);
-    (void)edited(tb, was, result, now_ms);
+    /* One that the program refuses was never in the text: there is nothing to put back, and nothing to tell. */
+    if (result != IM_EDIT_REFUSED) (void)edited(tb, was, result, now_ms);
     return result == IM_EDIT_CHANGED;
 }
 
@@ -1539,9 +1535,14 @@ im_rect im_text_box_ink(im_text_box *tb) {
 
 /* ---- Life and settings. ---- */
 
+static im_fixed own_font_size(const im_text_box *tb) {
+    const im_palette palette = own_palette(tb);
+    return im_value(&palette, IM_VALUE_ControlContentThemeFontSize)[0];
+}
+
 bool im_text_box_init(im_text_box *ctl, im_allocator alloc, const im_host *host, const im_palette *palette) {
-    if (!ctl || !alloc.alloc || !alloc.free) return false;
-    *ctl = (im_text_box){.alloc = alloc, .host = host, .font_size = 14 * IM_ONE, .text_scale = IM_ONE, .is_enabled = true,
+    if (!ctl || !alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    *ctl = (im_text_box){.alloc = alloc, .host = host, .text_scale = IM_ONE, .is_enabled = true,
         .full_notice = "not added because the maximum character count was reached.",
         .refused_notice = "not changed because this text is not allowed here.", .failed_notice = "not changed because the text could not be taken.", .peer_id = IM_PEER_NONE};
     if (!im_edit_init(&ctl->edit, alloc)) return false;
@@ -1549,6 +1550,7 @@ bool im_text_box_init(im_text_box *ctl, im_allocator alloc, const im_host *host,
     im_engine_template_id clear = IM_ENGINE_TEMPLATE_BUTTON;
     (void)im_engine_template_resolve_nested(IM_ENGINE_TEMPLATE_TEXT_BOX, "DeleteButton", "Style", &clear);
     im_engine_states_init(&ctl->clear_sm, clear, palette);
+    ctl->font_size = own_font_size(ctl);
     im_scroll_view_init(&ctl->view, palette);
     ctl->view.bar_visibility[0] = ctl->view.bar_visibility[1] = IM_SCROLL_BAR_HIDDEN;
     ctl->view.scroller.zoom_enabled = false;
@@ -1593,7 +1595,7 @@ void im_text_box_attach_node(im_text_box *tb, im_node *node, const im_palette *w
 void im_text_box_set_font(im_text_box *tb, const im_font *font, im_fixed size) {
     if (!tb) return;
     tb->font = font;
-    tb->font_size = size > 0 ? size : 14 * IM_ONE;
+    tb->font_size = size > 0 ? size : own_font_size(tb);
     if (!font && tb->para_valid) {
         im_paragraph_destroy(&tb->para);
         tb->para_valid = false;
@@ -1607,15 +1609,20 @@ void im_text_box_set_fallback(im_text_box *tb, const im_font_fallback *fallback)
     place_all(tb, 0u);
 }
 
-static void tell_peer(im_text_box *tb) {
-    if (!has_peer(tb)) return;
+/* False when the box is gone after it: whoever listens to its peer may end it. */
+static bool tell_peer(im_text_box *tb) {
     im_peer_info info;
-    if (im_peer_get_info(tb->peer_tree, tb->peer_id, &info) != IM_PEER_OK) return;
+    if (!has_peer(tb) || im_peer_get_info(tb->peer_tree, tb->peer_id, &info) != IM_PEER_OK) return true;
     uint32_t flags = info.state_flags & ~(uint32_t)(IM_PEER_STATE_ENABLED | IM_PEER_STATE_READONLY);
     flags |= (usable(tb) ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u);
+    watch w;
+    begin(tb, &w);
     (void)im_peer_set_state_flags(tb->peer_tree, tb->peer_id, flags);
-    if (tb->focused) (void)im_peer_set_focus(tb->peer_tree, tb->peer_id);
-    else if (tb->peer_tree->focused_peer == tb->peer_id) (void)im_peer_set_focus(tb->peer_tree, IM_PEER_NONE);
+    if (!w.gone && has_peer(tb)) { /* the peer alone may be gone too */
+        if (tb->focused) (void)im_peer_set_focus(tb->peer_tree, tb->peer_id);
+        else if (tb->peer_tree->focused_peer == tb->peer_id) (void)im_peer_set_focus(tb->peer_tree, IM_PEER_NONE);
+    }
+    return still_there(tb, &w);
 }
 
 void im_text_box_set_labels(im_text_box *tb, const char *header, const char *placeholder, const char *description) {
@@ -1627,8 +1634,11 @@ void im_text_box_set_labels(im_text_box *tb, const char *header, const char *pla
     if (!has_peer(tb)) return;
     /* TextBoxAutomationPeer_Partial.cpp: a box without a header is named by its placeholder. */
     const char *name = header && header[0] ? header : placeholder;
+    watch w;
+    begin(tb, &w);
     (void)im_peer_set_header(tb->peer_tree, tb->peer_id, name ? name : "", length(name));
-    if (has_peer(tb)) (void)im_peer_set_help_text(tb->peer_tree, tb->peer_id, tb->description ? tb->description : "", length(tb->description));
+    if (!w.gone && has_peer(tb)) (void)im_peer_set_help_text(tb->peer_tree, tb->peer_id, tb->description ? tb->description : "", length(tb->description));
+    (void)still_there(tb, &w);
 }
 
 static im_edit_result put_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
@@ -1637,11 +1647,12 @@ static im_edit_result put_text(im_text_box *tb, const char *utf8, size_t len, ui
     no_composition(tb);
     const im_edit_result result = im_edit_set_text(&tb->edit, utf8 ? utf8 : "", len);
     if (result == IM_EDIT_OVERTAKEN) return result;
+    was.refused = result == IM_EDIT_REFUSED;
     if (result == IM_EDIT_CHANGED) tb->set_casing = tb->edit.casing;
     tb->affinity = IM_CARET_LEADING;
     tb->has_preferred_x = false;
     bool alive;
-    if (result == IM_EDIT_CHANGED) (void)settle(tb, was, true, true, now_ms, &alive);
+    if (result == IM_EDIT_CHANGED || was.refused) (void)settle(tb, was, !was.refused, true, now_ms, &alive);
     else place_all(tb, now_ms);
     return result;
 }
@@ -1701,8 +1712,7 @@ void im_text_box_set_enabled(im_text_box *tb, bool enabled, uint32_t now_ms) {
         if (tb->focused && !set_focus(tb, false, now_ms)) return;
     }
     (void)im_state_common(tb, now_ms);
-    tell_peer(tb);
-    tell_commands(tb, false);
+    if (tell_peer(tb)) tell_commands(tb, false);
 }
 
 void im_text_box_set_read_only(im_text_box *tb, bool read_only, uint32_t now_ms) {
@@ -1711,8 +1721,7 @@ void im_text_box_set_read_only(im_text_box *tb, bool read_only, uint32_t now_ms)
     if (read_only) no_composition(tb);
     (void)im_state_common(tb, now_ms);
     place_all(tb, now_ms);
-    tell_peer(tb);
-    tell_commands(tb, false);
+    if (tell_peer(tb)) tell_commands(tb, false);
 }
 
 bool im_text_box_set_density(im_text_box *tb, int density) {
@@ -1754,10 +1763,10 @@ static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
     im_caret_blink_set_focus(&tb->blink, tb->host, tb->focused, now_ms);
     (void)im_state_common(tb, now_ms);
     tell_host(tb);
+    if (!tell_peer(tb)) return false;
     watch w;
     begin(tb, &w);
-    tell_peer(tb);
-    if (!w.gone) tell_commands(tb, tb->focused);
+    tell_commands(tb, tb->focused);
     return still_there(tb, &w);
 }
 
@@ -1858,13 +1867,24 @@ im_fixed im_text_box_width(im_text_box *tb, im_fixed scale) {
     return fit(wide < least ? least : (wide + IM_ONE - 1) & ~(int64_t)(IM_ONE - 1));
 }
 
-void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
-    if (!tb) return;
+static void lay_out(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
     const bool again = tb->para_scale != scale || !same_rect(tb->bounds, bounds) || tb->para_stale || !tb->para_valid || tb->measured;
     tb->measured = false;
     tb->bounds = bounds;
     tb->para_scale = scale > 0 ? scale : IM_ONE;
     if (im_state_common(tb, now_ms) || again) place_all(tb, now_ms);
+}
+
+void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
+    if (!tb) return;
+    lay_out(tb, bounds, scale, now_ms);
+    watch w;
+    begin(tb, &w);
+    if (has_peer(tb)) (void)im_peer_set_bounds(tb->peer_tree, tb->peer_id, bounds);
+    if (!still_there(tb, &w)) return;
+    im_peer_info info; /* a part of the window that holds it may have been switched off or on */
+    if (has_peer(tb) && im_peer_get_info(tb->peer_tree, tb->peer_id, &info) == IM_PEER_OK &&
+        usable(tb) != ((info.state_flags & IM_PEER_STATE_ENABLED) != 0u)) (void)tell_peer(tb);
 }
 
 /* ---- Time. ---- */
@@ -2059,7 +2079,7 @@ void im_text_box_draw(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
     if (!tb || !surface || !surface->pixels || surface->scale <= 0) return;
     const im_palette *palette = &surface->palette;
     const im_fixed scale = surface->scale;
-    if (scale != tb->para_scale || tb->measured) im_text_box_layout(tb, tb->bounds, scale, now_ms);
+    if (scale != tb->para_scale || tb->measured) lay_out(tb, tb->bounds, scale, now_ms);
     const bool on = usable(tb);
     draw_label(tb, surface, tb->header, tb->parts.header, true, im_engine_states_sample_color(&tb->sm, "HeaderContentPresenter", "Foreground", now_ms,
                im_brush_over(palette, IM_BRUSH_TextControlHeaderForeground, 0, IM_ONE, scale)));
@@ -2317,8 +2337,10 @@ im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_p
     const im_peer_id old = tb->peer_id;
     tb->peer_tree = tree;
     tb->peer_id = id;
+    watch w;
+    begin(tb, &w);
     if (old_tree && old != IM_PEER_NONE && im_peer_is_alive(old_tree, old)) (void)im_peer_remove(old_tree, old);
-    if (!has_peer(tb)) return IM_PEER_ERR_REMOVED;
+    if (!still_there(tb, &w) || !has_peer(tb)) return IM_PEER_ERR_REMOVED;
     *out_id = id;
     return IM_PEER_OK;
 }

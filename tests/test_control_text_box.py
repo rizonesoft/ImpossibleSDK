@@ -334,11 +334,11 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertEqual((box.stands, box("trouble").ask("clipped")), (before, hexed("old")), trouble)
                 box("trouble", trouble).key("C", CTRL)
                 self.assertEqual((box.stands, box("trouble").ask("clipped")), (before, hexed("old")), trouble)
-            for trouble in (1, 3, 4, 5):
+            for trouble in (1, 3, 4, 5, 8):
                 before = box("trouble", trouble).stands
                 box.key("V", CTRL)
                 self.assertEqual(box.stands, before, trouble)
-                self.assertEqual(bool(box("key", KEYS["F10"], SHIFT).menu & 4), trouble in (3, 4), trouble)  # Paste is in the menu
+                self.assertEqual(bool(box("key", KEYS["F10"], SHIFT).menu & 4), trouble in (3, 4, 8), trouble)  # Paste is in the menu
             before = box("trouble", 6).stands  # more than it takes: not in the menu, as nothing would come
             self.assertFalse(box("key", KEYS["F10"], SHIFT).menu & 4)
             self.assertEqual(box.key("V", CTRL).stands, before)
@@ -710,6 +710,16 @@ class TestControlTextBox(unittest.TestCase):
                 self.assertEqual((box.text, box.chosen), wants[name])
                 box.type("z")
                 self.assertIn("z", box.text)
+        keys = {"Left": (0, 4), "Home": (0, 0), "End": (0, 5), "Right": (0, 5), "Up": (0, 5), "PageDown": (0, 5), "A": (CTRL, 5), "V": (CTRL, 6), "Z": (CTRL, 3), "Y": (CTRL, 5),
+                "C": (CTRL, 5), "X": (CTRL, 5), "Insert": (SHIFT, 6)}
+        for key, (mods, stands) in keys.items():
+            with self.subTest(key=key), self.box() as box:
+                box("clip", text="P").type("abc")("compose", 1, 0, 1, "xy").key(key, mods)
+                self.assertEqual((box.text, box.active), ({"V": "abcxyP", "Insert": "abcxyP", "Z": "abc"}.get(key, "abcxy"), stands))
+        for key, mods in (("Back", 0), ("Delete", 0), ("Enter", 0), ("Q", 0)):  # these are the input method's own
+            with self.subTest(key=key), self.box() as box:
+                was = box.type("abc")("compose", 1, 0, 1, "xy").stands
+                self.assertEqual((box("key", KEYS.get(key) or ord(key), mods).done, box.stands), (0, was))
 
     def test_an_input_method_from_its_first_letter_to_its_last(self):
         """Over a choice and at a caret: it changes, is committed as one step or taken back, and the limit cuts it only then."""
@@ -746,6 +756,17 @@ class TestControlTextBox(unittest.TestCase):
             box("commit", text="1")
             self.assertEqual((box.text, box.anchor, box.undo), ("abc", 3, 0))
 
+    def test_a_letter_whose_other_case_is_longer_or_shorter(self):
+        """It is drawn in that case, and what is copied and where the caret stands are still those of the text itself."""
+        for casing, text, other in ((1, "\u0131b", "IB"), (2, "\u212ab", "kb")):
+            with self.subTest(text), self.box() as box:
+                self.assertNotEqual(len(text.encode()), len(other.encode()))
+                want = box("set", text=other)("focus").picture(self.file)
+                width = box.x_of(len(other.encode()))
+                box("case", casing)("set", text=text)
+                self.assertEqual(box.picture(self.file), want)
+                self.assertEqual((box.text, box.x_of(len(text.encode()))), (text, width))
+
     def test_each_clause_has_its_line(self):
         with self.box() as box:
             box("commit", text="aabbcc")
@@ -780,8 +801,9 @@ class TestControlTextBox(unittest.TestCase):
                 was = box(*set_up).stands
                 self.assertEqual(self.drop(box, 30, text, 200 if name == "beside" else 16).done, 0, name)
                 self.assertEqual(box(*back).stands, was, name)
-            box("no_digit", 1)
-            self.assertEqual((self.drop(box, 30, "7").done, box.text), (0, "one 2 three four"))
+            was = box("no_digit", 1).stands
+            self.assertEqual((self.drop(box, 30, "7").done, box.stands), (0, was), "a refused one leaves the history too")
+            self.assertEqual(was[3], 1)
             self.assertEqual((self.drop(box("no_digit")("most", 18), box.x_of(0) + .5, "abcdef").done, box.text), (1, "abone 2 three four"))
 
     def drop(self, box, x, text, y=16):
@@ -943,7 +965,7 @@ class TestControlTextBox(unittest.TestCase):
             box("clip", text="f").key("V", CTRL)
             self.assertEqual(box.peer()["heard"].count("n"), 1)
             box("most")("no_digit", 1).type("1")
-            self.assertEqual((box.text, box.peer()["heard"]), ("abcde", "n"))
+            self.assertEqual((box.text, box.peer()["heard"]), ("abcde", "ns"))  # the choice is put back, as a real one says
             box("no_digit")("clip", text=b"\xff").key("V", CTRL)
             self.assertEqual(box.peer()["heard"], "n")
 
@@ -1080,6 +1102,22 @@ class TestControlTextBox(unittest.TestCase):
                 box.left = None
                 change(box)
                 self.assertEqual(box.left, 0)
+
+    def test_a_client_ends_the_box_or_its_peer_when_it_hears_something(self):
+        """Whatever the box says of itself, whoever hears it may destroy it or take its peer away."""
+        for name, letter, change in (("off", "p", lambda box: box("on")), ("off, not focused", "p", lambda box: box("focus")("on")), ("moved", "p", lambda box: box("place", 380, 0, 100)), ("renamed", "p", lambda box: box("labels", 1, 1, 1)),
+                                     ("focus", "f", lambda box: box("focus", 1)), ("typed", "t", lambda box: box("char", 97)), ("chosen", "s", lambda box: box("select", 0, 3))):
+            for ends in (True, False):
+                with self.subTest(name, ends=ends), self.box(WORDS) as box:
+                    if letter == "f":
+                        box("focus")
+                    box.peer()
+                    box("hears", ord(letter), not ends)
+                    box.left = None
+                    change(box)
+                    self.assertEqual(box.left is not None, ends)
+                    if not ends:
+                        self.assertIn("z", box("on", 1)("focus", 1).type("z").text, "the box goes on without it")
 
     def test_the_program_does_something_in_its_own_answer(self):
         """In each of its answers (its rule, a selection, a text, the menu) and with each way to change the text, the program may close the box,
