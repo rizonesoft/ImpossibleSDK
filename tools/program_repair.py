@@ -423,7 +423,8 @@ def _is_bot_issue(issue, title, ours):
 
 
 def tell(repository, faults, run=subprocess.run, title=TITLE, sure=True, run_url=None, has_readme_kit=False):
-    """One open bot-authored issue with what is wrong; brought up to date, and closed when nothing is left."""
+    """One open bot-authored issue with what is wrong; brought up to date, and closed when nothing is left.
+    Callers validate snapshot freshness before invoking tell(); GitHub Issues offers no cross-service compare-and-swap against a push arriving during the gh HTTP calls themselves, and any such race self-heals on the next scheduled run."""
     def gh(*arguments, text=None):
         return run(["gh", *arguments, "--repo", repository], check=True, capture_output=True, text=True, encoding="utf-8", input=text, timeout=120).stdout
     ours = "A machine cannot put this right:"
@@ -439,7 +440,7 @@ def tell(repository, faults, run=subprocess.run, title=TITLE, sure=True, run_url
     body = f"{ours}\n\n{said}\n\nThis issue closes itself when nothing is left.{footer}"
     if not issue:
         gh("issue", "create", "--title", title, "--body-file", "-", text=body)
-    elif _comparable_body(issue["body"]) != _comparable_body(body):
+    elif sure and _comparable_body(issue["body"]) != _comparable_body(body):
         gh("issue", "edit", str(issue["number"]), "--body-file", "-", text=body)
 
 
@@ -536,6 +537,7 @@ def _parse_args(argv):
 def main(argv=None):
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     faults, unknown, operational_error, repaired = [], [], False, False
+    check_incomplete = []
     read_repo = None
     has_readme_kit = (args.checkout / "tools/readme_kit.py").is_file()
     try:
@@ -561,19 +563,30 @@ def main(argv=None):
             page_error = True
             faults += error.faults
         read_repo = _clone_origin_main(args.checkout)
+        scanned_commit = _git(read_repo, "rev-parse", "HEAD").stdout.strip()
         _verify_pin(read_repo, expected_sdk=args.expected_sdk, expected_bytes=baseline_pin_bytes)
         has_readme_kit = (read_repo / "tools/readme_kit.py").is_file()
         if not page_error:
             try:
-                old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired)
+                old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired, incomplete=check_incomplete)
                 faults += old
             except program_pages.PageError as error:
+                page_error = True
                 faults += error.faults
         if args.check:
             faults += extra_check(args.check, read_repo)
+        if not repaired:
+            origin = _git(args.checkout, "remote", "get-url", "origin", check=False).stdout.strip()
+            source = origin or str(Path(args.checkout).resolve())
+            auth_env = _git_auth_env(args.checkout) if origin else {}
+            ref = _git(None, "ls-remote", "--exit-code", source, "refs/heads/main", check=False, env=auth_env)
+            tip = ref.stdout.split("\t")[0] if ref.returncode == 0 and ref.stdout else ""
+            if tip != scanned_commit:
+                unknown.append("main moved during scan" if tip else "could not confirm main stayed still")
         for text in unknown:  # no answer is no proof of either
             print(f"::warning::not known: {text}")
     except program_pages.PageError as error:
+        page_error = True
         faults += error.faults
     except program_pages.NotLooked as error:
         unknown.append(str(error))
@@ -586,13 +599,14 @@ def main(argv=None):
             shutil.rmtree(read_repo, ignore_errors=True)
     for fault in faults:
         print(f"::warning::{fault}")
-    tell(
-        args.repository,
-        faults,
-        sure=not (unknown or operational_error or repaired),
-        run_url=_run_url(),
-        has_readme_kit=has_readme_kit,
-    )
+    if not operational_error:
+        tell(
+            args.repository,
+            faults,
+            sure=not (unknown or repaired or page_error or check_incomplete),
+            run_url=_run_url(),
+            has_readme_kit=has_readme_kit,
+        )
     return int(bool(unknown or operational_error))
 
 
