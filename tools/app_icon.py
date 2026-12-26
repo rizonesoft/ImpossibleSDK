@@ -24,9 +24,30 @@ DEPTHS = {0: (1, (1, 2, 4, 8, 16)), 2: (3, (8, 16)), 3: (1, (1, 2, 4, 8)), 4: (2
 ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
 
 
+def _unfilter(rows, length, step):
+    """The rows of one pass of a PNG as they were before they were filtered."""
+    above, whole = bytes(length), []
+    for at in range(0, len(rows), length + 1):
+        way, row = rows[at], bytearray(rows[at + 1:at + 1 + length])
+        if way > 4:
+            raise ValueError("its PNG is damaged")
+        for i in range(length) if way else ():
+            left, up, corner = row[i - step] if i >= step else 0, above[i], above[i - step] if i >= step else 0
+            near = min((abs(up - corner), 0, left), (abs(left - corner), 1, up), (abs(left + up - 2 * corner), 2, corner))[2]
+            row[i] = row[i] + (left, up, (left + up) // 2, near)[way - 1] & 255
+        whole.append(bytes(row))
+        above = row
+    return whole
+
+
+def _highest(row, wide, bits):
+    """The highest number among the pixels of a row of 8 bits or fewer each."""
+    return max(row[i * bits // 8] >> (8 - bits - i * bits % 8) & (1 << bits) - 1 for i in range(wide))
+
+
 def _png(data):
     """The width and height of a whole PNG: every chunk has its checksum, and the picture ends with its last row."""
-    at, chunks, packed = len(PNG), [], b""
+    at, chunks, packed, colours = len(PNG), [], b"", 0
     while not chunks or chunks[-1] != b"IEND":
         length, kind = struct.unpack_from(">I4s", data, at)
         body = data[at + 8:at + 8 + length]
@@ -36,23 +57,26 @@ def _png(data):
             width, height, bits, colour, method, filters, woven = struct.unpack(">IIBBBBB", body)
         elif kind == b"IDAT":
             packed += body
+        elif kind == b"PLTE":
+            colours = length // 3
         chunks.append(kind)
         at += 12 + length
     channels, allowed = DEPTHS[colour]
-    if chunks[0] != b"IHDR" or bits not in allowed or (method, filters) != (0, 0) or woven > 1 or (colour == 3 and b"PLTE" not in chunks) \
+    if chunks[0] != b"IHDR" or bits not in allowed or (method, filters) != (0, 0) or woven > 1 \
             or not 0 < width <= 256 or not 0 < height <= 256:
         raise ValueError("its PNG is damaged")
     passes = [((width - left + right - 1) // right, (height - top + down - 1) // down) for left, top, right, down in ADAM7] if woven else [(width, height)]
-    lengths = [1 + (wide * channels * bits + 7) // 8 for wide, high in passes if wide > 0 for _ in range(high)]
+    passes = [(wide, high, (wide * channels * bits + 7) // 8) for wide, high in passes if wide > 0 and high > 0]
+    size = sum(high * (1 + length) for _, high, length in passes)
     stream = zlib.decompressobj()
-    rows = stream.decompress(packed, sum(lengths) + 1)
-    if len(rows) != sum(lengths) or not stream.eof:
+    rows, at = stream.decompress(packed, size + 1), 0
+    if len(rows) != size or not stream.eof:
         raise ValueError("its PNG is damaged")
-    at = 0
-    for length in lengths:
-        if rows[at] > 4:  # the five ways to filter a row
-            raise ValueError("its PNG is damaged")
-        at += length
+    for wide, high, length in passes:
+        for row in _unfilter(rows[at:at + high * (1 + length)], length, max(1, channels * bits // 8)):
+            if colour == 3 and _highest(row, wide, bits) >= colours:
+                raise ValueError("its PNG names a colour that it does not have")
+        at += high * (1 + length)
     return width, height
 
 
@@ -66,9 +90,12 @@ def _bitmap(data):
     height //= 2
     if bits <= 8:
         colours = colours or 1 << bits
-    end = header + 4 * colours + height * ((width * bits + 31) // 32 * 4)
+    start, length = header + 4 * colours, (width * bits + 31) // 32 * 4
+    end = start + height * length
     if len(data) < end + height * ((width + 31) // 32 * 4) and not (bits == 32 and len(data) == end):
         raise ValueError("its bitmap is cut off")
+    if bits <= 8 and any(_highest(data[at:at + length], width, bits) >= colours for at in range(start, end, length)):
+        raise ValueError("its bitmap names a colour that it does not have")
     return width, height
 
 
@@ -136,7 +163,7 @@ def lay(program, name, folder):
     frames(data, f"{said}: {icon}")
     folder = Path(folder)
     for made in (folder.parents[1], folder.parent, folder):  # generated, icons and the program's own, in the build folder
-        if made.is_symlink():
+        if made.is_symlink() or made.is_junction():
             raise ValueError(f"{made} is a link, so nothing is written there")
         made.mkdir(exist_ok=True)
     _write(folder / "icon.ico", data)

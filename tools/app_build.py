@@ -466,7 +466,7 @@ def hold_icons(built, named):
         except ValueError as error:
             raise SystemExit(f"error: {prog['name']}: {error}") from None
         print(f"{prog['name']}: icon {', '.join(map(str, sorted(shown)))}" if shown else
-              f"{prog['name']}: no icon: its own resource script names none, or its CMake target is not called {exe.stem}", flush=True)
+              f"{prog['name']}: no icon, because its own resource script names none or CMake made it without impossible_add_program", flush=True)
 
 
 def verify_app_manifest(program, out, sdk=SDK):

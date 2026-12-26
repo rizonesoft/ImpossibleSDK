@@ -20,8 +20,10 @@ CMAKE = """cmake_minimum_required(VERSION 4.0)
 project(Pair LANGUAGES C)
 include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 impossible_add_program(Plain CONSOLE TIER 0 SOURCES main.c)
-impossible_add_program(Named CONSOLE TIER 0 SOURCES main.c)
-impossible_add_program(Own CONSOLE TIER 0 SOURCES main.c own.rc)
+impossible_add_program(renamed CONSOLE TIER 0 SOURCES main.c)
+set_target_properties(renamed PROPERTIES OUTPUT_NAME Named)
+impossible_add_program(Own CONSOLE TIER 0 SOURCES main.c)
+target_sources(Own PRIVATE own.rc)
 impossible_add_program(aid CONSOLE NOT_SHIPPED TIER 0 SOURCES main.c)
 """
 
@@ -43,6 +45,19 @@ def bitmap(size, planes=1, packed=0, tall=0, mask=True):
     return header + bytes(size * (size * 4 + (size + 31) // 32 * 4 * mask))
 
 
+def few(size, used, colours=2, bits=8):
+    """A PNG and a bitmap that name the colour `used` in the last pixel of each row, of `colours` that they have."""
+    row = bytearray(size * bits // 8)
+    row[-1] = used
+    flat = struct.pack("<IiiHHIIiiII", 40, size, 2 * size, 1, bits, 0, 0, 0, 0, colours, 0) + bytes(4 * colours)
+    flat += (bytes(row) + bytes(-len(row) % 4)) * size + bytes((size + 31) // 32 * 4 * size)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    shown = zlib.compress(b"".join(b"\2" + (bytes(row) if y == 0 else bytes(len(row))) for y in range(size)))  # each row as the one above it
+    return app_icon.PNG + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, bits, 3, 0, 0, 0)) + chunk(b"PLTE", bytes(3 * colours)) + chunk(b"IDAT", shown) + chunk(b"IEND", b""), flat
+
+
 def ico(pictures):
     at, entries = 6 + 16 * len(pictures), b""
     for size, data in pictures.items():
@@ -57,6 +72,21 @@ class Frames(unittest.TestCase):
         self.assertEqual(app_icon.frames(ico(pictures), "it"), pictures)
         pictures |= {48: png(48, woven=1), 32: bitmap(32, mask=False)}  # as an interlaced export and Pillow's bitmaps are
         self.assertEqual(app_icon.frames(ico(pictures), "it"), pictures)
+
+    def test_a_picture_of_few_colours_names_only_those_it_has(self):
+        for bits in (1, 4, 8):
+            for picture in few(48, 1, bits=bits):
+                self.assertEqual(app_icon.frames(ico({s: picture if s == 48 else png(s) for s in ALL}), "it")[48], picture)
+        for picture in (*few(48, 2), *few(48, 1, colours=1), *few(48, 3, bits=4), *few(48, 1, colours=1, bits=1)):
+            with self.assertRaisesRegex(ValueError, "^it: the frame of 48: its .* names a colour that it does not have"):
+                app_icon.frames(ico({s: picture if s == 48 else png(s) for s in ALL}), "it")
+
+    def test_a_filtered_row_is_read_as_a_viewer_reads_it(self):
+        # Each way to filter, over the same two rows of two pixels with one byte each.
+        rows = [bytes([10, 30]), bytes([20, 60])]
+        for way, second in ((0, (20, 60)), (1, (20, 40)), (2, (10, 30)), (3, (15, 35)), (4, (10, 30))):
+            with self.subTest(way):
+                self.assertEqual(app_icon._unfilter(b"\0" + rows[0] + bytes([way, *second]), 2, 1), rows)
 
     def test_each_size_that_is_needed_is_missed_by_name(self):
         for size in app_icon.NEEDED:
@@ -163,6 +193,7 @@ class Program(unittest.TestCase):
         without = self.build()
         self.assertEqual([app_icon.in_program(without[name]) for name in ("Plain", "Named")], [{}, {}])
         self.assertEqual([without[name] == with_icons[name] for name in ("Own", "aid", "Plain")], [True, True, False])
+        self.assertEqual(without["Plain"], without["aid"])  # the same source without an icon, in app.json and not
         (self.program / "identity/icon.ico").write_bytes(ico({s: png(s) for s in ALL if s != 16}))
         self.assertIn("error: Plain: identity/icon.ico has no frame of 16", self.build(1))
 
