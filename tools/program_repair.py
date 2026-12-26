@@ -423,7 +423,8 @@ def _is_bot_issue(issue, title, ours):
 
 
 def tell(repository, faults, run=subprocess.run, title=TITLE, sure=True, run_url=None, has_readme_kit=False):
-    """One open bot-authored issue with what is wrong; brought up to date, and closed when nothing is left."""
+    """One open bot-authored issue with what is wrong; brought up to date, and closed when nothing is left.
+    Callers validate snapshot freshness before invoking tell(); GitHub Issues offers no cross-service compare-and-swap against a push arriving during the gh HTTP calls themselves, and any such race self-heals on the next scheduled run."""
     def gh(*arguments, text=None):
         return run(["gh", *arguments, "--repo", repository], check=True, capture_output=True, text=True, encoding="utf-8", input=text, timeout=120).stdout
     ours = "A machine cannot put this right:"

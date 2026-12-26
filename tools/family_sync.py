@@ -940,7 +940,12 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
                 family.operational.append(msg)
                 left.append(msg)
     consumer = family.repos.get(name)
-    if not done and consumer is not None and not isinstance(consumer, Exception) and getattr(consumer, "commit", None) and not getattr(consumer, "note", None):
+    if isinstance(consumer, Exception):
+        unknown.append(f"{name}: {consumer}")
+    elif getattr(consumer, "note", None):
+        if not any(u.startswith(f"{name}:") or f"{name}: {consumer.note}" in u for u in unknown):
+            unknown.append(f"{name}: {consumer.note}")
+    elif not done and consumer is not None and getattr(consumer, "commit", None):
         remote = getattr(consumer, "address", None) or family.addresses.get(name)
         if not remote:
             unknown.append(f"{name}: could not confirm main stayed still")

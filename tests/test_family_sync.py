@@ -1320,6 +1320,18 @@ class Docs(Case):
             _, _, unknown_t = family_sync.repair(fam_timeout, "Taker", clean_taker)
         self.assertTrue(any("could not confirm main stayed still" in u for u in unknown_t), unknown_t)
 
+        # Case 10: unreachable consumer with 0 matching rows still records unknown so an existing open issue is not closed.
+        empty_data = {**self.data, "rows": []}
+        fam_offline = family_sync.Family(empty_data, beside=None, cache=self.root / "cache-offline",
+                                         get=lambda url, token=None: (200, b"{}"),
+                                         now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                         addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        fam_offline.repos["Taker"] = family_sync.Unreachable("offline")
+        with mock.patch.object(fam_offline, "open"):
+            done_o, left_o, unknown_o = family_sync.repair(fam_offline, "Taker", clean_taker, pins=True)
+        self.assertEqual((done_o, left_o), ([], []))
+        self.assertTrue(any("Taker: offline" in u for u in unknown_o), unknown_o)
+
     def test_docs_website_names_the_commit_it_was_published_from(self):
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py", "--names"]}]
         self.assertEqual(family_sync.check_rows(self.data), [])
