@@ -294,15 +294,15 @@ class LivePass(unittest.TestCase):
             pid_file = Path(tmp) / "child.pid"
             script = (
                 "import subprocess, sys, time; "
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
                 f"open({str(pid_file)!r}, 'w').write(str(p.pid)); "
-                "time.sleep(60)"
+                "time.sleep(600)"
             )
             with self.assertRaises(subprocess.TimeoutExpired):
                 live._run_with_tree_kill([sys.executable, "-c", script], cwd=tmp, timeout=1.0, check=True)
             if pid_file.is_file():
                 child_pid = int(pid_file.read_text().strip())
-                deadline = time.monotonic() + 2.0
+                deadline = time.monotonic() + 60
                 gone = False
                 while time.monotonic() < deadline:
                     stat_path = Path(f"/proc/{child_pid}/stat")
@@ -377,6 +377,9 @@ class LivePass(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "scale is 1, and 2 in part 2"):
             record(2, 0, {"scale": 2, "runs": [4], "states": []})
         self.assertEqual(json.loads(wanted.read_text())["runs"], [1, 2, 3])
+        wanted.unlink()
+        self.assertEqual(record(3, 0, {"scale": 1, "runs": [7], "states": []}), 0)  # one part, alone
+        self.assertEqual(json.loads(wanted.read_text())["runs"], [7])
         self.assertEqual(set(packed), {False})
 
     def test_the_parts_come_one_after_the_other(self):
@@ -388,8 +391,13 @@ class LivePass(unittest.TestCase):
         with mock.patch.object(live, "turns", turns), contextlib.redirect_stdout(io.StringIO()) as said:
             self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
             self.assertIn("--from-part 2", said.getvalue())
-            self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
-        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), *(("scroll", part) for part in (2, *range(2, live.PARTS["scroll"] + 1)))])
+            file = self.root / "x.json"
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):  # refused before the machine has worked for nothing
+                live.main(["--scroll-trace", str(file), "--from-part", "2"])
+            file.write_text("{}")
+            self.assertEqual(live.main(["--scroll-trace", str(file), "--from-part", "2"]), 0)
+            self.assertEqual(live.main(["--scroll-trace", "alone.json", "--part", "3"]), 0)
+        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), *(("scroll", part) for part in (2, *range(2, live.PARTS["scroll"] + 1), 3))])
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and

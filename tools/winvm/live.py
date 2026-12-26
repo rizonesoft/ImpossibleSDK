@@ -9,6 +9,7 @@
     python3 tools/winvm/live.py --scroll-trace FILE  where a real ScrollView stands after each input (reference/scroll_trace.json)
     python3 tools/winvm/live.py --bar-trace FILE     what a real ScrollBar does with a held button and its thumb (reference/bar_trace.json)
     python3 tools/winvm/live.py --calendar-trace FILE  what a real CalendarView does with the wheel, a finger, its arrows and the keys (reference/calendar_trace.json)
+    python3 tools/winvm/live.py --text-trace FILE      what a real TextBox does with the keys, a mouse, a finger, the clipboard and a program (reference/text_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -47,7 +48,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4, "bar": 1, "calendar": 5}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
@@ -306,9 +307,9 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
 
 
 def add_part(recorded, to, part):
-    """The first part begins the file; each other one adds to its lists."""
+    """The first part begins the file, as one that is recorded alone; each other one adds to its lists."""
     whole = json.loads(recorded.read_text(encoding="utf-8"))
-    if part > 1:
+    if part > 1 and to.is_file():
         more, whole = whole, json.loads(to.read_text(encoding="utf-8"))
         for name, value in more.items():
             if isinstance(value, list):
@@ -335,15 +336,19 @@ def main(argv=None):
     parser.add_argument("--scroll-trace", type=Path, metavar="FILE")
     parser.add_argument("--bar-trace", type=Path, metavar="FILE")
     parser.add_argument("--calendar-trace", type=Path, metavar="FILE")
+    parser.add_argument("--text-trace", type=Path, metavar="FILE")
     parser.add_argument("--from-part", type=int, default=1, metavar="N", help="of a trace whose earlier parts are in the file")
+    parser.add_argument("--part", type=int, metavar="N", help="only this one of a trace, to a file of its own")
     given = parser.parse_args(argv)
     kind, file = next(((kind, getattr(given, f"{kind}_trace")) for kind in PARTS if getattr(given, f"{kind}_trace")), ("", None))
     if not file:
         return turns(given)
-    for part in range(given.from_part, PARTS[kind] + 1):
+    if given.from_part > 1 and not file.is_file():
+        parser.error(f"{file} does not hold the parts before {given.from_part}")
+    for part in [given.part] if given.part else range(given.from_part, PARTS[kind] + 1):
         code = turns(given, (kind, part, file))
         if code:
-            print(f"part {part} is missing: go on with --from-part {part}")
+            print(f"part {part} is missing: go on with --{'' if given.part else 'from-'}part {part}")
             return code
     return 0
 

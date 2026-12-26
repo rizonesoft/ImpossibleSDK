@@ -56,11 +56,14 @@ public static class Script
     private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+    private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
     private const uint MOUSEEVENTF_WHEEL = 0x0800;
     private const uint MOUSEEVENTF_HWHEEL = 0x1000;
     private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const uint KEYEVENTF_UNICODE = 0x0004;
     private const int SM_XVIRTUALSCREEN = 76;
     private const int SM_YVIRTUALSCREEN = 77;
     private const int SM_CXVIRTUALSCREEN = 78;
@@ -512,12 +515,26 @@ public static class Script
         SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE);
     }
 
-    /// <summary>The left button goes down or up at a place of the target.</summary>
-    internal static void MouseButton(Window window, FrameworkElement target, double x, double y, bool down)
+    /// <summary>The left or the right button goes down or up at a place of the target.</summary>
+    internal static void MouseButton(Window window, FrameworkElement target, double x, double y, bool down, bool right = false)
     {
         EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
-        SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE | (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP));
+        SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE | (right ? down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP : down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP));
     }
+
+    /// <summary>Types text as a keyboard of any language gives it: each UTF-16 unit goes down and up.</summary>
+    internal static void SendText(IntPtr hwnd, string text)
+    {
+        EnsureForeground(hwnd, "text");
+        var inputs = new List<INPUT>();
+        foreach (bool up in new[] { false, true })
+            foreach (char one in text)
+                inputs.Add(new() { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wScan = one, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } } });
+        if (SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()) != inputs.Count) throw new InvalidOperationException($"SendInput(text) failed (err={Marshal.GetLastWin32Error()})");
+    }
+
+    /// <summary>A key that is held while something else is done.</summary>
+    internal static void Hold(VirtualKey key, bool down) => SendKey((ushort)key, !down);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINTER_PEN_INFO
