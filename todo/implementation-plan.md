@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1265
+Sections: 128 | Checklist items: 1266
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -167,7 +167,7 @@ Sections: 128 | Checklist items: 1265
 | [ ]    | D05 T01 §52 | Two-pane view and splitter                            | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §53 | Date and time pickers                                 | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §54 | Status bar                                            | windows-host, display-session | 8     |
-| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 10    |
+| [ ]    | D05 T01 §55 | State matrix                                          | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §30 | Controls gallery                                      | windows-host, display-session | 8     |
 | [ ]    | D05 T02 §1  | Text block, rich text block and links                 | windows-host, display-session | 15    |
 | [ ]    | D05 T02 §2  | Image and icon elements                               | windows-host, display-session | 12    |
@@ -375,4 +375,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 146/311 verified sections, 69 ready to run now.
 
-Checklist: 957/2257 items completed (includes Commit items).
+Checklist: 957/2258 items completed (includes Commit items).
