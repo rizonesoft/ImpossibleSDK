@@ -179,7 +179,7 @@ try {
       await context.close();
     }
 
-  // A list to search in that does not come, or is none, is told, and a reload with a good one finds again.
+  // A list to search in that does not come, or is none, is told, retry retains the query, and Escape/query changes cancel pending requests.
   if (docs) {
     const reader = await browser.newPage(), said = async () => { await reader.fill('#q', entry.t); await reader.waitForSelector('#results li', {timeout: 5000}); return reader.innerText('#results'); };
     reader.on('pageerror', error => faults.push(`with a broken list to search in: ${error.message}`));
@@ -188,10 +188,78 @@ try {
       await reader.goto(`${base}/${sample}`);
       const text = await said().catch(() => 'nothing');
       if (!text.includes('could not be loaded')) faults.push(`a broken list to search in: ${text.slice(0, 60)} is shown`);
+      if (!await reader.locator('#q-retry').isVisible()) faults.push('a broken list to search in: retry button is not visible');
       await reader.unroute('**/search.json');
     }
-    await reader.reload();
-    if (!(await said().catch(() => 'nothing')).includes(entry.t)) faults.push('a list that is there again is not searched');
+    // Narrow-viewport retry button must not overlap the error message.
+    await reader.setViewportSize({width: 390, height: 844});
+    await reader.route('**/search.json', route => route.abort());
+    await reader.goto(`${base}/${sample}`);
+    if (await reader.locator('#menu').isVisible()) await reader.click('#menu');
+    await reader.fill('#q', entry.t);
+    await reader.waitForSelector('#q-retry:visible', {timeout: 5000}).catch(() => faults.push('narrow viewport: retry button is not visible'));
+    const overlap = await reader.evaluate(() => {
+      const msg = document.querySelector('#results .none')?.getBoundingClientRect();
+      const btn = document.querySelector('#q-retry')?.getBoundingClientRect();
+      if (!msg || !btn) return false;
+      return msg.bottom > btn.top + 1 && msg.top < btn.bottom - 1 && msg.right > btn.left + 1 && msg.left < btn.right - 1;
+    });
+    if (overlap) faults.push('narrow viewport: retry button overlaps search error message');
+    await reader.unroute('**/search.json');
+    await reader.setViewportSize({width: 1440, height: 900});
+    // Recover via #q-retry without reloading, retaining the typed query.
+    await reader.click('#q-retry');
+    await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
+      .catch(() => faults.push('retry button did not recover search without reloading'));
+    if (!await reader.locator('#q').inputValue()) faults.push('retry button cleared the query');
+    // Delayed response dismissed with Escape must abort the fetch and not populate results, announcements, or cache.
+    const reqQueue = [], abortQueue = [];
+    let reqWaiter = null, abortWaiter = null;
+    const waitReq = () => reqQueue.length ? Promise.resolve(reqQueue.shift()) : new Promise(resolve => { reqWaiter = resolve; });
+    const waitAbort = () => abortQueue.length ? (abortQueue.shift(), Promise.resolve()) : new Promise(resolve => { abortWaiter = resolve; });
+    const activeReleases = [];
+    const onFailed = req => {
+      if (req.url().includes('/search.json') && req.failure()?.errorText?.includes('ERR_ABORTED')) {
+        if (abortWaiter) { const w = abortWaiter; abortWaiter = null; w(); } else abortQueue.push(1);
+      }
+    };
+    reader.on('requestfailed', onFailed);
+    await reader.route('**/search.json', route => new Promise(resolve => {
+      const release = () => { Promise.resolve(route.continue()).catch(() => {}); resolve(); };
+      activeReleases.push(release);
+      if (reqWaiter) { const w = reqWaiter; reqWaiter = null; w(release); } else reqQueue.push(release);
+    }));
+    await reader.goto(`${base}/${sample}`);
+    const req1P = waitReq(), abort1P = waitAbort();
+    await reader.keyboard.press('Control+k');
+    await reader.keyboard.type('a');
+    const rel1 = await req1P;
+    await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
+      .catch(() => faults.push('loading search status was not announced'));
+    await reader.keyboard.press('Escape');
+    await Promise.race([abort1P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => faults.push('Escape did not abort the pending search request'));
+    rel1();
+    if (!await reader.evaluate(() => document.querySelector('#results').hidden)) faults.push('dismissed pending search still opened results');
+    if (await reader.evaluate(() => document.querySelector('#q-status')?.textContent || '')) faults.push('dismissed pending search kept status announcement');
+    // Query replacement must fetch fresh (no cached aborted response) and abort the earlier pending fetch.
+    const req2P = waitReq(), abort2P = waitAbort();
+    await reader.fill('#q', 'z');
+    const rel2 = await Promise.race([req2P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => { faults.push('new query after aborted search reused stale cached index instead of fetching'); return null; });
+    const req3P = waitReq();
+    await reader.fill('#q', entry.t);
+    await Promise.race([abort2P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => faults.push('replacing a pending query did not abort the previous search request'));
+    if (rel2) rel2();
+    const rel3 = await Promise.race([req3P, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))])
+      .catch(() => null);
+    if (rel3) rel3();
+    while (activeReleases.length) activeReleases.shift()();
+    await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
+      .catch(() => faults.push('replacement query did not render results'));
+    reader.off('requestfailed', onFailed);
+    await reader.unroute('**/search.json');
     await reader.close();
   }
 
@@ -216,8 +284,44 @@ try {
     if (!await page.evaluate(() => getSelection().toString().trim() === document.querySelector('.code code').innerText.trim())) faults.push(`${path}: something else than the code is selected`);
     if (++copied === 2) break;
   }
-  if (!copied && !program) faults.push('no page has code to copy');
+  if (!copied) faults.push('no page has code to copy');
   await context.close();
+
+  // Clipboard success read-back on a page with code.
+  const copyCtx = await browser.newContext({viewport: {width: 1440, height: 900}});
+  await copyCtx.addInitScript(() => {
+    window.__copiedText = null;
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => { window.__copiedText = text; return Promise.resolve(); }}});
+  });
+  const copyPage = await copyCtx.newPage();
+  await copyPage.goto(`${base}/index.html`);
+  const copyBtn = copyPage.locator('.code .copy').first();
+  if (await copyBtn.count()) {
+    await copyBtn.click();
+    await copyPage.waitForFunction(b => b.textContent === 'Copied', await copyBtn.elementHandle(), {timeout: 3000})
+      .catch(() => faults.push('index.html: copy button did not confirm Copied'));
+    const match = await copyPage.evaluate(() => window.__copiedText === document.querySelector('.code code').textContent);
+    if (!match) faults.push('index.html: clipboard text did not match code block');
+  } else if (program) {
+    faults.push('index.html: missing .code .copy button');
+  }
+  await copyCtx.close();
+
+  // Blocked app.js with a conflicting saved theme must fall back to the system theme on home and doc pages.
+  const systemCtx = await browser.newContext({colorScheme: 'light', viewport: {width: 1440, height: 900}});
+  await systemCtx.addInitScript(() => { try { localStorage.setItem('im-theme', 'dark'); } catch {} });
+  const systemPage = await systemCtx.newPage();
+  await systemPage.route('**/app.js', route => route.abort());
+  const lightCtx = await browser.newContext({colorScheme: 'light', viewport: {width: 1440, height: 900}});
+  const lightPage = await lightCtx.newPage();
+  for (const path of new Set(['index.html', sample])) {
+    await lightPage.goto(`${base}/${path}`);
+    const expectedLight = await ground(lightPage);
+    await systemPage.goto(`${base}/${path}`);
+    if (await ground(systemPage) !== expectedLight) faults.push(`${path}: blocked app.js stayed on saved dark theme instead of light system theme`);
+  }
+  await lightCtx.close();
+  await systemCtx.close();
 
   // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
   for (const width of [390, 1440]) for (const [without, answer] of [['without scripts'], ['its script not loaded', route => route.abort()], ['its script empty', route => route.fulfill({contentType: 'text/javascript', body: ''})],
@@ -227,7 +331,7 @@ try {
     for (const path of pages) {
       await still.goto(`${base}/${path}`);
       if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, ${without}: the menu cannot be reached`);
-      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
+      for (const dead of ['#theme', '#menu', '#q', '.copy', '#q-retry']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
     }
     await plain.close();
   }

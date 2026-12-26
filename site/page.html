@@ -20,6 +20,6 @@
 <div class="truth">{{truth}}<span>Published from <a href="{{repo_url}}/commit/{{commit}}"><code>{{commit}}</code></a></span></div></main>
 <aside class="toc" aria-label="On this page" tabindex="0">{{toc}}</aside></div>
 <script src="../app.js"></script>
-<script>if (!('ran' in document.documentElement.dataset)) document.documentElement.classList.add('plain')</script>
+<script>if (!('ran' in document.documentElement.dataset)) { document.documentElement.classList.add('plain'); delete document.documentElement.dataset.theme; }</script>
 </body>
 </html>
