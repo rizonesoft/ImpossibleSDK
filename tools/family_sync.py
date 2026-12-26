@@ -424,8 +424,9 @@ class Family:
                 files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
             if not files:
                 return "changed", f"{row['from']} built no site"
-            old, unknown = program_pages.published(files, row["to"], self.get)
-            unscanned = []
+            bodies = {}
+            old, unknown = program_pages.published(files, row["to"], self.get, bodies=bodies)
+            unscanned = sorted(name for name in files if name.endswith(".html") and name not in bodies)
             pages = {name: data.decode("utf-8", "replace") for name, data in files.items() if name.endswith(".html")}
         gone, asked, own = set(), set(), f"{OWNER}{consumer.name}/"
         for name, text in pages.items():
@@ -534,7 +535,7 @@ class Family:
                 (there / name).unlink() if empty == text else (there / name).write_bytes(empty.encode("utf-8"))
             wrong, _ = self._run(tool, row["from"], there, row.get("args", []))
             if wrong:
-                return "changed", wrong
+                return Judgment("changed", wrong, complete=False)
             after = look()
         differ = sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n))
         return ("changed", f"made again it is another one: {', '.join(differ[:3])}") if differ else ("in step", "")

@@ -1070,7 +1070,7 @@ class Docs(Case):
 
     def test_repair_mixed_live_partial_and_unreachable_preserve_open_issue(self):
         import program_repair
-        # Case 1: rotating partial live scan finds drift in index.html; repair() records left and family.partly so main() passes sure=False.
+        # Case 1: rotating partial live scan finds drift in a sampled non-HTML SVG (HTML matches); repair() records left and rotation partly so main() passes sure=False.
         every = [f"{n:03}.svg" for n in range(60)] + ["index.html", "404.html"]
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py"], "turns": 10}]
         head = self.commit("Taker", {"tools/names.py": f"import json\nprint(json.dumps({every!r}))\n"}, days=0)
@@ -1079,6 +1079,9 @@ class Docs(Case):
         manifest = json.dumps({"commit": head, "files": {name: hashlib.sha256(b).hexdigest() for name, b in data.items()}}).encode()
         clean_taker = self.root / "taker-clean-partial"
         self.git(self.root, "clone", "-q", str(self.root / "Taker.git"), str(clean_taker))
+        days = -(-len(every) // (10 - 2))
+        sampled_svg = sorted(every)[datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc).toordinal() % days]
+        self.assertTrue(sampled_svg.endswith(".svg"), sampled_svg)
 
         def get_partial(url, token=None):
             name = url.removeprefix("https://taker.example/").partition("?")[0] or "index.html"
@@ -1086,8 +1089,8 @@ class Docs(Case):
                 return 200, manifest
             if name.startswith("nothing"):
                 return 404, data["404.html"]
-            if name == "index.html":
-                return 200, first + b"stale"
+            if name == sampled_svg:
+                return 200, data[name] + b"stale"
             return 200, data[name]
 
         def make_part_family(cache_name):
@@ -1109,7 +1112,8 @@ class Docs(Case):
             done, left, unknown = family_sync.repair(fam_direct, "Taker", clean_taker)
             self.assertEqual((done, unknown), ([], []))
             self.assertEqual(len(left), 1)
-            self.assertEqual(len(fam_direct.partly), 1)
+            self.assertTrue(any("files were read this time" in p for p in fam_direct.partly), fam_direct.partly)
+            self.assertFalse(any("changed html" in p for p in fam_direct.partly), fam_direct.partly)
             fam_cli = make_part_family("cache-part-cli")
             with mock.patch.object(sys, "argv", words), \
                     mock.patch.object(family_sync, "load", return_value=self.data), \
@@ -1224,6 +1228,43 @@ class Docs(Case):
                 mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(family_sync.main(), 1)
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
+        # Case 6: build-based live scan with changed live HTML marks scan incomplete so open bot issue is not overwritten.
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        fam_build_html = family_sync.Family(self.data, beside=None, cache=self.root / "cache-build-html",
+                                            get=lambda url, token=None: (404, b"nothing") if "nothing-is-here" in url else (200, b"old <a href='https://limit.example/'>x</a>"),
+                                            there=lambda url: 200,
+                                            now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                            addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        gh_calls.clear()
+        with mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=self.data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_build_html), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 0)
+        self.assertEqual(gh_calls, ["list"])
+        self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+
+        # Case 7: made() generator failure (e.g. timeout) without --proof marks Judgment incomplete and preserves open bot issue.
+        self.commit("Owner", {"tools/gen.py": "print('gen')\n"}, days=0)
+        self.commit("Taker", {"made.txt": "old\n"}, days=0)
+        self.git(clean_taker, "pull", "-q", "origin", "main")
+        made_data = {**self.data, "rows": [{"kind": "made", "owner": "Owner", "from": "tools/gen.py", "consumer": "Taker", "to": "made.txt"}]}
+        fam_made = family_sync.Family(made_data, beside=None, cache=self.root / "cache-made-fail",
+                                      get=lambda url, token=None: (200, b"{}"),
+                                      now=datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc),
+                                      addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        gh_calls.clear()
+        with mock.patch.object(fam_made, "_run", return_value=("tools/gen.py did not end within five minutes", "")), \
+                mock.patch.object(sys, "argv", words), \
+                mock.patch.object(family_sync, "load", return_value=made_data), \
+                mock.patch.object(family_sync, "Family", return_value=fam_made), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell(repo, faults, run=fake_gh, **kw)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 0)
         self.assertEqual(gh_calls, ["list"])
         self.assertEqual(bot_issues[0]["body"], "A machine cannot put this right:\n\n    existing\n")
 
