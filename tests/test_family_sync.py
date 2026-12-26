@@ -636,13 +636,22 @@ class Repair(Case):
 
     def test_repair_as_a_command_says_what_it_did(self):
         import program_repair
-        for unknown, code in (([], 0), (["b"], 1)):
+        for unknown, operational, code in (([], [], 0), (["b"], [], 1), ([], ["proof failed"], 1)):
+            family_obj = family_sync.Family(self.data, beside=None, cache=self.root / "cache")
+            family_obj.operational = operational
+            def fake_repair(fam, *_a, **_kw):
+                fam.operational = list(operational)
+                return (["a"], ["c"], unknown)
             with mock.patch.object(sys, "argv", ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker"]), \
-                 mock.patch.object(family_sync, "repair", lambda *_: (["a"], ["c"], unknown)), \
+                 mock.patch.object(family_sync, "Family", return_value=family_obj), \
+                 mock.patch.object(family_sync, "repair", fake_repair), \
                  mock.patch.object(program_repair, "tell") as tell, contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(family_sync.main(), code)
-            self.assertIn("put right: a\n::warning::c\n", out.getvalue())
-            self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["c"]), not unknown))
+            self.assertIn("put right: a\n", out.getvalue())
+            if operational:
+                self.assertIn("::error::proof failed\n", out.getvalue())
+            self.assertIn("::warning::c\n", out.getvalue())
+            self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["c"]), not (unknown or operational)))
 
     @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
     def test_repair_leaves_a_text_that_is_a_link(self):
@@ -673,7 +682,7 @@ class Repair(Case):
 
     def test_the_command_itself_repairs_and_tells(self):
         """As program-repair.yml calls it."""
-        family = mock.Mock(partly=["the live page was not read"])
+        family = mock.Mock(partly=["the live page was not read"], operational=[])
         words = ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker", "--proof", *YES]
         for unknown, partly, sure in ([], [], True), ([], ["the live page was not read"], False), (["Owner did not answer"], [], False):
             family.partly = partly
@@ -695,6 +704,72 @@ class Repair(Case):
         look = [sys.executable, "-c", f"raise SystemExit({new!r} not in open('pin.json').read())"]
         self.assertEqual(len(self.repair(pins=True, proof=look)[0]), 1)
         self.assertIn(new, self.shown("pin.json"))
+
+    def test_repair_moves_sdk_pin_and_tiers_json_atomically(self):
+        tiers_v1 = {"tiers": [{"tier": 0, "functions": {"alpha": {}}, "resolved": {"beta": {}}}]}
+        tiers_v2 = {"tiers": [
+            {"tier": 0, "functions": {"alpha": {}, "gamma": {}}, "resolved": {"beta": {}}},
+            {"tier": 1, "functions": {"delta": {}}},
+        ]}
+        self.data["members"][0]["name"] = "ImpossibleSDK"
+        pin_row = next(r for r in self.data["rows"] if r["kind"] == "pin")
+        pin_row["owner"] = "ImpossibleSDK"
+        pin_row["to"] = "sdk.json"
+        for r in self.data["rows"]:
+            if r["owner"] == "Owner":
+                r["owner"] = "ImpossibleSDK"
+        first_sdk = self.commit("Owner", {"abi/tiers.json": json.dumps(tiers_v1)}, days=20)
+        old_tiers = {"commit": first_sdk, "libraries": [["alpha", "beta"]]}
+        self.commit("Taker", {
+            "sdk.json": json.dumps({"commit": first_sdk}),
+            "tests/test_sdk_facts.py": "# marker\n",
+            "tests/sdk_tiers.json": json.dumps(old_tiers, indent=2) + "\n",
+        }, days=20)
+        second_sdk = self.commit("Owner", {"abi/tiers.json": json.dumps(tiers_v2)}, days=9)
+        self.green = second_sdk
+        addresses = {"ImpossibleSDK": str(self.root / "Owner.git"), "Taker": str(self.root / "Taker.git")}
+
+        def run_repair(proof):
+            fam = family_sync.Family(self.data, beside=None, cache=self.root / "cache", get=self.get, now=NOW, there=lambda url: 200, addresses=addresses)
+            done, left, unknown = family_sync.repair(fam, "Taker", self.near, pins=True, proof=proof)
+            return fam, done, left, unknown
+
+        # Failed proof rolls back both files and records an operational failure.
+        no = [sys.executable, "-c", "print('FAIL: tiers mismatch'); raise SystemExit(1)"]
+        fam, done, left, unknown = run_repair(no)
+        self.assertEqual((done, unknown), ([], []))
+        self.assertEqual(len(left), 1)
+        self.assertEqual(len(fam.operational), 1)
+        self.assertEqual(json.loads(self.shown("sdk.json"))["commit"], first_sdk)
+        self.assertEqual(json.loads(self.shown("tests/sdk_tiers.json")), old_tiers)
+        # Happy path updates sdk.json and tests/sdk_tiers.json in a single commit.
+        commits_before = int(self.git(self.far, "rev-list", "--count", "main"))
+        proof = [
+            sys.executable, "-c",
+            "import json, pathlib; p = json.loads(pathlib.Path('sdk.json').read_text()); "
+            "t = json.loads(pathlib.Path('tests/sdk_tiers.json').read_text()); "
+            "raise SystemExit(not (p['commit'] == t['commit'] and t['libraries'] == [['alpha', 'beta', 'gamma'], ['delta']]))",
+        ]
+        fam, done, left, unknown = run_repair(proof)
+        self.assertEqual((len(done), left, unknown, fam.operational), (1, [], [], []))
+        self.assertEqual(int(self.git(self.far, "rev-list", "--count", "main")), commits_before + 1)
+        self.assertEqual(json.loads(self.shown("sdk.json"))["commit"], second_sdk)
+        self.assertEqual(json.loads(self.shown("tests/sdk_tiers.json")), {
+            "commit": second_sdk,
+            "libraries": [["alpha", "beta", "gamma"], ["delta"]],
+        })
+        # Second run is a clean no-op with 0 new commits.
+        fam, done, left, unknown = run_repair(proof)
+        self.assertEqual((done, left, unknown, fam.operational), ([], [], [], []))
+        self.assertEqual(int(self.git(self.far, "rev-list", "--count", "main")), commits_before + 1)
+        # Verify CLI exits 1 on operational failure when main() sees family.operational.
+        fam_mock = mock.Mock(partly=[], operational=["tiers update failed"])
+        words = ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker", "--pins", "--proof", *YES]
+        with mock.patch.object(sys, "argv", words), mock.patch.object(family_sync, "Family", return_value=fam_mock), \
+                mock.patch.object(family_sync, "repair", return_value=([], ["tiers update failed"], [])), \
+                mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(family_sync.main(), 1)
+            self.assertFalse(tell.call_args.kwargs["sure"])
 
     def test_repair_takes_nothing_that_the_build_refuses_or_that_needs_a_review(self):
         self.commit("Owner", {"art/a.svg": "newer"}, days=9)

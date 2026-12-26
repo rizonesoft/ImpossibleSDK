@@ -23,19 +23,26 @@ SAMPLED = "How far a held mouse has come, and past which letters, hangs on when 
 ONCE = "WinUI makes a refused edit, takes it back and then puts the choice back, and tells of a choice for each; here it is told once, where it ends."
 AGAIN = "WinUI tells of the same choice again at each move of a held mouse and at a fourth click; here it is told when it is another one."
 UNSAID = "WinUI writes the clipboard with Shift too, which the paste after it shows, but raises its event only without."
+def typed(text):
+    """What is told when a letter comes in after the other: each is asked, chosen behind, and told."""
+    return [one for n in range(1, len(text) + 1) for one in (":" + text[:n], f"s {n}:0", "t")]
+
+
+BURST = "The keys come in one burst: WinUI asks for each letter at once and tells in its next turn, so that two or three are asked before the first is told."
+LATER = "WinUI tells of the choice in its next turn, when the menu is announced already; here it is told before."
 OTHER_FONTS = "The end of the text lies behind seven letters of other fonts, whose widths in WIDER come from whole numbers: together they are 1.4 off."
 DIFFERENT = {
     **{(run, n): ({"offset": [320.6, 0.0]}, OTHER_FONTS) for run, steps in (("focus and the place", (1, 3, 4)), ("words selected", range(11, 18))) for n in steps},
     ("focus and the place", 2): ({"offset": [288.6, 0.0]}, OTHER_FONTS), ("words away", 8): ({"offset": [164.8, 0.0]}, OTHER_FONTS),
     **{("casing changed", n): ({"from": [32.4, 0.0, 18.6], "to": [32.4, 0.0, 18.6]}, "The two letters `ab` take 14 whole units there, and 15.4 as the font has them.") for n in (4, 5)},
-    ("others", 6): ({"asked": []}, "WinUI raises its event for a cut with nothing chosen; nothing is written, here or there."),
-    ("others", 32): ({"asked": ["copy"]}, UNSAID), ("others", 33): ({"asked": ["copy", ":"]}, UNSAID),
+    ("others", 6): ({"told": []}, "WinUI raises its event for a cut with nothing chosen; nothing is written, here or there."),
+    ("others", 32): ({"told": ["copy"]}, UNSAID), ("others", 33): ({"told": ["copy", ":", "s 0:0", "t"]}, UNSAID),
     ("clicks", 40): ({"told": ["s 13:0", "s 11:6", "s 0:71", "s 11:6"]}, AGAIN),
     ("drags", 7): ({"told": ["s 24:0", "s 22:6", "s 20:8", "s 17:11", "s 11:17"]}, AGAIN), ("drags", 11): ({"told": ["s 7:0", "s 4:7", "s 0:71"]}, AGAIN),
     ("clicks in lines", 7): ({"told": ["s 31:0", "s 29:2", "s 23:56", "s 29:2"]}, AGAIN),
     ("clicks in lines", 9): ({"told": ["s 3:0", "s 0:6", "s 0:23", "s 0:79"]}, AGAIN),
-    ("the menu", 1): ({"asked": []}, "WinUI announces a menu that then has no entry and is not shown; here nothing is announced."),
-    ("a finger", 4): ({"asked": []}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
+    ("the menu", 1): ({"told": []}, "WinUI announces a menu that then has no entry and is not shown; here nothing is announced."),
+    ("a finger", 4): ({"told": ["s 4:3"]}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
     ("lines", 4): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6], "told": ["s 69:0"]}, BY_A_HAIR),
     ("lines", 11): ({"start": 69, "from": [122.8, 37.2, 18.6], "to": [122.8, 37.2, 18.6], "told": ["s 69:0"]}, "It goes back up in the column of the step before."),
     ("clicks", 2): ({"told": ["s 1:0", "s 0:4"]}, AIMED), ("clicks", 20): ({"told": ["s 36:0", "s 35:3"]}, AIMED),
@@ -54,11 +61,13 @@ DIFFERENT = {
         "s 34:0", "s 34:4", "s 34:7", "s 34:12", "s 34:16", "s 34:20", "s 34:22", "s 34:25", "s 34:27", "s 34:29", "s 34:35", "s 34:37"]}, "It begins where the step before had scrolled to."),
     ("drag out of a line, held", 4): ({"told": ["s 61:0", "s 59:2", "s 57:4", "s 55:6", "s 53:8", "s 50:11", "s 47:14", "s 44:17", "s 41:20", "s 38:23", "s 35:26", "s 31:30", "s 27:34", "s 24:37",
                                                 "s 20:41", "s 16:45", "s 14:47", "s 10:51", "s 6:55", "s 3:58", "s 0:61"]}, SAMPLED),
-    ("digits only", 1): ({"told": ["s 1:0", "t", "s 2:0", "t", "s 2:0", "s 3:0", "t"]}, ONCE), ("digits only", 4): ({"told": ["s 1:1"]}, ONCE),
-    ("digits only", 5): ({"told": ["s 1:1"]}, ONCE), ("digits only", 7): ({"told": ["s 3:0"]}, ONCE),
-    ("a new edit after an undo", 10): ({"told": ["t"]}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
-    **{("the menu", n): ({"clear": True, "focus": True}, MENU_OPEN) for n in (6, 9, 12, 24, 26, 28, 29)},
-    **{("the menu", n): ({"focus": True}, MENU_OPEN) for n in (3, 15, 18, 21)},
+    ("digits only", 1): ({"told": [":1", "s 1:0", "t", ":12", "s 2:0", "t", ":12a", "s 2:0", ":123", "s 3:0", "t"]}, ONCE), ("digits only", 4): ({"told": [":1x", "s 1:1"]}, ONCE),
+    ("digits only", 5): ({"told": ["paste", ":145b", "s 1:1"]}, ONCE), ("digits only", 7): ({"told": [":9z", "s 3:0"]}, ONCE),
+    ("a new edit after an undo", 10): ({"told": [":onYe", "t"]}, "Redo tells of a choice when it is another one at the end; WinUI also tells of one on the way."),
+    **{("the menu", n): ({"clear": True, "focus": True}, MENU_OPEN) for n in (9, 12, 24, 26, 28, 29)},
+    **{("the menu", n): ({"focus": True}, MENU_OPEN) for n in (3, 15, 21)},
+    ("the menu", 6): ({"clear": True, "focus": True, "told": ["s 4:0", "menu"]}, MENU_OPEN + " " + LATER), ("the menu", 18): ({"focus": True, "told": ["s 4:0", "menu"]}, MENU_OPEN + " " + LATER),
+    **{key: ({"told": typed(text)}, BURST) for key, text in ((("most 5", 1), "abcde"), (("undo words", 1), "hello world, again"), (("the menu", 5), "one two"), (("size header", 5), "ab"))},
     ("a finger", 5): ({"menu": []}, "WinUI shows a bar of commands over a word that a finger chose; here the menu comes when the finger holds or lets go of a handle."),
     ("a finger", 6): ({"length": 3, "to": [50.3, 0.0, 18.6], "told": ["s 4:0", "s 4:3"]}, "The menu that is open over the choice there takes the first of the two taps."),
     ("a finger", 10): ({"clear": True, "focus": True}, MENU_OPEN),
@@ -78,8 +87,9 @@ def units(text):
 
 
 def happened(told):
-    """What the real box told, in its order: `s 4:7` for the choice that it had announced before, `t` for the text. It announces a new text
-    (`changing`) and tells of it (`changed`); each has the other, and the box here tells once, where it is changed."""
+    """What the real box told and asked, in its one order: `s 4:7` for the choice that it had announced before, `t` for the text, and before
+    anything is done `:` with the text that the edit would make, `menu`, and `paste` and `copy` for the clipboard, which a cut writes as well. It
+    announces a new text (`changing`) and tells of it (`changed`); each has the other, and the box here tells once, where it is changed."""
     announced, events, texts = [], [], 0
     for kind, _, rest in (one.partition(":") for one in told):
         if kind == "selecting":
@@ -92,14 +102,16 @@ def happened(told):
             events.append("t")
             texts -= 1
             assert texts >= 0, told
+        else:
+            assert kind in ("before", "paste", "copy", "cut", "menu"), told
+            events.append({"before": ":" + rest.replace("\r", "\n"), "cut": "copy"}.get(kind, kind))
     assert not announced and not texts, told
     return events
 
 
-def wanted(told):
-    """What the real box asked before it did it: the text that each edit would make, a menu, and the clipboard. A cut writes it as a copy does."""
-    return [":" + rest.replace("\r", "\n") if kind == "before" else {"cut": "copy"}.get(kind, kind)
-            for kind, _, rest in (one.partition(":") for one in told) if kind in ("before", "paste", "copy", "cut", "menu")]
+def noted(line):
+    """The same of the box here."""
+    return [":" + bytes.fromhex(one[1:]).decode() if one[0] == ":" else "s " + one[1:] if one[0] == "s" else one for one in line.split()]
 
 
 class Player:
@@ -126,7 +138,7 @@ class Player:
         if run["only_read"]:
             box("read_only", 1)
         self.place()
-        box("time", 400).ask("told"), box.ask("chosen"), box.ask("notes")
+        box("time", 400).ask("notes")
 
     def place(self):
         width = self.run["width"] or self.box("natural").done / 65536
@@ -281,7 +293,7 @@ class Player:
                     break
                 box("do", 3)
             self.undone = count
-            box.ask("told"), box.ask("chosen"), box.ask("notes")  # the recorder stepped back before this act and noted only its end
+            box.ask("notes")  # the recorder stepped back before this act and noted only its end
         elif act.startswith("set selected text"):
             if run == "read only":
                 self.choose(0, 1)
@@ -414,11 +426,7 @@ class TextTraceTest(unittest.TestCase):
                     if number:
                         player.play(act)
                     mine, want = player.state(step["state"])
-                    chosen = iter(box.ask("chosen").split())
-                    told = ["s " + next(chosen) if one == "s" else one for one in box.ask("told").lower() if one in "st"]
-                    mine["told"], want["told"] = told, happened(step["told"])
-                    notes = [":" + bytes.fromhex(one[1:]).decode() if one[0] == ":" else one for one in box.ask("notes").split()]
-                    mine["asked"], want["asked"] = notes, wanted(step["told"])
+                    mine["told"], want["told"] = noted(box.ask("notes")), happened(step["told"])
                     different = {key: (mine[key], want[key]) for key in mine if mine[key] != want[key]}
                     if different:
                         if {key: ours for key, (ours, _) in different.items()} == DIFFERENT.get((run["name"], number), (None,))[0]:

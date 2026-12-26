@@ -47,14 +47,15 @@ static size_t clip_len;
    8 it is emptied between its length and its text. */
 static int trouble;
 
-/* What the program and its clipboard are asked while `noting`, in its order: the new text of each edit in hexadecimal, `paste` where the
-   clipboard is read, `copy` where it is written, `menu` where one is wanted. */
+/* All that the program and its clipboard are told and asked while `noting`, in one order: `s` with the place and the length of a choice, `t`
+   for the text, the new text of each edit in hexadecimal before it is there, `paste` where the clipboard is read, `copy` where it is written,
+   `menu` where one is wanted. */
 static bool noting;
 static char notes[1 << 20];
 static size_t notes_len;
 static void note(const char *what, const char *utf8, size_t len) {
-    if (!noting || notes_len + 2u * len + 32u > sizeof notes) return;
-    notes_len += (size_t)snprintf(notes + notes_len, 16, "%s", what);
+    if (!noting || notes_len + 2u * len + 40u > sizeof notes) return;
+    notes_len += (size_t)snprintf(notes + notes_len, 32, "%s", what);
     for (size_t i = 0; i < len; i++) notes_len += (size_t)snprintf(notes + notes_len, 3, "%02x", (unsigned char)utf8[i]);
     notes[notes_len++] = ' ';
 }
@@ -130,8 +131,6 @@ static char told[4096];
 static size_t told_len;
 
 /* Where the choice began and how long it was at each `s`, in UTF-16 units. */
-static char chosen[1 << 14];
-static size_t chosen_len;
 static uint32_t units(const char *utf8, uint32_t len) {
     uint32_t count = 0;
     for (uint32_t i = 0; i < len; i++) count += ((unsigned char)utf8[i] & 0xC0) != 0x80 ? 1u + ((unsigned char)utf8[i] >= 0xF0) : 0u;
@@ -147,9 +146,11 @@ static void tell(im_text_box *tb, char what) {
     const bool text = now.text != knows.text, moved = text || now.anchor != knows.anchor || now.active != knows.active;
     if (told_len + 1u < sizeof told) told[told_len++] = (what == 't' && !text) || (what == 's' && !moved) ? (char)(what - 32) : what;
     if (what == 't') knows.text = now.text;
-    if (what == 's' && chosen_len + 32u < sizeof chosen) {
+    if (noting && (what == 's' || what == 't')) {
+        char one[32] = "t";
         const uint32_t from = im_edit_start(&tb->edit);
-        chosen_len += (size_t)snprintf(chosen + chosen_len, 32, "%u:%u ", units(tb->edit.text, from), units(tb->edit.text + from, im_edit_end(&tb->edit) - from));
+        if (what == 's') snprintf(one, sizeof one, "s%u:%u", units(tb->edit.text, from), units(tb->edit.text + from, im_edit_end(&tb->edit) - from));
+        note(one, NULL, 0);
     }
     if (what == 's') knows.anchor = now.anchor, knows.active = now.active;
     if (what != answers_in) return;
@@ -409,12 +410,6 @@ int main(int argc, char **argv) {
             notes_len = 0;
             noting = true;
             if (!tb.edit.allow) tb.edit.allow = noted;
-            free(text);
-            continue;
-        } else if (!strcmp(word, "chosen")) {
-            printf("%.*s\n", (int)chosen_len, chosen);
-            fflush(stdout);
-            chosen_len = 0;
             free(text);
             continue;
         } else if (!strcmp(word, "told")) {

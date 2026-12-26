@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -88,10 +89,28 @@ PICTURE = re.compile(r'''<picture>\s*<source media="\(prefers-color-scheme: dark
                      r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>''')
 
 
+def _git_commit(root):
+    """40-hex HEAD commit when root is a Git checkout; empty string for non-git folders; SiteError if .git exists and HEAD cannot be established."""
+    root = Path(root)
+    if not (root / ".git").exists():
+        return ""
+    try:
+        done = subprocess.run(
+            ["git", "-c", f"safe.directory={root.resolve().as_posix()}", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SiteError([f"{root}: git commit could not be established for site publication: {error}"]) from None
+    sha = done.stdout.strip()
+    if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SiteError([f"{root}: git commit could not be established for site publication"])
+    return sha
+
+
 class Site:
     def __init__(self, root, fact, members):
         self.root, self.fact, self.members = Path(root), fact, members
-        self.files, self.faults, self.docs = {}, [], []
+        self.files, self.faults, self.docs, self.commit = {}, [], [], ""
 
     def fault(self, text):
         self.faults.append(text)
@@ -117,8 +136,9 @@ class Site:
     def footer(self):
         links = "".join(f'<a href="{html.escape(address)}">{clean(m["name"])}</a>' for m, address in self.members)
         repository = self.fact["repository"]
+        published = f'. Published from <a href="{html.escape(repository)}/commit/{self.commit[:7]}"><code>{self.commit[:7]}</code></a>' if self.commit else ""
         return (f'<footer><div class="wrap"><span>{links}<a href="{repository}">GitHub</a><a href="{repository}/issues">Issues</a></span>'
-                f'<span>{clean(self.fact["licence"])}. Built by Rizonetech (Pty) Ltd with <a href="{SDK_URL}">Impossible SDK</a></span></div></footer>')
+                f'<span>{clean(self.fact["licence"])}. Built by Rizonetech (Pty) Ltd with <a href="{SDK_URL}">Impossible SDK</a>{published}</span></div></footer>')
 
     def shot(self, shot, first=False, base=""):
         load = ' fetchpriority="high"' if first else ' loading="lazy"'
@@ -307,6 +327,7 @@ class Site:
         if self.faults:
             raise SiteError(self.faults)
         self.address = fact["address"].rstrip("/") + "/"
+        self.commit = _git_commit(self.root)
         self.read()
         self.home(get, build)
         for doc in self.docs:
@@ -331,6 +352,12 @@ class Site:
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.address}sitemap.xml\n"
         urls = "".join(f"<url><loc>{self.address}{address_of(n)}</loc></url>" for n in sorted(self.files) if n.endswith(".html") and n != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        if self.commit:
+            self.files["site.json"] = json.dumps({
+                "commit": self.commit,
+                "files": {name: hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest()
+                          for name, data in sorted(self.files.items())},
+            }, indent=1) + "\n"
         self.check()
         if self.faults:
             raise SiteError(dict.fromkeys(self.faults))
@@ -366,7 +393,7 @@ def _site_origin(path):
     return found[0] if found else None
 
 
-_SITE_STATIC_FILES = frozenset({"404.html", "CNAME", "robots.txt", "sitemap.xml", "style.css", "app.js", "favicon.ico", "icon.png", "social.png", "docs/search.json"})
+_SITE_STATIC_FILES = frozenset({"404.html", "CNAME", "robots.txt", "sitemap.xml", "site.json", "style.css", "app.js", "favicon.ico", "icon.png", "social.png", "docs/search.json"})
 _SITE_DIRS = frozenset({"docs", "img"})
 
 

@@ -4,7 +4,7 @@
 #include "transform.h"
 
 static const im_icon_table first_part = {
-    im_icon_descs, im_icon_cmds, im_icon_paths, im_icon_path_ops, im_icon_path_refs, im_icon_coords, 0u, (uint32_t)IM_ICON_COUNT
+    im_icon_descs, im_icon_cmds, im_icon_paths, im_icon_path_ops, im_icon_path_refs, im_icon_coords, im_icon_widths, 0u, (uint32_t)IM_ICON_COUNT
 };
 /* The second part, once im_icon_add_more was called. Only that call names its data, so the linker drops it otherwise. */
 static const im_icon_table *second_part;
@@ -446,6 +446,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     bool ok = true;
     for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
         const im_icon_cmd *cmd = &t->cmds[var.cmd_start + ci];
+        uint32_t op = cmd->look & IM_ICON_OP_MASK;
         uint16_t seg_count = t->paths[cmd->path].seg_count;
         if (seg_count == 0u) continue;
         load_icon_path(t, cmd->path, tmp_segs, ox, oy, side, grid, mirror);
@@ -453,17 +454,17 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
 
         zero_u32(part_buf, px_count);
 
-        bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
-                       cmd->op == IM_ICON_OP_CUT_STROKE ||
-                       cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        bool do_fill = (cmd->op == IM_ICON_OP_FILL ||
-                        cmd->op == IM_ICON_OP_FILL_STROKE ||
-                        cmd->op == IM_ICON_OP_CUT_FILL ||
-                        cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        bool do_stroke = (cmd->op == IM_ICON_OP_STROKE ||
-                          cmd->op == IM_ICON_OP_FILL_STROKE ||
-                          cmd->op == IM_ICON_OP_CUT_STROKE ||
-                          cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
+        bool is_cut = (op == IM_ICON_OP_CUT_FILL ||
+                       op == IM_ICON_OP_CUT_STROKE ||
+                       op == IM_ICON_OP_CUT_FILL_STROKE);
+        bool do_fill = (op == IM_ICON_OP_FILL ||
+                        op == IM_ICON_OP_FILL_STROKE ||
+                        op == IM_ICON_OP_CUT_FILL ||
+                        op == IM_ICON_OP_CUT_FILL_STROKE);
+        bool do_stroke = (op == IM_ICON_OP_STROKE ||
+                          op == IM_ICON_OP_FILL_STROKE ||
+                          op == IM_ICON_OP_CUT_STROKE ||
+                          op == IM_ICON_OP_CUT_FILL_STROKE);
 
         if (do_fill) {
             if (!im_path_fill_argb(&psurf, alloc, &pd, 0xFFFFFFFFu)) {
@@ -472,12 +473,12 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
             }
         }
         if (do_stroke) {
-            im_fixed sw = map_scale64(cmd->stroke_width, side, grid);
+            im_fixed sw = map_scale64(t->widths[cmd->width], side, grid);
             if (stroke_scale > 0 && stroke_scale != IM_ONE) {
                 sw = clamp_i64_to_fx(((int64_t)sw * (int64_t)stroke_scale + (IM_ONE / 2)) >> 16);
             }
             if (sw <= 0) sw = IM_ONE / 4;
-            bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;
+            bool closed = (cmd->look & IM_ICON_F_CLOSED) != 0u;
             im_stroke_style st = {
                 .thickness = sw,
                 .start_cap = closed ? IM_CAP_FLAT : IM_CAP_ROUND,
@@ -498,7 +499,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
                 if (m != 0u) glyph_buf[p] = premul_mask(glyph_buf[p], m);
             }
         } else {
-            bool is_acc = (cmd->flags & IM_ICON_F_ACCENT) != 0u;
+            bool is_acc = (cmd->look & IM_ICON_F_ACCENT) != 0u;
             bool use_shader = (fg_shader != NULL) && have_inv && !is_acc;
             uint32_t col = is_acc ? accent_argb : fg_argb;
             color_part(glyph_buf, &psurf, bx0, by0, col, use_shader ? fg_shader : NULL, fg_shader_ctx, &inv_tr);
@@ -511,16 +512,17 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
         bool use_oshader = (outline_shader != NULL) && have_inv;
         for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
             const im_icon_cmd *cmd = &t->cmds[var.cmd_start + ci];
+            uint32_t op = cmd->look & IM_ICON_OP_MASK;
             uint16_t seg_count = t->paths[cmd->path].seg_count;
             if (seg_count == 0u) continue;
-            bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
-                           cmd->op == IM_ICON_OP_CUT_STROKE ||
-                           cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
+            bool is_cut = (op == IM_ICON_OP_CUT_FILL ||
+                           op == IM_ICON_OP_CUT_STROKE ||
+                           op == IM_ICON_OP_CUT_FILL_STROKE);
             if (is_cut) continue;
             load_icon_path(t, cmd->path, tmp_segs, ox, oy, side, grid, mirror);
             im_path_data pd = { tmp_segs, seg_count, IM_FILL_NON_ZERO };
             zero_u32(part_buf, px_count);
-            bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;
+            bool closed = (cmd->look & IM_ICON_F_CLOSED) != 0u;
             im_stroke_style st = {
                 .thickness = outline_thickness,
                 .start_cap = closed ? IM_CAP_FLAT : IM_CAP_ROUND,

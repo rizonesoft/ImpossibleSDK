@@ -284,7 +284,9 @@ sys.exit(icons.main())
                 i = super().add(segs, where)
                 self.given.setdefault(i, []).append([(s["cmd"], *(s[f] for f in compiler.SEG_FIELDS[s["cmd"]])) for s in segs])
                 return i
-        with mock.patch.object(compiler, "PathPool", Kept):
+        given = []
+        lines = compiler.cmd_lines
+        with mock.patch.object(compiler, "PathPool", Kept), mock.patch.object(compiler, "cmd_lines", lambda cmds: given.extend(cmds) or lines(cmds)):
             _, c_text = compiler.generate()
         pool, = pools
         self.assertEqual(c_text, (ROOT / "ui" / "icon_data.c").read_text(encoding="utf-8"))
@@ -293,6 +295,10 @@ sys.exit(icons.main())
         def table(name):
             body = c_text.split(f" {name}[] = {{", 1)[1].split("};", 1)[0]
             return [int(v) for v in body.replace("{", "").replace("}", "").replace("u", "").replace("\n", " ").split(",") if v.strip()]
+        # A command takes four bytes: its operation with the flags, its stroke width as an index, and its path.
+        flat, widths = table("im_icon_cmds"), table("im_icon_widths")
+        self.assertEqual([(look & 0xF, look & ~0xF, widths[width], path) for look, width, path in zip(*[iter(flat)] * 3)], given)
+        self.assertLessEqual(max(flat[0::3] + flat[1::3]), 255)
         back = real()
         back.coords, back.refs, back.ops = table("im_icon_coords"), table("im_icon_path_refs"), table("im_icon_path_ops")
         flat = table("im_icon_paths")
