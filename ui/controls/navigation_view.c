@@ -479,12 +479,13 @@ static im_rect flyout_room(const im_navigation_view *ctl) {
 static void arrange_flyout(im_navigation_view *ctl) {
     im_nav_list *l = &ctl->lists[IM_NAV_FLYOUT];
     ctl->parts.popup = l->place = (im_rect){0};
+    const im_fixed edge = ctl->flyout_edge;
     int list;
     int32_t row;
     if (ctl->flyout == IM_NAV_NO_FLYOUT || (ctl->flyout >= 0 && !im_nav_where(ctl, ctl->flyout, &list, &row)) || (ctl->flyout == IM_NAV_REST && empty(ctl->parts.overflow))) return;
     const im_rect by = ctl->flyout >= 0 ? row_rect(ctl, list, row) : ctl->parts.overflow, room = flyout_room(ctl);
-    im_fixed w = DIP(96), h = least_of(l->at[l->count], 16000) * IM_ONE + DIP(6);
-    for (int32_t r = 0; r < l->count; r++) w = most_of(w, flyout_width(ctl, l->rows[r], depth_in(ctl, IM_NAV_FLYOUT, l->rows[r])) + DIP(2));
+    im_fixed w = DIP(96), h = least_of(l->at[l->count], 16000) * IM_ONE + 2 * edge + DIP(4);
+    for (int32_t r = 0; r < l->count; r++) w = most_of(w, flyout_width(ctl, l->rows[r], depth_in(ctl, IM_NAV_FLYOUT, l->rows[r])) + 2 * edge);
     w = least_of(least_of(w, DIP(456)), most_of(room.right - room.left, DIP(96)));
     im_fixed x = by.left, y = im_nav_top(ctl) ? DIP(IM_NAV_BAR) : by.top - EDGE;
     if (!im_nav_top(ctl)) x = by.right + EDGE;
@@ -496,7 +497,7 @@ static void arrange_flyout(im_navigation_view *ctl) {
         y = most_of(least_of(y, room.bottom - h), room.top);
     }
     ctl->parts.popup = (im_rect){x, y, x + w, y + h};
-    l->place = (im_rect){x + IM_ONE, y + DIP(3), x + w - IM_ONE, y + h - DIP(3)};
+    l->place = (im_rect){x + edge, y + edge + DIP(2), x + w - edge, y + h - edge - DIP(2)};
 }
 
 /* Give a list its place in the window. False when a listener of the peers has ended the view. */
@@ -1447,6 +1448,7 @@ bool im_navigation_view_init(im_navigation_view *ctl, const im_palette *palette,
     if (!palette || !fonts || !fonts->body || !fonts->semibold || !alloc.alloc || !alloc.free) return false;
     ctl->fonts = *fonts;
     ctl->alloc = alloc;
+    ctl->flyout_edge = im_value(palette, IM_VALUE_FlyoutBorderThemeThickness)[0];
     ctl->open_length = DIP(320);
     ctl->compact_length = DIP(48);
     ctl->compact_from = DIP(641);
@@ -1792,6 +1794,11 @@ void im_navigation_view_set_appearance(im_navigation_view *ctl, const im_appeara
     if (scale != ctl->text_scale) {
         ctl->text_scale = scale;
         measure_again(ctl);
+    }
+    const im_fixed edge = im_value(&look->palette, IM_VALUE_FlyoutBorderThemeThickness)[0];
+    if (edge != ctl->flyout_edge) {
+        ctl->flyout_edge = edge;
+        ctl->stale = true;
     }
     ctl->reduced_motion = look->reduced_animation;
     if (ctl->reduced_motion) ctl->marking.on = false;

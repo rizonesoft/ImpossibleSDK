@@ -181,6 +181,7 @@ struct im_navigation_view {
     im_nav_pane pane;
     im_nav_display display;
     im_fixed open_length, compact_length, compact_from, expanded_from;
+    im_fixed flyout_edge;      /* the border of a flyout, which is twice as thick in a contrast theme */
     bool settings, back, back_enabled, toggle, pane_shown;
     bool is_enabled, flow_rtl, reduced_motion;
     int density;               /* WinUI's NavigationView has one size for both */

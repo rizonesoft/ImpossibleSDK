@@ -38,7 +38,7 @@
 
 enum { MAX_W = 160, MAX_H = 128 };
 static uint32_t pixels[MAX_W * MAX_H];
-static uint32_t big_pixels[1260 * 1200];
+static uint32_t big_pixels[1680 * 1560];
 
 static int hex_digit(wchar_t c) {
     if (c >= L'0' && c <= L'9') return c - L'0';
@@ -1742,7 +1742,7 @@ static int emit_control_file(HANDLE out) {
     if (!str_eq_c(halign_s, "Center") && !str_eq_c(halign_s, "Left") && !str_eq_c(halign_s, "Right")) return 3;
     if (scale_pct < 50 || scale_pct > 400) return 3;
     if (frame_w < 1 || frame_h < 1 || frame_w > (str_eq_c(kind, "TitleBar") ? 2400 :
-        str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "CalendarView") || str_eq_c(kind, "NavigationView") ? 1260 : str_eq_c(kind,"NumberBox") ? 900 : str_eq_c(kind, "TextBoxPage") ? 720 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "CalendarView") || str_eq_c(kind, "NavigationView") ? 1200 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind,"NumberBox") ? 480 : str_eq_c(kind, "MenuFlyout") || str_eq_c(kind, "TextBoxPage") ? 360 : 256)) return 3;
+        str_eq_c(kind,"ContentDialog") || str_eq_c(kind, "CalendarView") ? 1260 : str_eq_c(kind, "NavigationView") ? 1680 : str_eq_c(kind,"NumberBox") ? 900 : str_eq_c(kind, "TextBoxPage") ? 720 : 640) || frame_h > (str_eq_c(kind,"ContentDialog") ? 1080 : str_eq_c(kind, "CalendarView") ? 1200 : str_eq_c(kind, "NavigationView") ? 1560 : str_eq_c(kind, "ScrollBar") ? 640 : str_eq_c(kind,"NumberBox") ? 480 : str_eq_c(kind, "MenuFlyout") || str_eq_c(kind, "TextBoxPage") ? 360 : 256)) return 3;
     if ((size_t)frame_w * (size_t)frame_h > sizeof(big_pixels) / sizeof(big_pixels[0])) return 3;
     if (ctrl_w < 1 || ctrl_h < 1) return 3;
 

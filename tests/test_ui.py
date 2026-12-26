@@ -1215,7 +1215,8 @@ class TemplateCompiler(unittest.TestCase):
 
     def test_title_bar_uses_sdk_tooltip_labels(self):
         compiled = (ROOT / "ui/template_data.c").read_text(encoding="utf-8")
-        tooltips = [line for line in compiled.splitlines() if '"ToolTipService.ToolTip"' in line]
+        values = compiled.split("im_template_values[] = {\n", 1)[1].split("\n};", 1)[0].splitlines()
+        tooltips = [values[int(n)] for n in re.findall(r'"ToolTipService.ToolTip", &im_template_values\[(\d+)\]', compiled)]
         for name in ("Go back", "Toggle navigation"):
             self.assertTrue(any(f'"{name}"' in line for line in tooltips), name)
 

@@ -779,6 +779,42 @@ class Look(Navigation):
         self.assertNotIn(0xffffff, chevron)
         self.assertLess(min(p >> 16 for p in chevron), 0x60, "and has the colour of its state")
 
+    def test_a_contrast_theme_has_an_edge_and_quiet_headings(self):
+        """What WinUI's pictures showed: a line along an open pane, headings in the colour of what is disabled."""
+        for name, shown in (("mouse Left", True), ("mouse LeftCompact", False)):
+            for theme in (CONTRAST, LIGHT):
+                with self.subTest(name=name, theme=theme):
+                    view = self.view(name)
+                    view("theme", theme)
+                    view("time", 700)
+                    high = view.height
+                    column = [row[0] for row in view.picture(self.folder).part(318, 0, 1, high)]
+                    self.assertEqual([k for k, p in enumerate(column) if p == 0xffffff], list(range(4, high - 4)) if shown and theme == CONTRAST else [])
+        view = self.view("mouse Left")
+        view("theme", CONTRAST)
+        view("time", 700)
+        x, y, w, h = view.is_["items"][str(view.n("Group"))]["row"]
+        inks = {p >> 16 for row in view.picture(self.folder).part(x, y, 200, h) for p in row}
+        self.assertLess(max(inks), 0xc0)
+        self.assertGreater(max(inks), 0x90)
+
+    def test_the_border_of_an_open_list_is_whole(self):
+        """The ground of an entry lies on all of its width, but not over a round corner; and in a contrast theme the border is twice as thick."""
+        for theme, thick in ((CONTRAST, 2), (LIGHT, 1), (DARK, 1)):
+            with self.subTest(theme=theme):
+                view = self.view("mouse Top")
+                view("theme", theme)
+                view.click("Mail")
+                view("time", 700)
+                x, y, w, h = view.is_["parts"]["popup"]
+                rows = view.picture(self.folder).part(x, y, w, h)
+                middle = rows[len(rows) // 2]
+                self.assertEqual([middle[k] == middle[0] for k in range(4)], [k < thick for k in range(4)])
+                if theme == CONTRAST:
+                    for row in rows[:8] + rows[-8:]:
+                        self.assertGreater(max(p >> 16 for p in row[:8]), 0x80, "a corner has no gap")
+                        self.assertGreater(max(p >> 16 for p in row[-8:]), 0x80, "a corner has no gap")
+
     def test_the_title_of_a_pane_over_the_page_is_seen(self):
         for theme in (LIGHT, DARK, CONTRAST):
             with self.subTest(theme=theme):

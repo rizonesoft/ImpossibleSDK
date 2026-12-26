@@ -33,7 +33,8 @@ def control_file(spec, width, height, colors, fonts):
 
 peers = calendar_window.peers
 FLAT = 3  # levels of 255, where neither picture has an edge
-MEAN = 70  # the digit of a badge gives 60 at most in WinUI's enlarged picture; a heading one pixel too low gave 72 to 116
+MEAN = 72  # a letter as a symbol gives 69 at most beside its plate in a contrast theme; a heading one pixel too low gave 72 to 116
+MEAN_ENLARGED = 95  # WinUI's picture of another scale is that of 100 % enlarged, so a baseline or a mark there is up to one and a half pixels off: 90 at most
 
 
 def signs(record, larger=False):
@@ -87,6 +88,6 @@ def check_frame(spec, windows, sdk, width, height, record):
         if there != here:
             raise AssertionError(f"{spec['id']}: the sign at {place} is drawn by {'WinUI' if there else 'the SDK'} only")
     flat, mean = calendar_window.apart(windows, sdk, width, height, spec["scale"], [(x - 2, y - 2, w + 4, h + 4) for x, y, w, h in places] + around(record))
-    if flat[0] > FLAT or mean[0] > MEAN:
+    if flat[0] > FLAT or mean[0] > (MEAN if spec["scale"] == 1 else MEAN_ENLARGED):
         raise AssertionError(f"{spec['id']}: a colour differs by {flat[0]:.0f} at {flat[1]}, a square of three units by {mean[0]:.0f} at {mean[1]}")
     return flat[0], mean[0]

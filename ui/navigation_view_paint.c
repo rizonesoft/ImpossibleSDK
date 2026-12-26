@@ -102,7 +102,8 @@ static bool write_line(const nav_paint *p, im_rect box, im_fixed y, bool semibol
     if (para.line_count) {
         const im_para_line *line = &para.lines[0];
         const bool right = !middle && p->ctl->flow_rtl, long_one = !middle && line->width > style.max_width;
-        const im_fixed by = (semibold ? trimmed(&para, right) : 0) + (right && long_one ? (im_fixed)(style.max_width - line->width - line->x) : 0);
+        /* A letter in the middle begins on a whole pixel, as WinUI's box around it does. */
+        const im_fixed by = (semibold ? trimmed(&para, right) : 0) + (middle ? (im_fixed)(snapped(line->x) - line->x) : 0) + (right && long_one ? (im_fixed)(style.max_width - line->width - line->x) : 0);
         const im_fixed from = (im_fixed)(box.left + by + line->x);
         if (long_one) {
             im_rect in = box;
@@ -200,7 +201,7 @@ static bool draw_header(const nav_paint *p, const im_nav_item *it, const im_nav_
         opacity = shown_by(s, im_engine_states_sample_fixed(&ctl->heading, "HeaderText", "Opacity", p->now_ms, IM_ONE));
     }
     im_rect box = own_pixels(p, (im_rect){at->text.left, at->row.top, at->text.right, at->row.bottom});
-    const uint32_t ink = im_text_ink(s, ink_of(s, IM_BRUSH_NavigationViewItemHeaderForeground), true);
+    const uint32_t ink = im_text_ink(s, ink_of(s, IM_BRUSH_NavigationViewItemHeaderForeground), false); /* a header is disabled in WinUI, which a contrast theme shows */
     return write_line(p, box, 0, true, 0, false, it->text, faded(ink, opacity));
 }
 
@@ -317,7 +318,13 @@ static bool draw_pane(const nav_paint *p) {
     const im_nav_parts *at = &ctl->parts;
     bool ok = draw_button(p, 2, at->search_button) && draw_button(p, 3, at->overflow);
     if (ok && !empty(at->line)) ok = draw_separator(p, (im_rect){at->line.left, at->line.top + DIP(3), at->line.right, at->line.top + DIP(4)}, false);
-    return ok && draw_list(p, IM_NAV_MENU) && draw_list(p, IM_NAV_FOOTER);
+    ok = ok && draw_list(p, IM_NAV_MENU) && draw_list(p, IM_NAV_FOOTER);
+    if (ok && !im_nav_top(ctl) && (ctl->open || pane_over(ctl, p->now_ms))) {
+        /* The edge of an open SplitView (HCPaneBorder), which only a contrast theme has. The round corners of the pane cut off its ends. */
+        const im_fixed end = ctl->open_length - IM_ONE, high = ctl->bounds.bottom - ctl->bounds.top;
+        im_fill_argb(p->s, own_pixels(p, (im_rect){end - IM_ONE, DIP(4), end, high - DIP(4)}), (im_radii){0}, ink_of(p->s, IM_BRUSH_SystemControlForegroundTransparentBrush));
+    }
+    return ok;
 }
 
 static bool draw_title(const nav_paint *p) {
@@ -437,11 +444,16 @@ static bool draw_flyout(const nav_paint *p) {
     im_surface *s = p->s;
     if (empty(ctl->parts.popup)) return true;
     const im_rect r = own_pixels(p, ctl->parts.popup);
-    const im_fixed round = corner(s, IM_VALUE_OverlayCornerRadius), one = line_width(s, IM_ONE);
-    const bool ok = im_shadow_draw(s, &ctl->shadow, r, round_by(round), FLYOUT_DEPTH);
+    const im_fixed round = corner(s, IM_VALUE_OverlayCornerRadius), one = line_width(s, ctl->flyout_edge);
+    bool ok = im_shadow_draw(s, &ctl->shadow, r, round_by(round), FLYOUT_DEPTH);
     im_fill_argb(s, grown(r, -one), round_by(round > one / 2 ? round - one / 2 : 0), ink_of(s, IM_BRUSH_FlyoutPresenterBackground));
     im_stroke_argb(s, r, round_by(round), one, ink_of(s, IM_BRUSH_FlyoutBorderThemeBrush));
-    return draw_list(p, IM_NAV_FLYOUT) && ok;
+    /* The ground of an entry goes from side to side, but not over the round corners. */
+    im_rect in = grown(r, -one);
+    if ((s->transform && !im_transform_rect_bounds(s->transform, in, &in)) || !im_layer_push_clip_rounded(s->layers, in, round_by(round > one ? round - one : 0))) return false;
+    ok = draw_list(p, IM_NAV_FLYOUT) && ok;
+    im_layer_pop_clip(s->layers);
+    return ok;
 }
 
 bool im_navigation_view_draw_over(im_navigation_view *ctl, im_surface *surface, uint32_t now_ms) {
