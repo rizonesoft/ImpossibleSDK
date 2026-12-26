@@ -38,6 +38,7 @@ static bool no_digit(void *ctx, const char *utf8, size_t len) {
 }
 
 int main(void) {
+    unsigned brief = 0;
     static char line[1 << 20], word[16], hex[1 << 20], bytes[1 << 19];
     im_edit e;
     const im_allocator alloc = {take, again, drop, NULL};
@@ -71,6 +72,22 @@ int main(void) {
         else if (!strcmp(word, "paste")) done = im_edit_paste(&e, text, n);
         else if (!strcmp(word, "back")) done = im_edit_back(&e, a);
         else if (!strcmp(word, "delete")) done = im_edit_delete(&e, a);
+        else if (!strcmp(word, "brief")) brief = a;
+        else if (!strcmp(word, "drop")) done = im_edit_drop(&e, a, text, n);
+        else if (!strcmp(word, "long")) {
+            /* A paste of `a` letters, or of more than any text may have. */
+            char *much = malloc(a);
+            memset(much, 'a', a);
+            done = b == 0 ? im_edit_paste(&e, much, a) : b == 1 ? im_edit_put(&e, much, a) : im_edit_set_text(&e, much, a);
+            free(much);
+        } else if (!strcmp(word, "again")) { /* a piece of the text itself */
+            done = im_edit_put(&e, e.text + a, b);
+        } else if (!strcmp(word, "size")) { /* what the steps take beside the text, and the text's length: not the text itself */
+            printf("%zu %u\n", held - e.text_cap, e.len);
+            fflush(stdout);
+            free(text);
+            continue;
+        }
         else if (!strcmp(word, "undo")) done = im_edit_undo(&e);
         else if (!strcmp(word, "redo")) done = im_edit_redo(&e);
         else if (!strcmp(word, "forget")) im_edit_forget(&e);
@@ -83,7 +100,7 @@ int main(void) {
         else return 3;
         free(text);
         printf("%d %u %u %d %d ", done, e.anchor, e.active, im_edit_can_undo(&e), im_edit_can_redo(&e));
-        for (unsigned i = 0; i < e.len; i++) printf("%02x", (unsigned char)e.text[i]);
+        for (unsigned i = 0; i < e.len && !brief; i++) printf("%02x", (unsigned char)e.text[i]);
         printf("%s\n", e.text[e.len] ? " no end" : "");
         fflush(stdout);
     }

@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import private_desktop
 from test_control_scroll_view import built
 
-SAME, CHANGED, REFUSED, NO_MEMORY = range(4)
+SAME, CHANGED, REFUSED, NO_MEMORY, BROKEN = range(5)
 PASTED = "clip board"  # what stood on the clipboard for the Ctrl+V of the three long runs
 
 
@@ -24,6 +24,129 @@ def ours(text):
 
 def units(text):
     return len(text.encode("utf-16-le")) // 2
+
+
+class Model:
+    """What ui/edit.c is, in plain words: each step holds the whole text before and after it. Positions are characters."""
+
+    def __init__(self, most, casing, many, picky):
+        self.most, self.casing, self.many, self.picky, self.read_only = most, casing, many, picky, False
+        self.text, self.anchor, self.active, self.steps, self.done, self.open, self.last = "", 0, 0, [], 0, False, ""
+
+    def bytes_at(self, at, before=False):
+        return len((self.last if before else self.text)[:at].encode())
+
+    def state(self):
+        return self.text, self.bytes_at(self.anchor), self.bytes_at(self.active), self.done > 0, self.done < len(self.steps)
+
+    def arrived(self, text, casing, room=1 << 40):
+        if not self.many:
+            text = text.replace("\r", "\n").split("\n")[0]
+        text = text.replace("\r\r\n", "").replace("\r\n", "\n").replace("\r", "\n")  # the first is where an editor only broke a long line
+        text = "".join([str, str.upper, str.lower][casing](one) for one in text)
+        while units(text) > room:
+            text = text[:-1]
+        return text
+
+    def change(self, start, end, text, join, anchor, active):
+        if start == end and not text:
+            return SAME
+        whole = self.text[:start] + text + self.text[end:]
+        if self.picky and any(one in "0123456789" for one in whole):
+            self.steps, self.done, self.open = [], 0, False
+            return REFUSED
+        del self.steps[self.done:]
+        if not (join and self.open and self.steps):
+            self.steps = self.steps[-99:] + [{"before": self.text, "chosen": (anchor, active)}]
+        self.text, self.anchor, self.active = whole, start + len(text), start + len(text)
+        self.steps[-1].update(after=whole, at=self.active)
+        self.done, self.open = len(self.steps), join
+        return CHANGED
+
+    def bring(self, a, b, text, join):
+        if self.read_only:
+            return SAME
+        start, end = sorted((a, b))
+        if end > start and self.text[end - 1] == "\n" and text not in ("\n", "\r"):
+            end -= 1
+        room = max(0, self.most - units(self.text) + units(self.text[start:end])) if self.most else 1 << 40
+        came, plain = self.arrived(text, self.casing, room), self.arrived(text, 0, room)
+        if not came and (join or start == end):
+            return SAME
+        done = self.change(start, end, came, join, *((a, b) if join else (start, end)))
+        if done == CHANGED and not join and came != plain:
+            self.anchor = self.active = start
+        return done
+
+    def type(self, text):
+        return self.bring(self.anchor, self.active, text, True)
+
+    def paste(self, text):
+        return self.bring(self.anchor, self.active, text, False)
+
+    def drop(self, at, _, text):
+        self.last = self.text
+        chosen = self.anchor, self.active
+        done = self.bring(at, at, text, False)
+        if done == CHANGED:
+            self.steps[-1]["chosen"] = chosen
+            self.anchor, self.active = at, self.steps[-1]["at"]
+        return done
+
+    def put(self, text):
+        start, end = sorted((self.anchor, self.active))
+        done = self.change(start, end, self.arrived(text, 0), False, self.anchor, self.active)
+        if done == CHANGED:
+            self.anchor = start
+        return done
+
+    def set(self, text):
+        if text == self.text:
+            return SAME
+        done = self.change(0, len(self.text), self.arrived(text, 0), False, 0, 0)
+        if done != REFUSED:
+            self.steps, self.done, self.open, self.anchor, self.active = [], 0, False, 0, 0
+        return done
+
+    def back(self, word, to):
+        return self.erase(to if word else self.active - 1, self.active, not word, self.active, self.active)
+
+    def delete(self, word, to):
+        to = to if word else self.active + 1
+        if self.active == len(self.text) and self.anchor == self.active:
+            self.open = self.open and self.read_only
+        return self.erase(self.active, min(to, len(self.text)), False, self.active, to if word else self.active)
+
+    def erase(self, start, end, join, anchor, active):
+        if self.read_only:
+            return SAME
+        if self.anchor != self.active:
+            start, end = sorted((self.anchor, self.active))
+            return self.change(start, end, "", False, self.anchor, self.active)
+        return self.change(start, end, "", join, anchor, active) if start >= 0 else SAME
+
+    def undo(self):
+        if self.read_only or not self.done:
+            return SAME
+        self.done -= 1
+        self.text, (self.anchor, self.active), self.open = self.steps[self.done]["before"], self.steps[self.done]["chosen"], False
+        return CHANGED
+
+    def redo(self):
+        if self.read_only or self.done == len(self.steps):
+            return SAME
+        step = self.steps[self.done]
+        self.done += 1
+        self.text, self.anchor, self.active, self.open = step["after"], step["at"], step["at"], False
+        return CHANGED
+
+    def select(self, a, b):
+        self.anchor, self.active = a, b
+        return SAME
+
+    def move(self, a, b):
+        self.open = False
+        return self.select(a, b)
 
 
 class Edit:
@@ -201,6 +324,120 @@ class EditTest(unittest.TestCase):
                     self.assertEqual(edit.text, states.pop())
                 self.assertEqual((edit.text, states), (last, []))
 
+    def test_a_hundred_thousand_edits_agree_with_a_plain_model(self):
+        """Text, choice and history after each of them. The model keeps the whole text of each step; only where a word ends is asked of the kit."""
+        chance, edits = random.Random(9), 0
+        letters = "ab c\t.\n\r\u00e9\u0416\u4e16\U0001f600"
+        while edits < 100_000:
+            with Edit(self.exe) as edit:
+                model = Model(chance.choice((0, 0, 30, 80)), chance.choice((0, 0, 1, 2)), chance.random() < .8, chance.random() < .2)
+                edit.say("most", model.most), edit.say("case", model.casing), edit.say("many", model.many), edit.say("no_digit", model.picky)
+                for _ in range(4000):
+                    edits += 1
+                    what = chance.choices(("type", "paste", "put", "set", "back", "delete", "undo", "redo", "move", "select", "drop", "read_only"), (40, 6, 3, .3, 14, 6, 9, 7, 10, 3, 3, .2))[0]
+                    a, b = chance.randrange(len(model.text) + 1), chance.randrange(len(model.text) + 1)
+                    if chance.random() < .6:
+                        b = a
+                    word, was = chance.random() < .2, model.state()
+                    text = "".join(chance.choice(letters) for _ in range(1 if what == "type" else chance.randrange(9))) + ("7" if chance.random() < .03 else "")
+                    text = text[-1:] if what == "type" else text
+                    if what in ("back", "delete"):
+                        ahead = 0
+                        if word:
+                            ahead = len(edit.raw[:edit.say("prev_word" if what == "back" else "next_word", edit.active)].decode())
+                        want, done = getattr(model, what)(word, ahead), edit.say(what, word)
+                    elif what in ("move", "select", "drop"):
+                        want = getattr(model, what)(a, b, text) if what == "drop" else getattr(model, what)(a, b)
+                        done = edit.say(what, model.bytes_at(a, before=what == "drop"), model.bytes_at(b, before=what == "drop"), text if what == "drop" else "")
+                    elif what == "read_only":
+                        model.read_only = not model.read_only
+                        want, done = SAME, edit.say("read_only", model.read_only)
+                    elif what in ("undo", "redo"):
+                        want, done = getattr(model, what)(), edit.say(what)
+                    else:
+                        want, done = getattr(model, what)(text), edit.say(what, text=text)
+                    self.assertEqual((done, edit.text, edit.anchor, edit.active, edit.undo, edit.redo), (want, *model.state()), (edits, what, a, b, word, text, was))
+
+    def test_two_hundred_edits_go_back_and_forth(self):
+        with Edit(self.exe) as edit:
+            states, chance = [], random.Random(2)
+            edit.say("many", 1)
+            for number in range(200):
+                at = edit.bytes_at(chance.randrange(units(edit.text) + 1))
+                edit.say("move", at, at)
+                states.append((edit.text, edit.anchor))
+                edit.say(*(("paste", 0, 0, "a\u4e16 b") if number % 3 or not at else ("back",)))
+            last = edit.text, edit.anchor
+            for _ in range(3):
+                for state in reversed(states[-100:]):
+                    self.assertEqual((edit.say("undo"), edit.text, edit.anchor), (CHANGED, *state))
+                self.assertFalse(edit.undo)
+                for state in states[-99:]:
+                    self.assertEqual((edit.say("redo"), edit.text), (CHANGED, state[0]))
+                self.assertEqual((edit.say("redo"), edit.text, edit.anchor), (CHANGED, *last))
+
+    def test_the_history_takes_what_was_typed_and_no_more(self):
+        """In a text of 1 MiB, 100 steps take what they typed and erased and 64 KiB; and what is forgotten is given back."""
+        def size():
+            edit.pipe.stdin.write("size\n")
+            edit.pipe.stdin.flush()
+            return int(edit.pipe.stdout.readline().split()[0])
+        with Edit(self.exe) as edit:
+            edit.say("brief", 1)  # not the text after each step: it is long
+            edit.say("long", 1 << 20, 2)
+            self.assertLess(size(), 1 << 16)
+            for number in range(100):
+                edit.say("paste", text="p" * 50)
+                edit.say("move", number * 7000, number * 7000)
+            self.assertLess(size(), 5000 + (1 << 16))
+            for number in range(150):  # each of one step: letters, typed and erased again, and letters that were there before
+                edit.say("move", 5000, 5000)
+                edit.type("abc")
+                for _ in range(6):
+                    edit.say("back")
+            self.assertLess(size(), 1000 + (1 << 16))
+            edit.say("select", 0, 900_000)
+            edit.say("delete")
+            self.assertGreater(size(), 900_000)
+            self.assertLess(size(), 900_000 + (1 << 16))
+            for number in range(100):
+                edit.say("move", number, number)
+                edit.type("x")
+            self.assertLess(size(), 1000 + (1 << 16))
+            edit.say("undo")
+            self.assertEqual(edit.say("redo"), CHANGED)
+
+    def test_typing_erasing_and_typing_over_come_back_as_one_step(self):
+        with Edit(self.exe) as edit:
+            edit.say("set", text="one two")
+            edit.say("move", 3, 3)
+            for what in ("x", "y", "", "", "", "", "Z", "\u00e9"):
+                edit.say("type", text=what) if what else edit.say("back")
+            self.assertEqual((edit.text, edit.active), ("oZ\u00e9 two", 4))
+            self.assertEqual((edit.say("undo"), edit.text, edit.active, edit.undo), (CHANGED, "one two", 3, False))
+            self.assertEqual((edit.say("redo"), edit.text, edit.active), (CHANGED, "oZ\u00e9 two", 4))
+
+    def test_what_is_no_text_or_too_long_changes_nothing(self):
+        most = 16 << 20
+        with Edit(self.exe) as edit:
+            edit.type("ab")
+            before = edit.state()
+            for word in ("type", "paste", "put", "set", "drop"):
+                for bad in ("ff", "61c3", "eda080", "f8888080", "c080"):
+                    edit.pipe.stdin.write(f"{word} 0 0 {bad}\n")
+                    edit.pipe.stdin.flush()
+                    self.assertEqual(int(edit.pipe.stdout.readline().split(" ")[0]), BROKEN, (word, bad))
+                self.assertEqual((edit.say("no_digit"), edit.state()), (SAME, before), word)
+            for way in (0, 1, 2):
+                self.assertEqual((edit.say("long", most + 1, way), edit.state()), (NO_MEMORY, before), way)
+            for way in (0, 1):
+                self.assertEqual((edit.say("long", most - 1, way), edit.state()), (NO_MEMORY, before), way)
+            self.assertEqual((edit.say("paste", text="c\0d"), edit.text), (CHANGED, "abc"))  # a real TextBox ends a text at a NUL
+            for _ in range(12):  # a piece of the text itself, while the text finds a larger place
+                was = edit.text
+                edit.say("move", 0, 0)
+                self.assertEqual((edit.say("again", 1, len(was) - 1), edit.text), (CHANGED, was[1:] + was))
+
     def test_the_oldest_step_goes(self):
         with Edit(self.exe) as edit:
             for number in range(130):
@@ -214,7 +451,7 @@ class EditTest(unittest.TestCase):
 
     def test_without_memory_nothing_changes(self):
         """Each allocation of an edit fails once."""
-        for word, a, text in (("type", 0, "x"), ("paste", 0, "p" * 900), ("put", 0, "q" * 900), ("set", 0, "s" * 900), ("back", 1, ""), ("delete", 0, "")):
+        for word, a, text in (("type", 0, "x"), ("paste", 0, "p" * 900), ("put", 0, "q" * 900), ("set", 0, "s" * 900), ("back", 1, ""), ("delete", 0, ""), ("drop", 0, "d" * 900)):
             with self.subTest(word=word), Edit(self.exe) as edit:
                 edit.say("set", text="alpha beta gamma")
                 edit.say("no_digit", 1)

@@ -176,7 +176,6 @@ static void drop_oldest(im_edit *e) {
     e->step_done--;
     e->change_count -= changes;
     e->kept_len -= bytes;
-    trim(e);
 }
 
 /* The steps that were undone can no longer be done again. */
@@ -185,7 +184,6 @@ static void drop_undone(im_edit *e) {
     e->change_count = e->steps[e->step_done].first;
     e->kept_len = e->changes[e->change_count].kept;
     e->step_count = e->step_done;
-    trim(e);
 }
 
 void im_edit_forget(im_edit *e) {
@@ -275,6 +273,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     e->text[len] = '\0';
     e->anchor = e->active = start + new_len;
     e->open = join;
+    trim(e); /* not before: the room that was made for this change is needed until here */
     return IM_EDIT_CHANGED;
 }
 
