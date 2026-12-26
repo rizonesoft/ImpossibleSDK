@@ -55,7 +55,7 @@ title: "TODO-01 -- Controls"
 | 21 | §21 | Tree view | §20, D07 T01 §7 | [ ] |
 | 22 | §22 | Flip view and pips pager | §20 | [ ] |
 | 23 | §23 | Split view | §3 | [ ] |
-| 24 | §24 | Calendar view | §2, §5, D06 T01 §5 | [ ] |
+| 24 | §24 | Calendar view | §2, §5, D06 T01 §5 | [x] |
 | 25 | §25 | Colour picker | §8, §10, §11, D01 T01 §13 | [ ] |
 | 26 | §26 | Rating control | §5 | [ ] |
 | 27 | §27 | Title bar | §5, D01 T01 §7, D07 T01 §1 | [x] |
@@ -1025,9 +1025,12 @@ Month, year and decade with one or more chosen days.
 - [x] Add the page `samples/gallery/calendar_view.c` with a view that works, `gallery --calendar`, and one of each state. The working view tells its chosen days and has a range with blocked days. Done when: after each way of choosing, scrolling and zooming, and after an Escape, the test of the page reads the expected days, header, focus and zoom and sees them in the picture, `test_live_calendar_view` finds the live page and the trace of real WinUI, and a planted fault in each of the range, the header and the zoom fails it. Cheaper substitute: a screenshot.
 - [x] Tell in `docs/guide/drawing.md` how a program shows a calendar, gives it the user's locale and reads the chosen days. Done when: the example of the guide is built by its test. Cheaper substitute: the comments of the header.
 - [x] Answer the items of §8 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` that are about the calendar view in `docs/os-roadmap-answers.md`; those about the pickers are §53. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
-- [ ] Commit: `controls: calendar view`
+- [x] Commit: `controls: calendar view`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-26 | §24 | 4f656e67174feab258f322b17d14ac7c9d08f067
+> **Review:** `docs/reviews/d05-t01-s24.json`
 
 ## 25. Colour picker
 
