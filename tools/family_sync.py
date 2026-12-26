@@ -262,6 +262,7 @@ class Family:
         self.there = there or web.there
         self.whole = False  # every file of a website is read, and every fault is told
         self.partly = []  # what repair() could look at in part only
+        self.operational = []  # operational failures during repair() that must block deployment
         self.on_github = os.environ.get("GITHUB_ACTIONS") == "true"
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
         self.cache = Path(cache) if cache else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "impossible-family"
@@ -717,7 +718,7 @@ def together(family, row, root):
     return found if row in found else [row]
 
 
-def take_together(family, rows, root):
+def take_together(family, rows, root, orig_root=None):
     """Write the files of these rows, with their sums and their commit in the fields of the README.md beside them. The paths that may have changed."""
     root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
     files = [row for row in rows if (root / row["to"]).is_file() and not (root / row["to"]).is_symlink()]
@@ -748,7 +749,7 @@ def take_together(family, rows, root):
                                       and all(owner.id(row["from"], value) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in of)):
             raise RuntimeError(f"{told} names {value[:8]}, and that is not a commit of {owner.name} that all of these files are from")
     for row in rows:
-        take(family, row, root)
+        take(family, row, root, orig_root=orig_root)
     text = before
     for (start, end), (which, of) in sorted(places.items(), reverse=True):
         sums = {_sum(root / row["to"]) for row in of}
@@ -762,7 +763,7 @@ def take_together(family, rows, root):
     return [*paths, at.relative_to(root).as_posix()]
 
 
-def take(family, row, root):
+def take(family, row, root, orig_root=None):
     """Write the owner's files over the copy in a checkout. Where the copy has only some of them, only those are taken."""
     owner, source, to, root = family.repo(row["owner"]), row["from"], row["to"], Path(root).resolve()
     files = owner.files(source)
@@ -782,7 +783,7 @@ def take(family, row, root):
         at = root / name
         if at.is_symlink() or not at.resolve().is_relative_to(root):
             raise RuntimeError(f"{name} leads out of the checkout")
-        if name not in old and at.exists():
+        if name not in old and (at.exists() or (orig_root is not None and (Path(orig_root) / name).exists())):
             raise RuntimeError(f"{name} is there and not committed")
     data = _bytes(owner, set(new.values()))
     for name, blob in new.items():
@@ -803,11 +804,13 @@ def prove(proof, root, said):
         raise RuntimeError(f"stays as it is, because the proof fails with {said}: {first.strip()[:200]}")
 
 
-def repair(family, name, root, pins=False, proof=None):
+def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
     """(what was put right, what a person has to do, what nobody answered about) in the repository that this checkout is of.
-    Each change has to pass the proof, the build and tests of the repository. Without one, nothing is changed and a person is told."""
+    Each change has to pass the proof, the build and tests of the repository. Without one, nothing is changed and a person is told.
+    Operational failures are recorded on family.operational so callers keep existing 3-tuple unpacking while CLI exits 1."""
     import program_repair
-    program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
+    program_repair.must_be_clean(root)  # before anything: never touch a dirty checkout
+    family.operational = []
     left, done, unknown, settled = [], [], [], []
     family.open([name])  # before any owner: what another run wrote here meanwhile is then never newer than what is taken now
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
@@ -834,11 +837,11 @@ def repair(family, name, root, pins=False, proof=None):
             continue
         try:
             if row["kind"] == "copy":
-                def change(root, row=row):
-                    rows = together(family, row, root)
+                def change(work, row=row):
+                    rows = together(family, row, work)
                     settled.extend(one for one in rows if one not in settled)  # with one answer for all, also when it is no
-                    paths = take_together(family, rows, root)
-                    prove(proof, root, family.repo(row["owner"]).commit[:8])
+                    paths = take_together(family, rows, work, orig_root=root)
+                    prove(proof, work, family.repo(row["owner"]).commit[:8])
                     return paths, f"sync: {', '.join(one['to'] for one in rows)} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
@@ -862,18 +865,35 @@ def repair(family, name, root, pins=False, proof=None):
                     if _git(root, "rev-parse", "--verify", "-q", f"HEAD:{one['to']}").stdout.strip() != (family.repo(name).id(one["to"]) or ""):
                         return [], None, "moved"
                 return change(root)
-            answer = program_repair.publish(root, still)
+            answer = program_repair.publish(root, still, expected_sdk=expected_sdk)
             if answer == "moved":
                 unknown.append(f"{said}: it changed meanwhile")
             elif answer:
                 done.append(said)
             else:  # doing it again changes nothing, so the difference has another cause
+                family.operational.append(f"{said}: unexpected no-op during repair")
                 left.append(f"{said}: {word}: {more}")
         except (RuntimeError, Unreachable, UnicodeDecodeError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
-            program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
             more = [one["to"] for one in settled[before:] if one is not row]
-            (unknown if isinstance(error, Unreachable) else left).append(f"{said}{', with ' + ', '.join(more) if more else ''}: {error}")
+            msg = f"{said}{', with ' + ', '.join(more) if more else ''}: {error}"
+            if isinstance(error, Unreachable):
+                unknown.append(msg)
+            else:
+                family.operational.append(msg)
+                left.append(msg)
     return done, left, unknown
+
+
+def _tiers_record(owner, green):
+    """Build tests/sdk_tiers.json content from abi/tiers.json at the target SDK commit."""
+    raw = _said(owner.folder, "show", f"{green}:abi/tiers.json")
+    tiers = json.loads(raw)["tiers"]
+    if [tier["tier"] for tier in tiers] != list(range(len(tiers))):
+        raise RuntimeError(f"abi/tiers.json at {green[:8]} has non-contiguous tier indices")
+    return {
+        "commit": green,
+        "libraries": [sorted({name for key in ("functions", "resolved") for name in tier.get(key, {})}) for tier in tiers],
+    }
 
 
 def move_pin(family, row, root, proof):
@@ -887,6 +907,11 @@ def move_pin(family, row, root, proof):
         raise RuntimeError(f"{old[:8]} does not stand in it once")
     program_pages._replace(at, text.replace(old, green).encode("utf-8"))
     readme, paths = Path(root) / "README.md", [row["to"]]
+    if row["owner"] == "ImpossibleSDK" and (Path(root) / "tests/test_sdk_facts.py").is_file() and (Path(root) / "tests/sdk_tiers.json").is_file():
+        tiers_path = Path(root) / "tests/sdk_tiers.json"
+        record = _tiers_record(owner, green)
+        program_pages._replace(tiers_path, (json.dumps(record, indent=2) + "\n").encode("utf-8"))
+        paths.append("tests/sdk_tiers.json")
     if row["owner"] == "ImpossibleSDK" and readme.is_file() and "<!-- page:head -->" in readme.read_text(encoding="utf-8"):
         # The new SDK may word these parts anew, and its build refuses the old ones: both move together, or neither ever would.
         with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
@@ -905,6 +930,7 @@ def main():
     parser.add_argument("checkout", nargs="?", type=Path, metavar="DIR or NAME")
     parser.add_argument("--repository", help="OWNER/NAME of the checkout")
     parser.add_argument("--pins", action="store_true", help="move the pins, and nothing else")
+    parser.add_argument("--expected-sdk", help="40-hex SDK commit that sdk.json must match before writing and on every retry")
     parser.add_argument("--proof", nargs=argparse.REMAINDER, help="the command that has to pass with each change; the last option")
     parser.add_argument("--public", action="store_true", help="only what the published list names")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the states to this file, for the website")
@@ -914,17 +940,20 @@ def main():
     if args.command == "repair":
         import program_repair
         family = Family(load(), beside=None)
-        done, left, unknown = repair(family, args.repository.partition("/")[2], args.checkout, args.pins, args.proof)
+        done, left, unknown = repair(family, args.repository.partition("/")[2], args.checkout, args.pins, args.proof, expected_sdk=args.expected_sdk)
+        operational = list(getattr(family, "operational", ()))
         for text in done:
             print(f"put right: {text}")
+        for text in operational:
+            print(f"::error::{text}")
         for text in left:
             print(f"::warning::{text}")
         for text in unknown:
             print(f"::warning::not known: {text}")
         for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
             print(f"::notice::{text}")
-        program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
-        return int(bool(unknown))  # nobody answered, so nobody looked
+        program_repair.tell(args.repository, left, sure=not (unknown or operational or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
+        return int(bool(unknown or operational))  # nobody answered or an operational failure occurred
     family = Family(load())
     if args.command == "site":
         rows = [row for row in family.data["rows"] if row["kind"] == "live" and row["consumer"].lower() == str(args.checkout).lower()]

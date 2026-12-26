@@ -548,7 +548,7 @@ def outward(files, address, repository, get=_get):
             [f"the link of the website to {url}: {status or 'no answer'}" for url, status in said if status not in wrong and (status == 0 or status >= 500)])
 
 
-def check(program, built=None, pictures=True, online=False, members=None, get=_get):
+def check(program, built=None, pictures=True, online=False, members=None, get=_get, live_site=True):
     """(what is not as the program says, what is not known because nobody answered). Nothing is written."""
     old, unknown = [], []
     try:
@@ -573,7 +573,12 @@ def check(program, built=None, pictures=True, online=False, members=None, get=_g
     else:
         old += held_back(Path(program), fact)
     if online and fact["repository"]:
-        for more in (about(fact, get), *((published(files, fact["address"], get), outward(files, fact["address"], fact["repository"], get)) if files else ())):
+        checks = [about(fact, get)]
+        if files:
+            if live_site:
+                checks.append(published(files, fact["address"], get))
+            checks.append(outward(files, fact["address"], fact["repository"], get))
+        for more in checks:
             old, unknown = old + more[0], unknown + more[1]
     return old, unknown
 
@@ -681,7 +686,7 @@ def main():
     except PageError as error:
         raise SystemExit("\n".join(f"error: {fault}" for fault in error.faults))
     except NotLooked as error:
-        raise SystemExit(f"error: {error}")
+        raise SystemExit(f"not known: {error}")
     if args.check and old:
         raise SystemExit("\n".join(f"error: {what} {name} is old: run python3 tools/program_pages.py {args.command} {args.program}" for name in old))
     print(f"{args.command}: {', '.join(old) + ' written' if old else 'as it should be'}")

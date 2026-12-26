@@ -1380,7 +1380,7 @@ class Drift(Program):
         """One run of the workflow, with GitHub's issues in a list. It returns how the run ends."""
         def gh(command, **more):
             if command[2] == "create":
-                issues.append({"number": len(issues) + 1, "title": program_repair.TITLE, "body": more["input"]})
+                issues.append({"number": len(issues) + 1, "title": program_repair.TITLE, "body": more["input"], "author": {"login": "github-actions[bot]"}})
             if command[2] == "edit":
                 issues[0]["body"] = more["input"]
             if command[2] == "close":
@@ -1436,7 +1436,7 @@ class Drift(Program):
 
     def test_repair_that_cannot_read_the_list_of_the_family_ends_as_failed(self):
         far, near = self.repository()
-        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x"}]
+        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x", "author": {"login": "github-actions[bot]"}}]
         with tempfile.TemporaryDirectory() as folder:
             missing, broken = Path(folder) / "none.json", Path(folder) / "broken.json"
             broken.write_bytes(b"\xff")
@@ -1460,7 +1460,7 @@ class Drift(Program):
 
     def test_repair_that_nobody_answered_ends_as_failed(self):
         far, near = self.repository()
-        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x"}]
+        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x", "author": {"login": "github-actions[bot]"}}]
         for answer in ((0, b""), (503, b"busy")):
             with self.subTest(answer):
                 code, said = self.main(near, issues, lambda url, token=None: answer)
@@ -1525,7 +1525,7 @@ class Drift(Program):
         def gh(command, **more):
             calls.append(command[1:3])
             if command[2] == "create":
-                issues.append({"number": 7, "title": program_repair.TITLE, "body": more["input"]})
+                issues.append({"number": 7, "title": program_repair.TITLE, "body": more["input"], "author": {"login": "github-actions[bot]"}})
             if command[2] == "edit":
                 issues[0]["body"] = more["input"]
             if command[2] == "close":
@@ -1552,8 +1552,8 @@ class Drift(Program):
         self.assertLess(needs[0], proofs[0])
         for step in (steps[needs[0]], steps[proofs[0]]):  # always run, and the first proof only after an install that passed
             self.assertNotRegex(step, r"\n        (if|continue-on-error):")
-        for step in steps[proofs[0] + 1:]:  # they go on after a fault of another, but never without what they need
-            self.assertIn("if: ${{ !cancelled() && steps.needs.outcome == 'success' }}", step)
+        for step in steps[proofs[0] + 1:]:  # they go on only when prior repair steps passed
+            self.assertIn("steps.needs.outcome == 'success' && steps.pages.outcome == 'success'", step)
         step = steps[needs[0]]
         self.assertIn("\n        id: needs\n", step)
         self.assertIn("\n            python -m pip install --disable-pip-version-check -r $needs\n            if ($LASTEXITCODE) { exit $LASTEXITCODE }\n", step)
@@ -1567,6 +1567,111 @@ class Drift(Program):
         self.assertEqual(set(re.findall(r"(\S+): write", text)), {"contents", "issues"})
         self.assertNotIn("secrets", text)
         self.assertIn("github.event_name != 'pull_request'", text)
+        self.assertIn("EXTRA_CHECK: ${{ inputs.check }}", text)
+        self.assertIn("steps.pages.outcome == 'success' && steps.copies.outcome == 'success'", text)
+        self.assertIn("EXPECTED_SDK: ${{ needs.repair.outputs.commit }}", text)
+        self.assertIn("names an Impossible SDK without --check support", text)
+
+    def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
+        import hashlib
+        import program_site
+        # Non-git folder omits site.json and commit link.
+        non_git = program_pages.site(self.root, members=MEMBERS)
+        self.assertNotIn("site.json", non_git)
+        self.assertNotIn("Published from", non_git["index.html"])
+        # Git repo emits site.json matching HEAD and SHA-256 digests plus footer link, accepted by _is_site().
+        far, near = self.repository()
+        head = self.git(near, "rev-parse", "HEAD")
+        built = program_pages.site(near, members=MEMBERS)
+        self.assertIn("site.json", built)
+        rec = json.loads(built["site.json"])
+        self.assertEqual(rec["commit"], head)
+        for name, digest in rec["files"].items():
+            raw = built[name] if isinstance(built[name], bytes) else built[name].encode("utf-8")
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+        self.assertIn(f'/commit/{head[:7]}"><code>{head[:7]}</code></a>', built["index.html"])
+        out = self.root.parent / "site-out"
+        program_site.write(built, out)
+        self.assertTrue(program_site._is_site(out))
+        # Damaged .git metadata raises SiteError explicitly.
+        damaged = self.root.parent / "damaged"
+        shutil.copytree(near, damaged)
+        shutil.rmtree(damaged / ".git")
+        (damaged / ".git").write_text("broken gitdir", encoding="utf-8")
+        with self.assertRaisesRegex(program_pages.PageError, "git commit could not be established"):
+            program_pages.site(damaged, members=MEMBERS)
+
+    def test_not_looked_cli_prints_not_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder) / "none.json"
+            with mock.patch.object(program_pages, "family", lambda *_: self.real_family(missing)), \
+                    mock.patch.object(sys, "argv", ["program_pages.py", "check", str(self.root), "--no-pictures"]), \
+                    self.assertRaises(SystemExit) as ended:
+                program_pages.main()
+            self.assertTrue(str(ended.exception).startswith("not known:"))
+
+    def test_expected_sdk_and_isolated_check_and_human_issue_and_operational_exit(self):
+        program_pages.readme(self.root, write=True)
+        pin_a, pin_b = "a" * 40, "b" * 40
+        (self.root / "sdk.json").write_text(json.dumps({"commit": pin_a}), encoding="utf-8")
+        far, near = self.repository()
+        # Wrong expected SDK fails operationally before any write and leaves near untouched.
+        with self.assertRaises(program_repair.OperationalError):
+            program_repair.repair(near, YES, expected_sdk=pin_b)
+        self.assertEqual(self.git(far, "rev-list", "--count", "main"), "1")
+        # Human-authored issue with identical title and body prefix is never edited or closed.
+        human = [{"number": 9, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    old\n", "author": {"login": "person"}}]
+        calls = []
+
+        def gh(command, **more):
+            calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(human))
+
+        program_repair.tell("rizonesoft/Sample", ["README.md: bad"], run=gh, run_url="https://example/run/1")
+        program_repair.tell("rizonesoft/Sample", [], run=gh, sure=True)
+        self.assertEqual(calls, ["list", "create", "list"])
+        # Repeat run with a new run URL makes zero edits when fault payload is identical.
+        bot_issues = []
+
+        def gh_bot(command, **more):
+            calls.append(command[2])
+            if command[2] == "create":
+                bot_issues.append({"number": 3, "title": program_repair.TITLE, "body": more["input"], "author": {"login": "github-actions[bot]"}})
+            elif command[2] == "edit":
+                bot_issues[0]["body"] = more["input"]
+            return mock.Mock(stdout=json.dumps(bot_issues))
+
+        calls.clear()
+        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/1")
+        program_repair.tell("rizonesoft/Sample", ["docs/guide/keys.md: gone J"], run=gh_bot, run_url="https://example/run/2")
+        self.assertEqual(calls, ["list", "create", "list"])
+        self.assertIn("Source: https://github.com/rizonesoft/Sample/blob/main/docs/guide/keys.md", bot_issues[0]["body"])
+        self.assertIn("Fix: python3 tools/readme_kit.py guide", bot_issues[0]["body"])
+        self.assertIn("Verify: python3 tools/readme_kit.py check --live", bot_issues[0]["body"])
+        self.assertIn("First seen in run: https://example/run/1", bot_issues[0]["body"])
+        # Isolated extra_check passes IMPOSSIBLE_TRACKED_FILES, strips secrets, refuses mutation, preserves caller edits.
+        (near / "local-untracked.txt").write_text("keep", encoding="utf-8")
+        check_cmd = [sys.executable, "-c", "import os, pathlib; assert 'TOKEN' not in os.environ and 'MY_SECRET' not in os.environ; assert pathlib.Path(os.environ['IMPOSSIBLE_TRACKED_FILES']).is_file()"]
+        with mock.patch.dict(os.environ, TOKEN="s", MY_SECRET="x"):
+            self.assertEqual(program_repair.extra_check(check_cmd, near), [])
+        mutate_cmd = [sys.executable, "-c", "open('evil.txt', 'w').write('x')"]
+        with self.assertRaisesRegex(program_repair.OperationalError, "modified its checkout"):
+            program_repair.extra_check(mutate_cmd, near)
+        self.assertEqual((near / "local-untracked.txt").read_text(encoding="utf-8"), "keep")
+        self.assertFalse((near / "evil.txt").exists())
+        (near / "local-untracked.txt").unlink()
+        # Operational failure in main() returns 1 and keeps an existing bot issue open.
+        open_bot = [{"number": 4, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x", "author": {"login": "github-actions[bot]"}}]
+        with mock.patch.object(sys, "argv", ["x", str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_b]), \
+                mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
+            self.assertEqual(program_repair.main(), 1)
+        self.assertEqual(len(open_bot), 1)
+        # Outside-page-marks byte check rejects changes outside generated regions (preserving CRLF/LF).
+        raw_crlf = b"Top\r\n<!-- page:what -->\r\nold\r\n<!-- /page:what -->\r\nBottom\r\n"
+        good_crlf = b"Top\r\n<!-- page:what -->\r\nnew\r\n<!-- /page:what -->\r\nBottom\r\n"
+        bad_crlf = b"Top\n<!-- page:what -->\nnew\n<!-- /page:what -->\nBottom\n"
+        self.assertEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(good_crlf))
+        self.assertNotEqual(program_repair._outside_page_marks(raw_crlf), program_repair._outside_page_marks(bad_crlf))
 
 
 class FamilyPage(unittest.TestCase):

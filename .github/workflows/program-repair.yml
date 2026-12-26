@@ -16,6 +16,10 @@ on:
         description: What has to pass with each change in a repository that is no program, as words without quotes. Without it, one issue says what is behind.
         type: string
         default: ""
+      check:
+        description: Optional read-only drift check command run inside a disposable git archive checkout, as words without quotes.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -116,8 +120,11 @@ jobs:
             if (Select-String -Quiet '^playwright\b' $needs) { python -m playwright install --with-deps chromium }
           }
       - name: The pages of the program, once it passes with them
+        id: pages
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
+          EXTRA_CHECK: ${{ inputs.check }}
         run: |
           # The SDK that the program names says how its pages are written, and the proof holds them to that one, so no other writes them. A tool
           # from before NotLooked ends well when it could not read the list of the family: its answer is not taken. The step that moves the pin
@@ -126,14 +133,39 @@ jobs:
             Write-Output "::error::The pages were not looked at: sdk.json names an Impossible SDK from before 2026-12-23, whose repair cannot say what it could not read. A newer pin repairs them."
             exit 1
           }
-          python pinned/tools/program_repair.py program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
+          $nowPin = (Get-Content program/sdk.json -Raw | ConvertFrom-Json).commit
+          if ($nowPin -ne $env:EXPECTED_SDK) {
+            Write-Output "::error::sdk.json moved before repair started ($nowPin != $env:EXPECTED_SDK)."
+            exit 1
+          }
+          $extra = @()
+          if ($env:EXTRA_CHECK -and $env:EXTRA_CHECK.Trim()) {
+            if (-not (Select-String -Quiet -SimpleMatch '--check' pinned/tools/program_repair.py)) {
+              Write-Output "::error::The requested drift check cannot run: sdk.json names an Impossible SDK without --check support."
+              exit 1
+            }
+            $extra += @("--check") + ($env:EXTRA_CHECK.Trim() -split '\s+')
+          }
+          $bind = @()
+          if (Select-String -Quiet -SimpleMatch '--expected-sdk' pinned/tools/program_repair.py) {
+            $bind += @("--expected-sdk", $env:EXPECTED_SDK)
+          }
+          $shots = @()
+          if (Select-String -Quiet -SimpleMatch '--screenshots' pinned/tools/program_repair.py) {
+            $shots += @("--screenshots", "--build-cmd", "python", "../SDK/tools/app_build.py", ".", "--no-test", "--out", "{out}")
+          }
+          python pinned/tools/program_repair.py program --repository "$env:GITHUB_REPOSITORY" @bind @shots @extra --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
-        if: ${{ !cancelled() && steps.needs.outcome == 'success' }}  # each of these has its own issue, and one that failed says nothing about the next
+        id: copies
+        if: ${{ !cancelled() && steps.needs.outcome == 'success' && steps.pages.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
+          EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
+        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --expected-sdk "$env:EXPECTED_SDK" --proof python ../SDK/tools/app_build.py .
       - name: The newest SDK whose Build is green, once the program passes with it
-        if: ${{ !cancelled() && steps.needs.outcome == 'success' }}
+        id: pins
+        if: ${{ !cancelled() && steps.needs.outcome == 'success' && steps.pages.outcome == 'success' && steps.copies.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --proof python ../SDK/tools/app_build.py .
+          EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
+        run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --expected-sdk "$env:EXPECTED_SDK" --proof python ../SDK/tools/app_build.py .
