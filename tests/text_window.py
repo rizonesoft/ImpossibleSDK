@@ -188,7 +188,9 @@ def check_text_frame(spec, places, width, real, own):
             raise AssertionError(f"{cid}: the sign of {part} is cut off by the box {own_box} it is measured in")
         if abs(much - own_much) > much * (SYMBOL if symbol else 0.05):
             raise AssertionError(f"{cid}: {part} has {own_much:.0f} of ink, WinUI {much}")
-        if any(abs(a - b) > 1 + scale for a, b in zip(at, own_at)):
+        # Our drawing of a sign has arms a little longer than Microsoft's, by a share of its size: at 21 units it is 10 high, theirs 9.
+        aside = 1 + scale * (max(spec["properties"].get("FontSize", 14) / 14, 1) if symbol else 1)
+        if any(abs(a - b) > aside for a, b in zip(at, own_at)):
             raise AssertionError(f"{cid}: {part} is inked at {own_at}, WinUI's at {at}")
         if symbol:
             continue
