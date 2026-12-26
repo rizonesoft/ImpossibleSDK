@@ -41,7 +41,7 @@ title: "TODO-01 -- Controls"
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
 | 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [x] |
-| 10 | §10 | Number box | §9 | [ ] |
+| 10 | §10 | Number box | §9 | [x] |
 | 11 | §11 | Combo box | §2, §3, §9 | [ ] |
 | 12 | §12 | Menu flyout and context menu | §3, §5 | [x] |
 | 13 | §13 | Command bar and tool bar | §6, §12 | [ ] |
@@ -498,9 +498,12 @@ A number typed, stepped or calculated.
 - [x] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/number_box.c`. Done when: `tools/check_control.py number_box` passes every point of the contract, `tests/test_control_number_box.py` presses both buttons with a finger at the edges of their 40 units, beside the text and in the pop-up, in both densities, and without animations each color is there at once. Cheaper substitute: left to right only.
 - [x] Add the page `samples/gallery/number_box.c` and its rows in `reference/cases/number_box.json`. Done when: the page shows each state, and the job `live` of the Build of the commit under review is green with all 264 frames; a run here that skips them proves nothing. Cheaper substitute: a screenshot.
 - [x] Answer each item of §5 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason, and `tools/check_roadmap.py` requires it. Cheaper substitute: a summary.
-- [ ] Commit: `controls: number box`
+- [x] Commit: `controls: number box`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted, and GitHub's Build of the reviewed commit is green in every job: its job `live` holds all 264 frames against real WinUI, and neither a skipped test nor a missing case counts as passed.
+
+> **Verified:** 2026-12-26 | §10 | 261861fb13882b0a4b9ba8aa8cf6a9e5d928722f
+> **Review:** `docs/reviews/d05-t01-s10.json`
 
 ## 11. Combo box
 
