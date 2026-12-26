@@ -365,7 +365,8 @@ bool im_info_badge_activate(im_info_badge *ctl) {
     return true;
 }
 
-/* A finger needs more room than a badge has, but takes nothing from a neighbour of its owner. */
+/* A finger needs more room than a badge has, but takes nothing from a neighbour of its owner. The room around an owner that is
+   itself too small belongs to the owner: the router (ui/input.h) gives a finger there to the nearest control. */
 static void on_touch(const im_info_badge *b, int64_t r[4]) {
     const int64_t least = IM_TOUCH_MIN_DIP * IM_ONE;
     const int64_t own[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
@@ -374,11 +375,13 @@ static void on_touch(const im_info_badge *b, int64_t r[4]) {
         int64_t more = least - (own[k + 2] - own[k]);
         r[k] = own[k] - (more > 0 ? more / 2 : 0);
         r[k + 2] = own[k + 2] + (more > 0 ? more - more / 2 : 0);
-        if (!b->attached || around[k + 2] - around[k] < least) continue;
+        if (!b->attached) continue;
         int64_t low = around[k] < own[k] ? around[k] : own[k], high = around[k + 2] > own[k + 2] ? around[k + 2] : own[k + 2];
         const int64_t by = r[k] < low ? low - r[k] : r[k + 2] > high ? high - r[k + 2] : 0;
         r[k] += by; /* it stays as large, and moves into the owner */
         r[k + 2] += by;
+        if (r[k] < low) r[k] = low;
+        if (r[k + 2] > high) r[k + 2] = high;
     }
 }
 

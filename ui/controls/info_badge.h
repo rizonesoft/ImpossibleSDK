@@ -112,8 +112,8 @@ bool im_info_badge_attach(im_info_badge *badge, im_rect owner, im_info_badge_cor
 /* Paint the badge at its bounds. */
 bool im_info_badge_draw(const im_info_badge *badge, im_surface *surface);
 
-/* A press on the badge does what its owner does. A finger has 40 units. They stand around the badge, and where an owner of 40
-   units or more ends they move into it, so that they take nothing from a neighbour.
+/* A press on the badge does what its owner does. A finger has 40 units. They stand around the badge, and where its owner ends
+   they move into it, so that they take nothing from a neighbour. A smaller owner is pressed by all of itself.
    A key is taken only to cancel a press under way (Escape). */
 bool im_info_badge_input(im_info_badge *badge, const im_input_event *event, im_fixed scale);
 
