@@ -92,10 +92,27 @@ class Contribute(unittest.TestCase):
         with mock.patch.object(contribute, "git", git):
             self.assertTrue((self.started("a", "a") / "one").is_file())
         self.assertEqual(len(met), 2)
-        for fault, tries in (("invalid reference: origin/main", 1), ("could not open '.git/worktrees/x/locked' for writing: No such file or directory", 5)):
+        for fault, tries in (("invalid reference: origin/main", 1), ("could not open '.git/worktrees/x/locked' for writing: No such file or directory", 5),
+                             ("failed to read .git/worktrees/x/commondir: No such file or directory", 5)):
             with mock.patch.object(contribute, "git", side_effect=SystemExit(f"contribute: git worktree: fatal: {fault}")) as asked, self.assertRaises(SystemExit):
                 contribute.checkout(self.root / "x", "origin/main")
             self.assertEqual(asked.call_count, tries)
+
+    def test_a_worktree_that_comes_or_goes_beside_it_stops_nothing(self):
+        """git reads the list of all worktrees first, and one that another command is just making has no files yet, which ended a Build."""
+        real, met = contribute.git, []
+        half = "contribute: git worktree: fatal: failed to read .git/worktrees/sdk-mtud7elo/commondir: No such file or directory"
+        def git(folder, *arguments, **more):
+            step = arguments[:2] if arguments[0] == "worktree" else arguments[:1]
+            if step in (("fetch",), ("worktree", "add"), ("worktree", "remove")) and step not in met:
+                met.append(step)
+                raise SystemExit(half)
+            return real(folder, *arguments, **more)
+        with mock.patch.object(contribute, "git", git):
+            folder = self.started("a", "a")
+            contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(sorted(met), [("fetch",), ("worktree", "add"), ("worktree", "remove")])
+        self.assertFalse(folder.exists())
 
     def test_two_at_once_both_arrive(self):
         """Both are proven and built side by side: only the push takes turns, and whoever comes second builds once more."""
