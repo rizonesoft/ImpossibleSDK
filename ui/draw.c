@@ -782,3 +782,17 @@ void im_draw_alpha_mask(im_surface *surface, im_rect dst_rect, const uint8_t *al
         row_v_q30 += dv_dy_q30;
     }
 }
+
+uint32_t im_text_ink(const im_surface *surface, uint32_t argb, bool enabled) {
+    if (surface->palette.theme != IM_CONTRAST) return argb;
+    return surface->palette.slot[enabled ? IM_SLOT_COLOR_WINDOW_TEXT : IM_SLOT_COLOR_DISABLED_TEXT];
+}
+
+void im_text_plate(im_surface *surface, im_rect text) {
+    if (surface->palette.theme != IM_CONTRAST) return;
+    text.left &= ~(IM_ONE - 1);
+    text.top &= ~(IM_ONE - 1);
+    text.right = (text.right + IM_ONE - 1) & ~(IM_ONE - 1);
+    text.bottom = (text.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
+    im_fill_argb(surface, text, (im_radii){0}, surface->palette.slot[IM_SLOT_COLOR_WINDOW]);
+}

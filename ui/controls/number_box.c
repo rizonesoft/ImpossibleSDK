@@ -476,9 +476,12 @@ bool im_number_box_next_delay_ms(const im_number_box *nb, uint32_t now_ms, uint3
 
 /* ---- Paint. ---- */
 
-static void draw_glyph(const im_number_box *nb, im_surface *surface, im_icon_id icon, im_rect in, im_fixed size, uint32_t argb) {
+static void draw_glyph(const im_number_box *nb, im_surface *surface, im_icon_id icon, im_rect in, im_fixed size, uint32_t argb, bool enabled) {
     const im_fixed x = in.left + (in.right - in.left - size) / 2, y = in.top + (in.bottom - in.top - size) / 2;
-    (void)im_icon_draw(surface, nb->text.alloc, icon, IM_ICON_REGULAR, (im_rect){x, y, x + size, y + size}, argb, argb, false);
+    const im_rect at = {x, y, x + size, y + size};
+    const uint32_t ink = im_text_ink(surface, argb, enabled); /* WinUI's sign is a letter of its symbol font */
+    im_text_plate(surface, px_rect(at, surface->scale));
+    (void)im_icon_draw(surface, nb->text.alloc, icon, IM_ICON_REGULAR, at, ink, ink, false);
 }
 
 static void draw_button(const im_number_box *nb, im_surface *surface, const im_button *btn, im_rect at, const im_fixed *edge, im_fixed glyph, uint32_t now_ms) {
@@ -498,9 +501,12 @@ static void draw_button(const im_number_box *nb, im_surface *surface, const im_b
         const im_fixed v = edge[rtl && !(i & 1) ? 2 - i : i];
         e[i] = v > 0 && whole(scaled(v, scale)) < IM_ONE ? IM_ONE : whole(scaled(v, scale));
     }
-    if (fill >> 24) im_fill_argb(surface, (im_rect){px.left + e[0], px.top + e[1], px.right - e[2], px.bottom - e[3]}, im_grow(round, -(e[1] / 2)), fill);
+    /* The ground of a button beside the text ends where its border begins. In the pop-up it lies under all of the border, which only a contrast
+       theme has and which nobody sees there. */
+    const bool under = nb->buttons != IM_NUMBER_BUTTONS_INLINE;
+    if (fill >> 24) im_fill_argb(surface, under ? px : (im_rect){px.left + e[0], px.top + e[1], px.right - e[2], px.bottom - e[3]}, under ? round : im_grow(round, -(e[1] / 2)), fill);
     if (line >> 24 && (e[0] || e[1] || e[2] || e[3])) im_stroke_edges_argb(surface, px, round, e[0], e[1], e[2], e[3], line);
-    draw_glyph(nb, surface, btn == &nb->up ? IM_ICON_CHEVRON_UP : IM_ICON_CHEVRON_DOWN, at, glyph, ink);
+    draw_glyph(nb, surface, btn == &nb->up ? IM_ICON_CHEVRON_UP : IM_ICON_CHEVRON_DOWN, at, glyph, ink, im_button_is_enabled(btn));
 }
 
 void im_number_box_draw(im_number_box *nb, im_surface *surface, uint32_t now_ms) {
@@ -513,7 +519,7 @@ void im_number_box_draw(im_number_box *nb, im_surface *surface, uint32_t now_ms)
         draw_button(nb, surface, &nb->down, nb->parts.down, edge, glyph, now_ms);
     } else if (nb->buttons == IM_NUMBER_BUTTONS_COMPACT) {
         draw_glyph(nb, surface, IM_ICON_EXPLORE_CONTENT, nb->parts.indicator, INDICATOR,
-                   im_brush_over(&surface->palette, IM_BRUSH_NumberBoxPopupIndicatorForeground, 0, IM_ONE, surface->scale));
+                   im_brush_over(&surface->palette, IM_BRUSH_NumberBoxPopupIndicatorForeground, 0, IM_ONE, surface->scale), true);
     }
 }
 

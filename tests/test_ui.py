@@ -2268,6 +2268,7 @@ class TemplateCompiler(unittest.TestCase):
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
             "Path": "using:Microsoft.UI.Xaml.Shapes",
+            "Popup": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Geometry": "using:Microsoft.UI.Xaml.Media",
             "RectangleGeometry": "using:Microsoft.UI.Xaml.Media",
             "Transform": "using:Microsoft.UI.Xaml.Media",
@@ -3630,7 +3631,7 @@ class ReferenceHarness(unittest.TestCase):
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
                                "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
-                               "CalendarViewDayItem", "TextBlock")
+                               "CalendarViewDayItem", "TextBlock", "NumberBox")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -11292,7 +11293,7 @@ class HostEngineInterface(unittest.TestCase):
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
             "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
-            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
+            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c", "number.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
             "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
@@ -11701,7 +11702,7 @@ class ControlsContractTests(unittest.TestCase):
             for ui_hdr in (ROOT / "ui").glob("*.h"):
                 shutil.copy2(ui_hdr, tr / "ui" / ui_hdr.name)
             shutil.copy2(ROOT / "ui" / "template_data.c", tr / "ui" / "template_data.c")
-            for peer_c in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c"):
+            for peer_c in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c"):
                 shutil.copy2(ROOT / "ui" / peer_c, tr / "ui" / peer_c)
 
             r_new = subprocess.run(
@@ -11888,7 +11889,7 @@ class ControlsContractTests(unittest.TestCase):
                     'im_sample_widget_init(&ctl); return (ctl.visual_state == 0 && ctl.activated_count == 0) ? 0 : 1; }\n',
                     encoding="utf-8",
                 )
-                peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c")]
+                peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c")]
                 r_ic = subprocess.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ic.returncode, 0, r_ic.stdout + r_ic.stderr)

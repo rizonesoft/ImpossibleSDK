@@ -262,6 +262,17 @@ class TestControlTextBox(unittest.TestCase):
             box("time", 600)
             self.assertAlmostEqual(box.across, stood, delta=60)  # it stops with the button
 
+    def test_a_contrast_theme_has_a_plate_under_the_sign_that_clears(self):
+        """As WinUI has it under every letter: here the sign, 12 units large, of a button that is held and so has the colour of what is chosen."""
+        with self.box(WORDS) as box:
+            box.at("move", 404, 16), box.at("down", 404, 16), box("time", 400)
+            rows = [[p & 0xFFFFFF for p in row] for row in box.picture(self.file, 2)]
+            self.assertEqual(rows[TOP + 16][LEFT + 390], 0x8EE3F0)
+            sign = [p for row in rows[TOP + 10:TOP + 22] for p in row[LEFT + 396:LEFT + 408]]
+            self.assertEqual({p for p in sign if p & 255 != p >> 8 & 255}, set())
+            self.assertGreater(sign.count(0x202020), 40)
+            self.assertGreater(max(sign), 0xD0D0D0)
+
     def test_the_button_that_clears(self):
         with self.box(WORDS) as box:
             self.assertTrue(box.clear)

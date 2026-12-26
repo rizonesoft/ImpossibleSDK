@@ -1058,6 +1058,7 @@ OWNER_NAMESPACE = {
     "Shape": "using:Microsoft.UI.Xaml.Shapes",
     "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
     "Path": "using:Microsoft.UI.Xaml.Shapes",
+    "Popup": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "Geometry": "using:Microsoft.UI.Xaml.Media",
     "RectangleGeometry": "using:Microsoft.UI.Xaml.Media",
     "Transform": "using:Microsoft.UI.Xaml.Media",

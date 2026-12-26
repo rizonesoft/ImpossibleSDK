@@ -2,7 +2,6 @@
 import json
 import pathlib
 import random
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +9,7 @@ from decimal import ROUND_FLOOR, Context, Decimal, localcontext
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import private_desktop
 from test_control_scroll_view import built
 
 TRACE = {case["name"]: case for case in json.loads((ROOT / "reference/number_trace.json").read_text(encoding="utf-8"))["cases"]}
@@ -66,7 +66,7 @@ class Numbers:
         self.lines.append(" ".join([word, *(v.encode().hex() if word in ("read", "sum") else str(v) for v in values)]))
 
     def answers(self):
-        done = subprocess.run([self.exe], input="".join(line + "\n" for line in self.lines), capture_output=True, text=True, timeout=60)
+        done = private_desktop.run([str(self.exe)], input="".join(line + "\n" for line in self.lines), capture_output=True, text=True, timeout=300)
         assert done.returncode == 0, f"the driver ended with {done.returncode}"
         self.lines = []
         return [self.answer(line) for line in done.stdout.splitlines()]
@@ -182,7 +182,7 @@ class Number(unittest.TestCase):
                 a, p = chance.randrange(-2 ** 31, 2 ** 31), 0
             numbers.ask("do", op, a, p, b, q)
             asked.append((op, a, p, b, q))
-        done = subprocess.run([self.exe], input="".join(line + "\n" for line in numbers.lines), capture_output=True, text=True, timeout=60)
+        done = private_desktop.run([str(self.exe)], input="".join(line + "\n" for line in numbers.lines), capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0)
         with localcontext(Context(prec=200)):
             for (op, a, p, b, q), line in zip(asked, done.stdout.splitlines(), strict=True):

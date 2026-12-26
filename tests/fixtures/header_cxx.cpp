@@ -71,6 +71,7 @@
 #include "gesture.h"
 #include "glyphs.h"
 #include "gpos.h"
+#include "number.h"
 #include "paragraph.h"
 #include "caret.h"
 #include "gradient.h"
