@@ -232,7 +232,11 @@ struct im_navigation_view {
     im_engine_state buttons[4]; /* back, toggle, search button, overflow */
     im_engine_state left, top, rest, gear, heading, ruler, view; /* one of each kind, which takes the state of the entry that is drawn */
     im_shadow_cache shadow;
-    im_tooltip *tip;           /* the program's, for the names in a closed compact pane; or NULL */
+    im_tooltip *tip;           /* or NULL */
+    im_nav_part tip_part;      /* what it is about */
+    uint32_t tip_id;
+    bool tip_shut;             /* a press or Escape closed it, until something else is under the pointer or has the focus */
+    bool by_focus;             /* the focus moved after the pointer */
 
     im_peer_tree *peer_tree;
     im_peer_id peer_id, part_peers[IM_NAV_PART_PAGE], pane_peer, title_peer, list_peers[IM_NAV_LISTS];
@@ -268,6 +272,10 @@ bool im_navigation_view_set_places(im_navigation_view *ctl, const im_nav_places 
 /* What the view says by itself, in the language of the program: `words` has IM_NAV_WORDS of them, by their numbers, and NULL is the English one.
    They are copied by nobody and have to stay. */
 void im_navigation_view_set_words(im_navigation_view *ctl, const char *const *words, uint32_t now_ms);
+
+/* Give the view a tooltip, or none with NULL: for the names of the buttons, and those of the entries in a closed compact pane, which shows only
+   pictures. The program owns it and keeps it until the view has another one or is gone. The view fills it, opens it, draws it and closes it. */
+void im_navigation_view_set_tooltip(im_navigation_view *ctl, im_tooltip *tip, uint32_t now_ms);
 
 /* Which of its own buttons the view shows, and whether there is a way back. */
 void im_navigation_view_set_buttons(im_navigation_view *ctl, bool back, bool back_enabled, bool toggle, bool settings, uint32_t now_ms);

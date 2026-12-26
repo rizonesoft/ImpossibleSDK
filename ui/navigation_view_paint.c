@@ -50,21 +50,6 @@ static im_fixed shown_by(const im_surface *s, im_fixed opacity) {
     return opacity >= IM_ONE || s->palette.theme == IM_CONTRAST ? IM_ONE : opacity;
 }
 
-/* In a contrast theme Windows draws text in the colour of text, or of text that is disabled, whatever the control asked for, on a plate of the
-   window's colour (Application.HighContrastAdjustment). Symbols of a font are text too, and moving symbols are not. */
-static uint32_t adjusted(const im_surface *s, uint32_t ink, bool enabled) {
-    return s->palette.theme == IM_CONTRAST ? s->palette.slot[enabled ? IM_SLOT_COLOR_WINDOW_TEXT : IM_SLOT_COLOR_DISABLED_TEXT] : ink;
-}
-
-static void draw_plate(im_surface *s, im_rect r) {
-    if (s->palette.theme != IM_CONTRAST) return;
-    r.left &= ~(IM_ONE - 1);
-    r.top &= ~(IM_ONE - 1);
-    r.right = (r.right + IM_ONE - 1) & ~(IM_ONE - 1);
-    r.bottom = (r.bottom + IM_ONE - 1) & ~(IM_ONE - 1);
-    im_fill_argb(s, r, (im_radii){0}, s->palette.slot[IM_SLOT_COLOR_WINDOW]);
-}
-
 static im_radii round_by(im_fixed r) { return (im_radii){r, r, r, r}; }
 static im_rect grown(im_rect r, im_fixed by) { return (im_rect){r.left - by, r.top - by, r.right + by, r.bottom + by}; }
 static im_fixed corner(const im_surface *s, enum im_value_id id) { return device(*im_value(&s->palette, id), s->scale); }
@@ -96,7 +81,7 @@ static bool write_line(const nav_paint *p, im_rect box, im_fixed y, bool semibol
     const int64_t top = (int64_t)box.top + y + (((box.bottom - box.top - high) / 2 + IM_ONE / 2) & ~(int64_t)(IM_ONE - 1));
     if (para.line_count) {
         const im_fixed from = (im_fixed)(box.left + para.lines[0].x);
-        draw_plate(s, (im_rect){from, (im_fixed)top, (im_fixed)(from + para.lines[0].width), (im_fixed)(top + para.height)});
+        im_text_plate(s, (im_rect){from, (im_fixed)top, (im_fixed)(from + para.lines[0].width), (im_fixed)(top + para.height)});
     }
     const bool ok = im_paragraph_draw(s, p->ctl->alloc, &para, box.left, top);
     im_paragraph_destroy(&para);
@@ -108,8 +93,10 @@ static bool draw_icon(const nav_paint *p, im_icon_id icon, im_rect in, im_fixed 
     const im_fixed size = snapped(device(units, p->s->scale)), x = snapped(in.left + (in.right - in.left - size) / 2), y = snapped(in.top + (in.bottom - in.top - size) / 2);
     const im_rect at = {x, y, x + size, y + size};
     if (!(ink >> 24) || in.right <= in.left) return true;
-    if (text) draw_plate(p->s, at);
-    return im_icon_draw(p->s, p->ctl->alloc, icon, IM_ICON_REGULAR, at, ink, ink, p->ctl->flow_rtl);
+    if (text) im_text_plate(p->s, at);
+    im_surface whole = *p->s; /* the place is in pixels already */
+    whole.scale = IM_ONE;
+    return im_icon_draw(&whole, p->ctl->alloc, icon, IM_ICON_REGULAR, at, ink, ink, p->ctl->flow_rtl);
 }
 
 /* A letter in place of a symbol: WinUI fits the line of a font into the 16 units of the symbol. */
@@ -154,7 +141,7 @@ static bool draw_button(const nav_paint *p, int i, im_rect at) {
     im_fill_argb(s, r, part == IM_NAV_PART_OVERFLOW ? (im_radii){0} : round_by(corner(s, IM_VALUE_ControlCornerRadius)),
                  im_engine_states_sample_color(sm, kinds[i].plate, "Background", p->now_ms, ink_of(s, rest)));
     uint32_t ink = im_engine_states_sample_color(sm, kinds[i].icon, "Foreground", p->now_ms, ink_of(s, text));
-    if (kinds[i].text) ink = adjusted(s, ink, enabled);
+    if (kinds[i].text) ink = im_text_ink(s, ink, enabled);
     if (!draw_icon(p, kinds[i].glyph, own_pixels(p, glyph), DIP(16), ink, kinds[i].text)) return false;
     if (ctl->has_focus && ctl->focus_seen && ctl->focus == part) focus_ring(s, r, part == IM_NAV_PART_SEARCH_BUTTON ? DIP(4) : 0);
     return true;
@@ -183,7 +170,7 @@ static bool draw_header(const nav_paint *p, const im_nav_item *it, const im_nav_
         opacity = shown_by(s, im_engine_states_sample_fixed(&ctl->heading, "HeaderText", "Opacity", p->now_ms, IM_ONE));
     }
     im_rect box = own_pixels(p, (im_rect){at->text.left, at->row.top, at->text.right, at->row.bottom});
-    const uint32_t ink = adjusted(s, ink_of(s, IM_BRUSH_TextFillColorPrimaryBrush), true);
+    const uint32_t ink = im_text_ink(s, ink_of(s, IM_BRUSH_TextFillColorPrimaryBrush), true);
     return write_line(p, box, 0, true, 0, false, it->text, faded(ink, opacity));
 }
 
@@ -208,24 +195,23 @@ static bool draw_item(const nav_paint *p, int list, int32_t row) {
     const im_fixed opacity = shown_by(s, im_engine_states_sample_fixed(sm, "LayoutRoot", "Opacity", p->now_ms, IM_ONE)), radius = top && !wide ? 0 : corner(s, IM_VALUE_ControlCornerRadius);
     const im_rect plate = own_pixels(p, at.plate);
     im_fill_argb(s, plate, round_by(radius), faded(im_engine_states_sample_color(sm, "LayoutRoot", "Background", p->now_ms, ink_of(s, IM_BRUSH_NavigationViewItemBackground)), opacity));
-    if (wide) im_fill_argb(s, plate, round_by(radius), im_engine_states_sample_color(sm, "PointerRectangle", "Fill", p->now_ms, 0u));
     const uint32_t rest = ink_of(s, wide || top ? IM_BRUSH_TopNavigationViewItemForeground : IM_BRUSH_NavigationViewItemForeground);
-    const uint32_t symbol = faded(adjusted(s, im_engine_states_sample_color(sm, "Icon", "Foreground", p->now_ms, rest), enabled), opacity);
+    const uint32_t symbol = faded(im_text_ink(s, im_engine_states_sample_color(sm, "Icon", "Foreground", p->now_ms, rest), enabled), opacity);
     bool ok = true;
     if (!empty(at.icon)) ok = it->letter ? draw_letter(p, it->letter, own_pixels(p, at.icon), symbol) : draw_icon(p, it->icon, own_pixels(p, at.icon), DIP(16), symbol, true);
     if (ok && !empty(at.text)) {
         const im_rect box = own_pixels(p, (im_rect){at.text.left, at.plate.top, at.text.right, at.plate.bottom});
-        ok = write_line(p, box, 0, false, 0, false, it->text, faded(adjusted(s, im_engine_states_sample_color(sm, "ContentPresenter", "Foreground", p->now_ms, rest), enabled), opacity));
+        ok = write_line(p, box, 0, false, 0, false, it->text, faded(im_text_ink(s, im_engine_states_sample_color(sm, "ContentPresenter", "Foreground", p->now_ms, rest), enabled), opacity));
     }
     if (ok && !empty(at.chevron)) {
         (void)im_engine_states_go_to(sm, chevrons[state][it->expanded], p->now_ms);
+        /* WinUI's is a moving symbol and no letter: in a contrast theme it has the colour of its state and nothing behind it. */
         const uint32_t ink = im_engine_states_sample_color(sm, "ExpandCollapseChevronIcon", "Foreground", p->now_ms, ink_of(s, IM_BRUSH_NavigationViewItemForeground));
         im_rect in = at.chevron;
         if (top && !wide) in.right -= DIP(8); /* TopNavigationViewItemOnOverflowExpandChevronPadding */
         ok = draw_icon(p, it->expanded ? IM_ICON_CHEVRON_UP_SMALL : IM_ICON_CHEVRON_DOWN_SMALL, own_pixels(p, in), DIP(12), faded(ink, opacity), false);
     }
     if (ok && !empty(at.badge)) ok = im_info_badge_draw(it->badge, s);
-    if (ctl->has_focus && ctl->focus_seen && ctl->focus == IM_NAV_PART_ITEM && ctl->focus_item == i) focus_ring(s, plate, 0);
     return ok;
 }
 
@@ -277,6 +263,8 @@ static bool draw_list(const nav_paint *p, int list) {
     for (int32_t r = first; r <= last && ok; r++) ok = draw_item(p, list, r);
     ok = draw_mark(p, list, true) && ok;
     ok = draw_mark(p, list, false) && ok;
+    for (int32_t r = first; r <= last && ctl->has_focus && ctl->focus_seen && ctl->focus == IM_NAV_PART_ITEM; r++)
+        if (ctl->lists[list].rows[r] == ctl->focus_item) focus_ring(s, own_pixels(p, im_nav_row_parts(ctl, list, r).plate), 0);
     if (scrolls) {
         im_layer_pop_clip(s->layers);
         ok = im_scroll_pane_end(&ctl->lists[list].scroll, s, ctl->alloc, false, p->now_ms) && ok;
@@ -306,7 +294,7 @@ static bool draw_title(const nav_paint *p) {
     const im_rect at = p->ctl->parts.title;
     if (empty(at)) return true;
     const uint32_t ink = im_engine_states_sample_color(&p->ctl->buttons[1], "ContentPresenter", "Foreground", p->now_ms, ink_of(p->s, IM_BRUSH_NavigationViewItemForeground));
-    return write_line(p, own_pixels(p, at), -line_width(p->s, IM_ONE), true, 0, false, p->ctl->title, adjusted(p->s, ink, p->ctl->is_enabled));
+    return write_line(p, own_pixels(p, at), -line_width(p->s, IM_ONE), true, 0, false, p->ctl->title, im_text_ink(p->s, ink, p->ctl->is_enabled));
 }
 
 static void draw_page(const nav_paint *p) {
@@ -410,7 +398,8 @@ static bool draw_over_page(const nav_paint *p) {
     im_fill_argb(s, (im_rect){body.left + one, body.top + one, body.right - one, body.bottom - one}, corners, ink_of(s, IM_BRUSH_NavigationViewDefaultPaneBackground));
     im_stroke_argb(s, body, corners, one, ink_of(s, IM_BRUSH_NavigationViewItemSeparatorForeground));
     im_layer_pop_clip(s->layers);
-    return moved(p, slide, clip, draw_pane) && moved(p, slide, clip, draw_title) && ok;
+    /* The title stands in the button of the pane, whose ground a contrast theme fills. */
+    return moved(p, slide, clip, draw_pane) && draw_buttons(p) && moved(p, slide, clip, draw_title) && ok;
 }
 
 static bool draw_flyout(const nav_paint *p) {
@@ -432,8 +421,10 @@ bool im_navigation_view_draw_over(im_navigation_view *ctl, im_surface *surface, 
     bool ok = true;
     if (pane_over(ctl, now_ms) && !empty(all)) {
         if (!im_layer_push_clip_rect(surface->layers, all)) return false;
-        ok = draw_over_page(&p) && draw_buttons(&p);
+        ok = draw_over_page(&p);
         im_layer_pop_clip(surface->layers);
     }
-    return draw_flyout(&p) && ok;
+    ok = draw_flyout(&p) && ok;
+    if (ctl->tip) im_tooltip_paint(ctl->tip, surface, now_ms);
+    return ok;
 }

@@ -589,7 +589,7 @@ static bool focus_on(im_navigation_view *ctl, im_nav_part part, int32_t item, bo
     ctl->has_focus = true;
     ctl->focus = part;
     ctl->focus_item = part == IM_NAV_PART_ITEM ? item : -1;
-    ctl->focus_seen = seen;
+    ctl->focus_seen = ctl->by_focus = seen;
     if (part != IM_NAV_PART_PAGE && part != IM_NAV_PART_NONE) {
         ctl->pane_part = part;
         ctl->pane_item = ctl->focus_item;
@@ -1000,6 +1000,70 @@ static bool settle_badges(im_navigation_view *ctl) {
     return true;
 }
 
+/* What the tooltip says of a part, or NULL. */
+static const char *tip_text(const im_navigation_view *ctl, im_nav_part part, int32_t i) {
+    if (part == IM_NAV_PART_ITEM) {
+        if (i < 0 || !focusable(ctl, i)) return NULL;
+        if (ctl->items[i].id == IM_NAV_SETTINGS) return im_nav_top(ctl) || !ctl->open ? im_nav_word(ctl, IM_NAV_WORD_SETTINGS) : NULL;
+        int list;
+        return im_nav_narrow(ctl) && im_nav_where(ctl, i, &list, NULL) && list != IM_NAV_FLYOUT ? ctl->items[i].text : NULL;
+    }
+    if (!im_nav_part_on(ctl, part)) return NULL;
+    return part == IM_NAV_PART_BACK ? im_nav_word(ctl, IM_NAV_WORD_BACK) : part == IM_NAV_PART_TOGGLE ? im_nav_word(ctl, ctl->open ? IM_NAV_WORD_CLOSE : IM_NAV_WORD_OPEN)
+         : part == IM_NAV_PART_SEARCH_BUTTON ? im_nav_word(ctl, IM_NAV_WORD_SEARCH) : part == IM_NAV_PART_OVERFLOW ? im_nav_word(ctl, IM_NAV_WORD_MORE) : NULL;
+}
+
+/* Take the text out of the tooltip: it belongs to somebody who may take it away. */
+static void empty_tip(im_navigation_view *ctl, uint32_t now_ms) {
+    if (!ctl->tip) return;
+    (void)im_tooltip_on_pointer_press(ctl->tip, now_ms);
+    im_tooltip_set_text(ctl->tip, ctl->fonts.body, NULL, 0);
+    ctl->tip_part = IM_NAV_PART_NONE;
+    ctl->tip_id = 0;
+}
+
+/* One tooltip is enough for the view: it goes along with the pointer or the focus, whichever moved last. */
+static void settle_tip(im_navigation_view *ctl, uint32_t now_ms) {
+    im_tooltip *tip = ctl->tip;
+    if (!tip || !ctl->laid_out) return;
+    const bool focus = ctl->by_focus;
+    im_nav_part part = !ctl->is_enabled || (focus && (!ctl->has_focus || !ctl->focus_seen)) || (!focus && !ctl->over) ? IM_NAV_PART_NONE : focus ? ctl->focus : ctl->hot;
+    int32_t i = part == IM_NAV_PART_ITEM ? (focus ? ctl->focus_item : ctl->hot_item) : -1;
+    const uint32_t id = i >= 0 ? ctl->items[i].id : 0;
+    const char *text = tip_text(ctl, part, i);
+    im_rect owner;
+    if (!text || !text[0] || !im_navigation_view_part_rect(ctl, part, id, &owner)) {
+        empty_tip(ctl, now_ms);
+        ctl->tip_shut = false;
+        return;
+    }
+    const bool other = part != ctl->tip_part || id != ctl->tip_id;
+    if (other) {
+        empty_tip(ctl, now_ms);
+        ctl->tip_part = part;
+        ctl->tip_id = id;
+        ctl->tip_shut = false;
+    }
+    tip->owner_rect = owner;
+    tip->work_area = empty(ctl->room) ? ctl->bounds : ctl->room;
+    tip->placement = IM_TOOLTIP_PLACE_MOUSE;
+    im_tooltip_set_rtl(tip, ctl->flow_rtl);
+    im_tooltip_set_text_scale(tip, ctl->text_scale);
+    im_tooltip_set_reduced_motion(tip, ctl->reduced_motion);
+    if (tip->text != text) { /* the button to open the pane is now the one to close it */
+        (void)im_tooltip_on_pointer_press(tip, now_ms);
+        im_tooltip_set_text(tip, ctl->fonts.body, text, length(text));
+    }
+    if (ctl->pressed != IM_NAV_PART_NONE) ctl->tip_shut = true;
+    if (ctl->tip_shut) (void)im_tooltip_on_pointer_press(tip, now_ms);
+    else if (focus) {
+        if (other) (void)im_tooltip_on_owner_focus(tip, true, now_ms);
+    } else {
+        const im_rect at = im_nav_shown(ctl, (im_rect){ctl->over_x, ctl->over_y, ctl->over_x + 1, ctl->over_y + 1});
+        (void)im_tooltip_on_pointer_move(tip, at.left, at.top, now_ms);
+    }
+}
+
 /* The last thing that is done with the view in every call. */
 static void settle(im_navigation_view *ctl, uint32_t now_ms) {
     ctl->clock = now_ms;
@@ -1007,6 +1071,7 @@ static void settle(im_navigation_view *ctl, uint32_t now_ms) {
     follow_mark(ctl, now_ms);
     look_under_pointer(ctl);
     settle_buttons(ctl, now_ms);
+    settle_tip(ctl, now_ms);
     if (settle_badges(ctl)) (void)im_nav_sync(ctl);
 }
 
@@ -1298,6 +1363,7 @@ static bool on_pointer(im_navigation_view *ctl, const im_input_event *ev, im_fix
         }
     }
     if (ev->device != IM_DEVICE_TOUCH) {
+        if (x != ctl->over_x || y != ctl->over_y || ev->kind == IM_INPUT_POINTER_DOWN) ctl->by_focus = false;
         ctl->over = ev->kind != IM_INPUT_POINTER_LEAVE && ev->kind != IM_INPUT_POINTER_CANCEL && !(ev->device == IM_DEVICE_PEN && ctl->finger);
         ctl->over_x = x;
         ctl->over_y = y;
@@ -1331,6 +1397,7 @@ bool im_navigation_view_on_event(im_navigation_view *ctl, const im_input_event *
     switch (ev->kind) {
     case IM_INPUT_KEY_DOWN:
     case IM_INPUT_KEY_UP:
+        if (ctl->tip && ev->kind == IM_INPUT_KEY_DOWN && im_tooltip_on_key_down(ctl->tip, ev->key, ev->timestamp_ms)) ctl->tip_shut = true;
         lives = on_key(ctl, ev, &used, ev->timestamp_ms);
         break;
     case IM_INPUT_POINTER_CANCEL:
@@ -1344,6 +1411,7 @@ bool im_navigation_view_on_event(im_navigation_view *ctl, const im_input_event *
     case IM_INPUT_POINTER_WHEEL:
     case IM_INPUT_POINTER_LEAVE:
         lives = on_pointer(ctl, ev, dpi_scale, &used);
+        if (lives && ev->kind == IM_INPUT_POINTER_DOWN) ctl->tip_shut = true;
         break;
     default: return false;
     }
@@ -1392,6 +1460,8 @@ void im_navigation_view_destroy(im_navigation_view *ctl) {
     ctl->ended = NULL;
     ctl->on_event = NULL;
     if (!ctl->alloc.free) return;
+    empty_tip(ctl, ctl->clock);
+    ctl->tip = NULL;
     im_nav_leave_peers(ctl);
     for (int i = 0; i < IM_NAV_LISTS; i++) im_scroll_pane_destroy(&ctl->lists[i].scroll);
     im_shadow_cache_destroy(&ctl->shadow);
@@ -1481,6 +1551,7 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
         }
         last_at = (int32_t)i;
     }
+    empty_tip(ctl, now_ms);
     /* The numbers of what was chosen, expanded and in focus find their entries again. */
     const uint32_t chosen = im_navigation_view_chosen(ctl), focus = im_navigation_view_focused(ctl), pane = ctl->pane_item >= 0 ? ctl->items[ctl->pane_item].id : 0;
     const uint32_t flyout = ctl->flyout >= 0 ? ctl->items[ctl->flyout].id : 0;
@@ -1575,6 +1646,13 @@ bool im_navigation_view_set_places(im_navigation_view *ctl, const im_nav_places 
     ctl->title = title;
     if (arrange(ctl, now_ms) && keep_focus(ctl, now_ms)) settle(ctl, now_ms);
     return true;
+}
+
+void im_navigation_view_set_tooltip(im_navigation_view *ctl, im_tooltip *tip, uint32_t now_ms) {
+    if (!ctl || tip == ctl->tip) return;
+    empty_tip(ctl, now_ms);
+    ctl->tip = tip;
+    settle(ctl, now_ms);
 }
 
 void im_navigation_view_set_buttons(im_navigation_view *ctl, bool back, bool back_enabled, bool toggle, bool settings, uint32_t now_ms) {
@@ -1795,6 +1873,10 @@ bool im_navigation_view_step(im_navigation_view *ctl, uint32_t now_ms) {
         im_nav_watch_begin(ctl, &w);
         settle(ctl, now_ms);
         if (!im_nav_lives(ctl, &w)) return false;
+    }
+    if (ctl->tip) {
+        (void)im_tooltip_step_timers(ctl->tip, now_ms);
+        busy = busy || ctl->tip->is_pending || (ctl->tip->is_open && (!ctl->tip->pointer_over_owner || im_tooltip_open_progress(ctl->tip, now_ms) < IM_ONE));
     }
     return busy || ctl->marking.on || ctl->moving.on;
 }

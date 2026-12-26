@@ -48,6 +48,7 @@ static im_nav_entry entries[20000];
 static size_t entry_count;
 static im_info_badge badges[8];
 static int badge_count;
+static int32_t badge_values[8];
 
 static void on_event(im_navigation_view *ctl, im_nav_event *event, void *ctx) {
     (void)ctx;
@@ -65,6 +66,9 @@ static void on_event(im_navigation_view *ctl, im_nav_event *event, void *ctx) {
 
 static im_peer_tree tree;
 static bool with_peers;
+static im_tooltip tip;
+static im_tooltip_service tips;
+static bool with_tip;
 static uint64_t listener;
 static char said[1 << 15];
 static size_t said_len;
@@ -166,6 +170,7 @@ static void say_rect(const char *name, im_rect r) {
 static void say_all(bool used, bool done) {
     printf("{\"used\": %d, \"done\": %d, \"events\": [%s], \"now\": %u, \"alive\": %d", used, done, events, now, alive);
     if (with_peers) printf(", \"heard\": [%s]", said);
+    if (with_tip) printf(", \"tip\": [\"%s\", %d]", tip.text ? tip.text : "", tip.is_open);
     if (!alive) {
         puts("}");
         return;
@@ -194,6 +199,12 @@ static void say_all(bool used, bool done) {
 
 /* A window of 960 x 680 DIPs with the view in it, on the ground of the theme or one of its own, as the pixels of a file: all of them, or a part that is
    added to what the file has. */
+/* The blue of the Windows where the films were taken, with its own shades. */
+static void blue(im_palette *palette) {
+    im_accent_fill_palette(palette, 0xff0078d4u);
+    palette->slot[IM_SLOT_ACCENT_COLOR_DARK_1] = 0xff0067c0u;
+}
+
 static bool paint(const im_palette *palette, im_fixed scale, const char *path, const char *ground, const int *part) {
     const int width = (int)(960 * (int64_t)scale / IM_ONE), height = (int)(680 * (int64_t)scale / IM_ONE);
     uint32_t *pixels = malloc((size_t)width * (size_t)height * 4u);
@@ -204,7 +215,10 @@ static bool paint(const im_palette *palette, im_fixed scale, const char *path, c
     surface.layers = &layers;
     const uint32_t behind = ground ? (uint32_t)strtoul(ground, NULL, 16) : palette->theme == IM_LIGHT ? 0xfff3f3f3u : palette->theme == IM_DARK ? 0xff202020u : palette->slot[IM_SLOT_COLOR_WINDOW];
     for (int i = 0; i < width * height; i++) pixels[i] = behind;
-    const bool ok = im_navigation_view_draw(&nav, &surface, now) && im_navigation_view_draw_over(&nav, &surface, now) && !layers.frame_count;
+    if (part) im_layer_push_clip_rect(&layers, (im_rect){part[0] * IM_ONE, part[1] * IM_ONE, (part[0] + part[2]) * IM_ONE, (part[1] + part[3]) * IM_ONE});
+    bool ok = im_navigation_view_draw(&nav, &surface, now) && im_navigation_view_draw_over(&nav, &surface, now);
+    if (part) im_layer_pop_clip(&layers);
+    ok = ok && !layers.frame_count;
     FILE *out = path ? fopen(path, part ? "ab" : "wb") : NULL;
     for (int y = 0; out && part && y < part[3]; y++) fwrite(pixels + (part[1] + y) * width + part[0], 4, (size_t)part[2], out);
     if (out && !part) fwrite(pixels, 4, (size_t)width * (size_t)height, out);
@@ -222,7 +236,7 @@ int main(int argc, char **argv) {
     im_rect bounds = {0};
     const im_allocator alloc = {take, again, drop, NULL};
     im_appearance look = {.palette = {.theme = IM_LIGHT}, .text_scale_percent = 100};
-    im_accent_fill_palette(&look.palette, 0xff0078d4u);
+    blue(&look.palette);
     FILE *in = argc > 1 ? fopen(argv[1], "rb") : NULL;
     const size_t size = in ? fread(file, 1, sizeof file, in) : 0;
     if (in) fclose(in);
@@ -266,13 +280,19 @@ int main(int argc, char **argv) {
             if (alive) im_navigation_view_destroy(&nav);
             for (int i = 0; i < badge_count; i++) im_info_badge_destroy(&badges[i]);
             if (with_peers) im_peer_tree_destroy(&tree);
-            with_peers = deaf_end = false;
+            with_peers = deaf_end = with_tip = false;
             if (held) return 2;
             for (size_t i = 0; i < entry_count; i++) free((void *)(uintptr_t)entries[i].text), free((void *)(uintptr_t)entries[i].automation_id);
             entry_count = 0, badge_count = 0;
             alive = done = im_navigation_view_init(&nav, &look.palette, &fonts, alloc);
             nav.on_event = on_event;
             scale = IM_ONE, act_kind = -1;
+        } else if (!strcmp(word, "tips")) {
+            im_tooltip_service_init(&tips);
+            im_tooltip_init(&tip, &look.palette, &tips);
+            im_tooltip_set_allocator(&tip, alloc);
+            with_tip = done = true;
+            im_navigation_view_set_tooltip(&nav, &tip, now);
         } else if (!strcmp(word, "peers")) {
             im_peer_id id;
             with_peers = im_peer_tree_init(&tree, alloc) == IM_PEER_OK && im_peer_add_listener(&tree, heard, NULL, &listener) == IM_PEER_OK;
@@ -295,6 +315,7 @@ int main(int argc, char **argv) {
                                 .text = unhex(w[9]), .automation_id = unhex(w[10])};
             if (NUM(8) >= 0 && badge_count < 8) {
                 const im_info_badge_options options = {.alloc = alloc, .palette = look.palette, .font = &font, .value = (int32_t)NUM(8), .text_scale = 100};
+                badge_values[badge_count] = options.value;
                 e->badge = &badges[badge_count++];
                 im_info_badge_init(e->badge);
                 (void)im_info_badge_update(e->badge, &options, now);
@@ -329,19 +350,18 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "theme")) {
             look.palette = (im_palette){.theme = (im_theme)NUM(1)};
             if (NUM(1) == IM_CONTRAST) im_palette_init_contrast(&look.palette, IM_CONTRAST_AQUATIC, 0xff0078d4u);
-            else im_accent_fill_palette(&look.palette, 0xff0078d4u);
+            else blue(&look.palette);
+            for (int i = 0; i < badge_count; i++) { /* the badges are the program's */
+                const im_info_badge_options options = {.alloc = alloc, .palette = look.palette, .font = &font, .value = badge_values[i], .text_scale = 100};
+                (void)im_info_badge_update(&badges[i], &options, now);
+            }
             im_navigation_view_set_appearance(&nav, &look, now);
         } else if (!strcmp(word, "paint")) done = paint(&look.palette, scale, w[1], w[2], NULL);
         else if (!strcmp(word, "listen")) act_kind = (int)NUM(1), act = (int)NUM(2), act_id = (uint32_t)NUM(3);
         else if (!strcmp(word, "fail")) left = NUM(1) - 1;
-        else if (!strcmp(word, "film")) {
-            /* So many milliseconds, a picture of a part at each: file ms x y width height */
-            const int part[] = {(int)NUM(3), (int)NUM(4), (int)NUM(5), (int)NUM(6)};
-            done = true;
-            for (long ms = NUM(2); ms >= 0 && done; ms--) {
-                done = paint(&look.palette, scale, w[1], "ffffffff", part);
-                if (ms) now++, used = im_navigation_view_step(&nav, now);
-            }
+        else if (!strcmp(word, "film")) { /* a picture of a part, added to a file: file x y width height */
+            const int part[] = {(int)NUM(2), (int)NUM(3), (int)NUM(4), (int)NUM(5)};
+            done = paint(&look.palette, scale, w[1], "ffffffff", part);
         }
         else if (!strcmp(word, "time")) {
             for (const uint32_t end = now + (uint32_t)NUM(1); now < end && alive;) {

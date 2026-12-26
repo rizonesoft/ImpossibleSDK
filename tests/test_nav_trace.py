@@ -444,6 +444,76 @@ def outline(node, depth=0):
     return lines
 
 
+# How long the recorder had filmed before something began to move: the same for all pictures of a film.
+BEGAN = {("moves Left", 3): 74, ("moves Left", 4): 80, ("moves Left", 5): 74, ("moves Left", 6): 70, ("moves Left", 7): 78, ("moves Left", 8): 72, ("moves Left", 10): 60, ("moves Left", 12): 74,
+         ("moves Left", 13): 60, ("moves the pane", 1): 116, ("moves the pane", 2): 92, ("moves the pane", 4): 106, ("moves the pane", 5): 76, ("moves the pane", 7): 80, ("moves the pane", 8): 80,
+         ("moves Top", 2): 74, ("moves Top", 3): 94, ("moves Top", 6): 66, ("moves Top", 7): 74, ("moves the items", 1): 60, ("moves the items", 2): 60}
+# In WinUI the mark of an entry shrinks on its place when the next one comes out of the flyout for the rest, which has no place yet. Ours goes there.
+# The film after it has one picture, from before anything moved.
+NO_FILM = {("moves Top", 4), ("moves Top", 5)}
+FRAME, STEP = 16, 4  # a picture of the recorder is as old as one frame of its display at most, in ms
+
+
+def without_text(line):
+    """A line of the pane or the page without the letters in it, which the recorder's page has and ours not."""
+    line = list(line)
+    dark = [i for i, p in enumerate(line) if p >> 16 == p >> 8 & 255 == p & 255 and p & 255 < 0xe0]
+    for i in sorted({j for i in dark for j in range(i - 2, i + 3)}):
+        if 0 < i < len(line):
+            line[i] = line[i - 1]
+    return line
+
+
+def alone(line, other, levels, far=2):
+    """The pixels of a line that are neither lighter nor darker than all that stands within 2 units of them in the other one: none, when each edge is
+    within 2 units of its place there."""
+    found = 0
+    for i, p in enumerate(line):
+        near = other[max(0, i - far):i + far + 1]
+        found += p != other[i] and any(not min(q >> s & 255 for q in near) - levels <= p >> s & 255 <= max(q >> s & 255 for q in near) + levels for s in (0, 8, 16))
+    return found
+
+
+def page_edge(line):
+    """Where the page of the recorder begins, whose text begins 12 units after its line, or where ours does, which has none."""
+    white = 0
+    for i, p in enumerate(line):
+        if p == 0xffffff:
+            white += 1
+            continue
+        if 10 <= white <= 13 and i > white:
+            return i - white - 1
+        white = 0
+    return line.index(0xf0f0f0)
+
+
+def pane_edge(line):
+    """Where the pane over the page ends: after the last three pixels in a row of its colour, for the shadow may have one of it."""
+    return max((i + 3 for i in range(len(line) - 2) if line[i:i + 3] == [0xf9f9f9] * 3), default=0)
+
+
+def mark_ends(line):
+    """Both ends of each mark on a white strip: where it has half of its strength. WinUI stretches the round ends along with the mark, so their shades say nothing."""
+    ends, i = [], 0
+    ink = [255 - (p >> 16) for p in line] + [0]
+    while i < len(line):
+        n = i
+        while ink[n]:
+            n += 1
+        most = max(ink[i:n], default=0)
+        if most > 40:  # else it has all but faded away
+            strong = [k for k in range(i, n) if 2 * ink[k] >= most]
+            ends += [strong[0], strong[-1] + 1]
+        i = max(n, i + 1)
+    return ends
+
+
+def off(real, pictures):
+    """How far the places in a picture of the recorder are from those in ours, which are a few ms apart: nothing when they lie between two of ours."""
+    return min((max((max(min(a, b) - r, r - max(a, b), 0) for r, a, b in zip(real, one, other)), default=0)
+                for one, other in zip(pictures, pictures[1:] or pictures) if len(one) == len(other) == len(real)), default=999)
+
+
 class NavigationTraceTests(unittest.TestCase):
     alone = "it plays an hour of recorded steps"
 
@@ -451,7 +521,7 @@ class NavigationTraceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.folder.cleanup)
-        cls.exe = built("navigation_view", pathlib.Path(cls.folder.name))
+        cls.exe = built("navigation_view", pathlib.Path(cls.folder.name), flags=["-O2"])
         cls.trace = json.loads((ROOT / "reference" / "nav_trace.json").read_text(encoding="utf-8"))
 
     def differences(self, view, step, real, first):
@@ -534,6 +604,59 @@ class NavigationTraceTests(unittest.TestCase):
                     own["children"].pop()  # the flyout, which the recorder did not look into: it is another window there
                 self.assertEqual(outline(own), outline(step["more"]), f"{case['name']}, step {number}: {step['what']}")
             self.assertEqual(view.close(), 0)
+
+    def test_what_moves_is_where_it_was_in_the_films(self):
+        """The mark of the chosen entry, the pane with its shadow, the page and the entries, at each instant that the recorder saw."""
+        seen = set()
+        with tempfile.TemporaryDirectory() as folder:
+            file = pathlib.Path(folder, "film")
+            for case in (case for case in self.trace["cases"] if case["name"].startswith("moves")):
+                view = View(self.exe)
+                view.start(case["name"])
+                for n, step in enumerate(case["steps"]):
+                    film, key = step.get("more") or {}, (case["name"], n)
+                    if not n:
+                        continue
+                    if "frames" not in film or key in NO_FILM:
+                        view.do(step["what"])
+                        continue
+                    seen.add(key)
+                    shots = [(k, round(one["ms"]) - BEGAN[key] + d) for k, one in enumerate(film["frames"]) if one["ms"] >= BEGAN[key] for d in range(-FRAME, FRAME + 1, STEP)]
+                    own, plain = {}, view.wait
+
+                    def wait(ms):
+                        if ms != 750:
+                            return plain(ms)
+                        at = 0
+                        for k, when in sorted(shots, key=lambda one: one[1]):
+                            if when > at:
+                                plain(when - at)
+                                at = when
+                            file.unlink(missing_ok=True)
+                            self.assertTrue(view("film", file, AT[0] + film["x"], AT[1] + film["y"], film["width"], film["height"])["done"])
+                            own.setdefault(k, []).append([p & 0xffffff for p in memoryview(file.read_bytes()).cast("I")])
+                        plain(max(750 - at, 1))
+                    view.wait = wait
+                    view.do(step["what"])
+                    view.wait = plain
+                    pane = case["name"] == "moves the pane"
+                    for k, pictures in own.items():
+                        real = [int(color, 16) for count, color in film["frames"][k]["runs"] for _ in range(count)]
+                        if pane and "left" in step["what"]:
+                            far = off([page_edge(real)], [[page_edge(one)] for one in pictures])
+                        elif pane and "minimal" in step["what"]:
+                            far = off([pane_edge(real)], [[pane_edge(one)] for one in pictures])
+                        elif pane:
+                            real = without_text(real)
+                            far = min(alone(real, one, 3) + alone(one, real, 3) for one in map(without_text, pictures))
+                        elif case["name"] == "moves Top":
+                            far = off(mark_ends(real), [mark_ends(one) for one in pictures])
+                        else:
+                            far = min(alone(real, one, 40) + alone(one, real, 40) for one in pictures)
+                        with self.subTest(case=case["name"], step=step["what"], ms=film["frames"][k]["ms"]):
+                            self.assertLessEqual(far, 2)
+                self.assertEqual(view.close(), 0)
+        self.assertEqual(seen, set(BEGAN))
 
 
 if __name__ == "__main__":
