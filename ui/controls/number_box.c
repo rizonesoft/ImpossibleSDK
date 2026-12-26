@@ -355,15 +355,17 @@ static bool on_touch(im_number_box *nb, const im_input_event *ev, im_focus_manag
     return point(nb, ev, places, focus, g, now_ms, repaint);
 }
 
-/* The arrows and pages step as the key goes down, Enter and Escape act as it comes up. True when it was used. */
+/* The arrows and pages step as the key goes down, and what an input method composes is taken in first, as in the text box. Enter and
+   Escape act as they come up, and belong to the input method while it composes. True when it was used. */
 static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms, bool *repaint) {
-    if (!nb->text.focused || !usable(nb) || nb->text.composed_len) return false;
+    if (!nb->text.focused || !usable(nb)) return false;
     if (ev->kind == IM_INPUT_KEY_DOWN) {
         const bool small = ev->key == IM_VK_UP || ev->key == IM_VK_DOWN, more = ev->key == IM_VK_UP || ev->key == IM_VK_PRIOR;
         if (!small && ev->key != IM_VK_PRIOR && ev->key != IM_VK_NEXT) return false;
         const im_number by = small ? nb->small_change : nb->large_change;
         (void)step_by(nb, more ? by : minus(by), now_ms);
-    } else if (ev->key == IM_VK_RETURN) (void)validate(nb, now_ms);
+    } else if (nb->text.composed_len) return false;
+    else if (ev->key == IM_VK_RETURN) (void)validate(nb, now_ms);
     else if (ev->key == IM_VK_ESCAPE) (void)write_text(nb, now_ms);
     else return false;
     *repaint = true;

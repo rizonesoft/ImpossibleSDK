@@ -18,10 +18,10 @@ PATTERNS = {"Invoke": 1 << 0, "Value": 1 << 2, "RangeValue": 1 << 3, "Text": 1 <
 
 
 def held(step):
-    """How long the recorder held a button. It let go a little early or late, so a long one lasts until just after the last step that it
-    saw. It saw each step as late as the first one, which comes with the press."""
+    """How long the recorder held a button. So long as it was asked to, less the last millisecond, on which a tick of the clock may
+    fall; and longer where it saw a step later than that. It saw each step as late as the first one, which comes with the press."""
     asked, seen = int(step["what"].split(" ")[1]), [event["ms"] for event in step["events"]]
-    return round(seen[-1] - seen[0]) + 5 if asked > 1000 else asked
+    return max(asked - 1, round(seen[-1] - seen[0]) + 5) if asked > 1000 else asked
 
 
 class NumberTrace(Built):

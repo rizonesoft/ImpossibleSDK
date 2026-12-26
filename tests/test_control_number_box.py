@@ -184,7 +184,7 @@ class Control(Built):
                 box.mouse("@down", x, y)
                 is_ = box.mouse("@up", x, y)
                 self.assertEqual((is_["value"], is_["states"], is_["focused"]), (value, ["Normal"] * 3, 0))
-            self.assertEqual(len(box.hold(True, 1180, "@")["events"]), 16)
+            self.assertEqual(len(box.hold(True, 1200, "@")["events"]), 16)
             box("buttons", COMPACT), box("focus", 1), box.number("value", 5)
             for x, y, value in ((240, 14, 6), (288, 57, 7), (240, 59, 6), (288, 102, 5)):
                 box.mouse("@down", x, y)
@@ -296,8 +296,11 @@ class Control(Built):
 
     def test_an_input_method_keeps_the_keys(self):
         with NumberBox(self.exe) as box:
-            box("value", "5e0"), box("focus", 1), box("compose", hexed("\u4e09"))
-            self.assertEqual((box("key", KEYS["Up"])["used"], box("keyup", KEYS["Enter"])["value"]), (0, 5))
+            box("value", "5e0"), box("focus", 1), box("select", 0, 1), box("compose", hexed("12"))
+            for key in ("Enter", "Escape"):
+                box("key", KEYS[key])
+                self.assertEqual((box("keyup", KEYS[key])["value"], box.is_["events"]), (5, []))
+            self.assertEqual((box("key", KEYS["Up"])["value"], box.is_["used"], box.is_["text"]), (13, 1, "13"))  # as with the wheel
 
     def test_the_user_writes_numbers_in_another_way_now(self):
         german = "form", *map(hexed, (",", ".", "-", ",".join("0123456789"))), 3, 3

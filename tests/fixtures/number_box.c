@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
                 const bool asks = im_number_box_next_delay_ms(&nb, now, &ms);
                 const uint32_t least = now + (asks && ms && ms <= 16u ? ms : 1u), tick = (uint32_t)((((uint64_t)least * 8u + 124u) / 125u * 125u + 7u) / 8u);
                 now = tick < end ? tick : end;
+                if (tick > end) break; /* no frame and no timer between two ticks */
                 paint = im_number_box_step(&nb, now) || paint;
             }
         } else if (!strcmp(word, "form")) {
