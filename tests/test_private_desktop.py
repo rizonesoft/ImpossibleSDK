@@ -176,6 +176,26 @@ class PrivateDesktopPrecedenceTests(unittest.TestCase):
                 self.assertEqual(m_wsl.call_args.kwargs["use_private"], want_private, f"env={env} force={force}")
                 m_lin.assert_not_called()
 
+    def test_a_program_that_has_ended_is_waited_for_until_its_file_can_be_deleted(self):
+        """Windows holds the file of a program for a moment after its end. On 2026-12-26 a folder could not be removed because of that."""
+        answers = [True, True, False]
+        with tempfile.TemporaryDirectory() as folder:
+            program = str(Path(folder) / "ended.exe")
+            self.assertTrue(private_desktop._wait_until_let_go(program, held=lambda _: answers.pop(0)))
+            self.assertEqual(answers, [])
+            self.assertFalse(private_desktop._wait_until_let_go(program, seconds=0, held=lambda _: True))
+        self.assertTrue(private_desktop._wait_until_let_go(sys.executable, held=lambda _: self.fail("this one is not deleted")))
+
+    @unittest.skipUnless(os.name == "nt", "it is Windows that holds the file")
+    def test_a_file_that_is_held_is_seen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / "copy.exe"
+            program.write_bytes(b"x")
+            with open(program, "rb"):
+                self.assertTrue(private_desktop._is_held(str(program)))
+            self.assertFalse(private_desktop._is_held(str(program)))
+            self.assertFalse(private_desktop._is_held(str(program) + ".gone"))
+
     def test_a_sidecar_that_ends_without_a_status_says_why(self):
         for err, want in (("Traceback\nOSError: no memory\n", "OSError: no memory"), (b"OSError: no memory", "OSError: no memory"), (None, "it said nothing"), ("x" * 9000, "x" * 2000)):
             message = private_desktop._sidecar_failure(1, err)

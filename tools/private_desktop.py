@@ -1474,6 +1474,35 @@ def _run_wsl_windows(
                     pass
 
 
+def _is_held(program: str) -> bool:
+    """Whether Windows refuses to delete the file because something has it open. It asks for the right to delete and gives it back at once."""
+    delete, share_all, busy = 0x00010000, 0x7, (5, 32)  # ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION
+    handle = _kernel32.CreateFileW(program, delete, share_all, None, _OPEN_EXISTING, _FILE_ATTRIBUTE_NORMAL, None)
+    if handle in (None, _INVALID_HANDLE_VALUE):
+        return ctypes.get_last_error() in busy
+    _kernel32.CloseHandle(handle)
+    return False
+
+
+def _wait_until_let_go(program: str, seconds: float = 20.0, held=None) -> bool:
+    """Wait until the file of a program that has ended may be deleted, so that a test can remove its folder.
+
+    WORKAROUND: Windows, or its virus scanner, keeps the file of a program open for a moment after the program has ended, and tells nobody
+    when it lets go. Only a program in the folder for temporary files is waited for: no other is deleted after its run."""
+    held = held or _is_held
+    try:
+        if not Path(program).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()):
+            return True
+    except OSError:
+        return True
+    ends = time.monotonic() + seconds
+    while held(program):
+        if time.monotonic() >= ends:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def run(
     cmd: list[str | Path],
     *,
@@ -1503,20 +1532,23 @@ def run(
 
     if os.name == "nt":
         use_private = should_use_private_desktop(env, force_private=force_private)
-        return _run_windows_job(
-            str_cmd,
-            use_private_desktop=use_private,
-            cwd=cwd,
-            env=env,
-            timeout=timeout,
-            input_bytes=in_bytes,
-            capture_output=capture_output,
-            text=text,
-            check=check,
-            startupinfo=startupinfo,
-            max_output_bytes=max_output_bytes,
-            normal_priority=normal_priority,
-        )
+        try:
+            return _run_windows_job(
+                str_cmd,
+                use_private_desktop=use_private,
+                cwd=cwd,
+                env=env,
+                timeout=timeout,
+                input_bytes=in_bytes,
+                capture_output=capture_output,
+                text=text,
+                check=check,
+                startupinfo=startupinfo,
+                max_output_bytes=max_output_bytes,
+                normal_priority=normal_priority,
+            )
+        finally:
+            _wait_until_let_go(str_cmd[0])
     if is_windows_exe(str_cmd[0]) and _is_wsl():
         use_private = should_use_private_desktop(env, force_private=force_private)
         return _run_wsl_windows(
