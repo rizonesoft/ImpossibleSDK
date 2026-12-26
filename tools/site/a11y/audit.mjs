@@ -179,7 +179,7 @@ try {
       await context.close();
     }
 
-  // A list to search in that does not come, or is none, is told, and a reload with a good one finds again.
+  // A list to search in that does not come, or is none, is told, retry retains the query, and Escape/query changes cancel pending requests.
   if (docs) {
     const reader = await browser.newPage(), said = async () => { await reader.fill('#q', entry.t); await reader.waitForSelector('#results li', {timeout: 5000}); return reader.innerText('#results'); };
     reader.on('pageerror', error => faults.push(`with a broken list to search in: ${error.message}`));
@@ -188,10 +188,28 @@ try {
       await reader.goto(`${base}/${sample}`);
       const text = await said().catch(() => 'nothing');
       if (!text.includes('could not be loaded')) faults.push(`a broken list to search in: ${text.slice(0, 60)} is shown`);
+      if (!await reader.locator('#q-retry').isVisible()) faults.push('a broken list to search in: retry button is not visible');
       await reader.unroute('**/search.json');
     }
-    await reader.reload();
-    if (!(await said().catch(() => 'nothing')).includes(entry.t)) faults.push('a list that is there again is not searched');
+    // Recover via #q-retry without reloading, retaining the typed query.
+    await reader.click('#q-retry');
+    await reader.waitForFunction(() => document.querySelector('#results')?.innerText?.includes(document.querySelector('#q').value), null, {timeout: 5000})
+      .catch(() => faults.push('retry button did not recover search without reloading'));
+    if (!await reader.locator('#q').inputValue()) faults.push('retry button cleared the query');
+    // Delayed response dismissed with Escape must not populate results or announcements.
+    let release;
+    await reader.route('**/search.json', route => new Promise(resolve => { release = () => route.continue().then(resolve).catch(resolve); }));
+    await reader.goto(`${base}/${sample}`);
+    await reader.keyboard.press('Control+k');
+    await reader.keyboard.type(entry.t);
+    await reader.waitForFunction(() => document.querySelector('#q-status')?.textContent.includes('Searching'), null, {timeout: 3000})
+      .catch(() => faults.push('loading search status was not announced'));
+    await reader.keyboard.press('Escape');
+    if (release) await release();
+    await reader.waitForTimeout(150);
+    if (!await reader.evaluate(() => document.querySelector('#results').hidden)) faults.push('dismissed pending search still opened results');
+    if (await reader.evaluate(() => document.querySelector('#q-status')?.textContent || '')) faults.push('dismissed pending search kept status announcement');
+    await reader.unroute('**/search.json');
     await reader.close();
   }
 
@@ -216,8 +234,42 @@ try {
     if (!await page.evaluate(() => getSelection().toString().trim() === document.querySelector('.code code').innerText.trim())) faults.push(`${path}: something else than the code is selected`);
     if (++copied === 2) break;
   }
-  if (!copied && !program) faults.push('no page has code to copy');
+  if (!copied) faults.push('no page has code to copy');
   await context.close();
+
+  // Clipboard success read-back on a page with code.
+  const copyCtx = await browser.newContext({viewport: {width: 1440, height: 900}});
+  await copyCtx.addInitScript(() => {
+    window.__copiedText = null;
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => { window.__copiedText = text; return Promise.resolve(); }}});
+  });
+  const copyPage = await copyCtx.newPage();
+  await copyPage.goto(`${base}/index.html`);
+  const copyBtn = copyPage.locator('.code .copy').first();
+  if (await copyBtn.count()) {
+    await copyBtn.click();
+    await copyPage.waitForFunction(b => b.textContent === 'Copied', await copyBtn.elementHandle(), {timeout: 3000})
+      .catch(() => faults.push('index.html: copy button did not confirm Copied'));
+    const match = await copyPage.evaluate(() => window.__copiedText === document.querySelector('.code code').textContent);
+    if (!match) faults.push('index.html: clipboard text did not match code block');
+  }
+  await copyCtx.close();
+
+  // Blocked app.js with a conflicting saved theme must fall back to the system theme on home and doc pages.
+  const systemCtx = await browser.newContext({colorScheme: 'light', viewport: {width: 1440, height: 900}});
+  await systemCtx.addInitScript(() => { try { localStorage.setItem('im-theme', 'dark'); } catch {} });
+  const systemPage = await systemCtx.newPage();
+  await systemPage.route('**/app.js', route => route.abort());
+  const lightCtx = await browser.newContext({colorScheme: 'light', viewport: {width: 1440, height: 900}});
+  const lightPage = await lightCtx.newPage();
+  for (const path of new Set(['index.html', sample])) {
+    await lightPage.goto(`${base}/${path}`);
+    const expectedLight = await ground(lightPage);
+    await systemPage.goto(`${base}/${path}`);
+    if (await ground(systemPage) !== expectedLight) faults.push(`${path}: blocked app.js stayed on saved dark theme instead of light system theme`);
+  }
+  await lightCtx.close();
+  await systemCtx.close();
 
   // Without scripts every page can be read, the way to the others is there, and nothing is shown that would do nothing.
   for (const width of [390, 1440]) for (const [without, answer] of [['without scripts'], ['its script not loaded', route => route.abort()], ['its script empty', route => route.fulfill({contentType: 'text/javascript', body: ''})],
@@ -227,7 +279,7 @@ try {
     for (const path of pages) {
       await still.goto(`${base}/${path}`);
       if (!await still.locator('header .links a').first().isVisible()) faults.push(`${path}, ${width} wide, ${without}: the menu cannot be reached`);
-      for (const dead of ['#theme', '#menu', '#q', '.copy']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
+      for (const dead of ['#theme', '#menu', '#q', '.copy', '#q-retry']) if (await still.locator(`${dead}:visible`).count()) faults.push(`${path}, ${width} wide, ${without}: ${dead} is shown and does nothing`);
     }
     await plain.close();
   }

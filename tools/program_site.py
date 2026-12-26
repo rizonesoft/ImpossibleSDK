@@ -105,8 +105,9 @@ class Site:
         nav = "".join(f'<a href="{html.escape(href)}"{f""" title="{html.escape(title)}" """.rstrip() if title else ""}{" aria-current=true" if on else ""}>{clean(text)}</a>'
                       for href, text, title, on in links)
         search = ('<div class="search"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search docs" autocomplete="off" role="combobox" '
-                  'aria-expanded="false" aria-controls="results" aria-autocomplete="list"><kbd aria-hidden="true">/</kbd><ul id="results" class="results" role="listbox" '
-                  'aria-label="Search results" hidden></ul></div>') if self.docs else ""
+                  'aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-keyshortcuts="/ Control+k Meta+k"><kbd aria-hidden="true">/</kbd>'
+                  '<span id="q-status" class="sr" role="status" aria-live="polite"></span><button id="q-retry" class="retry" type="button" hidden>Retry search</button>'
+                  '<ul id="results" class="results" role="listbox" aria-label="Search results" hidden></ul></div>') if self.docs else ""
         return self.fill("header.html", base=base, label=clean(self.fact["label"]), nav=nav, search=search).rstrip("\n")
 
     def footer(self):
@@ -121,7 +122,7 @@ class Site:
         for theme_name, kind in (("light", "day"), ("dark", "night")):
             name = f"img/{shot['name']}-{theme_name}.png"
             path = self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png"
-            if not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
+            if not self.own(f"docs/screenshots/{shot['name']}-{theme_name}.png"):
                 self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: missing, and a page shows it")
                 continue
             self.files[name] = path.read_bytes()
@@ -138,9 +139,14 @@ class Site:
     def home(self, get, build):
         fact = self.fact
         shots = [self.shot(s, first=not i) for i, s in enumerate(fact["screenshots"])]
+        has_building = any(d["name"] == "building" for d in self.docs)
         actions = [(f"{fact['repository']}/releases/tag/v{fact['version']}", f"Download {fact['label']}")] if fact["released"] else []
         actions += [("docs/", "Read the docs")] if self.docs else []
+        if not fact["released"] and has_building:
+            actions += [("docs/building.html", "Build from source")]
         actions += [(fact["repository"], "See the source")]
+        if has_building and "docs/building.html" not in get:
+            get += '<p><a href="docs/building.html">Read the full build instructions</a>.</p>'
         buttons = "".join(f'<a class="btn{"" if i else " acc"}" href="{html.escape(href)}">{clean(text)}</a>' for i, (href, text) in enumerate(actions))
         good = "".join(f"<li>{clean(text)}</li>" for text in fact["highlights"])
         self.files["index.html"] = self.fill(
@@ -165,6 +171,8 @@ class Site:
             self.fault(f"{where}: leads nowhere: {href}")
             return "#"
         part = f"#{part}" if part else ""
+        if there == (self.root / "docs/building.md").resolve() and self.own("docs/building.md"):
+            return "building.html" + part
         if there.parent == (self.root / "docs/guide").resolve() and there.suffix == ".md":
             return there.stem + ".html" + part
         kind = "tree" if there.is_dir() else "blob"
@@ -194,10 +202,44 @@ class Site:
                 lines[first:end] = ["\n" + PICTURE.sub(hold, COMMENT.sub("", whole)) + "\n"] + [""] * (end - first - 1)
         return "\n".join(lines), pictures
 
+    def _no_symlinks(self, path, root):
+        """Whether path and every ancestor down to root (exclusive of root itself) are free of symlinks."""
+        root = Path(root)
+        cur = Path(path)
+        while True:
+            if cur.is_symlink():
+                return False
+            if cur == root or cur == cur.parent:
+                return True
+            cur = cur.parent
+
     def own(self, name):
-        """Whether the program has this file, and has it inside its own folder, whatever link stands on the way."""
-        path = (self.root / name).resolve()
+        """Whether the program has this file, and has it inside its own folder with no symlink along the way."""
+        raw = self.root / name
+        if not self._no_symlinks(raw, self.root):
+            return False
+        path = raw.resolve()
         return path.is_file() and path.is_relative_to(self.root.resolve())
+
+    def _read_doc(self, path, where, stem, source_path):
+        text = path.read_text(encoding="utf-8")
+        text, pictures = self.guide(text)
+        title, _, rest = text.strip().partition("\n")
+        for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
+            self.fault(f"{where}: {wrong}")
+        body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
+                      lambda href: self.target(href, where))
+        for word, shown in pictures.items():
+            if f"<p>{word}</p>" not in body:
+                self.fault(f"{where}: a picture stands where a page cannot show it: put an empty line before and after it")
+            body = body.replace(f"<p>{word}</p>", shown)
+        if self.fact["held"] and app_json.page_names_version(clean(title) + body, self.fact["held"]):
+            self.fault(f"{where}: names version {self.fact['held']}{HELD}")
+        lead = re.match(r"<p>(.*?)</p>\s*", body, re.S)
+        if not title.startswith("# ") or not lead:
+            self.fault(f"{where}: must begin with a title and one paragraph")
+            return
+        self.docs.append({"name": stem, "title": title[2:].strip(), "lead": lead[1], "body": body[lead.end():], "source": source_path})
 
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
@@ -206,30 +248,15 @@ class Site:
                 self.fault(f"{where}: must be called by small letters, digits and single dashes, not index, and be a file of the program itself")
                 if not path.is_file():
                     continue  # any other is read all the same, for what else is wrong with it
-            text = path.read_text(encoding="utf-8")
-            text, pictures = self.guide(text)
-            title, _, rest = text.strip().partition("\n")
-            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
-                self.fault(f"{where}: {wrong}")
-            body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                          lambda href: self.target(href, where))
-            for word, shown in pictures.items():
-                if f"<p>{word}</p>" not in body:
-                    self.fault(f"{where}: a picture stands where a page cannot show it: put an empty line before and after it")
-                body = body.replace(f"<p>{word}</p>", shown)
-            if self.fact["held"] and app_json.page_names_version(clean(title) + body, self.fact["held"]):
-                self.fault(f"{where}: names version {self.fact['held']}{HELD}")
-            lead = re.match(r"<p>(.*?)</p>\s*", body, re.S)
-            if not title.startswith("# ") or not lead:
-                self.fault(f"{where}: must begin with a title and one paragraph")
-                continue
-            self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": lead[1], "body": body[lead.end():]})
+            self._read_doc(path, where, path.stem, where)
+        if self.own("docs/building.md") and not any(d["name"] == "building" for d in self.docs):
+            self._read_doc(self.root / "docs/building.md", "docs/building.md", "building", "docs/building.md")
 
     def document(self, doc):
         side = "".join(f'<li><a href="{d["name"]}.html"{" aria-current=page" if d is doc else ""}>{clean(d["title"])}</a></li>' for d in self.docs)
         heads = re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', doc["body"], re.S)
         toc = "<p>On this page</p><ul>" + "".join(f'<li><a href="#{i}">{re.sub(r"</?a[^>]*>", "", t)}</a></li>' for i, t in heads) + "</ul>" if heads else ""
-        file = f"docs/guide/{doc['name']}.md"
+        file = doc.get("source", f"docs/guide/{doc['name']}.md")
         edit = (f'<span>Written in <a href="{self.fact["repository"]}/blob/main/{file}"><code>{file}</code></a></span><a href="{self.fact["repository"]}/edit/main/{file}">Edit this page</a>'
                 if doc["name"] != "index" else "")
         body = (f'<div class="layout"><nav class="side" aria-label="Documentation" tabindex="0"><ul>{side}</ul></nav>\n'
@@ -304,9 +331,57 @@ class Site:
                 self.fault(f"{name}: loads from another host: {part}")
 
 
-def write(files, out):
-    """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
+def _backup_of(out):
     out = Path(out)
+    return out.parent / f".{out.name}.prev"
+
+
+def _check_out(out, boundary=None):
+    out = Path(out)
+    if out.is_symlink():
+        raise SiteError([f"{out}: output directory must not be a symlink"])
+    if boundary is not None:
+        base = Path(boundary).resolve()
+        if not out.resolve().is_relative_to(base):
+            raise SiteError([f"{out}: output directory is outside {base}"])
+        cur = out.parent
+        while True:
+            if cur.is_symlink():
+                raise SiteError([f"{out}: output directory has a symlink ancestor: {cur}"])
+            if cur == Path(boundary) or cur.resolve() == base or cur == cur.parent:
+                break
+            cur = cur.parent
+
+
+def recover(out):
+    """Restore a prior site left in the deterministic sibling backup after an interrupted swap."""
+    out = Path(out)
+    backup = _backup_of(out)
+    if not backup.exists():
+        return False
+    if out.exists() and (out / "sitemap.xml").is_file():
+        shutil.rmtree(backup, ignore_errors=True)
+        return False
+    if out.exists():
+        broken = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}.broken."))
+        shutil.rmtree(broken, ignore_errors=True)
+        out.rename(broken)
+        try:
+            backup.rename(out)
+        except BaseException:
+            broken.rename(out)
+            raise
+        shutil.rmtree(broken, ignore_errors=True)
+    else:
+        backup.rename(out)
+    return True
+
+
+def stage(files, out, boundary=None):
+    """Write a complete site into a sibling temporary directory after checking destination safety."""
+    out = Path(out)
+    _check_out(out, boundary)
+    recover(out)
     mine = re.search(r"<loc>https://[^/<]+/", str(files.get("sitemap.xml")))
     old = out / "sitemap.xml"
     if out.exists() and any(out.iterdir()) and not (mine and old.is_file() and mine[0] in old.read_text(encoding="utf-8", errors="replace")):
@@ -319,17 +394,36 @@ def write(files, out):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
         new.chmod(0o755)
-        if out.exists():
-            old = new.with_name(new.name + ".old")
-            out.rename(old)  # the old site is whole until the new one stands
-            try:
-                new.rename(out)
-            except BaseException:
-                old.rename(out)
-                raise
-            shutil.rmtree(old, ignore_errors=True)
-        else:
-            new.rename(out)
+        return new
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
+
+
+def promote(staged, out):
+    """Swap a verified staged site into out using a recoverable deterministic sibling backup."""
+    out = Path(out)
+    staged = Path(staged)
+    backup = _backup_of(out)
+    try:
+        if out.exists():
+            if backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+            out.rename(backup)  # the old site is whole until the new one stands
+            try:
+                staged.rename(out)
+            except BaseException:
+                backup.rename(out)
+                raise
+            shutil.rmtree(backup, ignore_errors=True)
+        else:
+            staged.rename(out)
+    except BaseException:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+
+
+def write(files, out, boundary=None):
+    """The whole site beside its place first, and then into it. A folder that is no site is left alone."""
+    staged = stage(files, out, boundary=boundary)
+    promote(staged, out)

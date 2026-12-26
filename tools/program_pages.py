@@ -615,6 +615,7 @@ def main():
         if name == "site":
             one.add_argument("--links", action="store_true", help="follow the links that leave the site, and fail on one that is gone or does not answer")
             one.add_argument("--out", type=Path, help="folder for the site; one that holds something else is refused")
+            one.add_argument("--audit", action="store_true", help="audit the staged site before swapping it into --out")
         if name in ("screenshots", "check"):
             one.add_argument("--built", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
@@ -638,7 +639,22 @@ def main():
             files = site(args.program)
             if args.out:
                 try:
-                    program_site.write(files, args.out)
+                    boundary = args.program if args.out.resolve().is_relative_to(args.program.resolve()) else None
+                    if args.audit:
+                        staged = program_site.stage(files, args.out, boundary=boundary)
+                        audit_script = SDK / "tools/site/a11y/audit.mjs"
+                        try:
+                            run = subprocess.run(["node", str(audit_script), str(staged), "program"])
+                            if run.returncode:
+                                shutil.rmtree(staged, ignore_errors=True)
+                                raise PageError([f"audit failed (exit {run.returncode}); previous site at {args.out} kept"])
+                            program_site.promote(staged, args.out)
+                        except BaseException:
+                            if staged.exists():
+                                shutil.rmtree(staged, ignore_errors=True)
+                            raise
+                    else:
+                        program_site.write(files, args.out, boundary=boundary)
                 except program_site.SiteError as error:
                     raise PageError(error.faults) from None
             if args.links:

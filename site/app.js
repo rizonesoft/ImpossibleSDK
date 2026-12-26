@@ -1,12 +1,19 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const base = document.documentElement.dataset.base;
 
-/* Light and dark: the system's choice until the reader makes one. */
+/* Light and dark: the system's choice until the reader makes one. Returning to the system choice restores automatic mode. */
 $('#theme').onclick = () => {
   const root = document.documentElement;
-  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  root.dataset.theme = dark ? 'light' : 'dark';
-  try { localStorage.setItem('im-theme', root.dataset.theme); } catch { /* it lasts for this page */ }
+  const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : systemDark;
+  const next = dark ? 'light' : 'dark';
+  if (next === (systemDark ? 'dark' : 'light')) {
+    delete root.dataset.theme;
+    try { localStorage.removeItem('im-theme'); } catch { /* it lasts for this page */ }
+  } else {
+    root.dataset.theme = next;
+    try { localStorage.setItem('im-theme', next); } catch { /* it lasts for this page */ }
+  }
 };
 
 $$('.copy').forEach(button => button.onclick = async () => {
@@ -27,15 +34,26 @@ const unfold = on => { tools.classList.toggle('unfold', on); menu.setAttribute('
 menu.onclick = () => unfold(!tools.classList.contains('unfold'));
 addEventListener('keydown', e => { /* one Escape closes one thing, wherever the focus is */
   if (e.key !== 'Escape') return;
-  if (list && !list.hidden) close();
+  if (list && (!list.hidden || controller)) close();
   else if (tools.classList.contains('unfold')) { unfold(false); menu.focus(); }
 });
 
 /* Search: every word has to be in the page's title, a heading or the text below it. A site without docs has no search. */
-const box = $('#q'), list = $('#results');
+const box = $('#q'), list = $('#results'), status = $('#q-status'), retry = $('#q-retry');
 let entries, shown = [], at = -1;
-let asked = 0;
-const close = () => { asked++; list.hidden = true; shown = []; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); at = -1; };
+let asked = 0, controller = null;
+const setStatus = text => { if (status) status.textContent = text; };
+const close = () => {
+  asked++;
+  if (controller) { controller.abort(); controller = null; }
+  list.hidden = true;
+  if (retry) retry.hidden = true;
+  shown = [];
+  box.setAttribute('aria-expanded', 'false');
+  box.removeAttribute('aria-activedescendant');
+  setStatus('');
+  at = -1;
+};
 const pick = n => {
   at = n;
   shown.forEach((o, i) => o.setAttribute('aria-selected', i === n));
@@ -44,14 +62,28 @@ const pick = n => {
 async function find() {
   const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return close();
+  if (controller) { controller.abort(); controller = null; }
   const mine = ++asked;
-  try {
-    if (!entries) {
-      const all = await (await fetch(base + 'docs/search.json')).json(), text = v => typeof v === 'string';
-      if (!all.every(e => ['u', 't', 'h', 'x'].every(k => text(e[k])) && (e.k === undefined || text(e.k)))) throw new TypeError('not a list to search in');
+  if (retry) retry.hidden = true;
+  if (!entries) {
+    setStatus('Searching documentation...');
+    const current = new AbortController();
+    controller = current;
+    try {
+      const reply = await fetch(base + 'docs/search.json', {signal: current.signal});
+      if (!reply.ok) throw new Error('search status ' + reply.status);
+      const all = await reply.json(), text = v => typeof v === 'string';
+      if (mine !== asked) return; /* cancelled or superseded before caching */
+      if (!Array.isArray(all) || !all.every(e => e && typeof e === 'object' && ['u', 't', 'h', 'x'].every(k => text(e[k])) && (e.k === undefined || text(e.k)))) throw new TypeError('not a list to search in');
       entries = all;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      if (mine !== asked) return;
+      /* no list: the reader is told below */
+    } finally {
+      if (controller === current) controller = null;
     }
-  } catch { /* no list: the reader is told below */ }
+  }
   if (mine !== asked) return; /* a newer search, or the list was closed */
   const score = e => words.reduce((sum, w) => {
     const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase(), k = (e.k || '').toLowerCase();
@@ -73,8 +105,13 @@ async function find() {
   if (!hits.length) {
     const none = document.createElement('li');
     none.className = 'none'; none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
-    none.textContent = entries ? 'Nothing found. Try one word of what you look for.' : 'The search list could not be loaded. Reload the page to try again.';
+    const message = entries ? 'Nothing found. Try one word of what you look for.' : 'The search list could not be loaded. Try again.';
+    none.textContent = message;
     list.append(none);
+    setStatus(message);
+    if (!entries && retry) retry.hidden = false;
+  } else {
+    setStatus(hits.length + (hits.length === 1 ? ' result found.' : ' results found.'));
   }
   list.hidden = false;
   box.removeAttribute('aria-activedescendant');
@@ -83,6 +120,7 @@ async function find() {
 }
 if (box) {
   box.oninput = find;
+  if (retry) retry.onclick = () => { box.focus(); find(); };
   box.onkeydown = e => {
     if (e.key === 'ArrowDown' && shown.length) { e.preventDefault(); pick((at + 1) % shown.length); }
     else if (e.key === 'ArrowUp' && shown.length) { e.preventDefault(); pick((at + shown.length) % shown.length - (at < 1 ? 0 : 1)); }
@@ -90,7 +128,9 @@ if (box) {
   };
   addEventListener('click', e => { if (!e.target.closest('.search')) close(); });
   addEventListener('keydown', e => {
-    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (menu.offsetParent) unfold(true); box.focus(); }
+    const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    const palette = e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (slash || palette) { e.preventDefault(); if (menu.offsetParent) unfold(true); box.focus(); box.select(); }
   });
 }
 
