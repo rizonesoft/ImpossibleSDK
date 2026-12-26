@@ -1593,7 +1593,9 @@ class Drift(Program):
         self.assertIn(f'/commit/{head[:7]}"><code>{head[:7]}</code></a>', built["index.html"])
         css = built["style.css"].decode("utf-8") if isinstance(built["style.css"], bytes) else built["style.css"]
         self.assertIn("footer span+span{display:block;padding-block:3px}", css)
+        self.assertIn("footer span+span a{padding:0;border-radius:3px}", css)
         self.assertIn("footer span+span a:has(code){margin-inline-start:3px}", css)
+        self.assertIn("footer span+span a:focus-visible{outline-offset:3px}", css)
         self.assertNotIn("footer span+span{gap:", css)
         out = self.root.parent / "site-out"
         program_site.write(built, out)
