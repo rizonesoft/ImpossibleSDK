@@ -40,7 +40,7 @@ title: "TODO-01 -- Controls"
 | 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [x] |
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
-| 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [ ] |
+| 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [x] |
 | 10 | §10 | Number box | §9 | [ ] |
 | 11 | §11 | Combo box | §2, §3, §9 | [ ] |
 | 12 | §12 | Menu flyout and context menu | §3, §5 | [x] |
@@ -451,9 +451,12 @@ The text box of the first controls, completed.
 - [x] Add the page `samples/gallery/text_box.c` with boxes that work, `gallery --text-box`: one line, lines, limited, read only and one of each state. Done when: after typing, choosing, undoing, scrolling and the menu the test of the page reads the expected text and choice and sees them in the picture, `test_live_text_box` finds the live page, and a planted fault in each of these fails it. Cheaper substitute: a screenshot.
 - [x] Tell in `docs/guide/drawing.md` how a program shows a text box, reads it, limits it and hears of a change. Done when: the example of the guide is built and run by its test, which types a text that is taken and one that is refused, reads the value back and sees the event and the limit. Cheaper substitute: the comments of the header.
 - [x] Answer the items of §4 of `docs/os-roadmap/08-graphics-ui-TODO-19-fluent-component-library.md` in `docs/os-roadmap-answers.md`; the password box is §37 and the search box §40. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
-- [ ] Commit: `controls: text box fields and multi-line text`
+- [x] Commit: `controls: text box fields and multi-line text`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-26 | §9 | 62aa123dbdc7282b5eb90106508932ac80ae7ed0
+> **Review:** `docs/reviews/d05-t01-s9.json`
 
 ## 10. Number box
 

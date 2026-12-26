@@ -127,7 +127,7 @@ Sections: 128 | Checklist items: 1266
 | [x]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
 | [x]    | D05 T01 §12 | Menu flyout and context menu                          | windows-host, display-session | 15    |
-| [ ]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 23    |
+| [x]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 23    |
 | [ ]    | D05 T01 §10 | Number box                                            | windows-host, display-session | 13    |
 | [ ]    | D05 T01 §11 | Combo box                                             | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §13 | Command bar and tool bar                              | windows-host, display-session | 13    |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 146/311 verified sections, 69 ready to run now.
+Progress: 147/311 verified sections, 74 ready to run now.
 
-Checklist: 957/2258 items completed (includes Commit items).
+Checklist: 958/2258 items completed (includes Commit items).
