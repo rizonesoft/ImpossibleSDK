@@ -186,6 +186,20 @@ static int run_shared_pure_clipboard_tests(void) {
           blen == 0u && bdst[0] == '\0', "unterminated numeric prefix refused");
     CHECK(im_clip_decode_unicodetext_bounded(bnum, 5u, 7u, bdst, sizeof(bdst), &blen) == IM_CLIP_PARSE_MALFORMED &&
           blen == 0u && bdst[0] == '\0', "truncated odd-byte numeric prefix refused");
+    const uint8_t bodd_nul[5] = { 'A', 0u, 0u, 0u, 0xFFu };
+    CHECK(im_clip_decode_unicodetext_bounded(bodd_nul, 5u, 7u, bdst, sizeof(bdst), &blen) == IM_CLIP_PARSE_MALFORMED &&
+          blen == 0u && bdst[0] == '\0', "terminated odd-sized block refused");
+    uint8_t bearly[12];
+    im_clip_wr16(bearly + 0, '1');
+    im_clip_wr16(bearly + 2, '2');
+    im_clip_wr16(bearly + 4, '3');
+    im_clip_wr16(bearly + 6, '4');
+    im_clip_wr16(bearly + 8, 0xD800u);
+    im_clip_wr16(bearly + 10, 0u);
+    CHECK(im_clip_decode_unicodetext_bounded(bearly, 12u, 3u, bdst, sizeof(bdst), &blen) == IM_CLIP_PARSE_TOO_LARGE &&
+          blen == 0u && bdst[0] == '\0', "early TOO_LARGE aborts before trailing malformed surrogate");
+    CHECK(im_clip_decode_unicodetext_bounded(bearly, 12u, 7u, bdst, sizeof(bdst), &blen) == IM_CLIP_PARSE_MALFORMED &&
+          blen == 0u && bdst[0] == '\0', "same block with larger limit reports MALFORMED");
     uint8_t bsurr[8];
     im_clip_wr16(bsurr + 0, '1');
     im_clip_wr16(bsurr + 2, 0xD800u);

@@ -71,6 +71,84 @@ static HANDLE start_holder(uint32_t ms) {
     return NULL;
 }
 
+static bool g_delay_render_ok = true;
+
+static LRESULT CALLBACK delay_render_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_RENDERFORMAT && wp == CF_UNICODETEXT) {
+        if (g_delay_render_ok) {
+            static const WCHAR payload[] = L"delayed-ok";
+            HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(payload));
+            if (h) {
+                WCHAR *p = (WCHAR *)GlobalLock(h);
+                if (p) {
+                    for (size_t i = 0; i < sizeof(payload) / sizeof(payload[0]); i++) p[i] = payload[i];
+                    GlobalUnlock(h);
+                    if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
+                } else {
+                    GlobalFree(h);
+                }
+            }
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static int delay_render_and_signal(bool ok_mode, const char *name) {
+    g_delay_render_ok = ok_mode;
+    WCHAR wide[64] = {0};
+    for (int i = 0; name[i] && i < 63; i++) wide[i] = (WCHAR)name[i];
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, wide);
+    if (!ready) return 84;
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = delay_render_wndproc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"ImDelayRenderTest";
+    RegisterClassW(&wc);
+    HWND hw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
+    if (!hw || !OpenClipboard(hw)) {
+        if (hw) DestroyWindow(hw);
+        CloseHandle(ready);
+        return 85;
+    }
+    EmptyClipboard();
+    SetClipboardData(CF_UNICODETEXT, NULL);
+    CloseClipboard();
+    SetEvent(ready);
+    CloseHandle(ready);
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    DestroyWindow(hw);
+    return 0;
+}
+
+static HANDLE start_delay_renderer(bool ok_mode) {
+    WCHAR program[MAX_PATH], event[64], command[MAX_PATH + 128];
+    DWORD length = GetModuleFileNameW(NULL, program, MAX_PATH);
+    if (!length || length >= MAX_PATH) return NULL;
+    wsprintfW(event, L"Local\\im-clipboard-delay-%lu-%d", GetCurrentProcessId(), ok_mode ? 1 : 0);
+    wsprintfW(command, L"\"%s\" --delay-render %s %s", program, event, ok_mode ? L"ok" : L"fail");
+    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, event);
+    STARTUPINFOW si = {.cb = sizeof(si)};
+    PROCESS_INFORMATION pi = {0};
+    if (!ready) return NULL;
+    if (!CreateProcessW(program, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(ready);
+        return NULL;
+    }
+    CloseHandle(pi.hThread);
+    HANDLE either[2] = {ready, pi.hProcess};
+    DWORD first = WaitForMultipleObjects(2, either, FALSE, 10000);
+    CloseHandle(ready);
+    if (first == WAIT_OBJECT_0) return pi.hProcess;
+    TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    return NULL;
+}
+
 #define ONE_FILE "C:\\one.txt"
 
 static bool clipboard_is(const char *want) {
@@ -273,6 +351,15 @@ static int isolated(void) {
         CHECK(!im_clipboard_try_set_text_if_seq(NULL, "bad", 3, seq1, &one_cancel, &committed) &&
               im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED && !committed && clipboard_is("base"),
               "cancelled try_set preserves base");
+        {
+            volatile int32_t late_cancel = 0;
+            committed = true;
+            im_win_clipboard_test_cancel_after_open(&late_cancel);
+            CHECK(!im_clipboard_try_set_text_if_seq(NULL, "late", 4, seq1, &late_cancel, &committed) &&
+                  late_cancel == 1 && im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED && !committed &&
+                  !GetOpenClipboardWindow() && !im_win_clipboard_test_blocks() && clipboard_is("base"),
+                  "lock-held cancel on try_set preserves base and releases resources");
+        }
         committed = true;
         CHECK(!im_clipboard_try_set_text_if_seq(NULL, "bad", 3, seq1 + 1u, &zero_cancel, &committed) &&
               im_clipboard_last_error() == IM_CLIPBOARD_ERR_CHANGED && !committed && clipboard_is("base"),
@@ -304,6 +391,46 @@ static int isolated(void) {
               "bounded get aborts with TOO_LARGE");
         CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &one_cancel) &&
               im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED, "bounded get honours cancel_flag");
+        {
+            volatile int32_t late_cancel = 0;
+            bbuf[0] = 'z';
+            bbuf[1] = '\0';
+            blen = 77u;
+            im_win_clipboard_test_cancel_after_open(&late_cancel);
+            CHECK(!im_clipboard_try_get_text_bounded(NULL, seq3, 15u, bbuf, sizeof(bbuf), &blen, &late_cancel) &&
+                  late_cancel == 1 && im_clipboard_last_error() == IM_CLIPBOARD_ERR_CANCELLED &&
+                  bbuf[0] == '\0' && blen == 0u && !GetOpenClipboardWindow(),
+                  "lock-held cancel on try_get clears outputs and releases lock");
+        }
+        /* Delayed rendering: synchronous WM_RENDERFORMAT yields text on ok, NO_DATA on fail. */
+        {
+            HANDLE dr_ok = start_delay_renderer(true);
+            CHECK(dr_ok, "start delayed renderer ok");
+            uint32_t dr_seq = im_clipboard_sequence();
+            bbuf[0] = 'x';
+            bbuf[1] = '\0';
+            blen = 99u;
+            CHECK(im_clipboard_try_get_text_bounded(NULL, dr_seq, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+                  blen == 10u && str_eq(bbuf, "delayed-ok"),
+                  "delayed-render ok returns rendered text");
+            CHECK(TerminateProcess(dr_ok, 0) && WaitForSingleObject(dr_ok, 10000) == WAIT_OBJECT_0,
+                  "end delayed renderer ok");
+            CloseHandle(dr_ok);
+
+            HANDLE dr_fail = start_delay_renderer(false);
+            CHECK(dr_fail, "start delayed renderer fail");
+            dr_seq = im_clipboard_sequence();
+            bbuf[0] = 'x';
+            bbuf[1] = '\0';
+            blen = 99u;
+            CHECK(!im_clipboard_try_get_text_bounded(NULL, dr_seq, 15u, bbuf, sizeof(bbuf), &blen, &zero_cancel) &&
+                  im_clipboard_last_error() == IM_CLIPBOARD_ERR_NO_DATA && bbuf[0] == '\0' && blen == 0u,
+                  "delayed-render fail reports NO_DATA");
+            CHECK(TerminateProcess(dr_fail, 0) && WaitForSingleObject(dr_fail, 10000) == WAIT_OBJECT_0,
+                  "end delayed renderer fail");
+            CloseHandle(dr_fail);
+            seq3 = im_clipboard_sequence();
+        }
         CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CHANGED), "changed") &&
               str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_CANCELLED), "cancelled"), "new error names");
         /* Real busy hold returns in < 50 ms for both non-blocking calls and leaves sequence unchanged. */
@@ -449,6 +576,8 @@ int im_main(void) {
     if (args && count == 1) result = isolated();
     else if (args && count == 2 && str_eq(args[1], "--without-slots")) result = without_slots();
     else if (args && count == 4 && str_eq(args[1], "--hold")) result = hold_and_signal(parse_u32(args[2]), args[3]);
+    else if (args && count == 4 && str_eq(args[1], "--delay-render"))
+        result = delay_render_and_signal(str_eq(args[3], "ok"), args[2]);
     if (args) im_args_free(args);
     return result;
 }

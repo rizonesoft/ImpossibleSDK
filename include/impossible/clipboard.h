@@ -67,11 +67,12 @@ uint32_t im_clipboard_sequence(void);
    A copy that fails leaves the clipboard as it was, except with IM_CLIPBOARD_ERR_LOST and IM_CLIPBOARD_ERR_PARTIAL. Trying again is safe. */
 bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len);
 
-/* Non-blocking single-attempt UTF-8 clipboard write guarded by expected_seq and cancel_flag under the clipboard lock.
-   Refuses expected_seq == 0 with IM_CLIPBOARD_ERR_INVALID. Sets *out_committed (when non-NULL) to false through
-   cancellation and sequence checks, and to true only once EmptyClipboard() succeeds. Returns IM_CLIPBOARD_ERR_BUSY
-   immediately when another program holds the clipboard, IM_CLIPBOARD_ERR_CANCELLED if cancel_flag is non-zero before
-   EmptyClipboard(), or IM_CLIPBOARD_ERR_CHANGED if the clipboard sequence differs under the lock. */
+/* Single-attempt UTF-8 clipboard write with zero-wait OpenClipboard acquisition, guarded by expected_seq and
+   cancel_flag under the clipboard lock. Refuses expected_seq == 0 with IM_CLIPBOARD_ERR_INVALID. Sets *out_committed
+   (when non-NULL) to false through cancellation and sequence checks, and to true only once EmptyClipboard() succeeds.
+   Returns IM_CLIPBOARD_ERR_BUSY immediately when another program holds the clipboard, IM_CLIPBOARD_ERR_CANCELLED if
+   cancel_flag is non-zero before EmptyClipboard(), or IM_CLIPBOARD_ERR_CHANGED if the clipboard sequence differs
+   under the lock. */
 bool im_clipboard_try_set_text_if_seq(im_window *owner, const char *utf8, size_t len, uint32_t expected_seq,
                                       const volatile int32_t *cancel_flag, bool *out_committed);
 
@@ -80,10 +81,14 @@ bool im_clipboard_try_set_text_if_seq(im_window *owner, const char *utf8, size_t
    Free *out_utf8 with im_clipboard_free. */
 bool im_clipboard_get_text(im_window *owner, char **out_utf8, size_t *out_len);
 
-/* Non-blocking single-attempt CF_UNICODETEXT read directly into caller-owned buf (zero SDK heap allocation).
-   Checks cancel_flag before and under the clipboard lock (IM_CLIPBOARD_ERR_CANCELLED), verifies expected_seq when
-   non-zero under the lock (IM_CLIPBOARD_ERR_CHANGED), and validates strictly against GlobalSize while aborting early
-   with IM_CLIPBOARD_ERR_TOO_LARGE if decoded UTF-8 length would exceed max_utf8_bytes (must be < cap). */
+/* Single-attempt CF_UNICODETEXT read directly into caller-owned buf (zero SDK heap allocation) with zero-wait
+   OpenClipboard acquisition (returns IM_CLIPBOARD_ERR_BUSY immediately when held). Checks cancel_flag before and
+   under the clipboard lock (IM_CLIPBOARD_ERR_CANCELLED), verifies expected_seq when non-zero under the lock
+   (IM_CLIPBOARD_ERR_CHANGED), and validates strictly against GlobalSize while aborting early with
+   IM_CLIPBOARD_ERR_TOO_LARGE if decoded UTF-8 length would exceed max_utf8_bytes (must be < cap). Note: reading a
+   delayed-rendered CF_UNICODETEXT entry still synchronously triggers WM_RENDERFORMAT on the owning process via
+   GetClipboardData (reporting IM_CLIPBOARD_ERR_NO_DATA if rendering yields no handle); callers that must never block
+   on an unresponsive delayed-render owner should invoke this from a worker thread. */
 bool im_clipboard_try_get_text_bounded(im_window *owner, uint32_t expected_seq, size_t max_utf8_bytes,
                                        char *buf, size_t cap, size_t *out_len,
                                        const volatile int32_t *cancel_flag);

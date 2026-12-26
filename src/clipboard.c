@@ -86,9 +86,14 @@ void im_clipboard_files_free(im_clipboard_files *files) {
    SetClipboardData fails, 3=the second SetClipboardData fails (partial), 4=EmptyClipboard fails, 5=no memory for
    the first or only block, 6=none for the second. */
 static int g_test_fail_stage = 0;
+static volatile int32_t *g_test_cancel_after_open = NULL;
 
 void im_win_clipboard_test_fail_stage(int stage) {
     g_test_fail_stage = stage;
+}
+
+void im_win_clipboard_test_cancel_after_open(volatile int32_t *flag) {
+    g_test_cancel_after_open = flag;
 }
 
 static int consume_test_fail_stage(int expected) {
@@ -177,6 +182,11 @@ static bool open_clipboard_wait(im_window *owner, uint32_t wait_ms, HWND *out_hw
     uint64_t start = wait_ms > 0u ? monotonic_ms() : 0u;
     for (;;) {
         if (OpenClipboard(hwnd)) {
+            if (g_test_cancel_after_open) {
+                volatile int32_t *target = g_test_cancel_after_open;
+                g_test_cancel_after_open = NULL;
+                __atomic_store_n(target, 1, __ATOMIC_RELEASE);
+            }
             *out_hwnd = hwnd;
             return true;
         }

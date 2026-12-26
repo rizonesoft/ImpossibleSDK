@@ -157,7 +157,7 @@ static inline im_clip_parse_status im_clip_validate_unicodetext(const uint8_t *b
     if (!out_u16_units || !out_utf8_len) return IM_CLIP_PARSE_INVALID;
     *out_u16_units = 0u;
     *out_utf8_len = 0u;
-    if (!block || block_bytes < 2u) return IM_CLIP_PARSE_MALFORMED;
+    if (!block || block_bytes < 2u || (block_bytes & 1u) != 0u) return IM_CLIP_PARSE_MALFORMED;
     if (block_bytes > IM_CLIP_MAX_BYTES) return IM_CLIP_PARSE_TOO_LARGE;
     size_t max_units = block_bytes / 2u;
     size_t u = 0u, utf8_len = 0u;
@@ -228,7 +228,7 @@ static inline im_clip_parse_status im_clip_decode_unicodetext_bounded(const uint
     if (out_utf8_len) *out_utf8_len = 0u;
     if (dst && dst_cap > 0u) dst[0] = '\0';
     if (!dst || dst_cap == 0u || max_utf8_bytes >= dst_cap || !out_utf8_len) return IM_CLIP_PARSE_INVALID;
-    if (!block || block_bytes < 2u) return IM_CLIP_PARSE_MALFORMED;
+    if (!block || block_bytes < 2u || (block_bytes & 1u) != 0u) return IM_CLIP_PARSE_MALFORMED;
     size_t max_units = block_bytes / 2u;
     size_t u = 0u, out_pos = 0u;
     bool found_nul = false;
