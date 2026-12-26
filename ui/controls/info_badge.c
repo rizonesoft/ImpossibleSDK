@@ -436,12 +436,6 @@ void im_info_badge_among(im_info_badge *badge, const im_rect *controls, size_t c
     badge->control_count = controls ? count : 0u;
 }
 
-/* The barrel button and the eraser are not a press. */
-static bool on_pen(const im_input_event *e) {
-    return !(e->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS) ||
-           !(e->pen_flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));
-}
-
 static bool on_pointer(im_info_badge *b, const im_input_event *e, im_fixed scale) {
     const int64_t shown[4] = {b->bounds.left, b->bounds.top, b->bounds.right, b->bounds.bottom};
     int64_t r[4] = {shown[0], shown[1], shown[2], shown[3]};
@@ -449,7 +443,7 @@ static bool on_pointer(im_info_badge *b, const im_input_event *e, im_fixed scale
     int64_t x = (int64_t)e->dev_x * IM_ONE / scale, y = (int64_t)e->dev_y * IM_ONE / scale;
     bool inside = (holds(shown, x, y) || holds(r, x, y)) && !is_another(b, x, y, e->device == IM_DEVICE_TOUCH);
     if (e->kind == IM_INPUT_POINTER_DOWN) {
-        if (b->pressed || !inside || !b->owner || (e->device == IM_DEVICE_PEN && !on_pen(e))) return false;
+        if (b->pressed || !inside || !b->owner || (e->device == IM_DEVICE_PEN && !im_input_pen_is_tip(e))) return false;
         b->pressed = true;
         b->pointer = e->pointer_id;
         return true;

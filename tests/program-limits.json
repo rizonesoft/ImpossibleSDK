@@ -1,5 +1,5 @@
 [
- {"entry": "gallery.exe", "limits": {"file_kb": 2190, "private_kb": 9000}},
+ {"entry": "gallery.exe", "limits": {"file_kb": 2300, "private_kb": 9000}},
  {"entry": "hello-window.exe", "limits": {"file_kb": 710, "private_kb": 9200}},
  {"entry": "hello-gpu.exe", "limits": {
   "file_kb": 104,

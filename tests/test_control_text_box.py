@@ -15,6 +15,23 @@ SHIFT, CTRL, ALT = 1, 2, 4
 KEYS = {"Back": 8, "Tab": 9, "Enter": 13, "Escape": 27, "Space": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
         "Left": 37, "Up": 38, "Right": 39, "Down": 40, "Insert": 45, "Delete": 46, "F10": 121}
 WORDS = "one two three four"
+
+# What the box tells when the program sets a text, takes a step back, commits, switches it off or selects in its rule, at a choice and at a text,
+# for each way to change the text: a rule asked, s a choice, t a text, large where that is as it was told last, and whether undo and redo are left.
+TOLD = {
+    "type": ("aast00 aast01 aast10 ast10 as10", "asastT00 asastT01 asastT10 ast10 asst10", "astast00 astast01 astast10 ast10 asts10"),
+    "over": ("aast00 aast01 aast10 ast10 as10", "asastT00 asastT01 asastT10 ast10 asst10", "astast00 astast01 astast10 ast10 asts10"),
+    "paste": ("aast00 aast01 aast10 ast10 as10", "asastT00 asasTT11 asastT10 ast10 asst10", "astast00 astast11 astast10 ast10 asts10"),
+    "back": ("aast00 aast01 aast10 ast10 as10", "asatT00 asasTT11 asastT10 ast10 ast10", "astat00 astast11 astast10 ast10 ast10"),
+    "cut": ("aast00 aast01 aast10 ast10 as10", "asatT00 asasTT11 asastT10 ast10 ast10", "astat00 astast11 astast10 ast10 ast10"),
+    "set": ("aast00 aast01 aast10 ast00 as10", "asatT00 ast00 asastT10 ast00 ast00", "astat00 ast00 astast10 ast00 ast00"),
+    "commit": ("aast00 aast01 aast10 ast10 as10", "asastT00 asasTT11 asastT10 ast10 asst10", "astast00 astast11 astast10 ast10 asts10"),
+    "leave": ("aast00 aast01 aast10 ast10 as10", "asastT00 asasTT11 asastT10 ast10 asst10", "astast00 astast11 astast10 ast10 asts10"),
+    "drop": ("aast00 aast01 aast10 ast10 as10", "asastT00 asasTT11 asastT10 ast10 asst10", "astast00 astast11 astast10 ast10 asts10"),
+    "clear": ("aast00 aast01 aast10 ast00 as10", "asatT00 ast00 asastT10 ast00 ast00", "astat00 ast00 astast10 ast00 ast00"),
+    "undo": ("aast00 aast01 aast10 ast01 as10", "asastT00 ast01 asastT10 ast01 asst01", "astast00 ast01 astast10 ast01 asts01"),
+    "redo": ("aast00 ast10 aast10 ast10 as01", "asastT00 asasTT01 asastT10 ast10 asst10", "astast00 astast01 astast10 ast10 asts10"),
+}
 LINES = "\n".join(f"line {n}" for n in range(40))
 LEFT, TOP = 40, 40  # where the box stands in its window
 INSIDE = 11         # from its edge to its text
@@ -415,8 +432,8 @@ class TestControlTextBox(unittest.TestCase):
             self.assertFalse(box.menu)
             self.assertTrue(box.at("!move", start + 4, 16, 1).chosen == "two" and box.at("!up", start + 4, 16).menu)
             before = box.stands
-            box.at("!down", box.x_of(1), 16, 4)
-            self.assertEqual((box.at("!up", box.x_of(1), 16).menu, box.stands[:5]), (0, before[:5]))
+            for other_end in (2, 4):  # as Windows says it: the pen is turned round, and it is the rubber
+                self.assertEqual((box.at("!down", box.x_of(1), 16, other_end).at("!up", box.x_of(1), 16).menu, box.stands[:5]), (0, before[:5]))
             box.at("!down", start, 16, 1).at("!cancel", start, 16)
             self.assertFalse(box.at("!up", start, 16).menu)
             box("focus", 0).at("!move", start, 16)
@@ -1210,8 +1227,6 @@ class TestControlTextBox(unittest.TestCase):
         for name, (before, change, (text, anchor, active)) in changes.items():
             for where in "ast":
                 for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
-                    if where == "a" and name in ("undo", "redo"):
-                        continue  # steps back and on ask nobody
                     with self.subTest(change=name, where=where, what=what), self.box(WORDS) as box:
                         box("clip", text="PP")("focus", 1)("select", 3, 3)("char", 49)("select", 0, 3)
                         before(box).ask("told")
@@ -1234,6 +1249,8 @@ class TestControlTextBox(unittest.TestCase):
                             want = now[:low] + "zz" + now[high:], low + 2, low + 2
                         elif what == OFF:
                             want = text, anchor, active
+                        elif name == "redo" and where == "a":
+                            want = text, anchor, active  # there is nothing to take back yet, and so the step goes on
                         elif where == "a" or name in ("type", "over"):
                             want = WORDS, 3, 3
                         elif name in ("set", "clear", "undo"):
@@ -1243,20 +1260,19 @@ class TestControlTextBox(unittest.TestCase):
                         else:
                             want = had, start, end
                         self.assertEqual((box.text, box.anchor, box.active), want)
+                        self.assertEqual(f"{told}{box.undo}{box.redo}", TOLD[name]["ast".index(where)].split()[what - 1])
                         self.assertEqual(box("time", 16).ask("told"), "[]", "nothing comes later")
-                        # What it is told in the end is what it did: no text is told as a new one after that, and no choice.
-                        nested = told[told.index(where) + 1:]
-                        self.assertNotIn("s", nested.partition("t")[2] if what in (SET, UNDO, COMMIT) else "", told)
-                        self.assertLessEqual(nested.count("t"), 2 if where == "t" else 1, told)
-                        if where == "a" and what in (SET, COMMIT, SELECT):
-                            self.assertEqual(told.count("t"), int(what != SELECT), "the change that it was asked about is not made")
+                        self.assertEqual(box.seen()["state"] == "Disabled", what == OFF)
         for what in (END, SET, UNDO, COMMIT, OFF, SELECT):
             with self.subTest(menu=what), self.box(WORDS) as box:
-                box("select", 0, 3)("answers", ord("m"), what)
+                box("select", 0, 3).ask("told")
+                box("answers", ord("m"), what)
                 box.left = None
                 box.key("F10", SHIFT)
                 self.assertEqual(box.left, 0 if what == END else None)
+                self.assertEqual(box.ask("told"), {END: "[m]", SET: "[mast]", COMMIT: "[mast]", SELECT: "[ms]"}.get(what, "[m]"))
                 if what != END:  # the menu is asked for before anything changes, so that what it did is all there is
+                    self.assertEqual((box.undo, box.redo, box.seen()["state"] == "Disabled"), (what == COMMIT, 0, what == OFF))
                     self.assertEqual((box.text, box.anchor, box.active), {SET: ("nested", 0, 0), COMMIT: ("zz" + WORDS[3:], 2, 2), SELECT: (WORDS, 0, 0)}.get(what, (WORDS, 0, 3)))
 
     def test_a_finger_has_40_units(self):

@@ -1145,10 +1145,9 @@ static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im
 
 /* A pen selects as a mouse does with its tip, and with its button held it is the right button. Its other end does nothing. */
 static bool on_pen(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
-    const uint32_t flags = ev->pointer_valid_mask & IM_POINTER_HAS_PEN_FLAGS ? ev->pen_flags : 0u;
-    if (ev->kind == IM_INPUT_POINTER_DOWN && flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER)) {
+    if (ev->kind == IM_INPUT_POINTER_DOWN && !im_input_pen_is_tip(ev)) {
         if (!contains(tb->bounds, x, y) || tb->selecting || tb->clear_pressed) return false;
-        tb->barrel = !(flags & IM_PEN_FLAG_ERASER);
+        tb->barrel = !(ev->pen_flags & (IM_PEN_FLAG_ERASER | IM_PEN_FLAG_INVERTED));
         tb->pointer_id = ev->pointer_id;
         return true;
     }
@@ -2273,6 +2272,10 @@ static im_peer_result peer_seen(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
     const im_rect seen = im_scroll_view_viewport(&tb->view);
     const im_fixed first = tb->flow_rtl ? seen.right - 1 : seen.left, last = tb->flow_rtl ? seen.left : seen.right - 1;
+    if (seen.right <= seen.left || seen.bottom <= seen.top) { /* no place for a letter: nothing is seen */
+        *start = *end = 0u;
+        return IM_PEER_OK;
+    }
     if (!hit(tb, first, seen.top, &from, &character) || !hit(tb, last, seen.bottom - 1, &to, &character)) return IM_PEER_ERR_INVALID;
     *start = edited_at(tb, from.byte_offset < to.byte_offset ? from.byte_offset : to.byte_offset);
     *end = edited_at(tb, from.byte_offset < to.byte_offset ? to.byte_offset : from.byte_offset);

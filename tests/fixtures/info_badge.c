@@ -341,6 +341,8 @@ static int input(void) {
     e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_PEN, .dev_x = D(58), .dev_y = D(58),
                          .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, .pen_flags = IM_PEN_FLAG_BARREL};
     CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    e.pen_flags = IM_PEN_FLAG_INVERTED | IM_PEN_FLAG_IN_CONTACT; /* turned round */
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
     e.pen_flags = IM_PEN_FLAG_IN_CONTACT;
     CHECK(im_info_badge_input(&b, &e, IM_ONE));
     /* An owner that is disabled while the press is under way does nothing, and takes no new press. */

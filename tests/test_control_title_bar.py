@@ -137,6 +137,8 @@ int main(int argc, char **argv) {
     e=(im_input_event){.kind=IM_INPUT_POINTER_DOWN,.device=IM_DEVICE_PEN,.dev_x=D(56),.dev_y=D(10),
         .pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS,.pen_flags=IM_PEN_FLAG_BARREL};
     CHECK(!im_title_bar_input(&b,&e,IM_ONE));
+    e.pen_flags=IM_PEN_FLAG_INVERTED;
+    CHECK(!im_title_bar_input(&b,&e,IM_ONE));
     e.pen_flags=0;
     CHECK(im_title_bar_input(&b,&e,IM_ONE));
     e.kind=IM_INPUT_FOCUS_LOST;

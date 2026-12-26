@@ -197,11 +197,6 @@ static bool inside(im_rect r, int64_t x, int64_t y) {
     return x>=r.left && x<r.right && y>=r.top && y<r.bottom;
 }
 
-static bool on_pen(const im_input_event *e) {
-    return !(e->pointer_valid_mask&IM_POINTER_HAS_PEN_FLAGS) ||
-           !(e->pen_flags&(IM_PEN_FLAG_ERASER|IM_PEN_FLAG_BARREL));
-}
-
 static im_rect on_touch(im_rect r) {
     if (r.bottom-r.top<IM_TOUCH_MIN_DIP*IM_ONE) {
         r.top-=(IM_TOUCH_MIN_DIP*IM_ONE-(r.bottom-r.top))/2;
@@ -212,7 +207,7 @@ static im_rect on_touch(im_rect r) {
 
 static void on_pointer(im_content_dialog *d, const im_input_event *e) {
     if (d->captured && e->pointer_id!=d->pointer) return;
-    if (e->device==IM_DEVICE_PEN && !on_pen(e)) {
+    if (e->device==IM_DEVICE_PEN && !im_input_pen_is_tip(e)) {
         d->captured=false;
         d->hover=IM_DIALOG_ROOT;
         return;
@@ -321,7 +316,7 @@ bool im_content_dialog_input(im_content_dialog *d, const im_input_event *event, 
         /* A child that takes the release ends the press all the same, and nothing is chosen by it. Neither does the dialog
            make up for the way that a pointer went meanwhile. */
         if (d->captured && event->kind<=IM_INPUT_POINTER_WHEEL && event->pointer_id==d->pointer) {
-            if (event->kind==IM_INPUT_POINTER_UP || (event->device==IM_DEVICE_PEN && !on_pen(event))) d->captured=false;
+            if (event->kind==IM_INPUT_POINTER_UP || (event->device==IM_DEVICE_PEN && !im_input_pen_is_tip(event))) d->captured=false;
             else if (event->kind==IM_INPUT_POINTER_MOVE && d->layout.scale) d->drag_y=(int64_t)event->dev_y*IM_ONE/d->layout.scale;
         }
         return true;

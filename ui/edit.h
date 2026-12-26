@@ -30,7 +30,7 @@ typedef enum im_edit_result {
 /* The case that typed and pasted text gets (WinUI's CharacterCasing). */
 typedef enum im_edit_casing { IM_EDIT_CASE_AS_TYPED = 0, IM_EDIT_CASE_UPPER, IM_EDIT_CASE_LOWER } im_edit_casing;
 
-/* Asked with the whole text that an edit would leave, before it is made; false refuses it. It may change the edit or its selection,
+/* Asked with the whole text that an edit would leave, a step back or on too, before it is made; false refuses it. It may change the edit or its selection,
    and end it: then the edit that it was asked about does not happen. */
 typedef bool (*im_edit_allow_fn)(IM_CONTEXT void *ctx, const char *utf8, size_t len);
 

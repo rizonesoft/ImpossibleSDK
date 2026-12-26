@@ -253,7 +253,9 @@ static int geometry(void) {
     pen.pen_flags=IM_PEN_FLAG_BARREL;
     CHECK(im_content_dialog_input(&d,&pen,true) && !d.captured && d.offset==after);
     // Its eraser and its barrel button drag nothing, and end a drag that has begun.
-    for (uint32_t flag=IM_PEN_FLAG_BARREL;flag;flag=flag==IM_PEN_FLAG_BARREL ? IM_PEN_FLAG_ERASER : 0) {
+    const uint32_t others[]={IM_PEN_FLAG_BARREL,IM_PEN_FLAG_ERASER,IM_PEN_FLAG_INVERTED};
+    for (int which=0;which<3;which++) {
+        const uint32_t flag=others[which];
         im_input_event turned=press;
         turned.device=IM_DEVICE_PEN;
         turned.pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS;

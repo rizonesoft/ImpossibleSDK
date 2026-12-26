@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=2 sources=include/impossible/base.h,include/impossible/window.h,include/impossible/win_host.h,include/impossible/pointer.h,samples/window/main.c reviewed=2026-12-25 -->
+<!-- page: group="Start here" order=2 sources=include/impossible/base.h,include/impossible/window.h,include/impossible/win_host.h,include/impossible/pointer.h,samples/window/main.c reviewed=2026-12-26 -->
 # Your first window
 
 How do you open a window and paint it? Fill in one structure, give it a function that writes pixels, and run it.

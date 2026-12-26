@@ -222,6 +222,8 @@ static int pressing(void) {
     im_input_event barrel = {.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_PEN, .dev_x = D(106), .dev_y = D(245),
                              .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, .pen_flags = IM_PEN_FLAG_BARREL};
     CHECK(!im_scroll_bar_on_event(&b, &barrel, IM_ONE, 6500) && !b.pressed);
+    barrel.pen_flags = IM_PEN_FLAG_INVERTED; /* turned round */
+    CHECK(!im_scroll_bar_on_event(&b, &barrel, IM_ONE, 6500) && !b.pressed);
     /* Escape, a lost pointer and a disabled bar each end a press. */
     im_input_event escape = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_ESCAPE};
     CHECK(!im_scroll_bar_on_event(&b, &escape, IM_ONE, 7000));

@@ -47,8 +47,21 @@ static size_t clip_len;
    8 it is emptied between its length and its text. */
 static int trouble;
 
+/* What the program and its clipboard are asked while `noting`, in its order: the new text of each edit in hexadecimal, `paste` where the
+   clipboard is read, `copy` where it is written, `menu` where one is wanted. */
+static bool noting;
+static char notes[1 << 20];
+static size_t notes_len;
+static void note(const char *what, const char *utf8, size_t len) {
+    if (!noting || notes_len + 2u * len + 32u > sizeof notes) return;
+    notes_len += (size_t)snprintf(notes + notes_len, 16, "%s", what);
+    for (size_t i = 0; i < len; i++) notes_len += (size_t)snprintf(notes + notes_len, 3, "%02x", (unsigned char)utf8[i]);
+    notes[notes_len++] = ' ';
+}
+
 static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len) {
     (void)ctx;
+    if (buf) note("paste", NULL, 0);
     if (trouble == 5) return IM_HOST_UNSUPPORTED;
     if (trouble == 7 && buf) { /* a longer text comes there twice, and the third time it is the one that was asked for */
         static int turn;
@@ -78,6 +91,7 @@ static im_host_result clip_get(void *ctx, char *buf, size_t cap, size_t *out_len
 
 static im_host_result clip_set(void *ctx, const char *utf8, size_t len) {
     (void)ctx;
+    note("copy", NULL, 0);
     if (trouble == 5) return IM_HOST_UNSUPPORTED;
     if (trouble == 2 || len > sizeof clip) return IM_HOST_FAILED;
     memcpy(clip, utf8, len);
@@ -98,6 +112,17 @@ static known holds(const im_text_box *tb) {
     known k = {.text = 14695981039346656037u, .anchor = tb->edit.anchor, .active = tb->edit.active};
     for (uint32_t i = 0; i < tb->edit.len; i++) k.text = (k.text ^ (uint8_t)tb->edit.text[i]) * 1099511628211u;
     return k;
+}
+
+/* Microseconds: of the processor, but on Windows, whose clock() counts whole milliseconds as they pass, those that passed. */
+static double spent(void) {
+#ifdef _WIN32
+    struct timespec now;
+    (void)timespec_get(&now, TIME_UTC);
+    return (double)now.tv_sec * 1e6 + (double)now.tv_nsec / 1e3;
+#else
+    return (double)clock() * 1e6 / CLOCKS_PER_SEC;
+#endif
 }
 
 /* What the program is told and asked, in its order: a letter for each, and a large one where nothing had changed. */
@@ -185,6 +210,7 @@ static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item 
     (void)y;
     (void)ctx;
     menus = 0;
+    note("menu", NULL, 0);
     menu_commands = commands;
     if (shows_menu && !im_menu_show(&menu, &menu_options, items, count, menu_rows, on_choice, tb)) exit(5);
     entry_count = 0;
@@ -225,7 +251,13 @@ static bool no_digit(void *ctx, const char *utf8, size_t len) {
     return true;
 }
 
+static bool noted(void *ctx, const char *utf8, size_t len) {
+    (void)ctx;
+    note(":", utf8, len);
+    return true;
+}
 static bool all_digits(void *ctx, const char *utf8, size_t len) {
+    note(":", utf8, len);
     (void)ctx;
     for (size_t i = 0; i < len; i++) if (utf8[i] < '0' || utf8[i] > '9') return false;
     return true;
@@ -329,7 +361,7 @@ int main(int argc, char **argv) {
             im_text_box_set_font(&tb, &font, 0);
             im_text_box_set_fallback(&tb, &chain);
             tb.on_text = on_text, tb.on_selection = on_selection, tb.on_menu = on_menu;
-            end_it = false, answers_in = 0, told_len = 0, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, entry_count = 0, memset(turned, 0, sizeof turned), texts = selections = 0;
+            end_it = false, answers_in = 0, told_len = 0, notes_len = 0, noting = false, trouble = 0, shows_menu = false, scale = IM_ONE, clip_len = 0, entry_count = 0, memset(turned, 0, sizeof turned), texts = selections = 0;
             bounds = (im_rect){40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
             im_text_box_layout(&tb, bounds, scale, now);
             im_text_box_set_focus(&tb, true, now);
@@ -369,7 +401,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "end_it")) end_it = a;
         else if (!strcmp(word, "answers")) answers_in = (char)a, answers = (int)b, tb.edit.allow = asked, tb.edit.allow_ctx = &tb;
         else if (!strcmp(word, "hears")) hears = (char)a, hears_and = (int)b;
-        else if (!strcmp(word, "chosen")) {
+        else if (!strcmp(word, "notes")) {
+            printf("%.*s\n", (int)notes_len, notes);
+            fflush(stdout);
+            notes_len = 0;
+            noting = true;
+            if (!tb.edit.allow) tb.edit.allow = noted;
+            free(text);
+            continue;
+        } else if (!strcmp(word, "chosen")) {
             printf("%.*s\n", (int)chosen_len, chosen);
             fflush(stdout);
             chosen_len = 0;
@@ -515,7 +555,7 @@ int main(int argc, char **argv) {
             for (long i = 0; i < 3 * a && i < 1536; i++) {
                 const im_fixed down = tb.view.scroller.axis[1].offset;
                 const uint32_t stood = tb.edit.active;
-                const clock_t from = clock();
+                const double from = spent();
                 ev.kind = i % 3 == 1 ? IM_INPUT_POINTER_WHEEL : i % 3 ? IM_INPUT_KEY_DOWN : IM_INPUT_TEXT;
                 ev.codepoint = 'a' + (uint32_t)(i / 3 % 26), ev.wheel_dy = i & 1 ? 120 : -120, ev.mods = 0, ev.key = i % 6 == 2 ? IM_VK_NEXT : IM_VK_PRIOR;
                 ev.dev_x = bounds.left + 20 * IM_ONE, ev.dev_y = bounds.top + 20 * IM_ONE;
@@ -524,7 +564,7 @@ int main(int argc, char **argv) {
                 now += 16; /* the frame after it, where a scroll has begun to move */
                 (void)im_text_box_step(&tb, now);
                 im_text_box_draw(&tb, &surface, now);
-                const long us = (long)((double)(clock() - from) * 1e6 / CLOCKS_PER_SEC);
+                const long us = (long)(spent() - from);
                 moved += i % 3 == 1 && tb.view.scroller.axis[1].offset != down;
                 paged += i % 3 == 2 && tb.edit.active != stood;
                 long *in = took[i % 3], at = i / 3;
