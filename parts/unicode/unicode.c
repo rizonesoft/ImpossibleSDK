@@ -2602,3 +2602,30 @@ im_unicode_error im_unicode_casefold(im_casefold_mode mode, const uint32_t *src,
     }
     return IM_UNICODE_OK;
 }
+
+/* =========================================================================
+ * Capital and small letters (UnicodeData.txt, the simple mappings)
+ * ========================================================================= */
+
+/* What cp becomes by runs, which are sorted and do not overlap. */
+static uint32_t case_of(const im_ucd_case_run *runs, size_t count, uint32_t cp) {
+    size_t lo = 0u, hi = count;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (runs[mid].first <= cp) lo = mid + 1u;
+        else hi = mid;
+    }
+    if (lo == 0u) return cp;
+    const im_ucd_case_run *r = &runs[lo - 1u];
+    uint32_t away = cp - r->first;
+    if (away % r->step != 0u || away / r->step >= r->count) return cp;
+    return (uint32_t)((int64_t)cp + r->delta);
+}
+
+uint32_t im_unicode_to_upper(uint32_t cp) {
+    return case_of(im_ucd_upper_runs, im_ucd_upper_run_count, cp);
+}
+
+uint32_t im_unicode_to_lower(uint32_t cp) {
+    return case_of(im_ucd_lower_runs, im_ucd_lower_run_count, cp);
+}

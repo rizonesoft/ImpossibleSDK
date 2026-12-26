@@ -279,6 +279,13 @@ im_unicode_error im_unicode_normalize(im_norm_form form, const uint32_t *src, si
 im_unicode_error im_unicode_casefold(im_casefold_mode mode, const uint32_t *src, size_t src_len,
                                      uint32_t *dst, size_t dst_cap, size_t *out_len);
 
+/* The capital letter of cp when there is exactly one character for it, else cp: a sharp s stays as it is. No language
+   is asked, so a dotless i becomes I, and i never becomes the I with a dot. */
+uint32_t im_unicode_to_upper(uint32_t cp);
+
+/* The small letter of cp when there is exactly one character for it, else cp. */
+uint32_t im_unicode_to_lower(uint32_t cp);
+
 #ifdef __cplusplus
 }
 #endif

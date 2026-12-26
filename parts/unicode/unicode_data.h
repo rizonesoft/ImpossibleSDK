@@ -151,6 +151,13 @@ typedef struct im_ucd_casefold {
     uint8_t flags;
 } im_ucd_casefold;
 
+typedef struct im_ucd_case_run {
+    uint32_t first;
+    int32_t delta;
+    uint16_t count;
+    uint16_t step;
+} im_ucd_case_run;
+
 typedef struct im_ucd_algo_name {
     uint32_t lo;
     uint32_t hi;
@@ -180,6 +187,10 @@ extern const size_t im_ucd_comp_count;
 extern const im_ucd_casefold im_ucd_casefolds[1557];
 extern const size_t im_ucd_casefold_count;
 extern const uint32_t im_ucd_casefold_pool[1677];
+extern const im_ucd_case_run im_ucd_upper_runs[205];
+extern const size_t im_ucd_upper_run_count;
+extern const im_ucd_case_run im_ucd_lower_runs[187];
+extern const size_t im_ucd_lower_run_count;
 extern const char *const im_ucd_algo_prefixes[6];
 extern const im_ucd_algo_name im_ucd_algo_names[19];
 extern const size_t im_ucd_algo_name_count;

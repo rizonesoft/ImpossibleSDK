@@ -1006,6 +1006,13 @@ class UnicodePart(unittest.TestCase):
             cf_lines.append(f"0|{hex_cp}|{full}")
             cf_lines.append(f"1|{hex_cp}|{simp}")
             cf_lines.append(f"2|{hex_cp}|{turk}")
+        # Capital and small letters, each character of UnicodeData.txt that has one or not.
+        for line in (ver_dir / "UnicodeData.txt").read_text(encoding="utf-8").splitlines():
+            field = line.split(";")
+            cf_lines.append(f"3|{field[0]}|{field[13] or field[0]}")
+            cf_lines.append(f"4|{field[0]}|{field[12] or field[0]}")
+        for id_cp in (0x0378, 0x0100FF, 0x10FFFF, 0x110000):
+            cf_lines += [f"3|{id_cp:04X}|{id_cp:04X}", f"4|{id_cp:04X}|{id_cp:04X}"]
         # Add unlisted identity defaults (lowercase, digits, punctuation, CJK, emoji, unassigned).
         for id_cp in (0x0061, 0x0030, 0x0021, 0x4E00, 0x1F600, 0x0378):
             h = f"{id_cp:04X}"

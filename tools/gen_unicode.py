@@ -271,10 +271,15 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
 
     # 11. UnicodeData.txt (decompositions + Bidi_Mirrored)
     decomps = {}  # cp -> (is_compat, [cps])
+    upper, lower = {}, {}  # cp -> the one letter it becomes
     for row in iter_ucd_rows(get("UnicodeData.txt")):
         cp = int(row[0], 16)
         if row[9] == "Y":
             flags[cp] |= FLAG_BIDI_MIRRORED
+        if row[12]:
+            upper[cp] = int(row[12], 16)
+        if row[13]:
+            lower[cp] = int(row[13], 16)
         decomp_field = row[5]
         if decomp_field:
             parts = decomp_field.split()
@@ -354,6 +359,8 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         "mirrors": mirrors,
         "brackets": brackets,
         "cf_by_cp": cf_by_cp,
+        "upper": upper,
+        "lower": lower,
         "algo_prefixes": algo_prefixes,
         "explicit_names": explicit_names,
     }
@@ -447,6 +454,22 @@ def format_array(values, per_line=16, fmt=str):
     return "\n".join(lines)
 
 
+def case_runs(mapping):
+    """The mapping as runs (first, count, step, delta): letters at one distance from each other that all move by
+    the same amount. Alphabets make runs of step 1, and pairs of capital and small letters runs of step 2."""
+    runs = []
+    for cp, to in sorted(mapping.items()):
+        delta = to - cp
+        if runs:
+            first, count, step, moved = runs[-1]
+            gap = cp - (first + (count - 1) * step)
+            if moved == delta and gap in (1, 2) and (count == 1 or gap == step):
+                runs[-1] = (first, count + 1, gap, moved)
+                continue
+        runs.append((cp, 1, 1, delta))
+    return runs
+
+
 def render_files(pin, data):
     version = pin["version"]
     banner = (
@@ -460,6 +483,9 @@ def render_files(pin, data):
 
     unique_props, stage1, stage2_blocks = build_two_stage_props(data)
     word_pool, word_offsets, token_pool, name_entries = build_name_tables(data["explicit_names"])
+
+    upper_runs = case_runs(data["upper"])
+    lower_runs = case_runs(data["lower"])
 
     # Decompositions
     decomp_pool = []
@@ -579,6 +605,13 @@ def render_files(pin, data):
         "    uint8_t flags;",
         "} im_ucd_casefold;",
         "",
+        "typedef struct im_ucd_case_run {",
+        "    uint32_t first;",
+        "    int32_t delta;",
+        "    uint16_t count;",
+        "    uint16_t step;",
+        "} im_ucd_case_run;",
+        "",
         "typedef struct im_ucd_algo_name {",
         "    uint32_t lo;",
         "    uint32_t hi;",
@@ -608,6 +641,10 @@ def render_files(pin, data):
         f"extern const im_ucd_casefold im_ucd_casefolds[{len(cf_entries)}];",
         f"extern const size_t im_ucd_casefold_count;",
         f"extern const uint32_t im_ucd_casefold_pool[{len(cf_pool)}];",
+        f"extern const im_ucd_case_run im_ucd_upper_runs[{len(upper_runs)}];",
+        f"extern const size_t im_ucd_upper_run_count;",
+        f"extern const im_ucd_case_run im_ucd_lower_runs[{len(lower_runs)}];",
+        f"extern const size_t im_ucd_lower_run_count;",
         f"extern const char *const im_ucd_algo_prefixes[{len(algo_prefix_strs)}];",
         f"extern const im_ucd_algo_name im_ucd_algo_names[{len(algo_ranges)}];",
         f"extern const size_t im_ucd_algo_name_count;",
@@ -684,6 +721,13 @@ def render_files(pin, data):
     c_parts.append(f"const uint32_t im_ucd_casefold_pool[{len(cf_pool)}] = {{\n")
     c_parts.append(format_array(cf_pool, per_line=12, fmt=lambda v: f"0x{v:X}u"))
     c_parts.append("\n};\n\n")
+
+    for name, runs in (("upper", upper_runs), ("lower", lower_runs)):
+        c_parts.append(f"const im_ucd_case_run im_ucd_{name}_runs[{len(runs)}] = {{\n")
+        for first, count, step, delta in runs:
+            c_parts.append(f"    {{0x{first:04X}u, {delta}, {count}u, {step}u}},\n")
+        c_parts.append("};\n")
+        c_parts.append(f"const size_t im_ucd_{name}_run_count = {len(runs)}u;\n\n")
 
     c_parts.append(f"const char *const im_ucd_algo_prefixes[{len(algo_prefix_strs)}] = {{\n")
     for s in algo_prefix_strs:
