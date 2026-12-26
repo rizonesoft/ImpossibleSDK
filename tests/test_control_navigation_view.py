@@ -1,152 +1,717 @@
-"""The navigation view: what the template compiler takes from the pinned WinUI, and the control without a window."""
-import os
-import re
+"""ui/controls/navigation_view.c by itself: what a recording of the real one can not hold, because the program takes part, memory runs out, or
+ours goes further than WinUI. What the real one did is in tests/test_nav_trace.py."""
+import json
+import pathlib
 import sys
+import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "tools/winui"), str(ROOT / "tools"), str(ROOT / "tests")]
-import templates
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import test_nav_trace as trace
+from test_nav_trace import AT, BACK, ITEM, PAGE, PANES, SEARCH, SEARCH_BUTTON, SETTINGS, TOGGLE, entry
+from test_control_scroll_view import built
 
-XMLNS = ('xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" '
-         'xmlns:local="using:Microsoft.UI.Xaml.Controls" xmlns:primitives="using:Microsoft.UI.Xaml.Controls.Primitives" '
-         'xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"')
-
-POINTER = ["Normal", "PointerOver", "Pressed", "Selected", "PointerOverSelected", "PressedSelected"]
-CHEVRON = ["ChevronHidden", "ChevronVisibleOpen", "ChevronVisibleClosed"]
-ITEM = {"PointerStates": POINTER, "DisabledStates": ["Enabled", "Disabled"], "InfoBadgeStates": ["InfoBadgeVisible", "InfoBadgeCollapsed"],
-        "ChevronStates": CHEVRON, "PointerChevronStates": [pointer + state for pointer in ("Normal", "PointerOver", "Pressed") for state in CHEVRON]}
-AT_THE_TOP = {**ITEM, "NavigationViewIconPositionStates": ["IconOnLeft", "IconOnly", "ContentOnly"]}
-BUTTON = {"CommonStates": ["Normal", "PointerOver", "Pressed", "Disabled"]}
-ITEM_PARTS = {"LayoutRoot", "ContentGrid", "SelectionIndicator", "IconBox", "Icon", "ContentPresenter", "ExpandCollapseChevron", "ExpandCollapseChevronIcon", "InfoBadgePresenter"}
+INVOKED, CHOSEN, EXPANDING, COLLAPSED, OPENING, OPENED, CLOSING, CLOSED, DISPLAY, BACK_ASKED, FOCUS_GIVEN = range(11)
+NAMES = ["ItemInvoked", "SelectionChanged", "Expanding", "Collapsed", "PaneOpening", "PaneOpened", "PaneClosing", "PaneClosed", "DisplayModeChanged", "BackRequested", "Focus"]
+END, REFUSE, CHOOSE, ENTRIES, TURN, PANE = range(1, 7)
+LIGHT, DARK, CONTRAST = 1, 0, 2
 
 
-class NavigationTemplates(unittest.TestCase):
+def setUpModule():
+    global FOLDER, EXE
+    FOLDER = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(FOLDER.cleanup)
+    EXE = built("navigation_view", pathlib.Path(FOLDER.name))
+
+
+class View(trace.View):
+    """The view of the recordings, with short words for what the tests here do."""
+
+    def __call__(self, *words):
+        """Nothing is asked of a view that has ended."""
+        return self.is_ if words[0] not in ("new", "words") and hasattr(self, "is_") and not self.is_["alive"] else super().__call__(*words)
+
+    def at(self, name, dx=20, dy=18):
+        x, y, *_ = self.of(name)
+        return x + dx, y + dy
+
+    def click(self, name, dx=20, dy=18, pre=""):
+        at = self.at(name, dx, dy)
+        self.events = []
+        if pre != "@":
+            self.pointer(pre + "move", *at)
+        self.pointer(pre + "down", *at)
+        return self.pointer(pre + "up", *at)
+
+    def key(self, chord):
+        *mods, key = chord.split("+")
+        bits = sum({"Shift": 1, "Ctrl": 2, "Alt": 4}[m] for m in mods)
+        self.events = []
+        used = self("key", trace.KEYS[key], bits)["used"]
+        self("keyup", trace.KEYS[key], bits)
+        return used
+
+    def listen(self, *acts):
+        for n, (kind, act, *of) in enumerate(acts):
+            self("also" if n else "listen", kind, act, *of or [0])
+
+    def n(self, name):
+        return self.numbers[name]
+
+    def told(self):
+        """The events by their names and those of their entries."""
+        return [(kind, self.names.get(of, of)) for kind, of, *_ in self.events]
+
+    def chosen(self):
+        return self.names.get(self.is_["selected"])
+
+    def focused(self):
+        part, of = self.is_["focus"]
+        return self.names[of] if part == ITEM else part
+
+    def picture(self, folder, scale=100, ground=None):
+        file = pathlib.Path(folder, "picture")
+        if not self("paint", file, *([ground] if ground else []))["done"]:
+            raise AssertionError("not all of it was drawn")
+        return Picture(memoryview(file.read_bytes()).cast("I"), 960 * scale // 100, scale / 100)
+
+    def tree(self):
+        self.say("tell")
+        self.pipe.stdin.flush()
+        return json.loads(self.pipe.stdout.readline())
+
+
+class Picture:
+    def __init__(self, pixels, width, scale):
+        self.pixels, self.width, self.scale = pixels, width, scale
+
+    def part(self, x, y, w, h):
+        """The rows of a rectangle of the view, given in DIPs from its corner."""
+        left, top, right, bottom = (round(v * self.scale) for v in (AT[0] + x, AT[1] + y, AT[0] + x + w, AT[1] + y + h))
+        return [[p & 0xffffff for p in self.pixels[row * self.width + left:row * self.width + right]] for row in range(top, bottom)]
+
+
+def state(view):
+    """What stands, without what one call told."""
+    return {k: v for k, v in view.is_.items() if k not in ("used", "done", "events", "heard", "now")}
+
+
+class Navigation(unittest.TestCase):
+    maxDiff = 2000
+
+    def view(self, name="keys Left", peers=False):
+        """The recorder's view of that name: those of the keys have a header, a search box, a back button and something of the program."""
+        view = View(EXE)
+
+        def end():
+            code = view.close()
+            self.assertEqual(code, 0, "the view left memory or went where it should not")
+        self.addCleanup(end)
+        view.start(name)
+        if peers:
+            self.assertTrue(view("peers")["done"])
+        return view
+
+
+# Something that raises an event of each kind, by a pointer, a key, a call of the program and a client. The names are those of the recorder's views.
+def acts():
+    return [
+        (INVOKED, "keys Left", lambda v: v.click("Home")),
+        (INVOKED, "keys Left", lambda v: (v("give", ITEM, v.n("Home")), v.key("Enter"))),
+        (INVOKED, "keys Left", lambda v: v("activate", ITEM, v.n("Home"))),
+        (INVOKED, "keys Left", lambda v: v("ask", "select", b"Home".hex())),
+        (INVOKED, "mouse Top", lambda v: (v.click("Mail"), v("time", 400), v.click("Inbox"))),
+        (CHOSEN, "keys Left", lambda v: v.click("Home")),
+        (CHOSEN, "keys Left", lambda v: v("choose", v.n("Home"))),
+        (CHOSEN, "keys Left", lambda v: (v("listen", -1, 0), v("choose", v.n("Home")), v("listen", CHOSEN, END), v("set", 0))),
+        (CHOSEN, "keys Left", lambda v: v("ask", "select", b"Home".hex())),
+        (CHOSEN, "overflow", lambda v: (v("place", *AT, 400, 300), v.click("TopNavOverflowButton"), v("time", 400), v.click("Item8"))),
+        (EXPANDING, "keys Left", lambda v: v.click("Mail")),
+        (EXPANDING, "keys Left", lambda v: v("expand", v.n("Mail"), 1)),
+        (EXPANDING, "keys Left", lambda v: (v("give", ITEM, v.n("Mail")), v.key("Enter"))),
+        (EXPANDING, "keys Left", lambda v: v("ask", "expand", b"Mail".hex())),
+        (EXPANDING, "mouse Top", lambda v: v.click("Mail")),
+        (COLLAPSED, "keys Left", lambda v: (v("expand", v.n("Mail"), 1), v("expand", v.n("Mail"), 0))),
+        (COLLAPSED, "keys Left", lambda v: (v("expand", v.n("Mail"), 1), v("give", ITEM, v.n("Mail")), v.key("Enter"))),
+        (COLLAPSED, "mouse Top", lambda v: (v.click("Mail"), v("time", 400), v.key("Escape"))),
+        (COLLAPSED, "mouse Top", lambda v: (v.click("Mail"), v("time", 400), v.click("Page", 300, 200))),
+        (COLLAPSED, "keys Left", lambda v: (v("expand", v.n("Mail"), 1), v("open", 0))),
+        (COLLAPSED, "keys Left", lambda v: (v("expand", v.n("Mail"), 1), v("ask", "collapse", b"Mail".hex()))),
+        *((kind, "keys LeftCompact", act) for kind in (OPENING, OPENED) for act in (lambda v: (v.click("TogglePaneButton"), v("time", 700)), lambda v: (v("open", 1), v("time", 700)),
+                                                                                  lambda v: (v("activate", SEARCH_BUTTON), v("time", 700)))),
+        *((kind, "keys LeftCompact", act) for kind in (CLOSING, CLOSED) for act in (lambda v: (v("open", 1), v("time", 700), v.click("Page", 500, 300), v("time", 700)),
+                                                                                  lambda v: (v("open", 1), v("time", 700), v("give", ITEM, v.n("Home")), v.key("Escape"), v("time", 700)),
+                                                                                  lambda v: (v("open", 1), v("time", 700), v.click("Home"), v("time", 700)),
+                                                                                  lambda v: (v("open", 1), v("time", 700), v("open", 0), v("time", 700)))),
+        (DISPLAY, "widths", lambda v: v("place", *AT, 700, 560)),
+        (DISPLAY, "widths", lambda v: v("pane", PANES["LeftMinimal"])),
+        (DISPLAY, "widths", lambda v: v("lengths", 1300, 1400, 320, 48)),
+        (BACK_ASKED, "keys Left", lambda v: v.click("NavigationViewBackButton")),
+        (BACK_ASKED, "keys Left", lambda v: (v("give", BACK, 0), v.key("Enter"))),
+        (BACK_ASKED, "keys Left", lambda v: v("ask", "invoke", b"NavigationViewBackButton".hex())),
+        (FOCUS_GIVEN, "keys LeftCompact", lambda v: (v.click("PaneAutoSuggestButton"), v("time", 700))),
+        (FOCUS_GIVEN, "keys Left", lambda v: (v("focus", 1, 0, 0, 1), *(v.key("Tab") for _ in range(6)))),
+        (FOCUS_GIVEN, "keys Left", lambda v: (v("give", ITEM, v.n("Home")), v.key("F6"))),
+    ]
+
+
+class Listeners(Navigation):
+    """The program may do anything in an event, and may end the view in it."""
+
+    def to_the_end(self, view, act):
+        try:
+            act(view)
+        except KeyError as gone:  # the view is no more, so the rest of the act has nothing to stand on
+            self.assertFalse(view.is_["alive"], gone)
+
+    def test_the_view_can_end_in_every_event_and_is_not_touched_after(self):
+        seen = set()
+        for n, (kind, name, act) in enumerate(acts()):
+            with self.subTest(NAMES[kind], act=n):
+                view = self.view(name, peers=True)
+                view.listen((kind, END))
+                self.to_the_end(view, act)
+                self.assertFalse(view.is_["alive"], view.events)
+                self.assertEqual(view.is_["events"][-1][0], NAMES[kind], "nothing is told after the end")
+                self.assertTrue(view("new")["done"], "all of it was given back")
+                seen.add(kind)
+        self.assertEqual(seen, set(range(11)))
+
+    def test_the_view_can_end_when_a_client_hears_of_it(self):
+        for n, (_, name, act) in enumerate(acts()):
+            with self.subTest(act=n):
+                view = self.view(name, peers=True)
+                view("deaf")
+                self.to_the_end(view, act)
+                self.assertTrue(view("new")["done"])
+
+    def test_what_the_listener_did_last_is_what_stands(self):
+        view = self.view()
+        home, plain, mail = view.n("Home"), view.n("Plain"), view.n("Mail")
+        view.listen((CHOSEN, CHOOSE, plain))
+        view.click("Home")
+        self.assertEqual((view.chosen(), view.told()), ("Plain", [("ItemInvoked", "Home"), ("SelectionChanged", "Home"), ("SelectionChanged", "Plain")]))
+        view.listen((INVOKED, CHOOSE, mail))
+        view.click("Home")
+        self.assertEqual(view.chosen(), "Mail", "the entry that was pressed does not take the choice of the program away")
+        self.assertEqual([one for one in view.told() if one[0] == "SelectionChanged"], [("SelectionChanged", "Mail")])
+        view("choose", home)
+        view.listen((CHOSEN, CHOOSE, mail), (CHOSEN, CHOOSE, home))
+        view.click("Plain")
+        self.assertEqual((view.chosen(), [one[1] for one in view.told() if one[0] == "SelectionChanged"]), ("Home", ["Plain", "Mail", "Home"]))
+
+    def test_a_listener_may_take_the_entries_away(self):
+        for kind, act in ((INVOKED, lambda v: v.click("Plain")), (CHOSEN, lambda v: v.click("Plain")), (EXPANDING, lambda v: v.click("Mail")), (CHOSEN, lambda v: v("ask", "select", b"Plain".hex())),
+                          (EXPANDING, lambda v: v("ask", "expand", b"Mail".hex()))):
+            with self.subTest(NAMES[kind]):
+                view = self.view(peers=True)
+                view.listen((kind, ENTRIES, 1))
+                act(view)
+                self.assertTrue(view.is_["alive"])
+                view("time", 700)
+                self.assertEqual(sorted(view.is_["items"], key=int), [str(view.n("Home")), str(SETTINGS)])
+                self.assertIsNone(view.chosen())
+                self.assertEqual([one["id"] for one in items(view.tree())], ["Home", "SettingsItem"])
+
+    def test_a_second_event_inside_of_the_first_counts_too(self):
+        view = self.view()
+        view.listen((CHOSEN, CHOOSE, view.n("Plain")), (CHOSEN, ENTRIES, 1))
+        view.click("Home")
+        self.assertIsNone(view.chosen())
+        self.assertEqual([one for one in view.told() if one[0] == "SelectionChanged"], [("SelectionChanged", "Home"), ("SelectionChanged", "Plain"), ("SelectionChanged", 0)])
+        view = self.view("keys LeftCompact")
+        view.listen((OPENING, TURN, 0), (CLOSING, PANE, PANES["Top"]))
+        view("open", 1)
+        view("time", 700)
+        self.assertEqual((view.is_["top"], view.is_["open"]), (1, 0))
+        self.assertLessEqual(sum(one[0] == "PaneOpening" for one in view.told()), 1)
+
+    def test_the_pane_can_be_turned_and_moved_in_an_event(self):
+        for kind, act, want in ((OPENING, lambda v: v("open", 1), 0), (CLOSING, lambda v: v("open", 0), 1), (OPENED, lambda v: v("open", 1), 0), (CLOSED, lambda v: v("open", 0), 1)):
+            with self.subTest(NAMES[kind]):
+                view = self.view("keys LeftCompact")
+                view("open", int(not want))
+                view("open", want)
+                view("time", 700)
+                view.listen((kind, TURN, want))
+                act(view)
+                view("time", 1400)
+                self.assertEqual(view.is_["open"], want)
+                self.assertIn(view.told()[-1][0], ("PaneOpened", "PaneClosing") if want else ("PaneClosed",), "a pane that stays has only been about to close")
+        view = self.view("widths")
+        view.listen((DISPLAY, PANE, PANES["Left"]))
+        view("place", *AT, 700, 560)
+        self.assertEqual(trace.MODES[view.is_["mode"]], "Expanded")
+
+    def test_only_a_pane_that_is_put_away_in_passing_can_be_kept(self):
+        for name, act in (("Escape", lambda v: (v("give", ITEM, v.n("Home")), v.key("Escape"))), ("beside it", lambda v: v.click("Page", 500, 300)),
+                          ("Alt with Left", lambda v: (v("give", ITEM, v.n("Home")), v.key("Alt+Left")))):
+            with self.subTest(name):
+                view = self.view("keys LeftCompact")
+                view("open", 1)
+                view("time", 700)
+                view.listen((CLOSING, REFUSE))
+                act(view)
+                view("time", 700)
+                self.assertTrue(view.is_["open"])
+                self.assertEqual([one[0] for one in view.told() if one[0].startswith("Pane")], ["PaneClosing"])
+        for name, act in (("button", lambda v: v.click("TogglePaneButton")), ("program", lambda v: v("open", 0))):
+            with self.subTest(name):
+                view = self.view("keys LeftCompact")
+                view("open", 1)
+                view("time", 700)
+                view.listen((CLOSING, REFUSE))
+                act(view)
+                view("time", 700)
+                self.assertFalse(view.is_["open"])
+
+
+class Rows(Navigation):
+    """What the program gives as the entries."""
+
+    def test_a_row_that_is_wrong_is_refused_whole(self):
+        good = [(1, 0, 0, 0), (2, 0, 1, 0), (3, 1, 0, 0), (4, 2, 0, 0), (5, 0, 0, 1)]  # number, kind, depth, footer
+        wrong = {"0 as a number": [(0, 0, 0, 0)], "the number of the settings": [(SETTINGS, 0, 0, 0)], "a number twice": [(1, 0, 0, 0), (1, 0, 0, 0)], "it begins inside": [(1, 0, 1, 0)],
+                 "two steps in": [(1, 0, 0, 0), (2, 0, 2, 0)], "inside a header": [(1, 1, 0, 0), (2, 0, 1, 0)], "inside a separator": [(1, 2, 0, 0), (2, 0, 1, 0)],
+                 "more after the footer": [(1, 0, 0, 1), (2, 0, 0, 0)], "a depth below 0": [(1, 0, -1, 0)]}
+        view = self.view()
+
+        def give(row):
+            view("clear")
+            for number, kind, depth, footer in row:
+                view.say("add", number, kind, depth, footer, 0, 0, 65, -1, b"Name".hex(), b"id".hex())
+            return view("set")["done"]
+        self.assertTrue(give(good))
+        view("choose", 1)
+        view("expand", 1, 1)
+        view("give", ITEM, 2)
+        before = state(view)
+        for what, row in wrong.items():
+            with self.subTest(what):
+                self.assertFalse(give(row))
+                self.assertEqual(state(view), before)
+                self.assertEqual(view.is_["events"], [])
+        self.assertTrue(give([]))
+        self.assertEqual(sorted(view.is_["items"]), [str(SETTINGS)])
+
+    def test_a_new_row_keeps_what_stays_and_tells_what_goes(self):
+        view = self.view()
+        view("choose", view.n("Inbox"))
+        view("expand", view.n("Mail"), 1)
+        view("give", ITEM, view.n("Inbox"))
+        view.entries.insert(0, entry("New", "New"))
+        view.events = []
+        view.fill()
+        self.assertEqual((view.chosen(), view.focused(), view.events), ("Inbox", "Inbox", []))
+        self.assertIn(str(view.n("Sent")), view.is_["items"])
+        view.entries.remove(view.find("Home"))
+        mail = view.find("Mail")
+        mail["children"] = mail["children"][1:]
+        view.fill()
+        self.assertEqual(view.told(), [("SelectionChanged", 0)])
+        self.assertEqual((view.chosen(), view.focused()), (None, "Sent"), "the focus goes to the next one")
+        view.settings = False
+        view.buttons()
+        view.entries = [one for one in view.entries if one["name"] in ("New", "Group")]
+        view.fill()
+        self.assertEqual(view.focused(), "New", "or to the one before")
+        view.entries = []
+        view.fill()
+        self.assertEqual(view.focused(), TOGGLE)
+
+    def test_every_text_has_a_place(self):
+        view = self.view()
+        long = "Wide " * 200
+        view.entries = [entry("Empty", ""), entry("Long", long, "L"), entry("Right", "\u05e9\u05dc\u05d5\u05dd", "R")]
+        view.fill()
+        view.say("add", 900, 0, 0, 0, 0, 0, 65, -1, b"broken \xff\xc3 end".hex(), b"broken".hex())
+        self.assertTrue(view("set")["done"])
+        with tempfile.TemporaryDirectory() as folder:
+            for mode in PANES.values():
+                view("pane", mode)
+                view("open", 1)
+                view("time", 700)
+                view.picture(folder)
+                for one in view.is_["items"].values():
+                    if "text" in one:
+                        self.assertLessEqual(one["text"][0] + one["text"][2], one["row"][0] + one["row"][2] + .01)
+
+
+class Keys(Navigation):
+    """Keys that WinUI has not, or leaves to the program."""
+
+    def test_f6_goes_between_the_pane_and_the_page(self):
+        view = self.view()
+        view("give", ITEM, view.n("Plain"))
+        self.assertTrue(view.key("F6"))
+        self.assertEqual((view.focused(), view.told()), (PAGE, [("Focus", 0)]))
+        self.assertTrue(view.key("F6"))
+        self.assertEqual(view.focused(), "Plain", "back to where it was")
+        view.key("F6")
+        view.entries.remove(view.find("Plain"))
+        view.fill()
+        view("pane", PANES["LeftCompact"])
+        view("time", 700)
+        self.assertTrue(view.key("F6"))
+        self.assertNotIn(view.focused(), (PAGE, -1, 0), "the entry is gone, and still there is a way back into the pane")
+
+    def test_the_search_button_opens_the_pane_and_escape_gives_the_focus_back(self):
+        view = self.view("keys LeftCompact")
+        view("give", SEARCH_BUTTON, 0)
+        view.key("Enter")
+        view("time", 700)
+        self.assertEqual((view.is_["open"], view.focused()), (1, SEARCH))
+        self.assertIn(("Focus", 0), view.told())
+        view.key("Escape")
+        view("time", 700)
+        self.assertEqual((view.is_["open"], view.focused()), (0, SEARCH_BUTTON))
+
+    def test_a_key_that_is_not_used_goes_on(self):
+        view = self.view()
+        view("give", ITEM, view.n("Home"))
+        for key in ("Ctrl+Home", "Alt+Down", "GoBack", "Escape", "Alt+Left", "Ctrl+Enter"):
+            with self.subTest(key):
+                before = state(view)
+                self.assertFalse(view.key(key))
+                self.assertEqual((state(view), view.events), (before, []))
+        view("focus", 0)
+        for key in trace.KEYS:
+            with self.subTest(key, focus="elsewhere"):
+                self.assertFalse(view.key(key))
+
+    def test_an_entry_out_of_the_rest_takes_the_focus_along(self):
+        view = self.view("overflow none")
+        view("place", *AT, 500, 300)
+        view.click("TopNavOverflowButton")
+        view("time", 400)
+        inside = [view.names[int(k)] for k, one in view.is_["items"].items() if one["list"] == 2]
+        self.assertGreater(len(inside), 1)
+        view("give", ITEM, view.n(inside[-1]))
+        view.key("Enter")
+        view("time", 700)
+        self.assertEqual(view.chosen(), inside[-1])
+        self.assertEqual(view.is_["items"][str(view.n(inside[-1]))]["list"], 0)
+        self.assertTrue(view.key("Left"))
+        self.assertNotEqual(view.focused(), inside[-1])
+        self.assertTrue(view.key("Right"))
+        self.assertEqual(view.focused(), inside[-1])
+
+
+class Memory(Navigation):
+    """When memory runs out everything stays as it was, and the same call works later."""
+
+    def each(self, view, *words):
+        """Let one allocation of a call after the other fail. How many there are."""
+        before, peers = state(view), view.tree() if "heard" in view.is_ else None
+        for n in range(1, 400):
+            view("fail", n)
+            if view(*words)["done"]:
+                view("fail", 0)
+                return n - 1
+            self.assertEqual((view.is_["events"], view.is_.get("heard", [])), ([], []), n)
+            view("fail", 0)
+            self.assertEqual(state(view), before, n)
+            if peers:
+                self.assertEqual(view.tree(), peers, n)
+        self.fail("it never came to an end")
+
+    def test_a_new_row(self):
+        for peers in (False, True):
+            for name in ("mouse Left", "mouse Top", "mouse LeftCompact"):
+                with self.subTest(name, peers=peers):
+                    view = self.view(name, peers)
+                    view("choose", view.n("Inbox"))
+                    view("give", ITEM, view.n("Mail"))
+                    view("expand", view.n("Mail"), 1)
+                    view("time", 700)
+                    view("clear")
+                    for k in range(40):
+                        view.say("add", 1000 + k, 0, 0, 0, 0, 0, 65, -1, b"Another".hex(), f"other{k}".encode().hex())
+                    self.assertGreater(self.each(view, "set"), 0)
+                    self.assertEqual((view.is_["selected"], "1000" in view.is_["items"]), (0, True))
+
+    def test_the_peers(self):
+        view = self.view()
+        for n in range(1, 400):
+            view("fail", n)
+            made = view("peers")["done"]
+            view("fail", 0)
+            if made:
+                break
+            self.assertTrue(view("unpeer")["done"])
+        self.assertGreater(n, 2)
+        self.assertEqual(view.tree()["type"], "Custom")
+
+    def test_a_list_that_opens(self):
+        view = self.view("mouse Top", True)
+        before, peers = state(view), view.tree()
+        for n in range(1, 60):
+            view("fail", n)
+            view("expand", view.n("Mail"), 1)
+            view("fail", 0)
+            opened = "Inbox" in [one["id"] for one in items(view.tree())]
+            view("expand", view.n("Mail"), 0)
+            view("time", 700)
+            self.assertEqual((state(view), view.tree()), (before, peers), n)
+            if opened:
+                break
+        self.assertTrue(opened)
+
+
+class Peers(Navigation):
+    """What a client of the automation does and reads."""
+
+    def test_a_client_does_what_a_user_does(self):
+        view = self.view(peers=True)
+
+        def ask(what, who):
+            view.events = []
+            return view("ask", what, who.encode().hex())["done"]
+        self.assertTrue(ask("select", "Home"))
+        self.assertEqual((view.chosen(), view.told()), ("Home", [("ItemInvoked", "Home"), ("SelectionChanged", "Home")]))
+        self.assertTrue(ask("select", "Home"))
+        self.assertEqual([one for one in view.told() if one[0] == "SelectionChanged"], [])
+        self.assertTrue(ask("expand", "Mail"))
+        self.assertTrue(ask("expand", "Mail"))
+        self.assertEqual(view.told(), [], "it is open already")
+        self.assertIn("Inbox", [one["id"] for one in items(view.tree())])
+        self.assertTrue(ask("collapse", "Mail"))
+        self.assertNotIn("Inbox", [one["id"] for one in items(view.tree())])
+        for what, who in (("select", "Off"), ("expand", "Home"), ("invoke", "Home")):
+            with self.subTest(what, of=who):
+                before = state(view)
+                self.assertFalse(ask(what, who))
+                self.assertEqual(state(view), before)
+        self.assertTrue(ask("remove", "Home"))
+        self.assertEqual((view.chosen(), view.told()), (None, [("SelectionChanged", 0)]))
+        self.assertTrue(ask("focus", "Plain"))
+        self.assertEqual(view.focused(), "Plain")
+        self.assertIn("focus Without a picture", view.is_["heard"])
+
+    def test_the_id_of_an_entry_stays_with_it(self):
+        view = self.view(peers=True)
+        before = [one["id"] for one in items(view.tree())]
+        self.assertEqual(before, ["Home", "Mail", "Off", "Plain", "Help", "SettingsItem"])
+        view.entries.insert(0, entry("New", "Home"))
+        view.fill()
+        self.assertEqual([one["id"] for one in items(view.tree())], ["New", *before])
+        self.assertEqual([(one["at"], one["of"]) for one in items(view.tree())][:2], [(1, 2), (2, 2)], "a header ends a set")
+
+    def test_the_words_are_the_programs(self):
+        view = self.view(peers=True)
+        mine = ["Einstellungen", "Zurück", "Navigation öffnen", "Navigation schließen", "Suchen", "Mehr"]
+        view("words", *(one.encode().hex() for one in mine))
+        said = json.dumps(view.tree(), ensure_ascii=False)
+        for word in (mine[0], mine[1], mine[3]):
+            self.assertIn(f'"name": "{word}"', said)
+        self.assertGreater(view.is_["items"][str(SETTINGS)]["text"][2], 60)
+        view("open", 0)
+        view("time", 700)
+        self.assertIn(f'"name": "{mine[2]}"', json.dumps(view.tree(), ensure_ascii=False))
+        view("words")
+        self.assertIn('"name": "Settings"', json.dumps(view.tree()))
+
+
+class Touch(Navigation):
+    def parts(self, view):
+        """Every button, entry and chevron with its place."""
+        for name in ("NavigationViewBackButton", "TogglePaneButton", "PaneAutoSuggestButton", "TopNavOverflowButton"):
+            try:
+                yield name, view.of(name)
+            except KeyError:
+                pass
+        for number, one in view.is_["items"].items():
+            if "text" in one or "icon" in one:
+                yield view.names[int(number)], one["row"]
+
+    def test_a_finger_has_40_units_everywhere(self):
+        for density in (0, 1):
+            for name in ("mouse Left", "mouse LeftCompact", "mouse Top"):
+                view = self.view(name)
+                self.assertTrue(view("density", density)["done"])
+                for part, (x, y, w, h) in list(self.parts(view)):
+                    if part in ("Off", "Group"):
+                        continue
+                    with self.subTest(name, part=part, density=density):
+                        middle, half_w, half_h = (x + w / 2, y + h / 2), max(w, 40) / 2 - .5, max(h, 40) / 2 - .5
+                        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                            at = middle[0] + dx * half_w, middle[1] + dy * half_h
+                            view.pointer("@down", *at)
+                            pressed = view.is_["pressed"]
+                            view.pointer("@cancel", *at)
+                            self.assertNotEqual(pressed, 0, (dx, dy))
+
+    def test_what_is_not_a_click_presses_nothing(self):
+        view = self.view()
+        home = view.at("Home")
+        for what, does in {
+            "a press that is taken away": lambda: (view.pointer("move", *home), view.pointer("down", *home), view.pointer("cancel", *home), view.pointer("up", *home)),
+            "a second finger": lambda: (view.pointer("@down", *home), view("second", *(round((AT[k] + home[k] + 9) * 64) for k in (0, 1))), view.pointer("@up", *home), view.pointer("@cancel", *home)),
+            "a pen that leaves": lambda: (view.pointer("^move", *home), view.pointer("^down", *home), view.pointer("^leave", *home), view.pointer("^up", 500, 400)),
+            "the side button of a pen": lambda: (view.pointer("^move", *home), view.pointer("^down", *home, 1), view.pointer("^up", *home, 1)),
+            "the focus of the window goes": lambda: (view.pointer("move", *home), view.pointer("down", *home), view("lost"), view.pointer("up", *home)),
+        }.items():
+            with self.subTest(what):
+                before = view.is_["selected"]
+                view.events = []
+                does()
+                self.assertEqual((view.is_["selected"], view.events, view.is_["pressed"]), (before, [], 0))
+        view.click("Home", pre="@")
+        self.assertEqual(view.chosen(), "Home")
+        view.click("Plain", pre="^")
+        self.assertEqual(view.chosen(), "Plain")
+
+    def test_a_finger_and_the_bar_move_a_long_list(self):
+        view = self.view("long open")
+        view("open", 1)
+        view("time", 700)
+        x, y, w, h = view.of("MenuItemsScrollViewer")
+        top = view.of("M1")[1]
+        for k in range(8):
+            view.pointer("@down" if not k else "@move", x + 60, y + h - 20 - 15 * k)
+            view("time", 16)
+        self.assertLess(view.of("M1")[1], top - 60)
+        view.pointer("@up", x + 60, y + h - 20 - 105)
+        self.assertEqual((view.is_["selected"], view.is_["pressed"]), (0, 0), "a finger that moves the list presses no entry")
+        view("time", 3000)
+        view.press("Tab")
+        shown = next(view.names[int(k)] for k, one in view.is_["items"].items() if y + 5 < one["row"][1] < y + h - 45 and one["list"] == 0)
+        view.click(shown)
+        self.assertEqual(view.chosen(), shown, "a press hits what is seen")
+
+
+class Tooltip(Navigation):
+    """The names, where the pane shows only pictures."""
+
+    def rest(self, view, name, ms=1200):
+        view.pointer("move", *view.at(name))
+        view("time", ms)
+        return view.is_["tip"]
+
+    def test_the_pointer_and_the_focus_show_a_name(self):
+        view = self.view("mouse LeftCompact")
+        view("tips")
+        for name, said in (("Home", "Home"), ("Mail", "Mail"), ("NavigationViewBackButton", "Back"), ("TogglePaneButton", "Open Navigation"), ("PaneAutoSuggestButton", "Click to search"), ("SettingsItem", "Settings")):
+            with self.subTest(name):
+                self.assertEqual(self.rest(view, name), [said, 1])
+        view.pointer("leave", 500, 500)
+        view("time", 1000)
+        self.assertEqual(view.is_["tip"][1], 0)
+        view("focus", 1, 0, 0, 1)
+        view("give", ITEM, view.n("Plain"))
+        view("time", 1200)
+        self.assertEqual(view.is_["tip"], ["Without a picture", 1])
+        self.assertFalse(view.is_["open"], "the pane does not open by itself")
+
+    def test_a_press_or_a_key_puts_it_away(self):
+        view = self.view("mouse LeftCompact")
+        view("tips")
+        self.assertEqual(self.rest(view, "Home"), ["Home", 1])
+        view.click("Home")
+        view("time", 1500)
+        self.assertEqual(view.is_["tip"][1], 0)
+        self.assertEqual(self.rest(view, "Plain"), ["Without a picture", 1])
+        view("give", ITEM, view.n("Home"))
+        view.key("Escape")
+        view("time", 1500)
+        self.assertEqual(view.is_["tip"][1], 0)
+
+    def test_an_open_pane_has_names_enough(self):
+        view = self.view("mouse Left")
+        view("tips")
+        self.assertEqual(self.rest(view, "Home"), ["", 0])
+        self.assertEqual(self.rest(view, "TogglePaneButton"), ["Close Navigation", 1])
+
+    def test_it_has_no_text_of_a_row_that_is_gone(self):
+        view = self.view("mouse LeftCompact")
+        view("tips")
+        self.rest(view, "Home")
+        view("clear")
+        view("set")
+        self.assertNotEqual(view.is_["tip"][0], "Home")
+        self.rest(view, "SettingsItem")
+        view("words", *(b"Other".hex() for _ in range(6)))
+        view("time", 1200)
+        self.assertIn(view.is_["tip"][0], ("Other", ""))
+
+
+class Look(Navigation):
+    """What the pictures of WinUI do not have, or what went wrong once."""
+
     @classmethod
     def setUpClass(cls):
-        checkout = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
-        cls.compiler = templates.compile_checkout(checkout)
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.folder = folder.name
 
-    def style(self, name):
-        return next(t for t in self.compiler.templates if t["enum_id"] == name)
+    def test_a_contrast_theme_keeps_every_sign_readable(self):
+        view = self.view("mouse Left")
+        view("theme", CONTRAST)
+        view("choose", view.n("Home"))
+        view.pointer("move", *view.at("Mail"))
+        view("time", 700)
+        picture = view.picture(self.folder)
+        mail = view.is_["items"][str(view.n("Mail"))]
+        text = [p for row in picture.part(*mail["text"]) for p in row]
+        self.assertGreater(text.count(0x202020), 250, "the text stands on a plate of the window's colour")
+        self.assertIn(0xffffff, text)
+        chevron = [p for row in picture.part(*mail["chevron"]) for p in row]
+        self.assertGreater(chevron.count(0x8ee3f0), len(chevron) // 2, "a moving symbol has nothing behind it")
+        self.assertNotIn(0xffffff, chevron)
+        self.assertLess(min(p >> 16 for p in chevron), 0x60, "and has the colour of its state")
 
-    def parts(self, name):
-        c, style = self.compiler, self.style(name)
-        return c.elements[style["elem_start"]:style["elem_start"] + style["elem_count"]]
+    def test_the_title_of_a_pane_over_the_page_is_seen(self):
+        for theme in (LIGHT, DARK, CONTRAST):
+            with self.subTest(theme=theme):
+                view = self.view("mouse LeftCompact")
+                view("theme", theme)
+                view("open", 1)
+                view("time", 700)
+                inks = {p for row in view.picture(self.folder).part(*view.is_["parts"]["title"]) for p in row}
+                self.assertGreater(len(inks), 8, "letters with soft edges")
 
-    def states(self, name):
-        c, style = self.compiler, self.style(name)
-        return {g["name"]: [s["name"] for s in c.states[g["state_start"]:g["state_start"] + g["state_count"]]]
-                for g in c.groups[style["group_start"]:style["group_start"] + style["group_count"]]}
+    def test_symbols_grow_with_the_scale(self):
+        size = {}
+        for scale in (100, 150, 200):
+            view = self.view("mouse Left")
+            view("place", *AT, view.width, view.height, scale)
+            view("time", 700)
+            x, y, w, h = view.is_["parts"]["toggle"]
+            rows = view.picture(self.folder, scale).part(x, y, w, h)
+            inked = [k for k, row in enumerate(rows) if min(p >> 16 for p in row) < 0x80]
+            across = [k for k in range(len(rows[0])) if min(row[k] >> 16 for row in rows) < 0x80]
+            size[scale] = (inked[-1] - inked[0] + 1, across[-1] - across[0] + 1)
+            self.assertAlmostEqual((inked[0] + inked[-1] + 1) / 2, len(rows) / 2, delta=1.5 * scale / 100)
+        for scale in (150, 200):
+            for k in (0, 1):
+                self.assertAlmostEqual(size[scale][k], size[100][k] * scale / 100, delta=2)
 
-    def value(self, name, part, prop):
-        """The values that one part of a template gives to a property, in their order."""
-        found = next(e for e in self.parts(name) if e["name"] == part)
-        return [p["value"] for p in self.compiler.props[found["prop_start"]:found["prop_start"] + found["prop_count"]] if p["name"] == prop]
+    def test_the_ring_of_the_focus_is_whole(self):
+        view = self.view("mouse Left")
+        view("choose", view.n("Home"))
+        view("give", ITEM, view.n("Home"))
+        view("time", 700)
+        x, y, w, h = view.is_["items"][str(view.n("Home"))]["plate"]
+        column = [row[0] for row in view.picture(self.folder).part(x - 1, y + 8, 1, h - 16)]
+        self.assertEqual(len(set(column)), 1, "the mark does not cut it")
 
-    def test_every_state_and_part_of_the_pinned_view(self):
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_VIEW"), {
-            "DisplayModeGroup": ["Compact", "Expanded", "Minimal", "TopNavigationMinimal", "MinimalWithBackButton"],
-            "TogglePaneGroup": ["TogglePaneButtonCollapsed", "TogglePaneButtonVisible"],
-            "HeaderGroup": ["HeaderVisible", "HeaderCollapsed"],
-            "AutoSuggestGroup": ["AutoSuggestBoxVisible", "AutoSuggestBoxCollapsed"],
-            "PaneStateGroup": ["NotClosedCompact", "ClosedCompact"],
-            "PaneStateListSizeGroup": ["ListSizeFull", "ListSizeCompact"],
-            "PaneOverlayGroup": ["PaneOverlaying", "PaneNotOverlaying"],
-            "TitleBarVisibilityGroup": ["TitleBarVisible", "TitleBarCollapsed"],
-            "OverflowLabelGroup": ["OverflowButtonWithLabel", "OverflowButtonNoLabel"],
-            "BackButtonGroup": ["BackButtonVisible", "BackButtonCollapsed"],
-            "PaneVisibilityGroup": ["PaneVisible", "PaneCollapsed"],
-            "PaneSeparatorStates": ["SeparatorCollapsed", "SeparatorVisible"],
-        })
-        self.assertEqual({e["name"] for e in self.parts("IM_TEMPLATE_NAV_VIEW")} - {None, ""}, VIEW_PARTS)
-
-    def test_every_state_and_part_of_an_item(self):
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_ITEM_LEFT"), {
-            **ITEM, "IconStates": ["IconVisible", "IconCollapsed"], "PaneAndTopLevelItemStates": ["NotClosedCompactAndTopLevelItem", "ClosedCompactAndTopLevelItem"]})
-        for name in ("IM_TEMPLATE_NAV_ITEM_TOP", "IM_TEMPLATE_NAV_ITEM_OVERFLOW"):
-            with self.subTest(name=name):
-                self.assertEqual(self.states(name), AT_THE_TOP)
-        for name in ("IM_TEMPLATE_NAV_ITEM_LEFT", "IM_TEMPLATE_NAV_ITEM_TOP", "IM_TEMPLATE_NAV_ITEM_OVERFLOW"):
-            with self.subTest(name=name):
-                self.assertLessEqual(ITEM_PARTS, {e["name"] for e in self.parts(name)})
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_SETTINGS_TOP"), {"PointerStates": POINTER, "DisabledStates": ["Enabled", "Disabled"]})
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_ITEM"), {"ItemOnNavigationViewListPositionStates": ["OnLeftNavigation", "OnTopNavigationPrimary", "OnTopNavigationOverflow"]})
-        self.assertEqual({e["name"] for e in self.parts("IM_TEMPLATE_NAV_ITEM")} - {None, ""},
-                         {"NVIRootGrid", "NavigationViewItemPresenter", "NavigationViewItemMenuItemsHost", "ChildrenFlyout", "FlyoutRootGrid", "FlyoutContentGrid"})
-
-    def test_every_state_of_the_header_the_separator_and_the_buttons(self):
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_ITEM_HEADER"), {"PaneStates": ["HeaderTextVisible", "HeaderTextCollapsed"], "DisplayModeStates": ["LeftMode", "TopMode"]})
-        self.assertEqual(self.states("IM_TEMPLATE_NAV_ITEM_SEPARATOR"), {"NavigationSeparatorLineStates": ["HorizontalLine", "HorizontalLineCompact", "VerticalLine"]})
-        for name in ("PANE_SEARCH", "OVERFLOW", "OVERFLOW_NO_LABEL", "BACK"):
-            with self.subTest(name=name):
-                self.assertEqual(self.states(f"IM_TEMPLATE_NAV_{name}"), BUTTON)
-        self.assertLessEqual(set(BUTTON["CommonStates"]), set(self.states("IM_TEMPLATE_NAV_PANE_TOGGLE")["CommonStates"]))
-
-    def test_what_the_template_takes_from_elsewhere(self):
-        """A radius of the theme with two of its corners, a property of another part, the drawing of an icon and brushes of one button alone."""
-        one = 1 << 16
-        view = "IM_TEMPLATE_NAV_VIEW"
-        bound = {key["value"]["text"] for key in self.compiler.keyframes if key["value"]["kind"] == "IM_TVAL_BINDING"}
-        self.assertIn("RootSplitView.TemplateSettings.NegativeOpenPaneLengthMinusCompactLength", bound)
-        corners = [[p["value"][k] for k in "abcd"] for e in self.parts(view) for p in self.compiler.props[e["prop_start"]:e["prop_start"] + e["prop_count"]]
-                   if p["name"] == "CornerRadius" and p["value"]["kind"] == "IM_TVAL_QUAD"]
-        self.assertIn([0, 8 * one, 8 * one, 0], corners)
-        self.assertEqual([v["text"] for v in self.value("IM_TEMPLATE_NAV_ITEM_LEFT", "ExpandCollapseChevronIcon", "Source")], ["AnimatedChevronUpDownSmallVisualSource"])
-        self.assertEqual([v["text"] for v in self.value("IM_TEMPLATE_NAV_BACK", "Content", "Source")], ["AnimatedBackVisualSource"])
-
-    def test_the_files_are_those_of_the_pinned_source(self):
-        for filename, data in templates.emit(self.compiler).items():
-            self.assertEqual((ROOT / "ui" / filename).read_text(encoding="utf-8"), data)
-
-    def test_a_value_stands_once(self):
-        """The tables point to their values: a program carries each distinct one a single time."""
-        text = templates.emit(self.compiler)["template_data.c"]
-        values = re.search(r"im_template_values\[\] = \{\n(.*?)\n\};", text, re.S).group(1).splitlines()
-        self.assertEqual(len(values), len(set(values)))
-        self.assertGreater(text.count("&im_template_values["), 4 * len(values))
-
-    def compiled(self, setter="", body="<Grid/>", kind="local:NavigationView"):
-        compiler = templates.Compiler()
-        compiler.res_dict = self.compiler.res_dict
-        compiler.corner_filters = {"RightOnly": "Right"}
-        compiler.compile_style(templates.parse_xaml(
-            f'<Style {XMLNS} TargetType="{kind}">{setter}<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="{kind}">{body}</ControlTemplate></Setter.Value></Setter></Style>', "nav.xaml"))
-        return compiler
-
-    def test_what_the_view_does_not_have_is_refused(self):
-        good = {
-            "setter": dict(setter='<Setter Property="IsPaneOpen" Value="True"/>'),
-            "bound part": dict(body='<Grid Name="A"><Border Width="{Binding ElementName=A, Path=Width}"/></Grid>'),
-            "corners": dict(body='<Grid CornerRadius="{Binding Source={ThemeResource OverlayCornerRadius}, Converter={StaticResource RightOnly}}"/>'),
-            "split view": dict(body='<SplitView OpenPaneLength="320"/>'),
-        }
-        bad = {
-            "setter": dict(setter='<Setter Property="IsPaneAjar" Value="True"/>'),
-            "bound part": dict(body='<Grid Name="A"><Border Width="{Binding ElementName=B, Path=Width}"/></Grid>'),
-            "corners": dict(body='<Grid CornerRadius="{Binding Source={ThemeResource OverlayCornerRadius}, Converter={StaticResource LeftOnly}}"/>'),
-            "split view": dict(body='<SplitView PaneLength="320"/>'),
-        }
-        for name in good:
-            with self.subTest(name=name):
-                self.compiled(**good[name])
-                with self.assertRaises(templates.TemplateError):
-                    self.compiled(**bad[name])
+    def test_with_reduced_motion_all_of_it_is_there_at_once(self):
+        view = self.view("mouse LeftCompact")
+        view("still", 1)
+        view.events = []
+        view("open", 1)
+        self.assertEqual((view.is_["pane"], view.told()), (320, [("PaneOpening", 0), ("PaneOpened", 0)]))
+        view("choose", view.n("Home"))
+        first = bytes(view.picture(self.folder).pixels)
+        view("time", 700)
+        self.assertEqual(first, bytes(view.picture(self.folder).pixels))
 
 
-VIEW_PARTS = {
-    "AutoSuggestArea", "BackButtonPlaceholderOnTopNav", "ButtonHolderGrid", "ContentGrid", "ContentLeftPadding", "ContentPaneTopPadding",
-    "ContentPresenter", "ContentTopPadding", "FooterContentBorder", "FooterItemsScrollViewer", "FooterMenuItemsHost", "HeaderContent",
-    "ItemsContainerGrid", "ItemsContainerRow", "MenuItemsHost", "MenuItemsScrollViewer", "NavigationViewBackButton", "NavigationViewBackButtonToolTip",
-    "NavigationViewCloseButton", "NavigationViewCloseButtonToolTip", "PaneAutoSuggestBoxPresenter", "PaneAutoSuggestButton", "PaneContentGrid",
-    "PaneContentGridToggleButtonRow", "PaneCustomContentBorder", "PaneCustomContentOnTopPane", "PaneFooterOnTopPane", "PaneHeaderCloseButtonColumn",
-    "PaneHeaderContentBorder", "PaneHeaderContentBorderRow", "PaneHeaderOnTopPane", "PaneHeaderToggleButtonColumn", "PaneTitleHolder",
-    "PaneTitleOnTopPane", "PaneTitlePresenter", "PaneTitleTextBlock", "PaneToggleButtonGrid", "RootGrid", "RootSplitView", "ShadowCaster",
-    "ShadowCasterTransform", "TogglePaneButton", "TogglePaneTopPadding", "TopFooterMenuItemsHost", "TopNavArea", "TopNavContentOverlayAreaGrid",
-    "TopNavGrid", "TopNavLeftPadding", "TopNavMenuItemsHost", "TopNavMenuItemsOverflowHost", "TopNavOverflowButton", "TopNavTopPadding",
-    "TopPaneAutoSuggestArea", "TopPaneAutoSuggestBoxPresenter", "VisualItemsSeparator",
-}
+def items(peer):
+    """The entries below a peer, in the order in which a client reads them."""
+    out = [peer] if peer["type"] in ("ListItem", "TabItem") and "in" in peer else []
+    return out + [one for child in peer["children"] for one in items(child)]
 
 
 if __name__ == "__main__":

@@ -36,14 +36,16 @@ static void drop(void *ctx, void *ptr, size_t size) {
 }
 
 static uint32_t now = 1000;
+static const char *words[IM_NAV_WORDS];
 static char events[1 << 16];
 static size_t events_len;
 static im_navigation_view nav;
 static bool alive;
 
-/* What the listener does at an event of a kind: end the view, refuse, choose another entry, or give the view another row. */
-static int act_kind = -1, act;
-static uint32_t act_id;
+/* What the listener does, one after the other, each at the next event of its kind: end the view, refuse, choose another entry, give the view that many
+   of its entries, open or close the pane, or put it elsewhere. It refuses until it is told something else. */
+static struct { int kind, act; uint32_t id; } acts[4];
+static int act_count, act_next;
 static im_nav_entry entries[20000];
 static size_t entry_count;
 static im_info_badge badges[8];
@@ -55,13 +57,16 @@ static void on_event(im_navigation_view *ctl, im_nav_event *event, void *ctx) {
     static const char *const KINDS[] = {"ItemInvoked", "SelectionChanged", "Expanding", "Collapsed", "PaneOpening", "PaneOpened", "PaneClosing", "PaneClosed", "DisplayModeChanged", "BackRequested", "Focus"};
     events_len += (size_t)snprintf(events + events_len, sizeof events - events_len, "%s[\"%s\", %u, %u, %d, %d, %d]", events_len ? ", " : "", KINDS[event->kind], event->id, event->before,
                                    (int)event->way, (int)event->display, (int)event->part);
-    if ((int)event->kind != act_kind) return;
-    if (act != 2) act_kind = -1;
+    if (act_next >= act_count || (int)event->kind != acts[act_next].kind) return;
+    const int act = acts[act_next].act;
+    const uint32_t id = acts[act_next].id;
+    if (act != 2) act_next++;
     if (act == 1) alive = false, im_navigation_view_destroy(ctl), memset((void *)ctl, 0xdd, sizeof *ctl);
     if (act == 2) event->refuse = true;
-    if (act == 3) (void)im_navigation_view_choose(ctl, act_id, now);
-    if (act == 4) (void)im_navigation_view_set_entries(ctl, entries, act_id, now);
-    if (act == 5) im_navigation_view_open(ctl, !ctl->open, now);
+    if (act == 3) (void)im_navigation_view_choose(ctl, id, now);
+    if (act == 4) (void)im_navigation_view_set_entries(ctl, entries, id, now);
+    if (act == 5) im_navigation_view_open(ctl, id != 0, now);
+    if (act == 6) im_navigation_view_set_pane(ctl, (im_nav_pane)id, now);
 }
 
 static im_peer_tree tree;
@@ -266,6 +271,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(what, "down")) ev.kind = IM_INPUT_POINTER_DOWN;
         else if (!strcmp(what, "up")) ev.kind = IM_INPUT_POINTER_UP;
         else if (!strcmp(what, "cancel")) ev.kind = IM_INPUT_POINTER_CANCEL;
+        else if (!strcmp(what, "second")) ev.kind = IM_INPUT_POINTER_DOWN, ev.device = IM_DEVICE_TOUCH, ev.pointer_id = 9;
         else if (!strcmp(what, "leave")) ev.kind = IM_INPUT_POINTER_LEAVE;
         else if (!strcmp(what, "wheel")) ev.kind = IM_INPUT_POINTER_WHEEL, ev.wheel_dy = (int32_t)NUM(3);
         else if (!strcmp(what, "lost")) ev.kind = IM_INPUT_FOCUS_LOST;
@@ -286,7 +292,7 @@ int main(int argc, char **argv) {
             entry_count = 0, badge_count = 0;
             alive = done = im_navigation_view_init(&nav, &look.palette, &fonts, alloc);
             nav.on_event = on_event;
-            scale = IM_ONE, act_kind = -1;
+            scale = IM_ONE, act_count = act_next = 0;
         } else if (!strcmp(word, "tips")) {
             im_tooltip_service_init(&tips);
             im_tooltip_init(&tip, &look.palette, &tips);
@@ -297,6 +303,10 @@ int main(int argc, char **argv) {
             im_peer_id id;
             with_peers = im_peer_tree_init(&tree, alloc) == IM_PEER_OK && im_peer_add_listener(&tree, heard, NULL, &listener) == IM_PEER_OK;
             done = with_peers && im_navigation_view_create_peer(&nav, &tree, IM_PEER_NONE, &id) == IM_PEER_OK && id == nav.peer_id;
+        } else if (!strcmp(word, "unpeer")) { /* after "peers" could not be done */
+            if (tree.alloc.free) im_peer_tree_destroy(&tree);
+            with_peers = false;
+            done = nav.peer_id == IM_PEER_NONE && !nav.peer_tree;
         } else if (!strcmp(word, "tell")) {
             if (alive && nav.peer_id != IM_PEER_NONE) say_peer(nav.peer_id), puts("");
             else puts("null");
@@ -357,7 +367,21 @@ int main(int argc, char **argv) {
             }
             im_navigation_view_set_appearance(&nav, &look, now);
         } else if (!strcmp(word, "paint")) done = paint(&look.palette, scale, w[1], w[2], NULL);
-        else if (!strcmp(word, "listen")) act_kind = (int)NUM(1), act = (int)NUM(2), act_id = (uint32_t)NUM(3);
+        else if (!strcmp(word, "listen") || !strcmp(word, "also")) {
+            if (word[0] == 'l') act_count = act_next = 0;
+            if (act_count == 4) return 3;
+            acts[act_count].kind = (int)NUM(1), acts[act_count].act = (int)NUM(2), acts[act_count++].id = (uint32_t)NUM(3);
+        } else if (!strcmp(word, "density")) done = im_navigation_view_set_density(&nav, NUM(1));
+        else if (!strcmp(word, "words")) {
+            static char *own[IM_NAV_WORDS];
+            for (int i = 0; i < IM_NAV_WORDS; i++) {
+                char *old = own[i];
+                own[i] = w[i + 1] ? unhex(w[i + 1]) : NULL;
+                words[i] = own[i];
+                if (alive) im_navigation_view_set_words(&nav, words, now);
+                free(old);
+            }
+        }
         else if (!strcmp(word, "fail")) left = NUM(1) - 1;
         else if (!strcmp(word, "film")) { /* a picture of a part, added to a file: file x y width height */
             const int part[] = {(int)NUM(2), (int)NUM(3), (int)NUM(4), (int)NUM(5)};

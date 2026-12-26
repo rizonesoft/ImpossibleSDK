@@ -708,15 +708,18 @@ static bool keep_focus(im_navigation_view *ctl, uint32_t now_ms) {
 }
 
 static bool open_pane(im_navigation_view *ctl, uint32_t now_ms) {
+    if (ctl->open) ctl->closing = false;
     if (ctl->open || im_nav_top(ctl)) return true;
     ctl->flyout = IM_NAV_NO_FLYOUT; /* what is in it goes to its place in the pane, expanded as it is */
     ctl->turn++;
+    const uint32_t mine = ++ctl->pane_turn;
     const im_fixed from = im_nav_pane_width(ctl, now_ms);
-    if (!tell_of(ctl, IM_NAV_PANE_OPENING, 0)) return false;
-    ctl->open = true;
+    ctl->open = true; /* before it is told, so that a listener can close it */
     ctl->kept_shut = false;
     ctl->stale = true;
     set_out(ctl, from, now_ms);
+    if (!tell_of(ctl, IM_NAV_PANE_OPENING, 0)) return false;
+    if (mine != ctl->pane_turn) return true;
     for (int32_t i = 0; i < ctl->count; i = ctl->items[i].end) if (ctl->items[i].reopen) ctl->items[i].expanded = true;
     if (!arrange(ctl, now_ms)) return false;
     for (int32_t i = 0; i < ctl->count; i = ctl->items[i].end) {
@@ -724,6 +727,7 @@ static bool open_pane(im_navigation_view *ctl, uint32_t now_ms) {
         ctl->items[i].reopen = false;
         const uint32_t id = ctl->items[i].id;
         if (!tell_of(ctl, IM_NAV_EXPANDING, id) || !im_nav_say_expanded(ctl, id, true)) return false;
+        if (mine != ctl->pane_turn) return true;
         i = im_nav_root(ctl, im_nav_find(ctl, id));
         if (i < 0) break;
     }
@@ -732,17 +736,22 @@ static bool open_pane(im_navigation_view *ctl, uint32_t now_ms) {
         if (im_nav_part_on(ctl, IM_NAV_PART_SEARCH) && (ctl->focus_seen || first < 0)) { if (!focus_on(ctl, IM_NAV_PART_SEARCH, -1, ctl->focus_seen, false, now_ms)) return false; }
         else if (first >= 0) { if (!focus_on(ctl, IM_NAV_PART_ITEM, first, ctl->focus_seen, false, now_ms)) return false; }
     } else if (!keep_focus(ctl, now_ms)) return false;
-    return ctl->moving.ms || arrived(ctl);
+    return mine != ctl->pane_turn || ctl->moving.ms || arrived(ctl);
 }
 
 /* Close the pane. A listener can only keep it open when the user puts it away in passing: a click beside it, Escape, Alt with Left. Not `must`. */
 static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
-    if (!ctl->open) return true;
+    if (!ctl->open || ctl->closing) return true;
     ctl->turn++;
-    const im_fixed from = im_nav_pane_width(ctl, now_ms);
+    uint32_t mine = ctl->pane_turn;
     im_nav_event event = {.kind = IM_NAV_PANE_CLOSING, .display = ctl->display};
+    ctl->closing = true;
     if (!tell(ctl, &event)) return false;
-    if (event.refuse && !must) return true;
+    const bool goes = ctl->closing;
+    ctl->closing = false;
+    if (!goes || mine != ctl->pane_turn || (event.refuse && !must)) return true;
+    mine = ++ctl->pane_turn;
+    const im_fixed from = im_nav_pane_width(ctl, now_ms);
     ctl->open = false;
     ctl->stale = true;
     set_out(ctl, from, now_ms);
@@ -751,14 +760,14 @@ static bool close_pane(im_navigation_view *ctl, bool must, uint32_t now_ms) {
         ctl->items[i].expanded = false;
     }
     if (!arrange(ctl, now_ms) || !keep_focus(ctl, now_ms)) return false;
-    for (int32_t i = 0; i < ctl->count; i = ctl->items[i].end) {
+    for (int32_t i = 0; i < ctl->count && mine == ctl->pane_turn; i = ctl->items[i].end) {
         if (!ctl->items[i].reopen) continue;
         const uint32_t id = ctl->items[i].id;
         if (!tell_of(ctl, IM_NAV_COLLAPSED, id) || !im_nav_say_expanded(ctl, id, false)) return false;
         i = im_nav_root(ctl, im_nav_find(ctl, id));
         if (i < 0) break;
     }
-    return ctl->moving.ms || arrived(ctl);
+    return mine != ctl->pane_turn || ctl->moving.ms || arrived(ctl);
 }
 
 static im_nav_display display_for(const im_navigation_view *ctl) {
@@ -788,7 +797,10 @@ static bool adapt(im_navigation_view *ctl, uint32_t now_ms) {
     if (told && !arrived(ctl)) return false;
     ctl->display = now;
     ctl->stale = true;
+    ctl->closing = false;
+    const uint32_t mine = ++ctl->pane_turn;
     if (!arrange(ctl, now_ms) || !tell_of(ctl, IM_NAV_DISPLAY, 0)) return false;
+    if (mine != ctl->pane_turn) return true;
     if (!fits) { if (!close_pane(ctl, true, now_ms)) return false; }
     else if (ctl->pane_shown && !ctl->kept_shut) { if (!open_pane(ctl, now_ms)) return false; }
     if (!im_nav_pane_seen(ctl) && !close_flyout(ctl, now_ms)) return false;
@@ -1510,6 +1522,19 @@ static const char *copied(char **to, const char *from) {
     return at;
 }
 
+/* The entry of the new row that takes the focus of one that is gone: the next one of the old row that is still there and in sight, or the one before. */
+static int32_t heir(const im_navigation_view *ctl, const im_nav_item *was, int32_t were, int32_t gone) {
+    for (int way = 1; way >= -1; way -= 2)
+        for (int32_t i = gone + way; i >= 0 && i < were; i += way) {
+            const int32_t is = im_nav_find(ctl, was[i].id);
+            if (is < 0 || !focusable(ctl, is) || (is == ctl->count - 1 && !ctl->settings)) continue;
+            int32_t up = ctl->items[is].parent;
+            while (up >= 0 && ctl->items[up].expanded) up = ctl->items[up].parent;
+            if (up < 0) return is;
+        }
+    return -1;
+}
+
 bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry *entries, size_t count, uint32_t now_ms) {
     if (!ctl || !ctl->alloc.alloc || (count && !entries) || count > COUNT_MOST) return false;
     const char *settings = im_nav_word(ctl, IM_NAV_WORD_SETTINGS);
@@ -1582,7 +1607,9 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
     }
     ctl->chosen = im_nav_find(ctl, chosen);
     if (ctl->chosen >= 0) gone = -1;
+    const int32_t had = ctl->focus_item;
     ctl->focus_item = im_nav_find(ctl, focus);
+    if (focus && ctl->focus_item < 0) ctl->focus_item = heir(ctl, was, were, had);
     ctl->pane_item = im_nav_find(ctl, pane);
     ctl->pinned = -1;
     ctl->pressed = ctl->pressed == IM_NAV_PART_ITEM ? IM_NAV_PART_NONE : ctl->pressed;
@@ -1677,8 +1704,8 @@ void im_navigation_view_set_pane_shown(im_navigation_view *ctl, bool shown, uint
 }
 
 void im_navigation_view_open(im_navigation_view *ctl, bool open, uint32_t now_ms) {
-    if (!ctl || im_nav_top(ctl) || open == ctl->open || (open && !ctl->pane_shown)) return;
-    if (!open) ctl->kept_shut = true;
+    if (!ctl || im_nav_top(ctl) || (open == ctl->open && !ctl->closing) || (open && !ctl->pane_shown)) return;
+    ctl->kept_shut = !open;
     if (open ? open_pane(ctl, now_ms) : close_pane(ctl, true, now_ms)) settle(ctl, now_ms);
 }
 

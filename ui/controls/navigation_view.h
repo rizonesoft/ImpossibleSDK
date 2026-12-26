@@ -226,6 +226,8 @@ struct im_navigation_view {
     uint32_t pointer_id;
     im_gesture_recognizer gesture;
     uint32_t turn;             /* counts what changes the choice or the pane, so that a call sees that its listener did */
+    uint32_t pane_turn;        /* counts what opens, closes or moves the pane, for the same reason */
+    bool closing;              /* a listener hears that the pane is about to close; opening it then keeps it */
     uint32_t clock;
     bool *ended;
 
@@ -283,7 +285,7 @@ void im_navigation_view_set_buttons(im_navigation_view *ctl, bool back, bool bac
 /* Show the pane, or give the page all of the view. */
 void im_navigation_view_set_pane_shown(im_navigation_view *ctl, bool shown, uint32_t now_ms);
 
-/* Open or close the pane. No listener can keep it open then. */
+/* Open or close the pane. No listener can refuse it then, but one that opens or closes the pane by itself has the last word. */
 void im_navigation_view_open(im_navigation_view *ctl, bool open, uint32_t now_ms);
 
 /* Choose an entry, or none with 0. False when there is no such entry or it can not be chosen. */
