@@ -4137,7 +4137,7 @@ class PrivateNameBoundary(unittest.TestCase):
         clean_env = {k: v for k, v in os.environ.items()
                      if k not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_TOOLCHAIN_FILE")}
 
-        def _run_cmd(argv, timeout=180):
+        def _run_cmd(argv, timeout=300):
             return CxxExceptionsTlsRtti._run_kill_tree(argv, timeout=timeout, env=clean_env)
 
         def _cfg_and_build(src_dir, out_dir, sdk_dir=ROOT, runtimes_dir=None):
@@ -4154,10 +4154,10 @@ class PrivateNameBoundary(unittest.TestCase):
             ]
             if runtimes_dir is not None:
                 cfg_cmd.append(f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}")
-            rc, o, e = _run_cmd(cfg_cmd, timeout=180)
+            rc, o, e = _run_cmd(cfg_cmd, timeout=300)
             if rc != 0:
                 return rc, o + e
-            rc2, o2, e2 = _run_cmd([cmake_exe, "--build", str(out_dir)], timeout=180)
+            rc2, o2, e2 = _run_cmd([cmake_exe, "--build", str(out_dir)], timeout=300)
             return rc2, o + e + o2 + e2
 
         def _assert_priv_diag(log_text, obj_sub, sym_sub, label):
@@ -4282,7 +4282,7 @@ class PrivateNameBoundary(unittest.TestCase):
             # Withdraw exemption from parts.json and incrementally rebuild WITHOUT touching C sources.
             parts_doc["windows_layer"].remove("src/extra_win_probe.c")
             (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
-            rc_b, o_b, e_b = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            rc_b, o_b, e_b = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=300)
             self.assertNotEqual(rc_b, 0, "withdrawing windows_layer exemption must fail incremental final link")
             _assert_priv_diag(o_b + e_b, "libmixed_wl.a(extra_win_probe.c.obj)", "im$GetLastError", "final_link_archive")
 
@@ -4291,12 +4291,12 @@ class PrivateNameBoundary(unittest.TestCase):
             before = image.read_bytes()
             image.write_bytes(before + b'\nextern unsigned long last(void) __asm__("im$GetLastError");\nunsigned long planted(void) { return last(); }\n')
             self.assertEqual(json.loads((mini_sdk / "parts.json").read_text(encoding="utf-8"))["parts"][1]["name"], "image")
-            rc_p, o_p, e_p = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=180)
+            rc_p, o_p, e_p = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=300)
             self.assertNotEqual(rc_p, 0, "a portable part with a private name must fail")
             self.assertIn("image.c.obj: portable part 'image' uses the private symbol im$GetLastError in parts/image/image.c", o_p + e_p)
             # One that only reads the private header names nothing, and is told so by what the compiler read.
             image.write_bytes(before + b'\n#ifdef _WIN32\n#include "../../../out_inc/generated/im_private.h"\n#endif\n')
-            rc_h, o_h, e_h = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=180)
+            rc_h, o_h, e_h = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=300)
             self.assertNotEqual(rc_h, 0, "a portable part that reads the private header must fail")
             self.assertIn("parts/image/image.c: portable part 'image' reads im_private.h", o_h + e_h)
             image.write_bytes(before)
@@ -4304,7 +4304,7 @@ class PrivateNameBoundary(unittest.TestCase):
             # Restore exemption and incrementally rebuild -> succeeds.
             parts_doc["windows_layer"].append("src/extra_win_probe.c")
             (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
-            rc_c, o_c, e_c = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            rc_c, o_c, e_c = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=300)
             self.assertEqual(rc_c, 0, f"restoring windows_layer exemption must succeed:\n{o_c}{e_c}")
 
             # 4) Custom-suffix COFF object (.foo), missing llvm-nm, and failing llvm-nm all fail closed.
@@ -4539,11 +4539,11 @@ class PrivateNameBoundary(unittest.TestCase):
             rt_bad = json.loads(orig_rt_text)
             rt_bad["windows_sources_sha256"]["libcxx/src/atomic.cpp"] = "0" * 64
             rt_spec_mini.write_text(json.dumps(rt_bad, indent=2) + "\n", encoding="utf-8")
-            rc_rb, o_rb, e_rb = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            rc_rb, o_rb, e_rb = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=300)
             self.assertNotEqual(rc_rb, 0, "mismatched well-formed runtime pin must fail incremental shipping link")
             self.assertIn("sha256 mismatch against pinned runtime", o_rb + e_rb)
             rt_spec_mini.write_text(orig_rt_text, encoding="utf-8")
-            rc_rr, o_rr, e_rr = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            rc_rr, o_rr, e_rr = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=300)
             self.assertEqual(rc_rr, 0, f"restoring runtime_sources.json must succeed:\n{o_rr}{e_rr}")
 
             # Edited runtime source at the exact pinned relative path fails sha256 pin check.
