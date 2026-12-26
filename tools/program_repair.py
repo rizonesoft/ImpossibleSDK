@@ -369,6 +369,9 @@ def extra_check(command, root, ref="HEAD"):
         if code != 1 or _CHECK_CRASH.search(combined):
             tail = lines[-1][:200] if lines else f"exit {code}"
             raise OperationalError(f"the drift check failed operationally (exit {code}): {tail}")
+        not_known = [ln for ln in lines if ln.startswith("not known:") or "::warning::not known:" in ln]
+        if not_known:
+            raise program_pages.NotLooked("; ".join(not_known)[:300])
         return lines[:20] if lines else [f"drift check exited with code {code}"]
     finally:
         tracked_file.unlink(missing_ok=True)
@@ -541,22 +544,31 @@ def main(argv=None):
         if args.screenshots and _app_has_screenshots(args.checkout) and not args.build_cmd:
             raise OperationalError("screenshots repair needs --build-cmd")
         baseline_pin_bytes = _pin_bytes(args.checkout) if args.expected_sdk is None else None
-        parts, shots = repair_pages(
-            args.checkout,
-            proof=args.proof,
-            build_cmd=args.build_cmd if args.screenshots else None,
-            expected_sdk=args.expected_sdk,
-            expected_bytes=baseline_pin_bytes,
-        )
-        print(f"written: {', '.join(parts)}" if parts else "README.md is as it should be")
-        if args.screenshots:
-            print(f"screenshots written: {', '.join(shots)}" if shots else "docs/screenshots are as they should be")
-        repaired = bool(parts or shots)
+        page_error = False
+        try:
+            parts, shots = repair_pages(
+                args.checkout,
+                proof=args.proof,
+                build_cmd=args.build_cmd if args.screenshots else None,
+                expected_sdk=args.expected_sdk,
+                expected_bytes=baseline_pin_bytes,
+            )
+            print(f"written: {', '.join(parts)}" if parts else "README.md is as it should be")
+            if args.screenshots:
+                print(f"screenshots written: {', '.join(shots)}" if shots else "docs/screenshots are as they should be")
+            repaired = bool(parts or shots)
+        except program_pages.PageError as error:
+            page_error = True
+            faults += error.faults
         read_repo = _clone_origin_main(args.checkout)
         _verify_pin(read_repo, expected_sdk=args.expected_sdk, expected_bytes=baseline_pin_bytes)
         has_readme_kit = (read_repo / "tools/readme_kit.py").is_file()
-        old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired)
-        faults += old
+        if not page_error:
+            try:
+                old, unknown = program_pages.check(read_repo, pictures=False, online=True, live_site=not repaired)
+                faults += old
+            except program_pages.PageError as error:
+                faults += error.faults
         if args.check:
             faults += extra_check(args.check, read_repo)
         for text in unknown:  # no answer is no proof of either

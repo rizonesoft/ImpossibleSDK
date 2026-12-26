@@ -1742,6 +1742,16 @@ class Drift(Program):
             program_repair.extra_check([sys.executable, "-c", "raise SystemExit(2)"], near)
         with self.assertRaisesRegex(program_repair.OperationalError, "operationally"):
             program_repair.extra_check([sys.executable, "-c", "import nonexistent_module_xyz"], near)
+        # extra_check treats "not known:" on exit 1 as NotLooked so main() exits 1 and keeps issues open.
+        with self.assertRaises(program_pages.NotLooked):
+            program_repair.extra_check([sys.executable, "-c", "print('not known: offline'); raise SystemExit(1)"], near)
+        # PageError during repair/check still runs extra_check against the verified readback clone.
+        with mock.patch.object(program_repair, "repair_pages", side_effect=program_pages.PageError(["bad readme"])), \
+                mock.patch.object(program_pages, "check", return_value=([], [])), \
+                mock.patch.object(program_repair, "extra_check", return_value=["guide fault"]) as extra_mock, \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: self.assertEqual(faults, ["bad readme", "guide fault"])):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a, "--check", "x"]), 0)
+            extra_mock.assert_called_once()
         # extra_check resolves sibling ../SDK relative to the caller checkout parent.
         sibling = near.parent / "SDK"
         had_sibling = sibling.exists()
@@ -1775,15 +1785,28 @@ class Drift(Program):
         self.git(near, "add", "-A")
         self.git(near, "commit", "-qm", "both drift")
         self.git(near, "push", "-q", "origin", "HEAD:main")
+        new_shot_bytes = valid_png + b"new-shot"
+        shot_calls = []
+
+        def fake_shots(work, built=None, write=False, look=False):
+            shot_calls.append(write)
+            if write:
+                (Path(work) / "docs/screenshots/main-light.png").write_bytes(new_shot_bytes)
+            return ["main"]
+
         with mock.patch.object(program_pages, "check", return_value=([], [])), \
-                mock.patch.object(program_pages, "screenshots", side_effect=[["main"], ["main"]]) as shot_mock:
+                mock.patch.object(program_pages, "screenshots", side_effect=fake_shots):
             def strict_proof(cmd, work, said):
                 self.assertIn("ShotSample", (Path(work) / "README.md").read_text(encoding="utf-8"))
-                self.assertEqual(shot_mock.call_count, 2)
+                self.assertEqual((Path(work) / "docs/screenshots/main-light.png").read_bytes(), new_shot_bytes)
+                self.assertEqual(shot_calls, [False, True])
             with mock.patch.object(family_sync, "prove", strict_proof):
                 parts, shots = program_repair.repair_pages(near, proof=YES, build_cmd=YES, expected_sdk=pin_a)
         self.assertTrue(parts)
         self.assertEqual(shots, ["main"])
+        self.assertIn("ShotSample", self.git(far, "show", "main:README.md"))
+        committed_shot = subprocess.run(["git", "-C", str(far), "show", "main:docs/screenshots/main-light.png"], check=True, capture_output=True).stdout
+        self.assertEqual(committed_shot, new_shot_bytes)
         # Screenshot PageError becomes OperationalError (exit 1).
         with mock.patch.object(program_pages, "screenshots", side_effect=program_pages.PageError(["capture timed out"])):
             with self.assertRaisesRegex(program_repair.OperationalError, "capture timed out"):
