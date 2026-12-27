@@ -11623,7 +11623,7 @@ class ControlsContractTests(unittest.TestCase):
 
             def run(**until):
                 ran.write_text("")
-                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
+                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: names is True or {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
                 self.assertEqual((ok, skipped, errors), (True, 0, 0))
                 return ran.read_text(), "".join(sorted(name[-1] for name in passed)), "".join(sorted(name[-1] for name in failed))
             self.assertEqual(run(), ("abcd", "ad", "bc"))
@@ -11631,6 +11631,8 @@ class ControlsContractTests(unittest.TestCase):
             self.assertEqual(run(until_failed="cd"), ("abc", "a", "bc"))
             self.assertEqual(run(until_passed="bd"), ("abcd", "ad", "bc"))
             self.assertEqual(run(until_passed="a"), ("a", "a", ""))
+            self.assertEqual(run(first_failure=True), ("ab", "a", "b"))  # the first at all is the proof, and only that one runs without the fault
+            self.assertEqual(run(only="bd"), ("bd", "d", "b"))
 
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")
