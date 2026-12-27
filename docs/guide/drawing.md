@@ -113,6 +113,8 @@ To give a menu your own colour while acrylic is not drawn, set `options.fallback
 
 Touch menus fit split buttons to the available width so both actions are visible before the first tap. Set `options.keep_touch_minimum` only when you need WinUI's original inner minimum width. In that mode a narrow viewport can clip the secondary button. A tap always follows the drawn divider. Mouse or pen hover brings both buttons into view.
 
+Set `options.wrap_labels` when constrained menus should wrap labels across multiple lines instead of clipping. Wrapping keeps row geometry, split buttons, hints, and chevrons inside `options.max_width`, so it takes precedence over `options.keep_touch_minimum`.
+
 By default, Home and End move to the first and last enabled commands, typing a letter cycles through matching labels, and submenu arrows mirror in right-to-left menus. Set `options.winui_navigation` to true to match WinUI's fixed Right and Left submenu keys and leave Home, End and bare letters to the host. Registered access keys work in either mode.
 
 Send remaining events to `im_menu_flyout_input` while the menu is open. Pass the popup ID that scheduled each timer to `im_menu_flyout_tick` so a late timer cannot open a submenu on a replacement popup. Paint through `im_popup_manager_paint`. Call `im_menu_flyout_close` before destroying the manager. The portable presenter in `ui/controls/menu.h` also works with a host that supplies its own popup layer.
