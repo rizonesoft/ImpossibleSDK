@@ -35,56 +35,66 @@ static uint32_t frames(uint8_t from, uint8_t to) {
 static uint32_t step_ms(uint8_t from, uint8_t to) { return frames(from, to) * 1000u / 60u; }
 
 /* AnimatedIcon::TransitionAndUpdateStates: a step, or a cut. */
-static void go(im_check_box *box, uint8_t to, uint32_t now_ms) {
-    box->mark_from = box->mark_to;
-    box->mark_to = to;
-    box->mark_began_ms = now_ms;
-    box->mark_moves = !box->button.reduced_motion && box->was_drawn && step_ms(box->mark_from, to) >= 20u;
+static void go(im_check_box_mark *mark, uint8_t to, bool still, uint32_t now_ms) {
+    mark->from = mark->to;
+    mark->to = to;
+    mark->began_ms = now_ms;
+    mark->moves = !still && mark->drawn && step_ms(mark->from, to) >= 20u;
 }
 
-static void next_in_line(im_check_box *box, uint32_t now_ms) {
-    const uint8_t to = box->mark_queue[0];
-    box->mark_waiting--;
-    for (uint8_t i = 0; i < box->mark_waiting; i++) box->mark_queue[i] = box->mark_queue[i + 1];
-    go(box, to, now_ms);
+static void next_in_line(im_check_box_mark *mark, uint32_t now_ms) {
+    const uint8_t to = mark->queue[0];
+    mark->waiting--;
+    for (uint8_t i = 0; i < mark->waiting; i++) mark->queue[i] = mark->queue[i + 1];
+    go(mark, to, false, now_ms);
 }
 
 /* What has ended by now is over, and what waited for it begins where it ended. */
-static void catch_up(im_check_box *box, uint32_t now_ms) {
-    if (box->button.reduced_motion) {
-        if (box->mark_waiting) box->mark_to = box->mark_queue[box->mark_waiting - 1];
-        box->mark_waiting = 0;
-        box->mark_moves = false;
+static void catch_up(im_check_box_mark *mark, bool still, uint32_t now_ms) {
+    if (still) {
+        if (mark->waiting) mark->to = mark->queue[mark->waiting - 1];
+        mark->waiting = 0;
+        mark->moves = false;
     }
-    while (box->mark_moves || box->mark_waiting) {
-        const uint32_t length = step_ms(box->mark_from, box->mark_to);
-        if (box->mark_moves && now_ms - box->mark_began_ms < length) return;
-        const uint32_t end = box->mark_moves ? box->mark_began_ms + length : now_ms;
-        box->mark_moves = false;
-        if (box->mark_waiting) next_in_line(box, end);
+    while (mark->moves || mark->waiting) {
+        const uint32_t length = step_ms(mark->from, mark->to);
+        if (mark->moves && now_ms - mark->began_ms < length) return;
+        const uint32_t end = mark->moves ? mark->began_ms + length : now_ms;
+        mark->moves = false;
+        if (mark->waiting) next_in_line(mark, end);
     }
 }
 
+/* AnimatedIcon::OnStatePropertyChanged: the last state before a picture is the one that counts, and its step begins with that picture. */
 static void on_shown(im_button *btn, uint32_t now_ms) {
     im_check_box *box = (im_check_box *)btn;
-    const uint8_t to = im_state_picture(btn);
-    catch_up(box, now_ms);
-    if (to == (box->mark_waiting ? box->mark_queue[box->mark_waiting - 1] : box->mark_to)) return;
-    if (!box->mark_moves) {
-        go(box, to, now_ms);
-        return;
-    }
-    if (box->mark_waiting == sizeof box->mark_queue) next_in_line(box, now_ms);
-    box->mark_queue[box->mark_waiting++] = to;
+    (void)now_ms;
+    box->mark.wish = im_state_picture(btn);
+    box->mark.wished = true;
 }
 
+/* AnimatedIcon::OnLayoutUpdatedAfterStateChanged */
+static void take_wish(im_check_box_mark *mark, bool still, uint32_t now_ms) {
+    if (!mark->wished) return;
+    mark->wished = false;
+    if (mark->wish == (mark->waiting ? mark->queue[mark->waiting - 1] : mark->to)) return;
+    if (!mark->moves) {
+        go(mark, mark->wish, still, now_ms);
+        return;
+    }
+    if (mark->waiting == sizeof mark->queue) next_in_line(mark, now_ms);
+    mark->queue[mark->waiting++] = mark->wish;
+}
+
+static bool other_state(uint8_t a, uint8_t b) { return a / PLACES != b / PLACES; }
+
 /* What is seen of the mark. Turning on draws it from its beginning, turning off takes it away from there. */
-static im_check_mark mark_at(const im_check_box *box, uint32_t now_ms) {
-    const unsigned was = box->mark_from / PLACES, is = box->mark_to / PLACES;
+static im_check_mark mark_at(const im_check_box_mark *way, uint32_t now_ms) {
+    const unsigned is = way->to / PLACES;
     im_check_mark mark = {.to = is == IM_BUTTON_OFF ? 0 : IM_ONE, .mixed = is == IM_BUTTON_INDETERMINATE};
-    if (!box->mark_moves || was == is) return mark;
-    const uint32_t length = frames(box->mark_from, box->mark_to) * 1000u;
-    uint32_t gone = (now_ms - box->mark_began_ms) * 60u + 50u; /* the marker of a way stands a twentieth of a frame behind its picture */
+    if (!way->moves || !other_state(way->from, way->to)) return mark;
+    const uint32_t length = frames(way->from, way->to) * 1000u;
+    uint32_t gone = (now_ms - way->began_ms) * 60u + 50u; /* the marker of a way stands a twentieth of a frame behind its picture */
     if (gone > length) gone = length;
     if (is == IM_BUTTON_ON) mark.to = im_spline_lerp_fixed_ratio(0, IM_ONE, 36045, 0, 0, IM_ONE, gone, length);
     else mark = (im_check_mark){.from = (im_fixed)((int64_t)IM_ONE * gone / length), .to = IM_ONE};
@@ -107,19 +117,33 @@ static im_button_check of_children(const im_check_box *box) {
     return first;
 }
 
+enum { ROUNDS = 16 }; /* two callbacks that never agree do not hold the window */
+
+/* A change that the words themselves, or whoever hears them, bring about is counted after them, so the last count is what stays. */
 static void tell_count(im_check_box *box) {
     im_button *btn = &box->button;
-    if (!box->on_count || !btn->peer_tree || btn->peer_id == IM_PEER_NONE) return;
-    char text[IM_CHECK_BOX_COUNT_TEXT] = {0};
-    uint32_t on, all;
-    size_t len = 0u;
-    im_check_box_count(box, &on, &all);
+    if (box->counting) {
+        box->recount = true;
+        return;
+    }
     im_button_guard g;
     im_button_enter(btn, &g);
-    box->on_count(box, on, all, text, sizeof text, box->on_count_ctx);
-    if (!im_button_leave(btn, &g) || !btn->peer_tree || btn->peer_id == IM_PEER_NONE) return;
-    while (len + 1u < sizeof text && text[len]) len++;
-    (void)im_peer_set_help_text(btn->peer_tree, btn->peer_id, text, len);
+    box->counting = box->recount = true;
+    for (int rounds = 0; box->recount && rounds < ROUNDS; rounds++) {
+        box->recount = false;
+        if (!box->on_count || !btn->peer_tree || btn->peer_id == IM_PEER_NONE) break;
+        char text[IM_CHECK_BOX_COUNT_TEXT] = {0};
+        uint32_t on, all;
+        size_t len = 0u;
+        im_check_box_count(box, &on, &all);
+        box->on_count(box, on, all, text, sizeof text, box->on_count_ctx);
+        if (g.destroyed) break;
+        if (box->recount || !btn->peer_tree || btn->peer_id == IM_PEER_NONE) continue;
+        while (len + 1u < sizeof text && text[len]) len++;
+        (void)im_peer_set_help_text(btn->peer_tree, btn->peer_id, text, len);
+        if (g.destroyed) break;
+    }
+    if (im_button_leave(btn, &g)) box->counting = box->recount = false;
 }
 
 /* Something below the box changed: it takes the state that they make, and so do those above it. */
@@ -149,7 +173,20 @@ static im_button_check next_check(const im_button *btn) {
     return next;
 }
 
-/* Give a state to all below. A callback may end any of them, put it elsewhere, or ask for another state, which is then given after this one. */
+/* Whether a state is on its way down to this box, but not at it: what is set here now is set by a callback, and stays. */
+static bool set_on_the_way(const im_check_box *box) {
+    for (const im_check_box *c = box; c->parent; c = c->parent)
+        if (c->parent->busy && c->parent->giving != c) return true;
+    return false;
+}
+
+static void keep(im_check_box *box, bool kept) {
+    box->kept = kept;
+    for (im_check_box *c = box->first_child; c; c = c->next_sibling) keep(c, kept);
+}
+
+/* Give a state to all below. A callback may end any of them, put it elsewhere, give one a state of its own, which it keeps, or ask for another
+   state for all, which is then given after this one. */
 static bool give_to_children(im_check_box *box, im_button_check check, uint32_t now_ms, bool by_peer) {
     if (check == IM_BUTTON_INDETERMINATE) return true; /* only they can make it so */
     if (box->busy) {
@@ -159,12 +196,17 @@ static bool give_to_children(im_check_box *box, im_button_check check, uint32_t 
     }
     im_button_guard g;
     im_button_enter(&box->button, &g);
+    bool outer = true;
+    for (const im_check_box *above = box->parent; above; above = above->parent) outer &= !above->busy;
     box->busy = true;
-    for (int rounds = 0; !g.destroyed && rounds < 16; rounds++) { /* two callbacks that never agree do not hold the window */
+    for (int rounds = 0; rounds < ROUNDS; rounds++) {
+        if (outer || box->again) for (im_check_box *c = box->first_child; c; c = c->next_sibling) keep(c, false);
         box->again = false;
         for (im_check_box *c = box->first_child; c; c = box->walk) {
             box->walk = c->next_sibling;
-            if (im_button_is_enabled(&c->button)) im_button_set_check(&c->button, check, now_ms);
+            if (c->kept || !im_button_is_enabled(&c->button)) continue;
+            box->giving = c;
+            im_button_set_check(&c->button, check, now_ms);
             if (g.destroyed) break;
         }
         if (g.destroyed || !box->again) break;
@@ -172,6 +214,7 @@ static bool give_to_children(im_check_box *box, im_button_check check, uint32_t 
     }
     if (!g.destroyed) {
         box->walk = NULL;
+        box->giving = NULL;
         box->busy = box->again = false;
         (void)im_button_change_check(&box->button, of_children(box), now_ms, by_peer);
     }
@@ -184,6 +227,7 @@ static bool change(im_button *btn, im_button_check check, uint32_t now_ms, bool 
     im_button_guard g;
     im_button_enter(btn, &g);
     const im_button_check before = btn->check;
+    if (set_on_the_way(box) && !(box->first_child && check == IM_BUTTON_INDETERMINATE)) keep(box, true);
     if (box->first_child) (void)give_to_children(box, check, now_ms, by_peer);
     else (void)im_button_change_check(btn, check, now_ms, by_peer);
     if (!g.destroyed && btn->check != before) take_from_children(box->parent, now_ms);
@@ -199,6 +243,8 @@ static void leave_parent(im_check_box *box) {
     while (*link != box) link = &(*link)->next_sibling;
     *link = box->next_sibling;
     if (parent->walk == box) parent->walk = box->next_sibling;
+    if (parent->giving == box) parent->giving = NULL;
+    box->kept = false;
     box->parent = box->next_sibling = NULL;
 }
 
@@ -240,10 +286,14 @@ void im_check_box_destroy(im_check_box *box) {
     im_check_box *parent = box->parent;
     leave_parent(box);
     while (box->first_child) leave_parent(box->first_child);
-    im_button_destroy(&box->button);
     box->walk = NULL;
-    box->busy = box->again = false;
-    take_from_children(parent, 0u);
+    box->giving = NULL;
+    box->busy = box->again = box->counting = box->recount = false;
+    box->mark = (im_check_box_mark){0};
+    im_button_guard g; /* whoever hears that the peer is gone may end the one above */
+    if (parent) im_button_enter(&parent->button, &g);
+    im_button_destroy(&box->button);
+    if (parent && im_button_leave(&parent->button, &g)) take_from_children(parent, 0u);
 }
 
 void im_check_box_attach_node(im_check_box *box, im_node *node, const im_palette *window_palette) {
@@ -279,7 +329,8 @@ static bool set_by_key(im_check_box *box, const im_input_event *ev, uint32_t now
     im_button *btn = &box->button;
     if (ev->kind != IM_INPUT_KEY_DOWN || btn->three_state || !im_button_is_enabled(btn) || (ev->key != IM_VK_ADD && ev->key != IM_VK_SUBTRACT)) return false;
     const im_button_check to = ev->key == IM_VK_ADD ? IM_BUTTON_ON : IM_BUTTON_OFF;
-    if (out_repaint && btn->check != to) *out_repaint = true;
+    if (out_repaint && (btn->check != to || btn->pressed)) *out_repaint = true;
+    im_button_release(btn, now_ms);
     im_button_set_check(btn, to, now_ms);
     return true;
 }
@@ -297,11 +348,16 @@ bool im_check_box_handle_event(im_check_box *box, const im_input_event *ev, im_r
 
 bool im_check_box_next_delay_ms(const im_check_box *box, uint32_t now_ms, uint32_t *out_delay_ms) {
     if (!box || !out_delay_ms) return false;
-    im_check_box then = *box;
-    catch_up(&then, now_ms);
-    const bool has = im_button_next_delay_ms(&box->button, now_ms, out_delay_ms);
-    if (!then.mark_moves) return has;
-    if (!has || *out_delay_ms > 16u) *out_delay_ms = 16u;
+    const bool still = box->button.reduced_motion, has = im_button_next_delay_ms(&box->button, now_ms, out_delay_ms);
+    im_check_box_mark mark = box->mark;
+    catch_up(&mark, still, now_ms);
+    /* A step from one place of the pointer to another shows nothing: only what waits for its end is worth a picture. */
+    bool seen = mark.wished && mark.drawn && !still && other_state(mark.wish, mark.to), waits = false;
+    if (mark.moves) seen |= other_state(mark.from, mark.to);
+    for (uint8_t i = 0; i < mark.waiting; i++) waits |= other_state(mark.queue[i], mark.to);
+    if (!seen && !waits) return has;
+    const uint32_t delay = seen ? 16u : mark.began_ms + step_ms(mark.from, mark.to) - now_ms;
+    if (!has || *out_delay_ms > delay) *out_delay_ms = delay;
     return true;
 }
 
@@ -365,7 +421,8 @@ static bool draw_label(const im_check_box *box, im_surface *surface, im_rect bou
     p->style.color = color_of(box, "ContentPresenter", "Foreground", now_ms);
     if (room <= 0) return true;
     im_layer_ctx own;
-    const bool cut = p->text.height > bounds.bottom - top || p->text.width > room + IM_ONE, own_layers = cut && !surface->layers;
+    /* A letter may reach beyond its advance, so a label that comes near the edge is cut there too. */
+    const bool cut = p->text.height > bounds.bottom - top || p->text.width + p->style.font_size / 4 > room, own_layers = cut && !surface->layers;
     if (own_layers && !im_layer_init(&own, surface, alloc, 0u)) return false;
     bool ok = !cut || im_layer_push_clip_rect(surface->layers, bounds);
     if (ok) {
@@ -383,8 +440,10 @@ static bool draw_label(const im_check_box *box, im_surface *surface, im_rect bou
 
 bool im_check_box_draw(im_check_box *box, im_surface *surface, im_rect bounds, im_allocator alloc, uint32_t now_ms) {
     if (!box || !surface || surface->scale <= 0) return false;
-    box->was_drawn = true;
-    catch_up(box, now_ms);
+    const bool still = box->button.reduced_motion;
+    catch_up(&box->mark, still, now_ms);
+    take_wish(&box->mark, still, now_ms);
+    box->mark.drawn = true;
     check_place p;
     const bool placed = place(box, &surface->palette, alloc, bounds.right - bounds.left, surface->scale, &p);
     im_rect square = {.top = bounds.top + whole((bounds.bottom - bounds.top - p.size) / 2)};
@@ -395,7 +454,7 @@ bool im_check_box_draw(im_check_box *box, im_surface *surface, im_rect bounds, i
     im_engine_resources_resolve_value(box->button.node, &p.palette, IM_VALUE_ControlCornerRadius, corner);
     const im_fixed round = px(corner[0], surface->scale), edge = px(im_value(&p.palette, IM_VALUE_CheckBoxBorderThickness)[0], surface->scale);
     im_check_square_draw(surface, square, round, edge, color_of(box, "NormalRectangle", "Fill", now_ms), color_of(box, "NormalRectangle", "Stroke", now_ms));
-    bool ok = im_check_mark_draw(surface, alloc, square, mark_at(box, now_ms), color_of(box, "CheckGlyph", "Foreground", now_ms)) && placed;
+    bool ok = im_check_mark_draw(surface, alloc, square, mark_at(&box->mark, now_ms), color_of(box, "CheckGlyph", "Foreground", now_ms)) && placed;
     if (placed && p.has_text) {
         ok = draw_label(box, surface, bounds, alloc, &p, now_ms) && ok;
         im_text_layout_destroy(&p.text);

@@ -1268,8 +1268,9 @@ static bool draw_mark_shot(const char *way, int ms, im_surface *s, const im_pale
         (void)im_check_box_handle_event(&box, &e, dip, s->scale, NULL, 0u, &paint);
     }
     bool ok = im_check_box_draw(&box, s, px, alloc, 1000u); /* seen once, or its first state would be there at once */
-    im_fill(s, (im_rect){0, 0, s->width * IM_ONE, s->height * IM_ONE}, (im_radii){0}, IM_BRUSH_SolidBackgroundFillColorBaseBrush);
     im_button_set_check(&box.button, off ? IM_BUTTON_OFF : IM_BUTTON_ON, 1000u);
+    ok = ok && im_check_box_draw(&box, s, px, alloc, 1000u); /* the step begins with the picture after the change */
+    im_fill(s, (im_rect){0, 0, s->width * IM_ONE, s->height * IM_ONE}, (im_radii){0}, IM_BRUSH_SolidBackgroundFillColorBaseBrush);
     ok = ok && im_check_box_draw(&box, s, px, alloc, 1000u + (uint32_t)ms);
     im_check_box_destroy(&box);
     im_tree_destroy(&tree);

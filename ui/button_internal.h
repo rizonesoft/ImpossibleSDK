@@ -32,6 +32,9 @@ bool im_button_leave(im_button *btn, im_button_guard *g);
    hears of it from there. Returns false when the program destroyed the button. */
 bool im_button_change_check(im_button *btn, im_button_check check, uint32_t now_ms, bool by_peer);
 
+/* Let go of a press without a click. A pointer that is still down presses again when it moves. */
+void im_button_release(im_button *btn, uint32_t now_ms);
+
 /* The text that the button has: its own or its command's, and its length. NULL for none. */
 const char *im_button_shown_label(const im_button *btn, size_t *len);
 

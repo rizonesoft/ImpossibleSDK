@@ -506,6 +506,28 @@ class Generated(unittest.TestCase):
                 "STATE DragOver: setters=0 anims=1",
                 "TRANSITION * -> NotDragging dur=200ms anims=0",
             ],
+            "DefaultCheckBoxStyle (CheckBox)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=RootGrid",
+                "ELEM[1] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[2] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[4] parent=3 IM_ELEM_RECTANGLE name=NormalRectangle",
+                "ELEM[5] parent=3 IM_ELEM_ANIMATED_ICON name=CheckGlyph",
+                "ELEM[6] parent=0 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
+                "GROUP CombinedStates: states=12 transitions=0",
+                "STATE UncheckedNormal: setters=0 anims=0",
+                "STATE UncheckedPointerOver: setters=1 anims=6",
+                "STATE UncheckedPressed: setters=1 anims=6",
+                "STATE UncheckedDisabled: setters=1 anims=6",
+                "STATE CheckedNormal: setters=1 anims=6",
+                "STATE CheckedPointerOver: setters=1 anims=6",
+                "STATE CheckedPressed: setters=1 anims=6",
+                "STATE CheckedDisabled: setters=1 anims=6",
+                "STATE IndeterminateNormal: setters=2 anims=7",
+                "STATE IndeterminatePointerOver: setters=2 anims=7",
+                "STATE IndeterminatePressed: setters=2 anims=7",
+                "STATE IndeterminateDisabled: setters=2 anims=7",
+            ],
             "DefaultRepeatButtonStyle (RepeatButton)": [
                 "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
                 "ELEM[1] parent=0 IM_ELEM_BRUSH_TRANSITION name=-",
@@ -3656,7 +3678,7 @@ class ReferenceHarness(unittest.TestCase):
             control_targets = ("ContentControl", "ContentDialog", "InfoBadge", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
-                               "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
+                               "RepeatButton", "ToggleButton", "HyperlinkButton", "CheckBox", "CalendarView",
                                "CalendarViewDayItem", "TextBlock", "NumberBox", "FlyoutPresenter",
                                "NavigationView", "NavigationViewItem", "NavigationViewItemHeader",
                                "NavigationViewItemPresenter", "NavigationViewItemSeparator")
@@ -11573,6 +11595,12 @@ class ControlsContractTests(unittest.TestCase):
                 self.assertNotEqual((h, c), (header, code))
                 self.assertEqual(check_control._made_of(ROOT, "check_box", h, c), ("", "", ""))
 
+    def test_a_check_box_that_calls_itself_a_button_is_found(self):
+        import check_control
+        peer = check_control.find_c_func_body((ROOT / "ui/controls/button.c").read_text(encoding="utf-8"), "im_button_create_peer")
+        self.assertTrue(check_control._gives_role("check_box", peer))
+        self.assertFalse(check_control._gives_role("check_box", peer.replace("IM_ROLE_CHECKBOX", "IM_ROLE_BUTTON")))
+
     def test_only_what_a_fault_touches_is_compiled_again(self):
         sys.path.insert(0, str(ROOT))
         from tests import test_control_scroll_view as control
@@ -12536,7 +12564,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 113 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 122 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

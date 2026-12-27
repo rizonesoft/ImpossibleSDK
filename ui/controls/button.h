@@ -107,6 +107,7 @@ typedef struct im_button {
     bool repeat_armed;
     uint32_t repeat_next_ms;
 
+    uint8_t telling;             /* how many callbacks of a new state are at work within each other */
     im_button_check check;
     bool three_state;
 

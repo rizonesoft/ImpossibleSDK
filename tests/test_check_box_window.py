@@ -11,9 +11,11 @@ import check_box_window as cw
 import private_desktop
 import run as ref_run
 from button_window import check_script, lines, script_lines
+from test_text import _can_run_windows_exe as can_run_windows_exe
 from test_ui import BUILD, Drawing
 
 
+@unittest.skipUnless(can_run_windows_exe(), "control-shots.exe runs on Windows")
 class CheckBoxFrames(unittest.TestCase):
     """All that the live comparison asks for, before a real check box has to be there, and what that comparison refuses."""
     COLORS = ["FF0078D4", "FF4CC2FF", "FF60CDFF", "FF99EBFF", "FF005FB8", "FF003E92", "FF001A68"]

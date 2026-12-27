@@ -591,7 +591,8 @@ static im_peer_result cb_text_scroll_into_view(im_peer_tree *t, im_peer_id id, v
     return IM_PEER_OK;
 }
 
-static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
+static volatile LONG g_paints;
+static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; InterlockedIncrement(&g_paints); }
 
 /* The real boxes need a font for their geometry: Segoe UI of this Windows. The bytes live as long as the program. */
 static bool load_font(im_font *font, uint8_t **bytes) {
@@ -1553,7 +1554,16 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         fprintf(stderr, "TogglePattern missing\n"); goto done;
     }
     enum ToggleState ts = ToggleState_Off;
+    /* Reading paints nothing. What the client does is painted without a key or a pointer that would tell the program of it. */
+    IUIAutomationTogglePattern_get_CurrentToggleState(tog, &ts);
+    Sleep(50);
+    const LONG paints = g_paints;
+    f->win.state->asked = false;
+    IUIAutomationTogglePattern_get_CurrentToggleState(tog, &ts);
+    Sleep(50);
+    if (g_paints != paints || f->win.state->asked) { fprintf(stderr, "a read of the toggle state asks for a picture\n"); goto done; }
     IUIAutomationTogglePattern_Toggle(tog);
+    if (g_paints == paints && !f->win.state->asked) { fprintf(stderr, "a toggle by the client asks for no picture\n"); goto done; }
     IUIAutomationTogglePattern_get_CurrentToggleState(tog, &ts);
     if (ts != ToggleState_On) { fprintf(stderr, "Toggle failed\n"); goto done; }
     IUIAutomationTogglePattern_Release(tog);

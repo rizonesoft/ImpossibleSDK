@@ -180,9 +180,7 @@ static void seen(im_check_box *b, uint32_t now, double from, double to, bool mix
     CHECK(draw(b, pixels, PLACE, U(3), now));
     still.button.reduced_motion = true;
     still.button.check = OFF;
-    still.mark_from = still.mark_to = 0;
-    still.mark_moves = false;
-    still.mark_waiting = 0;
+    still.mark = (im_check_box_mark){.drawn = true};
     CHECK(draw(&still, other, PLACE, U(3), now));
     im_surface s = {.pixels = other, .width = WIDE, .height = HIGH, .stride = WIDE, .scale = U(3), .palette = palette};
     const im_rect box = {U(30), U(48), U(90), U(108)};
@@ -218,18 +216,20 @@ static void test_steps(void) {
         if (was == is && at == to) continue;
         im_check_box *b = fresh();
         put(b, was, at, 0u);
-        CHECK(draw(b, pixels, PLACE, U(3), 0u) && !b->mark_moves);
-        put(b, is, to, 1000u);
+        CHECK(draw(b, pixels, PLACE, U(3), 0u) && !b->mark.moves);
+        put(b, is, to, 990u);
+        CHECK(draw(b, pixels, PLACE, U(3), 1000u)); /* a step begins with the picture after the change */
         int frames = 0;
         for (size_t i = 0; i < sizeof steps / sizeof *steps; i++)
             if (steps[i].was == was && steps[i].at == at && steps[i].is == is && steps[i].to == to) frames = steps[i].frames;
         const uint32_t end = 1000u + (uint32_t)frames * 1000u / 60u;
-        if (b->mark_moves != (frames != 0)) { printf("from %d%d to %d%d: %s\n", was, at, is, to, frames ? "a cut" : "a step"); bad++; }
-        moving += b->mark_moves;
+        if (b->mark.moves != (frames != 0)) { printf("from %d%d to %d%d: %s\n", was, at, is, to, frames ? "a cut" : "a step"); bad++; }
+        moving += b->mark.moves;
         uint32_t delay = 0u;
         if (frames) {
-            CHECK(draw(b, pixels, PLACE, U(3), end - 1u) && b->mark_moves && im_check_box_next_delay_ms(b, end - 1u, &delay) && delay <= 16u);
-            CHECK(draw(b, pixels, PLACE, U(3), end) && !b->mark_moves);
+            CHECK(draw(b, pixels, PLACE, U(3), end - 1u) && b->mark.moves);
+            CHECK(im_check_box_next_delay_ms(b, end - 1u, &delay) == (was != is) && delay <= 16u); /* the same mark at both ends asks for nothing */
+            CHECK(draw(b, pixels, PLACE, U(3), end) && !b->mark.moves);
         }
         CHECK(!im_check_box_next_delay_ms(b, end + 1000u, &delay)); /* and then it asks for no picture */
         im_check_box_destroy(b);
@@ -243,12 +243,19 @@ static void test_steps(void) {
         put(b, moments[i].was, moments[i].at, 0u);
         CHECK(draw(b, pixels, PLACE, U(3), 0u));
         put(b, moments[i].is, moments[i].to, 1000u);
+        CHECK(draw(b, pixels, PLACE, U(3), 1000u));
         const uint32_t ms = (uint32_t)(moments[i].frame * 1000 / 60);
         const double gone = ms * 0.06 + 0.05;
         if (moments[i].is) SEEN(b, 1000u + ms, 0, bezier(gone / (moments[i].at == 2 ? 9 : 19)), false);
         else SEEN(b, 1000u + ms, gone / 4, 1, false);
         im_check_box_destroy(b);
     }
+}
+
+/* A change, and the picture that comes after it. */
+static void set(im_check_box *b, int to, uint32_t now) {
+    im_check_box_set_check(b, (im_button_check)to, now);
+    CHECK(draw(b, pixels, PLACE, U(3), now));
 }
 
 static void test_waiting(void) {
@@ -264,43 +271,104 @@ static void test_waiting(void) {
     /* A change on the way waits for the end of the step. */
     im_check_box *b = fresh();
     CHECK(draw(b, pixels, PLACE, U(3), 0u));
-    im_check_box_set_check(b, ON, 1000u);
-    im_check_box_set_check(b, OFF, 1100u);
-    CHECK(b->mark_moves && b->mark_waiting == 1);
+    set(b, ON, 1000u);
+    set(b, OFF, 1100u);
+    CHECK(b->mark.moves && b->mark.waiting == 1);
     SEEN(b, 1100u, 0, bezier(6.05 / 19), false);
     SEEN(b, 1316u + 33u, (33 * 0.06 + 0.05) / 4, 1, false);
     SEEN(b, 1316u + 66u, 0, 0, false);
-    CHECK(!b->mark_moves && !b->mark_waiting);
+    CHECK(!b->mark.moves && !b->mark.waiting);
     im_check_box_destroy(b);
     /* Six in a row: four wait, and one more ends the step that is seen at once and begins the next (AnimatedIcon's queue). */
     b = fresh();
     CHECK(draw(b, pixels, PLACE, U(3), 0u));
-    for (uint32_t i = 0; i < 6u; i++) im_check_box_set_check(b, i % 2u ? OFF : ON, 2000u + i);
-    CHECK(b->mark_waiting == 4 && b->mark_moves && b->mark_from / 3 == ON && b->mark_to / 3 == OFF && b->mark_began_ms == 2005u);
-    CHECK(draw(b, pixels, PLACE, U(3), 2005u + 66u + 316u + 66u + 1u) && b->mark_waiting == 1 && b->mark_to / 3 == ON);
-    CHECK(draw(b, pixels, PLACE, U(3), 9000u) && !b->mark_moves && !b->mark_waiting && b->mark_to / 3 == OFF);
+    for (uint32_t i = 0; i < 6u; i++) set(b, i % 2u ? OFF : ON, 2000u + i);
+    CHECK(b->mark.waiting == 4 && b->mark.moves && b->mark.from / 3 == ON && b->mark.to / 3 == OFF && b->mark.began_ms == 2005u);
+    CHECK(draw(b, pixels, PLACE, U(3), 2005u + 66u + 316u + 66u + 1u) && b->mark.waiting == 1 && b->mark.to / 3 == ON);
+    CHECK(draw(b, pixels, PLACE, U(3), 9000u) && !b->mark.moves && !b->mark.waiting && b->mark.to / 3 == OFF);
     /* A user who wants less motion sees the last state at once, and what waited is gone. */
-    im_check_box_set_check(b, ON, 10000u);
-    im_check_box_set_check(b, OFF, 10001u);
-    im_check_box_set_check(b, HALF, 10002u);
+    set(b, ON, 10000u);
+    set(b, OFF, 10001u);
+    set(b, HALF, 10002u);
     im_button_set_reduced_motion(&b->button, true, 10010u);
     uint32_t delay;
     CHECK(!im_check_box_next_delay_ms(b, 10010u, &delay));
     SEEN(b, 10010u, 0, 1, true);
-    CHECK(!b->mark_waiting);
+    CHECK(!b->mark.waiting);
     im_check_box_set_check(b, ON, 10020u);
     SEEN(b, 10020u, 0, 1, false);
     im_check_box_destroy(b);
     /* Disabled on the way: it goes to its end and then rests. */
     b = fresh();
     CHECK(draw(b, pixels, PLACE, U(3), 0u));
-    im_check_box_set_check(b, ON, 1000u);
+    set(b, ON, 1000u);
     im_button_set_enabled(&b->button, false, 1050u);
     CHECK(im_check_box_next_delay_ms(b, 1100u, &delay));
     CHECK(!im_check_box_next_delay_ms(b, 2000u, &delay));
     SEEN(b, 2000u, 0, 1, false);
     im_check_box_destroy(b);
     CHECK(!im_check_box_next_delay_ms(b, 2000u, &delay));
+    /* Destroyed on the way, and with something in line, it asks for nothing any more. */
+    for (int more = 0; more < 3; more++) {
+        b = fresh();
+        CHECK(draw(b, pixels, PLACE, U(3), 0u));
+        set(b, ON, 1000u);
+        if (more) im_check_box_set_check(b, OFF, 1010u);
+        if (more == 2) CHECK(draw(b, pixels, PLACE, U(3), 1010u));
+        CHECK(im_check_box_next_delay_ms(b, 1020u, &delay));
+        im_check_box_destroy(b);
+        CHECK(!im_check_box_next_delay_ms(b, 1020u, &delay));
+    }
+    /* Between two pictures only the last state counts: on and off again is nothing, and a press that turns the box on is one step from the
+       pressed box to the one that is on, not two (AnimatedIcon waits for the next layout). */
+    b = fresh();
+    CHECK(draw(b, pixels, PLACE, U(3), 0u));
+    im_check_box_set_check(b, ON, 1000u);
+    im_check_box_set_check(b, OFF, 1001u);
+    CHECK(!im_check_box_next_delay_ms(b, 1002u, &delay) && draw(b, pixels, PLACE, U(3), 1002u) && !b->mark.moves);
+    for (int finger = 0; finger < 2; finger++) {
+        const int device = finger ? IM_DEVICE_TOUCH : IM_DEVICE_MOUSE;
+        const uint32_t at = finger ? 6000u : 2000u;
+        im_check_box_set_check(b, OFF, at);
+        (void)point(b, IM_INPUT_POINTER_LEAVE, device, 300, 20, at);
+        CHECK(draw(b, pixels, PLACE, U(3), at) && draw(b, pixels, PLACE, U(3), at + 900u));
+        (void)point(b, DOWN, device, 50, 20, at + 1000u);
+        CHECK(draw(b, pixels, PLACE, U(3), at + 1000u) && draw(b, pixels, PLACE, U(3), at + 1200u) && b->mark.to == 2 && !b->mark.moves);
+        CHECK(!im_check_box_next_delay_ms(b, at + 1200u, &delay));
+        (void)point(b, UP, device, 50, 20, at + 1300u);
+        CHECK(draw(b, pixels, PLACE, U(3), at + 1310u) && b->mark.moves && !b->mark.waiting && b->mark.from == 2 && b->mark.to == (finger ? 3 : 4));
+        SEEN(b, at + 1310u + 150u, 0, bezier(9.05 / 19), false);
+    }
+    im_check_box_destroy(b);
+    /* A command and a screen reader have no clock: the step begins with the picture all the same. */
+    im_command c;
+    im_peer_tree tree;
+    im_peer_id id = IM_PEER_NONE;
+    im_command_init(&c, heap);
+    im_command_set_checkable(&c, true);
+    CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK);
+    b = fresh();
+    CHECK(im_button_set_command(&b->button, &c, NULL, 0u) && im_check_box_create_peer(b, &tree, IM_PEER_NONE, &id) == IM_PEER_OK && draw(b, pixels, PLACE, U(3), 50000u));
+    for (int by_peer = 0; by_peer < 2; by_peer++) {
+        const uint32_t at = by_peer ? 70000u : 60000u;
+        if (by_peer) CHECK(im_peer_toggle(&tree, id) == IM_PEER_OK && im_peer_toggle(&tree, id) == IM_PEER_OK && im_peer_toggle(&tree, id) == IM_PEER_OK);
+        else im_command_set_checked(&c, true);
+        CHECK(im_check_box_next_delay_ms(b, at, &delay) && delay <= 16u && draw(b, pixels, PLACE, U(3), at));
+        if (by_peer) SEEN(b, at + 33u, (33 * 0.06 + 0.05) / 4, 1, false);
+        else SEEN(b, at + 150u, 0, bezier(9.05 / 19), false);
+    }
+    im_check_box_destroy(b);
+    im_command_destroy(&c);
+    im_peer_tree_destroy(&tree);
+    /* What waits behind a step that shows nothing is asked for when that ends, not at each picture before. */
+    b = fresh();
+    CHECK(draw(b, pixels, PLACE, U(3), 0u));
+    (void)point(b, MOVE, IM_DEVICE_MOUSE, 50, 20, 1000u);
+    CHECK(draw(b, pixels, PLACE, U(3), 1000u) && b->mark.moves && !im_check_box_next_delay_ms(b, 1001u, &delay));
+    set(b, ON, 1010u);
+    CHECK(b->mark.waiting == 1 && im_check_box_next_delay_ms(b, 1020u, &delay) && delay == 46u);
+    CHECK(draw(b, pixels, PLACE, U(3), 1066u) && b->mark.moves && !b->mark.waiting && im_check_box_next_delay_ms(b, 1066u, &delay) && delay == 16u);
+    im_check_box_destroy(b);
 }
 
 /* ---- Room ---- */
@@ -344,6 +412,15 @@ static void test_room(void) {
     CHECK(draw(b, pixels, (im_rect){U(10), U(10), U(110), U(42)}, U(2), 0u));
     ink all = ink_in(pixels, 0, 0, WIDE, HIGH);
     CHECK(all.left == 20 && all.right <= 219 && all.top >= 20 && all.bottom <= 83);
+    /* Nor is anything beside it where the room is only a little too small, at every width that a layout may give: a single letter can not go to the next line. */
+    CHECK(im_check_box_set_label(b, &font, "W", 1u));
+    CHECK(im_check_box_measure(b, heap, 0, IM_ONE * 3 / 2, &wide, &high));
+    for (int less = 0; less < 60; less++) {
+        const im_fixed right = U(50) - less * IM_ONE / 4;
+        CHECK(draw(b, pixels, (im_rect){0, 0, right, U(32)}, IM_ONE * 3 / 2, 0u));
+        all = ink_in(pixels, 0, 0, WIDE, HIGH);
+        CHECK(all.right < (int)(((int64_t)right * 3 / 2 + IM_ONE - 1) / IM_ONE));
+    }
     /* No memory: it says so, the box itself is drawn where it can be, and the next try is whole. */
     for (int n = 0, done = 0; !done; n++) {
         room = n;
@@ -467,6 +544,17 @@ static void test_cycle_and_keys(void) {
     (void)key(b, IM_INPUT_KEY_DOWN, IM_VK_SPACE, 15u);
     CHECK(key(b, IM_INPUT_KEY_DOWN, IM_VK_ADD, 16u) && im_button_visual_state(&b->button) == IM_HOVER); LOG("on");
     (void)key(b, IM_INPUT_KEY_UP, IM_VK_SPACE, 17u); LOG("");
+    /* A mouse that is down when it comes: letting it go clicks nothing, unless it moved over the box again. */
+    for (int moves = 0; moves < 2; moves++) {
+        im_check_box_set_check(b, OFF, 17u);
+        said[0] = 0;
+        (void)point(b, DOWN, IM_DEVICE_MOUSE, 50, 20, 17u);
+        CHECK(key(b, IM_INPUT_KEY_DOWN, IM_VK_ADD, 17u) && im_button_visual_state(&b->button) == IM_HOVER);
+        if (moves) (void)point(b, MOVE, IM_DEVICE_MOUSE, 51, 20, 17u);
+        (void)point(b, UP, IM_DEVICE_MOUSE, 50, 20, 17u); LOG(moves ? "on off click" : "on");
+    }
+    im_check_box_set_check(b, ON, 17u);
+    said[0] = 0;
     CHECK(!key(b, IM_INPUT_KEY_DOWN, 0xBD, 18u) && !key(b, IM_INPUT_KEY_DOWN, 0xBB, 18u)); LOG("");
     im_button_set_three_state(&b->button, true);
     CHECK(!key(b, IM_INPUT_KEY_DOWN, IM_VK_SUBTRACT, 19u)); LOG("");
@@ -670,7 +758,7 @@ static void test_meddling(void) {
         case 1: case 6: CHECK(kids[0].parent == &top && kids[2].parent == &top && a == ON && t == (who ? HALF : ON) && !kids[1].parent); break;
         case 2: CHECK(!kids[0].parent && !kids[1].parent && !kids[2].parent && a == ON && b == OFF); break;
         case 3: CHECK(kids[1].parent == &top && t == (who ? OFF : ON) && b == (who ? OFF : ON) && c == b); break;
-        case 4: CHECK(a == ON && c == (who ? OFF : ON) && t == (who ? HALF : ON)); break; /* the click goes on to it after the callback */
+        case 4: CHECK(a == ON && b == (who ? OFF : ON) && c == OFF && t == HALF); break; /* it keeps what the callback gave it, though it comes later */
         case 5: CHECK(a == OFF && b == OFF && c == OFF && t == OFF); break; /* the state that a callback sets last wins */
         case 7: CHECK(a == OFF && b == (who ? OFF : ON) && t == (who ? OFF : HALF)); break;
         default: CHECK(!top.first_child && !top.busy); break;
@@ -678,6 +766,53 @@ static void test_meddling(void) {
         if (top.busy || top.walk) { printf("callback %d of %s leaves the parent at work\n", what, who ? "a child" : "the parent"); bad++; }
         family_ends(3);
     }
+}
+
+/* A callback sets one further down, whose own parent has not had its turn yet: that one keeps it and its neighbours get theirs. */
+static void sets_far_one(im_button *b, im_button_check now, void *ctx) { (void)b; (void)now; im_check_box_set_check(ctx, OFF, 0u); }
+static void test_meddling_below(void) {
+    im_check_box low[2];
+    family(3);
+    for (int i = 0; i < 2; i++) { im_check_box_init(&low[i], &palette); CHECK(im_check_box_set_parent(&low[i], &kids[2], 0u)); }
+    kids[0].button.on_checked = sets_far_one;
+    kids[0].button.on_checked_ctx = &low[1];
+    press(&top, 0u);
+    CHECK(im_check_box_check(&low[0]) == ON && im_check_box_check(&low[1]) == OFF && im_check_box_check(&kids[1]) == ON);
+    CHECK(im_check_box_check(&kids[2]) == HALF && im_check_box_check(&top) == HALF);
+    kids[0].button.on_checked = NULL;
+    im_check_box_set_check(&top, ON, 1u); /* and only this once */
+    CHECK(im_check_box_check(&low[1]) == ON && im_check_box_check(&top) == ON);
+    im_check_box_set_check(&top, OFF, 2u);
+    kids[0].button.on_checked = sets_far_one;
+    kids[0].button.on_checked_ctx = &kids[2]; /* one that has boxes below it keeps it with all of them */
+    press(&top, 3u);
+    CHECK(im_check_box_check(&low[0]) == OFF && im_check_box_check(&low[1]) == OFF && im_check_box_check(&top) == HALF);
+    kids[0].button.on_checked = NULL;
+    for (int i = 0; i < 2; i++) im_check_box_destroy(&low[i]);
+    family_ends(3);
+}
+
+/* Callbacks that never agree come to an end, in a state that is there for all to see. */
+static int calls;
+static void other_way(im_button *b, im_button_check now, void *ctx) {
+    calls++;
+    im_check_box_set_check(ctx ? ctx : (im_check_box *)b, now == ON ? OFF : ON, 0u);
+}
+static void test_never_agree(void) {
+    im_check_box *a = fresh();
+    a->button.on_checked = other_way;
+    im_check_box_set_check(a, ON, 0u);
+    CHECK(calls > 1 && calls < 50 && !a->button.telling);
+    im_check_box_destroy(a);
+    calls = 0;
+    im_check_box_init(&kids[0], &palette);
+    im_check_box_init(&kids[1], &palette);
+    for (int i = 0; i < 2; i++) { kids[i].button.on_checked = other_way; kids[i].button.on_checked_ctx = &kids[!i]; }
+    im_check_box_set_check(&kids[1], ON, 0u);
+    im_check_box_set_check(&kids[0], ON, 0u);
+    CHECK(calls > 1 && calls < 100 && !kids[0].button.telling && !kids[1].button.telling);
+    im_check_box_destroy(&kids[0]);
+    im_check_box_destroy(&kids[1]);
 }
 
 /* ---- Command and callbacks of one box ---- */
@@ -835,6 +970,57 @@ static void in_words(im_check_box *b, uint32_t on, uint32_t all, char *buf, size
     (void)b; (void)ctx;
     snprintf(buf, cap, "%u of %u selected", on, all);
 }
+/* Words that change what they count: what the peer says at the end is what is so then. */
+static void counts_and_sets(im_check_box *b, uint32_t on, uint32_t all, char *buf, size_t cap, void *ctx) {
+    in_words(b, on, all, buf, cap, NULL);
+    calls++;
+    if (ctx) im_check_box_set_check(&kids[1], im_check_box_check(&kids[1]) == ON ? OFF : ON, 0u);
+    else if (on == 1u) im_check_box_set_check(&kids[1], ON, 0u);
+}
+/* The one above goes with the peer of the one below it. */
+static void ends_the_one_above(im_peer_tree *tree, const im_peer_event *e, void *ctx) {
+    im_check_box **above = ctx;
+    (void)tree;
+    if (e->kind != IM_PEER_EVENT_STRUCTURE_CHILD_REMOVED || !*above) return;
+    im_check_box *b = *above;
+    *above = NULL;
+    im_check_box_destroy(b);
+    free(b);
+}
+static void test_count_again(void) {
+    im_peer_tree tree;
+    im_peer_id above = IM_PEER_NONE, below = IM_PEER_NONE;
+    im_peer_info info;
+    CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK);
+    for (int never = 0; never < 2; never++) {
+        family(3);
+        top.on_count = counts_and_sets;
+        CHECK(im_check_box_create_peer(&top, &tree, IM_PEER_NONE, &above) == IM_PEER_OK);
+        top.on_count_ctx = never ? &never : NULL;
+        calls = 0;
+        press(&kids[0], 0u);
+        if (!never) CHECK(im_peer_get_info(&tree, above, &info) == IM_PEER_OK && !strcmp(info.help_text, "2 of 3 selected"));
+        CHECK(calls > 1 && calls < 50 && !top.counting);
+        family_ends(3);
+    }
+    uint64_t listener;
+    im_check_box *over = malloc(sizeof *over);
+    CHECK(over);
+    if (!over) return;
+    im_check_box_init(over, &palette);
+    im_check_box_init(&kids[0], &palette);
+    im_check_box_init(&kids[1], &palette);
+    CHECK(im_check_box_set_parent(&kids[0], over, 0u) && im_check_box_set_parent(&kids[1], over, 0u));
+    const im_peer_desc window = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED};
+    CHECK(im_peer_create(&tree, IM_PEER_NONE, &window, &above) == IM_PEER_OK);
+    CHECK(im_check_box_create_peer(&kids[0], &tree, above, &below) == IM_PEER_OK && im_peer_add_listener(&tree, ends_the_one_above, &over, &listener) == IM_PEER_OK);
+    im_check_box_destroy(&kids[0]);
+    CHECK(!over && !kids[1].parent);
+    if (over) { im_check_box_destroy(over); free(over); }
+    im_check_box_destroy(&kids[1]);
+    im_peer_tree_destroy(&tree);
+}
+
 static void test_peer(void) {
     im_peer_tree tree;
     im_peer_id id = IM_PEER_NONE, above = IM_PEER_NONE;
@@ -888,7 +1074,7 @@ int main(int argc, char **argv) {
     palette = look.palette;
     static const struct { char name; void (*run)(void); } parts[] = {
         {'s', test_states}, {'q', test_square_and_mixed}, {'m', test_steps}, {'w', test_waiting}, {'r', test_room}, {'f', test_from_the_right}, {'p', test_presses}, {'k', test_cycle_and_keys}, {'t', test_in_a_page},
-        {'y', test_family}, {'d', test_meddling}, {'c', test_command}, {'b', test_callbacks}, {'a', test_peer}};
+        {'y', test_family}, {'d', test_meddling}, {'e', test_meddling_below}, {'n', test_never_agree}, {'v', test_count_again}, {'c', test_command}, {'b', test_callbacks}, {'a', test_peer}};
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
         if (argc > 2 && !strchr(argv[2], parts[i].name)) continue;
         const int before = bad;

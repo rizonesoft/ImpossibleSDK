@@ -11,12 +11,24 @@
 extern "C" {
 #endif
 
+/* The index of the contrast themes among the colours of a palette. */
 #define IM_THEME_HIGH_CONTRAST 2
+/* The name of the pinned template, and its states: each value with each place of the pointer. */
 #define IM_CHECK_BOX_TEMPLATE_KEY "DefaultCheckBoxStyle"
 #define IM_CHECK_BOX_STATES "UncheckedNormal,UncheckedPointerOver,UncheckedPressed,UncheckedDisabled,CheckedNormal,CheckedPointerOver,CheckedPressed,CheckedDisabled,IndeterminateNormal,IndeterminatePointerOver,IndeterminatePressed,IndeterminateDisabled"
 
 /* The most bytes that a program may say about how many boxes are on, with the NUL. */
 #define IM_CHECK_BOX_COUNT_TEXT 160u
+
+/* The mark on its way: the step that is seen, the pictures that wait for its end, and the last state since the last picture. */
+typedef struct im_check_box_mark {
+    uint8_t from, to;
+    uint8_t queue[4], waiting;
+    uint8_t wish;
+    bool wished, moves;
+    bool drawn;                      /* before that every state is shown at once */
+    uint32_t began_ms;
+} im_check_box_mark;
 
 /* A check box. It begins with a button, and the calls of ui/controls/button.h take that one for everything that has no call of its own here:
    the name, on_click and on_checked, im_button_set_enabled, im_button_set_three_state, im_button_set_command, im_button_set_reduced_motion,
@@ -26,16 +38,14 @@ typedef struct im_check_box {
     im_fixed text_scale;             /* percent of the text, IM_ONE for 100 */
     int density;                     /* 0 standard, 1 compact */
 
-    /* The mark on its way: the step that is seen, and the pictures that wait for it. */
-    uint8_t mark_from, mark_to;
-    uint8_t mark_queue[4], mark_waiting;
-    bool mark_moves;
-    bool was_drawn;                  /* before that every state is shown at once */
-    uint32_t mark_began_ms;
+    im_check_box_mark mark;
 
     struct im_check_box *parent, *first_child, *next_sibling;
     struct im_check_box *walk;       /* the child that comes next while a click goes down to them */
+    struct im_check_box *giving;     /* the child that is given its state now */
     bool busy, again;
+    bool kept;                       /* a callback gave it a state of its own meanwhile */
+    bool counting, recount;          /* it says how many are on, and has to say it once more */
     im_button_check again_as;
 
     /* Say in the program's own words how many of the boxes below are on, for the peer: write UTF-8 with a NUL into buf. */

@@ -269,6 +269,13 @@ static void enabled_changed(im_button *btn, uint32_t now_ms) {
     tell_peer_enabled(btn);
 }
 
+void im_button_release(im_button *btn, uint32_t now_ms) {
+    btn->pressed = false;
+    (void)sync_visual_state(btn, now_ms);
+}
+
+enum { MOST_TOLD = 8 }; /* a callback that always sets another state gets it, and after so many within each other is no longer told */
+
 bool im_button_change_check(im_button *btn, im_button_check check, uint32_t now_ms, bool by_peer) {
     im_button_check old = btn->check;
     if (!has_check(btn) || old == check) return true;
@@ -277,7 +284,9 @@ bool im_button_change_check(im_button *btn, im_button_check check, uint32_t now_
     im_button_guard g;
     im_button_enter(btn, &g);
     if (btn->command && btn->command->checkable) im_command_set_checked(btn->command, check == IM_BUTTON_ON);
-    if (!g.destroyed && btn->check == check && btn->on_checked) btn->on_checked(btn, check, btn->on_checked_ctx);
+    if (g.destroyed || btn->telling >= MOST_TOLD) return im_button_leave(btn, &g);
+    btn->telling++;
+    if (btn->check == check && btn->on_checked) btn->on_checked(btn, check, btn->on_checked_ctx);
     if (!g.destroyed && btn->check == check && !by_peer && has_peer(btn)) {
         static const int32_t states[] = { IM_TOGGLE_STATE_OFF, IM_TOGGLE_STATE_ON, IM_TOGGLE_STATE_INDETERMINATE };
         im_peer_event ev;
@@ -289,6 +298,7 @@ bool im_button_change_check(im_button *btn, im_button_check check, uint32_t now_
         ev.new_int = states[check];
         (void)im_peer_raise_event(btn->peer_tree, &ev);
     }
+    if (!g.destroyed) btn->telling--;
     return im_button_leave(btn, &g);
 }
 

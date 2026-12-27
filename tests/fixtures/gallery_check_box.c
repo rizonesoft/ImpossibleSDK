@@ -46,13 +46,13 @@ int main(int argc, char **argv) {
     fclose(file);
 
     /* No memory at any moment of its opening: it says so and can be closed. */
-    for (int n = 0; n < 300; n++) {
+    for (int n = 0; n < 2000; n++) {
         room = n;
         const bool open = gallery_page_check_box(&page, heap, &look, &font);
         room = -1;
         gallery_check_box_close(&page);
         if (open) break;
-        CHECK(n < 299);
+        CHECK(n < 1999);
     }
     CHECK(gallery_page_check_box(&page, heap, &look, &font));
 
@@ -115,6 +115,47 @@ int main(int argc, char **argv) {
         FILE *out = fopen(argv[2], "wb");
         if (out) { fwrite(pixels, 1, sizeof pixels, out); fclose(out); }
     }
+
+    /* Text at twice its size: every label stands on one line, no row reaches into the next, the words are as large and none is cut. */
+    CHECK(page.width == GALLERY_CHECKS_WIDTH * IM_ONE && page.height == GALLERY_CHECKS_HEIGHT * IM_ONE);
+    for (int i = 0; i < GALLERY_CHECKS; i++) CHECK(page.nodes[i]->absolute_rect.top == (24 + 40 * i) * IM_ONE && page.nodes[i]->absolute_rect.right == 220 * IM_ONE);
+    look.text_scale_percent = 200u;
+    CHECK(gallery_check_box_look(&page, &look, t) && page.width > GALLERY_CHECKS_WIDTH * IM_ONE && page.height > GALLERY_CHECKS_HEIGHT * IM_ONE);
+    const int w = page.width / IM_ONE, h = page.height / IM_ONE;
+    uint32_t *large = calloc((size_t)w * (size_t)h, sizeof *large);
+    surface = (im_surface){.pixels = large, .width = w, .height = h, .stride = w, .scale = IM_ONE, .palette = look.palette};
+    CHECK(large != NULL);
+    if (large) gallery_check_box_draw(&page, &surface, t);
+    for (int i = 0; large && i < GALLERY_CHECKS; i++) {
+        const im_rect r = page.nodes[i]->absolute_rect;
+        im_fixed wide = 0, high = 0, small = 0, one_line = 0;
+        im_check_box *box = &page.boxes[i];
+        CHECK(im_check_box_measure(box, heap, r.right - r.left, IM_ONE, &wide, &high) && high <= r.bottom - r.top && wide <= r.right - r.left);
+        im_check_box_set_text_scale(box, IM_ONE);
+        CHECK(im_check_box_measure(box, heap, 0, IM_ONE, &small, &one_line) && small <= wide && high < 2 * one_line);
+        im_check_box_set_text_scale(box, 2 * IM_ONE);
+        CHECK(!i || r.top >= page.nodes[i - 1]->absolute_rect.bottom);
+        const im_peer_info info = peer(i);
+        CHECK(!memcmp(&info.bounds, &r, sizeof r) && page.words > r.right);
+        int top = h, bottom = 0, last = 0; /* of the ink of the words beside it */
+        for (int y = r.top / IM_ONE - 4; y < r.bottom / IM_ONE + 4; y++)
+            for (int x = page.words / IM_ONE - 2; x < w; x++)
+                if (large[y * w + x]) { if (y < top) top = y; bottom = y; if (x > last) last = x; }
+        if (i <= GALLERY_ALL) CHECK(bottom - top >= 18 && top >= r.top / IM_ONE && bottom < r.bottom / IM_ONE && last < w - 16);
+        else CHECK(!last);
+    }
+    if (argc > 3 && large) {
+        FILE *out = fopen(argv[3], "wb");
+        if (out) { printf("%d x %d\n", w, h); fwrite(large, sizeof *large, (size_t)w * (size_t)h, out); fclose(out); }
+    }
+    for (int n = 0; large && n < 2000; n++) { /* without memory the page stands as it stood, or says that it does not */
+        room = n;
+        const bool all = gallery_check_box_look(&page, &look, t);
+        room = -1;
+        if (all) break;
+        CHECK(n < 1999);
+    }
+    free(large);
     gallery_check_box_close(&page);
     if (!bad) puts("gallery check box: ok");
     return bad != 0;

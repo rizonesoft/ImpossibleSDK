@@ -196,6 +196,10 @@ HRESULT im_uia_run_on_ui_thread_timed(im_uia_provider *prov, im_uia_ui_op_fn fn,
 long im_uia_heading_to_uia(im_peer_heading_level level);
 long im_uia_landmark_to_uia(im_peer_landmark landmark);
 HRESULT im_uia_peer_result_to_hr(im_peer_result r);
+
+/* What a client asked of a peer is done: what the peer stands for may look different now, and no input tells the program so, as a key or a
+   pointer would. The window is painted again. Called on the UI thread; the action may have closed the window. */
+HRESULT im_uia_acted(im_uia_bridge *b, im_peer_result r);
 BSTR im_uia_utf8_to_bstr(const char *utf8, size_t len);
 char *im_uia_bstr_to_utf8(const OLECHAR *ws, size_t *out_len);
 SAFEARRAY *im_uia_make_runtime_id(uint64_t win_instance_id, im_peer_id peer_id);

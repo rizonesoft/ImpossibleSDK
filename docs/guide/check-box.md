@@ -15,20 +15,20 @@ Begin it, give it the node that has its place, and set its label. The gallery ma
 
 The label is yours: the box does not copy it, so keep it as long as the box shows it. Run `gallery --check-box` to try all of them.
 
-Pass every input event on with `im_check_box_handle_event`, and draw with `im_check_box_draw`. While `im_check_box_next_delay_ms` returns true, draw again after that time: the mark is on its way.
+Pass every input event on with `im_check_box_handle_event`, and draw with `im_check_box_draw`. While `im_check_box_next_delay_ms` returns true, draw again after that time: the mark is on its way. A step of the mark begins with the picture that follows the change, so a state that comes and goes between two pictures shows nothing.
 
 ## What does the user do?
 
 A press on the box, on the label or in the room beside it changes the state, and so does Space. Enter is left to the default button of the dialog. With two states the plus of the number pad turns the box on and the minus turns it off.
 
-`on_checked` tells the new state, and after that `on_click` tells the click. The state changes first, so your click handler reads the new one.
+`on_checked` tells the new state, and after that `on_click` tells the click. The state changes first, so your click handler reads the new one. You may change this box or another from either call. Two handlers that keep turning each other over are stopped after eight rounds, so they can not end the program.
 
 ## How do you show that only some are on?
 
 There are two ways to the third state, and they are for different things.
 
 - **The user may choose it.** `im_button_set_three_state` lets the clicks go from off to on, to mixed and back to off.
-- **It comes from other boxes.** `im_check_box_set_parent` puts a box below another. The one above is on when all below it are on, off when none is, and mixed otherwise. A click on it turns all of them on, or off when one of them was on.
+- **It comes from other boxes.** `im_check_box_set_parent` puts a box below another. The one above is on when all below it are on, off when none is, and mixed otherwise. A click on it turns all of them on, or off when one of them was on. When a handler sets one of them on the way, that choice stays.
 
 A box below that is not available keeps its state when the one above is clicked, and it still counts. Say in your own words how many are on, and a screen reader reads it with the box above:
 

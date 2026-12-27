@@ -652,6 +652,22 @@ def load_control_cases(root: pathlib.Path, name: str) -> tuple[list[dict] | None
     return matching, mode, None
 
 
+ROLES = {
+    "button": "IM_ROLE_BUTTON",
+    "check_box": "IM_ROLE_CHECKBOX",
+    "toggle": "IM_ROLE_TOGGLESWITCH",
+    "listview": "IM_ROLE_LIST",
+    "menu": "IM_ROLE_MENU",
+    "content_dialog": "IM_ROLE_WINDOW",
+}
+
+
+def _gives_role(name: str, peer_fn: str | None) -> bool:
+    """The peer has the role that this control needs, or any role where none is required by name."""
+    want = ROLES.get(name)
+    return bool(re.search(rf"\b{want}\b" if want else r"\bIM_ROLE_[A-Za-z0-9_]+\b", peer_fn or ""))
+
+
 def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
     """Return list of (point_name, reason) failures for a control."""
     failures: list[tuple[str, str]] = []
@@ -751,19 +767,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
     peer_fn = find_c_func_body(c_clean, rf"im_{re.escape(name)}_create_peer")
     if base and re.search(rf"\bim_{base}_create_peer\s*\(", peer_fn or ""):
         peer_fn = find_c_func_body(base_c, rf"im_{base}_create_peer")
-    phase1_roles = {
-        "button": "IM_ROLE_BUTTON",
-        "toggle": "IM_ROLE_TOGGLESWITCH",
-        "listview": "IM_ROLE_LIST",
-        "menu": "IM_ROLE_MENU",
-        "content_dialog": "IM_ROLE_WINDOW",
-    }
-    want_role = phase1_roles.get(name)
-    role_ok = (
-        bool(re.search(rf"\b{re.escape(want_role)}\b", peer_fn or ""))
-        if want_role
-        else bool(re.search(r"\bIM_ROLE_[A-Za-z0-9_]+\b", peer_fn or ""))
-    )
+    role_ok = _gives_role(name, peer_fn)
     has_peer = (
         _is_nonempty_body(peer_fn)
         and bool(re.search(r"\bim_peer_create\s*\(", peer_fn or ""))

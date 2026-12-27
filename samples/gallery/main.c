@@ -1523,7 +1523,7 @@ typedef struct checks_window {
     im_win_font_buffer font_bytes;
     im_font font;
     im_appearance look;
-    bool open, has_font, read; /* read: a screen reader can read it */
+    bool open, has_font, read, grow; /* read: a screen reader can read it, grow: the page needs another size */
 } checks_window;
 
 static bool checks_uia_focus(im_window *window, im_peer_tree *tree, uint64_t peer, IM_CONTEXT void *context) {
@@ -1544,8 +1544,10 @@ static void checks_paint(im_window *window, im_canvas *canvas) {
     const uint32_t now = im_host_now_ms(&w->host);
     im_appearance look;
     if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+        const im_fixed width = w->page.width, height = w->page.height;
         w->look = look;
-        gallery_check_box_look(&w->page, &look, now);
+        (void)gallery_check_box_look(&w->page, &look, now); /* without memory the page keeps its places */
+        w->grow |= width != w->page.width || height != w->page.height;
     }
     im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f), .palette = w->look.palette, .premul_alpha = window->backdrop_active};
@@ -1554,7 +1556,8 @@ static void checks_paint(im_window *window, im_canvas *canvas) {
     for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = ground;
     gallery_check_box_draw(&w->page, &surface, now);
     uint32_t delay = 0u;
-    if (gallery_check_box_next(&w->page, now, &delay)) (void)im_window_request_frame(window, delay ? delay : 1u);
+    if (w->grow) (void)im_window_request_frame(window, 1u); /* a window takes another size between two pictures */
+    else if (gallery_check_box_next(&w->page, now, &delay)) (void)im_window_request_frame(window, delay ? delay : 1u);
 }
 
 static bool checks_event(im_window *window, const im_event *event) {
@@ -1569,6 +1572,8 @@ static bool checks_event(im_window *window, const im_event *event) {
 static void checks_tick(im_window *window) {
     checks_window *w = window->user;
     if (!w->open) return;
+    if (w->grow) (void)im_window_set_client_size(window, w->page.width / IM_ONE, w->page.height / IM_ONE); /* a maximized one keeps its size */
+    w->grow = false;
     (void)im_window_invalidate(window, 0, 0, 4096, 4096); /* and painting asks for the next one */
 }
 
@@ -1581,6 +1586,10 @@ static int run_checks(bool one_frame) {
     w.has_font = (im_win_fonts_find_family("Segoe UI", &w.font_bytes) || im_win_fonts_find_family("Consolas", &w.font_bytes)) &&
                  im_font_init_face(&w.font, w.font_bytes.data, w.font_bytes.size, w.font_bytes.face_index);
     w.open = gallery_page_check_box(&w.page, im_host_allocator(&w.host), &w.look, w.has_font ? &w.font : NULL);
+    if (w.open) {
+        window.width = w.page.width / IM_ONE;
+        window.height = w.page.height / IM_ONE;
+    }
     const bool ran = w.open && im_window_run(&window, one_frame) && w.read;
     im_uia_detach(&window);
     gallery_check_box_close(&w.page);

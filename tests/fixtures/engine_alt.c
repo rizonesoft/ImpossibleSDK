@@ -30,6 +30,7 @@ struct im_node {
     bool is_enabled;
     bool is_tab_stop;
     bool use_system_focus_visuals;
+    im_fixed focus_margin[4];
     im_focus_state focus_state;
     bool rtl;
     im_rect logical_rect;
@@ -121,6 +122,11 @@ void im_engine_node_configure_focusable(im_node *node, bool is_tab_stop, bool us
     if (!node) return;
     node->is_tab_stop = is_tab_stop;
     node->use_system_focus_visuals = use_system_focus_visuals;
+}
+
+void im_engine_node_set_focus_margin(im_node *node, const im_fixed margin[4]) {
+    if (!node || !margin) return;
+    for (int i = 0; i < 4; i++) node->focus_margin[i] = margin[i];
 }
 
 void im_engine_node_set_enabled(im_node *node, bool enabled) {
