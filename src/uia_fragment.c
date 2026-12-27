@@ -271,7 +271,31 @@ static HRESULT ui_root_from_point(im_uia_bridge *b, im_uia_provider *prov, void 
     if (!b->tree || !im_peer_is_alive(b->tree, prov->peer_id)) return UIA_E_ELEMENTNOTAVAILABLE;
     im_fixed dx = 0, dy = 0;
     if (!im_uia_screen_to_dip(b, a->sx, a->sy, &dx, &dy)) return E_INVALIDARG;
-    im_peer_id hit = hit_test_peer_rec(b->tree, prov->peer_id, dx, dy, 0u);
+    im_peer_id hit = IM_PEER_NONE;
+    AcquireSRWLockExclusive(&b->lock);
+    im_uia_hit_test_fn hfn = b->hit_fn;
+    void *hctx = b->hit_ctx;
+    im_window *win = b->window;
+    uint32_t orig_epoch = b->epoch;
+    ReleaseSRWLockExclusive(&b->lock);
+    if (hfn) {
+        im_peer_id custom = hfn(win, b->tree, dx, dy, hctx);
+        AcquireSRWLockExclusive(&b->lock);
+        bool still_alive = b->alive && b->tree != NULL && b->epoch == orig_epoch;
+        ReleaseSRWLockExclusive(&b->lock);
+        if (!still_alive || !im_peer_is_alive(b->tree, prov->peer_id)) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (custom != IM_PEER_NONE) {
+            im_peer_info cinfo;
+            if (im_peer_get_info(b->tree, custom, &cinfo) == IM_PEER_OK &&
+                (cinfo.effective_state_flags & IM_PEER_STATE_OFFSCREEN) == 0u) {
+                hit = custom;
+            }
+        }
+    }
+    if (hit == IM_PEER_NONE) {
+        if (!im_peer_is_alive(b->tree, prov->peer_id)) return UIA_E_ELEMENTNOTAVAILABLE;
+        hit = hit_test_peer_rec(b->tree, prov->peer_id, dx, dy, 0u);
+    }
     if (hit == IM_PEER_NONE) return S_OK;
     im_uia_provider *hp = im_uia_provider_create(b, hit, hit == b->tree->root);
     if (!hp) return E_OUTOFMEMORY;

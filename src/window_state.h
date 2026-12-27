@@ -208,6 +208,9 @@ void im_win_maybe_wake_loop(void);
 /* True when called on the active window UI thread (or before any window is open). */
 bool im_win_is_ui_thread(void);
 
+/* True only while a window is open and called on its UI thread (false once g_ui_thread_id is cleared). */
+bool im_win_is_active_ui_thread(void);
+
 /* Test-only fault-injection and observation hooks for window lifecycle, activation, and invalidation. */
 void im_win_test_pointer_sample(const POINT *point);
 void im_win_test_activation_result(int result);

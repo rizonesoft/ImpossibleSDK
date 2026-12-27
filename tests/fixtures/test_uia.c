@@ -140,8 +140,17 @@ typedef struct uia_fixture {
     im_fixed win_w;
     im_fixed win_h;
     im_fixed win_rot;
+    DWORD ui_tid;
     volatile LONG focus_cb_calls;
     im_peer_id focus_cb_last;
+    volatile LONG hit_cb_mode;
+    volatile LONG hit_cb_calls;
+    volatile LONG hit_cb_wrong_thread;
+    volatile LONG hit_last_x_dip;
+    volatile LONG hit_last_y_dip;
+    volatile LONG hit_cb_mode5_ran;
+    im_peer_id hit_removed_id;
+    im_peer_id hit_offscreen_id;
     volatile LONG unrelated_events;
     bool reentrant_close_on_invoke;
     bool reentrant_destroy_on_event;
@@ -168,6 +177,37 @@ static bool fixture_focus_cb(im_window *w, im_peer_tree *t, im_peer_id id, void 
     InterlockedIncrement(&f->focus_cb_calls);
     f->focus_cb_last = id;
     return true;
+}
+
+static uint64_t fixture_hit_cb(im_window *w, im_peer_tree *t, int32_t x_dip, int32_t y_dip, void *ctx) {
+    (void)w;
+    uia_fixture *f = (uia_fixture *)ctx;
+    if (!f) return IM_PEER_NONE;
+    if (GetCurrentThreadId() != f->ui_tid) InterlockedIncrement(&f->hit_cb_wrong_thread);
+    InterlockedExchange(&f->hit_last_x_dip, (LONG)x_dip);
+    InterlockedExchange(&f->hit_last_y_dip, (LONG)y_dip);
+    LONG mode = InterlockedCompareExchange(&f->hit_cb_mode, 0, 0);
+    if (mode != 0) InterlockedIncrement(&f->hit_cb_calls);
+    if (mode == 1) return f->btn_invoke;
+    if (mode == 3) return f->hit_removed_id;
+    if (mode == 4) return f->hit_offscreen_id;
+    if (mode == 5) {
+        InterlockedExchange(&f->hit_cb_mode5_ran, 1);
+        im_peer_id old_root = f->root;
+        (void)im_peer_remove(t, old_root);
+        im_peer_desc nd = {0};
+        nd.role = IM_ROLE_WINDOW; nd.explicit_name = "Replacement Root"; nd.automation_id = "replacement_root";
+        nd.state_flags = TEST_PEER_STATE_DEFAULT | IM_PEER_STATE_KEYBOARD_FOCUSABLE;
+        nd.bounds = (im_rect){ 0, 0, 640 * IM_ONE, 480 * IM_ONE };
+        im_peer_id next_root = make_peer(t, IM_PEER_NONE, &nd);
+        f->root = next_root;
+        im_peer_desc cd = {0};
+        cd.role = IM_ROLE_BUTTON; cd.explicit_name = "Replacement Child"; cd.automation_id = "replacement_child";
+        cd.state_flags = TEST_PEER_STATE_DEFAULT | IM_PEER_STATE_KEYBOARD_FOCUSABLE;
+        cd.bounds = (im_rect){ 0, 0, 640 * IM_ONE, 480 * IM_ONE };
+        return make_peer(t, next_root, &cd);
+    }
+    return IM_PEER_NONE;
 }
 
 /* --- Pattern callbacks --- */
@@ -1349,6 +1389,7 @@ typedef struct client_thread_ctx {
 #define WM_UIA_TEST_SETDPI      (WM_APP + 42)
 #define WM_UIA_TEST_PW_TOGGLE   (WM_APP + 43)
 #define WM_UIA_TEST_COMP_TOGGLE (WM_APP + 44)
+#define WM_UIA_TEST_HIT_SETUP   (WM_APP + 46)
 
 static void destroy_tb_in_cb(im_text_box *tb, IM_CONTEXT void *ctx) {
     bool *called = (bool *)ctx;
@@ -1569,6 +1610,121 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             goto done;
         }
         if (out_aid) SysFreeString(out_aid);
+    }
+    /* Shape-aware hit-test callback: override outside rect, IM_PEER_NONE fallback, reject removed/offscreen, clear callback */
+    {
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_HIT_SETUP, 0, 0);
+        LONG before_calls = InterlockedCompareExchange(&ctx->f->hit_cb_calls, 0, 0);
+        InterlockedExchange(&ctx->f->hit_cb_mode, 1);
+        IUIAutomationElement *ov_el = NULL;
+        if (FAILED(IUIAutomation_ElementFromPoint(uia, pt_out, &ov_el)) || !ov_el) {
+            fprintf(stderr, "ElementFromPoint custom hit-test override failed\n"); goto done;
+        }
+        BSTR ov_aid = NULL;
+        IUIAutomationElement_get_CurrentAutomationId(ov_el, &ov_aid);
+        IUIAutomationElement_Release(ov_el);
+        if (!ov_aid || wcscmp(ov_aid, L"btn_invoke") != 0) {
+            fprintf(stderr, "ElementFromPoint custom override expected btn_invoke, got %ls\n", ov_aid ? ov_aid : L"(null)");
+            if (ov_aid) SysFreeString(ov_aid);
+            goto done;
+        }
+        SysFreeString(ov_aid);
+        if (InterlockedCompareExchange(&ctx->f->hit_cb_calls, 0, 0) <= before_calls) {
+            fprintf(stderr, "ElementFromPoint custom hit-test callback was not invoked\n"); goto done;
+        }
+        if (InterlockedCompareExchange(&ctx->f->hit_cb_wrong_thread, 0, 0) != 0) {
+            fprintf(stderr, "ElementFromPoint hit-test callback ran off UI thread\n"); goto done;
+        }
+        {
+            POINT cl_org = { 0, 0 };
+            ClientToScreen(ctx->hwnd, &cl_org);
+            int32_t exp_x = (int32_t)(pt_out.x - cl_org.x) * IM_ONE;
+            int32_t exp_y = (int32_t)(pt_out.y - cl_org.y) * IM_ONE;
+            int32_t got_x = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_x_dip, 0, 0);
+            int32_t got_y = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_y_dip, 0, 0);
+            if (abs(got_x - exp_x) > IM_ONE || abs(got_y - exp_y) > IM_ONE) {
+                fprintf(stderr, "ElementFromPoint hit-test DIP mismatch: got (%d,%d) exp (%d,%d)\n",
+                        got_x, got_y, exp_x, exp_y);
+                goto done;
+            }
+        }
+        /* Verify DIP scaling at 144 DPI (1.5x): (150, 60) px from client origin maps to (100, 40) DIP. */
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 144, 0);
+        {
+            POINT cl_org = { 0, 0 };
+            ClientToScreen(ctx->hwnd, &cl_org);
+            POINT pt_144 = { cl_org.x + 150, cl_org.y + 60 };
+            IUIAutomationElement *dpi_el = NULL;
+            InterlockedExchange(&ctx->f->hit_cb_mode, 2);
+            if (FAILED(IUIAutomation_ElementFromPoint(uia, pt_144, &dpi_el)) || !dpi_el) {
+                SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 96, 0);
+                fprintf(stderr, "ElementFromPoint 144 DPI hit-test failed\n");
+                goto done;
+            }
+            IUIAutomationElement_Release(dpi_el);
+            SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 96, 0);
+            int32_t exp_x = 100 * IM_ONE;
+            int32_t exp_y = 40 * IM_ONE;
+            int32_t got_x = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_x_dip, 0, 0);
+            int32_t got_y = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_y_dip, 0, 0);
+            if (abs(got_x - exp_x) > IM_ONE || abs(got_y - exp_y) > IM_ONE) {
+                fprintf(stderr, "ElementFromPoint 144 DPI DIP mismatch: got (%d,%d) exp (%d,%d)\n",
+                        got_x, got_y, exp_x, exp_y);
+                goto done;
+            }
+        }
+        /* mode=2 returns IM_PEER_NONE inside btn_invoke -> falls back to rectangular hit test */
+        InterlockedExchange(&ctx->f->hit_cb_mode, 2);
+        IUIAutomationElement *fb_el = NULL;
+        if (FAILED(IUIAutomation_ElementFromPoint(uia, inside_pts[0], &fb_el)) || !fb_el) {
+            fprintf(stderr, "ElementFromPoint fallback failed\n"); goto done;
+        }
+        BSTR fb_aid = NULL;
+        IUIAutomationElement_get_CurrentAutomationId(fb_el, &fb_aid);
+        IUIAutomationElement_Release(fb_el);
+        if (!fb_aid || wcscmp(fb_aid, L"btn_invoke") != 0) {
+            fprintf(stderr, "ElementFromPoint fallback expected btn_invoke, got %ls\n", fb_aid ? fb_aid : L"(null)");
+            if (fb_aid) SysFreeString(fb_aid);
+            goto done;
+        }
+        SysFreeString(fb_aid);
+        /* mode=3 returns removed peer ID, mode=4 returns offscreen peer ID -> must fall back to btn_invoke */
+        for (LONG bad_mode = 3; bad_mode <= 4; bad_mode++) {
+            InterlockedExchange(&ctx->f->hit_cb_mode, bad_mode);
+            IUIAutomationElement *bad_el = NULL;
+            if (FAILED(IUIAutomation_ElementFromPoint(uia, inside_pts[0], &bad_el)) || !bad_el) {
+                fprintf(stderr, "ElementFromPoint failed to fall back in mode %ld\n", (long)bad_mode);
+                goto done;
+            }
+            BSTR bad_aid = NULL;
+            HRESULT hr_aid = IUIAutomationElement_get_CurrentAutomationId(bad_el, &bad_aid);
+            IUIAutomationElement_Release(bad_el);
+            if (FAILED(hr_aid) || !bad_aid || wcscmp(bad_aid, L"btn_invoke") != 0) {
+                fprintf(stderr, "ElementFromPoint mode %ld expected btn_invoke fallback, got %ls\n",
+                        (long)bad_mode, bad_aid ? bad_aid : L"(null)");
+                if (bad_aid) SysFreeString(bad_aid);
+                goto done;
+            }
+            SysFreeString(bad_aid);
+        }
+        /* Clear callback -> pt_out reverts to rectangular hit testing and must hit fixture_root */
+        InterlockedExchange(&ctx->f->hit_cb_mode, 1);
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_HIT_SETUP, 1, 0);
+        IUIAutomationElement *clr_el = NULL;
+        if (FAILED(IUIAutomation_ElementFromPoint(uia, pt_out, &clr_el)) || !clr_el) {
+            fprintf(stderr, "ElementFromPoint after clearing callback failed\n");
+            goto done;
+        }
+        BSTR clr_aid = NULL;
+        HRESULT hr_clr = IUIAutomationElement_get_CurrentAutomationId(clr_el, &clr_aid);
+        IUIAutomationElement_Release(clr_el);
+        if (FAILED(hr_clr) || !clr_aid || wcscmp(clr_aid, L"fixture_root") != 0) {
+            fprintf(stderr, "ElementFromPoint after clear expected fixture_root, got %ls\n", clr_aid ? clr_aid : L"(null)");
+            if (clr_aid) SysFreeString(clr_aid);
+            goto done;
+        }
+        SysFreeString(clr_aid);
+        InterlockedExchange(&ctx->f->hit_cb_mode, 0);
     }
     IUIAutomationElement_Release(el_btn);
     IUIAutomationElement_Release(el_dis);
@@ -3126,6 +3282,32 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
         }
     }
 
+    /* Reentrant root replacement inside hit-test callback must not return the successor root. */
+    {
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_HIT_SETUP, 0, 0);
+        POINT cl_pt = { 10, 10 };
+        ClientToScreen(ctx->hwnd, &cl_pt);
+        InterlockedExchange(&ctx->f->hit_cb_mode5_ran, 0);
+        InterlockedExchange(&ctx->f->hit_cb_mode, 5);
+        IUIAutomationElement *reent_el = NULL;
+        HRESULT hr_reent = IUIAutomation_ElementFromPoint(uia, cl_pt, &reent_el);
+        if (SUCCEEDED(hr_reent) && reent_el) {
+            BSTR reent_aid = NULL;
+            IUIAutomationElement_get_CurrentAutomationId(reent_el, &reent_aid);
+            IUIAutomationElement_Release(reent_el);
+            if (reent_aid && (wcscmp(reent_aid, L"replacement_root") == 0 || wcscmp(reent_aid, L"replacement_child") == 0)) {
+                fprintf(stderr, "ElementFromPoint returned successor peer after reentrant root removal: %ls\n", reent_aid);
+                SysFreeString(reent_aid);
+                goto done;
+            }
+            if (reent_aid) SysFreeString(reent_aid);
+        }
+        if (InterlockedCompareExchange(&ctx->f->hit_cb_mode5_ran, 0, 0) != 1) {
+            fprintf(stderr, "ElementFromPoint mode 5 callback did not run\n"); goto done;
+        }
+        InterlockedExchange(&ctx->f->hit_cb_mode, 0);
+    }
+
     /* Synchronous cross-thread WM_CLOSE while retaining root element, verifying post-close failure HRESULT */
     if (ctx->hwnd) {
         SendMessageW(ctx->hwnd, WM_CLOSE, 0, 0);
@@ -3170,6 +3352,27 @@ static LRESULT CALLBACK mutate_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam,
         f->text_comp_end = 10u;
         f->text_target_start = 6u;
         f->text_target_end = 8u;
+        return 0;
+    }
+    if (msg == WM_UIA_TEST_HIT_SETUP && f && f->tree) {
+        if (wParam == 0) {
+            im_peer_desc hd = {0};
+            hd.role = IM_ROLE_BUTTON; hd.explicit_name = "Removed Hit"; hd.automation_id = "hit_removed";
+            hd.state_flags = TEST_PEER_STATE_DEFAULT;
+            hd.bounds = (im_rect){ 0, 0, 40 * IM_ONE, 40 * IM_ONE };
+            f->hit_removed_id = make_peer(f->tree, f->root, &hd);
+            if (f->hit_removed_id != IM_PEER_NONE) im_peer_remove(f->tree, f->hit_removed_id);
+            hd.explicit_name = "Offscreen Hit"; hd.automation_id = "hit_offscreen";
+            hd.state_flags = TEST_PEER_STATE_DEFAULT | IM_PEER_STATE_OFFSCREEN;
+            f->hit_offscreen_id = make_peer(f->tree, f->root, &hd);
+            im_uia_set_hit_test_callback(&f->win, fixture_hit_cb, f);
+        } else {
+            im_uia_set_hit_test_callback(&f->win, NULL, NULL);
+            if (f->hit_offscreen_id != IM_PEER_NONE) {
+                im_peer_remove(f->tree, f->hit_offscreen_id);
+                f->hit_offscreen_id = IM_PEER_NONE;
+            }
+        }
         return 0;
     }
     if (msg == WM_UIA_TEST_ANNOUNCE && f) {
@@ -3288,6 +3491,7 @@ static LRESULT CALLBACK fixture_hook_proc(HWND hwnd, UINT msg, WPARAM wParam, LP
 static int run_mode_client_full(void) {
     uia_fixture f;
     CHECK(fixture_init(&f), "fixture_init");
+    f.ui_tid = GetCurrentThreadId();
     CHECK(im_uia_attach(&f.win, f.tree), "im_uia_attach");
     im_uia_set_focus_callback(&f.win, fixture_focus_cb, &f);
 
