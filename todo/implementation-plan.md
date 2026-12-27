@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1271
+Sections: 128 | Checklist items: 1272
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -216,7 +216,7 @@ Sections: 128 | Checklist items: 1271
 | [ ]    | D05 T03 §4  | Open file dialog                                      | windows-host, display-session | 11    |
 | [ ]    | D05 T03 §5  | Save file dialog                                      | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §6  | Folder dialog                                         | windows-host, display-session | 7     |
-| [ ]    | D05 T02 §22 | All controls accepted                                 | windows-host, display-session | 6     |
+| [ ]    | D05 T02 §22 | All controls accepted                                 | windows-host, display-session | 7     |
 | [x]    | D07 T01 §20 | Streaming file reader with sharing-violation status   | windows-host                  | 5     |
 | [x]    | D07 T01 §29 | Native capture cancellation for open windows          | windows-host, display-session | 3     |
 | [x]    | D07 T01 §30 | Atomic multi-file and directory publication           | windows-host                  | 3     |
@@ -375,4 +375,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 149/311 verified sections, 72 ready to run now.
 
-Checklist: 989/2263 items completed (includes Commit items).
+Checklist: 989/2264 items completed (includes Commit items).

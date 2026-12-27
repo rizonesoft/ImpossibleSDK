@@ -750,6 +750,7 @@ The gallery, the matrix, the screen reader and the speed budgets over everything
 - [ ] Walk every page and every dialog by keyboard, by touch and by a Windows screen reader client in `tests/test_gallery.py`. Done when: three scripts finish and their logs equal the recorded ones. Cheaper substitute: pointer.
 - [ ] Run the matrix with right to left, text at 225 percent and each contrast theme in `tests/test_state_matrix.py`. Done when: every cell passes. Cheaper substitute: light at 100 percent.
 - [ ] Measure opening a menu and scrolling a list of 100,000 rows in `tests/fixtures/bench_controls.c`. Done when: both stay in the budgets of `tests/budgets.json`. Cheaper substitute: primitives only.
+- [ ] Measure making and ending the automation peers of a page of 100 controls in `tests/fixtures/bench_controls.c`, and the same page of real WinUI in `reference/`. Done when: the median and the 95th percentile of both are written down on one machine, and the kit's stay in `tests/budgets.json`. From gap 4 of the completion review of §26. Cheaper substitute: the kit alone.
 - [ ] Find no item of the `docs/os-roadmap/08-graphics-ui` files without an answer by `tools/check_roadmap.py`. Done when: it exits 0. Cheaper substitute: a summary.
 - [ ] Commit: `controls: all accepted`
 
