@@ -1575,6 +1575,30 @@ class Drift(Program):
         self.assertIn("EXPECTED_SDK: ${{ needs.repair.outputs.commit }}", text)
         self.assertIn("names an Impossible SDK without --check support", text)
 
+    def test_repair_screen_step_checks_windows_bounds(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        screen_steps = [step for step in steps if step.startswith("name: A screen that the whole page has room on\n")]
+        self.assertEqual(len(screen_steps), 1)
+        run_block = screen_steps[0].split("\n        run: |\n", 1)[1]
+        script = textwrap.dedent(run_block)
+        self.assertIn("Set-DisplayResolution -Width 1920 -Height 1080 -Force", script)
+        self.assertIn("powershell -NoProfile -NonInteractive", script)
+        self.assertIn("[System.Windows.Forms.Screen]::PrimaryScreen.Bounds", script)
+        self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", script)
+        self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", script)
+        self.assertNotIn("Get-DisplayResolution", script)
+        if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
+            done = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("1920x1080", done.stdout)
+
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
         import program_site
