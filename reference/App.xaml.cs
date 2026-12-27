@@ -3965,6 +3965,8 @@ public partial class App : Application
                     tb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
                     double arrangeW = w > 0 ? w : Math.Max(tb.DesiredSize.Width, 1.0);
                     tb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, Math.Max(tb.DesiredSize.Height, 1.0)));
+                    _ = tb.ContentStart; // the first question makes the view of the text, which has places only after a layout of its own
+                    tb.InvalidateMeasure();
                     tb.UpdateLayout();
                     double homeX = 0.0, endX = 0.0;
                     if (tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run crun && text.Length > 0)
