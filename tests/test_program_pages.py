@@ -1589,15 +1589,27 @@ class Drift(Program):
         self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", script)
         self.assertNotIn("Get-DisplayResolution", script)
         if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
-            done = subprocess.run(
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            proc = subprocess.Popen(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=60,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                creationflags=flags,
             )
-            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            self.assertIn("1920x1080", done.stdout)
+            try:
+                stdout, stderr = proc.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                    capture_output=True,
+                    timeout=30,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                proc.communicate()
+                raise
+            self.assertEqual(proc.returncode, 0, stdout + stderr)
+            self.assertIn("1920x1080", stdout)
 
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
