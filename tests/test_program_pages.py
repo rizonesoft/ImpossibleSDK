@@ -969,7 +969,7 @@ class Website(Program):
             for passed, address in (("", "https://sample.example/"), (head, "https://sample.example/"), ("b" * 40, "")):
                 out = Path(folder) / "out"
                 out.write_text("", encoding="utf-8")
-                subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+                private_desktop.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True, timeout=300)
                 self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\nchecked={head}\n")
 
     @unittest.skipIf(os.name == "nt", "the step runs in the shell of a Linux runner")

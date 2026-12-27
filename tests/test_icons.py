@@ -21,6 +21,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import check_icons
+import private_desktop
 
 sys.path.insert(0, str(ROOT / "icons" / "source"))
 sys.path.insert(0, str(ROOT / "tools" / "winui"))
@@ -264,8 +265,7 @@ sys.path.insert(0, "tools/winui")
 import icons
 sys.exit(icons.main())
 """
-        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=300,
-                             **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+        got = private_desktop.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=300)
         self.assertEqual(got.returncode, 1, got.stderr)
         self.assertIn("icons: Save: malformed code point 'U+XXYY'", got.stderr)
         self.assertNotIn("Traceback", got.stderr)
@@ -982,10 +982,10 @@ class AccentGateTests(unittest.TestCase):
 class MarkKindTests(unittest.TestCase):
     def test_a_second_mark_of_one_name_is_refused(self):
         # The symbols that carry the first one would change without a word: SlideTextCall did, by a second handset.
-        said = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'icons/source'); import more, more_marks\n"
+        said = private_desktop.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'icons/source'); import more, more_marks\n"
                                "for kind, tail in (('handset', 'Unheard'), ('unheard', 'Phone')):\n"
                                "    try:\n        more_marks.mark_kind(kind, tail, '{}')(lambda n: [])\n"
-                               "    except ValueError as fault:\n        print(fault)"], cwd=ROOT, capture_output=True, text=True)
+                               "    except ValueError as fault:\n        print(fault)"], cwd=ROOT, capture_output=True, text=True, timeout=300)
         self.assertEqual(said.stdout.count("is there already"), 2, said.stdout + said.stderr[-500:])
 
 

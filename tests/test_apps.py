@@ -100,7 +100,7 @@ class Pin(unittest.TestCase):
     def take(self, commit, days=None):
         """What a build of a program that is over did, that many days ago."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path; print(app_build.sdk_at(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])))"
-        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr)
         copy = Path(done.stdout.strip())
         if days is not None:

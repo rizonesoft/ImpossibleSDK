@@ -77,20 +77,21 @@ def short_limits(source):
     return sorted(value.lineno for value, name in given if name == "timeout" and isinstance(value, ast.Constant) and value.value is not None and value.value < HANG)
 
 
-# What may be started with subprocess.run: programs that start nothing themselves. By their own word, and by the names that the tests give to
-# programs which they built, to the tools that read an object file, to node and to PowerShell.
-QUIET_WORDS = ("git", "taskkill", "tasklist", "wslpath", "powershell", "powershell.exe", "nm", "rm", "cmd")
+# What may be started with subprocess.run: git, whose helpers read from it and end with it, small tools of the system, and, by the names that the tests
+# give them, programs which they built and the tools that read an object file. No Python, whatever it is told to do: what its code calls is not seen here.
+# No PowerShell either: it starts the C# compiler for Add-Type.
+QUIET_WORDS = ("git", "taskkill", "tasklist", "wslpath", "nm", "rm", "cmd")
 QUIET_NAMES = ("exe", "shots", "shots_exe", "panels_exe", "res_exe", "trans_exe", "obs_exe", "cxx_exe", "test_bidi_exe", "tc_bin", "gallery_bin", "san_bin", "p_bin",
                "planted_bin", "c_bin", "init_bin", "cxx_kit", "cxx_alt", "test_wi", "test_breaks", "test_para", "test_caret", "test_gsub", "test_ptr", "test_text",
-               "test_if", "built('calendar_page', folder)", "_sample_binary('gallery.exe')", "nm", "nm_tool", "llvm_nm", "LLVM / f'llvm-nm{EXE}'", "node_bin", "pwsh")
+               "test_if", "built('calendar_page', folder)", "_sample_binary('gallery.exe')", "nm", "nm_tool", "llvm_nm", "LLVM / f'llvm-nm{EXE}'")
 # The one test that must start a tool without the runner: it proves that the tool refuses to work outside it.
 BARE = ("test_the_inner_part_refuses_to_start_a_program_on_the_desktop_of_a_person",)
 STARTS = ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output")
 
 
 def plain_starts(source):
-    """Lines that start something with subprocess which may start more: a compiler, a build tool, a shell, a tool of this repository. When its
-    time is up only the first process ends, and what it started goes on. Python code in the line itself (-c) is read with the test."""
+    """Lines that start something with subprocess which may start more: a compiler, a build tool, a shell, a tool of this repository, Python code. When
+    its time is up only the first process ends, and what it started goes on."""
     tree, given = ast.parse(source), {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
@@ -116,11 +117,8 @@ def plain_starts(source):
     def quiet(words):
         first = words[0].value if isinstance(words[0], ast.Starred) else words[0]
         if isinstance(first, ast.Constant):
-            return first.value in QUIET_WORDS or (first.value == "python.exe" and ast.unparse(words[1]) == "'-c'")
+            return first.value in QUIET_WORDS
         said = ast.unparse(first.args[0] if isinstance(first, ast.Call) and ast.unparse(first.func) == "str" else first)
-        if "python" in said or said in ("sys.executable", "win_py"):
-            more = [ast.unparse(word) for word in words[1:] if ast.unparse(word) not in ("'-B'", "'-I'", "'-S'")]
-            return more[:1] == ["'-c'"]
         return said in QUIET_NAMES
 
     bare = {id(node) for test in ast.walk(tree) if isinstance(test, ast.FunctionDef) and test.name in BARE for node in ast.walk(test)}
@@ -138,8 +136,8 @@ class Limits(unittest.TestCase):
         self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
 
     def test_what_may_start_more_goes_with_all_that_it_started(self):
-        # clang waits for the compiler proper or the linker, cmake for both, and a tool of this repository for all of them. Three reviews of
-        # D05 T01 §7 found each time other tests that left those running. test_private_desktop.py proves the runner, so it goes without it.
+        # clang waits for the compiler proper or the linker, cmake for both, and a tool of this repository for all of them. Four reviews of
+        # D05 T01 §7 found each time other tests that left those running, the last one behind a line of Python. test_private_desktop.py proves the runner, so it goes without it.
         found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("*.py")) if path.name != "test_private_desktop.py"
                  for line in plain_starts(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], "start it with private_desktop.run, or name it in QUIET_NAMES if it starts nothing")
@@ -153,7 +151,8 @@ class Limits(unittest.TestCase):
                 ('subprocess.run(compile_args(cc, a))', [1]),
                 ('subprocess.run(command)', [1]),
                 ('private_desktop.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', []),
-                ('subprocess.run([sys.executable, "-B", "-c", "pass"])', []), ('subprocess.run([*find_windows_python(), "-c", "pass"])', []),
+                ('subprocess.run([sys.executable, "-B", "-c", code])', [1]), ('subprocess.run([*find_windows_python(), "-c", code])', [1]),
+                ('subprocess.run(["powershell.exe", "-Command", script])', [1]), ('subprocess.run([node_bin, "-e", script])', [1]),
                 ('subprocess.run(["git", "-c", "user.name=a", "log"])', []), ('subprocess.run([str(exe), "--walk"])', []),
                 ('def f():\n    cmd = [str(exe)] + more\n    return subprocess.run(cmd)\n', [])):
             self.assertEqual(plain_starts(source), lines, source)

@@ -7355,7 +7355,7 @@ class Drawing(unittest.TestCase):
             '  }\n'
             '}\n'
         )
-        dw_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        dw_res = private_desktop.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(dw_res.returncode, 0, dw_res.stdout + dw_res.stderr)
         dw_map = {}
         for line in dw_res.stdout.splitlines():
@@ -7427,7 +7427,7 @@ class Drawing(unittest.TestCase):
                 '  if ($tf.TryGetGlyphTypeface([ref]$gt)) { Write-Output ("DWW " + $s + " " + $gt.Stretch.ToOpenTypeStretch()) }\n'
                 '}\n'
             )
-            dww_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps_w], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            dww_res = private_desktop.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps_w], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(dww_res.returncode, 0, dww_res.stdout + dww_res.stderr)
             dw_w = {}
             for line in dww_res.stdout.splitlines():
@@ -7624,7 +7624,7 @@ class Drawing(unittest.TestCase):
             "  Write-Output (\"$sn \" + [Math]::Round($gt.Height * $sz, 6) + \" \" + [Math]::Round($adv, 6))\n"
             "}\n"
         )
-        ps_r = subprocess.run(
+        ps_r = private_desktop.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_ramp],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
@@ -7716,7 +7716,7 @@ class Drawing(unittest.TestCase):
             f"& '{win_path(exe)}' --check-reparse-dir $j; $ec = $LASTEXITCODE; "
             "cmd /c rmdir $j | Out-Null; Remove-Item -Recurse -Force $b; exit $ec"
         )
-        jr = subprocess.run(
+        jr = private_desktop.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_junc],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
@@ -8007,7 +8007,7 @@ public static class DwFallbackProbe {
                 f"'{win_path(fonts_dir / 'Lato-Regular.ttf')}', "
                 f"'{win_path(fonts_dir / 'LiberationSans-Bold.ttf')}', '{utf8_bytes.hex()}')"
             )
-            ps_res = subprocess.run(
+            ps_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -8326,7 +8326,7 @@ int main(int argc, char **argv) {
             "  }\n"
             "}\n"
         )
-        dw_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        dw_res = private_desktop.run([pwsh, "-NoProfile", "-Command", ps_script], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(dw_res.returncode, 0, dw_res.stderr)
         dw_adv = {}
         for line in dw_res.stdout.splitlines():
@@ -8876,7 +8876,7 @@ class PngAndBmpWriters(unittest.TestCase):
                     "  } finally { $fs.Dispose() }",
                     "}",
                 ])
-                wic_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=300)
+                wic_res = private_desktop.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=300)
                 self.assertEqual(wic_res.returncode, 0, wic_res.stdout + wic_res.stderr)
                 wic_map = {}
                 for line in wic_res.stdout.splitlines():
@@ -10653,7 +10653,7 @@ print("refused")
 
             ps_set = tdp / "set_files.ps1"
             ps_set.write_text(f"Set-Clipboard -Path @({quoted(f1)}, {quoted(f2)})\n", encoding="utf-8-sig")
-            rp1 = subprocess.run(
+            rp1 = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -10675,7 +10675,7 @@ print("refused")
                 f"[System.IO.File]::WriteAllLines({quoted(ps_out)}, $lines, [System.Text.UTF8Encoding]::new($false))\n",
                 encoding="utf-8-sig",
             )
-            rp2 = subprocess.run(
+            rp2 = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_get)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -12212,7 +12212,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'crash_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cr = subprocess.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=300)
+            r_cr = private_desktop.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cr.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "crash_widget.h").is_file())
             self.assertTrue((tr / ".im_scaffold_cleanup_crash_widget.json").is_file())
@@ -12245,7 +12245,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'foreign_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cf = subprocess.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=300)
+            r_cf = private_desktop.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cf.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "foreign_widget.h").is_file())
             _nc_mod.recover_scaffold(tr, "foreign_widget")
@@ -12280,7 +12280,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'empty_foreign', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_ce = subprocess.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=300)
+            r_ce = private_desktop.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_ce.returncode, 99)
             self.assertTrue(empty_c.is_file() and empty_c.stat().st_size == 0)
             _nc_mod.recover_scaffold(tr, "empty_foreign")

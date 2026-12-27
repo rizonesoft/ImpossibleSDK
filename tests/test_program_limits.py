@@ -48,7 +48,7 @@ def one_by_one(arguments, **more):
 def windows(code, *arguments):
     """What this code prints in Windows' own Python."""
     python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
-    return subprocess.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=True).stdout.strip()
+    return private_desktop.run([*python, "-B", "-c", code, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=True).stdout.strip()
 
 
 def words(result, names):
@@ -700,7 +700,7 @@ class Refusals(unittest.TestCase):
                 time.sleep(0.05)
         for _ in range(20):  # PowerShell reads the same numbers its own way; the program is asleep
             private, handles = program.uses()[:2]
-            seen = subprocess.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
+            seen = private_desktop.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
                                   capture_output=True, text=True, timeout=300).stdout.split()
             if [str(private), str(handles)] == seen:
                 break

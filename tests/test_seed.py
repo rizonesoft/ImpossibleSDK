@@ -1292,7 +1292,7 @@ class TiersReader(unittest.TestCase):
             # 1) check_imports.py CLI (via monkeypatched TIERS in a subprocess)
             dummy_exe = BUILD / "hello-console.exe"
             if dummy_exe.is_file():
-                res = subprocess.run(
+                res = private_desktop.run(
                     [sys.executable, "-B", "-c",
                      f"import sys; sys.path.insert(0, {str(ROOT / 'tools')!r}); "
                      f"import check_imports; from pathlib import Path; "

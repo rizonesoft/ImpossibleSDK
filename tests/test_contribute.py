@@ -770,7 +770,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         for told in (True, False):
             with self.subTest(told=told):
                 code = f"import sys; sys.path.insert(0, 'tools'); import contribute\ntry:\n    contribute.stage(sys.argv[1], 'sh', '-c', 'echo SEEN; echo SEEN >&2; exit 3', told={told})\nexcept contribute.subprocess.CalledProcessError as error:\n    print(error.returncode)"
-                done = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=300)
+                done = private_desktop.run([sys.executable, "-c", code, str(self.root)], cwd=Path(contribute.__file__).parents[1], capture_output=True, text=True, timeout=300)
                 self.assertEqual(((done.stdout + done.stderr).count("SEEN"), done.stdout.split()[-1:]), (2 if told else 0, ["3"]), done.stderr)
 
     def test_a_failure_together_is_no_answer_once_the_one_below_landed_on_another_base(self):

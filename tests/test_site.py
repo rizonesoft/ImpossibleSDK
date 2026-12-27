@@ -516,7 +516,7 @@ class SitePages(SiteCopy, unittest.TestCase):
             "const texts = byId.tf.children.map(c => c.textContent);\n"
             "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
         )
-        res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=300)
+        res = private_desktop.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         rendered = json.loads(res.stdout)
         self.assertEqual(rendered["tn"], "Tier 6: GPU")
@@ -554,7 +554,7 @@ class SitePages(SiteCopy, unittest.TestCase):
             "  console.log(JSON.stringify(out));\n"
             "})();\n"
         )
-        res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=300)
+        res_s = private_desktop.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=300)
         self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
         hits = json.loads(res_s.stdout)
         for query in ("D3D11CreateDevice", "CreateDXGIFactory1", "DXBC", "vs_5_0", "ps_5_0"):
@@ -622,7 +622,7 @@ class Answers(unittest.TestCase):
 
     def test_tools_that_tests_import_take_no_name_that_another_folder_has(self):
         look = "import sys; sys.path.insert(0, 'tools'); import family_sync, program_pages, program_repair, program_site; print({'live', 'build'} & set(sys.modules))"
-        done = subprocess.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True)
+        done = private_desktop.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True, timeout=300)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "set()"), done.stderr)
 
     def test_another_site_and_no_look_are_told_apart(self):

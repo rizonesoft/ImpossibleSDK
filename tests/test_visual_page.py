@@ -977,7 +977,7 @@ class VisualPageTests(unittest.TestCase):
                     "assert not missing, f'unreadable images from Windows: {missing}'; "
                     "print(f'OK {len(imgs)} images')"
                 )
-                cp = subprocess.run(
+                cp = private_desktop.run(
                     [*visual_page.windows_python(), "-c", py_check, win_index],
                     stdin=subprocess.DEVNULL,
                     capture_output=True,

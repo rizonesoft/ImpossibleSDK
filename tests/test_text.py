@@ -187,7 +187,7 @@ class TextBreaksTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            g_res = subprocess.run(
+            g_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(g_ps)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -376,7 +376,7 @@ class TextBreaksTest(unittest.TestCase):
                 f"[LP]::RunBatch('{w_fonts_uri}', '{w_batch}')\n",
                 encoding="utf-8",
             )
-            ps_res = subprocess.run(
+            ps_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps_script)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
             )
@@ -1243,7 +1243,7 @@ public static class DWriteProbe {
                 s_lines = [ln for ln in sdk_res.stdout.splitlines() if ln.startswith("G ")]
                 self.assertEqual(len(s_lines), len(group), f"SDK count mismatch for {frel}")
 
-                dw_res = subprocess.run(
+                dw_res = private_desktop.run(
                     ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                      "-File", _win_path(ps_path), _win_path(font_p), _win_path(batch_p)],
                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
