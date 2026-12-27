@@ -181,13 +181,8 @@ static bool close_submenu_and_restore(im_menu_flyout *f, im_menu_level *parent, 
     if (!im_popup_mgr_close(f->manager, child->popup, IM_POPUP_CLOSE_PROGRAMMATIC) ||
         parent->popup != id) return false;
     if (!im_menu_restore_selection(&parent->menu)) return false;
-    if (parent->menu.focus < parent->count &&
-        !im_menu_visible_row(&parent->menu, parent->menu.focus, NULL)) {
-        parent->menu.focus = SIZE_MAX;
-        parent->menu.pressed = SIZE_MAX;
-        parent->menu.pressed_key = 0;
-    }
     if (parent->menu.focus == SIZE_MAX && parent->menu.tree &&
+        parent->menu.tree->focused_peer != parent->menu.peer &&
         im_peer_set_focus(parent->menu.tree, parent->menu.peer) != IM_PEER_OK)
         return false;
     return true;

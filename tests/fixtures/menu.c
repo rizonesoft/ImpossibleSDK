@@ -1608,10 +1608,10 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
             .options = {.alloc = alloc, .font = font, .max_width = D(160) + IM_ONE / 2, .max_height = D(300),
                         .text_scale = 100, .rtl = rtl != 0, .palette = {.theme = IM_LIGHT},
                         .wrap_labels = true, .keyboard_open = true, .reduced_motion = true},
-            .work = {0, 0, D(500), D(300)},
+            .work = rtl ? (im_rect){-D(500), 0, 0, D(300)} : (im_rect){0, 0, D(500), D(300)},
             .source = fitems, .count = 2, .bindings = fbinds, .binding_count = 1
         };
-        im_fixed ax = rtl ? D(380) : D(180);
+        im_fixed ax = rtl ? -D(120) : D(180);
         CHECK(im_menu_flyout_open(&ff, (im_rect){ax, D(10), ax + D(40), D(34)}, 100));
         CHECK(im_menu_activate(&ff.levels[0]->menu, 1, true));
         CHECK(ff.depth == 2);
@@ -1619,12 +1619,104 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         CHECK(ff.depth == 2);
         im_rect pb = ff.levels[0]->bounds, cb = ff.levels[1]->bounds;
         CHECK((pb.right - pb.left) == D(160) + IM_ONE / 2);
-        CHECK(rtl ? (pb.left % IM_ONE) != 0 : (pb.right % IM_ONE) != 0);
+        if (rtl) CHECK(pb.left == -D(160) - IM_ONE / 2);
+        else CHECK((pb.right % IM_ONE) != 0);
         CHECK(rtl ? cb.right <= pb.left : cb.left >= pb.right);
         im_menu_flyout_close(&ff);
         im_popup_manager_destroy(&fmgr);
         im_peer_tree_destroy(&ftree);
         im_command_destroy(&fc);
+    }
+
+    /* Round 8 Finding 1 & 2: Pointer focus / scrolled focus pushed offscreen clears, and margin-only hover cannot refocus. */
+    for (int mode = 0; mode < 2; ++mode) {
+        im_command r8c0 = {0};
+        bool r8allow = true;
+        int r8runs = 0;
+        im_command_init(&r8c0, alloc);
+        im_command_set_handlers(&r8c0, execute, &r8runs, permitted, &r8allow);
+        CHECK(im_command_set_label(&r8c0, "a"));
+        im_menu_item r8items[4] = {
+            {.kind = IM_MENU_COMMAND, .label = "a"},
+            {.kind = IM_MENU_COMMAND, .label = "Target"},
+            {.kind = IM_MENU_COMMAND, .label = "Row 2"},
+            {.kind = IM_MENU_COMMAND, .label = "Row 3"}
+        };
+        im_menu_item r8grown[4] = {
+            {.kind = IM_MENU_COMMAND, .label = "a\nb\nc\nd\ne"},
+            r8items[1], r8items[2], r8items[3]
+        };
+        im_menu_options r8ref_o = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = D(600),
+                                   .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout r8l = {0};
+        im_menu_row r8r[4] = {0};
+        CHECK(im_menu_measure(&r8ref_o, r8grown, 4, &r8l, r8r));
+        im_fixed vp_pad = r8l.height - (r8l.viewport.bottom - r8l.viewport.top);
+        im_fixed row0_grown_h = r8r[0].bounds.bottom - r8r[0].bounds.top;
+        /* Only 1 DIP of row 1's 2 DIP top margin overlaps visible_viewport after row 0 grows. */
+        im_fixed max_h = vp_pad + row0_grown_h + D(16) + D(1);
+        im_menu_binding r8binds[1] = {{.item = &r8items[0], .command = &r8c0, .parameter = &r8runs}};
+        im_peer_tree r8tree;
+        im_peer_id r8root = IM_PEER_NONE;
+        im_peer_desc r8owner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&r8tree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&r8tree, IM_PEER_NONE, &r8owner, &r8root) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&r8tree, r8root) == IM_PEER_OK);
+        im_popup_manager r8mgr;
+        im_popup_manager_init(&r8mgr, alloc, 1024 * 1024, &r8tree, r8root);
+        im_menu_flyout r8f = {
+            .manager = &r8mgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = max_h,
+                        .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true,
+                        .keyboard_open = mode != 0, .pointer_open = mode == 0, .reduced_motion = true},
+            .work = {0, 0, D(400), max_h},
+            .source = r8items, .count = 4, .bindings = r8binds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&r8f, (im_rect){0, 0, D(40), D(24)}, 100));
+        im_menu *r8m = &r8f.levels[0]->menu;
+        if (mode == 0) {
+            im_rect r1 = r8m->rows[1].bounds;
+            im_input_event mv = {.kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_MOUSE,
+                                 .dev_x = r8f.levels[0]->bounds.left + D(40),
+                                 .dev_y = r8f.levels[0]->bounds.top + (r1.top + r1.bottom) / 2};
+            CHECK(im_menu_flyout_input(&r8f, &mv, IM_ONE));
+            CHECK(r8m->focus == 1 && !r8m->keyboard && r8tree.focused_peer == r8m->rows[1].peer);
+        } else {
+            im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+            CHECK(im_menu_flyout_input(&r8f, &down, IM_ONE));
+            CHECK(r8m->focus == 1);
+            im_input_event wh = {.kind = IM_INPUT_POINTER_WHEEL,
+                                 .dev_x = r8f.levels[0]->bounds.left + D(40),
+                                 .dev_y = r8f.levels[0]->bounds.top + D(40),
+                                 .wheel_dy = -10};
+            CHECK(im_menu_flyout_input(&r8f, &wh, IM_ONE));
+            CHECK(r8m->scrolled && r8m->offset > 0 && r8m->focus == 1);
+        }
+        im_fixed off_before = r8m->offset;
+        CHECK(im_command_set_label(&r8c0, mode ? "a\nb\nc\nd\ne\nf" : "a\nb\nc\nd\ne"));
+        CHECK(r8m->focus == SIZE_MAX && r8tree.focused_peer == r8m->peer);
+        if (mode == 1) CHECK(r8m->offset == off_before);
+        /* Round 8 Finding 2: Hovering the 1 DIP margin-only strip of row 1 must not refocus row 1. */
+        if (mode == 0) {
+            im_fixed vis_bot = r8m->layout.viewport.bottom - D(16);
+            im_input_event mv_margin = {.kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_MOUSE,
+                                        .dev_x = r8f.levels[0]->bounds.left + D(40),
+                                        .dev_y = r8f.levels[0]->bounds.top + vis_bot - IM_ONE / 2};
+            (void)im_menu_flyout_input(&r8f, &mv_margin, IM_ONE);
+            CHECK(r8m->focus == SIZE_MAX && r8tree.focused_peer == r8m->peer);
+        }
+        int r8keys[2] = {IM_VK_RETURN, IM_VK_SPACE};
+        for (int ki = 0; ki < 2; ++ki) {
+            im_input_event kd = {.kind = IM_INPUT_KEY_DOWN, .key = r8keys[ki]};
+            im_input_event ku = {.kind = IM_INPUT_KEY_UP, .key = r8keys[ki]};
+            (void)im_menu_flyout_input(&r8f, &kd, IM_ONE);
+            (void)im_menu_flyout_input(&r8f, &ku, IM_ONE);
+            CHECK(r8runs == 0 && r8f.depth == 1 && r8m->open);
+        }
+        im_menu_flyout_close(&r8f);
+        im_popup_manager_destroy(&r8mgr);
+        im_peer_tree_destroy(&r8tree);
+        im_command_destroy(&r8c0);
     }
 
     /* Finding 4: Exact allocation count sweep proving wrapped paragraph OOM is exercised with zero leaks. */

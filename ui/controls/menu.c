@@ -297,16 +297,22 @@ static void scroll(im_menu *m, int64_t offset) {
     m->offset = offset <= 0 ? 0 : offset >= limit(m) ? limit(m) : (im_fixed)offset;
 }
 
+static bool clear_offscreen_focus(im_menu *m) {
+    if (m->focus < m->count && !im_menu_visible_row(m, m->focus, NULL)) {
+        m->focus = SIZE_MAX;
+        m->pressed = SIZE_MAX;
+        m->pressed_key = 0;
+        return true;
+    }
+    return false;
+}
+
 static void user_scroll(im_menu *m, int64_t offset) {
     im_fixed before = m->offset;
     scroll(m, offset);
     if (m->offset != before) {
         m->scrolled = true;
-        if (m->focus < m->count && !im_menu_visible_row(m, m->focus, NULL)) {
-            m->focus = SIZE_MAX;
-            m->pressed = SIZE_MAX;
-            m->pressed_key = 0;
-        }
+        (void)clear_offscreen_focus(m);
     }
 }
 
@@ -391,6 +397,9 @@ static void reveal(im_menu *m, size_t index) {
 
 static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (!enabled(m,index)) return false;
+    if (!keyboard && !im_menu_visible_row(m, index, NULL)) return false;
+    size_t prev_focus = m->focus;
+    bool prev_keyboard = m->keyboard, prev_scrolled = m->scrolled;
     m->keyboard = keyboard;
     if (keyboard) m->scrolled = false;
     im_fixed previous = m->offset;
@@ -398,7 +407,13 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
     if (m->focus == index) return true;
     m->focus = index;
-    return m->handler(m,IM_MENU_FOCUS,index,m->ctx);
+    if (!m->handler(m,IM_MENU_FOCUS,index,m->ctx)) {
+        m->focus = prev_focus;
+        m->keyboard = prev_keyboard;
+        m->scrolled = prev_scrolled;
+        return false;
+    }
+    return true;
 }
 
 bool im_menu_restore_selection(im_menu *m) {
@@ -408,7 +423,11 @@ bool im_menu_restore_selection(im_menu *m) {
     if (!enabled(m,m->pending)) m->pending = SIZE_MAX;
     if (enabled(m,m->focus)) {
         if (m->keyboard && !m->scrolled && !row_in_view(m, m->focus)) reveal(m, m->focus);
-        return previous == m->offset || !m->tree || im_menu_sync_peers(m,m->peer_left,m->peer_top) == IM_PEER_OK;
+        if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
+            return false;
+        if (clear_offscreen_focus(m))
+            return !m->tree || im_peer_set_focus(m->tree, m->peer) == IM_PEER_OK;
+        return true;
     }
     if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
         return false;
@@ -648,6 +667,7 @@ static bool on_pointer(im_menu *m, const im_input_event *e, im_fixed x, im_fixed
     }
     size_t i = 0;
     while (i < m->count && !inside(m->rows[i].bounds,x,y+m->offset)) ++i;
+    if (i < m->count && m->items[i].kind != IM_MENU_SEPARATOR && !im_menu_visible_row(m, i, NULL)) i = m->count;
     bool secondary = i < m->count && inside(m->rows[i].secondary,x,y+m->offset);
     if (touch && i<m->count && m->items[i].kind==IM_MENU_SPLIT) {
         /* Both buttons extend through their padding, but never across the divider. */
