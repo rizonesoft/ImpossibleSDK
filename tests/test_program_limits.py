@@ -599,7 +599,7 @@ class LateWindow(unittest.TestCase):
             self.assertGreaterEqual(found[name], 60, found)
         self.assertEqual(len(words(found, ("hover_ms", "press_ms", "key_ms"))), 3, found)
         # A picture of its own may come before the late answer to an input, but such a window never rests, and fails for that.
-        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"]),
+        self.assertIn("it draws without end while nothing happens", " ".join(limits.judge(limits.measure(FIXTURE, ["--timer", "--defer", "200"], only="resources"),
                                                                                        {**limits.LIMITS, "idle_ms": 100000})))
 
     def test_time_without_a_first_picture_is_never_a_pass(self):

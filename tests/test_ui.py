@@ -14825,138 +14825,92 @@ class BidiTests(unittest.TestCase):
     """D01 T02 s9: UAX #9 bidi, per-line reordering, bracket mirroring, RTL caret/selection, FlowDirection, and mutations."""
 
     @staticmethod
-    def _ui_sources(overrides: dict[str, Path] | None = None) -> list[str]:
-        overrides = overrides or {}
+    def _ui_sources() -> list[str]:
         manifest = json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))
-        srcs = []
-        for rel in manifest["portable"]:
-            if rel in overrides:
-                srcs.append(str(overrides[rel]))
-            else:
-                srcs.append(str(ROOT / "ui" / rel))
-        srcs.extend(kit_objects.parts(ROOT))
-        return srcs
+        return [*(str(ROOT / "ui" / rel) for rel in manifest["portable"]), *kit_objects.parts(ROOT)]
 
-    def _compile_and_run_bidi(self, td: Path, name: str, overrides: dict[str, Path] | None = None):
-        cc = VariableFontTests._find_host_clang()
-        suffix = ".exe" if os.name == "nt" or "mingw32" in Path(cc).name else ""
-        exe = td / f"{name}{suffix}"
-        cmd = [
-            cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
-            f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT), f"-I{ROOT / 'ui' / 'controls'}",
-            str(ROOT / "tests" / "fixtures" / "test_bidi.c"),
-            *self._ui_sources(overrides),
-            "-o", str(exe),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+    # Each threat of the section with the line that answers it: (file of ui/, that line, what is written there instead, what the test program must say then).
+    FAULTS = (
+        ("bidi.c", "if ((level & 1u) == 0u) return cp;", "(void)level; return cp;", "mirror '(' at odd level"),
+        ("bidi.c", "return dir == IM_BIDI_BASE_LTR ||", "return true || dir == IM_BIDI_BASE_LTR ||", "invalid base_dir 2 accepted"),
+        ("bidi.c", "boffs[i] = (uint32_t)pos;", "boffs[i] = i;", "FAIL: "),
+        ("bidi.c", "if (uerr != IM_UNICODE_OK) {", "if (uerr != IM_UNICODE_OK || n > 260u) {", "deep nesting failed"),
+        ("bidi.c", "        if (cps)     alloc.free(alloc.ctx, cps, n * sizeof(uint32_t));\n        if (boffs)", "        if (boffs)", "leak after paragraph bidi/OOM tests"),
+        ("bidi.c", "if (cp == 0x200Eu || cp == 0x200Fu || cp == 0x061Cu)", "if (cp == 0x061Cu)", "format control classification"),
+        ("paragraph.c", "        if (im_bidi_is_format_control(cp)) {\n            items", "        if (false && im_bidi_is_format_control(cp)) {\n            items",
+         "format control not invisible zero-width"),
+        ("paragraph.c", "if (!any_bidi) return true;", "return true;", "RTL visual x order wrong"),
+        ("paragraph.c", "if (!collapse || len == 0u) {", "if (true || !collapse || len == 0u) {", "IM_PARA_WS_COLLAPSE newline diverged"),
+        ("paragraph.c", "bool valid = (style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)", "bool valid = (true || style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)",
+         "RTL word-ellipsis did not trim"),
+        ("paragraph.c", "uint8_t empty_base = (style->base_dir == IM_BIDI_BASE_RTL || style->base_dir == IM_BIDI_BASE_AUTO_RTL) ? 1u : 0u;", "uint8_t empty_base = 0u;",
+         "the empty last line of an RTL paragraph"),
+        ("paragraph.c", "if (!blk_has_bidi && b0 == b1 &&", "if (b0 == b1 &&", "wrapped AUTO incremental edit diverged"),
+        ("paragraph.c", "(size_t)new_text_cap);\n        return false;\n    }\n\n    /* Can we use",
+         "(size_t)new_text_cap);\n        para->text_len = new_text_len;\n        return false;\n    }\n\n    /* Can we use", "failed edit mutated prior paragraph"),
+        ("caret.c", "++emitted;\n            }", "++emitted;\n                break;\n            }", "disjoint selection count != 2"),
+        ("caret.c", "if (c->out_rects && c->needed < c->cap) {", "if (c->out_rects) {", "selection_rects wrote past cap"),
+        ("caret.c", "if (!fctx.overflow) {", "if (false && !fctx.overflow) {", "exceeded linear O(N) cluster visit bound"),
+        ("caret.c", "!im_bidi_is_format_control(cp)) return pos;", "true) return pos;", "invisible LRM created phantom caret stop"),
+        ("caret.c", "if (pos.affinity == IM_CARET_TRAILING && ctx.have_prev) {", "if (false && pos.affinity == IM_CARET_TRAILING && ctx.have_prev) {",
+         "dual affinity at direction boundary"),
+        ("caret.c", "const bool on = (kind == IM_CARET_MOVE_RIGHT) != para_doc_is_rtl(para);", "const bool on = kind == IM_CARET_MOVE_RIGHT;", "the arrows did not cross"),
+        ("caret.c", "cl_x1, c + 1u, comp_total, is_rtl);", "cl_x1, c + 1u, comp_total, false);", "the caret in a ligature is not between"),
+        ("caret.c", "if (!all_invis && g0->ligature_components >= 2u", "if (false && !all_invis && g0->ligature_components >= 2u", "the caret in a ligature is not between"),
+        ("layout.c", "bool mirror_x = (pflow == IM_FLOW_RTL) &&", "bool mirror_x = false && (pflow == IM_FLOW_RTL) &&", "RTL mirrored child rect wrong"),
+        ("controls/text_box.c", "tb->para.style.base_dir == base_dir && ", "", "FAIL: "),
+        ("controls/text_box.c", "    if (!current(tb)) return false;\n    text_origin(tb, &left, &top);", "    if (!tb->para_valid) return false;\n    text_origin(tb, &left, &top);",
+         "TextBox under OOM hit-tested a paragraph that is out of date"),
+        ("controls/text_box.c", "whole(to_px(tb, seen.right)) + over - tb->right_edge", "whole(to_px(tb, seen.right)) - over - tb->right_edge",
+         "RTL overflow TextBox did not scroll"),
+        ("controls/text_box.c", "if (tb->flow_rtl) p.content.left = p.clear.right", "if (false) p.content.left = p.clear.right", "delete button not mirrored"),
+        ("controls/text_box.c", "if ((tb->flow_rtl || tb->para.style.align != IM_PARA_ALIGN_LEFT) && out->x", "if (false && out->x", "outside of the right edge"),
+        ("controls/text_box.c", "if ((ev->key == IM_VK_LEFT) != tb->flow_rtl) kind", "if (ev->key == IM_VK_LEFT) kind", "arrows do not follow the text"),
+        *((name, ".base_dir = rtl%s ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR" % item, ".base_dir = rtl%s ? IM_BIDI_BASE_LTR : IM_BIDI_BASE_LTR" % item, says) for name, item, says in (
+            ("controls/toggle.c", "", "the label of a toggle does not read from the right"), ("controls/button.c", "", "the label of a button does not read from the right"),
+            ("controls/listview.c", "_item", "the row of a list does not read from the right"), ("states.c", "", "the text of a node is not drawn from the right"),
+            ("engine_kit.c", "", "the text of a node is not measured from the right"))),
+        ("controls/text_box.c", "was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING", "IM_CARET_LEADING", "undo lost the edge of the caret"),
+        ("controls/text_box.c", "was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING", "was.affinity", "undo lost the edge of the caret"),
+        ("controls/text_box.c", "    tb->edit.side = (uint8_t)tb->affinity;", "", "undo lost the edge of the caret"),
+        ("edit.c", ".active = active, .side = e->side};", ".active = active};", "undo lost the edge of the caret"),
+        ("edit.c", "        e->side = 0u;\n", "", "undo lost the edge of the caret"),
+    )
 
     def test_bidi_self_tests_and_planted_mutations(self):
+        """The test program passes with the kit as it is, and with each planted fault it fails and names that fault."""
+        cc = VariableFontTests._find_host_clang()
+        flags = [cc, "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DIM_HOST_TEST",
+                 f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT), f"-I{ROOT / 'ui' / 'controls'}"]
         with tempfile.TemporaryDirectory(prefix="im_bidi_") as tmp:
             td = Path(tmp)
-            # 1. Unmutated production code must pass with zero leaks.
-            ok_run = self._compile_and_run_bidi(td, "test_bidi_ok")
-            self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)
-            self.assertIn("PASS", ok_run.stdout)
 
-            # 2. Planted fault A: disable odd-level bracket mirroring in ui/bidi.c.
-            bidi_src = (ROOT / "ui" / "bidi.c").read_text(encoding="utf-8")
-            mut_bidi = td / "bidi_nomirror.c"
-            target_a = "if ((level & 1u) == 0u) return cp;"
-            self.assertIn(target_a, bidi_src)
-            mut_bidi.write_text(bidi_src.replace(target_a, "(void)level; return cp;", 1), encoding="utf-8")
-            fa = self._compile_and_run_bidi(td, "test_bidi_fa", {"bidi.c": mut_bidi})
-            self.assertNotEqual(fa.returncode, 0, "planted fault (no bracket mirroring) must fail")
+            def compiled(source: Path, name: str) -> Path:
+                made = td / f"{name}.o"
+                res = subprocess.run([*flags, "-c", str(source), "-o", str(made)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                return made
 
-            # 3. Planted fault B: skip per-line visual reordering in ui/paragraph.c.
-            para_src = (ROOT / "ui" / "paragraph.c").read_text(encoding="utf-8")
-            mut_para = td / "paragraph_noreorder.c"
-            target_b = "if (!any_bidi) return true;"
-            self.assertIn(target_b, para_src)
-            mut_para.write_text(para_src.replace(target_b, "return true;", 1), encoding="utf-8")
-            fb = self._compile_and_run_bidi(td, "test_bidi_fb", {"paragraph.c": mut_para})
-            self.assertNotEqual(fb.returncode, 0, "planted fault (no per-line reordering) must fail")
+            def run(objects, name: str):
+                exe = td / f"{name}{'.exe' if os.name == 'nt' or 'mingw32' in Path(cc).name else ''}"
+                res = subprocess.run([cc, *map(str, objects), "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
-            # 4. Planted fault C: cap selection to 1 rect per line in ui/caret.c.
-            caret_src = (ROOT / "ui" / "caret.c").read_text(encoding="utf-8")
-            mut_caret = td / "caret_onesel.c"
-            target_c = "++emitted;\n            }"
-            self.assertIn(target_c, caret_src)
-            mut_caret.write_text(caret_src.replace(target_c, "++emitted;\n                break;\n            }", 1), encoding="utf-8")
-            fc = self._compile_and_run_bidi(td, "test_bidi_fc", {"caret.c": mut_caret})
-            self.assertNotEqual(fc.returncode, 0, "planted fault (single selection rect) must fail")
-
-            # 5. Planted fault D: drop base_dir cache invalidation in ui/controls/text_box.c.
-            tb_src = (ROOT / "ui" / "controls" / "text_box.c").read_text(encoding="utf-8")
-            mut_tb = td / "textbox_nocacheinv.c"
-            target_d = "tb->para.style.base_dir == base_dir && "
-            self.assertIn(target_d, tb_src)
-            mut_tb.write_text(tb_src.replace(target_d, "", 1), encoding="utf-8")
-            fd = self._compile_and_run_bidi(td, "test_bidi_fd", {"controls/text_box.c": mut_tb})
-            self.assertNotEqual(fd.returncode, 0, "planted fault (no FlowDirection cache invalidation) must fail")
-
-            # 6. Planted fault E: break opposite-base trailing affinity on visual Left in ui/caret.c.
-            mut_caret2 = td / "caret_cycle.c"
-            target_e = "bool end_opposite_base = (sctx.best_cl.is_rtl != (ln->base_level != 0u));"
-            self.assertIn(target_e, caret_src)
-            mut_caret2.write_text(caret_src.replace(target_e, "bool end_opposite_base = false;", 1), encoding="utf-8")
-            fe = self._compile_and_run_bidi(td, "test_bidi_fe", {"caret.c": mut_caret2})
-            self.assertNotEqual(fe.returncode, 0, "planted fault (visual Left cycle on Hebrew-in-LTR) must fail")
-
-            # 7. Planted fault F: skip IM_PARA_WS_COLLAPSE newline normalization before bidi in ui/paragraph.c.
-            mut_para2 = td / "paragraph_nocollapse.c"
-            target_f = "if (!collapse || len == 0u) {"
-            self.assertIn(target_f, para_src)
-            mut_para2.write_text(para_src.replace(target_f, "if (true || !collapse || len == 0u) {", 1), encoding="utf-8")
-            ff = self._compile_and_run_bidi(td, "test_bidi_ff", {"paragraph.c": mut_para2})
-            self.assertNotEqual(ff.returncode, 0, "planted fault (collapse before bidi skipped) must fail")
-
-            # 8. Planted fault G: break RTL word-ellipsis boundary snap in ui/paragraph.c.
-            mut_para3 = td / "paragraph_nowordell.c"
-            target_g = "bool valid = (style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)"
-            self.assertIn(target_g, para_src)
-            mut_para3.write_text(para_src.replace(target_g, "bool valid = (true || style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)", 1), encoding="utf-8")
-            fg = self._compile_and_run_bidi(td, "test_bidi_fg", {"paragraph.c": mut_para3})
-            self.assertNotEqual(fg.returncode, 0, "planted fault (RTL word-ellipsis broken) must fail")
-
-            # 9. Planted fault H: force O(N) selection buffer overflow into quadratic sweep in ui/caret.c.
-            mut_caret3 = td / "caret_quadsel.c"
-            target_h = "if (!fctx.overflow) {"
-            self.assertIn(target_h, caret_src)
-            mut_caret3.write_text(caret_src.replace(target_h, "if (false && !fctx.overflow) {", 1), encoding="utf-8")
-            fh = self._compile_and_run_bidi(td, "test_bidi_fh", {"caret.c": mut_caret3})
-            self.assertNotEqual(fh.returncode, 0, "planted fault (quadratic selection fallback) must fail")
-
-            # 10. Planted fault I: use per-line base_level instead of document direction across AUTO hard breaks.
-            mut_caret4 = td / "caret_hardbreak_cycle.c"
-            target_i = "    bool doc_rtl = para_doc_is_rtl(para);"
-            self.assertIn(target_i, caret_src)
-            mut_caret4.write_text(
-                caret_src.replace(target_i, "    bool doc_rtl = (ln->base_level != 0u);", 1),
-                encoding="utf-8",
-            )
-            fi = self._compile_and_run_bidi(td, "test_bidi_fi", {"caret.c": mut_caret4})
-            self.assertNotEqual(fi.returncode, 0, "planted fault (AUTO hard-break direction cycle) must fail")
-
-            # 11. Planted fault J: drop !blk_has_bidi guard on intra_splice in ui/paragraph.c.
-            mut_para4 = td / "paragraph_intrasplice.c"
-            target_j = "if (!blk_has_bidi && b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 3u &&"
-            self.assertIn(target_j, para_src)
-            mut_para4.write_text(
-                para_src.replace(target_j, "if (b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 3u &&", 1),
-                encoding="utf-8",
-            )
-            fj = self._compile_and_run_bidi(td, "test_bidi_fj", {"paragraph.c": mut_para4})
-            self.assertNotEqual(fj.returncode, 0, "planted fault (intra_splice on bidi block) must fail")
-
-            # 12. Planted fault K: let TextBox hit-test a paragraph that could not be rebuilt under font OOM in ui/controls/text_box.c.
-            mut_tb2 = td / "textbox_oomfallback.c"
-            target_k = "    if (!current(tb)) return false;\n    text_origin(tb, &left, &top);"
-            self.assertIn(target_k, tb_src)
-            mut_tb2.write_text(tb_src.replace(target_k, "    if (!tb->para_valid) return false;\n    text_origin(tb, &left, &top);", 1), encoding="utf-8")
-            fk = self._compile_and_run_bidi(td, "test_bidi_fk", {"controls/text_box.c": mut_tb2})
-            self.assertNotEqual(fk.returncode, 0, "planted fault (TextBox OOM hit-test fallback) must fail")
+            sources = [Path(s) for s in self._ui_sources()] + [ROOT / "tests" / "fixtures" / "test_bidi.c"]
+            objects = {s: s if s.suffix in (".o", ".a", ".obj") else compiled(s, f"kit{i}") for i, s in enumerate(sources)}
+            plain = run(objects.values(), "plain")
+            self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
+            self.assertIn("PASS", plain.stdout)
+            for i, (name, line, planted, says) in enumerate(self.FAULTS):
+                with self.subTest(file=name, line=line):
+                    source = (ROOT / "ui" / name).read_text(encoding="utf-8")
+                    self.assertIn(line, source)
+                    changed = td / f"fault{i}.c"
+                    changed.write_text(source.replace(line, planted), encoding="utf-8")
+                    ran = run({**objects, ROOT / "ui" / name: compiled(changed, f"fault{i}")}.values(), f"fault{i}")
+                    self.assertNotEqual(ran.returncode, 0, "the planted fault is not seen")
+                    self.assertIn(says, ran.stdout)
 
 
 class CommandsAndListsTests(unittest.TestCase):
