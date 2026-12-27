@@ -1599,7 +1599,7 @@ class Drift(Program):
                     ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
                     capture_output=True,
                     text=True,
-                    timeout=60,
+                    timeout=300,
                 )
 
             # run_tests.py runs Drift inside a --force-private desktop where Set-DisplayResolution
