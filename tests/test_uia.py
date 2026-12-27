@@ -241,6 +241,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
             ("keep_old_places_in_a_range", "uia_text.c", src_txt, "    out->end = clamp_char_boundary(doc, len, r->end);\n", "    out->end = r->end;\n", "text"),
             ("cut_an_emoji_at_the_limit", "uia_text.c", src_txt, "            if (keep && full[keep - 1u] >= 0xD800 && full[keep - 1u] <= 0xDBFF) keep--;", "", "text"),
             ("keep_the_text_that_was_read", "uia_text.c", src_txt, "    if (out->end < out->start) out->end = out->start;\n    give_back(b, prov->peer_id, &d);\n", "    if (out->end < out->start) out->end = out->start;\n", "text"),
+            ("keep_what_a_refused_question_read", "uia_text.c", src_txt, "    if (FAILED(hr) && b->kept.turn != before) im_uia_forget_text(b);\n", "", "text"),
         ]
         for label, fname, orig_text, needle, repl, mode in mutations:
             with self.subTest(mutation=label):

@@ -3967,13 +3967,14 @@ static int run_mode_text(void) {
             CHECK(put_in(&f, "") && put_in(&f, "one two three"), "the text to ask, new, so that no words of it are kept");
             im_text_box_select(&f.tb, 4u, 4u);
             if (which == 20 || which == 21) CHECK(im_text_box_compose(&f.tb, &ime, 0u), "something is composed");
-            const int32_t before = im_uia_test_text_held();
+            const int32_t before = im_uia_test_text_held(), all = im_uia_test_text_all();
             const im_uia_test_hooks h = {.fail_text_at = nth};
             im_uia_set_test_hooks(&h);
             const HRESULT hr = ask_text(&c, kept, which, &given);
             im_uia_set_test_hooks(NULL);
             if (im_uia_test_text_held() != before) fprintf(stderr, "question %d, allocation %d\n", which, nth);
             CHECK(im_uia_test_text_held() == before, "nothing is kept");
+            CHECK(SUCCEEDED(hr) || im_uia_test_text_all() == all, "nor is the text that a refused question had read");
             if (SUCCEEDED(hr)) break;
             CHECK(hr == E_OUTOFMEMORY && !given && nth < 20, "it says that there is no memory, and gives nothing");
             failed++;

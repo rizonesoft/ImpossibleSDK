@@ -143,7 +143,7 @@ struct im_uia_bridge {
     im_uia_pending_req *pending_head;
     im_uia_invoke_node *invoke_head;
     /* The text that a client asked about last, and where its words begin once it went by words, for the next step. UI thread only. */
-    struct { im_peer_id peer; char *text; uint8_t *starts; uint64_t version; uint32_t len; } kept;
+    struct { im_peer_id peer; char *text; uint8_t *starts; uint64_t version; uint32_t len, turn; } kept; /* turn: one more for each text and each list of words that is taken */
 };
 
 /* One COM UIA provider representing a single generation-counted im_peer_id.
@@ -239,6 +239,7 @@ void im_uia_set_test_hooks(const im_uia_test_hooks *hooks);
 void im_uia_reset_api_for_test(void);
 bool im_uia_test_text_fails(void);
 int32_t im_uia_test_text_held(void); /* what the text patterns have allocated now, ranges and all, but for the text that is kept */
+int32_t im_uia_test_text_all(void); /* the same with the text that is kept */
 int32_t im_uia_test_text_kept(void); /* whether a text is kept */
 int32_t im_uia_test_words_kept(void); /* whether the words of a text are kept */
 int32_t im_uia_test_text_reads(void); /* how often a whole text was read */

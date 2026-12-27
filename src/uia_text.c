@@ -22,6 +22,7 @@
 static LONG g_text_held, g_text_kept, g_words_kept, g_text_reads, g_word_searches;
 
 int32_t im_uia_test_text_held(void) { return (int32_t)(g_text_held - g_text_kept - g_words_kept); }
+int32_t im_uia_test_text_all(void) { return (int32_t)g_text_held; }
 int32_t im_uia_test_text_kept(void) { return (int32_t)g_text_kept; }
 int32_t im_uia_test_text_reads(void) { return (int32_t)g_text_reads; }
 int32_t im_uia_test_words_kept(void) { return (int32_t)g_words_kept; }
@@ -63,6 +64,26 @@ static HRESULT check_text_access(im_uia_bridge *b, im_uia_provider *prov, im_pee
     }
     if (out_info) *out_info = info;
     return S_OK;
+}
+
+typedef struct question {
+    im_uia_ui_op_fn fn;
+    void *arg;
+} question;
+
+static HRESULT answer(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
+    const question *q = (const question *)raw;
+    const uint32_t before = b->kept.turn;
+    const HRESULT hr = q->fn(b, prov, q->arg);
+    if (FAILED(hr) && b->kept.turn != before) im_uia_forget_text(b);
+    return hr;
+}
+
+/* Every question of the text patterns goes this way to the thread of the window. One that fails leaves nothing behind of what it took,
+   whichever of its steps was refused. */
+static HRESULT ask(im_uia_provider *prov, im_uia_ui_op_fn fn, void *arg) {
+    question q = {fn, arg};
+    return im_uia_run_on_ui_thread(prov, answer, &q);
 }
 
 /* A text that is asked about: its letters, where its words begin once that was looked for, and the number of the text if it has one. */
@@ -110,6 +131,7 @@ static HRESULT load_document(im_uia_bridge *b, im_peer_id peer, text_doc *out) {
     if (full_len > (size_t)UINT32_MAX - 1u) return E_OUTOFMEMORY;
     char *buf = (char *)txt_alloc(full_len + 1u);
     if (!buf) return E_OUTOFMEMORY;
+    b->kept.turn++;
 #ifdef IM_UIA_TEST_HOOKS
     InterlockedIncrement(&g_text_reads);
 #endif
@@ -219,6 +241,7 @@ static HRESULT load_units(im_uia_bridge *b, im_peer_id peer, text_doc *d, enum T
     if (!d->starts) {
         /* All of them at once: to look each one up from the beginning of its line would take the square of a long line's length. */
         if (!(d->starts = (uint8_t *)txt_alloc((size_t)d->len + 1u))) return E_OUTOFMEMORY;
+        b->kept.turn++;
 #ifdef IM_UIA_TEST_HOOKS
         InterlockedIncrement(&g_word_searches);
 #endif
@@ -711,7 +734,7 @@ static HRESULT STDMETHODCALLTYPE rng_clone(ITextRangeProvider *self, ITextRangeP
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_clone_arg arg = { r, out };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_clone, &arg);
+    return ask(r->prov, ui_rng_clone, &arg);
 }
 
 typedef struct rng_compare_arg {
@@ -738,7 +761,7 @@ static HRESULT STDMETHODCALLTYPE rng_compare(ITextRangeProvider *self, ITextRang
     im_uia_text_range *a = (im_uia_text_range *)self;
     im_uia_text_range *b = (im_uia_text_range *)other;
     rng_compare_arg arg = { a, b, FALSE };
-    HRESULT hr = im_uia_run_on_ui_thread(a->prov, ui_rng_compare, &arg);
+    HRESULT hr = ask(a->prov, ui_rng_compare, &arg);
     if (SUCCEEDED(hr)) *out = arg.result;
     return hr;
 }
@@ -773,7 +796,7 @@ static HRESULT STDMETHODCALLTYPE rng_compare_endpoints(ITextRangeProvider *self,
     im_uia_text_range *b = (im_uia_text_range *)other;
     if (a->prov != b->prov) return E_INVALIDARG;
     rng_cmp_ep_arg arg = { a, b, ep, other_ep, 0 };
-    HRESULT hr = im_uia_run_on_ui_thread(a->prov, ui_rng_cmp_ep, &arg);
+    HRESULT hr = ask(a->prov, ui_rng_cmp_ep, &arg);
     if (SUCCEEDED(hr)) *out = arg.result;
     return hr;
 }
@@ -848,7 +871,7 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
 static HRESULT STDMETHODCALLTYPE rng_expand(ITextRangeProvider *self, enum TextUnit unit) {
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_expand_arg arg = { r, unit };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_expand, &arg);
+    return ask(r->prov, ui_rng_expand, &arg);
 }
 
 typedef struct rng_find_attr_arg {
@@ -910,7 +933,7 @@ static HRESULT STDMETHODCALLTYPE rng_find_attr(ITextRangeProvider *self, TEXTATT
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_find_attr_arg arg = { r, attr_id, val, backward, out };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_find_attr, &arg);
+    return ask(r->prov, ui_rng_find_attr, &arg);
 }
 
 static bool ascii_lower_eq(unsigned char a, unsigned char b) {
@@ -973,7 +996,7 @@ static HRESULT STDMETHODCALLTYPE rng_find_text(ITextRangeProvider *self, BSTR te
     if (!needle) return E_OUTOFMEMORY;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_find_text_arg arg = { r, needle, (uint32_t)nlen, backward, ignore_case, out };
-    HRESULT hr = im_uia_run_on_ui_thread(r->prov, ui_rng_find_text, &arg);
+    HRESULT hr = ask(r->prov, ui_rng_find_text, &arg);
     HeapFree(GetProcessHeap(), 0, needle);
     return hr;
 }
@@ -1053,7 +1076,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_attr(ITextRangeProvider *self, TEXTATTR
     out_val->vt = VT_EMPTY;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_get_attr_arg arg = { r, attr_id, out_val };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_get_attr, &arg);
+    return ask(r->prov, ui_rng_get_attr, &arg);
 }
 
 typedef struct rng_rects_arg {
@@ -1131,7 +1154,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_rects(ITextRangeProvider *self, SAFEARR
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_rects_arg arg = { r, out };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_get_rects, &arg);
+    return ask(r->prov, ui_rng_get_rects, &arg);
 }
 
 static HRESULT ui_rng_get_enclosing(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1147,7 +1170,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_enclosing(ITextRangeProvider *self, IRa
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
     if (!r->prov) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_get_enclosing, out);
+    return ask(r->prov, ui_rng_get_enclosing, out);
 }
 
 typedef struct rng_get_text_arg {
@@ -1193,7 +1216,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_text(ITextRangeProvider *self, int max_
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_get_text_arg arg = { r, max_len, out };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_get_text, &arg);
+    return ask(r->prov, ui_rng_get_text, &arg);
 }
 
 typedef struct rng_move_arg {
@@ -1310,7 +1333,7 @@ static HRESULT STDMETHODCALLTYPE rng_move(ITextRangeProvider *self, enum TextUni
     *out = 0;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_move_arg arg = { r, unit, count, 0 };
-    HRESULT hr = im_uia_run_on_ui_thread(r->prov, ui_rng_move, &arg);
+    HRESULT hr = ask(r->prov, ui_rng_move, &arg);
     if (SUCCEEDED(hr)) *out = arg.moved;
     return hr;
 }
@@ -1366,7 +1389,7 @@ static HRESULT STDMETHODCALLTYPE rng_move_ep_by_unit(ITextRangeProvider *self, e
     *out = 0;
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_move_ep_arg arg = { r, ep, unit, count, 0 };
-    HRESULT hr = im_uia_run_on_ui_thread(r->prov, ui_rng_move_ep, &arg);
+    HRESULT hr = ask(r->prov, ui_rng_move_ep, &arg);
     if (SUCCEEDED(hr)) *out = arg.moved;
     return hr;
 }
@@ -1404,7 +1427,7 @@ static HRESULT STDMETHODCALLTYPE rng_move_ep_by_range(ITextRangeProvider *self, 
     im_uia_text_range *b = (im_uia_text_range *)other;
     if (a->prov != b->prov) return E_INVALIDARG;
     rng_move_ep_range_arg arg = { a, b, ep, other_ep };
-    return im_uia_run_on_ui_thread(a->prov, ui_rng_move_ep_by_range, &arg);
+    return ask(a->prov, ui_rng_move_ep_by_range, &arg);
 }
 
 static HRESULT ui_rng_select(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1418,7 +1441,7 @@ static HRESULT ui_rng_select(im_uia_bridge *b, im_uia_provider *prov, void *raw)
 
 static HRESULT STDMETHODCALLTYPE rng_select(ITextRangeProvider *self) {
     im_uia_text_range *r = (im_uia_text_range *)self;
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_select, r);
+    return ask(r->prov, ui_rng_select, r);
 }
 
 static HRESULT ui_rng_unsupported_sel_op(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1430,12 +1453,12 @@ static HRESULT ui_rng_unsupported_sel_op(im_uia_bridge *b, im_uia_provider *prov
 
 static HRESULT STDMETHODCALLTYPE rng_add_to_sel(ITextRangeProvider *self) {
     im_uia_text_range *r = (im_uia_text_range *)self;
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_unsupported_sel_op, NULL);
+    return ask(r->prov, ui_rng_unsupported_sel_op, NULL);
 }
 
 static HRESULT STDMETHODCALLTYPE rng_remove_from_sel(ITextRangeProvider *self) {
     im_uia_text_range *r = (im_uia_text_range *)self;
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_unsupported_sel_op, NULL);
+    return ask(r->prov, ui_rng_unsupported_sel_op, NULL);
 }
 
 typedef struct rng_scroll_arg {
@@ -1457,7 +1480,7 @@ static HRESULT ui_rng_scroll_into_view(im_uia_bridge *b, im_uia_provider *prov, 
 static HRESULT STDMETHODCALLTYPE rng_scroll_into_view(ITextRangeProvider *self, WINBOOL align_to_top) {
     im_uia_text_range *r = (im_uia_text_range *)self;
     rng_scroll_arg arg = { r, align_to_top != FALSE };
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_scroll_into_view, &arg);
+    return ask(r->prov, ui_rng_scroll_into_view, &arg);
 }
 
 static HRESULT ui_rng_get_children(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1475,7 +1498,7 @@ static HRESULT STDMETHODCALLTYPE rng_get_children(ITextRangeProvider *self, SAFE
     if (!out) return E_POINTER;
     *out = NULL;
     im_uia_text_range *r = (im_uia_text_range *)self;
-    return im_uia_run_on_ui_thread(r->prov, ui_rng_get_children, out);
+    return ask(r->prov, ui_rng_get_children, out);
 }
 
 static const ITextRangeProviderVtbl g_text_range_vtbl = {
@@ -1557,7 +1580,7 @@ static HRESULT STDMETHODCALLTYPE txt_get_selection(ITextProvider2 *self, SAFEARR
     if (!out) return E_POINTER;
     *out = NULL;
     txt_sel_arg arg = { out };
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_get_selection, &arg);
+    return ask(txt_to_prov(self), ui_txt_get_selection, &arg);
 }
 
 static HRESULT ui_txt_get_doc_range(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1598,7 +1621,7 @@ static HRESULT ui_txt_get_visible(im_uia_bridge *b, im_uia_provider *prov, void 
 static HRESULT STDMETHODCALLTYPE txt_get_visible(ITextProvider2 *self, SAFEARRAY **out) {
     if (!out) return E_POINTER;
     *out = NULL;
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_get_visible, out);
+    return ask(txt_to_prov(self), ui_txt_get_visible, out);
 }
 
 static HRESULT ui_txt_range_from_child(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1613,7 +1636,7 @@ static HRESULT STDMETHODCALLTYPE txt_range_from_child(ITextProvider2 *self, IRaw
     (void)child;
     if (!out) return E_POINTER;
     *out = NULL;
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_range_from_child, NULL);
+    return ask(txt_to_prov(self), ui_txt_range_from_child, NULL);
 }
 
 typedef struct txt_point_arg {
@@ -1641,13 +1664,13 @@ static HRESULT STDMETHODCALLTYPE txt_range_from_point(ITextProvider2 *self, stru
     if (!out) return E_POINTER;
     *out = NULL;
     txt_point_arg arg = { pt, out };
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_range_from_point, &arg);
+    return ask(txt_to_prov(self), ui_txt_range_from_point, &arg);
 }
 
 static HRESULT STDMETHODCALLTYPE txt_get_doc_range(ITextProvider2 *self, ITextRangeProvider **out) {
     if (!out) return E_POINTER;
     *out = NULL;
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_get_doc_range, out);
+    return ask(txt_to_prov(self), ui_txt_get_doc_range, out);
 }
 
 static HRESULT ui_txt_get_supported_sel(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1660,7 +1683,7 @@ static HRESULT ui_txt_get_supported_sel(im_uia_bridge *b, im_uia_provider *prov,
 static HRESULT STDMETHODCALLTYPE txt_get_supported_sel(ITextProvider2 *self, enum SupportedTextSelection *out) {
     if (!out) return E_POINTER;
     *out = SupportedTextSelection_None;
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_get_supported_sel, out);
+    return ask(txt_to_prov(self), ui_txt_get_supported_sel, out);
 }
 
 static HRESULT ui_txt_range_from_annot(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -1673,7 +1696,7 @@ static HRESULT STDMETHODCALLTYPE txt_range_from_annot(ITextProvider2 *self, IRaw
     (void)annot;
     if (!out) return E_POINTER;
     *out = NULL;
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_range_from_annot, NULL);
+    return ask(txt_to_prov(self), ui_txt_range_from_annot, NULL);
 }
 
 typedef struct txt_caret_arg {
@@ -1708,7 +1731,7 @@ static HRESULT STDMETHODCALLTYPE txt_get_caret(ITextProvider2 *self, WINBOOL *is
     *is_active = FALSE;
     *out = NULL;
     txt_caret_arg arg = { is_active, out };
-    return im_uia_run_on_ui_thread(txt_to_prov(self), ui_txt_get_caret, &arg);
+    return ask(txt_to_prov(self), ui_txt_get_caret, &arg);
 }
 
 static const ITextProvider2Vtbl g_text_vtbl = {
@@ -1781,13 +1804,13 @@ static HRESULT STDMETHODCALLTYPE tedit_get_active_comp(ITextEditProvider *self, 
     if (!out) return E_POINTER;
     *out = NULL;
     tedit_comp_arg arg = { false, out };
-    return im_uia_run_on_ui_thread(tedit_to_prov(self), ui_tedit_get_comp, &arg);
+    return ask(tedit_to_prov(self), ui_tedit_get_comp, &arg);
 }
 static HRESULT STDMETHODCALLTYPE tedit_get_conv_target(ITextEditProvider *self, ITextRangeProvider **out) {
     if (!out) return E_POINTER;
     *out = NULL;
     tedit_comp_arg arg = { true, out };
-    return im_uia_run_on_ui_thread(tedit_to_prov(self), ui_tedit_get_comp, &arg);
+    return ask(tedit_to_prov(self), ui_tedit_get_comp, &arg);
 }
 
 static const ITextEditProviderVtbl g_text_edit_vtbl = {
