@@ -757,7 +757,7 @@ def main():
     out = (args.out or program / "build" / bootstrap.host()).resolve()
     part = args.only_limits or args.after_tests or args.test_file or args.no_test
     files = {} if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_parts(program)
-    count = sum(map(len, files.values()))
+    count = sum(max(1, len(inside)) for inside in files.values())  # a package whose own file holds the tests is one too
     if count > FEW:
         args.pin = None if args.any_sdk else args.pin or pinned(program)  # one for all parts, whatever sdk.json says while one waits for its turn
         if workers.is_in_a_place():

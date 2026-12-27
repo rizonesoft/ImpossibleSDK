@@ -453,7 +453,10 @@ typedef struct before {
     bool refused;  /* by the program: a real TextBox puts the selection back where it was, and tells of it */
     bool composed; /* what an input method was making has come in */
 } before;
-static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false, false, false}; }
+static before stand(im_text_box *tb) {
+    tb->edit.side = (uint8_t)tb->affinity; /* a step that begins now brings it back */
+    return (before){tb->edit.anchor, tb->edit.active, tb->affinity, false, false, false};
+}
 
 /* The keyboard on the screen and the window of an input method follow the box that can be written in. */
 static void tell_host(im_text_box *tb) {
@@ -543,7 +546,7 @@ static bool say_why(im_text_box *tb, im_edit_result result) {
 static bool edited(im_text_box *tb, before was, im_edit_result result, uint32_t now_ms) {
     bool alive;
     if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;
-    tb->affinity = IM_CARET_LEADING;
+    tb->affinity = was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING;
     tb->has_preferred_x = false;
     was.refused = result == IM_EDIT_REFUSED;
     return settle(tb, was, result == IM_EDIT_CHANGED, true, now_ms, &alive);

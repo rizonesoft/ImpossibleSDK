@@ -6268,6 +6268,312 @@ int main(void) {{
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("LIVE_POPUP_PARITY_OK", res.stdout)
 
+    def test_bidi_200_paragraphs_live_parity(self):
+        """D01 T02 s9: 200 distinct mixed-direction paragraphs, wrapped lines, and multi-rect selection vs real WinUI."""
+        import run as ref_run
+
+        test_bidi_exe = _test_binary("test-bidi.exe")
+        self.assertTrue(test_bidi_exe.exists(), f"missing {test_bidi_exe}")
+        segoe = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "segoeui.ttf"
+        self.assertTrue(segoe.exists(), f"missing {segoe}")
+
+        he_words = ["\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd", "\u05d1\u05d3\u05d9\u05e7\u05d4", "\u05de\u05e1\u05e4\u05e8", "\u05d8\u05e7\u05e1\u05d8", "\u05d7\u05dc\u05d5\u05df", "\u05db\u05e4\u05ea\u05d5\u05e8"]
+        ar_words = ["\u0633\u0644\u0627\u0645", "\u0639\u0627\u0644\u0645", "\u0627\u062e\u062a\u0628\u0627\u0631", "\u0631\u0642\u0645", "\u0646\u0635", "\u0646\u0627\u0641\u0630\u0629", "\u0632\u0631"]
+        en_words = ["hello", "world", "test", "code", "mix", "alpha", "beta", "gamma", "delta", "omega", "frame"]
+        nums = ["123", "45-67", "2026", "98.5", "0", "404", "77", "8901", "3.14"]
+
+        # Deterministic 200 DISTINCT mixed-direction paragraphs (coprime moduli across words, numbers, patterns, flow, widths).
+        corpus: list[tuple[int, int, str]] = []
+        isolates = []
+        for i in range(200):
+            flow = i % 2  # 0 = LTR, 1 = RTL
+            hw = he_words[i % len(he_words)]
+            hw2 = he_words[(i * 3 + 1) % len(he_words)]
+            aw = ar_words[(i * 2 + 1) % len(ar_words)]
+            ew = en_words[i % len(en_words)]
+            ew2 = en_words[(i * 5 + 2) % len(en_words)]
+            nm = nums[i % len(nums)]
+            pat = i % 10
+            mw = 0 if (i % 5 != 4) else (120 + (i % 3) * 30)
+            if pat == 0:
+                txt = f"{ew} {hw} {ew2} {i}"
+            elif pat == 1:
+                txt = f"{hw} {ew} {hw2} {i}"
+            elif pat == 2:
+                txt = f"{hw} {nm} {hw2} {ew}"
+            elif pat == 3:
+                txt = f"{ew} ({hw}) {nm} {ew2}"
+            elif pat == 4:
+                txt = f"{hw} ({ew}) {nm} {hw2}"
+            elif pat == 5:
+                txt = f"{ew} {aw} {nm} {ew2}"
+            elif pat == 6:
+                txt = f"{aw} {ew} {nm} {hw}"
+            elif pat == 7:
+                # Compare an explicit RTL embedding on both hosts. Also preserve the original
+                # RLI/PDI paragraph for a separate Unicode isolate assertion below.
+                txt = f"{ew} \u202b{hw} {nm}\u202c {ew2}"
+                isolated = f"{ew} \u2067{hw} {nm}\u2069 {ew2}"
+                # Outer Latin words stay in order. Inside the isolate the number precedes
+                # the space and reversed Hebrew letters. Controls have no painted glyph.
+                start = len(ew) + 4
+                gap = start + len(hw.encode("utf-8"))
+                end = gap + 1 + len(nm)
+                expected = [*range(len(ew) + 1), *range(gap + 1, end), gap,
+                            *range(gap - 2, start - 1, -2), *range(end + 3, end + 4 + len(ew2))]
+                isolates.append((isolated, expected))
+            elif pat == 8:
+                txt = f"{hw} [{ew2}] {hw2} {nm}"
+            else:
+                txt = f"{ew} {hw} {aw} {nm} {ew2}"
+            corpus.append((flow, mw, txt))
+
+        self.assertEqual(len(isolates), 20)
+        self.assertEqual(len({text for _, _, text in corpus}), 200)
+        self.assertEqual(len(corpus), 200)
+        self.assertEqual(len(set(corpus)), 200, "corpus must contain 200 distinct (flow, width, text) cases")
+        # The Arabic word is of letters that do not join the next one, and looks the same with and without the joining of D01 T02 section 12.
+        sel_cases = [
+            # (flow, mw, a_byte, b_byte, text) spanning disjoint visual runs on LTR, RTL, Arabic, and wrapped lines
+            (0, 0, 1, len("ab \u05e9\u05dc".encode("utf-8")), "ab \u05e9\u05dc\u05d5\u05dd cd"),
+            (1, 0, len("\u05e9".encode("utf-8")), len("\u05e9\u05dc\u05d5\u05dd a".encode("utf-8")), "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd"),
+            (0, 0, 2, len("hi \u062f\u0648".encode("utf-8")), "hi \u062f\u0648\u0631\u0627 ok"),
+            (0, 140, 2, len("hello \u05e9\u05dc\u05d5\u05dd world \u05e2\u05d5".encode("utf-8")), "hello \u05e9\u05dc\u05d5\u05dd world \u05e2\u05d5\u05dc\u05dd"),
+        ]
+        batch_lines = [f"BIDI {flow} {mw} 20 {txt.encode('utf-8').hex()}" for (flow, mw, txt) in corpus]
+        batch_lines.extend(
+            f"BIDI_SEL {flow} {mw} 20 {a_b} {b_b} {txt.encode('utf-8').hex()}"
+            for (flow, mw, a_b, b_b, txt) in sel_cases
+        )
+        caret_cases = [
+            (0, 0, "ab \u05e9\u05dc\u05d5\u05dd cd", "R,R,R,R,R,R,R,R,R,R,L,L,H,E"),
+            (1, 0, "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd", "L,L,L,L,L,L,L,L,L,L,R,R,H,E"),
+            (0, 0, "hi \u062f\u0648\u0631\u0627 ok", "R,R,R,R,R,R,R,R,R,L,L,H,E"),
+            (0, 140, "ab \u05e9\u05dc\u05d5\u05dd cd \u05e2\u05d5\u05dc\u05dd ef", "R,R,R,R,R,R,D,R,R,U,H,E"),
+            (0, 0, "ab \u05e9\u05dc\u05d5\u05dd", "R,R,R,R,R,R,R,R,L,L,H,E"),
+            (1, 0, "\u05e9\u05dc\u05d5\u05dd ab", "L,L,L,L,L,L,L,L,R,R,H,E"),
+        ]
+        batch_lines.extend(
+            f"BIDI_CARET {flow} {mw} 20 {txt.encode('utf-8').hex()} {acts}"
+            for (flow, mw, txt, acts) in caret_cases
+        )
+
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="im_live_bidi_") as td:
+            bf = Path(td) / "bidi_batch.txt"
+            bf.write_text("\n".join(batch_lines) + "\n", encoding="utf-8")
+            cases = [{
+                "id": "bidi-live-200",
+                "case_group": "paragraph_live_batch",
+                "control": "TextBlock",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 600, "height": 200, "background": "#FF202020"},
+                "para_file": str(bf),
+            }]
+            cf = Path(td) / "bidi_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out = Path(td) / "out"
+            ref_run.run_reference(self._ref_exe, out, cases_path=cf, work_dir=td)
+            manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+            winui_bidi = manifest["cases"][0]["paragraph_live_batch"]["bidi"]
+            winui_sel = manifest["cases"][0]["paragraph_live_batch"]["bidi_sel"]
+            winui_caret = manifest["cases"][0]["paragraph_live_batch"]["bidi_caret"]
+            self.assertEqual(len(winui_bidi), 200)
+            self.assertEqual(len(winui_sel), len(sel_cases))
+            self.assertEqual(len(winui_caret), len(caret_cases))
+
+            sdk_batch = Path(td) / "bidi_sdk_batch.txt"
+            isolate_lines = [f"BIDI 1 0 20 {txt.encode('utf-8').hex()}" for txt, _ in isolates]
+            sdk_batch.write_text("\n".join(batch_lines + isolate_lines) + "\n", encoding="utf-8")
+            sdk_res = subprocess.run(
+                [str(test_bidi_exe), "--bidi-batch", str(segoe), str(sdk_batch)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(sdk_res.returncode, 0, sdk_res.stdout + sdk_res.stderr)
+
+            # Parse SDK output per case (preserving line byte bounds, visual glyph positions, selection rects, and caret walks).
+            sdk_cases: list[list[tuple[int, int, list[tuple[int, int]]]]] = []
+            sdk_sels: list[list[tuple[int, int, int]]] = []
+            sdk_carets: list[tuple[list[tuple[int, int]], int, list[tuple[int, int, int, int]]]] = []
+            cur_lines: list[tuple[int, int, list[tuple[int, int]]]] | None = None
+            for line in sdk_res.stdout.splitlines():
+                sp = line.split()
+                if not sp:
+                    continue
+                if sp[0] == "BIDI":
+                    cur_lines = []
+                    sdk_cases.append(cur_lines)
+                elif sp[0] == "L" and cur_lines is not None:
+                    b0, b1 = int(sp[2]), int(sp[3])
+                    pts = []
+                    for tok in sp[4:]:
+                        u8_s, x_s, _lvl = tok.split(":")
+                        pts.append((int(u8_s), int(x_s)))
+                    cur_lines.append((b0, b1, pts))
+                elif sp[0] == "SEL":
+                    cnt = int(sp[1])
+                    rects = []
+                    for tok in sp[2 : 2 + cnt]:
+                        li_s, x_s, w_s = tok.split(":")
+                        rects.append((int(li_s), int(x_s), int(w_s)))
+                    sdk_sels.append(rects)
+                elif sp[0] == "CARET":
+                    kv = dict(tok.split("=", 1) for tok in sp[1:])
+                    walk = []
+                    for tok in kv.get("walk", "").split(","):
+                        if tok:
+                            b_s, a_s = tok.split(":")
+                            walk.append((int(b_s), int(a_s)))
+                    start_x = int(kv.get("start_x", "0"))
+                    steps = []
+                    for tok in kv.get("steps", "").split(","):
+                        if tok:
+                            b_s, a_s, li_s, x_s = tok.split(":")
+                            steps.append((int(b_s), int(a_s), int(li_s), int(x_s)))
+                    sdk_carets.append((walk, start_x, steps))
+
+            self.assertEqual(len(sdk_cases), 200 + len(isolates))
+            for idx, (txt, expected) in enumerate(isolates, start=200):
+                self.assertEqual(len(sdk_cases[idx]), 1)
+                points = sdk_cases[idx][0][2]
+                self.assertEqual([u for u, x in sorted(points, key=lambda p: p[1])], expected, ascii(txt))
+            self.assertEqual(len(sdk_sels), len(sel_cases))
+            self.assertEqual(len(sdk_carets), len(caret_cases))
+            mismatches = []
+            wrapped_checked = 0
+            wrapped_exact_breaks = 0
+            for idx, (flow, mw, txt) in enumerate(corpus):
+                w_lines = winui_bidi[idx]["lines"]
+                s_lines = sdk_cases[idx]
+                self.assertGreater(len(w_lines), 0, f"WinUI produced 0 lines for case {idx}")
+                if mw == 0:
+                    self.assertEqual(len(s_lines), len(w_lines), f"case {idx} line count mismatch: SDK={len(s_lines)} WinUI={len(w_lines)}")
+                else:
+                    self.assertLessEqual(abs(len(s_lines) - len(w_lines)), 1, f"case {idx} wrapped line count drift > 1: SDK={len(s_lines)} WinUI={len(w_lines)}")
+                    wrapped_checked += 1
+                # Collect exact UTF-8 byte offsets of Alef following Lam (U+0644 U+0627) that DirectWrite may ligate.
+                lam_alef_offsets: set[int] = set()
+                utf8_pos = 0
+                prev_ch = ""
+                for ch in txt:
+                    if prev_ch == "\u0644" and ch == "\u0627":
+                        lam_alef_offsets.add(utf8_pos)
+                    utf8_pos += len(ch.encode("utf-8"))
+                    prev_ch = ch
+                w_line_orders = [
+                    [c["u8"] for c in sorted((c for c in ln["chars"] if c["w"] > 0.0), key=lambda c: (c["x"], c["u8"]))]
+                    for ln in w_lines
+                ]
+                s_line_orders = [
+                    [u8 for (u8, _x) in sorted(ln[2], key=lambda p: (p[1], p[0]))]
+                    for ln in s_lines
+                ]
+                # Paragraph-wide cluster completeness always holds (every non-Lam-Alef cluster present in both).
+                all_w = set().union(*w_line_orders)
+                all_s = set().union(*s_line_orders)
+                self.assertEqual(all_s - all_w, set(), f"case {idx} unexpected SDK offsets across paragraph: {all_s - all_w}")
+                self.assertEqual(
+                    (all_w - all_s) - lam_alef_offsets, set(),
+                    f"case {idx} unexplained missing clusters across paragraph: {(all_w - all_s) - lam_alef_offsets}",
+                )
+                case_exact = (len(s_line_orders) == len(w_line_orders))
+                for li in range(min(len(w_line_orders), len(s_line_orders))):
+                    w_order = w_line_orders[li]
+                    s_order = s_line_orders[li]
+                    extra_sdk = set(s_order) - set(w_order)
+                    unexplained_missing = (set(w_order) - set(s_order)) - lam_alef_offsets
+                    if mw == 0:
+                        self.assertEqual(extra_sdk, set(), f"case {idx} line {li} unexpected SDK offsets: {extra_sdk}")
+                        self.assertEqual(
+                            unexplained_missing, set(),
+                            f"case {idx} line {li} unexplained missing clusters (non-Lam-Alef): {unexplained_missing}",
+                        )
+                    elif extra_sdk or unexplained_missing:
+                        case_exact = False
+                    common = set(w_order) & set(s_order)
+                    self.assertGreater(len(common), 0, f"case {idx} line {li} had empty offset overlap")
+                    w_seq = [u for u in w_order if u in common]
+                    s_seq = [u for u in s_order if u in common]
+                    if w_seq != s_seq:
+                        mismatches.append((idx, li, flow, mw, ascii(txt), w_seq[:12], s_seq[:12]))
+                if mw > 0 and case_exact:
+                    wrapped_exact_breaks += 1
+            self.assertGreaterEqual(wrapped_checked, 40)
+            self.assertGreaterEqual(
+                wrapped_exact_breaks, int(wrapped_checked * 0.85),
+                f"wrapped break agreement too low: {wrapped_exact_breaks}/{wrapped_checked}",
+            )
+            self.assertEqual(mismatches, [], f"WinUI vs SDK bidi visual order mismatches ({len(mismatches)}/200): {mismatches[:5]}")
+
+            # Verify disjoint multi-rectangle selection line index, X position, and width against real WinUI.
+            for sidx, (flow, mw, a_b, b_b, txt) in enumerate(sel_cases):
+                w_rects = winui_sel[sidx]["rects"]
+                s_rects = sdk_sels[sidx]
+                self.assertGreaterEqual(len(w_rects), 2, f"WinUI sel case {sidx} expected >=2 disjoint rects")
+                self.assertEqual(len(s_rects), len(w_rects), f"sel case {sidx} rect count mismatch: SDK={len(s_rects)} WinUI={len(w_rects)}")
+                for ridx, (wr, sr) in enumerate(zip(w_rects, s_rects)):
+                    s_li, s_x_fx, s_w_fx = sr
+                    s_x = s_x_fx / 65536.0
+                    s_w = s_w_fx / 65536.0
+                    self.assertEqual(s_li, wr["line"], f"sel case {sidx} rect {ridx} line mismatch: SDK={s_li} WinUI={wr['line']}")
+                    self.assertAlmostEqual(s_x, wr["x"], delta=6.0, msg=f"sel case {sidx} rect {ridx} x mismatch: SDK={s_x} WinUI={wr['x']}")
+                    self.assertAlmostEqual(s_w, wr["w"], delta=6.0, msg=f"sel case {sidx} rect {ridx} w mismatch: SDK={s_w} WinUI={wr['w']}")
+                for r0, r1 in zip(s_rects, s_rects[1:]):
+                    if r0[0] == r1[0]:
+                        self.assertLess(r0[1] + r0[2], r1[1], f"sel case {sidx} same-line rects not disjoint left-to-right")
+
+            # Verify mixed-direction caret logical Home/End and full WinUI RichEditBox key-script parity.
+            # Every place where the two carets differ, as (case, byte, after End): ours, WinUI's and, between two lines, our line. Nothing else may differ, and each of
+            # these has to be there. In a box that reads from the right RichEdit writes the space beside a Latin word on the other side of that word, where UAX 9 (and
+            # WinUI's own TextBlock, in the 200 paragraphs above) writes it with the Hebrew: "ab" is 10 and 12 units wide and a space 5.5. Between two lines the recorder
+            # asks for the place of a range, which knows of no line end: it says the left end of the second line, while End leaves the caret behind the space of the
+            # first one, and an arrow puts it before the first letter of the second, which is Hebrew and begins at its right.
+            otherwise = {
+                (1, 8, False): (-45.9, -79.0, None), (1, 11, False): (-73.4, -51.0, None),
+                (3, 15, False): (41.9, 0.0, 1), (3, 15, True): (105.3, 0.0, 0),
+                (5, 8, False): (-45.9, -73.0, None), (5, 9, False): (-73.4, -68.0, None), (5, 10, False): (-63.2, -58.0, None),
+            }
+            met = set()
+            off, told = [], {}
+            for cidx, (flow, mw, txt, acts_s) in enumerate(caret_cases):
+                walk, sdk_start_x, sdk_steps = sdk_carets[cidx]
+                wc = winui_caret[cidx]
+                acts = acts_s.split(",")
+                self.assertEqual([b for b, _side in walk], [len(txt[:n].encode("utf-8")) for n in range(len(txt) + 1)], f"caret case {cidx}: the arrow leaves out a letter")
+                win_steps = wc["steps"]
+                win_start_x = float(wc["start_x"])
+                win_start_y = int(wc["start_y"])
+                self.assertEqual(len(sdk_steps), len(acts), f"caret case {cidx} missing SDK keystroke")
+                self.assertEqual(len(win_steps), len(acts), f"caret case {cidx} missing WinUI keystroke")
+                prev_sli, prev_wy = 0, win_start_y
+                for sti, (act, (sb, _sa, sli, sx_fx), ws) in enumerate(zip(acts, sdk_steps, win_steps)):
+                    sx = sx_fx / 65536.0
+                    wx = float(ws["x"])
+                    wy = int(ws["y"])
+                    wb = int(ws["active"])
+                    sdk_ldir = 1 if sli > prev_sli else (-1 if sli < prev_sli else 0)
+                    win_ldir = 1 if wy > prev_wy + 2 else (-1 if wy < prev_wy - 2 else 0)
+                    where = f"caret case {cidx} step {sti} ({act})"
+                    ours, theirs = sx - sdk_start_x / 65536.0, wx - win_start_x
+                    if sb != wb:
+                        off.append(f"{where}: byte {sb}, and in WinUI {wb}")
+                    want_ours, want_theirs, line = otherwise.get((cidx, sb, act == "E"), (theirs, theirs, None))
+                    met |= {(cidx, sb, act == "E")} & set(otherwise)
+                    if abs(ours - want_ours) > 2.0 or abs(theirs - want_theirs) > 2.0:
+                        off.append(f"{where}: {ours:.1f} from the start where {want_ours:.1f} is right, and in WinUI {theirs:.1f} where {want_theirs:.1f} is")
+                    if line is not None:  # between two lines: the recorder always says the second one
+                        if sli != line or wy <= win_start_y + 2:
+                            off.append(f"{where}: line {sli} where {line} is right, and in WinUI y {wy}")
+                        prev_sli, prev_wy = (sli, wy) if sli else (0, win_start_y)
+                        continue
+                    if sdk_ldir != win_ldir:
+                        off.append(f"{where}: line {prev_sli} to {sli}, and in WinUI y {prev_wy} to {wy}")
+                    prev_sli, prev_wy = sli, wy
+                told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps], "stops": wc["stops"],
+                              "ours": [(sb, round((x - sdk_start_x) / 65536.0, 1), line) for sb, _sa, line, x in sdk_steps]}
+            self.assertEqual(off, [], f"{len(off)} differences of the caret from WinUI: {told}")
+            self.assertEqual(met, set(otherwise), "a place that is to differ was not asked for")
+
     def test_pending_controls_spec_captures_valid_winui_frames(self):
         """D07 T01 s39: prove every pending spec in reference/cases/controls.json captures a real WinUI raster frame in an isolated temp dir."""
         sys.path.insert(0, str(ROOT / "reference"))

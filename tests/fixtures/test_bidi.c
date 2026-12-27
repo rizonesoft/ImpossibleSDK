@@ -5,7 +5,10 @@
 #include "bidi.h"
 #include "breaks.h"
 #include "caret.h"
+#include "controls/button.h"
+#include "controls/listview.h"
 #include "controls/text_box.h"
+#include "controls/toggle.h"
 #include "font.h"
 #include "layout.h"
 #include "paragraph.h"
@@ -151,7 +154,8 @@ static im_allocator make_track_alloc(track_alloc *t) {
 }
 
 /* Build a minimal valid in-memory TrueType font with distinct advances for '(' (500) vs ')' (750),
-   Latin, digits, Hebrew (U+05D0..U+05EA), Arabic (U+0627..U+064A), combining marks (0 advance), and ellipsis. */
+   Latin, digits, Hebrew (U+05D0..U+05EA), Arabic (U+0627..U+064A), combining marks (0 advance), and ellipsis. Qof, tsadi and a tsadi that ends
+   a word are one ligature, 1,500 units wide. */
 static void put_be16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)(v & 0xFFu); }
 static void put_be32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)((v >> 16) & 0xFFu);
@@ -172,8 +176,9 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
        3: U+05D0..U+05EA (27 Hebrew letters: gid 102..128)
        4: U+0627..U+064A (36 Arabic letters: gid 129..164)
        5: U+2026..U+2026 (ellipsis: gid 165)
-       6: U+FFFF..U+FFFF (sentinel) */
-    const uint16_t num_glyphs = 166u;
+       6: U+FFFF..U+FFFF (sentinel)
+       and the ligature, which no character has: gid 166 */
+    const uint16_t num_glyphs = 167u;
     const uint16_t seg_count = 7u;
     const uint16_t seg_starts[7] = { 0x0020u, 0x0300u, 0x05B0u, 0x05D0u, 0x0627u, 0x2026u, 0xFFFFu };
     const uint16_t seg_ends[7]   = { 0x007Eu, 0x0302u, 0x05B2u, 0x05EAu, 0x064Au, 0x2026u, 0xFFFFu };
@@ -186,11 +191,14 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
     const uint32_t cmap_sub_len = 16u + (uint32_t)seg_count * 8u;
     const uint32_t cmap_len = 12u + cmap_sub_len;
     const uint32_t loca_len = ((uint32_t)num_glyphs + 1u) * 2u;
-    const uint32_t glyf_len = 4u;
+    const uint32_t glyf_len = 72u; /* two boxes, 'a' tall and shin low: every other letter draws nothing */
 
-    const uint32_t num_tables = 7u;
+    const uint32_t gsub_len = 82u;
+
+    const uint32_t num_tables = 8u;
     uint32_t off = 12u + num_tables * 16u;
     uint32_t off_cmap = off; off += (cmap_len + 3u) & ~3u;
+    uint32_t off_gsub = off; off += (gsub_len + 3u) & ~3u;
     uint32_t off_glyf = off; off += (glyf_len + 3u) & ~3u;
     uint32_t off_head = off; off += (head_len + 3u) & ~3u;
     uint32_t off_hhea = off; off += (hhea_len + 3u) & ~3u;
@@ -204,13 +212,13 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
 
     put_be32(d + 0, 0x00010000u);
     put_be16(d + 4, (uint16_t)num_tables);
-    put_be16(d + 6, 64u);
-    put_be16(d + 8, 2u);
-    put_be16(d + 10, 48u);
+    put_be16(d + 6, 128u);
+    put_be16(d + 8, 3u);
+    put_be16(d + 10, 0u);
 
-    const char *tags[7] = { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" };
-    uint32_t offs[7] = { off_cmap, off_glyf, off_head, off_hhea, off_hmtx, off_loca, off_maxp };
-    uint32_t lens[7] = { cmap_len, glyf_len, head_len, hhea_len, hmtx_len, loca_len, maxp_len };
+    const char *tags[8] = { "GSUB", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" };
+    uint32_t offs[8] = { off_gsub, off_cmap, off_glyf, off_head, off_hhea, off_hmtx, off_loca, off_maxp };
+    uint32_t lens[8] = { gsub_len, cmap_len, glyf_len, head_len, hhea_len, hmtx_len, loca_len, maxp_len };
     for (uint32_t i = 0; i < num_tables; ++i) {
         uint8_t *e = d + 12u + i * 16u;
         e[0] = (uint8_t)tags[i][0]; e[1] = (uint8_t)tags[i][1];
@@ -248,9 +256,33 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
         else if (g == (uint16_t)(')' - 0x20u + 1u)) adv = 750u; /* ')' */
         else if (g == 1u) adv = 400u;                  /* space */
         else if (g == 165u) adv = 900u;                /* ellipsis */
+        else if (g == 166u) adv = 1500u;               /* the ligature */
         put_be16(hm + (uint32_t)g * 4u, adv);
         put_be16(hm + (uint32_t)g * 4u + 2u, 0u);
     }
+
+    /* glyf: a box from 100 to 500 of the 600 units, 700 high for 'a' and 300 for shin */
+    for (uint32_t which = 0; which < 2u; ++which) {
+        const uint16_t high = which ? 300u : 700u, gid = which ? 127u : 66u;
+        const uint16_t head[5] = { 1u, 100u, 0u, 500u, high };
+        const uint16_t steps[8] = { 100u, 0u, 400u, 0u, 0u, high, 0u, (uint16_t)(0u - high) }; /* x of the four points, then y */
+        uint8_t *g = d + off_glyf + which * 36u;
+        for (uint32_t i = 0; i < 5u; ++i) put_be16(g + i * 2u, head[i]);
+        put_be16(g + 10, 3u);
+        for (uint32_t i = 0; i < 4u; ++i) g[14u + i] = 1u;
+        for (uint32_t i = 0; i < 8u; ++i) put_be16(g + 18u + i * 2u, steps[i]);
+        for (uint32_t i = (uint32_t)gid + 1u; i <= num_glyphs; ++i) put_be16(d + off_loca + i * 2u, (uint16_t)((which + 1u) * 18u));
+    }
+
+    /* GSUB: one script for all, with the feature liga of one lookup, whose one ligature begins with qof */
+    const uint16_t gsub[41] = {
+        1u, 0u, 10u, 30u, 44u,                                           /* the header: scripts, features, lookups */
+        1u, 0x4446u, 0x4C54u, 8u, 4u, 0u, 0u, 0xFFFFu, 1u, 0u,           /* 'DFLT' */
+        1u, 0x6C69u, 0x6761u, 8u, 0u, 1u, 0u,                            /* 'liga' */
+        1u, 4u, 4u, 0u, 1u, 8u,                                          /* a lookup of ligatures */
+        1u, 20u, 1u, 8u, 1u, 4u, 166u, 3u, 124u, 123u, 1u, 1u, 125u,     /* qof, tsadi, last tsadi */
+    };
+    for (uint32_t i = 0; i < 41u; ++i) put_be16(d + off_gsub + i * 2u, gsub[i]);
 
     /* cmap format 4 */
     uint8_t *cm = d + off_cmap;
@@ -604,6 +636,16 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     }
     im_paragraph_destroy(&inc);
 
+    /* An empty line at the end has the direction of the paragraph, and stands at its side. */
+    const char *open_end = "\xD7\x90\n";
+    im_para_run oe_run = { 0u, 3u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+    im_para_style oe_style = { .max_width = 200 * IM_ONE, .align = IM_PARA_ALIGN_START, .base_dir = IM_BIDI_BASE_RTL };
+    im_paragraph oe;
+    if (!im_paragraph_build(&oe, alloc, open_end, 3u, &oe_run, 1u, &oe_style)) return fail("empty last line build failed");
+    const bool oe_right = oe.line_count == 2u && oe.lines[1].base_level == 1u && oe.lines[1].x == 200 * IM_ONE;
+    im_paragraph_destroy(&oe);
+    if (!oe_right) return fail("the empty last line of an RTL paragraph does not stand at the right");
+
     /* 8. IM_PARA_WS_COLLAPSE collapses '\n' BEFORE bidi resolution so "\u05D0\u05D1\n\u05D2\u05D3" matches "\u05D0\u05D1 \u05D2\u05D3". */
     const char *col_nl = "\xD7\x90\xD7\x91\n\xD7\x92\xD7\x93";
     const char *col_sp = "\xD7\x90\xD7\x91 \xD7\x92\xD7\x93";
@@ -628,6 +670,46 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     im_paragraph_destroy(&pc2);
     if (ta.live_blocks != 0) return fail("leak after paragraph bidi/OOM tests");
     return true;
+}
+
+/* A ligature of three letters in a text to the left: the caret stops after each letter, from right to left, and comes back over the same places; a
+   pointer finds each half of each letter, and a selection of the middle letter is a third of the glyph. */
+static bool test_caret_in_a_ligature(const im_font *f) {
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    const char *txt = "\xD7\xA7\xD7\xA6\xD7\xA5 \xD7\x90\xD7\x91"; /* 30 px of the ligature, a space of 8 and two letters of 12 */
+    static const uint32_t bytes[7] = { 0u, 2u, 4u, 6u, 7u, 9u, 11u };
+    static const int32_t at[7] = { 62, 52, 42, 32, 24, 12, 0 };
+    im_para_run r = { 0u, (uint32_t)s_len(txt), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+    im_para_style st = { 0 };
+    st.base_dir = IM_BIDI_BASE_RTL;
+    im_paragraph p;
+    if (!im_paragraph_build(&p, alloc, txt, s_len(txt), &r, 1u, &st)) return fail("ligature build");
+    const char *wrong = p.glyph_count != 4u || p.glyphs[0].ligature_components != 3u ? "the three letters are no ligature" : NULL;
+    const int64_t left = p.lines[0].x, mid_y = p.lines[0].y + (int64_t)p.lines[0].height / 2;
+    im_caret_nav nav;
+    im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
+    for (int way = 0; way < 2 && !wrong; ++way) {
+        for (int k = 0; k < 7 && !wrong; ++k) {
+            const int s = way ? 6 - k : k;
+            im_caret_rect c;
+            if (k) im_caret_move(&p, &nav, way ? IM_CARET_MOVE_RIGHT : IM_CARET_MOVE_LEFT, false, 0);
+            if (nav.active.byte_offset != bytes[s]) wrong = "the caret does not stop at each letter of a ligature";
+            else if (!im_caret_rect_for_pos(&p, nav.active, IM_ONE, &c) || c.x != left + at[s] * (int64_t)IM_ONE) wrong = "the caret in a ligature is not between its letters";
+        }
+    }
+    for (int s = 0; s < 3 && !wrong; ++s) {
+        im_caret_hit first, second;
+        if (!im_caret_hit_test(&p, left + (at[s] - 2) * (int64_t)IM_ONE, mid_y, &first) || !im_caret_hit_test(&p, left + (at[s + 1] + 2) * (int64_t)IM_ONE, mid_y, &second) ||
+            first.pos.byte_offset != bytes[s] || second.pos.byte_offset != bytes[s + 1]) wrong = "a pointer on a ligature finds another letter";
+    }
+    im_caret_sel_rect one[2];
+    uint32_t count = 0u;
+    if (!wrong && (!im_caret_selection_rects(&p, (im_caret_pos){ 2u, IM_CARET_LEADING }, (im_caret_pos){ 4u, IM_CARET_LEADING }, one, 2u, &count) || count != 1u ||
+                   one[0].x != left + 42 * (int64_t)IM_ONE || one[0].width != 10 * IM_ONE)) wrong = "the letter in the middle of a ligature is not selected by itself";
+    im_paragraph_destroy(&p);
+    if (wrong) return fail(wrong);
+    return ta.live_blocks == 0 || fail("leak after the ligature test");
 }
 
 static bool test_caret_and_selection_bidi(const im_font *f) {
@@ -670,27 +752,21 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         return fail("RTL midpoint hit_test halves wrong");
     }
 
-    /* Visual Right navigation across the entire line must move strictly left-to-right in X and terminate. */
+    /* Right goes on in the text, letter by letter, and Left comes back over the same places, as in WinUI: the caret stands where its letter begins, so it
+       leaps over the Hebrew and comes back through it. */
+    static const uint32_t bytes[5] = { 0u, 1u, 2u, 4u, 6u };
+    static const int32_t at[5] = { 0, 12, 48, 36, 48 };
     im_caret_nav nav;
     im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
-    im_caret_rect prev_r;
-    im_caret_rect_for_pos(&p, nav.active, IM_ONE, &prev_r);
-    int steps = 0;
-    for (int s = 0; s < 16; ++s) {
-        im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
-        im_caret_rect cur_r;
-        im_caret_rect_for_pos(&p, nav.active, IM_ONE, &cur_r);
-        if (cur_r.x == prev_r.x) break;
-        if (cur_r.x < prev_r.x) {
+    for (int k = 0; k < 10; ++k) {
+        const int s = k < 5 ? k : 9 - k;
+        im_caret_rect c;
+        if (k) im_caret_move(&p, &nav, k < 5 ? IM_CARET_MOVE_RIGHT : IM_CARET_MOVE_LEFT, false, 0);
+        if (k == 5) im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
+        if (nav.active.byte_offset != bytes[s] || !im_caret_rect_for_pos(&p, nav.active, IM_ONE, &c) || c.x != at[s] * (int64_t)IM_ONE) {
             im_paragraph_destroy(&p);
-            return fail("visual Right moved backward in X");
+            return fail("the arrows do not follow the text through two directions");
         }
-        prev_r = cur_r;
-        ++steps;
-    }
-    if (steps != 4) {
-        im_paragraph_destroy(&p);
-        return fail("visual Right step count != 4");
     }
 
     /* Disjoint multi-rectangle selection: bytes [1, 4) = 'b' + shin -> 2 disjoint visual rects ([12,24] and [36,48])! */
@@ -744,34 +820,13 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
 
     im_paragraph_destroy(&p);
 
-    /* Visual Left on Hebrew in an LTR paragraph ("\u05D0\u05D1") must reach visual left edge cleanly without cycling! */
+    /* Hebrew in a paragraph to the right. */
     const char *he_ltr = "\xD7\x90\xD7\x91";
     im_para_run rh = { 0u, (uint32_t)s_len(he_ltr), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style sth = { 0 };
     sth.base_dir = IM_BIDI_BASE_LTR;
     im_paragraph ph;
     if (!im_paragraph_build(&ph, alloc, he_ltr, s_len(he_ltr), &rh, 1u, &sth)) return fail("he_ltr build");
-    im_caret_nav nh;
-    im_caret_nav_init(&nh, (im_caret_pos){ 0u, IM_CARET_LEADING }); /* visual right edge of Hebrew in LTR */
-    im_caret_rect rh_prev;
-    im_caret_rect_for_pos(&ph, nh.active, IM_ONE, &rh_prev);
-    int left_steps = 0;
-    for (int s = 0; s < 8; ++s) {
-        im_caret_move(&ph, &nh, IM_CARET_MOVE_LEFT, false, 0);
-        im_caret_rect rh_cur;
-        im_caret_rect_for_pos(&ph, nh.active, IM_ONE, &rh_cur);
-        if (rh_cur.x == rh_prev.x) break;
-        if (rh_cur.x > rh_prev.x) {
-            im_paragraph_destroy(&ph);
-            return fail("visual Left cycled back to visual right on Hebrew-in-LTR");
-        }
-        rh_prev = rh_cur;
-        ++left_steps;
-    }
-    if (left_steps != 2) {
-        im_paragraph_destroy(&ph);
-        return fail("visual Left step count != 2 on Hebrew-in-LTR");
-    }
     /* Outside-left hit-test on Hebrew-in-LTR must land on visual left edge (byte 4, trailing), NOT jump to right! */
     im_caret_hit h_out_l;
     if (!im_caret_hit_test(&ph, -20 * IM_ONE, ph.lines[0].y + (int64_t)ph.lines[0].height / 2, &h_out_l)) {
@@ -833,7 +888,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
     }
     im_paragraph_destroy(&pl);
 
-    /* Regression (Finding 1): Visual Right/Left and Ctrl+Right/Ctrl+Left across opposite-direction
+    /* Regression (Finding 1): Right/Left and Ctrl+Right/Ctrl+Left across opposite-direction
        AUTO hard paragraphs ("a\n\xD7\x90\xD7\x91" and "\xD7\x90\xD7\x91\na") must be acyclic and reach the far end. */
     const char *auto_cases[2] = { "a\n\xD7\x90\xD7\x91", "\xD7\x90\xD7\x91\na" };
     for (int ac = 0; ac < 2; ++ac) {
@@ -867,7 +922,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
             for (int k = 0; k < seen_n; ++k) {
                 if (seen_b[k] == na.active.byte_offset && seen_a[k] == (uint8_t)na.active.affinity) {
                     im_paragraph_destroy(&pa);
-                    return fail("visual walk cycled across opposite-direction AUTO hard break");
+                    return fail("the arrows cycled across opposite-direction AUTO hard break");
                 }
             }
             if (seen_n < 16) {
@@ -880,7 +935,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         }
         if (!reached_line1) {
             im_paragraph_destroy(&pa);
-            return fail("visual forward walk did not cross opposite-direction AUTO hard break");
+            return fail("the arrows did not cross opposite-direction AUTO hard break");
         }
         /* Walk back in reverse direction without cycling and reach line 0. */
         seen_n = 0;
@@ -892,7 +947,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
             for (int k = 0; k < seen_n; ++k) {
                 if (seen_b[k] == na.active.byte_offset && seen_a[k] == (uint8_t)na.active.affinity) {
                     im_paragraph_destroy(&pa);
-                    return fail("reverse visual walk cycled across opposite-direction AUTO hard break");
+                    return fail("reverse the arrows cycled across opposite-direction AUTO hard break");
                 }
             }
             if (seen_n < 16) {
@@ -905,7 +960,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         }
         if (!reached_line0) {
             im_paragraph_destroy(&pa);
-            return fail("reverse visual walk did not return to line 0 across AUTO hard break");
+            return fail("the arrows did not return to line 0 across AUTO hard break");
         }
         /* Ctrl+Forward across opposite-direction AUTO hard break must reach text_len monotonically. */
         im_caret_move_kind wfwd_k = doc_rtl ? IM_CARET_MOVE_WORD_LEFT : IM_CARET_MOVE_WORD_RIGHT;
@@ -1102,6 +1157,22 @@ static bool test_layout_and_textbox_rtl(const im_font *f) {
         im_tree_destroy(&tree);
         return fail("RTL overflow TextBox did not scroll to its logical end caret");
     }
+    /* At the start of the text the caret stands inside of the right edge, and in a box from the right the key Left goes on in the text. */
+    im_text_box_select(&tb, 0u, 0u);
+    im_text_box_draw(&tb, &tb_surf, 17u);
+    const im_rect first_caret = im_text_box_caret(&tb), text_seen = im_scroll_view_viewport(&tb.view);
+    im_input_event arrow = { .kind = IM_INPUT_KEY_DOWN, .key = 0x25 }; /* VK_LEFT */
+    (void)im_text_box_on_event(&tb, &arrow, bounds, IM_ONE, NULL, 17u, &rep);
+    const uint32_t after_left = tb.edit.active;
+    arrow.key = 0x27; /* VK_RIGHT */
+    (void)im_text_box_on_event(&tb, &arrow, bounds, IM_ONE, NULL, 18u, &rep);
+    const char *wrong = first_caret.right > text_seen.right || first_caret.right <= first_caret.left ? "RTL caret at the start stands outside of the right edge"
+                      : after_left != 2u || tb.edit.active != 0u ? "RTL TextBox arrows do not follow the text" : NULL;
+    if (wrong) {
+        im_text_box_destroy(&tb);
+        im_tree_destroy(&tree);
+        return fail(wrong);
+    }
     /* OOM during FlowDirection rebuild must preserve the prior valid paragraph. */
     ta.alloc_count = 0;
     ta.fail_after = 0;
@@ -1194,6 +1265,140 @@ static bool test_layout_and_textbox_rtl(const im_font *f) {
     im_tree_destroy(&tree);
     if (ta.live_blocks != 0) return fail("leak in layout/textbox RTL test");
     return true;
+}
+
+enum { LABEL_TOGGLE, LABEL_BUTTON, LABEL_LIST, LABEL_NODE, LABEL_KINDS };
+
+static bool one_row(IM_CONTEXT void *ctx, uint32_t index, im_list_item *out) {
+    (void)index;
+    *out = (im_list_item){ .text = (const char *)ctx, .text_len = s_len((const char *)ctx) };
+    return true;
+}
+
+/* Draw one control with this label, in an element that reads from the right. */
+static bool draw_label(uint32_t kind, const im_font *f, im_allocator alloc, const char *text, uint32_t *px) {
+    im_palette pal = { .theme = IM_DARK };
+    im_surface s = { .pixels = px, .width = 200, .height = 40, .stride = 200, .scale = IM_ONE, .palette = pal };
+    const im_rect bounds = { 0, 0, 200 * IM_ONE, 40 * IM_ONE };
+    const size_t len = s_len(text);
+    for (size_t i = 0; i < 200u * 40u; ++i) px[i] = 0xFF000000u;
+    im_tree tree;
+    if (!im_tree_init(&tree, alloc)) return false;
+    im_node *root = im_tree_create_node(&tree, kind == LABEL_NODE ? IM_ELEM_TEXT_BLOCK : IM_ELEM_BORDER, NULL);
+    bool ok = root != NULL;
+    if (ok) {
+        tree.root = root;
+        im_node_set_flow_direction(root, IM_FLOW_RTL);
+    }
+    if (ok && kind == LABEL_TOGGLE) {
+        im_toggle t;
+        im_toggle_init(&t, &pal);
+        im_toggle_attach_node(&t, root, &pal);
+        im_toggle_set_labels(&t, f, NULL, 0u, text, len, text, len);
+        im_toggle_draw(&t, &s, bounds, alloc, 0u);
+        im_toggle_destroy(&t);
+    } else if (ok && kind == LABEL_BUTTON) {
+        im_button b;
+        im_button_init_kind(&b, IM_BUTTON_KIND_STANDARD, (im_button_style)0, &pal);
+        im_button_attach_node(&b, root, &pal);
+        ok = im_button_set_label(&b, f, text, len);
+        im_button_draw(&b, &s, bounds, alloc, 0u);
+        im_button_destroy(&b);
+    } else if (ok && kind == LABEL_LIST) {
+        im_listview lv;
+        ok = im_listview_init(&lv, alloc, &pal);
+        if (ok) {
+            im_listview_attach_node(&lv, root, &pal);
+            im_listview_set_font(&lv, f);
+            im_listview_set_items(&lv, 1u, one_row, (void *)(uintptr_t)text);
+            im_listview_draw(&lv, &s, bounds, 0u);
+            im_listview_destroy(&lv);
+        }
+    } else if (ok) {
+        im_node_set_text(root, f, text, len);
+        root->absolute_rect = bounds;
+        ok = im_states_draw_text_node(&pal, root, &s, alloc);
+    }
+    im_tree_destroy(&tree);
+    return ok;
+}
+
+/* Each control hands the direction of its element to its text. "a" and shin stand in the text in that order, so where it reads from the
+   right the low shin is drawn left of the tall "a". */
+static bool test_controls_forward_direction(const im_font *f) {
+    static const char *const wrong[LABEL_KINDS] = { "the label of a toggle does not read from the right", "the label of a button does not read from the right",
+                                                    "the row of a list does not read from the right", "the text of a node is not drawn from the right" };
+    static uint32_t with[200 * 40], without[200 * 40];
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    for (uint32_t kind = 0; kind < LABEL_KINDS; ++kind) {
+        /* "bb" is as wide and draws nothing: what differs are the two letters. */
+        if (!draw_label(kind, f, alloc, "a\xD7\xA9", with) || !draw_label(kind, f, alloc, "bb", without)) return fail("a label could not be drawn");
+        int first = 0, last = 0;
+        for (size_t x = 0; x < 200u; ++x) {
+            int high = 0;
+            for (size_t y = 0; y < 40u; ++y) high += with[y * 200u + x] != without[y * 200u + x];
+            if (high && !first) first = high;
+            if (high) last = high;
+        }
+        if (first < 3 || last <= first) return fail(wrong[kind]);
+    }
+    /* A bracket is mirrored before it is measured, and the two of this font are not equally wide. */
+    im_tree tree;
+    if (!im_tree_init(&tree, alloc)) return fail("tree init");
+    im_node *text = im_tree_create_node(&tree, IM_ELEM_TEXT_BLOCK, NULL);
+    im_fixed wide[2] = { 0, 0 };
+    for (uint32_t rtl = 0; text && rtl < 2u; ++rtl) {
+        tree.root = text;
+        text->font_size = 20 * IM_ONE;
+        im_node_set_flow_direction(text, rtl ? IM_FLOW_RTL : IM_FLOW_LTR);
+        im_node_set_text(text, f, "(", 1u);
+        im_layout_measure(&tree, text, (im_size){ 200 * IM_ONE, 100 * IM_ONE }, IM_ONE);
+        wide[rtl] = text->desired_size.width;
+    }
+    im_tree_destroy(&tree);
+    if (wide[0] != 10 * IM_ONE || wide[1] != 15 * IM_ONE) return fail("the text of a node is not measured from the right");
+    if (ta.live_blocks != 0) return fail("leak in the labels");
+    return true;
+}
+
+/* Where the direction changes the caret has two places for one byte. Undo brings the caret back to the one where the step found it, and
+   after a step that is done again it stands behind the new letters, where the next one begins. */
+static bool test_undo_brings_the_caret_back(const im_font *f) {
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    const im_palette pal = { .theme = IM_DARK };
+    const im_rect bounds = { 0, 0, 200 * IM_ONE, 40 * IM_ONE };
+    im_text_box tb;
+    if (!im_text_box_init(&tb, alloc, NULL, &pal)) return fail("undo init");
+    im_text_box_set_font(&tb, f, 20 * IM_ONE);
+    bool ok = im_text_box_set_text(&tb, "ab\xD7\xA9\xD7\x9C", 6u, 0u);
+    im_text_box_layout(&tb, bounds, IM_ONE, 0u);
+    im_text_box_select(&tb, 2u, 2u);
+    const im_rect begins = im_text_box_caret(&tb);
+    tb.affinity = IM_CARET_TRAILING; /* as a click at the end of "ab" leaves it */
+    const im_rect ends = im_text_box_caret(&tb);
+    ok = ok && begins.left != ends.left;
+    const char *wrong = NULL;
+    for (uint32_t from_end = 0; ok && from_end < 2u && !wrong; ++from_end) {
+        im_text_box_select(&tb, 2u, 2u);
+        tb.affinity = from_end ? IM_CARET_TRAILING : IM_CARET_LEADING;
+        ok = im_text_box_put(&tb, "\xD7\x9D", 2u, 1u);
+        for (uint32_t i = 0; ok && i < 4u && !wrong; ++i) { /* back, on, back, on */
+            im_text_box_select(&tb, i & 1u ? 2u : 4u, i & 1u ? 2u : 4u); /* the caret has been elsewhere meanwhile, at its other edge */
+            tb.affinity = from_end ? IM_CARET_LEADING : IM_CARET_TRAILING;
+            ok = im_text_box_do(&tb, i & 1u ? IM_TEXT_BOX_REDO : IM_TEXT_BOX_UNDO, 2u);
+            const im_rect now = im_text_box_caret(&tb), *want = from_end ? &ends : &begins;
+            if (tb.edit.len != (i & 1u ? 8u : 6u) || tb.edit.active != (i & 1u ? 4u : 2u)) wrong = "undo of a letter between two directions";
+            else if (i & 1u ? tb.affinity != IM_CARET_LEADING : now.left != want->left || tb.affinity != (from_end ? IM_CARET_TRAILING : IM_CARET_LEADING))
+                wrong = "undo lost the edge of the caret";
+        }
+        ok = ok && (wrong || im_text_box_do(&tb, IM_TEXT_BOX_UNDO, 3u));
+    }
+    im_text_box_destroy(&tb);
+    if (!ok) return fail("undo of a typed letter");
+    if (wrong) return fail(wrong);
+    return ta.live_blocks == 0 || fail("leak in the undo test");
 }
 
 /* Probe mode: --probe <font_path> <base_dir:0|1|-1> <max_width_px> <text_file>
@@ -1386,32 +1591,16 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 if (!im_paragraph_build(&p, alloc, utf8, tlen, &run, 1u, &st)) {
                     raw_free(fdata); raw_free(bdata); return 4;
                 }
-                /* Emit visual Right traversal starting from visual leftmost stop (Home in LTR, End in RTL)
-                   and logical Home/End caret X coordinates. */
+                /* The places that the arrow which goes on in the text comes over. */
                 im_caret_nav nav;
                 im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
-                im_caret_rect r_home, r_end;
-                (void)im_caret_move(&p, &nav, IM_CARET_MOVE_LINE_HOME, false, 0);
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_home);
-                (void)im_caret_move(&p, &nav, IM_CARET_MOVE_LINE_END, false, 0);
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_end);
-                /* Walk visual Right from visual left edge (x = -1000 px hit-test). */
-                im_caret_hit h0;
-                (void)im_caret_hit_test(&p, -1000 * IM_ONE, p.lines[0].y + (int64_t)p.lines[0].height / 2, &h0);
-                im_caret_nav_init(&nav, h0.pos);
-                put_s("CARET home="); put_i64(r_home.x);
-                put_s(" end="); put_i64(r_end.x);
-                put_s(" walk=");
-                im_caret_rect prev_r;
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &prev_r);
+                put_s("CARET walk=");
                 put_i64((int64_t)nav.active.byte_offset); put_s(":"); put_i64((int64_t)nav.active.affinity);
                 for (int s = 0; s < 128; ++s) {
-                    (void)im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
-                    im_caret_rect cur_r;
-                    (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &cur_r);
-                    if (cur_r.x == prev_r.x && cur_r.line_index == prev_r.line_index) break;
+                    const uint32_t from = nav.active.byte_offset;
+                    (void)im_caret_move(&p, &nav, bdir == 1 ? IM_CARET_MOVE_LEFT : IM_CARET_MOVE_RIGHT, false, 0);
+                    if (nav.active.byte_offset == from) break;
                     put_s(","); put_i64((int64_t)nav.active.byte_offset); put_s(":"); put_i64((int64_t)nav.active.affinity);
-                    prev_r = cur_r;
                 }
                 if (nt >= 6 && toks[5][0]) {
                     im_caret_nav knav;
@@ -1476,7 +1665,10 @@ static int run_all_tests(int argc, char **argv) {
     bool ok = test_bidi_unit_and_edge_cases() &&
               test_paragraph_bidi_and_edits(&sfb.font) &&
               test_caret_and_selection_bidi(&sfb.font) &&
-              test_layout_and_textbox_rtl(&sfb.font);
+              test_caret_in_a_ligature(&sfb.font) &&
+              test_layout_and_textbox_rtl(&sfb.font) &&
+              test_controls_forward_direction(&sfb.font) &&
+              test_undo_brings_the_caret_back(&sfb.font);
     raw_free(sfb.data);
     if (!ok) return 1;
     put_s("PASS\n");
