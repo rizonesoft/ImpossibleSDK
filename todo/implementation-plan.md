@@ -193,7 +193,7 @@ Sections: 128 | Checklist items: 1273
 | [ ]    | D05 T02 §23 | Pop-up and tooltip store polish                       | windows-host, display-session | 2     |
 | [x]    | D05 T02 §24 | WinUI flyout event timing in the live probe           | windows-host, display-session | 4     |
 | [x]    | D05 T02 §25 | Menu presenter fallback and opening focus             | windows-host, display-session | 8     |
-| [ ]    | D05 T02 §26 | A control that a listener ends as its peer is made    | none                          | 6     |
+| [x]    | D05 T02 §26 | A control that a listener ends as its peer is made    | none                          | 6     |
 | [ ]    | D05 T03 §1  | Message box                                           | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 150/311 verified sections, 72 ready to run now.
+Progress: 151/311 verified sections, 71 ready to run now.
 
-Checklist: 995/2265 items completed (includes Commit items).
+Checklist: 1001/2265 items completed (includes Commit items).
