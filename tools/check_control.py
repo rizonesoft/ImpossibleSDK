@@ -271,9 +271,10 @@ RUN_LIMIT = 600  # seconds for the tests of one control, with others at work bes
 _objects = None  # where the tests that this process runs keep the objects of sources that no planted fault touches
 
 
-def _run_control_unittest(test_path: pathlib.Path, until_failed: set[str] = frozenset(), until_passed: set[str] = frozenset()) -> tuple[bool, set[str], set[str], int, int]:
+def _run_control_unittest(test_path: pathlib.Path, until_failed: set[str] = frozenset(), until_passed: set[str] = frozenset(), only: set[str] = frozenset(),
+                          first_failure: bool = False) -> tuple[bool, set[str], set[str], int, int]:
     """Run unittest module at test_path in an isolated subprocess. With a planted fault one test is the proof: the run ends with the first of
-    until_failed that fails, or of until_passed that passes.
+    until_failed that fails, or of until_passed that passes, or with the first at all that fails. `only` names the tests that run.
 
     Returns (ran_ok, passed_names, failed_names, skipped_count, error_count).
     """
@@ -302,6 +303,8 @@ def _collect(s):
             all_ids.append(item.id())
 _collect(suite)
 wanted = json.load(sys.stdin)
+if wanted["only"]:
+    suite = unittest.defaultTestLoader.loadTestsFromNames([one.partition(".")[2] for one in all_ids if one in wanted["only"]], mod)
 done = set()
 def _ids(found):  # a part of a test counts for the test
     return {getattr(t, "test_case", t).id() for t, _ in found}
@@ -309,7 +312,7 @@ class Result(unittest.TextTestResult):
     def stopTest(self, test):
         super().stopTest(test)
         done.add(test.id())
-        if test.id() in wanted["failed"] and test.id() in _ids(self.failures) or test.id() in wanted["passed"] and test.id() not in _ids(self.failures + self.errors + self.skipped):
+        if wanted["first"] and test.id() in _ids(self.failures) or test.id() in wanted["failed"] and test.id() in _ids(self.failures) or test.id() in wanted["passed"] and test.id() not in _ids(self.failures + self.errors + self.skipped):
             self.stop()
 res = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0, resultclass=Result).run(suite)
 failed_ids, error_ids, skipped_ids = _ids(res.failures), _ids(res.errors), _ids(res.skipped)
@@ -348,7 +351,7 @@ print(json.dumps({
     except OSError:
         return False, set(), set(), 0, 1
     try:
-        said, _ = proc.communicate(json.dumps({"failed": sorted(until_failed), "passed": sorted(until_passed)}), timeout=RUN_LIMIT)
+        said, _ = proc.communicate(json.dumps({"failed": sorted(until_failed), "passed": sorted(until_passed), "only": sorted(only), "first": first_failure}), timeout=RUN_LIMIT)
     except BaseException as late:  # with the compilers and programs that it started
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
@@ -509,6 +512,26 @@ def _check_control_test_file(
         return False, False
     c_text = c_path.read_text(encoding="utf-8")
 
+    # A control that is done: the first test that fails with the fault is the proof, when it passes without it. Only that one runs again.
+    registry = _replace_c_func_body(c_text, f"im_template_{name}", '\n    return "__IM_MUTATED_NON_REGISTRY_TEMPLATE__";\n')
+    behaviour = _replace_c_func_body(c_text, f"im_{name}_activate", "\n    (void)ctl;\n    return 0;\n")
+    if behaviour is not None:
+        behaviour = _replace_c_func_body(behaviour, f"im_{name}_init", "\n    (void)ctl;\n") or behaviour
+    if registry is not None and behaviour is not None:
+        proofs = []
+        for changed in (registry, behaviour):
+            with _tf.TemporaryDirectory() as td:
+                _, _, failed, skipped, errors = _run_control_unittest(_stage_mutation_root(eff_root, pathlib.Path(td), name, changed), first_failure=True)
+            if len(failed) != 1 or skipped or errors:
+                break
+            proofs += failed
+        else:
+            with _tf.TemporaryDirectory() as td:
+                passes, passed, _, _, _ = _run_control_unittest(_stage_mutation_root(eff_root, pathlib.Path(td), name, c_text), only=set(proofs))
+            if passes and passed == set(proofs):
+                return True, True
+
+    # Otherwise, as in a new control whose tests are red first, all of them run without a fault, to know which of them say something.
     with _tf.TemporaryDirectory() as td_base:
         base_test = _stage_mutation_root(eff_root, pathlib.Path(td_base), name, c_text)
         ok_base, base_passed, base_failed, skipped, errors = _run_control_unittest(base_test)
