@@ -366,7 +366,7 @@ static double seconds_of(const im_font *font, const char *what, const char *head
 }
 
 /* Long texts of one kind: one of eight times the length takes eight times as long. Work that grew with the square of the length would take 64 times. */
-static void test_long(const im_font *font) {
+static void test_long(const im_font *font, const char *only) {
     static const struct { const char *what, *head, *piece, *tail; uint32_t times; } cases[] = {
         { "marks", "\xD8\xA8", "\xD9\x8E\xD9\x91", "\xD8\xA8", 100000 },
         { "joiners", "\xD8\xA8", "\xE2\x80\x8D", "\xD8\xA8", 100000 },
@@ -380,6 +380,7 @@ static void test_long(const im_font *font) {
         { "Latin words with marks", "", "e\xCC\x81" "e\xCC\x81 ", "", 15000 },
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
+        if (only && strcmp(cases[n].what, only)) continue;
         const double part = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times / 8u, 3);
         double whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 1);
         if (whole >= 24. * part + .1) whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 2); /* another program took the time */
@@ -396,12 +397,12 @@ int main(int argc, char **argv) {
         printf("TEST_JOINING_ALL_OK\n");
         return 0;
     }
-    if (argc == 3) { /* --text or --long, and a font */
+    if (argc > 2 && argv[1][0] == '-') { /* --text or --long, and a font. Then the only case of --long, if not all */
         size_t bytes_size = 0;
         uint8_t *data = read_file(argv[2], &bytes_size);
         im_font face;
         if (!data || !im_font_init(&face, data, bytes_size)) return 3;
-        if (!strcmp(argv[1], "--long")) test_long(&face);
+        if (!strcmp(argv[1], "--long")) test_long(&face, argc > 3 ? argv[3] : NULL);
         else {
             test_marks_in_a_paragraph(&face);
             test_pointer(&face);

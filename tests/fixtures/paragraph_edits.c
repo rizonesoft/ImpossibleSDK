@@ -98,10 +98,13 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
     style = (im_para_style){.max_width = wrap ? 120 * IM_ONE : 0, .wrap = wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP, .base_dir = arabic ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR,
                             .align = arabic ? IM_PARA_ALIGN_JUSTIFY : IM_PARA_ALIGN_LEFT};
     if (!im_paragraph_build(&p, alloc, start, len, &run, 1u, &style)) return 1;
-    for (int turn = 0; turn < (arabic ? 700 : 1500); turn++) {
+    int edited = 0, without_memory = 0, emptied = 0, begun = 0; /* what was really done, and not only tried */
+    for (int turn = 0; edited < (arabic ? 700 : 1500); turn++) {
+        if (turn > 6000) FAIL("only %d edits in %d turns", edited, turn);
         uint32_t from = pick(p.text_len + 1u), to = pick(3) ? from : from + pick(turn % 50 ? 12 : 400);
         if (to > p.text_len) to = p.text_len;
-        if (arabic && turn % 97 == 96) from = 0, to = p.text_len; /* all of it: the next edit writes in an empty paragraph */
+        const bool all = turn % 97 == 96; /* takes all of it away: the next edit writes in an empty paragraph */
+        if (all) from = 0, to = p.text_len;
         /* To where a letter begins, counted from the first byte on: a byte that is no UTF-8 is a letter of its own. */
         uint32_t at = 0, next = 0;
         for (uint32_t cp; next <= from && next < p.text_len; next += (uint32_t)im_utf8_decode(p.text + next, p.text_len - next, &cp)) at = next;
@@ -109,8 +112,10 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
         for (uint32_t cp; at < to; ) at += (uint32_t)im_utf8_decode(p.text + at, p.text_len - at, &cp);
         to = at > from ? at : from;
         const char *piece = arabic ? ARABIC[pick(sizeof ARABIC / sizeof *ARABIC)] : PIECES[pick(sizeof PIECES / sizeof *PIECES)];
+        if (all) piece = "";
+        else if (!p.text_len && !*piece) piece = "a";
         if (from == to && !*piece) continue;
-        const bool refused = !pick(4);
+        const bool refused = !pick(4) && !all && p.text_len;
         /* What was there and what has to be there, made from the bytes before the edit. */
         const uint32_t was_len = p.text_len, was_glyphs = p.glyph_count, now_len = was_len - (to - from) + (uint32_t)strlen(piece);
         char *was = malloc(was_len + 1u), *now = malloc(now_len + 1u);
@@ -124,6 +129,10 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
         left = -1;
         if (done == failed) FAIL("edit %d %s", turn, done ? "says nothing of the memory it did not get" : "refused");
         if (!done && (p.text_len != was_len || memcmp(p.text, was, was_len) || p.glyph_count != was_glyphs)) FAIL("edit %d without memory changed something", turn);
+        edited += done;
+        without_memory += !done;
+        emptied += done && was_len && !now_len;
+        begun += done && !was_len && now_len;
         if (done && (p.text_len != now_len || memcmp(p.text, now, now_len))) FAIL("edit %d wrote another text", turn);
         if (done && p.last_measured_lines > most_lines && to - from < 100u) FAIL("edit %d measured %u lines of %u", turn, p.last_measured_lines, p.line_count);
         run.byte_end = p.text_len;
@@ -139,6 +148,7 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
     im_paragraph_destroy(&p);
     im_font_fallback_destroy(&chain);
     if (held) FAIL("%zu bytes are not given back", held);
+    if (without_memory < edited / 8 || emptied < 7 || begun < emptied - 1) FAIL("%d edits, %d refused, %d that emptied the text and %d in an empty one", edited, without_memory, emptied, begun);
     return 0;
 }
 

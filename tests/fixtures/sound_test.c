@@ -479,8 +479,9 @@ static bool becomes(im_sound_out_state state) {
 
 static int finish(void) {
     int64_t before = do_now(), real = im_clock_monotonic_ns();
+    const bool runs = d.automatic; /* then the clock of the device goes on by itself, also while this thread waits for its turn, and only the real one counts */
     CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_OK && !p);
-    CASE(do_now()-before < 1000*MS && im_clock_monotonic_ns()-real < 1000*MS,do_now()-before,im_clock_monotonic_ns()-real,0);
+    CASE((runs || do_now()-before < 1000*MS) && im_clock_monotonic_ns()-real < 1000*MS,do_now()-before,im_clock_monotonic_ns()-real,0);
     CASE(d.opens == d.closes,d.opens,d.closes,0);
     CASE(allocated == 0,allocated,0,0);
     return 0;

@@ -265,17 +265,19 @@ class JoiningScripts(unittest.TestCase):
         self.assertEqual(len(lines), len(texts))
         return lines
 
-    def justified(self, exe=None):
+    def justified(self, exe=None, change=None):
         """The justified lines that WinUI wrote (tests/fixtures/justified_lines.json: font, width of the lines, text, and for each line the place of the caret
         before each letter, recorded in the runs 52099718961 and 52101227237) whose letters do not take the same room here, with the strokes that they have. WinUI
         leaves a gap where a letter is drawn out and here it is a stroke, but the room is the same. It parts a Lam from its Alef too, and the letters of Allah: here
-        they stay one sign and the room goes to the best place that is left. Of such a word only the letters at the two places may be of another width, and the line
-        as a whole may not. Marks take no room of their own: they count with the letter that carries them."""
+        they stay one sign and the room goes to the best place that is left. Of such a word only the letters at the two places may be of another width, and the word
+        as a whole may not. Where no place is left in it, its room goes to the other strokes of the line in equal parts, or to the spaces when there are none. Marks take
+        no room of their own: they count with the letter that carries them. change gets the font, the width and the text, and the glyphs, and may give others."""
         groups, bad, parted = collections.defaultdict(list), {}, 0
         for font, width, text, lines in json.loads((ROOT / "tests/fixtures/justified_lines.json").read_text(encoding="utf-8")):
             groups[font, width].append((text, lines))
         for (font, width), rows in groups.items():
             for (text, lines), glyphs in zip(rows, self.filled(FONTS / font, [text for text, _lines in rows], width, exe=exe), strict=True):
+                glyphs = change((font, width, text), glyphs) if change else glyphs
                 room, starts, strokes = collections.Counter(), {}, [(at, byte, stroke) for at, byte, _advance, stroke in glyphs if stroke]
                 for at, byte, advance, _stroke in glyphs:
                     room[byte] += advance / 64
@@ -293,16 +295,26 @@ class JoiningScripts(unittest.TestCase):
                             letters.append((first + n, more))
                     part = text[first:first + len(places) - 1]
                     signs = [(first + m, first + m + len(sign)) for sign in (*LAM_ALEF, "\u0644\u0644\u0647") for m in range(len(part)) if part.startswith(sign, m)]
-                    words = [(first + m.start(), first + m.end()) for m in re.finditer(r"\S+", part)]
-                    mixed = [word for word in words if any(word[0] <= a < word[1] for a, _b in signs)]
+                    # A font may draw what stands before it with it, as the Alef of Allah: a letter without a glyph is part of the one before.
+                    signs = [(max(n for n in range(first, a + 1) if n == first or len(text[:n].encode()) in room), b) for a, b in signs]
+                    mixed = [range(first + m.start(), first + m.end()) for m in re.finditer(r"\S+", part) if any(first + m.start() <= a < first + m.end() for a, _b in signs)]
                     parted += bool(signs)
                     for a, b in signs:  # one glyph, or two that touch: nothing between them
                         wrong |= any(stroke for on, byte, stroke in strokes if on == at and len(text[:a].encode()) <= byte < len(text[:b - 1].encode()))
-                    free = {n for word in mixed for n in range(*word)} | ({n for n in range(first, first + len(part)) if text[n] == " "} if mixed else set())
                     wrong |= abs(sum(more for _n, more in letters)) > 0.15 * max(1, len(letters) ** 0.5)
-                    # Another number of strokes in the line makes each of another length: then the letters with a stroke are free too.
-                    if mixed:
-                        free |= {n for n, _more in letters if any(on == at and len(text[:n].encode()) <= byte < len(text[:n + 1].encode()) + 6 for on, byte, _s in strokes)}
+                    drawn = {max(n for n, _more in letters if len(text[:n].encode()) <= byte) for on, byte, _stroke in strokes if on == at}
+                    free = {n for a, b in signs for n in range(a, b)}
+                    left = [word for word in mixed if any(a in word and sum(more for n, more in letters if a <= n < b) < -0.15 for a, b in signs)]  # WinUI put room into a sign
+                    homeless = any(not drawn & set(word) for word in left)
+                    for word in left:
+                        inside = [more for n, more in letters if n in word]
+                        wrong |= not homeless and abs(sum(inside)) > 0.15 * max(1, len(inside) ** 0.5)
+                        free |= drawn & set(word)
+                    share = drawn - free if drawn else {n for n, _more in letters if text[n] == " "}
+                    given = [more for n, more in letters if n in share]
+                    if homeless and given:
+                        wrong |= min(given) < 0.15 or max(given) - min(given) > 0.3
+                        free |= share
                     wrong |= any(abs(more) > 0.15 for n, more in letters if n not in free)
                 if wrong:
                     bad[font, width, text] = strokes
@@ -520,8 +532,9 @@ class JoiningScripts(unittest.TestCase):
             done = private_desktop.run([str(self.exe), "--long", str(font)], capture_output=True, text=True, timeout=300)
             self.assertEqual((done.returncode, done.stdout.splitlines()[-1:]), (0, ["TEST_JOINING_ALL_OK"]), done.stdout + done.stderr[-2000:])
         slow = self.with_fault("each line from the first letter", "ui/paragraph.c", [("            gap_scan_begin(&scan, glyphs[ln->glyph_start].byte_offset);\n", "            gap_scan_begin(&scan, 0u);\n")])
-        done = private_desktop.run([str(slow), "--long", str(bare)], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([str(slow), "--long", str(bare), "words of two letters"], capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0, "the fault passes: " + done.stdout)
+        self.assertIn("words of two letters: 0.", done.stdout)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_font_that_lacks_or_breaks_something_still_shows_the_letters(self):
@@ -616,6 +629,24 @@ class JoiningScripts(unittest.TestCase):
                 ("spaces keep one width", "ui/paragraph.c", [("add = cap_i + over / (int64_t)gaps + ((int64_t)gap_idx < over % (int64_t)gaps ? 1 : 0);", "add = cap_i; (void)over;")])):
             with self.subTest(fault=name):
                 self.assertNotEqual(self.justified(self.with_fault(name, source, changes)), STROKES_DIFFER, "the fault passes")
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_a_sign_hides_no_other_fault(self):
+        """Half a pixel goes from one letter to another in each text that has a sign of two letters, and neither is a letter of the sign nor one with a stroke."""
+        draw, moved = random.Random(12), set()
+
+        def change(case, glyphs):
+            text = case[2]
+            whole = [range(len(text[:m].encode()), len(text[:m + len(sign)].encode())) for sign in (*LAM_ALEF, "\u0627\u0644\u0644\u0647", "\u0644\u0644\u0647") for m in range(len(text)) if text.startswith(sign, m)]
+            plain = [n for n, (_at, byte, advance, stroke) in enumerate(glyphs) if not stroke and advance > 64 and not any(byte in one for one in whole)]
+            pairs = [(a, b) for a in plain for b in plain if a != b and glyphs[a][0] == glyphs[b][0]]
+            if not whole or not pairs:
+                return glyphs
+            a, b = draw.choice(pairs)
+            moved.add(case)
+            return [(at, byte, advance - 32 * (n == a) + 32 * (n == b), stroke) for n, (at, byte, advance, stroke) in enumerate(glyphs)]
+        self.assertEqual(moved - set(self.justified(change=change)), set())
+        self.assertGreater(len(moved), 20)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_word_on_two_lines_keeps_its_forms(self):
