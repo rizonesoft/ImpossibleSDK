@@ -805,8 +805,19 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         CHECK(im_menu_flyout_input(&sf, &wheel, IM_ONE));
         im_fixed scrolled_off = sm->offset;
         CHECK(scrolled_off > 0);
+        /* Round 7 Finding 1: Offscreen focus clears without an expanded child so Enter/Space cannot execute it. */
+        CHECK(sm->focus == SIZE_MAX && stree.focused_peer == sm->peer);
+        int before_runs = runs;
+        int akeys[2] = {IM_VK_RETURN, IM_VK_SPACE};
+        for (int ki = 0; ki < 2; ++ki) {
+            im_input_event kd = {.kind = IM_INPUT_KEY_DOWN, .key = akeys[ki]};
+            im_input_event ku = {.kind = IM_INPUT_KEY_UP, .key = akeys[ki]};
+            (void)im_menu_flyout_input(&sf, &kd, IM_ONE);
+            (void)im_menu_flyout_input(&sf, &ku, IM_ONE);
+            CHECK(runs == before_runs && sf.depth == 1 && sm->open && sm->offset == scrolled_off);
+        }
         CHECK(im_command_set_label(&scmds[4], "Echo!"));
-        CHECK(sm->offset == scrolled_off);
+        CHECK(sm->offset == scrolled_off && sm->focus == SIZE_MAX && stree.focused_peer == sm->peer);
         im_menu_flyout_close(&sf);
         im_popup_manager_destroy(&smgr);
         im_peer_tree_destroy(&stree);
@@ -1446,6 +1457,17 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         im_peer_info pinfo = {0};
         CHECK(im_peer_get_info(&mtree, mfly.levels[0]->rows[1].peer, &pinfo) == IM_PEER_OK);
         CHECK((pinfo.state_flags & IM_PEER_STATE_OFFSCREEN) != 0);
+        /* Round 7 Finding 2: Dismissing an offscreen submenu keeps presenter focus instead of selecting row 0. */
+        CHECK(mfly.levels[0]->menu.focus == SIZE_MAX && mtree.focused_peer == mfly.levels[0]->menu.peer);
+        int before_runs = runs;
+        int mkeys[2] = {IM_VK_RETURN, IM_VK_SPACE};
+        for (int ki = 0; ki < 2; ++ki) {
+            im_input_event kd = {.kind = IM_INPUT_KEY_DOWN, .key = mkeys[ki]};
+            im_input_event ku = {.kind = IM_INPUT_KEY_UP, .key = mkeys[ki]};
+            (void)im_menu_flyout_input(&mfly, &kd, IM_ONE);
+            (void)im_menu_flyout_input(&mfly, &ku, IM_ONE);
+            CHECK(runs == before_runs && mfly.depth == 1 && mfly.levels[0]->menu.open);
+        }
         im_menu_flyout_close(&mfly);
         im_popup_manager_destroy(&mmgr);
         im_peer_tree_destroy(&mtree);
@@ -1589,13 +1611,15 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
             .work = {0, 0, D(500), D(300)},
             .source = fitems, .count = 2, .bindings = fbinds, .binding_count = 1
         };
-        CHECK(im_menu_flyout_open(&ff, (im_rect){D(180), D(10), D(220), D(34)}, 100));
+        im_fixed ax = rtl ? D(380) : D(180);
+        CHECK(im_menu_flyout_open(&ff, (im_rect){ax, D(10), ax + D(40), D(34)}, 100));
         CHECK(im_menu_activate(&ff.levels[0]->menu, 1, true));
         CHECK(ff.depth == 2);
         CHECK(im_command_set_label(&fc, "Long label that saturates the fractional 160.5 DIP maximum menu width"));
         CHECK(ff.depth == 2);
         im_rect pb = ff.levels[0]->bounds, cb = ff.levels[1]->bounds;
         CHECK((pb.right - pb.left) == D(160) + IM_ONE / 2);
+        CHECK(rtl ? (pb.left % IM_ONE) != 0 : (pb.right % IM_ONE) != 0);
         CHECK(rtl ? cb.right <= pb.left : cb.left >= pb.right);
         im_menu_flyout_close(&ff);
         im_popup_manager_destroy(&fmgr);

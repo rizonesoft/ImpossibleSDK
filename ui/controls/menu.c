@@ -300,7 +300,14 @@ static void scroll(im_menu *m, int64_t offset) {
 static void user_scroll(im_menu *m, int64_t offset) {
     im_fixed before = m->offset;
     scroll(m, offset);
-    if (m->offset != before) m->scrolled = true;
+    if (m->offset != before) {
+        m->scrolled = true;
+        if (m->focus < m->count && !im_menu_visible_row(m, m->focus, NULL)) {
+            m->focus = SIZE_MAX;
+            m->pressed = SIZE_MAX;
+            m->pressed_key = 0;
+        }
+    }
 }
 
 static im_rect row_interactive_rect(const im_menu *m, size_t index) {
@@ -405,6 +412,8 @@ bool im_menu_restore_selection(im_menu *m) {
     }
     if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
         return false;
+    if (m->focus == SIZE_MAX && (m->scrolled || !m->keyboard))
+        return !m->tree || im_peer_set_focus(m->tree, m->peer) == IM_PEER_OK;
     size_t next = selectable(m,m->focus,1);
     if (next != SIZE_MAX) return focus(m,next,true);
     m->focus = SIZE_MAX;
@@ -699,7 +708,12 @@ bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     uint64_t generation = m->generation;
     bool handled = dispatch(m,event,scale);
     /* Keyboard focus publishes before notifying its handler. */
-    if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->generation==generation && m->offset!=before && !publish(m)) return false;
+    if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->generation==generation && m->offset!=before) {
+        if (!publish(m)) return false;
+        if (m->scrolled && m->focus == SIZE_MAX && m->expanded == SIZE_MAX &&
+            m->tree && m->tree->focused_peer != m->peer &&
+            im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK) return false;
+    }
     return handled;
 }
 
@@ -710,7 +724,12 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
         user_scroll(m,(int64_t)m->offset+m->edge*DIP(12));
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
-        return old != m->offset && publish(m);
+        if (old == m->offset) return false;
+        if (!publish(m)) return false;
+        if (m->scrolled && m->focus == SIZE_MAX && m->expanded == SIZE_MAX &&
+            m->tree && m->tree->focused_peer != m->peer &&
+            im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK) return false;
+        return true;
     }
     return m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
 }
