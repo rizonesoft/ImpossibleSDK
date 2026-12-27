@@ -1,0 +1,115 @@
+{
+  "ref": "D07 T01 \u00a79",
+  "title": "Screen reader text",
+  "implementation_sha": "988eab495f4a7494875b65ff32cc0cb84bbe6fca",
+  "date": "2026-12-27",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/07-windows/D07-T01-s9.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "python3 -m unittest tests.test_text_reader tests.test_uia tests.test_control_text_box -> 76 passed, every planted fault found",
+    "python3 tools/build.py --no-test and python3 tools/site/build.py --check -> passed",
+    "GitHub Build 52078663641 on a66b77bbabec1dde874c730c34147f09efe8eb85 (the stamped commit adds the answer without memory), all tests on Ubuntu and Windows and the live comparison with real WinUI -> 14 of 14 jobs success"
+  ],
+  "completion": {
+    "report": "docs/reviews/07-windows/D07-T01-s9.md",
+    "verdict": "capped",
+    "candidate": "a66b77bbabec1dde874c730c34147f09efe8eb85",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/07-windows/D07-T01-s9.md",
+    "candidate": "0d802a7a3bfe7114a947f09db9134446d05b6515",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "0d802a7a3bfe7114a947f09db9134446d05b6515",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-27T07:05:08Z",
+      "candidate": "0f2afde95911e14a2b4a55f234f1338f01779684",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-27T07:44:23Z",
+      "candidate": "e2245746a334158bf8de9fb00bf027e734645fd5",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-27T08:33:13Z",
+      "candidate": "a66b77bbabec1dde874c730c34147f09efe8eb85",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

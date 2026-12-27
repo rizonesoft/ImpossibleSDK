@@ -15,6 +15,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (!im_font_init(&font, data, size)) return 0;
     }
 
+    char family[24];
+    if (im_font_family(&font, family, sizeof family) >= sizeof family) abort();
     im_font_metrics fm = im_font_get_metrics(&font);
     uint16_t g_a = im_font_glyph_index(&font, 'A');
     uint16_t g_v = im_font_glyph_index(&font, 'V');

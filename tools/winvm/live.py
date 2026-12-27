@@ -13,6 +13,7 @@
     python3 tools/winvm/live.py --edit-trace FILE      the same box again: words in many scripts, marks and signs, limits, long runs of undo (reference/edit_trace.json)
     python3 tools/winvm/live.py --number-trace FILE  what a real NumberBox holds after each text, key and press (reference/number_trace.json)
     python3 tools/winvm/live.py --nav-trace FILE     where the parts of a real NavigationView stand and what it tells after each input (reference/nav_trace.json)
+    python3 tools/winvm/live.py --reader-trace FILE  what a screen reader gets from a real TextBox and PasswordBox (reference/reader_trace.json)
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -51,7 +52,7 @@ RETRY_SECONDS = 120
 LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
 NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 TRACE = r"python\python.exe repo\reference\trace.py ..\out {} {}"
-PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10, "number": 4, "nav": 10}  # a start of the machine is short, so a trace is recorded in so many
+PARTS = {"scroll": 4, "bar": 1, "calendar": 5, "text": 8, "edit": 10, "number": 4, "nav": 10, "reader": 6}  # a start of the machine is short, so a trace is recorded in so many
 
 
 def files(root):
@@ -200,6 +201,16 @@ def publish(source, out, seconds=1200):
     _run_with_tree_kill(command, cwd=source, timeout=None, check=True)
 
 
+def build_reader(root, out):
+    """The screen reader of --reader-trace, a process of its own beside the reference program."""
+    sys.path.insert(0, str(root / "tools"))
+    import bootstrap
+    tools = bootstrap.home(next(part for part in bootstrap.components() if part["name"] == "llvm-mingw")) / "bin"
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run([tools / "x86_64-w64-mingw32-clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000008", "-DTEXT_READER_MAIN",
+                    "text_reader.c", "-o", out / "text_reader.exe", "-lole32", "-loleaut32", "-luuid", "-luser32"], cwd=root / "tests/fixtures", check=True, timeout=120)
+
+
 def pack(root, tests=True):
     """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path.
     Without tests it needs no build of this checkout."""
@@ -280,6 +291,8 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         print("not now: .conclave/local.toml names no machine ([winvm])")
         return NOT_NOW
     work = packer(root, tests=False) if trace else packer(root)
+    if trace and trace[0] == "reader":
+        build_reader(root, work / "in/repo/build/test")
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
         began = time.monotonic()

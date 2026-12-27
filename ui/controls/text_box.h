@@ -102,6 +102,7 @@ struct im_text_box {
     int64_t total[2];          /* 48.16 DIPs of the whole text */
     im_paragraph para;         /* the text, in pixels of a display of para_scale */
     bool para_valid, para_stale;
+    bool para_both_ways; /* something in it is read the other way than its line */
     bool measured; /* im_text_box_height laid the text out for itself since the last layout */
     const im_font *para_font;
     const im_font_fallback *para_fallback;
@@ -132,6 +133,7 @@ struct im_text_box {
 
     char *composed;            /* what an input method shows and has not committed */
     uint32_t composed_len, composed_at, composed_replaces, composed_caret;
+    uint32_t composed_turn; /* another one each time that what is composed comes, changes or goes */
     im_composition_clause *clauses;
     size_t clause_count;
 
@@ -157,7 +159,8 @@ struct im_text_box {
     bool told;                 /* the host knows that the box takes text, and these two */
     im_text_scope told_scope;
     im_rect told_caret;
-    bool quiet;                /* a client of automation is told by the tree itself */
+    im_peer_event_kind quiet;  /* what the tree itself tells a client of automation, while it asks the box for it */
+    char family[64];           /* the name of the font, for a client that asks */
 };
 
 /* Return the compiled WinUI template key in im_templates[] ("DefaultTextBoxStyle"). */

@@ -30,6 +30,7 @@ static int g_uia_api_once = 0; /* 0 = uninit, 1 = loading, 2 = done */
 static im_uia_test_hooks g_uia_hooks;
 static int32_t g_uia_bstr_calls = 0;
 static int32_t g_uia_sa_calls = 0;
+static int32_t g_uia_text_calls = 0;
 static LONG g_uia_notify_count = 0;
 static LONG g_uia_focus_event_count = 0;
 static LONG g_uia_text_changed_count = 0;
@@ -37,6 +38,8 @@ static LONG g_uia_text_sel_changed_count = 0;
 static LONG g_uia_text_edit_count = 0;
 static LONG g_uia_last_text_edit_kind = 0;
 static LONG g_uia_last_text_edit_len = 0;
+
+bool im_uia_test_text_fails(void) { return g_uia_hooks.fail_text_at > 0 && ++g_uia_text_calls == g_uia_hooks.fail_text_at; }
 
 void im_uia_set_test_hooks(const im_uia_test_hooks *hooks) {
     if (hooks) {
@@ -46,6 +49,7 @@ void im_uia_set_test_hooks(const im_uia_test_hooks *hooks) {
     }
     g_uia_bstr_calls = 0;
     g_uia_sa_calls = 0;
+    g_uia_text_calls = 0;
     __atomic_store_n(&g_uia_notify_count, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_uia_focus_event_count, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_uia_text_changed_count, 0, __ATOMIC_RELEASE);
@@ -1327,6 +1331,7 @@ static void uia_disconnect_bridge(im_uia_bridge *b) {
     if (tree && listener_id != 0u) {
         (void)im_peer_remove_listener(tree, listener_id);
     }
+    im_uia_forget_text(b);
     im_uia_drain_queued_invokes(b);
 
     if (was_activated) {

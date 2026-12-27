@@ -208,7 +208,7 @@ Sections: 128 | Checklist items: 1273
 | [ ]    | D05 T01 §51 | Semantic zoom                                         | windows-host, display-session | 11    |
 | [ ]    | D05 T03 §9  | Property sheet and wizard                             | windows-host, display-session | 10    |
 | [x]    | D07 T01 §8  | Screen reader bridge                                  | windows-host, display-session | 8     |
-| [ ]    | D07 T01 §9  | Screen reader text                                    | windows-host, display-session | 6     |
+| [x]    | D07 T01 §9  | Screen reader text                                    | windows-host, display-session | 6     |
 | [x]    | D07 T01 §17 | Threads and locks for C programs                      | windows-host                  | 15    |
 | [x]    | D07 T01 §10 | Worker threads                                        | windows-host                  | 8     |
 | [ ]    | D07 T01 §11 | Watching files                                        | windows-host                  | 6     |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 151/311 verified sections, 71 ready to run now.
+Progress: 152/311 verified sections, 70 ready to run now.
 
-Checklist: 1001/2265 items completed (includes Commit items).
+Checklist: 1007/2265 items completed (includes Commit items).

@@ -91,6 +91,8 @@ typedef struct im_font {
     uint32_t fvar_len;
     uint32_t avar_off;
     uint32_t avar_len;
+    uint32_t name_off;
+    uint32_t name_len;
     uint32_t gvar_off;
     uint32_t gvar_len;
     uint32_t hvar_off;
@@ -114,6 +116,9 @@ bool im_font_init_face(im_font *font, const uint8_t *data, size_t size, uint32_t
 /* Structurally validate a specific face index inside data[0..size-1] without computing face_id or
    retaining a parsed im_font. Used by font discovery to avoid hashing whole collections per probe. */
 bool im_font_validate_face(const uint8_t *data, size_t size, uint32_t face_index);
+
+/* Copy the name of the font's family ("Selawik") as UTF-8, cut to fit cap with its end; "" when the font has none that can be read. Returns its length. */
+size_t im_font_family(const im_font *font, char *out, size_t cap);
 
 /* Return the font-wide metrics in font design units. */
 im_font_metrics im_font_get_metrics(const im_font *font);
