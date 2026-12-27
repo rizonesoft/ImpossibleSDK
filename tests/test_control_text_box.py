@@ -1087,7 +1087,7 @@ class TestControlTextBox(unittest.TestCase):
             seen = box.peer()
             self.assertEqual({key: seen[key] for key in ("is_edit", "on", "fixed", "name", "value", "chosen")},
                              {"is_edit": True, "on": True, "fixed": False, "name": "Header", "value": "ab", "chosen": (2, 2)})
-            self.assertEqual(seen["heard"].replace("p", ""), "vtsvts")
+            self.assertEqual(seen["heard"].replace("p", ""), "stvstv")
             texts = box("time", 16).texts
             seen = box.peer(1, text="one two")
             self.assertEqual((seen["result"], seen["value"]), (0, "one two"))
@@ -1112,18 +1112,18 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
     def test_a_client_hears_of_each_change_once(self):
-        """A value, a text and a choice, in that order, for a new text; a choice alone for another one; the focus when it comes; and nothing
+        """A choice, a text and a value, in that order as WinUI tells them, for a new text; a choice alone for another one; the focus when it comes; and nothing
         for what an input method only shows."""
-        what = {"a letter": (lambda box: box.type("y"), "vts"), "Back": (lambda box: box.key("Back"), "vts"), "Left": (lambda box: box.key("Left"), "s"),
+        what = {"a letter": (lambda box: box.type("y"), "stv"), "Back": (lambda box: box.key("Back"), "stv"), "Left": (lambda box: box.key("Left"), "s"),
                 "Shift and Home": (lambda box: box.key("Home", SHIFT), "s"), "a click": (lambda box: box.at("down", 40, 16).at("up", 40, 16), "s"),
                 "a drag": (lambda box: box.at("down", 30, 16).at("move", 60, 16).at("up", 60, 16), "ss"), "a finger": (lambda box: box.at("@down", 40, 16)("time", 32).at("@up", 40, 16), "s"),
-                "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "vts"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "vts"),
+                "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "stv"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "stv"),
                 "what is composed": (lambda box: box("compose", 1, 0, 1, "y"), "c"), "a cancel": (lambda box: box("compose", 1, 0, 1, "y")("compose"), "cc"),
-                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "cvds"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "cvds"),
+                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "csdv"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "csdv"),
                 "leaving": (lambda box: box("focus", 0), ""), "coming back": (lambda box: box("focus", 0)("focus", 1), "f"),
-                "the text of the program": (lambda box: box("set", text="new"), "vts"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
+                "the text of the program": (lambda box: box("set", text="new"), "stv"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
                 "the same choice": (lambda box: box("select", 8, 8), ""), "a refused letter": (lambda box: box("no_digit", 1).type("1"), "ns")}
-        entries = {"Paste": ("vts", 0), "Undo": ("vts", 0), "Select All": ("s", 0), "Cut": ("vts", 1), "Copy": ("", 1), "Redo": ("vts", 2)}
+        entries = {"Paste": ("stv", 0), "Undo": ("stv", 0), "Select All": ("s", 0), "Cut": ("stv", 1), "Copy": ("", 1), "Redo": ("stv", 2)}
         for name, (do, hears) in what.items():
             with self.subTest(name), self.box("abc def") as box:
                 box("focus", 1).key("End").type("x").peer()

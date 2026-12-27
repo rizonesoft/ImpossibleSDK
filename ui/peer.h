@@ -364,11 +364,18 @@ typedef enum im_peer_text_edit_kind {
 } im_peer_text_edit_kind;
 
 /* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */
+/* How the lines of a text stand, with the numbers of UI Automation. */
+typedef enum im_peer_text_alignment {
+    IM_PEER_TEXT_LEFT = 0,
+    IM_PEER_TEXT_CENTER = 1,
+    IM_PEER_TEXT_RIGHT = 2
+} im_peer_text_alignment;
+
 typedef struct im_peer_text_run {
     uint32_t start;
     uint32_t end;
     const char *font_name;
-    im_fixed font_size;
+    im_fixed font_size;     /* in effective pixels: a client is given points */
     int32_t font_weight;
     uint32_t foreground_argb;
     uint32_t background_argb;
@@ -378,6 +385,7 @@ typedef struct im_peer_text_run {
     bool is_underline;
     uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
     uint32_t link_target_end;
+    im_peer_text_alignment alignment;
 } im_peer_text_run;
 
 /* Event payload delivered to registered automation listeners. */

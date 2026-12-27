@@ -1770,7 +1770,7 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             VariantClear(&av);
 
             IUIAutomationTextRange_GetAttributeValue(fmt_r, UIA_FontSizeAttributeId, &av);
-            double want_sz = (double)(10 + (ri % 10));
+            double want_sz = 0.75 * (10 + ri % 10); /* points */
             if (av.vt != VT_R8 || fabs(av.dblVal - want_sz) > 0.01) {
                 fprintf(stderr, "Run %d FontSize mismatch\n", ri); VariantClear(&av); goto done;
             }

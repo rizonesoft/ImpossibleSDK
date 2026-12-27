@@ -582,6 +582,7 @@ static bool font_init_face_impl(im_font *font, const uint8_t *data, size_t size,
         else if (tag == mk_tag('a', 'v', 'a', 'r')) { font->avar_off = off; font->avar_len = len; }
         else if (tag == mk_tag('g', 'v', 'a', 'r')) { font->gvar_off = off; font->gvar_len = len; }
         else if (tag == mk_tag('H', 'V', 'A', 'R')) { font->hvar_off = off; font->hvar_len = len; }
+        else if (tag == mk_tag('n', 'a', 'm', 'e')) { font->name_off = off; font->name_len = len; }
     }
 
     /* Validate head */

@@ -1,5 +1,6 @@
 /* Impossible SDK: Windows UI Automation Text, Text2, and TextEdit pattern providers over ui/peer.h. Tier 1. */
 #include "uia_internal.h"
+#include "breaks.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -122,141 +123,30 @@ static uint32_t prev_char(const char *s, uint32_t len, uint32_t pos) {
     return pos;
 }
 
-static uint32_t decode_utf8_at(const char *s, uint32_t len, uint32_t pos, uint32_t *out_next) {
-    if (pos >= len) { if (out_next) *out_next = len; return 0u; }
-    unsigned char b0 = (unsigned char)s[pos];
-    uint32_t cp = b0;
-    uint32_t adv = 1u;
-    if (b0 < 0x80u) {
-        cp = b0;
-    } else if ((b0 & 0xE0u) == 0xC0u && pos + 1u < len && is_utf8_cont((unsigned char)s[pos + 1u])) {
-        cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu);
-        adv = 2u;
-    } else if ((b0 & 0xF0u) == 0xE0u && pos + 2u < len &&
-               is_utf8_cont((unsigned char)s[pos + 1u]) && is_utf8_cont((unsigned char)s[pos + 2u])) {
-        cp = ((uint32_t)(b0 & 0x0Fu) << 12) |
-             ((uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu) << 6) |
-             (uint32_t)((unsigned char)s[pos + 2u] & 0x3Fu);
-        adv = 3u;
-    } else if ((b0 & 0xF8u) == 0xF0u && pos + 3u < len &&
-               is_utf8_cont((unsigned char)s[pos + 1u]) &&
-               is_utf8_cont((unsigned char)s[pos + 2u]) &&
-               is_utf8_cont((unsigned char)s[pos + 3u])) {
-        cp = ((uint32_t)(b0 & 0x07u) << 18) |
-             ((uint32_t)((unsigned char)s[pos + 1u] & 0x3Fu) << 12) |
-             ((uint32_t)((unsigned char)s[pos + 2u] & 0x3Fu) << 6) |
-             (uint32_t)((unsigned char)s[pos + 3u] & 0x3Fu);
-        adv = 4u;
-    } else {
-        while (pos + adv < len && is_utf8_cont((unsigned char)s[pos + adv])) adv++;
-        cp = 0xFFFDu;
-    }
-    if (out_next) *out_next = pos + adv;
-    return cp;
-}
-
-static bool is_horiz_space(uint32_t cp) {
-    return cp == ' ' || cp == '\t' || cp == '\v' || cp == '\f' ||
-           cp == 0x00A0u || cp == 0x1680u || (cp >= 0x2000u && cp <= 0x200Au) ||
-           cp == 0x202Fu || cp == 0x205Fu || cp == 0x3000u || cp == 0xFEFFu;
-}
-
-static bool is_line_break_cp(uint32_t cp) {
-    return cp == '\r' || cp == '\n' || cp == 0x2028u || cp == 0x2029u;
-}
-
-static bool is_word_cp(uint32_t cp) {
-    if (cp >= 0x80u) return !is_horiz_space(cp) && !is_line_break_cp(cp);
-    return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
-}
-
-static uint32_t prev_line_start(const char *s, uint32_t len, uint32_t pos) {
-    uint32_t cur = clamp_char_boundary(s, len, pos);
-    while (cur > 0u) {
-        uint32_t p = prev_char(s, len, cur);
-        uint32_t cp = decode_utf8_at(s, len, p, NULL);
-        if (is_line_break_cp(cp)) break;
-        cur = p;
-    }
-    return cur;
-}
-
-/* Partition [0, len) into UIA word spans: each word or punctuation run absorbs its trailing horizontal
-   spaces (ASCII and Unicode) without crossing line breaks; CRLF and line breaks form single spans. */
+/* The word around a place, as WinUI gives it and as Ctrl with an arrow goes: with the spaces after it, and a line end by itself. */
 static void enclosing_word(const char *s, uint32_t len, uint32_t pos, uint32_t *out_s, uint32_t *out_e) {
     pos = clamp_char_boundary(s, len, pos);
-    if (len == 0u) { *out_s = 0u; *out_e = 0u; return; }
     if (pos == len) pos = prev_char(s, len, len);
-    /* Treat CRLF as one indivisible line break when positioned on LF. */
-    if (s[pos] == '\n' && pos > 0u && s[pos - 1u] == '\r') {
-        *out_s = pos - 1u;
-        *out_e = pos + 1u;
-        return;
-    }
-    uint32_t cur_cp = decode_utf8_at(s, len, pos, NULL);
-    if (is_line_break_cp(cur_cp)) {
-        uint32_t nxt = 0u;
-        (void)decode_utf8_at(s, len, pos, &nxt);
-        if (cur_cp == '\r' && pos + 1u < len && s[pos + 1u] == '\n') nxt = pos + 2u;
-        *out_s = pos;
-        *out_e = nxt;
-        return;
-    }
+    *out_s = len ? (uint32_t)im_breaks_prev_word(s, len, next_char(s, len, pos)) : 0u;
+    *out_e = (uint32_t)im_breaks_next_word(s, len, pos);
+}
 
-    uint32_t line_start = prev_line_start(s, len, pos);
-    uint32_t cur = line_start;
-    while (cur < len) {
-        uint32_t span_s = cur;
-        uint32_t nxt = cur;
-        uint32_t cp = decode_utf8_at(s, len, cur, &nxt);
-        if (is_line_break_cp(cp)) {
-            if (cp == '\r' && cur + 1u < len && s[cur + 1u] == '\n') cur += 2u;
-            else cur = nxt;
-        } else if (is_horiz_space(cp)) {
-            while (cur < len) {
-                uint32_t n2 = cur;
-                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
-                if (!is_horiz_space(c2)) break;
-                cur = n2;
-            }
-        } else {
-            bool want_word = is_word_cp(cp);
-            while (cur < len) {
-                uint32_t n2 = cur;
-                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
-                if (is_line_break_cp(c2) || is_horiz_space(c2)) break;
-                if (is_word_cp(c2) != want_word) break;
-                cur = n2;
-            }
-            /* Include trailing horizontal spaces in the preceding word/token span. */
-            while (cur < len) {
-                uint32_t n2 = cur;
-                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);
-                if (!is_horiz_space(c2)) break;
-                cur = n2;
-            }
-        }
-        if (pos >= span_s && pos < cur) {
-            *out_s = span_s;
-            *out_e = cur;
-            return;
-        }
-    }
-    *out_s = pos;
-    *out_e = next_char(s, len, pos);
+/* Behind the line end at pos, whichever of \r, \n and both together it is; pos itself when none stands there. */
+static uint32_t after_line_end(const char *s, uint32_t len, uint32_t pos) {
+    if (pos < len && s[pos] == '\r') return pos + (pos + 1u < len && s[pos + 1u] == '\n' ? 2u : 1u);
+    return pos < len && s[pos] == '\n' ? pos + 1u : pos;
 }
 
 static void enclosing_paragraph(const char *s, uint32_t len, uint32_t pos, uint32_t *out_s, uint32_t *out_e) {
     pos = clamp_char_boundary(s, len, pos);
-    if (len == 0u) { *out_s = 0u; *out_e = 0u; return; }
-    if (pos == len && pos > 0u && s[pos - 1u] != '\n') pos--;
+    if (pos == len && pos > 0u && s[pos - 1u] != '\n' && s[pos - 1u] != '\r') pos--;
     uint32_t st = pos;
-    while (st > 0u && s[st - 1u] != '\n') st--;
+    if (st > 0u && st < len && s[st] == '\n' && s[st - 1u] == '\r') st--;
+    while (st > 0u && s[st - 1u] != '\n' && s[st - 1u] != '\r') st--;
     uint32_t en = pos;
-    while (en < len && s[en] != '\n') en++;
-    if (en < len && s[en] == '\n') en++;
+    while (en < len && s[en] != '\n' && s[en] != '\r') en++;
     *out_s = st;
-    *out_e = en;
+    *out_e = after_line_end(s, len, en);
 }
 
 static void enclosing_line(im_peer_tree *tree, im_peer_id peer, const char *s, uint32_t len, uint32_t pos,
@@ -419,6 +309,27 @@ static void link_dest_range(const im_peer_text_run *run, uint32_t doc_len, uint3
     *out_e = de;
 }
 
+/* A client counts the size of letters in points, 72 to the inch. */
+static double points_of(im_fixed size) { return im_uia_fixed_to_double(size) * 0.75; }
+
+/* What no text of the kit has: a client hears "none" of it, as WinUI says, instead of "not known". */
+static bool plain_attr(TEXTATTRIBUTEID attr_id, VARTYPE *type) {
+    switch (attr_id) {
+    case UIA_AnimationStyleAttributeId:
+    case UIA_BulletStyleAttributeId:
+    case UIA_CapStyleAttributeId:
+    case UIA_OutlineStylesAttributeId:
+    case UIA_StrikethroughStyleAttributeId: *type = VT_I4; return true;
+    case UIA_IndentationFirstLineAttributeId:
+    case UIA_IndentationLeadingAttributeId:
+    case UIA_IndentationTrailingAttributeId: *type = VT_R8; return true;
+    case UIA_IsHiddenAttributeId:
+    case UIA_IsSubscriptAttributeId:
+    case UIA_IsSuperscriptAttributeId: *type = VT_BOOL; return true;
+    default: return false;
+    }
+}
+
 static bool runs_same_attr(const im_peer_text_run *a, const im_peer_text_run *b, uint32_t doc_len, TEXTATTRIBUTEID attr_id) {
     switch (attr_id) {
     case UIA_FontNameAttributeId:
@@ -448,8 +359,12 @@ static bool runs_same_attr(const im_peer_text_run *a, const im_peer_text_run *b,
     }
     case UIA_AnnotationTypesAttributeId:
         return (a->is_spelling_error != false) == (b->is_spelling_error != false);
-    default:
-        return false;
+    case UIA_HorizontalTextAlignmentAttributeId:
+        return a->alignment == b->alignment;
+    default: {
+        VARTYPE type;
+        return plain_attr(attr_id, &type);
+    }
     }
 }
 
@@ -467,7 +382,7 @@ static HRESULT fill_run_attr(const im_uia_api *api, im_uia_provider *prov, uint3
     }
     case UIA_FontSizeAttributeId:
         out_val->vt = VT_R8;
-        out_val->dblVal = im_uia_fixed_to_double(run->font_size);
+        out_val->dblVal = points_of(run->font_size);
         return S_OK;
     case UIA_FontWeightAttributeId:
         out_val->vt = VT_I4;
@@ -521,8 +436,17 @@ static HRESULT fill_run_attr(const im_uia_api *api, im_uia_provider *prov, uint3
         out_val->parray = sa;
         return S_OK;
     }
-    default:
-        return set_reserved_attr(api, false, out_val);
+    case UIA_HorizontalTextAlignmentAttributeId:
+        out_val->vt = VT_I4;
+        out_val->lVal = (LONG)run->alignment;
+        return S_OK;
+    default: {
+        VARTYPE type;
+        if (!plain_attr(attr_id, &type)) return set_reserved_attr(api, false, out_val);
+        *out_val = (VARIANT){0};
+        out_val->vt = type;
+        return S_OK;
+    }
     }
 }
 
@@ -538,9 +462,12 @@ static bool attr_supported(TEXTATTRIBUTEID attr_id) {
     case UIA_UnderlineStyleAttributeId:
     case UIA_AnnotationTypesAttributeId:
     case UIA_IsReadOnlyAttributeId:
+    case UIA_HorizontalTextAlignmentAttributeId:
         return true;
-    default:
-        return false;
+    default: {
+        VARTYPE type;
+        return plain_attr(attr_id, &type);
+    }
     }
 }
 
@@ -558,7 +485,7 @@ static bool variant_matches_run(im_uia_provider *prov, uint32_t doc_len,
         return eq;
     }
     case UIA_FontSizeAttributeId:
-        return val->vt == VT_R8 && im_uia_fixed_to_double(run->font_size) == val->dblVal;
+        return val->vt == VT_R8 && points_of(run->font_size) == val->dblVal;
     case UIA_FontWeightAttributeId:
         return val->vt == VT_I4 && (LONG)run->font_weight == val->lVal;
     case UIA_ForegroundColorAttributeId:
@@ -586,8 +513,13 @@ static bool variant_matches_run(im_uia_provider *prov, uint32_t doc_len,
         bool want_spell = (val->vt == VT_I4 && val->lVal == AnnotationType_SpellingError);
         return want_spell && run->is_spelling_error;
     }
-    default:
-        return false;
+    case UIA_HorizontalTextAlignmentAttributeId:
+        return val->vt == VT_I4 && (LONG)run->alignment == val->lVal;
+    default: {
+        VARTYPE type;
+        if (!plain_attr(attr_id, &type) || val->vt != type) return false;
+        return type == VT_R8 ? val->dblVal == 0.0 : type == VT_BOOL ? val->boolVal == VARIANT_FALSE : val->lVal == 0;
+    }
     }
 }
 
@@ -979,6 +911,17 @@ typedef struct rng_rects_arg {
     SAFEARRAY **out;
 } rng_rects_arg;
 
+static double nearest(double v) { return (double)(LONG)(v < 0.0 ? v - 0.5 : v + 0.5); }
+
+/* A client's frame around text lies on whole pixels, each edge on the nearest one, as WinUI gives it: UI Automation itself would cut the fractions off. */
+static void whole_pixels(struct UiaRect *r) {
+    const double left = nearest(r->left), top = nearest(r->top);
+    r->width = nearest(r->left + r->width) - left;
+    r->height = nearest(r->top + r->height) - top;
+    r->left = left;
+    r->top = top;
+}
+
 static HRESULT ui_rng_get_rects(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     im_peer_info info;
     HRESULT hr = check_text_access(b, prov, &info);
@@ -1015,6 +958,7 @@ static HRESULT ui_rng_get_rects(im_uia_bridge *b, im_uia_provider *prov, void *r
     for (uint32_t i = 0u; i < cnt; i++) {
         struct UiaRect ur;
         im_uia_dip_rect_to_screen(b, rects[i], &ur);
+        whole_pixels(&ur);
         double vals[4] = { ur.left, ur.top, ur.width, ur.height };
         for (int k = 0; k < 4; k++) {
             LONG idx = (LONG)(i * 4u + (uint32_t)k);

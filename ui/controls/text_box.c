@@ -410,14 +410,14 @@ static bool im_state_common(im_text_box *tb, uint32_t now_ms) {
 }
 
 static void raise(im_text_box *tb, im_peer_event_kind kind, im_peer_property property) {
-    if (tb->quiet || !has_peer(tb)) return;
+    if (tb->quiet == kind || !has_peer(tb)) return;
     const im_peer_event ev = {.kind = kind, .peer = tb->peer_id, .property = property};
     (void)im_peer_raise_event(tb->peer_tree, &ev);
 }
 
 /* The text changed, by an input method when `how` says so: a client is given the text that it shows or has brought in. */
 static void raise_text(im_text_box *tb, im_peer_text_edit_kind how, const char *text, uint32_t len) {
-    if (tb->quiet || !has_peer(tb)) return;
+    if (!has_peer(tb)) return;
     const im_peer_event ev = {.kind = IM_PEER_EVENT_TEXT_CHANGED, .peer = tb->peer_id, .text_edit_kind = how, .new_text = len ? text : "", .new_text_len = len};
     (void)im_peer_raise_event(tb->peer_tree, &ev);
 }
@@ -494,13 +494,14 @@ static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t
         *alive = still_there(tb, &w);
         return true;
     }
-    if (text) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
+    /* In the order in which WinUI tells them: the selection, the text and its value. */
+    if (selection) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
     if (text && !w.gone) {
         const uint32_t from = was.anchor < was.active ? was.anchor : was.active, to = tb->edit.active;
         const bool composed = was.composed && from < to;
         raise_text(tb, was.composed ? IM_PEER_TEXT_EDIT_COMPOSITION_FINALIZED : IM_PEER_TEXT_EDIT_NONE, composed ? tb->edit.text + from : NULL, composed ? to - from : 0u);
     }
-    if (selection && !w.gone) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
+    if (text && !w.gone) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
     *alive = still_there(tb, &w);
     if (*alive && selection) *alive = call(tb, tb->on_selection); /* before the text, as a real TextBox tells it */
     if (*alive && text) *alive = call(tb, tb->on_text);
@@ -1614,6 +1615,7 @@ void im_text_box_attach_node(im_text_box *tb, im_node *node, const im_palette *w
 void im_text_box_set_font(im_text_box *tb, const im_font *font, im_fixed size) {
     if (!tb) return;
     tb->font = font;
+    (void)im_font_family(font, tb->family, sizeof tb->family);
     tb->font_size = size > 0 ? size : own_font_size(tb);
     if (!font && tb->para_valid) {
         im_paragraph_destroy(&tb->para);
@@ -2170,8 +2172,8 @@ static im_peer_result peer_set_value(im_peer_tree *tree, im_peer_id peer, IM_CON
     if (len > IM_EDIT_LONGEST) return IM_PEER_ERR_NO_MEMORY;
     if (!im_edit_is_text(utf8, len)) return IM_PEER_ERR_INVALID;
     if (tb->edit.max_length && im_edit_units(utf8, len) > tb->edit.max_length) return IM_PEER_ERR_OUT_OF_RANGE;
-    const bool was = tb->quiet;
-    tb->quiet = true; /* the tree raises the change itself */
+    const im_peer_event_kind was = tb->quiet;
+    tb->quiet = IM_PEER_EVENT_PROPERTY_CHANGED; /* of the value the tree tells itself */
     const im_edit_result result = put_text(tb, utf8, len, tb->blink.last_activity_ms);
     if (im_peer_is_alive(tree, peer)) tb->quiet = was;
     /* What the program's own rule put there instead stands for what the client asked. */
@@ -2193,8 +2195,8 @@ static im_peer_result peer_select(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     if (!tb) return IM_PEER_ERR_INVALID;
     if (!usable(tb)) return IM_PEER_ERR_DISABLED;
     if (start > tb->edit.len || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
-    const bool was = tb->quiet;
-    tb->quiet = true;
+    const im_peer_event_kind was = tb->quiet;
+    tb->quiet = IM_PEER_EVENT_TEXT_SELECTION_CHANGED;
     im_text_box_select(tb, start, end);
     if (im_peer_is_alive(tree, peer)) tb->quiet = was;
     return IM_PEER_OK;
@@ -2218,11 +2220,12 @@ static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     (void)peer;
     const im_text_box *tb = ctx;
     if (!tb || !count) return IM_PEER_ERR_INVALID;
-    *count = tb->edit.len ? 1u : 0u;
-    if (!*count || !runs) return IM_PEER_OK;
+    *count = 1u; /* an empty text has the look that the first letter will have */
+    if (!runs) return IM_PEER_OK;
     if (!cap) return IM_PEER_ERR_OUT_OF_RANGE;
     const im_palette palette = own_palette(tb);
-    runs[0] = (im_peer_text_run){.end = tb->edit.len, .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
+    runs[0] = (im_peer_text_run){.end = tb->edit.len, .font_name = tb->family, .alignment = tb->flow_rtl ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT, .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
+        .background_argb = im_brush_over(&palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, IM_ONE),
         .foreground_argb = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", tb->blink.last_activity_ms,
                                                          im_brush_over(&palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, IM_ONE))};
     return IM_PEER_OK;
@@ -2238,6 +2241,13 @@ static im_peer_result peer_line(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     *start = edited_at(tb, *start);
     *end = edited_at(tb, *end);
     return IM_PEER_OK;
+}
+
+/* How wide a space is in the text, in pixels. */
+static int64_t space_width(const im_text_box *tb) {
+    im_glyph_metrics space = {0};
+    if (!im_font_glyph_metrics(tb->font, im_font_glyph_index(tb->font, ' '), &space)) return IM_ONE;
+    return im_font_scale_units(tb->font, space.advance_width, scaled(scaled(tb->font_size, tb->text_scale), tb->para_scale));
 }
 
 static im_peer_result peer_rects(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t start, uint32_t end, im_rect *rects, uint32_t cap, uint32_t *count) {
@@ -2258,6 +2268,14 @@ static im_peer_result peer_rects(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT
     int64_t left, top;
     text_origin(tb, &left, &top);
     for (uint32_t i = 0; ok && i < n; i++) {
+        /* A line end is as wide as a space for a client, so that its frame around an empty line can be seen. */
+        const im_para_line *line = &tb->para.lines[r[i].line_index];
+        if (line->hard_break_after && b.byte_offset > line->byte_end && (line->base_level & 1u ? !i || r[i - 1].line_index != r[i].line_index : i + 1 == n || r[i + 1].line_index != r[i].line_index)) {
+            const int64_t space = space_width(tb);
+            if (a.byte_offset >= line->byte_end || line->byte_start == line->byte_end) r[i].width = 0;
+            if (line->base_level & 1u) r[i].x -= space;
+            r[i].width += space;
+        }
         im_rect at = {fit(to_dip(tb, r[i].x + left)), fit(to_dip(tb, r[i].y + top)), fit(to_dip(tb, r[i].x + left + r[i].width)), fit(to_dip(tb, r[i].y + top + r[i].height))};
         /* What is scrolled away has no place on the screen. */
         at = (im_rect){at.left > seen.left ? at.left : seen.left, at.top > seen.top ? at.top : seen.top, at.right < seen.right ? at.right : seen.right,
@@ -2278,6 +2296,7 @@ static im_peer_result peer_from_point(im_peer_tree *tree, im_peer_id peer, IM_CO
     const im_text_box *tb = placed(ctx);
     if (!tb || !at || !hit(tb, x, y, &pos, &character)) return IM_PEER_ERR_INVALID;
     *at = edited_at(tb, pos.byte_offset);
+    if (*at < tb->edit.len && tb->edit.text[*at] == '\n') ++*at; /* past the last letter of a line WinUI gives the place behind its line end */
     return IM_PEER_OK;
 }
 

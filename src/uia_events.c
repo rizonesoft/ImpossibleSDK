@@ -30,6 +30,16 @@ static void free_variant_owned(const im_uia_api *api, VARIANT *v) {
     v->vt = VT_EMPTY;
 }
 
+/* The value of a control as it is now; NULL without memory. */
+static BSTR value_now(im_peer_tree *tree, im_peer_id peer) {
+    size_t len = 0;
+    if (im_peer_get_value(tree, peer, NULL, 0, &len) != IM_PEER_OK) return NULL;
+    char *text = HeapAlloc(GetProcessHeap(), 0, len + 1);
+    BSTR value = text && im_peer_get_value(tree, peer, text, len + 1, &len) == IM_PEER_OK ? im_uia_utf8_to_bstr(text, len) : NULL;
+    if (text) HeapFree(GetProcessHeap(), 0, text);
+    return value;
+}
+
 static PROPERTYID peer_prop_to_uia(im_peer_property p) {
     switch (p) {
     case IM_PEER_PROP_NAME:               return UIA_NamePropertyId;
@@ -232,7 +242,11 @@ void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEX
             old_v.bstrVal = im_uia_utf8_to_bstr(ev->old_text, ev->old_text_len);
             if (old_v.bstrVal) old_v.vt = VT_BSTR;
             else ok = false;
-            if (ok) {
+            if (ok && ev->property == IM_PEER_PROP_VALUE && !ev->new_text) { /* a control that only says that its value is another one */
+                new_v.bstrVal = value_now(tree, target);
+                if (new_v.bstrVal) new_v.vt = VT_BSTR;
+                else ok = false;
+            } else if (ok) {
                 new_v.bstrVal = im_uia_utf8_to_bstr(ev->new_text, ev->new_text_len);
                 if (new_v.bstrVal) new_v.vt = VT_BSTR;
                 else ok = false;

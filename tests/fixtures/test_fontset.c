@@ -792,8 +792,24 @@ static int cmd_check_localized_names(const wchar_t *loc_dir, im_allocator alloc)
         return 1;
     }
 
+    /* 3. A font that is open says its family, a long one cut to fit. */
+    static const char k_said[4][12] = { "Caf\xC3\xA9", "LLLLLLLLLLL", "LLLLLLLLLLL", "Selawik" };
+    bool named = true;
+    for (uint32_t i = 0; i < 4u; i++) {
+        im_font font;
+        char said[12], small[5];
+        size_t len = 0;
+        while (k_said[i][len]) len++;
+        named = named && im_font_init(&font, bufs[i], sizes[i]) && im_font_family(&font, said, sizeof said) == len && !memcmp(said, k_said[i], len + 1u) &&
+                im_font_family(&font, small, sizeof small) == (i ? 4u : 3u) && !memcmp(small, k_said[i], i ? 4u : 3u) && im_font_family(NULL, small, sizeof small) == 0u && !small[0];
+    }
+
     for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
     im_fontset_destroy(&fs);
+    if (!named) {
+        write_str(STD_ERROR_HANDLE, "FAIL: an open font did not say its family\n");
+        return 1;
+    }
     write_str(STD_OUTPUT_HANDLE, "LOCALIZED_NAMES=OK\n");
     return 0;
 }

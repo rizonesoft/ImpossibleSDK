@@ -236,6 +236,16 @@ static bool fs_read_name_id(const uint8_t *data, uint32_t name_off, uint32_t nam
     return dst[0] != '\0';
 }
 
+size_t im_font_family(const im_font *font, char *out, size_t cap) {
+    static const uint16_t ids[] = {21u, 16u, 1u}; /* the WWS family, the typographic one, the one of the four styles */
+    if (!out || !cap) return 0u;
+    out[0] = '\0';
+    for (size_t i = 0; font && font->name_len && i < sizeof ids / sizeof *ids; i++)
+        if (fs_read_name_id(font->data, (uint32_t)font->name_off, (uint32_t)font->name_len, ids[i], out, cap)) return str_len_max(out, cap);
+    out[0] = '\0';
+    return 0u;
+}
+
 uint32_t im_fontset_face_count(const uint8_t *data, size_t size) {
     uint32_t off = 0u, count = 0u;
     if (!fs_get_sfnt_offset(data, size, 0u, &off, &count)) return 0u;

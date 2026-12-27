@@ -157,7 +157,8 @@ struct im_text_box {
     bool told;                 /* the host knows that the box takes text, and these two */
     im_text_scope told_scope;
     im_rect told_caret;
-    bool quiet;                /* a client of automation is told by the tree itself */
+    im_peer_event_kind quiet;  /* what the tree itself tells a client of automation, while it asks the box for it */
+    char family[64];           /* the name of the font, for a client that asks */
 };
 
 /* Return the compiled WinUI template key in im_templates[] ("DefaultTextBoxStyle"). */
