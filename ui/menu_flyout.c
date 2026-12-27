@@ -404,7 +404,7 @@ typedef struct opening {
 } opening;
 
 static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t count, im_rect anchor,
-                       size_t d, im_peer_id owner, const opening *by);
+                       size_t d, size_t owner_index, im_peer_id owner, const opening *by);
 
 static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT void *ctx) {
     im_menu_level *level = ctx;
@@ -429,7 +429,7 @@ static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT v
         }
         im_rect anchor;
         bool ok = submenu_anchor(level, index, &anchor) &&
-                  open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer,NULL);
+                  open_level(f,source->children,source->count,anchor,level->depth+1,index,menu->rows[index].peer,NULL);
         if (!ok && f->depth > level->depth && f->levels[level->depth] == level)
             (void)settle_flyout(f, level->depth, false);
         return ok;
@@ -469,9 +469,10 @@ static void paint_level(im_surface *s, im_rect bounds, im_fixed progress, IM_CON
 }
 
 static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t count, im_rect anchor,
-                       size_t d, im_peer_id owner, const opening *by) {
+                       size_t d, size_t owner_index, im_peer_id owner, const opening *by) {
     if (d >= IM_POPUP_MAX_OPEN || !source || !count || count > IM_MENU_MAX_TREE_ITEMS ||
         count > SIZE_MAX/sizeof(im_menu_row) || count > SIZE_MAX/sizeof(im_menu_item)) return false;
+    im_popup_id parent_popup = d ? f->levels[d - 1]->popup : IM_POPUP_NONE;
     im_allocator a = f->options.alloc;
     im_menu_level *old = d < f->depth ? f->levels[d] : NULL;
     im_popup_id previous = old ? old->popup : IM_POPUP_NONE;
@@ -500,6 +501,13 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
             again = true;
         }
         if (!again) break;
+    }
+    if (d > 0) {
+        if (f->depth < d || f->levels[d - 1]->popup != parent_popup ||
+            owner_index >= f->levels[d - 1]->count ||
+            f->levels[d - 1]->menu.items[owner_index].disabled ||
+            !submenu_anchor(f->levels[d - 1], owner_index, &anchor))
+            goto fail;
     }
     im_menu *m = &level->menu;
     /* A submenu looks like the menu it opens from, whatever the application has set for the next opening since. */
@@ -541,6 +549,21 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level,
         .palette=&m->options.palette,.fallback_light=options.fallback_light,.fallback_dark=options.fallback_dark
     };
+    if (d > 0) {
+        im_rect fresh;
+        if (f->depth < d || f->levels[d - 1]->popup != parent_popup ||
+            owner_index >= f->levels[d - 1]->count ||
+            f->levels[d - 1]->menu.items[owner_index].disabled ||
+            !submenu_anchor(f->levels[d - 1], owner_index, &fresh))
+            goto fail;
+        if (fresh.left != anchor.left || fresh.top != anchor.top ||
+            fresh.right != anchor.right || fresh.bottom != anchor.bottom) {
+            anchor = fresh;
+            if (!place_level(level, anchor)) goto fail;
+            if (tree && im_menu_sync_peers(m, level->bounds.left, level->bounds.top) != IM_PEER_OK) goto fail;
+            desc.bounds = level->bounds;
+        }
+    }
     if (!im_popup_mgr_open(f->manager,&desc,f->now_ms,&level->popup) ||
         !im_popup_mgr_is_open(f->manager,level->popup)) goto fail;
     if (old) {
@@ -573,7 +596,7 @@ static bool open_by(im_menu_flyout *f, im_rect anchor, uint32_t now_ms, opening 
     ++f->generation;
     f->now_ms = now_ms;
     f->keyed = by.keyboard;
-    bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,IM_PEER_NONE,&by);
+    bool ok = subscribe(f) && open_level(f,f->source,f->count,anchor,0,SIZE_MAX,IM_PEER_NONE,&by);
     if (!ok) unsubscribe(f);
     f->preparing = false;
     return ok;
@@ -618,24 +641,34 @@ bool im_menu_flyout_input(im_menu_flyout *f, const im_input_event *e, im_fixed s
             return im_access_key_is_active(&level->access);
         }
     }
-    if (e->kind == IM_INPUT_KEY_DOWN && !e->key_repeat) {
-        im_key_chord chord = {e->key,e->mods & (IM_INPUT_MOD_SHIFT|IM_INPUT_MOD_CTRL|IM_INPUT_MOD_ALT)};
-        if (chord.modifiers || (chord.key != IM_VK_RETURN && chord.key != IM_VK_SPACE)) {
-            (void)im_accelerator_resolve(&level->accelerators,NULL,chord,e->key_repeat,false);
-            if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
-        }
+    unsigned key_mods = e->mods & (IM_INPUT_MOD_SHIFT | IM_INPUT_MOD_CTRL | IM_INPUT_MOD_ALT);
+    bool plain_activate_key = !key_mods &&
+        ((e->kind == IM_INPUT_KEY_DOWN && (e->key == IM_VK_RETURN || e->key == IM_VK_SPACE)) ||
+         (e->kind == IM_INPUT_TEXT && (e->codepoint == '\r' || e->codepoint == '\n' || e->codepoint == ' ')));
+    if (plain_activate_key && !im_menu_visible_row(&level->menu, level->menu.focus, NULL)) {
+        (void)im_access_key_exit(&level->access);
+        return false;
+    }
+    if (!plain_activate_key && e->kind == IM_INPUT_KEY_DOWN && !e->key_repeat) {
+        im_key_chord chord = {e->key,key_mods};
+        (void)im_accelerator_resolve(&level->accelerators,NULL,chord,e->key_repeat,false);
+        if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
     }
     if ((e->kind == IM_INPUT_KEY_DOWN || e->kind == IM_INPUT_TEXT) && level->access.count &&
         ((e->mods & IM_INPUT_MOD_ALT) || im_access_key_is_active(&level->access))) {
-        uint32_t cp = e->kind == IM_INPUT_TEXT ? e->codepoint : (uint32_t)e->key;
-        if (cp >= 32 && !e->key_repeat) {
-            if (!im_access_key_is_active(&level->access)) (void)im_access_key_enter(&level->access,NULL);
-            im_access_key_result result = im_access_key_on_char(&level->access,cp);
-            if (e->kind == IM_INPUT_KEY_DOWN && (result.handled || level->selected != SIZE_MAX)) level->access_echo = cp;
-            if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
-            if (result.outcome != IM_AK_OUTCOME_NO_MATCH && result.handled) return true;
+        if (plain_activate_key) {
+            (void)im_access_key_exit(&level->access);
+        } else {
+            uint32_t cp = e->kind == IM_INPUT_TEXT ? e->codepoint : (uint32_t)e->key;
+            if (cp >= 32 && !e->key_repeat) {
+                if (!im_access_key_is_active(&level->access)) (void)im_access_key_enter(&level->access,NULL);
+                im_access_key_result result = im_access_key_on_char(&level->access,cp);
+                if (e->kind == IM_INPUT_KEY_DOWN && (result.handled || level->selected != SIZE_MAX)) level->access_echo = cp;
+                if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
+                if (result.outcome != IM_AK_OUTCOME_NO_MATCH && result.handled) return true;
+            }
+            (void)im_access_key_exit(&level->access);
         }
-        (void)im_access_key_exit(&level->access);
     }
     if (e->kind == IM_INPUT_POINTER_DOWN) (void)im_access_key_on_pointer_down(&level->access);
     im_input_event local = *e;

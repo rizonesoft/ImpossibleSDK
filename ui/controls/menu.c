@@ -409,7 +409,10 @@ static bool settle(im_menu *m, bool allow_select) {
         }
         if (allow_select && m->expanded == SIZE_MAX && !m->scrolled && was_disabled && (old_focus != SIZE_MAX || m->keyboard)) {
             size_t next = selectable(m, old_focus, 1);
-            if (next != SIZE_MAX) return focus(m, next, true);
+            if (next != SIZE_MAX) {
+                if (!focus(m, next, true)) return false;
+                return settle(m, false);
+            }
         }
         if (m->expanded == SIZE_MAX && m->tree && m->tree->focused_peer != m->peer &&
             im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK)
@@ -570,6 +573,7 @@ static bool on_key(im_menu *m, const im_input_event *e) {
     }
     uint32_t cp = e->kind == IM_INPUT_TEXT ? e->codepoint : (uint32_t)key;
     if (cp < 32 || (e->mods & IM_INPUT_MOD_CTRL)) return false;
+    if (e->kind == IM_INPUT_TEXT && cp == ' ' && !(e->mods & IM_INPUT_MOD_ALT) && !im_menu_visible_row(m, m->focus, NULL)) return false;
     bool access = (e->mods & IM_INPUT_MOD_ALT) != 0;
     if (!access && (m->options.winui_navigation || e->kind != IM_INPUT_TEXT)) return false;
     size_t index = m->focus;
