@@ -74,6 +74,16 @@ static uint32_t mixed_mark(size_t i) { /* all of them, in no order */
     return MARKS[(i * 7u + i / 12u * 5u + i / 5u) % (sizeof(MARKS) / sizeof(MARKS[0]))];
 }
 
+/* The right order, written down: which mark goes before which, and those above the letter as they were typed from the first Maddah on. */
+static void right_order(const uint32_t *cps, size_t count, uint32_t *want) {
+    size_t placed = 0, maddah = 0;
+    while (maddah < count && cps[maddah] != 0x0653) ++maddah;
+    for (size_t m = 0; m < sizeof(MARKS) / sizeof(MARKS[0]) - 1u; ++m)
+        for (size_t i = 0; i < count; ++i) if (cps[i] == MARKS[m] && (cps[i] != 0x0654 || i < maddah)) want[placed++] = (uint32_t)i;
+    for (size_t i = maddah; i < count; ++i) if (cps[i] == 0x0653 || cps[i] == 0x0654) want[placed++] = (uint32_t)i;
+    assert(placed == count);
+}
+
 typedef struct order_case { const char *what; uint32_t cps[6]; uint32_t want[6]; size_t count; } order_case;
 
 static void test_mark_order(void) {
@@ -85,6 +95,9 @@ static void test_mark_order(void) {
         { "two of a kind keep their order", { 0x0628, 0x0654, 0x06E7 }, { 0, 1, 2 }, 3 },
         { "each letter has its own", { 0x0628, 0x064E, 0x0628, 0x0651 }, { 0, 1, 2, 3 }, 4 },
         { "marks at the beginning", { 0x064E, 0x0651 }, { 1, 0 }, 2 },
+        { "a hamza after a maddah stays behind it", { 0x0628, 0x0653, 0x0654 }, { 0, 1, 2 }, 3 },
+        { "and one before it goes first", { 0x0628, 0x0654, 0x0653, 0x0654, 0x0651 }, { 0, 1, 4, 2, 3 }, 5 },
+        { "a hamza below after a dot below stays behind it", { 0x0628, 0x064E, 0x065C, 0x0655 }, { 0, 1, 2, 3 }, 4 },
         { "Latin marks stay", { 0x0061, 0x0301, 0x0323 }, { 0, 1, 2 }, 3 },
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
@@ -97,15 +110,12 @@ static void test_mark_order(void) {
             }
         }
     }
-    /* A run longer than any word has is put in order too. What is right is written down here: which mark goes before which. */
+    /* A run longer than any word has is put in order too. */
     static uint32_t many[MANY_MARKS], order[MANY_MARKS], want[MANY_MARKS];
     static const size_t lengths[] = { 2, 29, 30, 31, 32, 400, MANY_MARKS };
     for (size_t n = 0; n < sizeof(lengths) / sizeof(lengths[0]); ++n) {
-        size_t placed = 0;
         for (size_t i = 0; i < lengths[n]; ++i) many[i] = mixed_mark(i);
-        for (size_t m = 0; m < sizeof(MARKS) / sizeof(MARKS[0]); ++m)
-            for (size_t i = 0; i < lengths[n]; ++i) if (many[i] == MARKS[m]) want[placed++] = (uint32_t)i;
-        assert(placed == lengths[n]);
+        right_order(many, lengths[n], want);
         im_joining_mark_order(many, lengths[n], order);
         if (memcmp(order, want, lengths[n] * sizeof(order[0]))) {
             printf("%u marks are not in order\n", (unsigned)lengths[n]);
@@ -179,9 +189,8 @@ static void test_marks_in_a_paragraph(const im_font *font) {
         const size_t count = lengths[n];
         char *text[2];
         uint32_t *cps = (uint32_t *)malloc(count * 4u), *order = (uint32_t *)malloc(count * 4u);
-        size_t placed = 0;
         for (size_t i = 0; i < count; ++i) cps[i] = mixed_mark(i);
-        for (size_t m = 0; m < sizeof(MARKS) / sizeof(MARKS[0]); ++m) for (size_t i = 0; i < count; ++i) if (cps[i] == MARKS[m]) order[placed++] = (uint32_t)i;
+        right_order(cps, count, order);
         for (int t = 0; t < 2; ++t) {
             text[t] = (char *)malloc(count * 2u + 4u);
             memcpy(text[t], "\xD8\xA8", 2);
@@ -332,32 +341,49 @@ static void test_broken_bytes(const im_font *font) {
     }
 }
 
-/* Long texts of one kind. Work that grew with the square of the length would take hours here, and the test has minutes. */
-static void test_long(const im_font *font) {
-    static const struct { const char *what, *head, *piece, *tail; uint32_t times; } cases[] = {
-        { "marks", "\xD8\xA8", "\xD9\x8E\xD9\x91", "\xD8\xA8", 100000 },
-        { "joiners", "\xD8\xA8", "\xE2\x80\x8D", "\xD8\xA8", 200000 },
-        { "breaks that show nothing", "\xD8\xA8", "\xE2\x80\x8B", "\xD8\xA8", 200000 },
-        { "one word", "", "\xD8\xA8", "", 200000 },
-        { "one word with vowels", "", "\xD8\xA8\xD9\x8E", "", 100000 },
-        { "broken bytes", "\xD8\xA8", "\x80", "\xD8\xA8", 200000 },
-        { "words of two ways", "", "\xD8\xA8\xD8\xA8 ab 1 ", "", 30000 },
-    };
-    for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
-        const size_t one = strlen(cases[n].piece);
-        char *text = (char *)malloc(one * cases[n].times + 9u);
-        size_t size = strlen(cases[n].head);
-        memcpy(text, cases[n].head, size);
-        for (uint32_t i = 0; i < cases[n].times; ++i, size += one) memcpy(text + size, cases[n].piece, one);
-        memcpy(text + size, cases[n].tail, strlen(cases[n].tail));
-        size += strlen(cases[n].tail);
+/* The seconds that a text of times pieces takes, the best of so many turns. */
+static double seconds_of(const im_font *font, const char *what, const char *head, const char *piece, const char *tail, uint32_t times, int turns) {
+    const size_t one = strlen(piece);
+    char *text = (char *)malloc(one * times + 9u);
+    size_t size = strlen(head);
+    double best = 1e9;
+    memcpy(text, head, size);
+    for (uint32_t i = 0; i < times; ++i, size += one) memcpy(text + size, piece, one);
+    memcpy(text + size, tail, strlen(tail));
+    size += strlen(tail);
+    for (int turn = 0; turn < turns; ++turn) {
         im_paragraph p;
         const clock_t begin = clock();
         build(&p, font, text, size, 200, true);
-        printf("%s: %.2f s, %u lines, %u glyphs\n", cases[n].what, (double)(clock() - begin) / CLOCKS_PER_SEC, (unsigned)p.line_count, (unsigned)p.glyph_count);
-        fflush(stdout);
+        const double took = (double)(clock() - begin) / CLOCKS_PER_SEC;
+        if (took < best) best = took;
+        if (turn == 0) printf("%s: %.2f s, %u lines, %u glyphs\n", what, took, (unsigned)p.line_count, (unsigned)p.glyph_count);
         im_paragraph_destroy(&p);
-        free(text);
+    }
+    fflush(stdout);
+    free(text);
+    return best;
+}
+
+/* Long texts of one kind: one of eight times the length takes eight times as long. Work that grew with the square of the length would take 64 times. */
+static void test_long(const im_font *font) {
+    static const struct { const char *what, *head, *piece, *tail; uint32_t times; } cases[] = {
+        { "marks", "\xD8\xA8", "\xD9\x8E\xD9\x91", "\xD8\xA8", 50000 },
+        { "joiners", "\xD8\xA8", "\xE2\x80\x8D", "\xD8\xA8", 100000 },
+        { "breaks that show nothing", "\xD8\xA8", "\xE2\x80\x8B", "\xD8\xA8", 100000 },
+        { "one word", "", "\xD8\xA8", "", 100000 },
+        { "one word with vowels", "", "\xD8\xA8\xD9\x8E", "", 50000 },
+        { "broken bytes", "\xD8\xA8", "\x80", "\xD8\xA8", 100000 },
+        { "words of two ways", "", "\xD8\xA8\xD8\xA8 ab 1 ", "", 15000 },
+        { "words of two letters", "", "\xD8\xA8\xD8\xA8 ", "", 20000 },
+        { "Latin words", "", "wide ", "", 20000 },
+        { "Latin words with marks", "", "e\xCC\x81" "e\xCC\x81 ", "", 15000 },
+    };
+    for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
+        const double part = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times / 8u, 3);
+        double whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 1);
+        if (whole >= 24. * part + .1) whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 2); /* another program took the time */
+        MUST(whole < 24. * part + .1, "%s: %.3f s for an eighth and %.3f s for the whole", cases[n].what, part, whole);
     }
 }
 
@@ -428,6 +454,16 @@ int main(int argc, char **argv) {
         }
         im_paragraph p;
         if (count && !im_paragraph_build(&p, al, line, n, runs, count, &style)) return 4;
+        if (count) { /* whatever the tables of the font say, no letter is gone: each byte stands in a glyph */
+            bool *seen = (bool *)calloc(n + 1u, sizeof(bool));
+            for (uint32_t i = 0; i < p.glyph_count; ++i)
+                for (uint32_t k = 0; k < p.glyphs[i].byte_len; ++k) seen[p.glyphs[i].byte_offset + k] = true;
+            for (size_t at = 0; at < n; ++at) {
+                const bool soft = (at < n && !memcmp(line + at, "\xC2\xAD", at + 1u < n ? 2u : 1u)) || (at > 0 && !memcmp(line + at - 1u, "\xC2\xAD", 2u));
+                MUST(seen[at] || line[at] == ' ' || soft, "byte %u has no glyph", (unsigned)at);
+            }
+            free(seen);
+        }
         for (uint32_t l = 0; count && justified && l < p.line_count; ++l) {
             for (uint32_t i = 0; i < p.lines[l].glyph_count; ++i) {
                 const im_para_glyph *g = &p.glyphs[p.lines[l].glyph_start + i];

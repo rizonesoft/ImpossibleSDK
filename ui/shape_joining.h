@@ -26,7 +26,8 @@ enum {
 bool im_joining_forms(const uint32_t *cps, size_t count, uint32_t before, uint32_t after, uint8_t *forms);
 
 /* Write in order the places of the count codepoints of one text in the order a font expects them: within each run of marks
-   after a letter, a Shadda goes before the vowels, and a Hamza that sits on the letter before both (UTR #53).
+   after a letter, a Shadda goes before the vowels, and a Hamza that sits on the letter before both, unless another mark of its own height was written
+   before it (UAX #53).
    Every other codepoint keeps its place. */
 void im_joining_mark_order(const uint32_t *cps, size_t count, uint32_t *order);
 

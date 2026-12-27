@@ -56,7 +56,7 @@ bool im_joining_forms(const uint32_t *cps, size_t count, uint32_t before, uint32
     return any;
 }
 
-/* The marks that belong to the letter itself and go before every other of their class (UTR #53). */
+/* The marks that belong to the letter itself: they go before all others, unless one of their own class was written before them (UAX #53). */
 static bool is_of_the_letter(uint32_t cp) {
     switch (cp) {
         case 0x0654u: case 0x0655u: case 0x0658u: case 0x06DCu: case 0x06E3u: case 0x06E7u: case 0x06E8u:
@@ -65,10 +65,18 @@ static bool is_of_the_letter(uint32_t cp) {
     }
 }
 
-/* Where a mark goes among the marks of one letter: a lower number is nearer to the letter, equal ones keep their order. */
-static uint32_t mark_rank(uint32_t cp, uint8_t ccc) {
+/* What was written on the letter before a mark: another mark below it, or above it, that does not belong to the letter itself. */
+typedef struct marks_seen { bool below, above; } marks_seen;
+
+/* Where a mark goes among the marks of one letter: a lower number is nearer to the letter, equal ones keep their order. Ask in the order of the text. */
+static uint32_t mark_rank(uint32_t cp, marks_seen *seen) {
+    uint8_t ccc = im_unicode_ccc(cp);
     if (ccc == 33u) return 2u;                          /* Shadda */
-    if (is_of_the_letter(cp)) return ccc == 220u ? 0u : 1u;
+    if (ccc == 220u || ccc == 230u) {
+        bool *other = ccc == 220u ? &seen->below : &seen->above;
+        if (!*other && is_of_the_letter(cp)) return ccc == 220u ? 0u : 1u;
+        *other = true;
+    }
     return 2u + (uint32_t)ccc;
 }
 
@@ -88,23 +96,29 @@ void im_joining_mark_order(const uint32_t *cps, size_t count, uint32_t *order) {
         if (arabic && end - i > 30u) {
             /* No word has that many marks on one letter, but a text may: they are counted by rank, so that the time stays in step. */
             uint32_t next[2u + 256u] = { 0 };
-            for (size_t k = i; k < end; ++k) ++next[mark_rank(cps[k], im_unicode_ccc(cps[k]))];
+            marks_seen seen = { 0 };
+            for (size_t k = i; k < end; ++k) ++next[mark_rank(cps[k], &seen)];
             uint32_t at = (uint32_t)i;
             for (size_t r = 0u; r < sizeof(next) / sizeof(next[0]); ++r) {
                 uint32_t many = next[r];
                 next[r] = at;
                 at += many;
             }
-            for (size_t k = i; k < end; ++k) order[next[mark_rank(cps[k], im_unicode_ccc(cps[k]))]++] = (uint32_t)k;
+            seen = (marks_seen){ 0 };
+            for (size_t k = i; k < end; ++k) order[next[mark_rank(cps[k], &seen)]++] = (uint32_t)k;
         } else if (arabic) {
-            for (size_t k = i + 1u; k < end; ++k) {
-                uint32_t at = order[k], rank = mark_rank(cps[at], im_unicode_ccc(cps[at]));
+            uint32_t ranks[30];
+            marks_seen seen = { 0 };
+            for (size_t k = i; k < end; ++k) {
+                uint32_t rank = mark_rank(cps[k], &seen);
                 size_t j = k;
-                while (j > i && mark_rank(cps[order[j - 1u]], im_unicode_ccc(cps[order[j - 1u]])) > rank) {
+                while (j > i && ranks[j - 1u - i] > rank) {
                     order[j] = order[j - 1u];
+                    ranks[j - i] = ranks[j - 1u - i];
                     --j;
                 }
-                order[j] = at;
+                order[j] = (uint32_t)k;
+                ranks[j - i] = rank;
             }
         }
         i = end;

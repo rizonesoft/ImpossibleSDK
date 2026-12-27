@@ -86,6 +86,9 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
                    const im_opentype_feature *features, uint32_t feature_count,
                    im_allocator alloc, im_gsub_buffer *buf);
 
+/* Does the font join letters: has its GSUB table a feature for the first, the middle or the last letter of a word? */
+bool im_gsub_joins(const im_font *font);
+
 /* Compute the horizontal caret offset (16.16 px from glyph origin) for interior component_index (1..component_count-1)
    of a ligature glyph using GDEF LigCaretList when present, falling back to equal division of glyph_advance. */
 bool im_gsub_ligature_caret_x(const im_font *font, uint16_t glyph_id, im_fixed size_px,

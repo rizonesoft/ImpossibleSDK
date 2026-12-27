@@ -341,6 +341,18 @@ typedef struct gsub_ctx {
     bool oom;
 } gsub_ctx;
 
+/* Is it a glyph of the font? A damaged table may name one that is not: such a substitution is left out, and the letter stays. */
+static bool is_glyph(const gsub_ctx *ctx, uint32_t gid) { return gid < ctx->font->metrics.num_glyphs; }
+
+/* The same for the count glyphs whose numbers stand at off, which the caller has found inside of the table. */
+static bool are_glyphs(const gsub_ctx *ctx, size_t off, uint16_t count) {
+    for (uint16_t i = 0u; i < count; i++) {
+        uint16_t gid = 0u;
+        if (!rd_u16(ctx->d, ctx->gsub_end, off + (size_t)i * 2u, &gid) || !is_glyph(ctx, gid)) return false;
+    }
+    return true;
+}
+
 static uint16_t alloc_lig_id(gsub_ctx *ctx) {
     ctx->next_lig_id = (uint16_t)(ctx->next_lig_id + 1u);
     if (ctx->next_lig_id == 0u) ctx->next_lig_id = 1u;
@@ -430,14 +442,16 @@ static bool apply_single(gsub_ctx *ctx, size_t sub_off, size_t pos, size_t *out_
     if (fmt == 1u) {
         int16_t delta = 0;
         if (!rd_i16(d, end, sub_off + 4u, &delta)) return false;
-        ctx->buf->items[pos].glyph_id = (uint16_t)((uint32_t)ctx->buf->items[pos].glyph_id + (uint32_t)(int32_t)delta);
+        uint16_t moved = (uint16_t)((uint32_t)ctx->buf->items[pos].glyph_id + (uint32_t)(int32_t)delta);
+        if (!is_glyph(ctx, moved)) return false;
+        ctx->buf->items[pos].glyph_id = moved;
         *out_adv = 1u;
         return true;
     }
     if (fmt == 2u) {
         uint16_t cnt = 0u, subst = 0u;
         if (!rd_u16(d, end, sub_off + 4u, &cnt) || (uint32_t)cidx >= (uint32_t)cnt) return false;
-        if (!rd_u16(d, end, sub_off + 6u + (size_t)cidx * 2u, &subst)) return false;
+        if (!rd_u16(d, end, sub_off + 6u + (size_t)cidx * 2u, &subst) || !is_glyph(ctx, subst)) return false;
         ctx->buf->items[pos].glyph_id = subst;
         *out_adv = 1u;
         return true;
@@ -463,7 +477,7 @@ static bool apply_multiple(gsub_ctx *ctx, size_t sub_off, size_t pos, size_t *ou
         !add_off16(sub_off, seq_rel, end, &seq_off)) return false;
     uint16_t gcnt = 0u;
     if (!rd_u16(d, end, seq_off, &gcnt) || gcnt == 0u) return false;
-    if (seq_off + 2u + (size_t)gcnt * 2u > end) return false;
+    if (seq_off + 2u + (size_t)gcnt * 2u > end || !are_glyphs(ctx, seq_off + 2u, gcnt)) return false;
     if (ctx->buf->count - 1u + (size_t)gcnt > ctx->max_glyphs) {
         ctx->budget_exhausted = true;
         return false;
@@ -515,7 +529,7 @@ static bool apply_alternate(gsub_ctx *ctx, size_t sub_off, size_t pos, uint32_t 
     uint32_t pick = feat_val - 1u;
     if (pick >= (uint32_t)alt_cnt) return false;
     uint16_t gid = 0u;
-    if (!rd_u16(d, end, set_off + 2u + (size_t)pick * 2u, &gid)) return false;
+    if (!rd_u16(d, end, set_off + 2u + (size_t)pick * 2u, &gid) || !is_glyph(ctx, gid)) return false;
     ctx->buf->items[pos].glyph_id = gid;
     *out_adv = 1u;
     return true;
@@ -548,7 +562,7 @@ static bool apply_ligature(gsub_ctx *ctx, size_t sub_off, size_t pos, uint16_t f
         if (!rd_u16(d, end, set_off + 2u + (size_t)li * 2u, &lig_rel) ||
             !add_off16(set_off, lig_rel, end, &lig_off)) continue;
         uint16_t lig_gid = 0u, comp_cnt = 0u;
-        if (!rd_u16(d, end, lig_off, &lig_gid) || !rd_u16(d, end, lig_off + 2u, &comp_cnt)) continue;
+        if (!rd_u16(d, end, lig_off, &lig_gid) || !is_glyph(ctx, lig_gid) || !rd_u16(d, end, lig_off + 2u, &comp_cnt)) continue;
         if (comp_cnt < 2u) continue;
         if (comp_cnt > IM_GSUB_MAX_COMPONENTS) {
             ctx->budget_exhausted = true;
@@ -977,7 +991,7 @@ static bool apply_reverse_chain_single(gsub_ctx *ctx, size_t sub_off, size_t pos
     p += (size_t)lcnt * 2u;
     if (!rd_u16(d, end, p, &gcnt) || (uint32_t)cidx >= (uint32_t)gcnt) return false;
     uint16_t subst = 0u;
-    if (!rd_u16(d, end, p + 2u + (size_t)cidx * 2u, &subst)) return false;
+    if (!rd_u16(d, end, p + 2u + (size_t)cidx * 2u, &subst) || !is_glyph(ctx, subst)) return false;
 
     uint32_t anchor_run = ctx->buf->items[pos].run_index;
     if (bcnt > 0u && !match_seq_bwd(ctx, pos, anchor_run, flag, has_mf, mf_set, 2, boff, bcnt, sub_off)) return false;
@@ -1118,7 +1132,7 @@ static void execute_multiple_linear(gsub_ctx *ctx, uint16_t ltype, uint16_t lfla
                 if (!rd_u16(ctx->d, ctx->gsub_end, sub_off + 6u + (size_t)cidx * 2u, &seq_rel) ||
                     !add_off16(sub_off, seq_rel, ctx->gsub_end, &seq_off) ||
                     !rd_u16(ctx->d, ctx->gsub_end, seq_off, &gcnt) || gcnt == 0u ||
-                    seq_off + 2u + (size_t)gcnt * 2u > ctx->gsub_end) continue;
+                    seq_off + 2u + (size_t)gcnt * 2u > ctx->gsub_end || !are_glyphs(ctx, seq_off + 2u, gcnt)) continue;
                 if (out.count + (size_t)gcnt + (in_cnt - pos - 1u) > ctx->max_glyphs) {
                     ctx->budget_exhausted = true;
                     break;
@@ -1202,7 +1216,7 @@ static void execute_ligature_linear(gsub_ctx *ctx, uint16_t ltype, uint16_t lfla
                 if (!rd_u16(ctx->d, ctx->gsub_end, set_off + 2u + (size_t)li * 2u, &lig_rel) ||
                     !add_off16(set_off, lig_rel, ctx->gsub_end, &lig_off)) continue;
                 uint16_t lig_gid = 0u, comp_cnt = 0u;
-                if (!rd_u16(ctx->d, ctx->gsub_end, lig_off, &lig_gid) ||
+                if (!rd_u16(ctx->d, ctx->gsub_end, lig_off, &lig_gid) || !is_glyph(ctx, lig_gid) ||
                     !rd_u16(ctx->d, ctx->gsub_end, lig_off + 2u, &comp_cnt) || comp_cnt < 2u) continue;
                 if (comp_cnt > IM_GSUB_MAX_COMPONENTS) { ctx->budget_exhausted = true; break; }
                 size_t mpos[IM_GSUB_MAX_COMPONENTS];
@@ -1499,6 +1513,21 @@ static bool collect_feature_lookups(gsub_ctx *ctx, const uint8_t *d, size_t end,
     return true;
 }
 
+bool im_gsub_joins(const im_font *font) {
+    if (!font || !font->data || (size_t)font->gsub_off > font->size || (size_t)font->gsub_len > font->size - (size_t)font->gsub_off) return false;
+    const uint8_t *d = font->data;
+    const size_t base = font->gsub_off, end = base + (size_t)font->gsub_len;
+    uint16_t rel = 0u, count = 0u;
+    size_t list = 0u;
+    if (!rd_u16(d, end, base + 6u, &rel) || !add_off16(base, rel, end, &list) || !rd_u16(d, end, list, &count)) return false;
+    for (uint16_t i = 0u; i < count; i++) {
+        uint32_t tag = 0u;
+        if (!rd_u32(d, end, list + 2u + (size_t)i * 6u, &tag)) return false;
+        if (tag == IM_OT_TAG('i', 'n', 'i', 't') || tag == IM_OT_TAG('m', 'e', 'd', 'i') || tag == IM_OT_TAG('f', 'i', 'n', 'a')) return true;
+    }
+    return false;
+}
+
 bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
                    const im_opentype_feature *features, uint32_t feature_count,
                    im_allocator alloc, im_gsub_buffer *buf) {
@@ -1584,7 +1613,12 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
     size_t active_cnt = 0u;
 
     if (req_fidx != 0xFFFFu && req_fidx < feat_cnt) {
-        (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, req_fidx, 1u, joined ? STEP_REST : 0u, 0u, lkp_cnt,
+        /* It is always on, but what its lookups are for its tag says like that of any other: an initial form is one there too. */
+        uint32_t rtag = 0u;
+        uint8_t forms = 0u;
+        (void)rd_u32(d, end, fl_off + 2u + (size_t)req_fidx * 6u, &rtag);
+        uint8_t step = joined ? joined_step(rtag, &forms) : 0u;
+        (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, req_fidx, 1u, step, forms, lkp_cnt,
                                       active, &active_cnt, IM_GSUB_MAX_ACTIVE_LOOKUPS);
     }
     for (uint16_t i = 0u; i < fidx_cnt && !ctx.budget_exhausted; i++) {

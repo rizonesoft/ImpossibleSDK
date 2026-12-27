@@ -131,14 +131,31 @@ def cmap_of(found):
     return struct.pack(">HHHHI", 0, 1, 3, 10, 12) + struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(groups) // 12) + groups
 
 
-def in_a_circle(kind, features, glyphs):
-    """A table of Arabic whose one lookup, of the kind that looks at what stands around, calls itself at each glyph."""
-    script = b"arab" + struct.pack(">H", 8) + struct.pack(">HH", 4, 0) + struct.pack(">HHH", 0, 0xFFFF, len(features)) + struct.pack(f">{len(features)}H", *range(len(features)))
+def table_of(features, kind, subtable, required=False):
+    """A table of Arabic with one lookup of one kind, which all the features ask for. required says that the first of them is on whatever a program asks."""
+    script = b"arab" + struct.pack(">H", 8) + struct.pack(">HH", 4, 0)
+    listed = range(1 if required else 0, len(features))
+    script += struct.pack(">HHH", 0, 0 if required else 0xFFFF, len(listed)) + struct.pack(f">{len(listed)}H", *listed)
     scripts = struct.pack(">H", 1) + script
     first = 2 + 6 * len(features)
     listed = struct.pack(">H", len(features)) + b"".join(tag.encode() + struct.pack(">H", first + 6 * n) for n, tag in enumerate(features)) + struct.pack(">HHH", 0, 1, 0) * len(features)
-    lookups = struct.pack(">HH", 1, 4) + struct.pack(">HHHH", kind, 0, 1, 8) + struct.pack(">HHHHHH", 3, 1, 1, 12, 0, 0) + struct.pack(">HHHHH", 2, 1, 0, glyphs - 1, 0)
+    lookups = struct.pack(">HH", 1, 4) + struct.pack(">HHHH", kind, 0, 1, 8) + subtable
     return struct.pack(">HHHHH", 1, 0, 10, 10 + len(scripts), 10 + len(scripts) + len(listed)) + scripts + listed + lookups
+
+
+def in_a_circle(kind, features, glyphs):
+    """A table whose one lookup, of the kind that looks at what stands around, calls itself at each glyph."""
+    return table_of(features, kind, struct.pack(">HHHHHH", 3, 1, 1, 12, 0, 0) + struct.pack(">HHHHH", 2, 1, 0, glyphs - 1, 0))
+
+
+def put_for(kind, glyph, other):
+    """What a lookup of a kind needs to put another glyph for one, for two of them (4), or before and after a second time (2)."""
+    at = struct.pack(">HHH", 1, 1, glyph)
+    return {1: struct.pack(">HHHH", 2, 8, 1, other) + at,
+            2: struct.pack(">HHHH", 1, 8, 1, 14) + at + struct.pack(">HHH", 2, glyph, other),
+            3: struct.pack(">HHHH", 1, 8, 1, 14) + at + struct.pack(">HH", 1, other),
+            4: struct.pack(">HHHH", 1, 8, 1, 14) + at + struct.pack(">HHHHH", 1, 4, other, 2, glyph),
+            8: struct.pack(">HHHHHH", 1, 12, 0, 0, 1, other) + at}[kind]
 
 
 def stroke_byte(piece, starts):
@@ -495,9 +512,16 @@ class JoiningScripts(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_long_text_takes_its_time_and_no_more(self):
-        """Two hundred thousand marks, joiners, letters of one word or broken bytes, and thirty thousand words of two directions."""
-        done = private_desktop.run([str(self.exe), "--long", str(FONTS / "segoeui.ttf")], capture_output=True, text=True, timeout=300)
-        self.assertEqual((done.returncode, done.stdout.splitlines()[-1:]), (0, ["TEST_JOINING_ALL_OK"]), done.stdout + done.stderr[-2000:])
+        """A hundred thousand marks, joiners, letters of one word or broken bytes, and twenty thousand words, in filled lines: eight times the text takes eight
+        times as long and not sixty-four. In a font with strokes, and in one without, where a line looks for room between its letters."""
+        arial = FONTS / "arial.ttf"
+        bare = font_with(arial, self.folder / "no_stroke.ttf", cmap=cmap_of({char: glyph for char, glyph in characters(arial).items() if char != 0x640}))
+        for font in (FONTS / "segoeui.ttf", bare):
+            done = private_desktop.run([str(self.exe), "--long", str(font)], capture_output=True, text=True, timeout=300)
+            self.assertEqual((done.returncode, done.stdout.splitlines()[-1:]), (0, ["TEST_JOINING_ALL_OK"]), done.stdout + done.stderr[-2000:])
+        slow = self.with_fault("each line from the first letter", "ui/paragraph.c", [("            gap_scan_begin(&scan, glyphs[ln->glyph_start].byte_offset);\n", "            gap_scan_begin(&scan, 0u);\n")])
+        done = private_desktop.run([str(slow), "--long", str(bare)], capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(done.returncode, 0, "the fault passes: " + done.stdout)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_font_that_lacks_or_breaks_something_still_shows_the_letters(self):
@@ -509,7 +533,10 @@ class JoiningScripts(unittest.TestCase):
 
         def lines_of(font, other="-", signs=True, exe=None):
             """Whether there are strokes, after a look at each text: signs says that letters may stand together in one glyph."""
-            strokes = False
+            strokes, natural = False, collections.defaultdict(lambda: collections.defaultdict(list))
+            for text, line in zip(texts, self.filled(font, texts, 5000, other=other, exe=exe)):  # in one line, which is the last and stays as it is
+                for _on, byte, advance, _stroke in line:
+                    natural[text][byte].append(advance)
             for text, line in zip(texts, self.filled(font, texts, 100, other=other, exe=exe)):
                 found = {byte for _on, byte, _advance, _stroke in line}
                 missing = [c for n, c in enumerate(text) if len(text[:n].encode()) not in found and not unicodedata.combining(c)]
@@ -519,6 +546,8 @@ class JoiningScripts(unittest.TestCase):
                     self.assertTrue(all(0 <= advance < 100 * 64 for _on, _byte, advance, _stroke in glyphs_of))
                     ends = glyphs_of[-1]
                     room = sum(g[2] for g in glyphs_of) - (ends[2] if text.encode()[ends[1]:ends[1] + 1] == b" " else 0)
+                    for _on, byte, advance, stroke in glyphs_of:  # the room goes to the strokes and the spaces, and never between two letters
+                        self.assertTrue(stroke or text.encode()[byte:byte + 1] == b" " or abs(advance - natural[text][byte].pop(0)) < 2, (text, on, byte))
                     if any(text.encode()[g[1]:g[1] + 1] == b" " for g in glyphs_of[1:-1]) or any(g[3] for g in glyphs_of):  # a word alone has nothing to fill the line with
                         self.assertLess(abs(room - 100 * 64), 8, (text, on))
                 strokes |= any(g[3] for g in line)
@@ -545,12 +574,38 @@ class JoiningScripts(unittest.TestCase):
             with self.subTest(damaged=n):
                 for text, line in zip(texts, self.filled(font_with(arial, made, **changed), texts, 100)):
                     self.assertTrue(all(0 <= byte < len(text.encode()) and advance < 1 << 21 for _on, byte, advance, _stroke in line))
+        # A table that puts a glyph which the font does not have: that one change is left out, whatever kind of lookup asks for it, and the letters stay.
+        beh = characters(arial)[0x628]
+        plain, = self.shaped(font_with(arial, made, GSUB=None), ["\u0628\u0628"], 2048)
+        for kind in (1, 2, 3, 4, 8):
+            for other in (glyphs, 0xFFFF):
+                with self.subTest(kind=kind, other=other):
+                    self.assertEqual(self.shaped(font_with(arial, made, GSUB=table_of(["ccmp"], kind, put_for(kind, beh, other))), ["\u0628\u0628"], 2048)[0], plain)
+            changed, = self.shaped(font_with(arial, made, GSUB=table_of(["ccmp"], kind, put_for(kind, beh, beh + 1))), ["\u0628\u0628"], 2048)
+            self.assertNotEqual(changed, plain, "the table of the test does nothing")
+        # A feature that is always on is for its own form all the same: the first letter here, and not the last.
+        for required in (False, True):
+            forms = self.shaped(font_with(arial, made, GSUB=table_of(["init"], 1, put_for(1, beh, beh + 1), required)), ["\u0628\u0628\u0628"], 2048)[0]
+            self.assertEqual([g[0] for g in forms], [beh + 1, beh, beh], required)
+        # Two letters in two fonts, of which the second does not join: a stroke would end in the air.
+        bare = font_with(arial, self.folder / "alone.ttf", GSUB=None)
+        pairs = ["\u0628\u0628 " * 20]
+        self.assertTrue(any(g[3] for g in self.filled(arial, pairs, 60, other=FONTS / "arialbd.ttf")[0]))
+        self.assertFalse(any(g[3] for g in self.filled(arial, pairs, 60, other=bare)[0]))
         # A font of Latin letters with Arial for the others, and one that has the letters but not all of them.
         self.assertTrue(lines_of(ROOT / "fonts/selawk.ttf", f"+{arial}"))
         few = {char: glyph for char, glyph in characters(arial).items() if char not in (0x633, 0x62a)}
         lines_of(font_with(arial, made, cmap=cmap_of(few)), f"+{FONTS / 'times.ttf'}")
-        fault = self.with_fault("a stroke between letters apart", "ui/paragraph.c", [("if (cp != 0x0640u && im_font_glyph_index(g->font, cp) == g->glyph_id) return false;", "")])
+        fault = self.with_fault("a stroke between letters apart", "ui/paragraph.c", [("if (!is_drawn_joined(g, text, text_len)) return false;", "")])
         self.assertTrue(lines_of(font_with(arial, made, GSUB=None), signs=False, exe=fault), "the fault passes")
+        fault = self.with_fault("a stroke that ends in the air", "ui/paragraph.c", [("&& !im_gsub_joins(after->font)) return false;", "&& !after->font) return false;")])
+        self.assertTrue(any(g[3] for g in self.filled(arial, pairs, 60, other=bare, exe=fault)[0]), "the fault passes")
+        fault = self.with_fault("room behind a vowel", "ui/paragraph.c", [("if (type != IM_JOINING_TRANSPARENT) s->joined = type != IM_JOINING_NONE;", "s->joined = type != IM_JOINING_NONE && type != IM_JOINING_TRANSPARENT;")])
+        with self.assertRaises(AssertionError, msg="the fault passes"):
+            lines_of(font_with(arial, made, GSUB=None), signs=False, exe=fault)
+        fault = self.with_fault("any number is a glyph", "ui/gsub.c", [("return gid < ctx->font->metrics.num_glyphs;", "(void)ctx; return gid <= 0xFFFFu;")])
+        with self.assertRaises(AssertionError, msg="the fault passes"):
+            self.shaped(font_with(arial, made, GSUB=table_of(["ccmp"], 1, put_for(1, beh, 0xFFFF))), ["\u0628\u0628"], 2048, exe=fault)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_planted_fault_is_seen_in_filled_lines(self):
@@ -600,6 +655,7 @@ class JoiningScripts(unittest.TestCase):
         for name, source, changes in (
                 ("alef joins on", "ui/shape_joining.c", [("t == IM_JOINING_DUAL || t == IM_JOINING_LEFT ||", "t != IM_JOINING_NONE ||")]),
                 ("marks part letters", "ui/shape_joining.c", [("if (t == IM_JOINING_TRANSPARENT) continue;", "")]),
+                ("a hamza always first", "ui/shape_joining.c", [("if (!*other && is_of_the_letter(cp))", "if (is_of_the_letter(cp))")]),
                 ("no alaph", "ui/shape_joining.c", [("return cp == 0x0710u;", "return cp == 0u;")]),
                 ("marks as typed", "ui/shape_joining.c", [("} else if (arabic) {", "} else if (arabic && end == i) {")]),
                 ("many marks as typed", "ui/shape_joining.c", [("if (arabic && end - i > 30u) {", "if (arabic && end == i) {"), ("} else if (arabic) {", "} else if (arabic && end - i <= 30u) {")])):

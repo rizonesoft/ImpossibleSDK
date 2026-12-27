@@ -875,13 +875,21 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     return best_cut;
 }
 
-/* Find the stroke, the Tatweel, of the font that drew a letter, and its own width in a run. Returns false when the font has none, or when
-   it did not join the letter: one that has the glyph it has alone reaches no other, and a stroke would hang between the two. */
-static bool stroke_of(const im_para_glyph *g, const char *text, size_t text_len, const im_para_run *runs, uint16_t *out_gid, im_fixed *out_width) {
+/* Did the font join this letter to the next? One that has the glyph it has alone reaches no other. A Tatweel always does. */
+static bool is_drawn_joined(const im_para_glyph *g, const char *text, size_t text_len) {
     uint32_t cp = 0u;
-    if (!g->font || g->missing_cp != 0u) return false;
+    if (!g->font || g->missing_cp != 0u || g->byte_offset >= text_len) return false;
     if (im_utf8_decode(text + g->byte_offset, text_len - g->byte_offset, &cp) == 0u) return false;
-    if (cp != 0x0640u && im_font_glyph_index(g->font, cp) == g->glyph_id) return false;
+    return cp == 0x0640u || im_font_glyph_index(g->font, cp) != g->glyph_id;
+}
+
+/* Find the stroke, the Tatweel, of the font that drew a letter, and its own width in a run. Returns false when the font has none, or when
+   the letter or the one after the stroke is not drawn joined: the stroke would hang between the two. The last letter of a word may
+   have the glyph it has alone, as many of Arial have, so there it counts whether its font joins at all. */
+static bool stroke_of(const im_para_glyph *g, const im_para_glyph *after, const char *text, size_t text_len, const im_para_run *runs,
+                      uint16_t *out_gid, im_fixed *out_width) {
+    if (!is_drawn_joined(g, text, text_len)) return false;
+    if (after->font != g->font && !is_drawn_joined(after, text, text_len) && !im_gsub_joins(after->font)) return false;
     uint16_t gid = im_font_glyph_index(g->font, 0x0640u);
     im_font vf;
     const im_font *rf = NULL;
@@ -918,7 +926,7 @@ static bool stretch_words(im_para_glyph *glyphs, uint32_t first, uint32_t end, c
         im_stretch_scan_next(&scan, 0x0020u, i);
         uint16_t gid = 0u;
         im_fixed width = 0;
-        if (scan.rank != 0u && stroke_of(&glyphs[scan.from], text, text_len, runs, &gid, &width)) {
+        if (scan.rank != 0u && stroke_of(&glyphs[scan.from], &glyphs[scan.to], text, text_len, runs, &gid, &width)) {
             /* The room goes to the last glyph of the letter, a vowel or the letter itself: that one stands next to the stroke. */
             uint32_t last = scan.to - 1u;
             while (last > scan.from && (glyphs[last].font != glyphs[scan.from].font || glyphs[last].missing_cp != 0u)) --last;
@@ -946,11 +954,38 @@ static bool stretch_words(im_para_glyph *glyphs, uint32_t first, uint32_t end, c
     return fits;
 }
 
-/* Is it a letter of a joined script, or a mark on one? No room goes after those: it would part the word. */
-static bool is_joined_letter(const char *text, size_t text_len, const im_para_glyph *g) {
-    uint32_t cp = 0u;
-    return text && g->byte_offset < text_len && im_utf8_decode(text + g->byte_offset, text_len - g->byte_offset, &cp) != 0u &&
-           im_unicode_joining_type(cp) != IM_JOINING_NONE && im_unicode_ccc(cp) == 0u;
+/* A walk along the text of one line, which finds the places between two glyphs where room may go. It reads each letter once, however long the line is. */
+typedef struct gap_scan {
+    im_unicode_breaker breaker;
+    size_t next;     /* the first byte that was not read */
+    size_t boundary; /* where the last character that was read begins, with all that belongs to it */
+    bool joined;     /* the letter that was read last is of a joined script, whatever marks stand on it */
+    bool before;     /* the same for the letter before the one that was read last */
+} gap_scan;
+
+static void gap_scan_begin(gap_scan *s, size_t at) {
+    *s = (gap_scan){ .next = at, .boundary = at };
+    im_unicode_breaker_init(&s->breaker, IM_BREAK_KIND_GRAPHEME);
+}
+
+/* May room go between the glyph at byte from and the next one, at byte to? Not inside of a character, and not after a letter of a joined script or a mark
+   on one: it would part the word. Ask in the order of the text. */
+static bool gap_follows(gap_scan *s, const char *text, size_t text_len, size_t from, size_t to) {
+    if (!text) return true;
+    while (s->next <= to && s->next < text_len) {
+        uint32_t cp = 0u;
+        size_t n = im_utf8_decode(text + s->next, text_len - s->next, &cp), consumed = 0u, written = 0u;
+        if (n == 0u) break;
+        uint8_t brk = 0u;
+        bool more = false;
+        im_unicode_breaker_feed_partial(&s->breaker, &cp, 1u, false, &brk, 1u, &consumed, &written, &more);
+        if (written == 1u && brk != IM_BREAK_NONE) s->boundary = s->next;
+        im_joining_type type = im_unicode_joining_type(cp);
+        s->before = s->joined;
+        if (type != IM_JOINING_TRANSPARENT) s->joined = type != IM_JOINING_NONE;
+        s->next += n;
+    }
+    return s->boundary > from && s->boundary <= to && !s->before;
 }
 
 /* Apply alignment (Left/Center/Right/Justify/Start) to a single line and its glyphs. */
@@ -986,15 +1021,14 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                Tier 2 distributes any remaining deficit across non-space inter-character gaps. */
             int64_t max_space_total = 0;
             uint32_t char_gaps = 0;
+            gap_scan scan;
+            gap_scan_begin(&scan, glyphs[ln->glyph_start].byte_offset);
             for (uint32_t i = first_vis; i < vis_end; ++i) {
                 const im_para_glyph *g = &glyphs[ln->glyph_start + i];
                 if (!g->is_ellipsis && g->is_space) {
                     max_space_total += (int64_t)g->nominal_adv;
                 } else if (i + 1u < vis_end) {
-                    const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
-                    size_t next_g = (text && g->byte_offset < text_len)
-                        ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
-                    if ((size_t)gn->byte_offset >= next_g && !is_joined_letter(text, text_len, g)) ++char_gaps;
+                    if (gap_follows(&scan, text, text_len, g->byte_offset, glyphs[ln->glyph_start + i + 1u].byte_offset)) ++char_gaps;
                 }
             }
             int64_t space_budget = (extra <= max_space_total) ? extra : max_space_total;
@@ -1045,6 +1079,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
             int64_t shift = 0;
             uint32_t gap_idx = 0;
             uint32_t cg_idx = 0;
+            gap_scan_begin(&scan, glyphs[ln->glyph_start].byte_offset);
             for (uint32_t i = 0; i < ln->glyph_count; ++i) {
                 im_para_glyph *g = &glyphs[ln->glyph_start + i];
                 g->x += shift;
@@ -1062,10 +1097,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                         ++gap_idx;
                     }
                 } else if (char_budget > 0 && i >= first_vis && i + 1u < vis_end) {
-                    const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
-                    size_t next_g = (text && g->byte_offset < text_len)
-                        ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
-                    if ((size_t)gn->byte_offset >= next_g && !is_joined_letter(text, text_len, g)) {
+                    if (gap_follows(&scan, text, text_len, g->byte_offset, glyphs[ln->glyph_start + i + 1u].byte_offset)) {
                         add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
                         ++cg_idx;
                     }
