@@ -23,11 +23,13 @@ typedef struct gallery_check_box {
     im_fixed width, height; /* the room that all of it needs */
     uint32_t now;
     bool repaint;
+    bool behind;            /* there was no memory for the last look: give it once more */
 } gallery_check_box;
 
 bool gallery_page_check_box(gallery_check_box *page, im_allocator alloc, const im_appearance *look, const im_font *font);
 void gallery_check_box_close(gallery_check_box *page);
-/* Another theme, text size or wish for motion. A larger text needs a larger page: its width and height say so after this. False without memory. */
+/* Another theme, text size or wish for motion. A larger text needs a larger page: its width and height say so after this.
+   False without memory: the places and the size of the text stay as they were, and gallery_check_box_next asks for a picture to try it again. */
 bool gallery_check_box_look(gallery_check_box *page, const im_appearance *look, uint32_t now);
 /* Returns whether the page is to be drawn again. */
 bool gallery_check_box_input(gallery_check_box *page, const im_input_event *event);

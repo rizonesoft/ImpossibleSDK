@@ -1543,10 +1543,10 @@ static void checks_paint(im_window *window, im_canvas *canvas) {
         im_uia_set_focus_callback(window, checks_uia_focus, &w->page);
     const uint32_t now = im_host_now_ms(&w->host);
     im_appearance look;
-    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && !im_appearance_equal(&look, &w->look)) {
+    if (im_host_appearance(&w->host, &look) == IM_HOST_OK && (w->page.behind || !im_appearance_equal(&look, &w->look))) {
         const im_fixed width = w->page.width, height = w->page.height;
         w->look = look;
-        (void)gallery_check_box_look(&w->page, &look, now); /* without memory the page keeps its places */
+        (void)gallery_check_box_look(&w->page, &look, now); /* without memory the page keeps its places until the next try */
         w->grow |= width != w->page.width || height != w->page.height;
     }
     im_surface surface = {.pixels = canvas->pixels, .width = canvas->width, .height = canvas->height, .stride = canvas->width,

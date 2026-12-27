@@ -148,13 +148,27 @@ int main(int argc, char **argv) {
         FILE *out = fopen(argv[3], "wb");
         if (out) { printf("%d x %d\n", w, h); fwrite(large, sizeof *large, (size_t)w * (size_t)h, out); fclose(out); }
     }
-    for (int n = 0; large && n < 2000; n++) { /* without memory the page stands as it stood, or says that it does not */
+    /* Back to the first size without memory at any moment: the page stands as it stood, and asks for a picture until it has its size. */
+    im_rect stood[GALLERY_CHECKS];
+    for (int i = 0; i < GALLERY_CHECKS; i++) stood[i] = page.nodes[i]->absolute_rect;
+    CHECK(!gallery_check_box_next(&page, t, &delay));
+    look.text_scale_percent = 100u;
+    int refused = 0;
+    for (int n = 0; n < 2000; n++) {
         room = n;
         const bool all = gallery_check_box_look(&page, &look, t);
         room = -1;
         if (all) break;
-        CHECK(n < 1999);
+        refused++;
+        CHECK(n < 1999 && page.width == w * IM_ONE && page.height == h * IM_ONE && page.text_scale == 2 * IM_ONE);
+        for (int i = 0; i < GALLERY_CHECKS; i++) {
+            const im_peer_info info = peer(i);
+            CHECK(!memcmp(&page.nodes[i]->absolute_rect, &stood[i], sizeof stood[i]) && !memcmp(&info.bounds, &stood[i], sizeof stood[i]) &&
+                  page.boxes[i].text_scale == 2 * IM_ONE);
+        }
+        CHECK(gallery_check_box_next(&page, t, &delay) && delay == 250u);
     }
+    CHECK(refused > 5 && !gallery_check_box_next(&page, t, &delay) && page.width == GALLERY_CHECKS_WIDTH * IM_ONE);
     free(large);
     gallery_check_box_close(&page);
     if (!bad) puts("gallery check box: ok");

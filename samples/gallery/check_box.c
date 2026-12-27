@@ -56,34 +56,44 @@ static const char *const words[] = {"Mistakes are underlined", "Nothing is check
                                     "Mistakes are corrected", "Mistakes stay", "3 of 3 selected"};
 enum { UNDERLINED, UNCHECKED, PLAIN, ALL_OF_IT, SOME_OF_IT, FIRST, CORRECTED, STAY, WORDS = sizeof words / sizeof *words };
 
-/* Put every box where the size of the text leaves it room, the words beside them, and the peers with them. False without memory. */
-static bool arrange(gallery_check_box *page, const im_palette *palette) {
+static void size_texts(gallery_check_box *page, im_fixed text_scale) {
+    page->text_scale = text_scale;
+    for (int i = 0; i < GALLERY_CHECKS; i++) im_check_box_set_text_scale(&page->boxes[i], text_scale);
+}
+
+/* Put every box where the size of the text leaves it room, the words beside them, and the peers with them. All is measured before anything
+   moves: false without memory, and then the page is as it was, for the size its texts had. */
+static bool arrange(gallery_check_box *page, const im_palette *palette, im_fixed text_scale) {
+    const im_fixed before = page->text_scale;
+    im_fixed tall[GALLERY_CHECKS];
+    size_texts(page, text_scale);
     im_fixed beside_width = 0, beside_height = 0, right = U(220), top = U(24), wide, high;
     const im_text_style style = beside(page, palette, IM_ONE);
     for (int i = 0; page->font && i < WORDS; i++) {
         im_text_layout layout;
-        if (!im_text_layout_build(&layout, page->alloc, words[i], length(words[i]), &style)) return false;
+        if (!im_text_layout_build(&layout, page->alloc, words[i], length(words[i]), &style)) goto without_memory;
         beside_width = most(beside_width, layout.width);
         beside_height = most(beside_height, layout.height);
         im_text_layout_destroy(&layout);
     }
     for (int i = 0; i < GALLERY_CHECKS; i++) {
-        im_check_box_set_text_scale(&page->boxes[i], page->text_scale);
-        if (!im_check_box_measure(&page->boxes[i], page->alloc, 0, IM_ONE, &wide, &high)) return false;
+        if (!im_check_box_measure(&page->boxes[i], page->alloc, 0, IM_ONE, &wide, &high)) goto without_memory;
+        tall[i] = most(high, i <= GALLERY_ALL ? beside_height : 0);
         right = most(right, U(i > GALLERY_ALL ? 52 : 24) + wide);
     }
     for (int i = 0; i < GALLERY_CHECKS; i++) {
-        if (!im_check_box_measure(&page->boxes[i], page->alloc, 0, IM_ONE, &wide, &high)) return false;
-        high = most(high, i <= GALLERY_ALL ? beside_height : 0);
-        page->nodes[i]->absolute_rect = (im_rect){U(i > GALLERY_ALL ? 52 : 24), top, right, top + high};
+        page->nodes[i]->absolute_rect = (im_rect){U(i > GALLERY_ALL ? 52 : 24), top, right, top + tall[i]};
         if (im_peer_set_bounds(&page->peers, page->ids[i], page->nodes[i]->absolute_rect) != IM_PEER_OK) return false;
-        top += high + U(8);
+        top += tall[i] + U(8);
     }
     page->words = right + U(20);
     page->width = most(U(GALLERY_CHECKS_WIDTH), (page->words + beside_width + U(24) + IM_ONE - 1) & ~(IM_ONE - 1));
     page->height = most(U(GALLERY_CHECKS_HEIGHT), (top + U(12) + IM_ONE - 1) & ~(IM_ONE - 1));
     page->tree.root->absolute_rect = (im_rect){0, 0, page->width, page->height};
     return im_peer_set_bounds(&page->peers, page->window, page->tree.root->absolute_rect) == IM_PEER_OK;
+without_memory:
+    size_texts(page, before);
+    return false;
 }
 
 static bool routed(im_routed_event *event, IM_CONTEXT void *context) {
@@ -150,8 +160,8 @@ bool gallery_check_box_look(gallery_check_box *page, const im_appearance *look, 
         im_button_set_reduced_motion(&page->boxes[i].button, look->reduced_animation, now);
     }
     im_input_router_apply_appearance(&page->router, look);
-    page->text_scale = im_scale_text_size(IM_ONE, look->text_scale_percent);
-    return arrange(page, &look->palette);
+    page->behind = !arrange(page, &look->palette, im_scale_text_size(IM_ONE, look->text_scale_percent));
+    return !page->behind;
 }
 
 bool gallery_check_box_input(gallery_check_box *page, const im_input_event *event) {
@@ -173,7 +183,8 @@ bool gallery_check_box_next(const gallery_check_box *page, uint32_t now, uint32_
         if (!any || one < *delay) *delay = one;
         any = true;
     }
-    return any;
+    if (page->behind && (!any || *delay > 250u)) *delay = 250u;
+    return any || page->behind;
 }
 
 const char *gallery_check_box_says(gallery_check_box *page, int box, char *out, size_t cap) {
