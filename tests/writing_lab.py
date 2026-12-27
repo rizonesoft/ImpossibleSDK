@@ -90,6 +90,8 @@ def cmap_of(found):
 
 
 class WritingTest(unittest.TestCase):
+    also = ()  # objects that a fixture needs beside the kit
+
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(prefix="joining-")
@@ -125,7 +127,7 @@ class WritingTest(unittest.TestCase):
         done = private_desktop.run([self.compiler, *self.flags, "-Wno-error", *defines, "-I", str((ROOT / source).parent), "-c", str(copy), "-o", str(made)], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         at = next(n for n, path in enumerate(self.kit) if Path(path) == ROOT / source)
-        return self.link(name.replace(" ", "_"), [*self.objects[:at], made, *self.objects[at + 1:]], fixture, *defines)
+        return self.link(name.replace(" ", "_"), [*self.objects[:at], made, *self.objects[at + 1:], *self.also], fixture, *defines)
 
     def shaped(self, font, words, size, other=None, exe=None):
         """The glyphs of each word: glyph, place, height, byte, and whether the second font drew it. What shows nothing is 65535."""

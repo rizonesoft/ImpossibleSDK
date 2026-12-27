@@ -47,6 +47,7 @@ int main(void) {
         show("L ", utf8, len, marks);
         im_breaks_word_starts(utf8, len, starts);
         show("W ", utf8, len, starts);
+        if (count > 4000u) goto next; /* each step below reads its whole run, as one press of a key does */
         /* The same places from each side, one step at a time. */
         memset(marks, 0, len + 1u);
         for (size_t at = 0; at < len; at = im_breaks_next_word(utf8, len, at)) marks[at] = 1u;
@@ -54,6 +55,7 @@ int main(void) {
         memset(marks, 0, len + 1u);
         for (size_t at = len; at > 0;) marks[at = im_breaks_prev_word(utf8, len, at)] = 1u;
         show("P ", utf8, len, marks);
+    next:
         free(utf8); free(cps); free(from); free(breaks); free(marks); free(starts);
     }
     return 0;

@@ -378,6 +378,13 @@ static void test_long(const im_font *font) {
         { "words of two letters", "", "\xD8\xA8\xD8\xA8 ", "", 20000 },
         { "Latin words", "", "wide ", "", 20000 },
         { "Latin words with marks", "", "e\xCC\x81" "e\xCC\x81 ", "", 15000 },
+        { "Balinese signs on the left", "\xE1\xAC\x93", "\xE1\xAC\xBE", "", 50000 },
+        { "Devanagari signs left and below", "\xE0\xA4\x95", "\xE0\xA4\xBF\xE0\xA5\x81", "", 25000 },
+        { "Devanagari letters that a virama binds", "\xE0\xA4\x95", "\xE0\xA5\x8D\xE0\xA4\x95\xE0\xA4\xBF", "", 15000 },
+        { "Khmer signs on the left", "\xE1\x9E\x80", "\xE1\x9F\x81", "", 50000 },
+        { "Burmese letters with all they carry", "", "\xE1\x80\x84\xE1\x80\xBA\xE1\x80\xB9\xE1\x80\x80\xE1\x80\xBC\xE1\x80\xB1", "", 10000 },
+        { "Thai tone marks before an AM", "\xE0\xB8\x81", "\xE0\xB9\x89", "\xE0\xB8\xB3", 50000 },
+        { "Thai letters", "", "\xE0\xB8\x81\xE0\xB8\xB3", "", 50000 },
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
         const double part = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times / 8u, 3);

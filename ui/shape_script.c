@@ -52,7 +52,8 @@ static const struct { uint32_t first, last, script; } script_blocks[] = {
     { 0x11100u, 0x1114Fu, IM_OT_TAG('c', 'a', 'k', 'm') }, { 0x11150u, 0x1117Fu, IM_OT_TAG('m', 'a', 'h', 'j') },
     { 0x11180u, 0x111DFu, IM_OT_TAG('s', 'h', 'r', 'd') }, { 0x11200u, 0x1124Fu, IM_OT_TAG('k', 'h', 'o', 'j') },
     { 0x11280u, 0x112AFu, IM_OT_TAG('m', 'u', 'l', 't') }, { 0x112B0u, 0x112FFu, IM_OT_TAG('s', 'i', 'n', 'd') },
-    { 0x11300u, 0x1137Fu, IM_OT_TAG('g', 'r', 'a', 'n') }, { 0x11400u, 0x1147Fu, IM_OT_TAG('n', 'e', 'w', 'a') },
+    { 0x11300u, 0x1137Fu, IM_OT_TAG('g', 'r', 'a', 'n') }, { 0x11380u, 0x113FFu, IM_OT_TAG('t', 'u', 't', 'g') },
+    { 0x11400u, 0x1147Fu, IM_OT_TAG('n', 'e', 'w', 'a') },
     { 0x11480u, 0x114DFu, IM_OT_TAG('t', 'i', 'r', 'h') }, { 0x11580u, 0x115FFu, IM_OT_TAG('s', 'i', 'd', 'd') },
     { 0x11600u, 0x1165Fu, IM_OT_TAG('m', 'o', 'd', 'i') }, { 0x11680u, 0x116CFu, IM_OT_TAG('t', 'a', 'k', 'r') },
     { 0x11700u, 0x1174Fu, IM_OT_TAG('a', 'h', 'o', 'm') }, { 0x11800u, 0x1184Fu, IM_OT_TAG('d', 'o', 'g', 'r') },
@@ -60,7 +61,8 @@ static const struct { uint32_t first, last, script; } script_blocks[] = {
     { 0x11A50u, 0x11AAFu, IM_OT_TAG('s', 'o', 'y', 'o') }, { 0x11C00u, 0x11C6Fu, IM_OT_TAG('b', 'h', 'k', 's') },
     { 0x11C70u, 0x11CBFu, IM_OT_TAG('m', 'a', 'r', 'c') }, { 0x11D00u, 0x11D5Fu, IM_OT_TAG('g', 'o', 'n', 'm') },
     { 0x11D60u, 0x11DAFu, IM_OT_TAG('g', 'o', 'n', 'g') }, { 0x11EE0u, 0x11EFFu, IM_OT_TAG('m', 'a', 'k', 'a') },
-    { 0x11F00u, 0x11F5Fu, IM_OT_TAG('k', 'a', 'w', 'i') },
+    { 0x11F00u, 0x11F5Fu, IM_OT_TAG('k', 'a', 'w', 'i') }, { 0x16100u, 0x1613Fu, IM_OT_TAG('g', 'u', 'k', 'h') },
+    { 0x16D40u, 0x16D7Fu, IM_OT_TAG('k', 'r', 'a', 'i') },
 };
 
 uint32_t im_script_of_syllables(uint32_t cp) {
@@ -170,6 +172,9 @@ static size_t parts_of(uint32_t cp, uint32_t parts[3]) {
     return count;
 }
 
+/* No word of any script comes near it. A letter with thousands of signs is cut here, since each sign may move past all that stand before it. */
+enum { MOST_IN_A_SYLLABLE = 128 };
+
 bool im_script_prepare(const im_script_shaper *shaper, uint32_t script, const im_font *font, im_allocator alloc,
                        const im_script_char *chars, size_t count, im_gsub_buffer *out) {
     size_t total = 0u;
@@ -201,10 +206,14 @@ bool im_script_prepare(const im_script_shaper *shaper, uint32_t script, const im
     const uint16_t circle = im_font_glyph_index(font, 0x25CCu);
     size_t made = 0u;
     uint8_t serial = 0u;
+    bool cut = false; /* what follows belongs to the letter before it and needs no circle */
     for (size_t at = 0u; at < n;) {
         bool broken = false;
-        size_t length = shaper->syllable(read + at, n - at, &broken);
-        if (length == 0u || length > n - at) length = 1u;
+        const size_t seen = n - at < MOST_IN_A_SYLLABLE ? n - at : MOST_IN_A_SYLLABLE;
+        size_t length = shaper->syllable(read + at, seen, &broken);
+        if (length == 0u || length > seen) length = 1u;
+        broken = broken && !cut;
+        cut = length == MOST_IN_A_SYLLABLE;
         serial = (uint8_t)(serial == 255u ? 1u : serial + 1u);
         const size_t end = at + length;
         if (broken && circle != 0u) {

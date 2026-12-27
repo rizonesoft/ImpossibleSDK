@@ -4,6 +4,7 @@ import hashlib
 import random
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -72,14 +73,15 @@ class WordsTests(writing_lab.WritingTest):
         super().setUpClass()
         cls.flags += ["-I", str(ROOT / "parts/words")]
         cls.lists = kit_objects.compiled(cls.compiler, ROOT, sorted((ROOT / "parts/words").glob("*.c")), cls.folder, cls.flags)
+        cls.also = cls.lists
         cls.words = cls.link("words", [*cls.objects, *cls.lists], ROOT / "tests/fixtures/test_words.c")
 
-    def told(self, lines):
+    def told(self, lines, exe=None, each=4):
         """What the program says of each line: where it may break, where words begin, and the same by steps from each side."""
-        done = private_desktop.run([str(self.words)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([str(exe or self.words)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=300)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         said = [line[2:] for line in done.stdout.splitlines()]
-        return [said[at:at + 4] for at in range(0, len(said), 4)]
+        return [said[at:at + each] for at in range(0, len(said), each)]
 
     def test_lines_break_where_windows_breaks_them(self):
         for language, lines in sentences().items():
@@ -91,6 +93,30 @@ class WordsTests(writing_lab.WritingTest):
                         wrong.append((want, got))
                 self.assertEqual(wrong[:3], [], f"{len(wrong)} of {len(lines)}")
                 self.assertGreater(len(lines), 120)
+
+    def test_a_planted_fault_is_seen(self):
+        """Each change of the rules parts some line elsewhere."""
+        source = "ui/breaks_dictionary.c"
+        for name, old, new in (
+                ("the longest word is taken", "if (found->count == 1u || best >= end) return best;", "return best;"),
+                ("one letter that no list has is a word", "if (may && begins && any_word(list, text, at, end)) break;", "break;"),
+                ("marks stand alone", "while (at < end && is_mark(peek(text, at))) take(text, &at);", ""),
+                ("the sign that repeats a word stands alone", "if (script->cut && ", "if (false && "),
+                ("a word ends at a letter that needs another", "bool may = (before < script->leads[0] || before > script->leads[1]) && before != script->vowel", "bool may = true")):
+            with self.subTest(fault=name):
+                exe = self.with_fault(name, source, [(old, new)], ROOT / "tests/fixtures/test_words.c")
+                self.assertTrue(any(stops(line) != stops(got) for lines in sentences().values() for line, (got, *_) in zip(lines, self.told([line.replace("|", "") for line in lines], exe), strict=True)))
+
+    def test_a_long_text_takes_its_time_and_no_more(self):
+        """Eight times the letters take eight times as long: words of the list, and letters that no word begins with, in one run."""
+        for piece in ("\u0e01\u0e32\u0e23", "\u0e30", "\u0e40", "\u1000\u1039", "\u17d2\u1780"):
+            with self.subTest(piece=ascii(piece)):
+                took = []
+                for times in (5000, 40000):
+                    begin = time.perf_counter()
+                    self.told([piece * times], each=2)
+                    took.append(time.perf_counter() - begin)
+                self.assertLess(took[1], 24 * took[0] + 1, took)
 
     def test_ctrl_with_an_arrow_stops_at_the_same_words(self):
         """And at them alone in a run, from each side and in one pass, whatever stands beside it."""
