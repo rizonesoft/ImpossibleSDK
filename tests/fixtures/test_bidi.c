@@ -5,7 +5,10 @@
 #include "bidi.h"
 #include "breaks.h"
 #include "caret.h"
+#include "controls/button.h"
+#include "controls/listview.h"
 #include "controls/text_box.h"
+#include "controls/toggle.h"
 #include "font.h"
 #include "layout.h"
 #include "paragraph.h"
@@ -188,7 +191,7 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
     const uint32_t cmap_sub_len = 16u + (uint32_t)seg_count * 8u;
     const uint32_t cmap_len = 12u + cmap_sub_len;
     const uint32_t loca_len = ((uint32_t)num_glyphs + 1u) * 2u;
-    const uint32_t glyf_len = 4u;
+    const uint32_t glyf_len = 72u; /* two boxes, 'a' tall and shin low: every other letter draws nothing */
 
     const uint32_t gsub_len = 82u;
 
@@ -256,6 +259,19 @@ static bool build_synth_bidi_font(synth_font_buf *out) {
         else if (g == 166u) adv = 1500u;               /* the ligature */
         put_be16(hm + (uint32_t)g * 4u, adv);
         put_be16(hm + (uint32_t)g * 4u + 2u, 0u);
+    }
+
+    /* glyf: a box from 100 to 500 of the 600 units, 700 high for 'a' and 300 for shin */
+    for (uint32_t which = 0; which < 2u; ++which) {
+        const uint16_t high = which ? 300u : 700u, gid = which ? 127u : 66u;
+        const uint16_t head[5] = { 1u, 100u, 0u, 500u, high };
+        const uint16_t steps[8] = { 100u, 0u, 400u, 0u, 0u, high, 0u, (uint16_t)(0u - high) }; /* x of the four points, then y */
+        uint8_t *g = d + off_glyf + which * 36u;
+        for (uint32_t i = 0; i < 5u; ++i) put_be16(g + i * 2u, head[i]);
+        put_be16(g + 10, 3u);
+        for (uint32_t i = 0; i < 4u; ++i) g[14u + i] = 1u;
+        for (uint32_t i = 0; i < 8u; ++i) put_be16(g + 18u + i * 2u, steps[i]);
+        for (uint32_t i = (uint32_t)gid + 1u; i <= num_glyphs; ++i) put_be16(d + off_loca + i * 2u, (uint16_t)((which + 1u) * 18u));
     }
 
     /* GSUB: one script for all, with the feature liga of one lookup, whose one ligature begins with qof */
@@ -1251,6 +1267,132 @@ static bool test_layout_and_textbox_rtl(const im_font *f) {
     return true;
 }
 
+enum { LABEL_TOGGLE, LABEL_BUTTON, LABEL_LIST, LABEL_NODE, LABEL_KINDS };
+
+static bool one_row(IM_CONTEXT void *ctx, uint32_t index, im_list_item *out) {
+    (void)index;
+    *out = (im_list_item){ .text = (const char *)ctx, .text_len = s_len((const char *)ctx) };
+    return true;
+}
+
+/* Draw one control with this label, in an element that reads from the right. */
+static bool draw_label(uint32_t kind, const im_font *f, im_allocator alloc, const char *text, uint32_t *px) {
+    im_palette pal = { .theme = IM_DARK };
+    im_surface s = { .pixels = px, .width = 200, .height = 40, .stride = 200, .scale = IM_ONE, .palette = pal };
+    const im_rect bounds = { 0, 0, 200 * IM_ONE, 40 * IM_ONE };
+    const size_t len = s_len(text);
+    for (size_t i = 0; i < 200u * 40u; ++i) px[i] = 0xFF000000u;
+    im_tree tree;
+    if (!im_tree_init(&tree, alloc)) return false;
+    im_node *root = im_tree_create_node(&tree, kind == LABEL_NODE ? IM_ELEM_TEXT_BLOCK : IM_ELEM_BORDER, NULL);
+    bool ok = root != NULL;
+    if (ok) {
+        tree.root = root;
+        im_node_set_flow_direction(root, IM_FLOW_RTL);
+    }
+    if (ok && kind == LABEL_TOGGLE) {
+        im_toggle t;
+        im_toggle_init(&t, &pal);
+        im_toggle_attach_node(&t, root, &pal);
+        im_toggle_set_labels(&t, f, NULL, 0u, text, len, text, len);
+        im_toggle_draw(&t, &s, bounds, alloc, 0u);
+        im_toggle_destroy(&t);
+    } else if (ok && kind == LABEL_BUTTON) {
+        im_button b;
+        im_button_init_kind(&b, IM_BUTTON_KIND_STANDARD, (im_button_style)0, &pal);
+        im_button_attach_node(&b, root, &pal);
+        ok = im_button_set_label(&b, f, text, len);
+        im_button_draw(&b, &s, bounds, alloc, 0u);
+        im_button_destroy(&b);
+    } else if (ok && kind == LABEL_LIST) {
+        im_listview lv;
+        ok = im_listview_init(&lv, alloc, &pal);
+        if (ok) {
+            im_listview_attach_node(&lv, root, &pal);
+            im_listview_set_font(&lv, f);
+            im_listview_set_items(&lv, 1u, one_row, (void *)(uintptr_t)text);
+            im_listview_draw(&lv, &s, bounds, 0u);
+            im_listview_destroy(&lv);
+        }
+    } else if (ok) {
+        im_node_set_text(root, f, text, len);
+        root->absolute_rect = bounds;
+        ok = im_states_draw_text_node(&pal, root, &s, alloc);
+    }
+    im_tree_destroy(&tree);
+    return ok;
+}
+
+/* Each control hands the direction of its element to its text. "a" and shin stand in the text in that order, so where it reads from the
+   right the low shin is drawn left of the tall "a". */
+static bool test_controls_forward_direction(const im_font *f) {
+    static const char *const wrong[LABEL_KINDS] = { "the label of a toggle does not read from the right", "the label of a button does not read from the right",
+                                                    "the row of a list does not read from the right", "the text of a node is not drawn from the right" };
+    static uint32_t with[200 * 40], without[200 * 40];
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    for (uint32_t kind = 0; kind < LABEL_KINDS; ++kind) {
+        /* "bb" is as wide and draws nothing: what differs are the two letters. */
+        if (!draw_label(kind, f, alloc, "a\xD7\xA9", with) || !draw_label(kind, f, alloc, "bb", without)) return fail("a label could not be drawn");
+        int first = 0, last = 0;
+        for (size_t x = 0; x < 200u; ++x) {
+            int high = 0;
+            for (size_t y = 0; y < 40u; ++y) high += with[y * 200u + x] != without[y * 200u + x];
+            if (high && !first) first = high;
+            if (high) last = high;
+        }
+        if (first < 3 || last <= first) return fail(wrong[kind]);
+    }
+    /* A bracket is mirrored before it is measured, and the two of this font are not equally wide. */
+    im_tree tree;
+    if (!im_tree_init(&tree, alloc)) return fail("tree init");
+    im_node *text = im_tree_create_node(&tree, IM_ELEM_TEXT_BLOCK, NULL);
+    im_fixed wide[2] = { 0, 0 };
+    for (uint32_t rtl = 0; text && rtl < 2u; ++rtl) {
+        tree.root = text;
+        text->font_size = 20 * IM_ONE;
+        im_node_set_flow_direction(text, rtl ? IM_FLOW_RTL : IM_FLOW_LTR);
+        im_node_set_text(text, f, "(", 1u);
+        im_layout_measure(&tree, text, (im_size){ 200 * IM_ONE, 100 * IM_ONE }, IM_ONE);
+        wide[rtl] = text->desired_size.width;
+    }
+    im_tree_destroy(&tree);
+    if (wide[0] != 10 * IM_ONE || wide[1] != 15 * IM_ONE) return fail("the text of a node is not measured from the right");
+    if (ta.live_blocks != 0) return fail("leak in the labels");
+    return true;
+}
+
+/* Where the direction changes the caret has two places for one byte. A step that is undone or done again brings back the text and the
+   selection, and the caret stands where the letter at it begins, not at the edge that it had before. */
+static bool test_undo_brings_the_caret_back(const im_font *f) {
+    track_alloc ta;
+    im_allocator alloc = make_track_alloc(&ta);
+    const im_palette pal = { .theme = IM_DARK };
+    const im_rect bounds = { 0, 0, 200 * IM_ONE, 40 * IM_ONE };
+    im_text_box tb;
+    if (!im_text_box_init(&tb, alloc, NULL, &pal)) return fail("undo init");
+    im_text_box_set_font(&tb, f, 20 * IM_ONE);
+    bool ok = im_text_box_set_text(&tb, "ab\xD7\xA9\xD7\x9C", 6u, 0u);
+    im_text_box_layout(&tb, bounds, IM_ONE, 0u);
+    im_text_box_select(&tb, 2u, 2u);
+    const im_rect begins = im_text_box_caret(&tb);
+    tb.affinity = IM_CARET_TRAILING; /* as a click at the end of "ab" leaves it */
+    const im_rect ends = im_text_box_caret(&tb);
+    im_text_box_select(&tb, 6u, 6u);
+    ok = ok && im_text_box_put(&tb, "c", 1u, 1u) && begins.left != ends.left;
+    const char *wrong = NULL;
+    for (uint32_t again = 0; ok && again < 2u && !wrong; ++again) {
+        /* the selection of the step stands at 6, so each time the caret is put where both edges differ and the edge is the other one */
+        tb.affinity = IM_CARET_TRAILING;
+        ok = im_text_box_do(&tb, again ? IM_TEXT_BOX_REDO : IM_TEXT_BOX_UNDO, 2u);
+        if (tb.affinity != IM_CARET_LEADING || tb.edit.len != (again ? 7u : 6u) || tb.edit.active != tb.edit.len) wrong = "undo kept the edge of the caret";
+    }
+    im_text_box_destroy(&tb);
+    if (!ok) return fail("undo of a typed letter");
+    if (wrong) return fail(wrong);
+    return ta.live_blocks == 0 || fail("leak in the undo test");
+}
+
 /* Probe mode: --probe <font_path> <base_dir:0|1|-1> <max_width_px> <text_file>
    Outputs line-by-line visual glyph order (byte offsets) and mirrored codepoints for WinUI parity comparison. */
 static int run_probe(const char *font_path, int base_dir_i, int64_t max_w_px, const char *text_path) {
@@ -1516,7 +1658,9 @@ static int run_all_tests(int argc, char **argv) {
               test_paragraph_bidi_and_edits(&sfb.font) &&
               test_caret_and_selection_bidi(&sfb.font) &&
               test_caret_in_a_ligature(&sfb.font) &&
-              test_layout_and_textbox_rtl(&sfb.font);
+              test_layout_and_textbox_rtl(&sfb.font) &&
+              test_controls_forward_direction(&sfb.font) &&
+              test_undo_brings_the_caret_back(&sfb.font);
     raw_free(sfb.data);
     if (!ok) return 1;
     put_s("PASS\n");

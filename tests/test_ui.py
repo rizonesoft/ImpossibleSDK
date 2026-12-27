@@ -14769,6 +14769,12 @@ class BidiTests(unittest.TestCase):
         ("controls/text_box.c", "if (tb->flow_rtl) p.content.left = p.clear.right", "if (false) p.content.left = p.clear.right", "delete button not mirrored"),
         ("controls/text_box.c", "if ((tb->flow_rtl || tb->para.style.align != IM_PARA_ALIGN_LEFT) && out->x", "if (false && out->x", "outside of the right edge"),
         ("controls/text_box.c", "if ((ev->key == IM_VK_LEFT) != tb->flow_rtl) kind", "if (ev->key == IM_VK_LEFT) kind", "arrows do not follow the text"),
+        *((name, ".base_dir = rtl%s ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR" % item, ".base_dir = rtl%s ? IM_BIDI_BASE_LTR : IM_BIDI_BASE_LTR" % item, says) for name, item, says in (
+            ("controls/toggle.c", "", "the label of a toggle does not read from the right"), ("controls/button.c", "", "the label of a button does not read from the right"),
+            ("controls/listview.c", "_item", "the row of a list does not read from the right"), ("states.c", "", "the text of a node is not drawn from the right"),
+            ("engine_kit.c", "", "the text of a node is not measured from the right"))),
+        ("controls/text_box.c", "    if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;\n    tb->affinity = IM_CARET_LEADING;",
+         "    if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;", "undo kept the edge of the caret"),
     )
 
     def test_bidi_self_tests_and_planted_mutations(self):
