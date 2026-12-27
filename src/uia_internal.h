@@ -142,8 +142,8 @@ struct im_uia_bridge {
     uint64_t next_req_token;
     im_uia_pending_req *pending_head;
     im_uia_invoke_node *invoke_head;
-    /* The text that a client last went through by words, and where its words begin, for the next step. UI thread only. */
-    struct { im_peer_id peer; char *text; uint8_t *starts; uint32_t len; } words;
+    /* The text that a client asked about last, and where its words begin once it went by words, for the next step. UI thread only. */
+    struct { im_peer_id peer; char *text; uint8_t *starts; uint64_t version; uint32_t len; } kept;
 };
 
 /* One COM UIA provider representing a single generation-counted im_peer_id.
@@ -221,7 +221,7 @@ void im_uia_dispatch_async_invoke(im_uia_bridge *bridge, uint64_t token);
 void im_uia_drain_queued_invokes(im_uia_bridge *bridge);
 
 /* Event listener bridge in src/uia_events.c */
-void im_uia_forget_words(im_uia_bridge *b);
+void im_uia_forget_text(im_uia_bridge *b);
 void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx);
 
 /* Test-only fault-injection seams (compiled only when IM_UIA_TEST_HOOKS is defined). */
@@ -238,8 +238,10 @@ typedef struct im_uia_test_hooks {
 void im_uia_set_test_hooks(const im_uia_test_hooks *hooks);
 void im_uia_reset_api_for_test(void);
 bool im_uia_test_text_fails(void);
-int32_t im_uia_test_text_held(void); /* what the text patterns have allocated now, ranges and all, but for the words that are kept */
+int32_t im_uia_test_text_held(void); /* what the text patterns have allocated now, ranges and all, but for the text that is kept */
+int32_t im_uia_test_text_kept(void); /* whether a text is kept */
 int32_t im_uia_test_words_kept(void); /* whether the words of a text are kept */
+int32_t im_uia_test_text_reads(void); /* how often a whole text was read */
 int32_t im_uia_test_word_searches(void); /* how often a text was gone through for its words */
 void im_uia_test_record_notify(void);
 int32_t im_uia_test_get_notify_count(void);

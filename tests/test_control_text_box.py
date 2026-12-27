@@ -1164,6 +1164,31 @@ class TestControlTextBox(unittest.TestCase):
             box("lines", 1, 0)("most", 0)
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
+    def test_a_client_is_told_which_way_each_word_is_read(self):
+        """A run for each way: a Latin word in Hebrew, a number, and a line of each. The line end goes with its line."""
+        shalom = "\u05e9\u05dc\u05d5\u05dd"  # 8 bytes
+        for rtl, text, runs in ((0, "one two", "0-7:0"), (0, shalom, "0-8:1"), (1, "", "0-0:1"), (1, shalom + " abc", "0-9:1 9-12:0"), (0, f"a {shalom} b", "0-2:0 2-10:1 10-12:0"),
+                                (1, f"{shalom} 12 {shalom}", "0-9:1 9-11:0 11-20:1"), (0, f"ab\n{shalom}\ncd", "0-3:0 3-12:1 12-14:0"), (0, f"a {shalom} 12 b", "0-2:0 2-11:1 11-15:0")):
+            with self.subTest(text=text, rtl=rtl), self.box("", 420, 100, lines=1) as box:
+                box("rtl", rtl)("set", text=text)("place", 420, 100, 100).peer()
+                counted, told, _version, *seen = box.ask("ways").split()
+                self.assertEqual((counted, told, " ".join(seen)), ("0", "0", runs))
+
+    def test_the_number_of_the_text_changes_with_it(self):
+        """And with nothing else: not with the caret, a choice, the focus or the size."""
+        with self.box("one two", 420) as box:
+            box("focus", 1).peer()
+            number = lambda: box.ask("ways").split()[2]
+            seen = [number()]
+            for change in (lambda: box.key("End").type("x"), lambda: box.key("Back"), lambda: box("compose", 1, 0, 1, "y"), lambda: box("compose", 1, 0, 1, "z"), lambda: box("compose"),
+                           lambda: box("compose", 1, 0, 1, "y")("commit", text="y"), lambda: box("set", text="four"), lambda: box.peer(1, text="five")):
+                change()
+                seen.append(number())
+                self.assertEqual(len(set(seen)), len(seen))
+            for rest in (lambda: box.key("Home"), lambda: box("select", 1, 3), lambda: box("place", 300, 0, 100), lambda: box("focus", 0)):
+                rest()
+                self.assertEqual(number(), seen[-1])
+
     def test_what_a_client_selects_is_seen(self):
         """A selection that a client makes is painted as the user's own: in one line, over several, scrolled, and from the right. Without one nothing of it is left."""
         hebrew = "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd"

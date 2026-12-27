@@ -68,7 +68,7 @@ static PROPERTYID peer_prop_to_uia(im_peer_property p) {
 void im_uia_peer_listener(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEXT void *ctx) {
     im_uia_bridge *b = (im_uia_bridge *)ctx;
     if (!b || !ev || !tree) return;
-    if (b->words.text && ((ev->peer == b->words.peer && ev->kind != IM_PEER_EVENT_TEXT_SELECTION_CHANGED) || !im_peer_is_alive(tree, b->words.peer))) im_uia_forget_words(b);
+    if (b->kept.text && ((ev->peer == b->kept.peer && ev->kind != IM_PEER_EVENT_TEXT_SELECTION_CHANGED) || !im_peer_is_alive(tree, b->kept.peer))) im_uia_forget_text(b);
 
     /* Gate on bridge alive + activated + UiaClientsAreListening() so idle programs load zero DLLs. */
     AcquireSRWLockExclusive(&b->lock);

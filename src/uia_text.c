@@ -19,9 +19,11 @@
 #endif
 
 #ifdef IM_UIA_TEST_HOOKS
-static LONG g_text_held, g_words_kept, g_word_searches;
+static LONG g_text_held, g_text_kept, g_words_kept, g_text_reads, g_word_searches;
 
-int32_t im_uia_test_text_held(void) { return (int32_t)(g_text_held - 2 * g_words_kept); }
+int32_t im_uia_test_text_held(void) { return (int32_t)(g_text_held - g_text_kept - g_words_kept); }
+int32_t im_uia_test_text_kept(void) { return (int32_t)g_text_kept; }
+int32_t im_uia_test_text_reads(void) { return (int32_t)g_text_reads; }
 int32_t im_uia_test_words_kept(void) { return (int32_t)g_words_kept; }
 int32_t im_uia_test_word_searches(void) { return (int32_t)g_word_searches; }
 #endif
@@ -56,26 +58,64 @@ static HRESULT check_text_access(im_uia_bridge *b, im_uia_provider *prov, im_pee
     if (r != IM_PEER_OK) return im_uia_peer_result_to_hr(r);
     if ((info.pattern_mask & IM_PAT_TEXT) == 0u) return UIA_E_INVALIDOPERATION;
     if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {
-        if (b->words.peer == prov->peer_id) im_uia_forget_words(b);
+        if (b->kept.peer == prov->peer_id) im_uia_forget_text(b);
         return E_ACCESSDENIED;
     }
     if (out_info) *out_info = info;
     return S_OK;
 }
 
-/* Read full document UTF-8 bytes into a HeapAlloc buffer (caller frees). */
-static HRESULT load_document(im_peer_tree *tree, im_peer_id peer, char **out_buf, uint32_t *out_len) {
-    *out_buf = NULL;
-    *out_len = 0u;
+/* A text that is asked about: its letters, where its words begin once that was looked for, and the number of the text if it has one. */
+typedef struct text_doc {
+    char *s;
+    uint8_t *starts;
+    uint64_t version;
+    uint32_t len;
+    bool lasts; /* its control counts its changes, so that it can be used again */
+} text_doc;
+
+void im_uia_forget_text(im_uia_bridge *b) {
+    if (!b->kept.text) return;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedDecrement(&g_text_kept);
+    if (b->kept.starts) InterlockedDecrement(&g_words_kept);
+#endif
+    txt_free(b->kept.text);
+    txt_free(b->kept.starts);
+    b->kept.text = NULL;
+    b->kept.starts = NULL;
+}
+
+/* The whole text, with a NUL behind it, for give_back. The one that was read last is taken again when it is still the same: a reader goes on
+   one word a call, and to read, or only to compare, the whole text each time would take the square of its length. */
+static HRESULT load_document(im_uia_bridge *b, im_peer_id peer, text_doc *out) {
+    *out = (text_doc){0};
+    out->lasts = im_peer_text_get_version(b->tree, peer, &out->version) == IM_PEER_OK;
+    if (out->lasts && b->kept.text && b->kept.peer == peer && b->kept.version == out->version) {
+        /* Taken out while it is used: a program that is asked for its lines may change its text, and then it is not to be let go here. */
+        out->s = b->kept.text;
+        out->starts = b->kept.starts;
+        out->len = b->kept.len;
+        b->kept.text = NULL;
+        b->kept.starts = NULL;
+#ifdef IM_UIA_TEST_HOOKS
+        InterlockedDecrement(&g_text_kept);
+        if (out->starts) InterlockedDecrement(&g_words_kept);
+#endif
+        return S_OK;
+    }
     size_t full_len = 0u;
-    im_peer_result r = im_peer_text_get_document(tree, peer, NULL, 0u, &full_len);
+    im_peer_result r = im_peer_text_get_document(b->tree, peer, NULL, 0u, &full_len);
     if (r != IM_PEER_OK) return im_uia_peer_result_to_hr(r);
     if (full_len > (size_t)UINT32_MAX - 1u) return E_OUTOFMEMORY;
     char *buf = (char *)txt_alloc(full_len + 1u);
     if (!buf) return E_OUTOFMEMORY;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedIncrement(&g_text_reads);
+#endif
     if (full_len > 0u) {
         size_t got_len = 0u;
-        r = im_peer_text_get_document(tree, peer, buf, full_len + 1u, &got_len);
+        r = im_peer_text_get_document(b->tree, peer, buf, full_len + 1u, &got_len);
         if (r != IM_PEER_OK) {
             txt_free(buf);
             return im_uia_peer_result_to_hr(r);
@@ -83,9 +123,28 @@ static HRESULT load_document(im_peer_tree *tree, im_peer_id peer, char **out_buf
         if (got_len < full_len) full_len = got_len;
     }
     buf[full_len] = '\0';
-    *out_buf = buf;
-    *out_len = (uint32_t)full_len;
+    out->s = buf;
+    out->len = (uint32_t)full_len;
     return S_OK;
+}
+
+/* Lets go of a text, or keeps it for the next question. */
+static void give_back(im_uia_bridge *b, im_peer_id peer, text_doc *d) {
+    if (!d->lasts || !b->tree || !im_peer_is_alive(b->tree, peer)) {
+        txt_free(d->starts);
+        txt_free(d->s);
+        return;
+    }
+    im_uia_forget_text(b);
+    b->kept.peer = peer;
+    b->kept.text = d->s;
+    b->kept.starts = d->starts;
+    b->kept.version = d->version;
+    b->kept.len = d->len;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedIncrement(&g_text_kept);
+    if (d->starts) InterlockedIncrement(&g_words_kept);
+#endif
 }
 
 /* Load all styled runs (returns NULL/0 cleanly if unsupported). */
@@ -146,61 +205,27 @@ static uint32_t prev_char(const char *s, uint32_t len, uint32_t pos) {
     return pos;
 }
 
-/* What a text is made of for the unit that is asked for: its runs, or the places where its words begin. */
+/* What a text is made of for the unit that is asked for: its runs, or the places where its words begin, which belong to the text. */
 typedef struct text_units {
     im_peer_text_run *runs;
-    uint8_t *starts;
+    const uint8_t *starts;
     uint32_t run_count;
 } text_units;
 
-void im_uia_forget_words(im_uia_bridge *b) {
-    if (!b->words.text) return;
-    txt_free(b->words.text);
-    txt_free(b->words.starts);
-    b->words.text = NULL;
-    b->words.starts = NULL;
-#ifdef IM_UIA_TEST_HOOKS
-    InterlockedDecrement(&g_words_kept);
-#endif
-}
-
-/* Lets go of a text and its units. The words are kept: a reader asks for the next one, one call a word, and to look for all of them again
-   each time would take the square of the text's length. */
-static void done_with(im_uia_bridge *b, im_peer_id peer, char *doc, uint32_t len, text_units *u) {
-    txt_free(u->runs);
-    if (!u->starts || !b->tree || !im_peer_is_alive(b->tree, peer)) {
-        txt_free(u->starts);
-        txt_free(doc);
-        return;
-    }
-    im_uia_forget_words(b);
-    b->words.peer = peer;
-    b->words.text = doc;
-    b->words.starts = u->starts;
-    b->words.len = len;
-#ifdef IM_UIA_TEST_HOOKS
-    InterlockedIncrement(&g_words_kept);
-#endif
-}
-
-static HRESULT load_units(im_uia_bridge *b, im_peer_id peer, const char *s, uint32_t len, enum TextUnit unit, text_units *out) {
+static HRESULT load_units(im_uia_bridge *b, im_peer_id peer, text_doc *d, enum TextUnit unit, text_units *out) {
     *out = (text_units){0};
     if (unit == TextUnit_Format) return load_runs(b->tree, peer, &out->runs, &out->run_count);
     if (unit != TextUnit_Word) return S_OK;
-    if (b->words.text && b->words.peer == peer && b->words.len == len && !memcmp(b->words.text, s, len)) {
-        /* Taken out while they are used: a program that is asked for its lines may change its text, and then they are let go here. */
-        out->starts = b->words.starts;
-        b->words.starts = NULL;
-        im_uia_forget_words(b);
-        return S_OK;
-    }
-    /* All of them at once: to look each one up from the beginning of its line would take the square of a long line's length. */
-    if (!(out->starts = (uint8_t *)txt_alloc((size_t)len + 1u))) return E_OUTOFMEMORY;
+    if (!d->starts) {
+        /* All of them at once: to look each one up from the beginning of its line would take the square of a long line's length. */
+        if (!(d->starts = (uint8_t *)txt_alloc((size_t)d->len + 1u))) return E_OUTOFMEMORY;
 #ifdef IM_UIA_TEST_HOOKS
-    InterlockedIncrement(&g_word_searches);
+        InterlockedIncrement(&g_word_searches);
 #endif
-    im_breaks_word_starts(s, len, out->starts);
-    out->starts[0] = 1u;
+        im_breaks_word_starts(d->s, d->len, d->starts);
+        d->starts[0] = 1u;
+    }
+    out->starts = d->starts;
     return S_OK;
 }
 
@@ -381,14 +406,15 @@ typedef struct im_uia_text_range {
 typedef struct text_span { uint32_t start, end; } text_span;
 
 static HRESULT settled(im_uia_bridge *b, im_uia_provider *prov, const im_uia_text_range *r, text_span *out) {
-    char *doc = NULL;
-    uint32_t len = 0u;
-    const HRESULT hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    const HRESULT hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
+    const char *doc = d.s;
+    const uint32_t len = d.len;
     out->start = clamp_char_boundary(doc, len, r->start);
     out->end = clamp_char_boundary(doc, len, r->end);
     if (out->end < out->start) out->end = out->start;
-    txt_free(doc);
+    give_back(b, prov->peer_id, &d);
     return S_OK;
 }
 
@@ -761,17 +787,18 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_expand_arg *a = (rng_expand_arg *)raw;
-    char *doc = NULL;
-    uint32_t len = 0u;
-    hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
+    const char *doc = d.s;
+    const uint32_t len = d.len;
     uint32_t s = clamp_char_boundary(doc, len, a->r->start);
     uint32_t e = clamp_char_boundary(doc, len, a->r->end);
     if (e < s) e = s;
     uint32_t ns = s, ne = e;
     text_units units;
-    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
-    if (FAILED(hr)) { txt_free(doc); return hr; }
+    hr = load_units(b, prov->peer_id, &d, a->unit, &units);
+    if (FAILED(hr)) { give_back(b, prov->peer_id, &d); return hr; }
     switch (a->unit) {
     case TextUnit_Character:
         ns = s;
@@ -811,7 +838,8 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
         ne = len;
         break;
     }
-    done_with(b, prov->peer_id, doc, len, &units);
+    txt_free(units.runs);
+    give_back(b, prov->peer_id, &d);
     a->r->start = ns;
     a->r->end = ne;
     return S_OK;
@@ -906,13 +934,14 @@ static HRESULT ui_rng_find_text(im_uia_bridge *b, im_uia_provider *prov, void *r
     rng_find_text_arg *a = (rng_find_text_arg *)raw;
     *(a->out) = NULL;
     if (a->needle_len == 0u) return S_OK;
-    char *doc = NULL;
-    uint32_t len = 0u;
-    hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
+    const char *doc = d.s;
+    const uint32_t len = d.len;
     uint32_t s = clamp_char_boundary(doc, len, a->r->start);
     uint32_t e = clamp_char_boundary(doc, len, a->r->end);
-    if (e < s || (uint32_t)(e - s) < a->needle_len) { txt_free(doc); return S_OK; }
+    if (e < s || (uint32_t)(e - s) < a->needle_len) { give_back(b, prov->peer_id, &d); return S_OK; }
     uint32_t limit = e - a->needle_len;
     for (uint32_t step = 0u; step <= limit - s; step++) {
         uint32_t pos = a->backward ? (limit - step) : (s + step);
@@ -924,13 +953,13 @@ static HRESULT ui_rng_find_text(im_uia_bridge *b, im_uia_provider *prov, void *r
         }
         if (match) {
             im_uia_text_range *nr = rng_create(prov, pos, pos + a->needle_len);
-            txt_free(doc);
+            give_back(b, prov->peer_id, &d);
             if (!nr) return E_OUTOFMEMORY;
             *(a->out) = &nr->iface;
             return S_OK;
         }
     }
-    txt_free(doc);
+    give_back(b, prov->peer_id, &d);
     return S_OK;
 }
 
@@ -1131,15 +1160,16 @@ static HRESULT ui_rng_get_text(im_uia_bridge *b, im_uia_provider *prov, void *ra
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_get_text_arg *a = (rng_get_text_arg *)raw;
-    char *doc = NULL;
-    uint32_t len = 0u;
-    hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
+    const char *doc = d.s;
+    const uint32_t len = d.len;
     uint32_t s = clamp_char_boundary(doc, len, a->r->start);
     uint32_t e = clamp_char_boundary(doc, len, a->r->end);
     if (e < s) e = s;
     BSTR full = im_uia_utf8_to_bstr(doc + s, (size_t)(e - s));
-    txt_free(doc);
+    give_back(b, prov->peer_id, &d);
     if (!full) return E_OUTOFMEMORY;
     if (a->max_len >= 0) {
         size_t wlen = 0u;
@@ -1210,14 +1240,15 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     rng_move_arg *a = (rng_move_arg *)raw;
     a->moved = 0;
     if (a->count == 0) return S_OK;
-    char *doc = NULL;
-    uint32_t len = 0u;
-    hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
-    if (len == 0u) { txt_free(doc); return S_OK; }
+    const char *doc = d.s;
+    const uint32_t len = d.len;
+    if (len == 0u) { give_back(b, prov->peer_id, &d); return S_OK; }
     text_units units;
-    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
-    if (FAILED(hr)) { txt_free(doc); return hr; }
+    hr = load_units(b, prov->peer_id, &d, a->unit, &units);
+    if (FAILED(hr)) { give_back(b, prov->peer_id, &d); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
     uint32_t orig_s = clamp_char_boundary(doc, len, a->r->start);
@@ -1268,7 +1299,8 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
             a->r->end = ce;
         }
     }
-    done_with(b, prov->peer_id, doc, len, &units);
+    txt_free(units.runs);
+    give_back(b, prov->peer_id, &d);
     a->moved = forward ? actual : -actual;
     return S_OK;
 }
@@ -1297,13 +1329,14 @@ static HRESULT ui_rng_move_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw
     rng_move_ep_arg *a = (rng_move_ep_arg *)raw;
     a->moved = 0;
     if (a->count == 0) return S_OK;
-    char *doc = NULL;
-    uint32_t len = 0u;
-    hr = load_document(b->tree, prov->peer_id, &doc, &len);
+    text_doc d;
+    hr = load_document(b, prov->peer_id, &d);
     if (FAILED(hr)) return hr;
+    const char *doc = d.s;
+    const uint32_t len = d.len;
     text_units units;
-    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
-    if (FAILED(hr)) { txt_free(doc); return hr; }
+    hr = load_units(b, prov->peer_id, &d, a->unit, &units);
+    if (FAILED(hr)) { give_back(b, prov->peer_id, &d); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
     text_span at = {clamp_char_boundary(doc, len, a->r->start), clamp_char_boundary(doc, len, a->r->end)};
@@ -1321,7 +1354,8 @@ static HRESULT ui_rng_move_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw
         a->r->start = start || at.start > cur ? cur : at.start;
         a->r->end = start && at.end > cur ? at.end : cur;
     }
-    done_with(b, prov->peer_id, doc, len, &units);
+    txt_free(units.runs);
+    give_back(b, prov->peer_id, &d);
     a->moved = forward ? actual : -actual;
     return S_OK;
 }

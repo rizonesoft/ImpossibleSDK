@@ -109,6 +109,7 @@ typedef struct uia_fixture {
     char password_buf[128];
     char text_doc[256];
     uint32_t text_doc_len;
+    uint64_t text_version; /* 0: the program does not count its changes */
     uint32_t text_sel_start;
     uint32_t text_sel_end;
     uint32_t text_caret_offset;
@@ -478,6 +479,13 @@ static const char *g_text_font_names[30] = {
     "Font24", "Font25", "Font26", "Font27", "Font28", "Font29"
 };
 
+static im_peer_result cb_text_get_version(im_peer_tree *t, im_peer_id id, void *ctx, uint64_t *out) {
+    (void)t;
+    (void)id;
+    *out = ((uia_fixture *)ctx)->text_version;
+    return *out ? IM_PEER_OK : IM_PEER_ERR_UNSUPPORTED;
+}
+
 static im_peer_result cb_text_get_doc(im_peer_tree *t, im_peer_id id, void *ctx, char *buf, size_t cap, size_t *out_len) {
     (void)t;
     uia_fixture *f = (uia_fixture *)ctx;
@@ -715,6 +723,7 @@ static bool fixture_init(uia_fixture *f) {
     static const im_peer_pattern_ops val_text_ops = {
         .get_value = cb_value_get, .set_value = cb_value_set, .value_is_readonly = cb_value_ro,
         .text_get_document = cb_text_get_doc,
+        .text_get_version = cb_text_get_version,
         .text_get_selection = cb_text_get_sel,
         .text_set_selection = cb_text_set_sel,
         .text_get_runs = cb_text_get_runs,
@@ -3915,9 +3924,11 @@ static int run_mode_text(void) {
             CHECK(walks_to_the_end(&rich, (enum TextUnit)unit, 1, (int)f.text_doc_len) && walks_to_the_end(&rich, (enum TextUnit)unit, -1, (int)f.text_doc_len), "a broken text");
     }
     f.text_halves = false;
-    /* A program that changes its text and tells nobody: the words are those of the text that is there. */
+    /* A program that changes its text and tells nobody: the words are those of the text that is there, whether it counts its changes or not. */
     static const struct { const char *now; const wchar_t *first; } silent[] = {{"one two", L"one "}, {"a bcdef", L"a "}, {"abcde f and more", L"abcde "}};
-    for (size_t i = 0; i < sizeof silent / sizeof *silent; i++) {
+    for (size_t n = 0; n < 2u * (sizeof silent / sizeof *silent); n++) {
+        const size_t i = n / 2u;
+        f.text_version = n % 2u ? n : 0u;
         strcpy(f.text_doc, silent[i].now);
         f.text_doc_len = (uint32_t)strlen(silent[i].now);
         ITextRangeProvider *all = whole_text(&rich), *first = whole_text(&rich);
@@ -3978,16 +3989,22 @@ static int run_mode_text(void) {
     many[60000] = '\0';
     CHECK(put_in(&f, many), "ten thousand words");
     for (int edited = 0; edited < 2; edited++) {
-        const int32_t searched = im_uia_test_word_searches();
+        const int32_t searched = im_uia_test_word_searches(), read = im_uia_test_text_reads();
         CHECK(walks_to_the_end(&c, TextUnit_Word, 1, 10000) && walks_to_the_end(&c, TextUnit_Word, -1, 10000), "every word, there and back");
+        ITextRangeProvider *one = whole_text(&c);
+        CHECK(one && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(one, TextUnit_Word)) && SUCCEEDED(ITextRangeProvider_MoveEndpointByUnit(one, TextPatternRangeEndpoint_End, TextUnit_Word, -9999, &(int){0})), "its first word");
+        for (int step = 0, moved = 1; step < 9999; step++) CHECK(reads_as(one, -1, L"words ") && SUCCEEDED(ITextRangeProvider_Move(one, TextUnit_Word, 1, &moved)) && moved == 1, "each word is read as it is come to");
+        CHECK(reads_as(one, -1, L"words "), "the last one too");
+        ITextRangeProvider_Release(one);
         CHECK(im_uia_test_word_searches() == searched + 1 && im_uia_test_words_kept() == 1, "one look for the words of a text");
+        CHECK(im_uia_test_text_reads() == read + 1 && im_uia_test_text_kept() == 1, "and it is read once, however many calls there are");
         im_text_box_select(&f.tb, 3u, 3u);
         CHECK(im_uia_test_words_kept() == 1, "a new place of the caret changes no word");
-        CHECK(put_in(&f, "one two") && !im_uia_test_words_kept() && put_in(&f, many), "a new text lets the words go");
+        CHECK(put_in(&f, "one two") && !im_uia_test_text_kept() && put_in(&f, many), "a new text lets the words go");
     }
     ITextRangeProvider *word = whole_text(&c);
     CHECK(word && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(word, TextUnit_Word)) && im_uia_test_words_kept() == 1, "words before the text is a secret");
-    CHECK(turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, true) == IM_PEER_OK && ITextRangeProvider_ExpandToEnclosingUnit(word, TextUnit_Word) == E_ACCESSDENIED && !im_uia_test_words_kept(), "nothing of it is kept once it is one");
+    CHECK(turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, true) == IM_PEER_OK && ITextRangeProvider_ExpandToEnclosingUnit(word, TextUnit_Word) == E_ACCESSDENIED && !im_uia_test_text_kept(), "nothing of it is kept once it is one");
     ITextRangeProvider_Release(word);
     (void)turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, false);
 
@@ -4008,7 +4025,7 @@ static int run_mode_text(void) {
     CHECK(im_uia_test_text_held() == held + 1, "only the kept range is left");
     CHECK(put_in(&f, "one two") && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(kept, TextUnit_Word)) && im_uia_test_words_kept() == 1, "words as the window goes");
     im_window_close(&f.win);
-    CHECK(!im_uia_test_words_kept(), "the window took them along");
+    CHECK(!im_uia_test_text_kept() && !im_uia_test_words_kept(), "the window took them along");
     for (int which = 0; which < TEXT_QUESTIONS; which++) CHECK(ask_text(&c, kept, which, &given) == UIA_E_ELEMENTNOTAVAILABLE && !given, "nothing is there any more");
     ITextRangeProvider_Release(kept);
     text_client_end(&c);

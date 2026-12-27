@@ -213,6 +213,12 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     }
     if (owned) tb->alloc.free(tb->alloc.ctx, text, (size_t)len + 1u);
     tb->para_stale = !ok;
+    tb->para_both_ways = false;
+    for (uint32_t i = 0u; ok && i < tb->para.line_count && !tb->para_both_ways; i++) {
+        const im_para_line *line = &tb->para.lines[i];
+        for (uint32_t g = 0u; g < line->glyph_count && !tb->para_both_ways; g++)
+            tb->para_both_ways = (tb->para.glyphs[line->glyph_start + g].bidi_level ^ line->base_level) & 1u;
+    }
     return ok;
 }
 
@@ -521,6 +527,7 @@ static void no_composition(im_text_box *tb) {
     tb->clause_count = 0;
     if (tb->composed) tb->alloc.free(tb->alloc.ctx, tb->composed, (size_t)tb->composed_len + 1u);
     if (tb->composed_len) tb->para_stale = true;
+    tb->composed_turn++;
     tb->composed = NULL;
     tb->composed_len = tb->composed_at = tb->composed_replaces = tb->composed_caret = 0;
 }
@@ -1471,6 +1478,7 @@ static bool commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_m
         tb->composed_at = at;
         tb->composed_replaces = replaces;
         tb->composed_caret = caret;
+        tb->composed_turn++;
         tb->para_stale = stale;
         return false;
     }
@@ -2210,6 +2218,15 @@ static im_peer_result peer_document(im_peer_tree *tree, im_peer_id peer, IM_CONT
     return IM_PEER_OK;
 }
 
+static im_peer_result peer_version(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint64_t *out) {
+    (void)tree;
+    (void)peer;
+    const im_text_box *tb = ctx;
+    if (!tb || !out) return IM_PEER_ERR_INVALID;
+    *out = (uint64_t)tb->edit.turn << 32 | tb->composed_turn;
+    return IM_PEER_OK;
+}
+
 static im_peer_result peer_read_only(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, bool *out) {
     (void)tree;
     (void)peer;
@@ -2274,7 +2291,27 @@ static im_peer_text_alignment peer_side(const im_text_box *tb, bool from_right) 
     return from_right ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT;
 }
 
-/* One look for the whole text, but for the side and the way of reading: a new run begins with each paragraph that has another one. */
+/* Which way each byte of the text is read, 1 from the right, for a text that has both. The caller frees text_len bytes. NULL without memory. */
+static uint8_t *peer_ways(const im_text_box *tb) {
+    const im_paragraph *para = &tb->para;
+    uint8_t *ways = tb->alloc.alloc(tb->alloc.ctx, para->text_len);
+    if (!ways) return NULL;
+    for (uint32_t i = 0u; i < para->text_len; i++) ways[i] = 2u;
+    for (uint32_t i = 0u; i < para->line_count; i++) {
+        const im_para_line *line = &para->lines[i];
+        for (uint32_t g = 0u; g < line->glyph_count; g++) {
+            const im_para_glyph *glyph = &para->glyphs[line->glyph_start + g];
+            if (glyph->byte_offset < para->text_len) ways[glyph->byte_offset] = glyph->bidi_level & 1u;
+        }
+        /* What has no picture of its own belongs to what is before it, and a line end to its line. */
+        const uint32_t next = i + 1u < para->line_count ? para->lines[i + 1u].byte_start : para->text_len;
+        for (uint32_t at = line->byte_start; at < next; at++)
+            if (ways[at] == 2u) ways[at] = at > line->byte_start && at < line->byte_end ? ways[at - 1u] : line->base_level & 1u;
+    }
+    return ways;
+}
+
+/* One look for the whole text, but for the side and the way of reading: a new run begins where a paragraph or a word has another one. */
 static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_text_run *runs, uint32_t cap, uint32_t *count) {
     (void)tree;
     (void)peer;
@@ -2289,19 +2326,37 @@ static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
         .background_argb = im_brush_over(&palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, IM_ONE),
         .foreground_argb = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", tb->blink.last_activity_ms,
                                                          im_brush_over(&palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, IM_ONE))};
+    const uint32_t len = shown_len(tb);
+    uint8_t *ways = lines && len && seen->para_both_ways ? peer_ways(seen) : NULL;
+    if (lines && len && seen->para_both_ways && !ways) return IM_PEER_ERR_NO_MEMORY;
+    if (ways) run.right_to_left = ways[0];
     uint32_t n = 0u; /* an empty text has the look that the first letter will have */
-    for (uint32_t i = 1u; i <= lines || i == 1u; i++) {
-        const bool next = i < lines ? seen->para.lines[i].base_level & 1u : run.right_to_left;
-        if (i < lines && next == run.right_to_left) continue;
-        run.end = i < lines ? seen->para.lines[i].byte_start : shown_len(tb);
-        if (runs && n >= cap) return IM_PEER_ERR_OUT_OF_RANGE;
-        if (runs) runs[n] = run;
-        n++;
-        run.start = run.end;
-        run.right_to_left = next;
-        run.alignment = peer_side(tb, next);
+    bool room = true;
+    for (uint32_t i = 0u; room && (i < lines || !i); i++) {
+        const bool last = i + 1u >= lines;
+        const bool side = lines ? seen->para.lines[i].base_level & 1u : from_right;
+        const uint32_t next = last ? len : seen->para.lines[i + 1u].byte_start;
+        for (uint32_t at = lines ? seen->para.lines[i].byte_start : 0u; at < next; at++) {
+            const bool way = ways ? ways[at] : side;
+            const im_peer_text_alignment stands = peer_side(tb, side);
+            if (at && (way != run.right_to_left || stands != run.alignment)) {
+                run.end = at;
+                room = !runs || n < cap;
+                if (!room) break;
+                if (runs) runs[n] = run;
+                n++;
+                run.start = at;
+            }
+            run.right_to_left = way;
+            run.alignment = stands;
+            if (!ways) break; /* the whole line goes one way */
+        }
     }
-    *count = n;
+    if (ways) tb->alloc.free(tb->alloc.ctx, ways, len);
+    run.end = len;
+    if (!room || (runs && n >= cap)) return IM_PEER_ERR_OUT_OF_RANGE;
+    if (runs) runs[n] = run;
+    *count = n + 1u;
     return IM_PEER_OK;
 }
 
@@ -2450,7 +2505,7 @@ static void peer_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *c
 
 static const im_peer_pattern_ops PEER_OPS = {
     .get_value = peer_value, .set_value = peer_set_value, .value_is_readonly = peer_read_only,
-    .text_get_document = peer_document, .text_get_selection = peer_selection, .text_set_selection = peer_select,
+    .text_get_document = peer_document, .text_get_version = peer_version, .text_get_selection = peer_selection, .text_set_selection = peer_select,
     .text_get_runs = peer_runs, .text_get_line_range = peer_line, .text_get_bounding_rects = peer_rects, .text_offset_from_point = peer_from_point,
     .text_get_caret = peer_caret, .text_get_composition = peer_composed, .text_get_visible_range = peer_seen, .text_scroll_into_view = peer_show,
 };

@@ -235,11 +235,12 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "        if (true) {",
                 "client-full",
             ),
-            ("look_for_all_words_at_each_step", "uia_text.c", src_txt, "    if (b->words.text && b->words.peer == peer &&", "    if (false && b->words.peer == peer &&", "text"),
-            ("take_the_words_of_another_text", "uia_text.c", src_txt, "b->words.len == len && !memcmp(b->words.text, s, len)", "true", "text"),
+            ("look_for_all_words_at_each_step", "uia_text.c", src_txt, "    if (!d->starts) {\n", "    txt_free(d->starts);\n    d->starts = NULL;\n    if (true) {\n", "text"),
+            ("read_the_whole_text_at_each_step", "uia_text.c", src_txt, "    if (out->lasts && b->kept.text &&", "    if (false &&", "text"),
+            ("take_the_words_of_another_text", "uia_text.c", src_txt, "b->kept.version == out->version", "true", "text"),
             ("keep_old_places_in_a_range", "uia_text.c", src_txt, "    out->end = clamp_char_boundary(doc, len, r->end);\n", "    out->end = r->end;\n", "text"),
             ("cut_an_emoji_at_the_limit", "uia_text.c", src_txt, "            if (keep && full[keep - 1u] >= 0xD800 && full[keep - 1u] <= 0xDBFF) keep--;", "", "text"),
-            ("keep_the_text_that_was_read", "uia_text.c", src_txt, "    if (out->end < out->start) out->end = out->start;\n    txt_free(doc);\n", "    if (out->end < out->start) out->end = out->start;\n", "text"),
+            ("keep_the_text_that_was_read", "uia_text.c", src_txt, "    if (out->end < out->start) out->end = out->start;\n    give_back(b, prov->peer_id, &d);\n", "    if (out->end < out->start) out->end = out->start;\n", "text"),
         ]
         for label, fname, orig_text, needle, repl, mode in mutations:
             with self.subTest(mutation=label):

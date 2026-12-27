@@ -1331,7 +1331,7 @@ static void uia_disconnect_bridge(im_uia_bridge *b) {
     if (tree && listener_id != 0u) {
         (void)im_peer_remove_listener(tree, listener_id);
     }
-    im_uia_forget_words(b);
+    im_uia_forget_text(b);
     im_uia_drain_queued_invokes(b);
 
     if (was_activated) {

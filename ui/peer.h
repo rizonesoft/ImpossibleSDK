@@ -387,7 +387,7 @@ typedef struct im_peer_text_run {
     uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
     uint32_t link_target_end;
     im_peer_text_alignment alignment;
-    bool right_to_left; /* the way that the lines of its paragraph are read */
+    bool right_to_left; /* the way that it is read: a Latin word in a line of Hebrew goes the other way than the line */
 } im_peer_text_run;
 
 /* Event payload delivered to registered automation listeners. */
@@ -525,6 +525,8 @@ typedef struct im_peer_pattern_ops {
     /* Text */
     im_peer_result (*text_get_document)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                         char *buf, size_t cap, size_t *out_len);
+    /* Another number each time that what text_get_document gives has changed (optional). Without it a client's every step reads the whole text again. */
+    im_peer_result (*text_get_version)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint64_t *out_version);
     im_peer_result (*text_get_selection)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                          uint32_t *out_start, uint32_t *out_end);
     im_peer_result (*text_set_selection)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
@@ -974,6 +976,10 @@ im_peer_result im_peer_transform_rotate(im_peer_tree *tree, im_peer_id id, im_fi
 /* TextPattern: read the whole text as it is seen now, with what an input method shows in place of what it is to replace, as UTF-8 (cut at a whole
    character) and its length without a cut. Every other place of this pattern is one in that text. */
 im_peer_result im_peer_text_get_document(im_peer_tree *tree, im_peer_id id, char *buf, size_t cap, size_t *out_len);
+
+/* TextPattern: a number that is another one after each change of the text that im_peer_text_get_document gives, so that a text which was read
+   can be used again. IM_PEER_ERR_UNSUPPORTED when the control does not count its changes: then read the text again. */
+im_peer_result im_peer_text_get_version(im_peer_tree *tree, im_peer_id id, uint64_t *out_version);
 
 /* TextPattern: read current UTF-8 byte selection range [start, end]. */
 im_peer_result im_peer_text_get_selection(im_peer_tree *tree, im_peer_id id, uint32_t *out_start, uint32_t *out_end);

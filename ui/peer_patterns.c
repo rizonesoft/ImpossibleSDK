@@ -1051,6 +1051,23 @@ im_peer_result im_peer_text_get_document(im_peer_tree *tree, im_peer_id id, char
     return r;
 }
 
+static im_peer_result im_peer_text_get_version_impl(im_peer_tree *tree, im_peer_id id, uint64_t *out_version) {
+    if (!out_version) return IM_PEER_ERR_INVALID;
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_TEXT, false, &slot);
+    if (r != IM_PEER_OK) return r;
+    if (!slot->pattern_ops->text_get_version) return IM_PEER_ERR_UNSUPPORTED;
+    return slot->pattern_ops->text_get_version(tree, id, slot->pattern_ctx, out_version);
+}
+
+im_peer_result im_peer_text_get_version(im_peer_tree *tree, im_peer_id id, uint64_t *out_version) {
+    if (!tree) return IM_PEER_ERR_INVALID;
+    im_peer_dispatch_enter(tree);
+    im_peer_result r = im_peer_text_get_version_impl(tree, id, out_version);
+    im_peer_dispatch_leave(tree);
+    return r;
+}
+
 static im_peer_result im_peer_text_get_selection_impl(im_peer_tree *tree, im_peer_id id, uint32_t *out_start, uint32_t *out_end) {
     if (!out_start || !out_end) return IM_PEER_ERR_INVALID;
     im_peer_slot *slot = NULL;

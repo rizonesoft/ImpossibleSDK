@@ -660,6 +660,18 @@ int main(int argc, char **argv) {
             fflush(stdout);
             free(text);
             continue;
+        } else if (!strcmp(word, "ways")) {
+            /* The number of the text, and its runs with the way that each is read. */
+            uint64_t version = 0;
+            uint32_t runs = 0;
+            im_peer_text_run some[16] = {{0}};
+            const im_peer_result counted = im_peer_text_get_version(&tree, peer, &version), told = im_peer_text_get_runs(&tree, peer, some, 16, &runs);
+            printf("%d %d %llu", counted, told, (unsigned long long)version);
+            for (uint32_t i = 0; !told && i < runs; i++) printf(" %u-%u:%d", some[i].start, some[i].end, some[i].right_to_left);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
         } else if (!strcmp(word, "reads")) {
             /* What a client asks of the text pattern at a byte: its line, its place, what stands at that place, and what is seen. */
             uint32_t start = 0, end = 0, seen_start = 0, seen_end = 0, from = 0, count = 0, at = 0, runs = 0;
