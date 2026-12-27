@@ -195,7 +195,7 @@ class JoiningScripts(unittest.TestCase):
     @classmethod
     def link(cls, name, objects, fixture=FIXTURE, *defines):
         exe = cls.folder / (name + (".exe" if os.name == "nt" else ""))
-        made = subprocess.run([cls.compiler, *cls.flags, *defines, str(fixture), *map(str, objects), "-o", str(exe)], capture_output=True, text=True, timeout=600)
+        made = private_desktop.run([cls.compiler, *cls.flags, *defines, str(fixture), *map(str, objects), "-o", str(exe)], capture_output=True, text=True, timeout=600)
         if made.returncode:
             raise AssertionError(made.stderr[-4000:])
         return exe
@@ -208,7 +208,7 @@ class JoiningScripts(unittest.TestCase):
         copy = self.folder / f"{name.replace(' ', '_')}.c"
         copy.write_text(text, encoding="utf-8")
         made = copy.with_suffix(".o")
-        done = subprocess.run([self.compiler, *self.flags, "-Wno-error", *defines, "-I", str((ROOT / source).parent), "-c", str(copy), "-o", str(made)], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([self.compiler, *self.flags, "-Wno-error", *defines, "-I", str((ROOT / source).parent), "-c", str(copy), "-o", str(made)], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         at = next(n for n, path in enumerate(self.kit) if Path(path) == ROOT / source)
         return self.link(name.replace(" ", "_"), [*self.objects[:at], made, *self.objects[at + 1:]], fixture, *defines)
