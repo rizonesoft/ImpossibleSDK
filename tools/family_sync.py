@@ -256,6 +256,18 @@ class Repo:
         return found
 
 
+class Judgment(tuple):
+    """(word, more) pair carrying explicit completeness metadata for repair()."""
+    def __new__(cls, word, more, *, unreachable="", partly="", complete=True):
+        self = super().__new__(cls, (word, more))
+        self.word = word
+        self.more = more
+        self.unreachable = unreachable
+        self.partly = partly
+        self.complete = complete
+        return self
+
+
 class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
@@ -349,6 +361,13 @@ class Family:
     def live(self, row):
         """Every file of the website against the site that its tool builds. Where that needs more than this computer has: the commit that
         the first page names, and every file against site.json, in which the build of that commit wrote their digests."""
+        result = self._live(row)
+        if isinstance(result, Judgment):
+            return result
+        word, more = result
+        return Judgment(word, more, complete=False)
+
+    def _live(self, row):
         owner, consumer = self.repo(row["owner"]), self.repo(row["consumer"])
         if "from" not in row:
             status, body = self.get(f"{row['to']}?at={int(self.now.timestamp())}")
@@ -393,6 +412,7 @@ class Family:
                 return "changed", "its site.json leaves out index.html, the page that everybody opens"
             look, bodies = self._turn(files, row.get("turns")), {}
             old, unknown = program_pages.published(look, row["to"], self.get, digests=True, bodies=bodies)
+            unscanned = sorted(name for name in look if name.endswith(".html") and name not in bodies)
             pages = {"index.html": text} | {name: data.decode("utf-8", "replace") for name, data in bodies.items() if name.endswith(".html")}
         else:
             with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
@@ -404,7 +424,9 @@ class Family:
                 files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
             if not files:
                 return "changed", f"{row['from']} built no site"
-            old, unknown = program_pages.published(files, row["to"], self.get)
+            bodies = {}
+            old, unknown = program_pages.published(files, row["to"], self.get, bodies=bodies)
+            unscanned = sorted(name for name in files if name.endswith(".html") and name not in bodies)
             pages = {name: data.decode("utf-8", "replace") for name, data in files.items() if name.endswith(".html")}
         gone, asked, own = set(), set(), f"{OWNER}{consumer.name}/"
         for name, text in pages.items():
@@ -433,7 +455,22 @@ class Family:
         said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:few])}" if old else "", f"links that lead nowhere: {', '.join(gone[:few])}" if gone else "",
                 f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(mute[:few])}{f"; the other {len(unknown) - len(mute)} were not asked for" if self.whole and len(mute) < len(unknown) else ''}" if unknown else "", f"no answer from {', '.join(silent[:few])}" if silent else "",
                 part or (f"{read if unknown else 'all'} {'of ' if unknown else ''}{len(files)} files were read" if self.whole and "from" not in row else "")]
-        return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
+        unreachable_note = "; ".join(filter(None, [
+            f"nobody answered for {len(unknown)} of {len(files)} files" if unknown else "",
+            f"no answer from {', '.join(silent[:few])}" if silent else "",
+        ]))
+        partly_note = "; ".join(filter(None, [
+            part,
+            f"links of {len(unscanned)} changed html file(s) were not read" if unscanned else "",
+        ]))
+        word = "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step"
+        return Judgment(
+            word,
+            "; ".join(filter(None, said)),
+            unreachable=unreachable_note,
+            partly=partly_note,
+            complete=not (unreachable_note or partly_note),
+        )
 
     def docs(self, row):
         """Each guide names its sources and the day it was read against them, on its first line. It is never rewritten here."""
@@ -498,7 +535,7 @@ class Family:
                 (there / name).unlink() if empty == text else (there / name).write_bytes(empty.encode("utf-8"))
             wrong, _ = self._run(tool, row["from"], there, row.get("args", []))
             if wrong:
-                return "changed", wrong
+                return Judgment("changed", wrong, complete=False)
             after = look()
         differ = sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n))
         return ("changed", f"made again it is another one: {', '.join(differ[:3])}") if differ else ("in step", "")
@@ -548,15 +585,22 @@ class Family:
 
     def judge(self, row):
         try:
-            word, more = getattr(self, row["kind"])(row)
+            result = getattr(self, row["kind"])(row)
+            if isinstance(result, Judgment):
+                word, more, unreachable, partly, complete = result.word, result.more, result.unreachable, result.partly, result.complete
+            else:
+                word, more, unreachable, partly, complete = result[0], result[1], "", "", True
             notes = [f"{n}: {self.repos[n].note}" for n in sorted({row["owner"], row["consumer"]}) if self.repos[n].note]
-            if notes and word == "in step":  # it was so when somebody last answered
-                word = "unreachable"
-            return word, "; ".join(filter(None, [more, *notes]))
+            if notes:
+                complete = False
+                unreachable = "; ".join(filter(None, [unreachable, *notes]))
+                if word == "in step":  # it was so when somebody last answered
+                    word = "unreachable"
+            return Judgment(word, "; ".join(filter(None, [more, *notes])), unreachable=unreachable, partly=partly, complete=complete)
         except Unreachable as error:
-            return "unreachable", str(error)
+            return Judgment("unreachable", str(error), unreachable=str(error), complete=False)
         except tarfile.TarError as error:  # such as a link that leads out of the repository
-            return "changed", str(error)
+            return Judgment("changed", str(error), partly=str(error), complete=False)
 
     def without_row(self):
         """The files that somebody took and that no row names. Who does not answer is in self.silent."""
@@ -821,15 +865,25 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
         if (row["kind"] == "pin") != pins or row in settled:
             continue
         said, before = f"{row['to']}, taken from {row['owner']}", len(settled)
-        word, more = family.judge(row)
+        verdict = family.judge(row)
+        word, more = verdict
         if word == "in step":
             continue
         if word == "in part":
             family.partly.append(f"{said}: {more}")
             continue
-        if word == "unreachable" or getattr(family.repos[row["owner"]], "note", None):  # the last copy may be older than what is here
+        owner_note = getattr(family.repos.get(row["owner"]), "note", None)
+        consumer_note = getattr(family.repos.get(row["consumer"]), "note", None)
+        if word == "unreachable" or owner_note or consumer_note:  # the last copy may be older than what is here
             unknown.append(f"{said}: {more}")
             continue
+        if isinstance(verdict, Judgment):
+            if verdict.unreachable:
+                unknown.append(f"{said}: {verdict.unreachable}")
+            if verdict.partly:
+                family.partly.append(f"{said}: {verdict.partly}")
+            elif not verdict.complete and not verdict.unreachable:
+                family.partly.append(f"{said}: {more}")
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
             left.append(f"{said}: {word}: {more}")
             continue
@@ -885,6 +939,25 @@ def repair(family, name, root, pins=False, proof=None, expected_sdk=None):
             else:
                 family.operational.append(msg)
                 left.append(msg)
+    consumer = family.repos.get(name)
+    if isinstance(consumer, Exception):
+        unknown.append(f"{name}: {consumer}")
+    elif getattr(consumer, "note", None):
+        if not any(u.startswith(f"{name}:") or f"{name}: {consumer.note}" in u for u in unknown):
+            unknown.append(f"{name}: {consumer.note}")
+    elif not done and consumer is not None and getattr(consumer, "commit", None):
+        remote = getattr(consumer, "address", None) or family.addresses.get(name)
+        if not remote:
+            unknown.append(f"{name}: could not confirm main stayed still")
+        else:
+            try:
+                ref = _git(None, "ls-remote", "--exit-code", remote, "refs/heads/main", timeout=30)
+            except Unreachable:
+                unknown.append(f"{name}: could not confirm main stayed still")
+            else:
+                tip = ref.stdout.split("\t")[0] if ref.returncode == 0 and ref.stdout else ""
+                if tip != consumer.commit:
+                    unknown.append(f"{name}: main moved during scan" if tip else f"{name}: could not confirm main stayed still")
     return done, left, unknown
 
 
@@ -956,7 +1029,8 @@ def main():
             print(f"::warning::not known: {text}")
         for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
             print(f"::notice::{text}")
-        program_repair.tell(args.repository, left, sure=not (unknown or operational or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
+        if not operational:
+            program_repair.tell(args.repository, left, sure=not (unknown or family.partly or done), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown or operational))  # nobody answered or an operational failure occurred
     family = Family(load())
     if args.command == "site":

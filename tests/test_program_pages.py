@@ -1536,10 +1536,13 @@ class Drift(Program):
             program_repair.tell("rizonesoft/Sample", faults, run=gh)
             self.assertEqual([c[1] for c in calls], ["list", *([does] if does else [])])
             if does == "edit":  # what it says may still be so where somebody did not answer, and one that a person wrote is theirs
+                body_before = issues[0]["body"]
                 program_repair.tell("rizonesoft/Sample", [], run=gh, sure=False)
+                program_repair.tell("rizonesoft/Sample", ["partial"], run=gh, sure=False)
+                self.assertEqual(issues[0]["body"], body_before)
                 mine = [{**issues[0], "body": "I wrote this."}]
                 program_repair.tell("rizonesoft/Sample", [], run=lambda command, **more: calls.append(command[1:3]) or mock.Mock(stdout=json.dumps(mine)))
-                self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list"])
+                self.assertEqual([c[1] for c in calls], ["list", "edit", "list", "list", "list"])
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
 
@@ -1836,11 +1839,123 @@ class Drift(Program):
         with mock.patch.object(program_pages, "screenshots", side_effect=program_pages.PageError(["capture timed out"])):
             with self.assertRaisesRegex(program_repair.OperationalError, "capture timed out"):
                 program_repair.repair_screenshots(near, build_cmd=YES, proof=YES, expected_sdk=pin_a)
-        # Readback verifies sdk.json did not move after repair.
+        # Readback verifies sdk.json did not move after repair, and operational errors skip tell().
         with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
                 mock.patch.object(program_repair, "_verify_pin", side_effect=program_repair.OperationalError("sdk.json moved in between")), \
-                mock.patch.object(program_repair, "tell", lambda *a, **kw: self.assertFalse(kw["sure"])):
+                mock.patch.object(program_repair, "tell") as tell_mock:
             self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+            tell_mock.assert_not_called()
+        # Combined page drift followed by operational failure in extra_check leaves an open bot issue untouched (zero gh calls).
+        combined_bot = [{"number": 9, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    existing\n", "author": {"login": "github-actions[bot]"}}]
+        combined_calls = []
+
+        def gh_combined(command, **more):
+            combined_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        real_tell_combined = program_repair.tell
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "check", return_value=(["README.md: stale"], [])) as check_mock, \
+                mock.patch.object(program_repair, "extra_check", side_effect=program_repair.OperationalError("timed out")) as extra_mock, \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_combined, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a, "--check", "x"]), 1)
+        check_mock.assert_called_once()
+        extra_mock.assert_called_once()
+        self.assertEqual(combined_calls, [])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # PageError in repair_pages skips online checks and sets sure=False so an existing open bot issue is not overwritten.
+        page_err_calls = []
+
+        def gh_page_err(command, **more):
+            page_err_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        with mock.patch.object(program_repair, "repair_pages", side_effect=program_pages.PageError(["README.md: missing"])), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_page_err, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        self.assertEqual(page_err_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # site() raising PageError inside real program_pages.check() skips published/outward and marks check_incomplete so open issue stays intact.
+        site_err_calls = []
+
+        def gh_site_err(command, **more):
+            site_err_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        real_check_fn = program_pages.check
+        about_ok = {"description": MANIFEST["page"]["line"], "homepage": MANIFEST["page"]["address"].rstrip("/"), "topics": MANIFEST["page"]["topics"]}
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "family", return_value=MEMBERS), \
+                mock.patch.object(program_pages, "site", side_effect=program_pages.PageError(["invalid guide"])) as site_mock, \
+                mock.patch.object(program_pages, "check", lambda *a, **kw: real_check_fn(*a, **{**kw, "get": lambda u, **g: (200, json.dumps(about_ok).encode("utf-8"))})), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_site_err, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        site_mock.assert_called_once()
+        self.assertEqual(site_err_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # outward() treats HTTP 429 as unknown alongside HTTP 404 faults.
+        mixed_files = {"index.html": '<a href="https://gone.example/">a</a><a href="https://limit.example/">b</a>'}
+        out_old, out_unknown = program_pages.outward(
+            mixed_files, "https://sample.example/", "https://github.com/rizonesoft/Sample",
+            get=lambda url: (404, b"") if "gone.example" in url else (429, b""),
+        )
+        self.assertTrue(any("gone.example" in f for f in out_old), out_old)
+        self.assertTrue(any("limit.example" in u and "429" in u for u in out_unknown), out_unknown)
+        # Changed live HTML in program_repair.main() -> real check() -> published() -> outward() marks incomplete so open issue stays intact.
+        html_calls = []
+
+        def gh_html(command, **more):
+            html_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        built_sample = program_pages.site(near, members=MEMBERS)
+        raw_sample = {k: (v if isinstance(v, bytes) else v.encode("utf-8")) for k, v in built_sample.items()}
+        sample_base = MANIFEST["page"]["address"].rstrip("/")
+
+        def changed_html_get(url, **kw):
+            if "api.github.com/repos/" in url:
+                return 200, json.dumps(about_ok).encode("utf-8")
+            if url.startswith(sample_base):
+                rel = url[len(sample_base):].lstrip("/").partition("?")[0]
+                if rel.startswith("nothing-is-here-"):
+                    return 404, raw_sample["404.html"]
+                if not rel or rel == "index.html":
+                    return 200, b'<p>stale</p><a href="https://dead.example/">dead</a>'
+                target = rel + "index.html" if rel.endswith("/") else rel
+                return 200, raw_sample[target]
+            return 200, b""
+
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "family", return_value=MEMBERS), \
+                mock.patch.object(program_pages, "check", lambda *a, **kw: real_check_fn(*a, **{**kw, "get": changed_html_get})), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_html, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 0)
+        self.assertEqual(html_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
+        # Concurrent push to origin during program_pages.check() (with no automatic repairs) marks unknown and keeps open bot issue intact.
+        race_calls = []
+
+        def gh_race(command, **more):
+            race_calls.append(command[2])
+            return mock.Mock(stdout=json.dumps(combined_bot))
+
+        def check_and_push(*a, **kw):
+            other = near.parent / "race-other"
+            if other.exists():
+                shutil.rmtree(other)
+            self.git(near.parent, "clone", "-q", str(far), str(other))
+            (other / "concurrent-note.txt").write_text("moved\n", encoding="utf-8")
+            self.git(other, "add", "concurrent-note.txt")
+            self.git(other, "commit", "-qm", "concurrent push")
+            self.git(other, "push", "-q", "origin", "HEAD:main")
+            return ["README.md: stale"], []
+
+        with mock.patch.object(program_repair, "repair_pages", return_value=([], [])), \
+                mock.patch.object(program_pages, "check", side_effect=check_and_push), \
+                mock.patch.object(program_repair, "tell", lambda repo, faults, **kw: real_tell_combined(repo, faults, run=gh_race, **kw)):
+            self.assertEqual(program_repair.main([str(near), "--repository", "rizonesoft/Sample", "--expected-sdk", pin_a]), 1)
+        self.assertEqual(race_calls, ["list"])
+        self.assertEqual(combined_bot[0]["body"], "A machine cannot put this right:\n\n    existing\n")
         # Capture build mutating human README prose is rejected before README regeneration.
         tamper_build = [sys.executable, "-c", "from pathlib import Path; p = Path('README.md'); p.write_text(p.read_text() + '\\ncapture tamper\\n')"]
         with mock.patch.object(program_pages, "screenshots", return_value=[]):
