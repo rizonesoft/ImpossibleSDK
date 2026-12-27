@@ -115,7 +115,7 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
         if (all) piece = "";
         else if (!p.text_len && !*piece) piece = "a";
         if (from == to && !*piece) continue;
-        const bool refused = !pick(4) && !all && p.text_len;
+        const bool refused = pick(2) && !all && p.text_len;
         /* What was there and what has to be there, made from the bytes before the edit. */
         const uint32_t was_len = p.text_len, was_glyphs = p.glyph_count, now_len = was_len - (to - from) + (uint32_t)strlen(piece);
         char *was = malloc(was_len + 1u), *now = malloc(now_len + 1u);
@@ -148,7 +148,7 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
     im_paragraph_destroy(&p);
     im_font_fallback_destroy(&chain);
     if (held) FAIL("%zu bytes are not given back", held);
-    if (without_memory < edited / 8 || emptied < 7 || begun < emptied - 1) FAIL("%d edits, %d refused, %d that emptied the text and %d in an empty one", edited, without_memory, emptied, begun);
+    if (without_memory < edited / 4 || emptied < 7 || begun < emptied - 1) FAIL("%d edits, %d refused, %d that emptied the text and %d in an empty one", edited, without_memory, emptied, begun);
     return 0;
 }
 

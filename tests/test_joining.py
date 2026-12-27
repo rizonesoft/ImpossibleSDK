@@ -271,19 +271,31 @@ class JoiningScripts(unittest.TestCase):
         leaves a gap where a letter is drawn out and here it is a stroke, but the room is the same. It parts a Lam from its Alef too, and the letters of Allah: here
         they stay one sign and the room goes to the best place that is left. Of such a word only the letters at the two places may be of another width, and the word
         as a whole may not. Where no place is left in it, its room goes to the other strokes of the line in equal parts, or to the spaces when there are none. Marks take
-        no room of their own: they count with the letter that carries them. change gets the font, the width and the text, and the glyphs, and may give others."""
+        no room of their own: they count with the letter that carries them. And nobody is excused from this: without its stroke each letter, also one of a sign, is
+        as wide as in the same text in one line that is not filled, and a word has one stroke at most. change gets the font, the width and the text, and the glyphs, and may give others."""
         groups, bad, parted = collections.defaultdict(list), {}, 0
         for font, width, text, lines in json.loads((ROOT / "tests/fixtures/justified_lines.json").read_text(encoding="utf-8")):
             groups[font, width].append((text, lines))
         for (font, width), rows in groups.items():
-            for (text, lines), glyphs in zip(rows, self.filled(FONTS / font, [text for text, _lines in rows], width, exe=exe), strict=True):
+            texts = [text for text, _lines in rows]
+            for (text, lines), glyphs, loose in zip(rows, self.filled(FONTS / font, texts, width, exe=exe), self.filled(FONTS / font, texts, 30000), strict=True):
+                self.assertFalse(any(at or stroke for at, _byte, _advance, stroke in loose), text)
                 glyphs = change((font, width, text), glyphs) if change else glyphs
                 room, starts, strokes = collections.Counter(), {}, [(at, byte, stroke) for at, byte, _advance, stroke in glyphs if stroke]
                 for at, byte, advance, _stroke in glyphs:
                     room[byte] += advance / 64
                     starts[at] = min(byte, starts.get(at, byte))
                 self.assertEqual(sorted(starts), list(range(len(lines))), text)
-                wrong = False
+                plain, spaces = collections.Counter(), {len(text[:n].encode()) for n, letter in enumerate(text) if letter == " "}
+                for _at, byte, advance, stroke in glyphs:
+                    plain[byte] += advance - stroke
+                for _at, byte, advance, _stroke in loose:
+                    plain[byte] -= advance
+                wrong = any(abs(more) > 2 for byte, more in plain.items() if byte not in spaces)
+                for word in re.finditer(r"\S+", text):
+                    begin, end = len(text[:word.start()].encode()), len(text[:word.end()].encode())
+                    each = collections.Counter(on for on, byte, _stroke in strokes if begin <= byte < end)
+                    wrong |= any(count > 1 for count in each.values())
                 for at, places in enumerate(lines):
                     first, letters = len(text.encode()[:starts[at]].decode()), []
                     for n, (one, other) in enumerate(zip(places, places[1:])):
@@ -534,7 +546,7 @@ class JoiningScripts(unittest.TestCase):
         slow = self.with_fault("each line from the first letter", "ui/paragraph.c", [("            gap_scan_begin(&scan, glyphs[ln->glyph_start].byte_offset);\n", "            gap_scan_begin(&scan, 0u);\n")])
         done = private_desktop.run([str(slow), "--long", str(bare), "words of two letters"], capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0, "the fault passes: " + done.stdout)
-        self.assertIn("words of two letters: 0.", done.stdout)
+        self.assertIn("for an eighth", done.stdout + done.stderr)  # it is the growth that is refused, however fast the machine is
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_font_that_lacks_or_breaks_something_still_shows_the_letters(self):
@@ -632,21 +644,35 @@ class JoiningScripts(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_sign_hides_no_other_fault(self):
-        """Half a pixel goes from one letter to another in each text that has a sign of two letters, and neither is a letter of the sign nor one with a stroke."""
-        draw, moved = random.Random(12), set()
+        """Half a pixel goes from any glyph of a line to any other one in each text that has a sign of two letters: from one sign to another too, and from a letter
+        with a stroke, once in its width and once in its stroke as well. And each kind of pair is among them."""
+        draw, moved, kinds, long = random.Random(12), set(), collections.Counter(), False
 
         def change(case, glyphs):
             text = case[2]
             whole = [range(len(text[:m].encode()), len(text[:m + len(sign)].encode())) for sign in (*LAM_ALEF, "\u0627\u0644\u0644\u0647", "\u0644\u0644\u0647") for m in range(len(text)) if text.startswith(sign, m)]
-            plain = [n for n, (_at, byte, advance, stroke) in enumerate(glyphs) if not stroke and advance > 64 and not any(byte in one for one in whole)]
-            pairs = [(a, b) for a in plain for b in plain if a != b and glyphs[a][0] == glyphs[b][0]]
+            wide = [n for n, (_at, _byte, advance, _stroke) in enumerate(glyphs) if advance > 64]
+            kind = {n: "stroke" if glyphs[n][3] else "sign" if any(glyphs[n][1] in one for one in whole) else "other" for n in wide}
+            pairs = collections.defaultdict(list)
+            for a in wide:
+                for b in wide:
+                    if a != b and glyphs[a][0] == glyphs[b][0] and (not long or kind[a] == "stroke"):
+                        pairs[kind[a], kind[b]].append((a, b))
             if not whole or not pairs:
                 return glyphs
-            a, b = draw.choice(pairs)
+            which = min(sorted(pairs), key=lambda one: kinds[one])  # the kind that was seen least
+            a, b = draw.choice(pairs[which])
+            kinds[which] += 1
             moved.add(case)
-            return [(at, byte, advance - 32 * (n == a) + 32 * (n == b), stroke) for n, (at, byte, advance, stroke) in enumerate(glyphs)]
-        self.assertEqual(moved - set(self.justified(change=change)), set())
-        self.assertGreater(len(moved), 20)
+            return [(at, byte, advance - 32 * (n == a) + 32 * (n == b), stroke - 32 * (long and n == a) + 32 * (long and n == b)) for n, (at, byte, advance, stroke) in enumerate(glyphs)]
+        for long in (False, True):
+            for turn in range(4):
+                with self.subTest(stroke=long, turn=turn):
+                    moved.clear()
+                    seen = set(self.justified(change=change))  # fills moved
+                    self.assertEqual(moved - seen, set())
+                    self.assertGreaterEqual(len(moved), 15 if long else 21)  # fifteen of the texts have a stroke beside a sign
+        self.assertGreater(min(kinds[a, b] for a in ("sign", "stroke", "other") for b in ("sign", "stroke", "other")), 3, kinds)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_word_on_two_lines_keeps_its_forms(self):
