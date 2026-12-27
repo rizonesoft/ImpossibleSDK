@@ -368,7 +368,7 @@ static double seconds_of(const im_font *font, const char *what, const char *head
 /* Long texts of one kind: one of eight times the length takes eight times as long. Work that grew with the square of the length would take 64 times. */
 static void test_long(const im_font *font) {
     static const struct { const char *what, *head, *piece, *tail; uint32_t times; } cases[] = {
-        { "marks", "\xD8\xA8", "\xD9\x8E\xD9\x91", "\xD8\xA8", 50000 },
+        { "marks", "\xD8\xA8", "\xD9\x8E\xD9\x91", "\xD8\xA8", 100000 },
         { "joiners", "\xD8\xA8", "\xE2\x80\x8D", "\xD8\xA8", 100000 },
         { "breaks that show nothing", "\xD8\xA8", "\xE2\x80\x8B", "\xD8\xA8", 100000 },
         { "one word", "", "\xD8\xA8", "", 100000 },

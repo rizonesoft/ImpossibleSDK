@@ -512,7 +512,7 @@ class JoiningScripts(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_long_text_takes_its_time_and_no_more(self):
-        """A hundred thousand marks, joiners, letters of one word or broken bytes, and twenty thousand words, in filled lines: eight times the text takes eight
+        """Two hundred thousand marks, a hundred thousand joiners, letters of one word or broken bytes, and twenty thousand words, in filled lines: eight times the text takes eight
         times as long and not sixty-four. In a font with strokes, and in one without, where a line looks for room between its letters."""
         arial = FONTS / "arial.ttf"
         bare = font_with(arial, self.folder / "no_stroke.ttf", cmap=cmap_of({char: glyph for char, glyph in characters(arial).items() if char != 0x640}))
