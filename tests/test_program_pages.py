@@ -1580,6 +1580,7 @@ class Drift(Program):
         steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
         screen_steps = [step for step in steps if step.startswith("name: A screen that the whole page has room on\n")]
         self.assertEqual(len(screen_steps), 1)
+        self.assertNotRegex(screen_steps[0], r"\n        (if|continue-on-error):")
         run_block = screen_steps[0].split("\n        run: |\n", 1)[1]
         script = textwrap.dedent(run_block)
         lines = [line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
