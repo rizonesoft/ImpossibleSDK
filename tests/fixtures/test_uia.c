@@ -3991,6 +3991,12 @@ static int run_mode_text(void) {
     CHECK(put_in(&f, many), "ten thousand words");
     for (int edited = 0; edited < 2; edited++) {
         const int32_t searched = im_uia_test_word_searches(), read = im_uia_test_text_reads();
+        /* A few steps tell it already: with a look at every step the whole way takes minutes. */
+        ITextRangeProvider *few = whole_text(&c);
+        CHECK(few && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(few, TextUnit_Word)), "the first steps");
+        for (int step = 0; step < 20; step++) CHECK(SUCCEEDED(ITextRangeProvider_MoveEndpointByUnit(few, TextPatternRangeEndpoint_Start, TextUnit_Word, 1, &(int){0})), "a step");
+        ITextRangeProvider_Release(few);
+        CHECK(im_uia_test_word_searches() == searched + 1 && im_uia_test_text_reads() == read + 1, "one look and one read for the first steps");
         CHECK(walks_to_the_end(&c, TextUnit_Word, 1, 10000) && walks_to_the_end(&c, TextUnit_Word, -1, 10000), "every word, there and back");
         ITextRangeProvider *one = whole_text(&c);
         CHECK(one && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(one, TextUnit_Word)) && SUCCEEDED(ITextRangeProvider_MoveEndpointByUnit(one, TextPatternRangeEndpoint_End, TextUnit_Word, -9999, &(int){0})), "its first word");
