@@ -673,8 +673,8 @@ int main(int argc, char **argv) {
             (void)im_peer_text_get_caret(&tree, peer, &at, &active);
             (void)im_peer_text_get_runs(&tree, peer, some, 4, &runs);
             run = some[0];
-            printf("%d %d %u %u %u %.2f %.2f %.2f %u %u %u %u %d %u %u %.2f %d\n", line_is, rects_are, start, end, count, (rects[0].left - bounds.left) / 65536.0,
-                   (rects[0].top - bounds.top) / 65536.0, (rects[0].right - rects[0].left) / 65536.0, from, seen_start, seen_end, at, active, runs, run.end, run.font_size / 65536.0, (int)run.alignment);
+            printf("%d %d %u %u %u %.2f %.2f %.2f %u %u %u %u %d %u %u %.2f %d %d\n", line_is, rects_are, start, end, count, (rects[0].left - bounds.left) / 65536.0,
+                   (rects[0].top - bounds.top) / 65536.0, (rects[0].right - rects[0].left) / 65536.0, from, seen_start, seen_end, at, active, runs, run.end, run.font_size / 65536.0, (int)run.alignment, run.right_to_left);
             fflush(stdout);
             free(text);
             continue;

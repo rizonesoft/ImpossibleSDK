@@ -2271,7 +2271,7 @@ static im_peer_text_alignment peer_side(const im_text_box *tb, bool from_right) 
     return from_right ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT;
 }
 
-/* One look for the whole text, but for the side: a new run begins with each paragraph that stands at another one. */
+/* One look for the whole text, but for the side and the way of reading: a new run begins with each paragraph that has another one. */
 static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_text_run *runs, uint32_t cap, uint32_t *count) {
     (void)tree;
     (void)peer;
@@ -2280,21 +2280,23 @@ static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     const im_text_box *seen = placed(ctx);
     const uint32_t lines = seen ? seen->para.line_count : 0u;
     const im_palette palette = own_palette(tb);
-    im_peer_text_run run = {.font_name = tb->family, .alignment = peer_side(tb, lines ? seen->para.lines[0].base_level & 1u : tb->flow_rtl),
+    const bool from_right = lines ? seen->para.lines[0].base_level & 1u : tb->flow_rtl;
+    im_peer_text_run run = {.font_name = tb->family, .alignment = peer_side(tb, from_right), .right_to_left = from_right,
         .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
         .background_argb = im_brush_over(&palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, IM_ONE),
         .foreground_argb = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", tb->blink.last_activity_ms,
                                                          im_brush_over(&palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, IM_ONE))};
     uint32_t n = 0u; /* an empty text has the look that the first letter will have */
     for (uint32_t i = 1u; i <= lines || i == 1u; i++) {
-        const im_peer_text_alignment next = i < lines ? peer_side(tb, seen->para.lines[i].base_level & 1u) : run.alignment;
-        if (i < lines && next == run.alignment) continue;
+        const bool next = i < lines ? seen->para.lines[i].base_level & 1u : run.right_to_left;
+        if (i < lines && next == run.right_to_left) continue;
         run.end = i < lines ? seen->para.lines[i].byte_start : shown_len(tb);
         if (runs && n >= cap) return IM_PEER_ERR_OUT_OF_RANGE;
         if (runs) runs[n] = run;
         n++;
         run.start = run.end;
-        run.alignment = next;
+        run.right_to_left = next;
+        run.alignment = peer_side(tb, next);
     }
     *count = n;
     return IM_PEER_OK;

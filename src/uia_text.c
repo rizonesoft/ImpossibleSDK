@@ -19,9 +19,11 @@
 #endif
 
 #ifdef IM_UIA_TEST_HOOKS
-static LONG g_text_held;
+static LONG g_text_held, g_words_kept, g_word_searches;
 
-int32_t im_uia_test_text_held(void) { return (int32_t)g_text_held; }
+int32_t im_uia_test_text_held(void) { return (int32_t)(g_text_held - 2 * g_words_kept); }
+int32_t im_uia_test_words_kept(void) { return (int32_t)g_words_kept; }
+int32_t im_uia_test_word_searches(void) { return (int32_t)g_word_searches; }
 #endif
 
 static void *txt_alloc(size_t n) {
@@ -54,6 +56,7 @@ static HRESULT check_text_access(im_uia_bridge *b, im_uia_provider *prov, im_pee
     if (r != IM_PEER_OK) return im_uia_peer_result_to_hr(r);
     if ((info.pattern_mask & IM_PAT_TEXT) == 0u) return UIA_E_INVALIDOPERATION;
     if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {
+        if (b->words.peer == prov->peer_id) im_uia_forget_words(b);
         return E_ACCESSDENIED;
     }
     if (out_info) *out_info = info;
@@ -150,17 +153,52 @@ typedef struct text_units {
     uint32_t run_count;
 } text_units;
 
-static void free_units(text_units *u) {
-    txt_free(u->runs);
-    txt_free(u->starts);
+void im_uia_forget_words(im_uia_bridge *b) {
+    if (!b->words.text) return;
+    txt_free(b->words.text);
+    txt_free(b->words.starts);
+    b->words.text = NULL;
+    b->words.starts = NULL;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedDecrement(&g_words_kept);
+#endif
 }
 
-static HRESULT load_units(im_peer_tree *tree, im_peer_id peer, const char *s, uint32_t len, enum TextUnit unit, text_units *out) {
+/* Lets go of a text and its units. The words are kept: a reader asks for the next one, one call a word, and to look for all of them again
+   each time would take the square of the text's length. */
+static void done_with(im_uia_bridge *b, im_peer_id peer, char *doc, uint32_t len, text_units *u) {
+    txt_free(u->runs);
+    if (!u->starts || !b->tree || !im_peer_is_alive(b->tree, peer)) {
+        txt_free(u->starts);
+        txt_free(doc);
+        return;
+    }
+    im_uia_forget_words(b);
+    b->words.peer = peer;
+    b->words.text = doc;
+    b->words.starts = u->starts;
+    b->words.len = len;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedIncrement(&g_words_kept);
+#endif
+}
+
+static HRESULT load_units(im_uia_bridge *b, im_peer_id peer, const char *s, uint32_t len, enum TextUnit unit, text_units *out) {
     *out = (text_units){0};
-    if (unit == TextUnit_Format) return load_runs(tree, peer, &out->runs, &out->run_count);
+    if (unit == TextUnit_Format) return load_runs(b->tree, peer, &out->runs, &out->run_count);
     if (unit != TextUnit_Word) return S_OK;
+    if (b->words.text && b->words.peer == peer && b->words.len == len && !memcmp(b->words.text, s, len)) {
+        /* Taken out while they are used: a program that is asked for its lines may change its text, and then they are let go here. */
+        out->starts = b->words.starts;
+        b->words.starts = NULL;
+        im_uia_forget_words(b);
+        return S_OK;
+    }
     /* All of them at once: to look each one up from the beginning of its line would take the square of a long line's length. */
     if (!(out->starts = (uint8_t *)txt_alloc((size_t)len + 1u))) return E_OUTOFMEMORY;
+#ifdef IM_UIA_TEST_HOOKS
+    InterlockedIncrement(&g_word_searches);
+#endif
     im_breaks_word_starts(s, len, out->starts);
     out->starts[0] = 1u;
     return S_OK;
@@ -374,6 +412,9 @@ static void link_dest_range(const im_peer_text_run *run, uint32_t doc_len, uint3
 /* A client counts the size of letters in points, 72 to the inch. */
 static double points_of(im_fixed size) { return im_uia_fixed_to_double(size) * 0.75; }
 
+/* The way that lines are read, as a client counts it: FlowDirections_Default or FlowDirections_RightToLeft. */
+static LONG flow_of(const im_peer_text_run *run) { return run->right_to_left ? 1 : 0; }
+
 /* What no text of the kit has: a client hears "none" of it, as WinUI says, instead of "not known". */
 static bool plain_attr(TEXTATTRIBUTEID attr_id, VARTYPE *type) {
     switch (attr_id) {
@@ -423,6 +464,8 @@ static bool runs_same_attr(const im_peer_text_run *a, const im_peer_text_run *b,
         return (a->is_spelling_error != false) == (b->is_spelling_error != false);
     case UIA_HorizontalTextAlignmentAttributeId:
         return a->alignment == b->alignment;
+    case UIA_TextFlowDirectionsAttributeId:
+        return a->right_to_left == b->right_to_left;
     default: {
         VARTYPE type;
         return plain_attr(attr_id, &type);
@@ -502,6 +545,10 @@ static HRESULT fill_run_attr(const im_uia_api *api, im_uia_provider *prov, uint3
         out_val->vt = VT_I4;
         out_val->lVal = (LONG)run->alignment;
         return S_OK;
+    case UIA_TextFlowDirectionsAttributeId:
+        out_val->vt = VT_I4;
+        out_val->lVal = flow_of(run);
+        return S_OK;
     default: {
         VARTYPE type;
         if (!plain_attr(attr_id, &type)) return set_reserved_attr(api, false, out_val);
@@ -525,6 +572,7 @@ static bool attr_supported(TEXTATTRIBUTEID attr_id) {
     case UIA_AnnotationTypesAttributeId:
     case UIA_IsReadOnlyAttributeId:
     case UIA_HorizontalTextAlignmentAttributeId:
+    case UIA_TextFlowDirectionsAttributeId:
         return true;
     default: {
         VARTYPE type;
@@ -577,6 +625,8 @@ static bool variant_matches_run(im_uia_provider *prov, uint32_t doc_len,
     }
     case UIA_HorizontalTextAlignmentAttributeId:
         return val->vt == VT_I4 && (LONG)run->alignment == val->lVal;
+    case UIA_TextFlowDirectionsAttributeId:
+        return val->vt == VT_I4 && flow_of(run) == val->lVal;
     default: {
         VARTYPE type;
         if (!plain_attr(attr_id, &type) || val->vt != type) return false;
@@ -720,7 +770,7 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     if (e < s) e = s;
     uint32_t ns = s, ne = e;
     text_units units;
-    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
     if (FAILED(hr)) { txt_free(doc); return hr; }
     switch (a->unit) {
     case TextUnit_Character:
@@ -761,8 +811,7 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
         ne = len;
         break;
     }
-    free_units(&units);
-    txt_free(doc);
+    done_with(b, prov->peer_id, doc, len, &units);
     a->r->start = ns;
     a->r->end = ne;
     return S_OK;
@@ -1167,7 +1216,7 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     if (FAILED(hr)) return hr;
     if (len == 0u) { txt_free(doc); return S_OK; }
     text_units units;
-    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
     if (FAILED(hr)) { txt_free(doc); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
@@ -1219,8 +1268,7 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
             a->r->end = ce;
         }
     }
-    free_units(&units);
-    txt_free(doc);
+    done_with(b, prov->peer_id, doc, len, &units);
     a->moved = forward ? actual : -actual;
     return S_OK;
 }
@@ -1254,7 +1302,7 @@ static HRESULT ui_rng_move_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw
     hr = load_document(b->tree, prov->peer_id, &doc, &len);
     if (FAILED(hr)) return hr;
     text_units units;
-    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    hr = load_units(b, prov->peer_id, doc, len, a->unit, &units);
     if (FAILED(hr)) { txt_free(doc); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
@@ -1273,8 +1321,7 @@ static HRESULT ui_rng_move_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw
         a->r->start = start || at.start > cur ? cur : at.start;
         a->r->end = start && at.end > cur ? at.end : cur;
     }
-    free_units(&units);
-    txt_free(doc);
+    done_with(b, prov->peer_id, doc, len, &units);
     a->moved = forward ? actual : -actual;
     return S_OK;
 }

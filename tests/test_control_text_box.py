@@ -969,7 +969,7 @@ class TestControlTextBox(unittest.TestCase):
     def test_a_client_walks_through_the_text(self):
         """By line, by place and by what is seen; it chooses in a read-only box, and not in a disabled one."""
         def reads(at, end=None):
-            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size side".split()
+            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size side rtl".split()
             return dict(zip(keys, map(float, box.ask("reads", at, at + 1 if end is None else end).split())))
         with self.box("\n".join(f"line {n}" for n in range(20)), 200, 100, lines=1) as box:
             box.peer()
@@ -1006,7 +1006,7 @@ class TestControlTextBox(unittest.TestCase):
             box("on")
             self.assertEqual((box.peer(2, 0, 1)["result"] != 0, box.peer()["chosen"]), (True, (2, 5)))
 
-    def test_a_client_is_told_at_which_side_the_lines_stand(self):
+    def test_a_client_is_told_at_which_side_the_lines_stand_and_how_they_are_read(self):
         """At the side where they are painted: left, centre and right are 0, 1 and 2 for UI Automation, and both sides 3. A paragraph at another side is another run."""
         hebrew = "\u05e9\u05dc"
         for rtl, text, sides in ((0, "ab", (0, 1, 2, 3)), (0, hebrew, (2, 1, 2, 3)), (1, "ab", (0, 1, 0, 3)), (1, hebrew, (2, 1, 0, 3))):
@@ -1014,14 +1014,15 @@ class TestControlTextBox(unittest.TestCase):
                 with self.subTest(rtl=rtl, text=text, align=align), self.box("", 200) as box:
                     box("rtl", rtl)("align", align)("set", text=text)("place", 200, 0, 100).peer()
                     seen = box.ask("reads", 0, len(text.encode())).split()
-                    self.assertEqual((int(seen[-1]), int(seen[-4])), (side, 1))
+                    self.assertEqual((int(seen[-2]), int(seen[-5]), int(seen[-1])), (side, 1, text == hebrew))
                     if side < 3:  # and there they are
                         left = float(seen[5])
                         self.assertEqual([left < 40, 40 < left < 120, left > 120].index(True), side)
-        with self.box("", 200, 100, lines=0) as box:
-            box("set", text=f"ab\ncd\n{hebrew}\nef")("place", 200, 100, 100).peer()
-            seen = box.ask("reads", 0, 1).split()
-            self.assertEqual((int(seen[-4]), int(seen[-3])), (3, 6))
+        for align in (0, 1):  # in the middle all stand alike, but the one of Hebrew is read the other way
+            with self.box("", 200, 100, lines=0) as box:
+                box("align", align)("set", text=f"ab\ncd\n{hebrew}\nef")("place", 200, 100, 100).peer()
+                seen = box.ask("reads", 0, 1).split()
+                self.assertEqual((int(seen[-5]), int(seen[-4])), (3, 6))
 
     def test_what_a_client_selects_is_what_it_saw(self):
         """Its places are of the text with what is composed. Less of that can go in than was shown: what stands behind it is selected still."""

@@ -26,7 +26,7 @@ ATTRIBUTES = {
     40005: ("'ms-appx:///fonts/selawk.ttf#Selawik'", "'Selawik'", "WinUI gives the address that the program wrote, where the name of the font belongs"),
     40010: ("-0.00", "0.00", "the same number"),
     40027: (r"\[\]", "unsupported", "tab stops: a text box has none to tell"),
-    40028: ("0|mixed", "unsupported", "the way that each line runs is no property of the kit's text runs"),
+    40028: ("mixed", "1", "the way that a paragraph is read: WinUI tells that of each word, so that a line with a Latin word has none"),
     40031: ("unsupported", r"\[\]", "the kit can mark spelling faults, and none is marked here"),
 }
 # Answers that are meant to be other ones: the box, the question, which time it is asked there (0 is each time), our answer, and why.

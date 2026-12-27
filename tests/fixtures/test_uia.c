@@ -754,6 +754,7 @@ static bool fixture_init(uia_fixture *f) {
         rn->foreground_argb = 0xFF000000u | ((i * 7u) << 16) | ((i * 5u) << 8) | (i * 3u);
         rn->background_argb = 0xFFFFFFFFu - (i * 0x010203u);
         rn->is_italic = (i % 2u) == 1u;
+        rn->right_to_left = (i % 4u) == 1u;
         rn->is_underline = (i % 3u) == 1u;
         rn->is_link = (i % 5u) == 0u;
         if (rn->is_link) {
@@ -1900,6 +1901,12 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
             IUIAutomationTextRange_GetAttributeValue(fmt_r, UIA_IsItalicAttributeId, &av);
             if (av.vt != VT_BOOL || ((av.boolVal != VARIANT_FALSE) != ((ri % 2) == 1))) {
                 fprintf(stderr, "Run %d IsItalic mismatch\n", ri); VariantClear(&av); goto done;
+            }
+            VariantClear(&av);
+
+            IUIAutomationTextRange_GetAttributeValue(fmt_r, UIA_TextFlowDirectionsAttributeId, &av);
+            if (av.vt != VT_I4 || av.lVal != (ri % 4 == 1)) {
+                fprintf(stderr, "Run %d TextFlowDirections mismatch\n", ri); VariantClear(&av); goto done;
             }
             VariantClear(&av);
 
@@ -3908,6 +3915,17 @@ static int run_mode_text(void) {
             CHECK(walks_to_the_end(&rich, (enum TextUnit)unit, 1, (int)f.text_doc_len) && walks_to_the_end(&rich, (enum TextUnit)unit, -1, (int)f.text_doc_len), "a broken text");
     }
     f.text_halves = false;
+    /* A program that changes its text and tells nobody: the words are those of the text that is there. */
+    static const struct { const char *now; const wchar_t *first; } silent[] = {{"one two", L"one "}, {"a bcdef", L"a "}, {"abcde f and more", L"abcde "}};
+    for (size_t i = 0; i < sizeof silent / sizeof *silent; i++) {
+        strcpy(f.text_doc, silent[i].now);
+        f.text_doc_len = (uint32_t)strlen(silent[i].now);
+        ITextRangeProvider *all = whole_text(&rich), *first = whole_text(&rich);
+        CHECK(all && first && SUCCEEDED(ITextRangeProvider_MoveEndpointByRange(first, TextPatternRangeEndpoint_End, all, TextPatternRangeEndpoint_Start)) &&
+              SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(first, TextUnit_Word)) && reads_as(first, -1, silent[i].first), "the words of the text that is there");
+        ITextRangeProvider_Release(all);
+        ITextRangeProvider_Release(first);
+    }
     text_client_end(&rich);
 
     /* A box that is off takes no choice, one within something that is off neither, and a read-only one does. */
@@ -3935,7 +3953,7 @@ static int run_mode_text(void) {
     for (int which = 0; which < TEXT_QUESTIONS; which++) {
         int failed = 0;
         for (int nth = 1; ; nth++) {
-            CHECK(put_in(&f, "one two three"), "the text to ask");
+            CHECK(put_in(&f, "") && put_in(&f, "one two three"), "the text to ask, new, so that no words of it are kept");
             im_text_box_select(&f.tb, 4u, 4u);
             if (which == 20 || which == 21) CHECK(im_text_box_compose(&f.tb, &ime, 0u), "something is composed");
             const int32_t before = im_uia_test_text_held();
@@ -3954,6 +3972,25 @@ static int run_mode_text(void) {
         CHECK(failed, "each question needs memory");
     }
 
+    /* A reader goes through a long text word by word, one call a word: its words are looked for once, and again only for a new text. */
+    char many[60001];
+    for (size_t i = 0; i < 10000u; i++) memcpy(many + i * 6u, "words ", 6u);
+    many[60000] = '\0';
+    CHECK(put_in(&f, many), "ten thousand words");
+    for (int edited = 0; edited < 2; edited++) {
+        const int32_t searched = im_uia_test_word_searches();
+        CHECK(walks_to_the_end(&c, TextUnit_Word, 1, 10000) && walks_to_the_end(&c, TextUnit_Word, -1, 10000), "every word, there and back");
+        CHECK(im_uia_test_word_searches() == searched + 1 && im_uia_test_words_kept() == 1, "one look for the words of a text");
+        im_text_box_select(&f.tb, 3u, 3u);
+        CHECK(im_uia_test_words_kept() == 1, "a new place of the caret changes no word");
+        CHECK(put_in(&f, "one two") && !im_uia_test_words_kept() && put_in(&f, many), "a new text lets the words go");
+    }
+    ITextRangeProvider *word = whole_text(&c);
+    CHECK(word && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(word, TextUnit_Word)) && im_uia_test_words_kept() == 1, "words before the text is a secret");
+    CHECK(turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, true) == IM_PEER_OK && ITextRangeProvider_ExpandToEnclosingUnit(word, TextUnit_Word) == E_ACCESSDENIED && !im_uia_test_words_kept(), "nothing of it is kept once it is one");
+    ITextRangeProvider_Release(word);
+    (void)turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, false);
+
     /* A secret, of any length, also in a range from before it was one: no question is answered and nothing is given. */
     static const char *const secrets[] = {"", "x", "correct horse"};
     for (size_t i = 0; i < sizeof secrets / sizeof *secrets; i++) {
@@ -3969,7 +4006,9 @@ static int run_mode_text(void) {
 
     /* The window goes while a client still holds its ranges. */
     CHECK(im_uia_test_text_held() == held + 1, "only the kept range is left");
+    CHECK(put_in(&f, "one two") && SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(kept, TextUnit_Word)) && im_uia_test_words_kept() == 1, "words as the window goes");
     im_window_close(&f.win);
+    CHECK(!im_uia_test_words_kept(), "the window took them along");
     for (int which = 0; which < TEXT_QUESTIONS; which++) CHECK(ask_text(&c, kept, which, &given) == UIA_E_ELEMENTNOTAVAILABLE && !given, "nothing is there any more");
     ITextRangeProvider_Release(kept);
     text_client_end(&c);

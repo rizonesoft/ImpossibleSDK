@@ -387,6 +387,7 @@ typedef struct im_peer_text_run {
     uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
     uint32_t link_target_end;
     im_peer_text_alignment alignment;
+    bool right_to_left; /* the way that the lines of its paragraph are read */
 } im_peer_text_run;
 
 /* Event payload delivered to registered automation listeners. */
