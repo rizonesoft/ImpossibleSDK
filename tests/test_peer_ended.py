@@ -57,7 +57,7 @@ MORE = {  # the control, its file, and a fault that is not about the two fields
     "a dialog whose button went with the focus": ("content_dialog", "controls/content_dialog.c", [(r"^    return stands_whole\(d,tree\);\n", "    return true;\n")]),
     "a dialog without a button that was told of before": ("content_dialog", "controls/content_dialog.c", [(r"!im_peer_is_alive\(tree,d->actions\[i\]\)", "(int)i == (int)d->focus && !im_peer_is_alive(tree,d->actions[i])")]),
     "a pop-up closed as it takes the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) < 0\) return false;\n", "")]),
-    "a menu read after it closed": ("menu", "controls/menu.c", [(r"result==IM_PEER_OK && im_peer_is_alive\(tree,root\) && i<", "result==IM_PEER_OK && i<")]),
+    "a menu read after it closed": ("menu", "controls/menu.c", [(r"return im_peer_is_alive\(tree,root\) && m->generation", "return m->generation")]),
 }
 
 
