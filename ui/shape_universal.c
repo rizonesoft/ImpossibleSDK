@@ -228,5 +228,5 @@ static void after(im_script_run *run, uint8_t step) {
 
 const im_script_shaper im_shaper_universal = {
     .features = features, .feature_count = sizeof(features) / sizeof(features[0]), .classify = classify, .syllable = syllable,
-    .before = before, .after = after, .last_step = STEP_FORMS, .circle = K_CIRCLE, .repha = K_REPHA
+    .before = before, .after = after, .last_step = STEP_FORMS, .circle = K_CIRCLE, .narrow_marks = true, .repha = K_REPHA
 };

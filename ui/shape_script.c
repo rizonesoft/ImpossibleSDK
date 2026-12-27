@@ -18,16 +18,6 @@ static const script_row script_rows[] = {
     { IM_OT_TAG('l', 'a', 'o', ' '), 0u, &im_shaper_thai },
     { IM_OT_TAG('k', 'h', 'm', 'r'), 0u, &im_shaper_khmer },
     { IM_OT_TAG('m', 'y', 'm', 'r'), IM_OT_TAG('m', 'y', 'm', '2'), &im_shaper_myanmar },
-    { IM_OT_TAG('s', 'i', 'n', 'h'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('t', 'i', 'b', 't'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('j', 'a', 'v', 'a'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('m', 't', 'e', 'i'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('c', 'a', 'k', 'm'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('b', 'u', 'g', 'i'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('t', 'a', 'l', 'e'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('t', 'a', 'l', 'u'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('b', 'r', 'a', 'h'), 0u, &im_shaper_universal },
-    { IM_OT_TAG('k', 'h', 'a', 'r'), 0u, &im_shaper_universal },
 };
 
 static const script_row *row_of(uint32_t script) {
@@ -35,9 +25,59 @@ static const script_row *row_of(uint32_t script) {
     return NULL;
 }
 
+/* The blocks of Unicode whose scripts are written in syllables, in order. A script that is not in script_rows goes by the universal rules. */
+static const struct { uint32_t first, last, script; } script_blocks[] = {
+    { 0x0900u, 0x0963u, IM_OT_TAG('d', 'e', 'v', 'a') }, { 0x0966u, 0x097Fu, IM_OT_TAG('d', 'e', 'v', 'a') },
+    { 0x0980u, 0x09FFu, IM_OT_TAG('b', 'e', 'n', 'g') }, { 0x0A00u, 0x0A7Fu, IM_OT_TAG('g', 'u', 'r', 'u') },
+    { 0x0A80u, 0x0AFFu, IM_OT_TAG('g', 'u', 'j', 'r') }, { 0x0B00u, 0x0B7Fu, IM_OT_TAG('o', 'r', 'y', 'a') },
+    { 0x0B80u, 0x0BFFu, IM_OT_TAG('t', 'a', 'm', 'l') }, { 0x0C00u, 0x0C7Fu, IM_OT_TAG('t', 'e', 'l', 'u') },
+    { 0x0C80u, 0x0CFFu, IM_OT_TAG('k', 'n', 'd', 'a') }, { 0x0D00u, 0x0D7Fu, IM_OT_TAG('m', 'l', 'y', 'm') },
+    { 0x0D80u, 0x0DFFu, IM_OT_TAG('s', 'i', 'n', 'h') }, { 0x0E00u, 0x0E7Fu, IM_OT_TAG('t', 'h', 'a', 'i') },
+    { 0x0E80u, 0x0EFFu, IM_OT_TAG('l', 'a', 'o', ' ') }, { 0x0F00u, 0x0FFFu, IM_OT_TAG('t', 'i', 'b', 't') },
+    { 0x1000u, 0x109Fu, IM_OT_TAG('m', 'y', 'm', 'r') }, { 0x1700u, 0x171Fu, IM_OT_TAG('t', 'g', 'l', 'g') },
+    { 0x1720u, 0x173Fu, IM_OT_TAG('h', 'a', 'n', 'o') }, { 0x1740u, 0x175Fu, IM_OT_TAG('b', 'u', 'h', 'd') },
+    { 0x1760u, 0x177Fu, IM_OT_TAG('t', 'a', 'g', 'b') }, { 0x1780u, 0x17FFu, IM_OT_TAG('k', 'h', 'm', 'r') },
+    { 0x1900u, 0x194Fu, IM_OT_TAG('l', 'i', 'm', 'b') }, { 0x1950u, 0x197Fu, IM_OT_TAG('t', 'a', 'l', 'e') },
+    { 0x1980u, 0x19DFu, IM_OT_TAG('t', 'a', 'l', 'u') }, { 0x1A00u, 0x1A1Fu, IM_OT_TAG('b', 'u', 'g', 'i') },
+    { 0x1A20u, 0x1AAFu, IM_OT_TAG('l', 'a', 'n', 'a') }, { 0x1B00u, 0x1B7Fu, IM_OT_TAG('b', 'a', 'l', 'i') },
+    { 0x1B80u, 0x1BBFu, IM_OT_TAG('s', 'u', 'n', 'd') }, { 0x1BC0u, 0x1BFFu, IM_OT_TAG('b', 'a', 't', 'k') },
+    { 0x1C00u, 0x1C4Fu, IM_OT_TAG('l', 'e', 'p', 'c') }, { 0x1CC0u, 0x1CCFu, IM_OT_TAG('s', 'u', 'n', 'd') },
+    { 0xA800u, 0xA82Fu, IM_OT_TAG('s', 'y', 'l', 'o') }, { 0xA880u, 0xA8DFu, IM_OT_TAG('s', 'a', 'u', 'r') },
+    { 0xA8E0u, 0xA8FFu, IM_OT_TAG('d', 'e', 'v', 'a') }, { 0xA930u, 0xA95Fu, IM_OT_TAG('r', 'j', 'n', 'g') },
+    { 0xA980u, 0xA9DFu, IM_OT_TAG('j', 'a', 'v', 'a') }, { 0xA9E0u, 0xA9FFu, IM_OT_TAG('m', 'y', 'm', 'r') },
+    { 0xAA00u, 0xAA5Fu, IM_OT_TAG('c', 'h', 'a', 'm') }, { 0xAA60u, 0xAA7Fu, IM_OT_TAG('m', 'y', 'm', 'r') },
+    { 0xAA80u, 0xAADFu, IM_OT_TAG('t', 'a', 'v', 't') }, { 0xAAE0u, 0xAAFFu, IM_OT_TAG('m', 't', 'e', 'i') },
+    { 0xABC0u, 0xABFFu, IM_OT_TAG('m', 't', 'e', 'i') }, { 0x10A00u, 0x10A5Fu, IM_OT_TAG('k', 'h', 'a', 'r') },
+    { 0x11000u, 0x1107Fu, IM_OT_TAG('b', 'r', 'a', 'h') }, { 0x11080u, 0x110CFu, IM_OT_TAG('k', 't', 'h', 'i') },
+    { 0x11100u, 0x1114Fu, IM_OT_TAG('c', 'a', 'k', 'm') }, { 0x11150u, 0x1117Fu, IM_OT_TAG('m', 'a', 'h', 'j') },
+    { 0x11180u, 0x111DFu, IM_OT_TAG('s', 'h', 'r', 'd') }, { 0x11200u, 0x1124Fu, IM_OT_TAG('k', 'h', 'o', 'j') },
+    { 0x11280u, 0x112AFu, IM_OT_TAG('m', 'u', 'l', 't') }, { 0x112B0u, 0x112FFu, IM_OT_TAG('s', 'i', 'n', 'd') },
+    { 0x11300u, 0x1137Fu, IM_OT_TAG('g', 'r', 'a', 'n') }, { 0x11400u, 0x1147Fu, IM_OT_TAG('n', 'e', 'w', 'a') },
+    { 0x11480u, 0x114DFu, IM_OT_TAG('t', 'i', 'r', 'h') }, { 0x11580u, 0x115FFu, IM_OT_TAG('s', 'i', 'd', 'd') },
+    { 0x11600u, 0x1165Fu, IM_OT_TAG('m', 'o', 'd', 'i') }, { 0x11680u, 0x116CFu, IM_OT_TAG('t', 'a', 'k', 'r') },
+    { 0x11700u, 0x1174Fu, IM_OT_TAG('a', 'h', 'o', 'm') }, { 0x11800u, 0x1184Fu, IM_OT_TAG('d', 'o', 'g', 'r') },
+    { 0x11900u, 0x1195Fu, IM_OT_TAG('d', 'i', 'a', 'k') }, { 0x11A00u, 0x11A4Fu, IM_OT_TAG('z', 'a', 'n', 'b') },
+    { 0x11A50u, 0x11AAFu, IM_OT_TAG('s', 'o', 'y', 'o') }, { 0x11C00u, 0x11C6Fu, IM_OT_TAG('b', 'h', 'k', 's') },
+    { 0x11C70u, 0x11CBFu, IM_OT_TAG('m', 'a', 'r', 'c') }, { 0x11D00u, 0x11D5Fu, IM_OT_TAG('g', 'o', 'n', 'm') },
+    { 0x11D60u, 0x11DAFu, IM_OT_TAG('g', 'o', 'n', 'g') }, { 0x11EE0u, 0x11EFFu, IM_OT_TAG('m', 'a', 'k', 'a') },
+    { 0x11F00u, 0x11F5Fu, IM_OT_TAG('k', 'a', 'w', 'i') },
+};
+
+uint32_t im_script_of_syllables(uint32_t cp) {
+    size_t lo = 0u, hi = sizeof(script_blocks) / sizeof(script_blocks[0]);
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2u;
+        if (script_blocks[mid].last < cp) lo = mid + 1u;
+        else hi = mid;
+    }
+    return lo < sizeof(script_blocks) / sizeof(script_blocks[0]) && script_blocks[lo].first <= cp ? script_blocks[lo].script : 0u;
+}
+
 const im_script_shaper *im_script_shaper_of(uint32_t script) {
     const script_row *row = row_of(script);
-    return row ? row->shaper : NULL;
+    if (row) return row->shaper;
+    for (size_t i = 0u; i < sizeof(script_blocks) / sizeof(script_blocks[0]); ++i) if (script_blocks[i].script == script) return &im_shaper_universal;
+    return NULL;
 }
 
 uint32_t im_script_new_tag(uint32_t script) {

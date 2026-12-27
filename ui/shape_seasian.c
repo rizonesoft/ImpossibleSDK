@@ -303,7 +303,7 @@ static void myanmar_after(im_script_run *run, uint8_t step) {
 
 const im_script_shaper im_shaper_myanmar = {
     .features = myanmar_features, .feature_count = sizeof(myanmar_features) / sizeof(myanmar_features[0]), .classify = myanmar_classify,
-    .syllable = myanmar_syllable, .before = myanmar_before, .after = myanmar_after, .last_step = MYANMAR_FORMS, .circle = K_CIRCLE, .repha = 0u
+    .syllable = myanmar_syllable, .before = myanmar_before, .after = myanmar_after, .last_step = MYANMAR_FORMS, .circle = K_CIRCLE, .narrow_marks = true, .repha = 0u
 };
 
 /* ---- Thai and Lao ---- */

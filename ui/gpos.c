@@ -1,5 +1,6 @@
 /* Impossible UI: portable OpenType GPOS glyph positioning and legacy kern fallback. Portable. */
 #include "gpos.h"
+#include "shape_script.h"
 
 /* ---- Freestanding helpers (no libc, no OS, no float) ---- */
 
@@ -309,6 +310,7 @@ typedef struct gpos_work {
     int32_t attach_parent;
     int64_t attach_dx;
     int64_t attach_dy;
+    int64_t attach_pen; /* from the parent to the mark, by the advances at the time when the mark was attached */
     uint8_t attach_kind;
     bool is_attached_mark;
 } gpos_work;
@@ -712,6 +714,14 @@ static bool read_mark_record(gpos_ctx *ctx, size_t mark_arr_off, uint32_t mark_i
     return true;
 }
 
+/* How far the pen goes from one glyph to a later one (or back), with what the lookups have added until now. */
+static int64_t pen_between(gpos_ctx *ctx, size_t from, size_t to) {
+    int64_t way = 0;
+    for (size_t k = from < to ? from : to; k < (from < to ? to : from) && consume_op(ctx); ++k)
+        way = sat_add_i64(way, sat_add_i64(ctx->work[k].nominal_adv, ctx->work[k].x_adv));
+    return from < to ? way : -way;
+}
+
 /* ---- LookupType 4: MarkToBasePos (Format 1) ---- */
 
 static bool apply_mark_to_base(gpos_ctx *ctx, size_t sub_off, size_t pos, size_t *out_adv) {
@@ -758,6 +768,7 @@ static bool apply_mark_to_base(gpos_ctx *ctx, size_t sub_off, size_t pos, size_t
     ctx->work[pos].attach_dx = sat_sub_i64(bax, max_x);
     ctx->work[pos].attach_dy = sat_sub_i64(bay, max_y);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].attach_pen = pen_between(ctx, (size_t)ctx->work[pos].attach_parent, pos);
     ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
     ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
@@ -828,6 +839,7 @@ static bool apply_mark_to_ligature(gpos_ctx *ctx, size_t sub_off, size_t pos, si
     ctx->work[pos].attach_dx = sat_sub_i64(lax, max_x);
     ctx->work[pos].attach_dy = sat_sub_i64(lay, max_y);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].attach_pen = pen_between(ctx, (size_t)ctx->work[pos].attach_parent, pos);
     ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
     ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
@@ -862,7 +874,8 @@ static bool apply_mark_to_mark(gpos_ctx *ctx, size_t sub_off, size_t pos,
     /* Do not attach across ligature components of different ligature_id/component. */
     const im_gsub_glyph *g1 = &ctx->glyphs[pos];
     const im_gsub_glyph *g2 = &ctx->glyphs[m2_pos];
-    if (g1->ligature_id != 0u && g2->ligature_id != 0u &&
+    const bool one_is_a_ligature = g1->ligature_components > 1u || g2->ligature_components > 1u; /* it stands on no letter of another one */
+    if (g1->ligature_id != 0u && g2->ligature_id != 0u && !one_is_a_ligature &&
         (g1->ligature_id != g2->ligature_id || g1->ligature_component != g2->ligature_component)) {
         return false;
     }
@@ -890,6 +903,7 @@ static bool apply_mark_to_mark(gpos_ctx *ctx, size_t sub_off, size_t pos,
     ctx->work[pos].attach_dx = sat_sub_i64(m2ax, m1ax);
     ctx->work[pos].attach_dy = sat_sub_i64(m2ay, m1ay);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].attach_pen = pen_between(ctx, (size_t)ctx->work[pos].attach_parent, pos);
     ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
     ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
@@ -1334,6 +1348,8 @@ static bool find_lang_sys(const uint8_t *d, size_t end, size_t slist_off,
     if (!rd_u16(d, end, slist_off, &scnt)) return false;
     size_t chosen_script = 0u;
     size_t dflt_script = 0u;
+    size_t newer_script = 0u;
+    const uint32_t newer = im_script_new_tag(script_tag);
     for (uint16_t i = 0u; i < scnt; i++) {
         size_t rec = slist_off + 2u + (size_t)i * 6u;
         uint32_t tag = 0u;
@@ -1342,8 +1358,10 @@ static bool find_lang_sys(const uint8_t *d, size_t end, size_t slist_off,
         if (!rd_u32(d, end, rec, &tag) || !rd_u16(d, end, rec + 4u, &rel)) return false;
         if (!add_off16(slist_off, rel, end, &soff)) continue;
         if (tag == script_tag && chosen_script == 0u) chosen_script = soff;
+        if (newer != 0u && tag == newer && newer_script == 0u) newer_script = soff;
         if (tag == IM_OT_TAG('D', 'F', 'L', 'T') && dflt_script == 0u) dflt_script = soff;
     }
+    if (newer_script != 0u) chosen_script = newer_script; /* the glyphs were chosen by the tables of that kind */
     if (chosen_script == 0u) chosen_script = dflt_script;
     if (chosen_script == 0u) return false;
 
@@ -1514,18 +1532,9 @@ static bool resolve_attachment(gpos_ctx *ctx, size_t idx, uint8_t *state, uint32
         }
         cdepth = chain_depth[p] + 1u;
         if (w->attach_kind == GPOS_ATTACH_MARK) {
-            int64_t dx_pen = 0;
-            if (p < idx) {
-                for (size_t k = p; k < idx; k++) {
-                    if (!consume_op(ctx)) return false;
-                    dx_pen = sat_add_i64(dx_pen, sat_add_i64(ctx->work[k].nominal_adv, ctx->work[k].x_adv));
-                }
-            } else if (idx < p) {
-                for (size_t k = idx; k < p; k++) {
-                    if (!consume_op(ctx)) return false;
-                    dx_pen = sat_sub_i64(dx_pen, sat_add_i64(ctx->work[k].nominal_adv, ctx->work[k].x_adv));
-                }
-            }
+            /* A font's writer looks at the text in Windows, where a mark goes with the letters that are moved after it was set on one. */
+            int64_t dx_pen = ctx->rtl ? pen_between(ctx, p, idx) : w->attach_pen;
+            if (ctx->budget_exhausted) return false;
             /* Right to left the pen goes to the left by the advance of a glyph before the glyph is drawn there: between the
                origins of the two stand the advances from the one after the first to the last, not from the first. */
             if (ctx->rtl) {
@@ -1742,11 +1751,15 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
     if (!work) return false;
     zero_mem(work, count * sizeof(gpos_work));
 
+    const im_script_shaper *shaper = im_script_shaper_of(script_tag);
+    const bool narrow = shaper && shaper->narrow_marks;
     for (size_t i = 0u; i < count; i++) {
         im_glyph_metrics gm;
         if (im_font_glyph_metrics(font, glyphs[i].glyph_id, &gm)) {
             work[i].nominal_adv = (int64_t)gm.advance_width;
         }
+        /* In these scripts a mark has no width of its own, and the feature dist gives some of them the room that they need. */
+        if (narrow && im_gdef_glyph_class(font, glyphs[i].glyph_id) == IM_GDEF_CLASS_MARK) work[i].x_adv = -work[i].nominal_adv;
         work[i].attach_parent = -1;
     }
 

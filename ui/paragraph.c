@@ -3,6 +3,7 @@
 #include "font_variable.h"
 #include "gpos.h"
 #include "shape_joining.h"
+#include "shape_script.h"
 #include "breaks.h"
 #include "fallback.h"
 #include "theme.h"
@@ -1417,6 +1418,26 @@ static bool is_gpos_boundary_item(const span_item *items, const uint8_t *lbreaks
     return false;
 }
 
+/* Does the character belong to a script whose signs change their order, also in a font without tables? */
+static bool needs_order(const im_para_run *run, uint32_t cp) {
+    return run->script_tag != 0u ? im_script_shaper_of(run->script_tag) != NULL : im_script_of_syllables(cp) != 0u;
+}
+
+/* The glyphs of count characters from first on, in syllables. */
+static bool syllable_glyphs(const im_script_shaper *shaper, uint32_t script, const im_font *font, im_allocator alloc, const im_para_run *run,
+                            const span_item *items, size_t first, size_t count, im_gsub_buffer *out) {
+    im_script_char *chars = (im_script_char *)alloc.alloc(alloc.ctx, count * sizeof(im_script_char));
+    if (!chars) return false;
+    for (size_t i = 0u; i < count; ++i) {
+        const span_item *it = &items[first + i];
+        chars[i] = (im_script_char){ .cp = drawn_cp(run, it->cp, it->bidi_level), .byte_offset = it->byte_off, .byte_len = it->byte_len, .run_index = it->run_idx,
+                                     .flags = (uint32_t)(first + i) };
+    }
+    const bool ok = im_script_prepare(shaper, script, font, alloc, chars, count, out);
+    alloc.free(alloc.ctx, chars, count * sizeof(im_script_char));
+    return ok;
+}
+
 typedef struct shaped_vec {
     im_allocator alloc;
     span_item *items;
@@ -1726,7 +1747,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
     /* Fast path: skip GSUB/GPOS pass when no resolved font has GSUB, GPOS, or kern. */
     bool any_shaping = false;
     for (size_t i = 0; i < raw_count; ++i) {
-        if (font_has_shaping(raw_items[i].font)) {
+        if (font_has_shaping(raw_items[i].font) || (raw_items[i].font && im_script_of_syllables(raw_items[i].cp) != 0u)) {
             any_shaping = true;
             break;
         }
@@ -1756,7 +1777,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
     while (ok && pos < raw_count) {
         const im_font *seg_font = raw_items[pos].font;
         if (is_gsub_boundary_item(raw_items, raw_lbreaks, raw_count, pos) ||
-            !seg_font || seg_font->gsub_len == 0u) {
+            !seg_font || (seg_font->gsub_len == 0u && !needs_order(&runs[raw_items[pos].run_idx], raw_items[pos].cp))) {
             if (!shaped_vec_reserve(&sv, sv.count + 1u)) { ok = false; break; }
             sv.items[sv.count] = raw_items[pos];
             sv.items[sv.count].script_tag = im_gsub_detect_script(raw_items[pos].cp);
@@ -1790,6 +1811,8 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         if (script_tag == 0u) script_tag = cur_sc;
 
         size_t seg_len = seg_end - pos;
+        const im_script_shaper *shaper = im_script_shaper_of(script_tag);
+        im_gsub_buffer gbuf;
         im_gsub_glyph *in_glyphs = (im_gsub_glyph *)alloc.alloc(alloc.ctx, seg_len * sizeof(im_gsub_glyph));
         if (!in_glyphs) { ok = false; break; }
         for (size_t k = 0; k < seg_len; ++k) {
@@ -1804,15 +1827,17 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             in_glyphs[k].forms = forms[pos + k];
         }
 
-        im_gsub_buffer gbuf;
-        if (!im_gsub_buffer_init_from_glyphs(&gbuf, alloc, in_glyphs, seg_len)) {
+        const bool made = shaper ? syllable_glyphs(shaper, script_tag, seg_font, alloc, r, raw_items, pos, seg_len, &gbuf)
+                                 : im_gsub_buffer_init_from_glyphs(&gbuf, alloc, in_glyphs, seg_len);
+        if (!made) {
             alloc.free(alloc.ctx, in_glyphs, seg_len * sizeof(im_gsub_glyph));
             ok = false;
             break;
         }
         alloc.free(alloc.ctx, in_glyphs, seg_len * sizeof(im_gsub_glyph));
 
-        if (!im_gsub_shape(seg_font, script_tag, r->lang_tag, r->features, r->feature_count, alloc, &gbuf)) {
+        if (shaper ? !im_gsub_shape_script(seg_font, shaper, script_tag, r->lang_tag, r->features, r->feature_count, alloc, &gbuf)
+                   : !im_gsub_shape(seg_font, script_tag, r->lang_tag, r->features, r->feature_count, alloc, &gbuf)) {
             im_gsub_buffer_destroy(&gbuf, alloc);
             ok = false;
             break;
@@ -1831,6 +1856,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             ok = false;
             break;
         }
+        const uint16_t joiners[2] = { shaper ? im_font_glyph_index(seg_font, 0x200Cu) : 0u, shaper ? im_font_glyph_index(seg_font, 0x200Du) : 0u };
         for (size_t m = 0; m < gbuf.count; ++m) {
             const im_gsub_glyph *gg = &gbuf.items[m];
             uint32_t raw_i = (gg->flags < raw_count) ? gg->flags : (uint32_t)pos;
@@ -1844,6 +1870,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             if (gg->ligature_components <= 1u && gg->byte_len == raw_items[raw_i].byte_len) {
                 cp_out = raw_items[raw_i].cp;
             }
+            if (shaper && gg->state == 0u && gg->glyph_id != 0u && (gg->glyph_id == joiners[0] || gg->glyph_id == joiners[1])) cp_out = 0x200Du; /* not drawn */
             uint8_t lb = raw_lbreaks[raw_i];
             uint8_t gb = raw_gbreaks[raw_i];
             if (m > 0u && gg->byte_offset == gbuf.items[m - 1u].byte_offset) {

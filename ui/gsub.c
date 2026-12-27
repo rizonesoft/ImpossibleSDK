@@ -314,8 +314,10 @@ uint32_t im_gsub_detect_script(uint32_t cp) {
     if (cp >= 0x10F70u && cp <= 0x10FAFu) return IM_OT_TAG('o', 'u', 'g', 'r');
     if (cp >= 0x10FB0u && cp <= 0x10FDFu) return IM_OT_TAG('c', 'h', 'r', 's');
     if (cp >= 0x1E900u && cp <= 0x1E95Fu) return IM_OT_TAG('a', 'd', 'l', 'm');
-    if (cp >= 0x0900u && cp <= 0x097Fu) return IM_OT_TAG('d', 'e', 'v', 'a');
-    if (cp >= 0x0E00u && cp <= 0x0E7Fu) return IM_OT_TAG('t', 'h', 'a', 'i');
+    if (cp >= 0x0900u) {
+        const uint32_t syllables = im_script_of_syllables(cp);
+        if (syllables != 0u) return syllables;
+    }
     if (cp >= 0x3040u && cp <= 0x30FFu) return IM_OT_TAG('k', 'a', 'n', 'a');
     if ((cp >= 0x4E00u && cp <= 0x9FFFu) || (cp >= 0x3400u && cp <= 0x4DBFu)) return IM_OT_TAG('h', 'a', 'n', 'i');
     if (cp >= 0xAC00u && cp <= 0xD7AFu) return IM_OT_TAG('h', 'a', 'n', 'g');

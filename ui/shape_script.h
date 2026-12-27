@@ -46,6 +46,7 @@ typedef struct im_script_shaper {
     void (*after)(im_script_run *run, uint8_t step);
     uint8_t last_step; /* the step of every feature that is not in the list */
     uint8_t circle;    /* the kind of a dotted circle, on which a sign without a letter is set */
+    bool narrow_marks; /* a mark has no width before the positions of the font are looked up */
     uint8_t repha;     /* the kind that stays in front of the circle, or 0 */
 } im_script_shaper;
 
@@ -57,6 +58,9 @@ typedef struct im_script_char {
     uint32_t run_index;
     uint32_t flags; /* kept for the caller */
 } im_script_char;
+
+/* The OpenType tag of the script of a character that is written in syllables, or 0 for another one. */
+uint32_t im_script_of_syllables(uint32_t cp);
 
 /* The shaper for the script of an OpenType tag as im_gsub_detect_script gives it, or NULL for one that needs none. */
 const im_script_shaper *im_script_shaper_of(uint32_t script);
