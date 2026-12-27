@@ -1452,6 +1452,157 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         im_command_destroy(&mc0);
     }
 
+    /* Round 6 Finding 1: Offscreen split owner cannot be activated by Enter or Space after scrolling closes its submenu. */
+    {
+        im_command sp_cmd = {0};
+        bool sp_allow = true;
+        int sp_runs = 0;
+        im_command_init(&sp_cmd, alloc);
+        im_command_set_handlers(&sp_cmd, execute, &sp_runs, permitted, &sp_allow);
+        CHECK(im_command_set_label(&sp_cmd, "Split 1"));
+        im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item sp_items[6] = {
+            {.kind = IM_MENU_COMMAND, .label = "Item 0"},
+            {.kind = IM_MENU_SPLIT, .label = "Split 1", .children = &leaf, .count = 1},
+            {.kind = IM_MENU_COMMAND, .label = "Item 2"},
+            {.kind = IM_MENU_COMMAND, .label = "Item 3"},
+            {.kind = IM_MENU_COMMAND, .label = "Item 4"},
+            {.kind = IM_MENU_COMMAND, .label = "Item 5"}
+        };
+        im_menu_binding sp_binds[1] = {{.item = &sp_items[1], .command = &sp_cmd, .parameter = &sp_runs}};
+        im_peer_tree sp_tree;
+        im_peer_id sp_root = IM_PEER_NONE;
+        im_peer_desc sp_owner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&sp_tree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&sp_tree, IM_PEER_NONE, &sp_owner, &sp_root) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&sp_tree, sp_root) == IM_PEER_OK);
+        im_popup_manager sp_mgr;
+        im_popup_manager_init(&sp_mgr, alloc, 1024 * 1024, &sp_tree, sp_root);
+        im_menu_flyout sp_f = {
+            .manager = &sp_mgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = D(120),
+                        .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true,
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(400), D(200)},
+            .source = sp_items, .count = 6, .bindings = sp_binds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&sp_f, (im_rect){0, 0, D(40), D(24)}, 100));
+        CHECK(im_menu_activate(&sp_f.levels[0]->menu, 1, true));
+        CHECK(sp_f.depth == 2);
+        im_rect pb = sp_f.levels[0]->bounds;
+        im_input_event wheel = {.kind = IM_INPUT_POINTER_WHEEL,
+                                .dev_x = (pb.left + pb.right) / 2,
+                                .dev_y = (pb.top + pb.bottom) / 2,
+                                .wheel_dy = -240};
+        CHECK(im_menu_flyout_input(&sp_f, &wheel, IM_ONE));
+        CHECK(sp_f.depth == 1 && sp_f.levels[0]->menu.focus == SIZE_MAX);
+        CHECK(sp_tree.focused_peer == sp_f.levels[0]->menu.peer);
+        int keys[2] = {IM_VK_RETURN, IM_VK_SPACE};
+        for (int ki = 0; ki < 2; ++ki) {
+            im_input_event kd = {.kind = IM_INPUT_KEY_DOWN, .key = keys[ki]};
+            im_input_event ku = {.kind = IM_INPUT_KEY_UP, .key = keys[ki]};
+            (void)im_menu_flyout_input(&sp_f, &kd, IM_ONE);
+            (void)im_menu_flyout_input(&sp_f, &ku, IM_ONE);
+            CHECK(sp_runs == 0 && sp_f.depth == 1 && sp_f.levels[0]->menu.open);
+        }
+        im_menu_flyout_close(&sp_f);
+        im_popup_manager_destroy(&sp_mgr);
+        im_peer_tree_destroy(&sp_tree);
+        im_command_destroy(&sp_cmd);
+    }
+
+    /* Round 6 Finding 2: Tiny 33, 34, and 40 DIP viewports keep keyboard-focused submenu owner interactive and expandable. */
+    {
+        static const int vp_targets[3] = {33, 34, 40};
+        im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item titems[4] = {
+            {.kind = IM_MENU_COMMAND, .label = "Item 0"},
+            {.kind = IM_MENU_SUBMENU, .label = "Sub 1", .children = &leaf, .count = 1},
+            {.kind = IM_MENU_COMMAND, .label = "Item 2"},
+            {.kind = IM_MENU_COMMAND, .label = "Item 3"}
+        };
+        im_menu_options ref_to = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = D(400),
+                                  .text_scale = 100, .palette = {.theme = IM_LIGHT}};
+        im_menu_layout tl_ref = {0};
+        im_menu_row tr_ref[4] = {0};
+        CHECK(im_menu_measure(&ref_to, titems, 4, &tl_ref, tr_ref));
+        im_fixed vp_pad = tl_ref.height - (tl_ref.viewport.bottom - tl_ref.viewport.top);
+        for (int vi = 0; vi < 3; ++vi) {
+            im_fixed max_h = vp_pad + D(vp_targets[vi]);
+            im_peer_tree ttree;
+            im_peer_id troot = IM_PEER_NONE;
+            im_peer_desc towner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+            CHECK(im_peer_tree_init(&ttree, alloc) == IM_PEER_OK);
+            CHECK(im_peer_create(&ttree, IM_PEER_NONE, &towner, &troot) == IM_PEER_OK);
+            CHECK(im_peer_set_focus(&ttree, troot) == IM_PEER_OK);
+            im_popup_manager tmgr;
+            im_popup_manager_init(&tmgr, alloc, 1024 * 1024, &ttree, troot);
+            im_menu_flyout tf = {
+                .manager = &tmgr,
+                .options = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = max_h,
+                            .text_scale = 100, .palette = {.theme = IM_LIGHT},
+                            .keyboard_open = true, .reduced_motion = true},
+                .work = {0, 0, D(400), max_h},
+                .source = titems, .count = 4
+            };
+            CHECK(im_menu_flyout_open(&tf, (im_rect){0, 0, D(40), D(24)}, 100));
+            im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+            CHECK(im_menu_flyout_input(&tf, &down, IM_ONE));
+            im_menu *tm = &tf.levels[0]->menu;
+            CHECK(tm->focus == 1 && im_menu_visible_row(tm, 1, NULL));
+            CHECK(ttree.focused_peer == tm->rows[1].peer);
+            im_input_event right = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RIGHT};
+            CHECK(im_menu_flyout_input(&tf, &right, IM_ONE));
+            CHECK(tf.depth == 2);
+            im_menu_flyout_close(&tf);
+            im_popup_manager_destroy(&tmgr);
+            im_peer_tree_destroy(&ttree);
+        }
+    }
+
+    /* Round 6 Finding 3: Fractional parent bounds round outward on the attachment axis so submenus never overlap. */
+    for (int rtl = 0; rtl <= 1; ++rtl) {
+        im_command fc = {0};
+        bool fallow = true;
+        im_command_init(&fc, alloc);
+        im_command_set_handlers(&fc, execute, &runs, permitted, &fallow);
+        CHECK(im_command_set_label(&fc, "Hi"));
+        im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item fitems[2] = {
+            {.kind = IM_MENU_COMMAND, .label = "Hi"},
+            {.kind = IM_MENU_SUBMENU, .label = "Sub", .children = &leaf, .count = 1}
+        };
+        im_menu_binding fbinds[1] = {{.item = &fitems[0], .command = &fc, .parameter = &runs}};
+        im_peer_tree ftree;
+        im_peer_id froot = IM_PEER_NONE;
+        im_peer_desc fowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&ftree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&ftree, IM_PEER_NONE, &fowner, &froot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&ftree, froot) == IM_PEER_OK);
+        im_popup_manager fmgr;
+        im_popup_manager_init(&fmgr, alloc, 1024 * 1024, &ftree, froot);
+        im_menu_flyout ff = {
+            .manager = &fmgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(160) + IM_ONE / 2, .max_height = D(300),
+                        .text_scale = 100, .rtl = rtl != 0, .palette = {.theme = IM_LIGHT},
+                        .wrap_labels = true, .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(500), D(300)},
+            .source = fitems, .count = 2, .bindings = fbinds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&ff, (im_rect){D(180), D(10), D(220), D(34)}, 100));
+        CHECK(im_menu_activate(&ff.levels[0]->menu, 1, true));
+        CHECK(ff.depth == 2);
+        CHECK(im_command_set_label(&fc, "Long label that saturates the fractional 160.5 DIP maximum menu width"));
+        CHECK(ff.depth == 2);
+        im_rect pb = ff.levels[0]->bounds, cb = ff.levels[1]->bounds;
+        CHECK((pb.right - pb.left) == D(160) + IM_ONE / 2);
+        CHECK(rtl ? cb.right <= pb.left : cb.left >= pb.right);
+        im_menu_flyout_close(&ff);
+        im_popup_manager_destroy(&fmgr);
+        im_peer_tree_destroy(&ftree);
+        im_command_destroy(&fc);
+    }
+
     /* Finding 4: Exact allocation count sweep proving wrapped paragraph OOM is exercised with zero leaks. */
     wo.rtl = false;
     failures cnt_base = {0}, cnt_wrap = {0};

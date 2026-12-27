@@ -135,12 +135,20 @@ static bool bind_keys(im_menu_level *level) {
     return true;
 }
 
-static im_popup_rect logical(im_rect rect) {
-    return (im_popup_rect){rect.left/IM_ONE,rect.top/IM_ONE,rect.right/IM_ONE,rect.bottom/IM_ONE};
+static int32_t floor_dip(im_fixed v) {
+    return v >= 0 ? v / IM_ONE : -(int32_t)((-(int64_t)v + IM_ONE - 1) / IM_ONE);
 }
 
-static int32_t ceiling(im_fixed v) {
-    return v/IM_ONE + (v%IM_ONE != 0);
+static int32_t ceil_dip(im_fixed v) {
+    return v >= 0 ? (int32_t)(((int64_t)v + IM_ONE - 1) / IM_ONE) : -(int32_t)((-(int64_t)v) / IM_ONE);
+}
+
+static im_popup_rect logical_outward(im_rect rect) {
+    return (im_popup_rect){floor_dip(rect.left), floor_dip(rect.top), ceil_dip(rect.right), ceil_dip(rect.bottom)};
+}
+
+static im_popup_rect logical(im_rect rect) {
+    return (im_popup_rect){rect.left/IM_ONE,rect.top/IM_ONE,rect.right/IM_ONE,rect.bottom/IM_ONE};
 }
 
 static bool submenu_anchor(const im_menu_level *level, size_t index, im_rect *out) {
@@ -162,9 +170,25 @@ static bool place_level(im_menu_level *level, im_rect anchor) {
     im_popup_monitor monitor = {logical(f->work), 96};
     im_popup_rect placed;
     im_popup_placement preferred = !level->depth ? IM_POPUP_BELOW : m->options.rtl ? IM_POPUP_LEFT : IM_POPUP_RIGHT;
-    if (!im_popup_place(logical(anchor), ceiling(m->layout.width), ceiling(m->layout.height),
+    if (!im_popup_place(logical_outward(anchor), ceil_dip(m->layout.width), ceil_dip(m->layout.height),
                         preferred, &monitor, 1, &placed, NULL)) return false;
     level->bounds = (im_rect){placed.left * IM_ONE, placed.top * IM_ONE, placed.right * IM_ONE, placed.bottom * IM_ONE};
+    return true;
+}
+
+static bool close_submenu_and_restore(im_menu_flyout *f, im_menu_level *parent, im_menu_level *child) {
+    im_popup_id id = parent->popup;
+    if (!im_popup_mgr_close(f->manager, child->popup, IM_POPUP_CLOSE_PROGRAMMATIC) ||
+        parent->popup != id) return false;
+    if (!im_menu_restore_selection(&parent->menu)) return false;
+    if (parent->menu.focus < parent->count &&
+        !im_menu_visible_row(&parent->menu, parent->menu.focus, NULL)) {
+        parent->menu.focus = SIZE_MAX;
+        parent->menu.pressed = SIZE_MAX;
+        parent->menu.pressed_key = 0;
+        if (parent->menu.tree && im_peer_set_focus(parent->menu.tree, parent->menu.peer) != IM_PEER_OK)
+            return false;
+    }
     return true;
 }
 
@@ -173,17 +197,8 @@ static bool sync_descendants(im_menu_flyout *f, size_t from_depth) {
         im_menu_level *parent = f->levels[d];
         im_menu_level *child = f->levels[d + 1];
         im_rect anchor;
-        if (!submenu_anchor(parent, parent->menu.expanded, &anchor)) {
-            im_popup_id id = parent->popup;
-            if (!im_popup_mgr_close(f->manager, child->popup, IM_POPUP_CLOSE_PROGRAMMATIC) ||
-                parent->popup != id) return false;
-            if (!im_menu_restore_selection(&parent->menu)) return false;
-            if (parent->menu.tree && parent->menu.focus < parent->count &&
-                !im_menu_visible_row(&parent->menu, parent->menu.focus, NULL)) {
-                if (im_peer_set_focus(parent->menu.tree, parent->menu.peer) != IM_PEER_OK) return false;
-            }
-            return true;
-        }
+        if (!submenu_anchor(parent, parent->menu.expanded, &anchor))
+            return close_submenu_and_restore(f, parent, child);
         if (!place_level(child, anchor) ||
             !im_popup_mgr_set_overlay_bounds(f->manager, child->popup, child->bounds) ||
             (child->menu.tree && im_menu_sync_peers(&child->menu, child->bounds.left, child->bounds.top) != IM_PEER_OK))
@@ -216,17 +231,8 @@ static bool refresh(im_menu_level *level) {
     if (level->depth > 0) {
         im_menu_level *parent = f->levels[level->depth - 1];
         im_rect anchor;
-        if (!submenu_anchor(parent, parent->menu.expanded, &anchor)) {
-            im_popup_id pid = parent->popup;
-            if (!im_popup_mgr_close(f->manager, level->popup, IM_POPUP_CLOSE_PROGRAMMATIC) ||
-                parent->popup != pid) return false;
-            if (!im_menu_restore_selection(&parent->menu)) return false;
-            if (parent->menu.tree && parent->menu.focus < parent->count &&
-                !im_menu_visible_row(&parent->menu, parent->menu.focus, NULL)) {
-                if (im_peer_set_focus(parent->menu.tree, parent->menu.peer) != IM_PEER_OK) return false;
-            }
-            return true;
-        }
+        if (!submenu_anchor(parent, parent->menu.expanded, &anchor))
+            return close_submenu_and_restore(f, parent, level);
         if (!place_level(level, anchor)) return false;
     } else {
         int64_t x = level->bounds.left, y = level->bounds.top;

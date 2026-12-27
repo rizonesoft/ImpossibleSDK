@@ -303,9 +303,27 @@ static void user_scroll(im_menu *m, int64_t offset) {
     if (m->offset != before) m->scrolled = true;
 }
 
+static im_rect row_interactive_rect(const im_menu *m, size_t index) {
+    im_rect r = m->rows[index].primary;
+    if (m->items[index].kind != IM_MENU_SPLIT) {
+        const im_fixed *margin = im_value(&m->options.palette, IM_VALUE_MenuFlyoutItemMargin);
+        r.left += margin[0];
+        r.top += margin[1];
+        r.right -= margin[2];
+        r.bottom -= margin[3];
+    }
+    return r;
+}
+
+static bool has_scroll_edges(const im_menu *m) {
+    const im_fixed *margin = im_value(&m->options.palette, IM_VALUE_MenuFlyoutItemMargin);
+    im_fixed min_usable = DIP(32) + margin[1] + margin[3] + DIP(4);
+    return limit(m) > 0 && (int64_t)m->layout.viewport.bottom - m->layout.viewport.top >= min_usable;
+}
+
 static im_rect visible_viewport(const im_menu *m) {
     im_rect v = m->layout.viewport;
-    if (limit(m) && v.bottom-v.top > DIP(32)) {
+    if (has_scroll_edges(m)) {
         if (m->offset > 0) v.top += DIP(16);
         if (m->offset < limit(m)) v.bottom -= DIP(16);
     }
@@ -331,9 +349,11 @@ static bool row_in_view(const im_menu *m, size_t index) {
 
 static void reveal(im_menu *m, size_t index) {
     im_rect r = m->rows[index].bounds;
+    im_rect ir = row_interactive_rect(m, index);
     im_rect v = visible_viewport(m);
     int64_t vp_h = (int64_t)m->layout.viewport.bottom - m->layout.viewport.top;
-    im_fixed edge = limit(m) && vp_h > DIP(32) ? DIP(16) : 0;
+    im_fixed edge = has_scroll_edges(m) ? DIP(16) : 0;
+    const im_fixed *margin = im_value(&m->options.palette, IM_VALUE_MenuFlyoutItemMargin);
     int64_t row_h = (int64_t)r.bottom - r.top;
     int64_t vis_h = (int64_t)v.bottom - v.top;
     int64_t interior_h = vp_h - (int64_t)edge * 2;
@@ -341,6 +361,13 @@ static void reveal(im_menu *m, size_t index) {
     int64_t top = (int64_t)r.top - m->offset;
     int64_t bottom = (int64_t)r.bottom - m->offset;
     if (row_h >= vis_h) {
+        if (vis_h <= (int64_t)margin[1] + margin[3]) {
+            int64_t itop = (int64_t)ir.top - m->offset;
+            int64_t ibot = (int64_t)ir.bottom - m->offset;
+            if (itop < v.bottom && ibot > v.top) return;
+            scroll(m, (int64_t)ir.top - m->layout.viewport.top - edge);
+            return;
+        }
         if (top <= v.top && bottom >= v.bottom) return;
         int64_t target = (int64_t)r.top - m->layout.viewport.top - edge;
         scroll(m, r.top <= m->layout.viewport.top ? 0 : target);
@@ -758,14 +785,7 @@ static uint32_t row_flags(const im_menu *m, size_t i) {
 bool im_menu_visible_row(const im_menu *m, size_t index, im_rect *out) {
     if (!m || !m->open || index >= m->count || m->items[index].kind == IM_MENU_SEPARATOR) return false;
     im_rect visible = visible_viewport(m);
-    im_rect r = m->rows[index].primary;
-    if (m->items[index].kind != IM_MENU_SPLIT) {
-        const im_fixed *margin = im_value(&m->options.palette, IM_VALUE_MenuFlyoutItemMargin);
-        r.left += margin[0];
-        r.top += margin[1];
-        r.right -= margin[2];
-        r.bottom -= margin[3];
-    }
+    im_rect r = row_interactive_rect(m, index);
     int64_t top = (int64_t)r.top - m->offset;
     int64_t bottom = (int64_t)r.bottom - m->offset;
     im_fixed left = larger(visible.left, r.left);
@@ -1124,7 +1144,7 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
         }
         im_layer_pop_clip(s.layers);
     }
-    if (ok && limit(m) && v.bottom-v.top > DIP(32)) {
+    if (ok && has_scroll_edges(m)) {
         if (m->offset > 0) ok = draw_edge(m,&s,v,false);
         if (ok && m->offset < limit(m)) ok = draw_edge(m,&s,v,true);
     }
@@ -1142,7 +1162,7 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
                             row_b.right - margin[2], row_b.bottom - margin[3]};
             im_rect fclip = {x + border[0], y + border[1],
                              x + m->layout.width - border[2], y + m->layout.height - border[3]};
-            if (limit(m) && v.bottom - v.top > DIP(32)) {
+            if (has_scroll_edges(m)) {
                 if (m->offset > 0) fclip.top = v.top + DIP(16);
                 if (m->offset < limit(m)) fclip.bottom = v.bottom - DIP(16);
             }
