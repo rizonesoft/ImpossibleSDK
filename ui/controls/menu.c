@@ -297,23 +297,10 @@ static void scroll(im_menu *m, int64_t offset) {
     m->offset = offset <= 0 ? 0 : offset >= limit(m) ? limit(m) : (im_fixed)offset;
 }
 
-static bool clear_offscreen_focus(im_menu *m) {
-    if (m->focus < m->count && !im_menu_visible_row(m, m->focus, NULL)) {
-        m->focus = SIZE_MAX;
-        m->pressed = SIZE_MAX;
-        m->pressed_key = 0;
-        return true;
-    }
-    return false;
-}
-
 static void user_scroll(im_menu *m, int64_t offset) {
     im_fixed before = m->offset;
     scroll(m, offset);
-    if (m->offset != before) {
-        m->scrolled = true;
-        (void)clear_offscreen_focus(m);
-    }
+    if (m->offset != before) m->scrolled = true;
 }
 
 static im_rect row_interactive_rect(const im_menu *m, size_t index) {
@@ -395,48 +382,73 @@ static void reveal(im_menu *m, size_t index) {
     }
 }
 
+static bool focus(im_menu *m, size_t index, bool keyboard);
+
+static bool settle(im_menu *m, bool allow_select) {
+    if (!m || !m->open) return false;
+    im_fixed previous = m->offset;
+    scroll(m, m->offset);
+    if (enabled(m, m->focus) && m->keyboard && !m->scrolled && !row_in_view(m, m->focus))
+        reveal(m, m->focus);
+    if (previous != m->offset && m->tree &&
+        im_menu_sync_peers(m, m->peer_left, m->peer_top) != IM_PEER_OK)
+        return false;
+    if (!enabled(m, m->hover) || !im_menu_visible_row(m, m->hover, NULL)) m->hover = SIZE_MAX;
+    if (!enabled(m, m->pending) || !im_menu_visible_row(m, m->pending, NULL)) m->pending = SIZE_MAX;
+    if (!enabled(m, m->pressed) || !im_menu_visible_row(m, m->pressed, NULL)) {
+        m->pressed = SIZE_MAX;
+        m->pressed_key = 0;
+    }
+    if (!enabled(m, m->focus) || !im_menu_visible_row(m, m->focus, NULL)) {
+        size_t old_focus = m->focus;
+        bool was_disabled = !enabled(m, old_focus);
+        m->focus = SIZE_MAX;
+        m->pressed = SIZE_MAX;
+        m->pressed_key = 0;
+        if (allow_select && !m->scrolled && was_disabled && (old_focus != SIZE_MAX || m->keyboard)) {
+            size_t next = selectable(m, old_focus, 1);
+            if (next != SIZE_MAX) return focus(m, next, true);
+        }
+        if (m->expanded == SIZE_MAX && m->tree && m->tree->focused_peer != m->peer &&
+            im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK)
+            return false;
+    }
+    return true;
+}
+
 static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (!enabled(m,index)) return false;
     if (!keyboard && !im_menu_visible_row(m, index, NULL)) return false;
     size_t prev_focus = m->focus;
+    im_fixed prev_offset = m->offset;
     bool prev_keyboard = m->keyboard, prev_scrolled = m->scrolled;
     m->keyboard = keyboard;
     if (keyboard) m->scrolled = false;
-    im_fixed previous = m->offset;
     if (keyboard) reveal(m,index);
-    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
+    if (prev_offset != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) {
+        m->offset = prev_offset;
+        m->keyboard = prev_keyboard;
+        m->scrolled = prev_scrolled;
+        (void)settle(m, false);
+        return false;
+    }
     if (m->focus == index) return true;
     m->focus = index;
     if (!m->handler(m,IM_MENU_FOCUS,index,m->ctx)) {
         m->focus = prev_focus;
+        m->offset = prev_offset;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
+        if (prev_offset != m->offset && m->tree)
+            (void)im_menu_sync_peers(m, m->peer_left, m->peer_top);
+        (void)settle(m, false);
         return false;
     }
     return true;
 }
 
 bool im_menu_restore_selection(im_menu *m) {
-    if (!m || !m->open) return false;
-    im_fixed previous = m->offset;
-    scroll(m, m->offset);
-    if (!enabled(m,m->pending)) m->pending = SIZE_MAX;
-    if (enabled(m,m->focus)) {
-        if (m->keyboard && !m->scrolled && !row_in_view(m, m->focus)) reveal(m, m->focus);
-        if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
-            return false;
-        if (clear_offscreen_focus(m))
-            return !m->tree || im_peer_set_focus(m->tree, m->peer) == IM_PEER_OK;
-        return true;
-    }
-    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
-        return false;
-    if (m->focus == SIZE_MAX && (m->scrolled || !m->keyboard))
-        return !m->tree || im_peer_set_focus(m->tree, m->peer) == IM_PEER_OK;
-    size_t next = selectable(m,m->focus,1);
-    if (next != SIZE_MAX) return focus(m,next,true);
-    m->focus = SIZE_MAX;
-    return !m->tree || im_peer_set_focus(m->tree,m->peer)==IM_PEER_OK;
+    return settle(m, true);
 }
 
 void im_menu_init(im_menu *ctl) {
@@ -455,6 +467,7 @@ bool im_menu_show(im_menu *m, const im_menu_options *o, const im_menu_item *item
     /* A finger leaves a split item without focus. A key gives it, in a menu that has the size for touch too. */
     if (o->touch && !m->keyboard && m->focus<count && items[m->focus].kind==IM_MENU_SPLIT) m->focus=SIZE_MAX;
     if (m->focus != SIZE_MAX) reveal(m,m->focus);
+    (void)settle(m, false);
     return true;
 }
 
@@ -520,7 +533,7 @@ static bool on_key(im_menu *m, const im_input_event *e) {
         size_t index = m->pressed;
         m->pressed_key = 0;
         m->pressed = SIZE_MAX;
-        return index==m->focus && !m->captured && im_menu_activate(m,index,false);
+        return index==m->focus && !m->captured && im_menu_visible_row(m, index, NULL) && im_menu_activate(m,index,false);
     }
     if (m->pressed_key) {
         if (e->kind==IM_INPUT_TEXT || key==m->pressed_key) return true;
@@ -537,7 +550,7 @@ static bool on_key(im_menu *m, const im_input_event *e) {
         return focus(m,selectable(m,key == 0x23 || key == 0x24 ? SIZE_MAX : m->focus,direction),true);
     }
     if (key == IM_VK_RETURN || key == IM_VK_SPACE) {
-        if (!enabled(m,m->focus) || e->key_repeat || m->captured) return false;
+        if (!enabled(m,m->focus) || !im_menu_visible_row(m, m->focus, NULL) || e->key_repeat || m->captured) return false;
         m->pressed_key = key;
         m->pressed = m->focus;
         m->secondary = false;
@@ -728,11 +741,9 @@ bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     uint64_t generation = m->generation;
     bool handled = dispatch(m,event,scale);
     /* Keyboard focus publishes before notifying its handler. */
-    if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->generation==generation && m->offset!=before) {
-        if (!publish(m)) return false;
-        if (m->scrolled && m->focus == SIZE_MAX && m->expanded == SIZE_MAX &&
-            m->tree && m->tree->focused_peer != m->peer &&
-            im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK) return false;
+    if (m->generation == generation && m->open) {
+        if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->offset != before && !publish(m)) return false;
+        if (!settle(m, false)) return false;
     }
     return handled;
 }
@@ -745,13 +756,12 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
         if (old == m->offset) return false;
-        if (!publish(m)) return false;
-        if (m->scrolled && m->focus == SIZE_MAX && m->expanded == SIZE_MAX &&
-            m->tree && m->tree->focused_peer != m->peer &&
-            im_peer_set_focus(m->tree, m->peer) != IM_PEER_OK) return false;
+        if (!publish(m) || !settle(m, false)) return false;
         return true;
     }
-    return m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
+    bool handled = m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
+    if (m->open && m->generation == generation && !settle(m, false)) return false;
+    return handled;
 }
 
 static size_t peer_index(const im_menu *m, im_peer_tree *tree, im_peer_id id) {
