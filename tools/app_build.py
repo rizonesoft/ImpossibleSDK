@@ -644,27 +644,36 @@ def _knows(sdk, option):
     return f'"{option}"' in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
 
 
-def _has_code(begins):
-    """Whether the __init__.py of a test package holds more than its description."""
+def _says_its_tests(begins):
+    """Whether the __init__.py of a test package may bring tests or a word on them: anything but a description, names like __all__ and whole modules."""
+    def silent(step):
+        if isinstance(step, ast.Expr):
+            return isinstance(step.value, ast.Constant)
+        if isinstance(step, ast.Assign):
+            return all(isinstance(name, ast.Name) and re.fullmatch(r"__\w+__", name.id) for name in step.targets)
+        return isinstance(step, ast.Import) and all(name.asname != "load_tests" for name in step.names)
     try:
-        return any(not (isinstance(step, ast.Expr) and isinstance(step.value, ast.Constant)) for step in ast.parse(begins.read_bytes()).body)
+        return not all(silent(step) for step in ast.parse(begins.read_bytes()).body)
     except (SyntaxError, ValueError):
         return True  # its part shows what is wrong with it
 
 
-def test_files(program):
-    """All test files that a whole run finds, those in packages too, as paths from the folder of the tests."""
-    tests, found = program / "tests", []
+def test_parts(program):
+    """The parts of a whole run, as paths from the folder of the tests, each with the test files that it runs."""
+    tests, parts = program / "tests", {}
     for folder, inner, names in os.walk(tests):
         inner[:] = [name for name in inner if (Path(folder) / name / "__init__.py").is_file()]
-        begins = Path(folder) / "__init__.py"
-        if folder != str(tests) and _has_code(begins):
-            found.append(begins.relative_to(tests).as_posix())  # one part with all below it: only unittest itself knows which tests such a package says that it has
-            inner.clear()
-            continue
         # As unittest's own discovery picks them: a name that can be imported, by a pattern that knows no capitals on Windows.
-        found += [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name, re.IGNORECASE)]
-    return sorted(found)
+        files = [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name, re.IGNORECASE)]
+        begins = Path(folder) / "__init__.py"
+        whole = next((part for part in parts if part.endswith("/__init__.py") and tests / part in [above / "__init__.py" for above in begins.parents]), None)
+        if whole is None and folder != str(tests) and _says_its_tests(begins):  # one part with all below it: only unittest itself knows which tests such a package says that it has
+            whole = begins.relative_to(tests).as_posix()
+        if whole:
+            parts.setdefault(whole, []).extend(files)
+        else:
+            parts.update((name, [name]) for name in files)
+    return dict(sorted(parts.items()))
 
 
 def _hold_pointer(program):
@@ -747,21 +756,23 @@ def main():
     program = args.program.resolve()
     out = (args.out or program / "build" / bootstrap.host()).resolve()
     part = args.only_limits or args.after_tests or args.test_file or args.no_test
-    files = [] if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_files(program)
-    if len(files) > FEW:
+    files = {} if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_parts(program)
+    count = sum(map(len, files.values()))
+    if count > FEW:
         args.pin = None if args.any_sdk else args.pin or pinned(program)  # one for all parts, whatever sdk.json says while one waits for its turn
         if workers.is_in_a_place():
             parts = [_typed(["bosun", "run", "--", *_command(program, args, *part)]) for part in (["--no-test"], *(["--test-file", name] for name in files), ["--after-tests"])]
-            raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own: "
+            raise SystemExit(f"error: the {count} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own: "
                              "the build, each test file that the change touches (or `bosun suite` for all of them on another computer), and at the end what is measured:\n"
                              + "".join(f"    {part}\n" for part in parts) +
                              "What has to keep one place for everything says why: --in-one-place \"<reason>\"")
-        return in_short_places(program, out, sdk_of(program, args), files, args)
+        return in_short_places(program, out, sdk_of(program, args), list(files), args)
     if not args.only_limits:  # measured on programs that are built already
         workers.take_a_place()
     sdk = sdk_of(program, args)
     if args.test_file:
-        if args.test_file not in test_files(program):
+        parts = test_parts(program)
+        if args.test_file not in parts and not any(args.test_file in files for files in parts.values()):
             raise SystemExit(f"error: {program.name} has no test file {args.test_file}")
         return run_test_file(program, out, sdk, args.test_file)
     if args.after_tests:
