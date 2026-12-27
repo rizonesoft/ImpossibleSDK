@@ -114,6 +114,13 @@ class Queue(unittest.TestCase):
             self.assertEqual(ran.call_args.args[3], "all/test_2.py")
             with mock.patch.object(sys, "argv", ["app_build.py", str(program), "--any-sdk", "--test-file", "all/test_3.py"]), self.assertRaisesRegex(SystemExit, "has no test file"):
                 app_build.main()
+        # Tests that stand in the file of the package itself count as well.
+        for n in (1, 2):
+            (program / f"tests/more{n}").mkdir()
+            (program / f"tests/more{n}/__init__.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
+        with mock.patch.object(app_build.workers, "has_a_queue", return_value=True), mock.patch.dict(os.environ, BOSUN_SLOT="1"), \
+                mock.patch.object(sys, "argv", ["app_build.py", str(program), "--any-sdk"]), self.assertRaisesRegex(SystemExit, "the 4 test files .* would hold one place"):
+            app_build.main()
 
     def test_a_program_with_an_older_sdk_is_split_too(self):
         """The pinned copy knows no short places: this one hands them out, and asks it for the build and for what it measures alone."""
