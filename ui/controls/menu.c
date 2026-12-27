@@ -385,13 +385,18 @@ static void reveal(im_menu *m, size_t index) {
 /* Whether a listener of the peers or a handler ended the menu, which may have given its memory back: then nothing of it is read any more. */
 static bool gone(im_peer_tree *tree, im_peer_id root) { return tree && !im_peer_is_alive(tree,root); }
 
-/* Tell the peers that the rows moved from an offset. Without memory they stay where their peers are. */
-static bool publish_offset(im_menu *m, im_fixed before) {
+/* Tell the peers that the rows moved from an offset. Without memory they stay where their peers are, as if nobody had scrolled. */
+static bool publish_offset(im_menu *m, im_fixed before, bool scrolled) {
     if (!m->tree) return true;
     const im_peer_result told = im_menu_sync_peers(m,m->peer_left,m->peer_top);
-    if (told == IM_PEER_ERR_NO_MEMORY) m->offset = before;
+    if (told == IM_PEER_ERR_NO_MEMORY) {
+        m->offset = before;
+        m->scrolled = scrolled;
+    }
     return told == IM_PEER_OK;
 }
+
+static im_peer_result sync_places(im_menu *m);
 
 static bool focus(im_menu *m, size_t index, bool keyboard);
 
@@ -399,11 +404,12 @@ static bool settle(im_menu *m, bool allow_select) {
     if (!m || !m->open) return false;
     im_peer_tree *tree = m->tree;
     const im_peer_id root = m->peer;
-    im_fixed previous = m->offset;
+    const im_fixed previous = m->offset;
+    const bool scrolled = m->scrolled;
     scroll(m, m->offset);
     if (enabled(m, m->focus) && m->keyboard && !m->scrolled && !row_in_view(m, m->focus))
         reveal(m, m->focus);
-    if (previous != m->offset && !publish_offset(m, previous)) return false;
+    if (previous != m->offset && !publish_offset(m, previous, scrolled)) return false;
     if (!enabled(m, m->hover) || !im_menu_visible_row(m, m->hover, NULL)) m->hover = SIZE_MAX;
     if (!enabled(m, m->pending) || !im_menu_visible_row(m, m->pending, NULL)) m->pending = SIZE_MAX;
     if (!enabled(m, m->pressed) || !im_menu_visible_row(m, m->pressed, NULL)) {
@@ -443,7 +449,7 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (keyboard) reveal(m,index);
     im_peer_tree *tree = m->tree;
     const im_peer_id root = m->peer;
-    if (prev_offset != m->offset && !publish_offset(m,prev_offset)) {
+    if (prev_offset != m->offset && !publish_offset(m,prev_offset,prev_scrolled)) {
         if (gone(tree,root)) return false;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
@@ -460,8 +466,8 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
         m->offset = prev_offset;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
-        if (moved && m->tree)
-            (void)im_menu_sync_peers(m, m->peer_left, m->peer_top);
+        /* Only the places go back, which needs no memory: the handler may have changed a label that finds none. */
+        if (moved && m->tree && sync_places(m) != IM_PEER_OK) return false;
         (void)settle(m, false);
         return false;
     }
@@ -770,7 +776,8 @@ static bool dispatch(im_menu *m, const im_input_event *event, im_fixed scale) {
 
 bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     if (!m) return false;
-    im_fixed before = m->offset;
+    const im_fixed before = m->offset;
+    const bool scrolled = m->scrolled;
     uint64_t generation = m->generation;
     im_peer_tree *tree = m->tree;
     const im_peer_id root = m->peer;
@@ -778,7 +785,7 @@ bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     if (tree && !im_peer_is_alive(tree,root)) return handled; /* whoever heard of it closed the menu, and may have given its memory back */
     /* Keyboard focus publishes before notifying its handler. */
     if (m->generation == generation && m->open) {
-        const bool published = !event || event->kind > IM_INPUT_POINTER_WHEEL || m->offset == before || publish_offset(m,before);
+        const bool published = !event || event->kind > IM_INPUT_POINTER_WHEEL || m->offset == before || publish_offset(m,before,scrolled);
         if (gone(tree,root) || !settle(m, false) || !published) return false;
     }
     return handled;
@@ -789,12 +796,13 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
     im_peer_tree *tree = m->tree;
     const im_peer_id root = m->peer;
     if (m->edge) {
-        im_fixed old = m->offset;
+        const im_fixed old = m->offset;
+        const bool scrolled = m->scrolled;
         user_scroll(m,(int64_t)m->offset+m->edge*DIP(12));
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
         if (old == m->offset) return false;
-        const bool published = publish_offset(m,old);
+        const bool published = publish_offset(m,old,scrolled);
         return !gone(tree,root) && settle(m, false) && published;
     }
     bool handled = m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
@@ -837,7 +845,9 @@ static im_peer_result collapse(im_peer_tree *tree, im_peer_id id, IM_CONTEXT voi
     if (index == SIZE_MAX) return IM_PEER_ERR_REMOVED;
     if (m->expanded != index) return IM_PEER_OK;
     uint64_t generation = m->generation;
+    const im_peer_id root = m->peer;
     if (!m->handler(m,IM_MENU_COLLAPSE,index,m->ctx)) return IM_PEER_ERR_INVALID;
+    if (gone(tree,root)) return IM_PEER_OK; /* the whole menu closed, and this row with it */
     if (generation == m->generation) {
         m->expanded = SIZE_MAX;
         if (!publish(m)) return IM_PEER_ERR_REMOVED;
@@ -924,6 +934,21 @@ static im_peer_result sync_place(im_menu *m, im_peer_tree *tree, im_peer_id root
     return result == IM_PEER_OK ? im_peer_set_state_flags(tree,id,flags) : result;
 }
 
+/* Where all is and what state it has: what a scroll changes. Not refused for want of memory. IM_PEER_ERR_REMOVED when a listener ended the menu. */
+static im_peer_result sync_places(im_menu *m) {
+    im_peer_tree *tree = m->tree;
+    const im_peer_id root = m->peer;
+    const uint64_t generation = m->generation;
+    im_peer_result result = im_peer_set_bounds(tree,root,(im_rect){m->peer_left,m->peer_top,m->peer_left+m->layout.width,m->peer_top+m->layout.height});
+    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    for (size_t i=0; result==IM_PEER_OK && i<m->count; ++i) {
+        if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
+        result = sync_place(m,tree,root,generation,i);
+        if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    }
+    return result;
+}
+
 im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     if (!m || !m->tree || !m->open) return IM_PEER_ERR_INVALID;
     if (left > INT32_MAX-m->layout.width || top > INT32_MAX-m->layout.height) return IM_PEER_ERR_OUT_OF_RANGE;
@@ -939,14 +964,7 @@ im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     }
     m->peer_left = left;
     m->peer_top = top;
-    im_peer_result result = im_peer_set_bounds(tree,root,(im_rect){left,top,left+m->layout.width,top+m->layout.height});
-    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
-    for (size_t i=0; result==IM_PEER_OK && i<m->count; ++i) {
-        if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
-        result = sync_place(m,tree,root,generation,i);
-        if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
-    }
-    return result;
+    return sync_places(m);
 }
 
 im_peer_result im_menu_create_peer(im_menu *m, im_peer_tree *tree, im_peer_id parent, im_peer_id *out) {

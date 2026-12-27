@@ -89,12 +89,7 @@ class PeerEnded(unittest.TestCase):
         cls.enterClassContext(unittest.mock.patch.dict(os.environ))
         cls.folder = pathlib.Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         cls.cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        probe = cls.folder / "probe.c"
-        probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
-        ours = ["-fsanitize=address", "-g"]
-        exe = cls.folder / ("probe.exe" if os.name == "nt" else "probe")
-        made = subprocess.run([cls.cc, *ours, str(probe), "-o", str(exe)], capture_output=True)
-        cls.flags = ours if not made.returncode and not private_desktop.run([str(exe)], capture_output=True, timeout=300).returncode else []
+        cls.flags = kit_objects.address_flags(cls.cc, cls.folder, private_desktop.run)
         os.environ.setdefault("IMPOSSIBLE_TEST_OBJECTS", str(cls.folder))
         cls.exe = built("peer_ended", cls.folder, flags=cls.flags)
 

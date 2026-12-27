@@ -73,7 +73,8 @@ class MenuBehaviour(unittest.TestCase):
         self.assertIsNotNone(cc)
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("menu.exe" if os.name == "nt" else "menu")
-            command = [cc, *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit_objects.kit(ROOT), td), str(ROOT / "tests/fixtures/menu.c"), str(ROOT / "samples/gallery/menu.c"), "-o", str(exe)]
+            watch = kit_objects.address_flags(cc, td, private_desktop.run)  # a listener may end a menu in the middle of a call
+            command = [cc, *watch, *kit_objects.includes(ROOT), *kit_objects.compiled(cc, ROOT, kit_objects.kit(ROOT), td, watch), str(ROOT / "tests/fixtures/menu.c"), str(ROOT / "samples/gallery/menu.c"), "-o", str(exe)]
             for cmd in (command, [str(exe), str(ROOT / "fonts/selawk.ttf")]):
                 result = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

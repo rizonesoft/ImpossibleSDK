@@ -809,6 +809,7 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
                 CHECK(!im_menu_input(&m, &wh, IM_ONE));
             } else {
                 m.offset = D(30);
+                m.scrolled = true; /* as the wheel or the edge left it */
                 m.edge = 1;
                 m.due = 0;
                 CHECK(!im_menu_tick(&m, m.generation, 100));
@@ -3000,6 +3001,90 @@ static bool refuse;
 static void *maybe(void *ctx, size_t size) { (void)ctx; return refuse ? NULL : malloc(size); }
 static void *maybe_more(void *ctx, void *p, size_t old, size_t size) { (void)ctx; (void)old; return refuse ? NULL : realloc(p,size); }
 
+/* A menu on the heap, whose handler refuses the focus or ends the menu, and a listener that ends it as its rows go back to their places.
+   Its memory is overwritten before it goes, so that a read of it afterwards does not look like the menu that it was. */
+enum { BRIEF = 70 };
+typedef struct brief {
+    im_menu menu;
+    im_menu_row rows[BRIEF];
+    im_menu_item items[BRIEF];
+    bool refuses, relabels, ends_on_way_back, ends_on_collapse;
+} brief;
+static brief *brief_one;
+static int brief_ends;
+static void end_brief(void) {
+    brief *b=brief_one;
+    if (!b) return;
+    brief_one=NULL;
+    brief_ends++;
+    im_menu_close(&b->menu);
+    memset(b,0xDD,sizeof *b);
+    free(b);
+}
+static bool brief_acts(im_menu *menu, im_menu_action action, size_t index, void *ctx) {
+    static char name[400];
+    brief *b=ctx;
+    (void)menu; (void)index;
+    if (action==IM_MENU_COLLAPSE && b->ends_on_collapse) { end_brief(); return true; }
+    if (action!=IM_MENU_FOCUS || !b->refuses) return true;
+    if (b->relabels) {
+        memset(name,'r',sizeof name-1);
+        b->items[BRIEF/2].label=name;
+        refuse=true;
+    }
+    b->refuses=false;
+    b->ends_on_way_back=!b->relabels;
+    return false;
+}
+static void brief_hears(im_peer_tree *tree, const im_peer_event *e, void *ctx) {
+    (void)tree; (void)ctx;
+    if (brief_one && brief_one->ends_on_way_back && e->kind==IM_PEER_EVENT_PROPERTY_CHANGED && e->property==IM_PEER_PROP_BOUNDING_RECT) end_brief();
+}
+static bool new_brief(const im_menu_options *o, im_peer_tree *tree, im_peer_id *root) {
+    brief *b=brief_one=calloc(1,sizeof *b);
+    if (!b) return false;
+    im_menu_init(&b->menu);
+    static const im_menu_item below={.label="Below"};
+    for (size_t i=0; i<BRIEF; ++i) b->items[i]=(im_menu_item){.label="Row"};
+    b->items[0]=(im_menu_item){.kind=IM_MENU_SUBMENU,.label="More",.children=&below,.count=1};
+    return im_menu_show(&b->menu,o,b->items,BRIEF,b->rows,brief_acts,b) && im_menu_create_peer(&b->menu,tree,IM_PEER_NONE,root)==IM_PEER_OK;
+}
+static int check_menu_that_ends_in_between(im_menu_options o) {
+    im_peer_tree tree;
+    im_peer_id root;
+    im_peer_info info;
+    uint64_t listener;
+    im_input_event end={.kind=IM_INPUT_KEY_DOWN,.key=0x23};
+    CHECK(im_peer_tree_init(&tree,(im_allocator){maybe,maybe_more,release,NULL})==IM_PEER_OK && im_peer_add_listener(&tree,brief_hears,NULL,&listener)==IM_PEER_OK);
+    /* The focus is refused, and a listener ends the menu while the rows go back. */
+    CHECK(new_brief(&o,&tree,&root));
+    brief_one->refuses=true;
+    brief_ends=0;
+    CHECK(!im_menu_input(&brief_one->menu,&end,IM_ONE) && brief_ends==1 && !im_peer_is_alive(&tree,root));
+    /* The handler ends the whole menu as a client closes a row of it. */
+    CHECK(new_brief(&o,&tree,&root));
+    CHECK(im_peer_expand(&tree,brief_one->rows[0].peer)==IM_PEER_OK && brief_one->menu.expanded==0);
+    brief_one->ends_on_collapse=true;
+    CHECK(im_peer_collapse(&tree,brief_one->rows[0].peer)==IM_PEER_OK && brief_ends==2 && !im_peer_is_alive(&tree,root));
+    /* The handler refuses and leaves a label that finds no memory: the rows go back all the same. */
+    CHECK(new_brief(&o,&tree,&root));
+    brief *b=brief_one;
+    b->refuses=b->relabels=true;
+    CHECK(!im_menu_input(&b->menu,&end,IM_ONE) && refuse && b->menu.offset==0);
+    CHECK(im_peer_get_info(&tree,b->rows[1].peer,&info)==IM_PEER_OK && !(info.state_flags&IM_PEER_STATE_OFFSCREEN));
+    CHECK(im_peer_get_info(&tree,b->rows[BRIEF-1].peer,&info)==IM_PEER_OK && (info.state_flags&IM_PEER_STATE_OFFSCREEN));
+    /* A wheel that found no memory did not scroll, so a focused row that goes away gives the focus to the next one. */
+    im_input_event wheel={.kind=IM_INPUT_POINTER_WHEEL,.wheel_dy=-120};
+    const size_t had=b->menu.focus;
+    CHECK(had==0 && !im_menu_input(&b->menu,&wheel,IM_ONE) && b->menu.offset==0 && !b->menu.scrolled);
+    refuse=false;
+    b->items[0].disabled=true;
+    CHECK(im_menu_restore_selection(&b->menu) && b->menu.focus==1);
+    end_brief();
+    im_peer_tree_destroy(&tree);
+    return 0;
+}
+
 /* What the program changes in an open menu reaches its peers as a whole, or not at all. */
 static int check_peers_of_changed_rows(im_menu_options o) {
     enum { MANY = 70 };
@@ -3087,6 +3172,7 @@ int main(int argc, char **argv) {
     im_menu_item single={.label="Open"};
     if (check_ground_and_opening(o)) return 1;
     if (check_peers_of_changed_rows(o)) return 1;
+    if (check_menu_that_ends_in_between(o)) return 1;
     CHECK(im_menu_measure(&o,&single,1,&l,rows));
     CHECK(l.width==D(98) && l.viewport.right-l.viewport.left==D(96));
     CHECK(l.height==D(36) && rows[0].label.left==D(16) && rows[0].label.top==D(9));
