@@ -1,6 +1,6 @@
 /* Thousands of edits by chance in ui/paragraph.c: each has to leave what a layout from nothing makes of the same text, and one without
    memory has to leave what was there. Then im_paragraph_draw_part. Arguments: two fonts, the second for what the first one lacks, and
-   the part to run: 0 to 3 are the edits without and with a second font and wrapping, 4 the rest, 5 those of Arabic in filled lines. */
+   the part to run: 0 to 3 are the edits without and with a second font and wrapping, 4 the rest, 5 those of Arabic in filled lines, 6 the same without memory at each step. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,11 +8,15 @@
 #include "text.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
+static bool failed;    /* one was refused */
 static size_t held;
 
 static void *take(void *ctx, size_t size) {
     (void)ctx;
-    if (!left) return NULL;
+    if (!left) {
+        failed = true;
+        return NULL;
+    }
     if (left > 0) left--;
     held += size;
     return malloc(size);
@@ -80,7 +84,8 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
     static const char *const PIECES[] = {"a", "word ", "\n", "x\ny", "\xE2\x88\x9A", "\xCF\x80 ", "\xD7\xA9\xD7\x9C", "3.14", "  ", "\t", "\r\n", "long and longer words here", "", "\xE4\xB8\x96"};
     /* Words that join over an edit and over the end of a line, with vowels, and one that is longer than a line. */
     static const char *const ARABIC[] = {"\xD8\xA8", "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85 ", "\n", "\xD8\xAF", "\xD9\x90", "\xD9\x91\xD9\x8E", "\xD9\x80", " ", "a", "",
-        "\xD9\x85\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xA7\xD8\xAA\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A", "\xE2\x80\x8D", "\xE2\x80\x8C", " \xD9\x84"};
+        "\xD9\x85\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xA7\xD8\xAA\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A", "\xE2\x80\x8D", "\xE2\x80\x8C", " \xD9\x84",
+        "abc 12 ", "\xD8", "\xA8", "\xE2\x80", "\xD9\x8E\xD9\x91\xD9\x94"};
     im_paragraph p, fresh;
     im_font_fallback chain;
     im_font_fallback_init(&chain, alloc);
@@ -96,33 +101,114 @@ static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines
     for (int turn = 0; turn < (arabic ? 700 : 1500); turn++) {
         uint32_t from = pick(p.text_len + 1u), to = pick(3) ? from : from + pick(turn % 50 ? 12 : 400);
         if (to > p.text_len) to = p.text_len;
-        while (from && from < p.text_len && (p.text[from] & 0xC0) == 0x80) from--;
-        while (to < p.text_len && (p.text[to] & 0xC0) == 0x80) to++;
+        if (arabic && turn % 97 == 96) from = 0, to = p.text_len; /* all of it: the next edit writes in an empty paragraph */
+        /* To where a letter begins, counted from the first byte on: a byte that is no UTF-8 is a letter of its own. */
+        uint32_t at = 0, next = 0;
+        for (uint32_t cp; next <= from && next < p.text_len; next += (uint32_t)im_utf8_decode(p.text + next, p.text_len - next, &cp)) at = next;
+        if (from < p.text_len) from = at;
+        for (uint32_t cp; at < to; ) at += (uint32_t)im_utf8_decode(p.text + at, p.text_len - at, &cp);
+        to = at > from ? at : from;
         const char *piece = arabic ? ARABIC[pick(sizeof ARABIC / sizeof *ARABIC)] : PIECES[pick(sizeof PIECES / sizeof *PIECES)];
         if (from == to && !*piece) continue;
         const bool refused = !pick(4);
-        char *was = malloc(p.text_len + 1u);
-        const uint32_t was_len = p.text_len, was_glyphs = p.glyph_count;
-        memcpy(was, p.text, p.text_len);
+        /* What was there and what has to be there, made from the bytes before the edit. */
+        const uint32_t was_len = p.text_len, was_glyphs = p.glyph_count, now_len = was_len - (to - from) + (uint32_t)strlen(piece);
+        char *was = malloc(was_len + 1u), *now = malloc(now_len + 1u);
+        memcpy(was, p.text, was_len);
+        memcpy(now, was, from);
+        memcpy(now + from, piece, strlen(piece));
+        memcpy(now + from + strlen(piece), was + to, was_len - to);
+        failed = false;
         left = refused ? (long)pick(12) : -1;
         const bool done = im_paragraph_edit(&p, from, to, piece, strlen(piece), NULL, 0u);
         left = -1;
-        if (!done && !refused) FAIL("edit %d refused", turn);
+        if (done == failed) FAIL("edit %d %s", turn, done ? "says nothing of the memory it did not get" : "refused");
         if (!done && (p.text_len != was_len || memcmp(p.text, was, was_len) || p.glyph_count != was_glyphs)) FAIL("edit %d without memory changed something", turn);
-        free(was);
+        if (done && (p.text_len != now_len || memcmp(p.text, now, now_len))) FAIL("edit %d wrote another text", turn);
         if (done && p.last_measured_lines > most_lines && to - from < 100u) FAIL("edit %d measured %u lines of %u", turn, p.last_measured_lines, p.line_count);
         run.byte_end = p.text_len;
-        if (p.text_len) {
-            if (!im_paragraph_build(&fresh, alloc, p.text, p.text_len, &run, 1u, &style)) FAIL("no fresh layout");
+        {
+            if (!im_paragraph_build(&fresh, alloc, done ? now : was, p.text_len, &run, 1u, &style)) FAIL("no fresh layout");
             const char *what = differs(&p, &fresh);
             im_paragraph_destroy(&fresh);
             if (what) FAIL("edit %d (%u to %u, %zu bytes, fallback %d, wrap %d): another %s", turn, from, to, strlen(piece), with_fallback, wrap, what);
         }
+        free(was);
+        free(now);
     }
     im_paragraph_destroy(&p);
     im_font_fallback_destroy(&chain);
     if (held) FAIL("%zu bytes are not given back", held);
     return 0;
+}
+
+/* Refuse one piece of memory after the other, until there is enough: first to a layout, then to an edit of it. Each time all is given back, what stood
+   there stands there, and with memory the same step works. The text has all that joined scripts ask memory for: forms, marks in another order, a word
+   over two lines, strokes and a second font. */
+static int refusals(void) {
+    static const char text[] = "\xD8\xA8\xD9\x8E\xD9\x91\xD8\xAA \xD9\x85\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A abc \xD8\xB3\xD9\x84\xD8\xA7\xD9\x85 \xD8\xB3\xD9\x84\xD8\xA7\xD9\x85\n\xE4\xB8\x96 \xD8\xB3\xD9\x84\xD8\xA7\xD9\x85";
+    static const char piece[] = "\xD8\xB3\xD9\x90\xD9\x91";
+    static char after[sizeof text + sizeof piece];
+    const uint32_t len = sizeof text - 1u, add = sizeof piece - 1u, at = 6;
+    im_font_fallback chain;
+    im_font_fallback_init(&chain, alloc);
+    if (!im_font_fallback_add(&chain, 0, "other", &font[1])) return 1;
+    const size_t own = held;
+    run = (im_para_run){.byte_end = len, .font = &font[0], .font_size = 14 * IM_ONE, .color = 0xFF000000u, .kerning = true, .fallback = &chain};
+    style = (im_para_style){.max_width = 70 * IM_ONE, .wrap = IM_PARA_WRAP, .base_dir = IM_BIDI_BASE_RTL, .align = IM_PARA_ALIGN_JUSTIFY};
+    memcpy(after, text, at);
+    memcpy(after + at, piece, add);
+    memcpy(after + at + add, text + at, len - at);
+    im_paragraph before, wanted, p;
+    if (!im_paragraph_build(&before, alloc, text, len, &run, 1u, &style)) return 1;
+    im_para_run longer = run;
+    longer.byte_end = len + add;
+    if (!im_paragraph_build(&wanted, alloc, after, len + add, &longer, 1u, &style)) return 1;
+    uint32_t strokes = 0;
+    for (uint32_t i = 0; i < before.glyph_count; i++) strokes += before.glyphs[i].stretch > 0;
+    if (!strokes || before.line_count < 4u) FAIL("%u strokes in %u lines are no test", strokes, before.line_count);
+    const size_t both = held;
+    int steps[2] = {0, 0};
+    for (bool done = false; !done; steps[0]++) {
+        if (steps[0] > 5000) FAIL("a layout without end");
+        failed = false;
+        left = steps[0];
+        done = im_paragraph_build(&p, alloc, text, len, &run, 1u, &style);
+        left = -1;
+        if (done == failed) FAIL("layout, refusal %d: it says %d", steps[0], done);
+        if (!done && held != both) FAIL("layout, refusal %d: %zu bytes are not given back", steps[0], held - both);
+        if (!done) {
+            if (!im_paragraph_build(&p, alloc, text, len, &run, 1u, &style)) FAIL("layout, refusal %d: no second try", steps[0]);
+        }
+        const char *what = differs(&p, &before);
+        if (what) FAIL("layout, refusal %d: another %s", steps[0], what);
+        im_paragraph_destroy(&p);
+    }
+    for (bool done = false; !done; steps[1]++) {
+        if (steps[1] > 5000) FAIL("an edit without end");
+        if (!im_paragraph_build(&p, alloc, text, len, &run, 1u, &style)) return 1;
+        const size_t full = held;
+        failed = false;
+        left = steps[1];
+        done = im_paragraph_edit(&p, at, at, piece, add, NULL, 0u);
+        left = -1;
+        if (done == failed) FAIL("edit, refusal %d: it says %d", steps[1], done);
+        if (!done) {
+            const char *what = differs(&p, &before);
+            if (what) FAIL("edit, refusal %d: it changed a %s", steps[1], what);
+            if (held != full) FAIL("edit, refusal %d: %zu bytes are not given back", steps[1], held - full);
+            if (!im_paragraph_edit(&p, at, at, piece, add, NULL, 0u)) FAIL("edit, refusal %d: no second try", steps[1]);
+        }
+        const char *what = differs(&p, &wanted);
+        if (what) FAIL("edit, refusal %d: another %s", steps[1], what);
+        im_paragraph_destroy(&p);
+    }
+    if (steps[0] < 40 || steps[1] < 40) FAIL("only %d and %d refusals", steps[0], steps[1]);
+    im_paragraph_destroy(&before);
+    im_paragraph_destroy(&wanted);
+    if (held != own) FAIL("%zu bytes are not given back", held - own);
+    im_font_fallback_destroy(&chain);
+    return held != 0;
 }
 
 /* A chain that got another font chooses anew in the whole text, at the next edit. */
@@ -201,6 +287,6 @@ int main(int argc, char **argv) {
         if (!size || !im_font_init(&font[i], file[i], size)) return 4;
     }
     const int which = argc > 3 ? argv[3][0] - '0' : -1;
-    if (which < 0 || which > 5) return 5;
-    return which == 5 ? edits(false, true, true, 60) : which < 4 ? edits(which >> 1, which & 1, false, 60) : growing() || letters() || part();
+    if (which < 0 || which > 6) return 5;
+    return which == 6 ? refusals() : which == 5 ? edits(false, true, true, 60) : which < 4 ? edits(which >> 1, which & 1, false, 60) : growing() || letters() || part();
 }

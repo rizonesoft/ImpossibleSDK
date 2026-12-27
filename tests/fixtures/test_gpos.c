@@ -366,6 +366,11 @@ static void test_cursive_pos(void) {
     assert(im_font_init(&font, fb, flen));
     assert(im_gpos_shape(&font, IM_OT_TAG('a','r','a','b'), 0u, NULL, 0u, true, false, 16 * IM_ONE, al, gs, 2u, pos, NULL, NULL));
     assert(pos[0].y_placement == -100 && pos[1].y_placement == 0);
+    /* Read from the right the pen comes from the right edge of a glyph. The first one ends 100 units left of the pen, where its exit is (500 - 400), and the
+       second begins there with its entry, 50 units right of its own origin: it moves the pen by 50. */
+    assert(im_gpos_shape(&font, IM_OT_TAG('a','r','a','b'), 0u, NULL, 0u, true, true, 16 * IM_ONE, al, gs, 2u, pos, NULL, NULL));
+    assert(pos[0].x_advance == -400 && pos[0].x_placement == -400);
+    assert(pos[1].x_advance == -450 && pos[1].x_placement == 0);
     free(fb); bw_free(&sub); bw_free(&gpos);
     assert(ta.live == 0);
 }
@@ -490,6 +495,11 @@ static void test_mark_attachments(void) {
     assert(pos1[1].x_placement == -400 && pos1[1].y_placement == 200 && pos1[1].is_attached_mark);
     /* mark7 on mark5 (skipping mark6 via MarkFilteringSet): x = -400 + (100-100) - 0 = -400, y = 200 + (650-500) = +350 */
     assert(pos1[3].x_placement == -400 && pos1[3].y_placement == 350 && pos1[3].is_attached_mark);
+
+    /* The same from the right: the marks take no room, so their origin is that of the base, and they stand 300 - 100 units right of it. */
+    assert(im_gpos_shape(&font, IM_OT_TAG('l','a','t','n'), 0u, NULL, 0u, true, true, 16 * IM_ONE, al, seq1, 4u, pos1, NULL, NULL));
+    assert(pos1[1].x_placement == 200 && pos1[1].y_placement == 200 && pos1[1].is_attached_mark);
+    assert(pos1[3].x_placement == 200 && pos1[3].y_placement == 350 && pos1[3].is_attached_mark);
 
     /* (b) GSUB ligature 1 + mark5 + 2 + mark6 + 3 + mark5 -> lig4 + mark5(c0) + mark6(c1) + mark5(c2)! */
     im_gsub_glyph raw_lig[6] = { mk_g(1u), mk_g(5u), mk_g(2u), mk_g(6u), mk_g(3u), mk_g(5u) };

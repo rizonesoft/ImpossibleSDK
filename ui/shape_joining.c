@@ -85,8 +85,18 @@ void im_joining_mark_order(const uint32_t *cps, size_t count, uint32_t *order) {
             arabic = arabic || (ccc >= 27u && ccc <= 36u) || is_of_the_letter(cps[k]);
             end = k + 1u;
         }
-        /* Thirty marks on one letter, as no word has them, is the longest run that is put in order: the time stays linear. */
-        if (arabic && end - i <= 30u) {
+        if (arabic && end - i > 30u) {
+            /* No word has that many marks on one letter, but a text may: they are counted by rank, so that the time stays in step. */
+            uint32_t next[2u + 256u] = { 0 };
+            for (size_t k = i; k < end; ++k) ++next[mark_rank(cps[k], im_unicode_ccc(cps[k]))];
+            uint32_t at = (uint32_t)i;
+            for (size_t r = 0u; r < sizeof(next) / sizeof(next[0]); ++r) {
+                uint32_t many = next[r];
+                next[r] = at;
+                at += many;
+            }
+            for (size_t k = i; k < end; ++k) order[next[mark_rank(cps[k], im_unicode_ccc(cps[k]))]++] = (uint32_t)k;
+        } else if (arabic) {
             for (size_t k = i + 1u; k < end; ++k) {
                 uint32_t at = order[k], rank = mark_rank(cps[at], im_unicode_ccc(cps[at]));
                 size_t j = k;

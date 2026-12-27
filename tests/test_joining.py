@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -24,19 +25,33 @@ FIXTURE = ROOT / "tests/fixtures/test_joining.c"
 BIDI = ROOT / "tests/fixtures/test_bidi.c"
 LONG_WORD = "المستقبليةالاستراتيجيةوالمستشفيات"
 # (case, key, name of the key) in caret_walks.json where the caret is not WinUI's, each on purpose:
-CARET_DIFFERS = [
-    (8, 16, "U"),  # Up on the first line: the text box itself stays there (text_box.c), the paragraph's own step goes to the start
-    (12, 0, "E"), (12, 1, "D"), (12, 2, "U"),  # the box cuts the caret off at its edge; and after End WinUI goes up and down to the START of a line that
-    (14, 3, "U"),                              # reads from the right, on its other side, where here the caret stays below or above the place it left
-    (15, 5, "E"),  # one word more on that line in WinUI
-    (22, 4, "L"),  # before "a1": WinUI takes the letter for a part of the number
-]
+# Then the byte, the affinity, the line and the place from the first caret, which are right here.
+CARET_DIFFERS = {
+    (8, 16, "U"): (0, 0, 0, 0),  # Up on the first line: the text box itself stays there (text_box.c), the paragraph's own step goes to the start
+    (12, 0, "E"): (21, 1, 0, -126.17), (12, 1, "D"): (32, 0, 1, -72.44), (12, 2, "U"): (21, 1, 0, -126.17),  # the box cuts the caret off at its edge; and
+    (14, 3, "U"): (9, 2, 0, -73.36),  # after End WinUI goes up and down to the START of a line that reads from the right, on its other side, where here the
+    #                                   caret stays below or above the place it left
+    (15, 5, "E"): (24, 1, 2, 62.98),  # one word more on that line in WinUI: "ij kl mn" is as wide as the box, but for the fraction of a pixel that decides
+    (22, 4, "L"): (9, 2, 0, -72.38),  # before "a1": WinUI takes the letter for a part of the number
+}
+# (font, width of the lines, text) in justified_lines.json where the room is not WinUI's, on purpose, with the strokes that are right here: line, byte, 1/64 px.
+# A word of nothing but Lam and Alef has no place for one: its line, with no space either, stays as short as it is. And where a word goes on in the next
+# line after a Seen, WinUI puts the room behind that letter, at the end of the line, which then looks too short.
+STROKES_DIFFER = {
+    ("segoeui.ttf", 260, LONG_WORD): [(0, 52, 395)],
+    ("segoeui.ttf", 170, "\u0644\u0627\u0644\u0627 " + "\u0627\u0644\u0645\u0633\u062a\u0642\u0628\u0644\u064a\u0629" * 3): [(1, 35, 406)],
+}
+VOWELLED_LINE = "\u0628\u064e\u0651\u062a \u0633\u0644\u0627\u0645 \u0643\u062a\u0627\u0628 \u0627\u0644\u0644\u0647 \u0645\u0633\u062a\u0642\u0628\u0644 \u0644\u0627 \u0642\u0627\u0644"
 ON_WINDOWS = os.name == "nt" or "microsoft" in platform.release().lower()
 FONTS = Path(r"C:\Windows\Fonts") if os.name == "nt" else Path("/mnt/c/Windows/Fonts")
 LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهويةىءآأؤإئ"
 VOWELS = "\u064b\u064c\u064d\u064e\u064f\u0650\u0652\u0670"
 SHADDA = "\u0651"
-LAM_ALEF = tuple("\u0644" + alef for alef in "\u0627\u0623\u0625\u0622\u0649")
+# How good a place for a stroke is, before each letter: inside a word, and when the letter ends it. After a Seen or a Sad it is 7, after a Tatweel 8.
+STROKE_BEFORE = {letter: rank for letters, rank in (("دذةۀ", (6, 6)), ("ه", (2, 6)), ("اأإآٱ", (5, 5)), ("كل", (2, 5)), ("بتث", (1, 5)), ("رز", (4, 4)),
+                                                     ("يىئ", (1, 4)), ("ؤو", (3, 3)), ("عغفق", (2, 3)), ("ن", (1, 2))) for letter in letters}
+JOINS_NOTHING_AFTER = "اأإآٱدذرزوؤةء"
+LAM_ALEF = tuple("\u0644" + alef for alef in "\u0627\u0623\u0625\u0622")
 
 
 def win_path(path):
@@ -75,6 +90,72 @@ def widths(font):
     count = struct.unpack_from(">H", data, table[b"hhea"] + 34)[0]
     advances = [struct.unpack_from(">H", data, table[b"hmtx"] + 4 * n)[0] for n in range(count)]
     return struct.unpack_from(">H", data, table[b"head"] + 18)[0], lambda glyph: advances[min(glyph, count - 1)]
+
+
+def tables(font):
+    """The tables of a font file."""
+    data = font.read_bytes()
+    return {data[at:at + 4].decode(): data[slice(*(lambda off, size: (off, off + size))(*struct.unpack_from(">II", data, at + 8)))]
+            for at in range(12, 12 + 16 * struct.unpack_from(">H", data, 4)[0], 16)}
+
+
+def font_with(font, out, **changes):
+    """The font with other tables, or without one that is None."""
+    kept = {name: data for name, data in sorted({**tables(font), **changes}.items()) if data is not None}
+    head, body, at = struct.pack(">IHHHH", 0x00010000, len(kept), 0, 0, 0), b"", 12 + 16 * len(kept)
+    for name, data in kept.items():
+        head += name.encode() + struct.pack(">III", 0, at + len(body), len(data))
+        body += data + b"\0" * (-len(data) % 4)
+    out.write_bytes(head + body)
+    return out
+
+
+def characters(font):
+    """The glyph of each character of the Basic Multilingual Plane, from the table that Windows reads."""
+    cmap, found = tables(font)["cmap"], {}
+    at = next(off for platform_id, encoding, off in struct.iter_unpack(">HHI", cmap[4:4 + 8 * struct.unpack_from(">H", cmap, 2)[0]]) if (platform_id, encoding) == (3, 1))
+    count = struct.unpack_from(">H", cmap, at + 6)[0] // 2
+    ends, starts, deltas, offsets = (struct.unpack_from(f">{count}H", cmap, at + 14 + 2 * count * n + 2 * (n > 0)) for n in range(4))
+    for n in range(count):
+        for char in range(starts[n], min(ends[n], 0xFFFE) + 1):
+            glyph = char
+            if offsets[n]:
+                glyph = struct.unpack_from(">H", cmap, at + 16 + 6 * count + 2 * n + offsets[n] + 2 * (char - starts[n]))[0]
+            if glyph or not offsets[n]:
+                found[char] = (glyph + deltas[n]) & 0xFFFF
+    return found
+
+
+def cmap_of(found):
+    groups = b"".join(struct.pack(">III", char, char, glyph) for char, glyph in sorted(found.items()))
+    return struct.pack(">HHHHI", 0, 1, 3, 10, 12) + struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(groups) // 12) + groups
+
+
+def in_a_circle(kind, features, glyphs):
+    """A table of Arabic whose one lookup, of the kind that looks at what stands around, calls itself at each glyph."""
+    script = b"arab" + struct.pack(">H", 8) + struct.pack(">HH", 4, 0) + struct.pack(">HHH", 0, 0xFFFF, len(features)) + struct.pack(f">{len(features)}H", *range(len(features)))
+    scripts = struct.pack(">H", 1) + script
+    first = 2 + 6 * len(features)
+    listed = struct.pack(">H", len(features)) + b"".join(tag.encode() + struct.pack(">H", first + 6 * n) for n, tag in enumerate(features)) + struct.pack(">HHH", 0, 1, 0) * len(features)
+    lookups = struct.pack(">HH", 1, 4) + struct.pack(">HHHH", kind, 0, 1, 8) + struct.pack(">HHHHHH", 3, 1, 1, 12, 0, 0) + struct.pack(">HHHHH", 2, 1, 0, glyphs - 1, 0)
+    return struct.pack(">HHHHH", 1, 0, 10, 10 + len(scripts), 10 + len(scripts) + len(listed)) + scripts + listed + lookups
+
+
+def stroke_byte(piece, starts):
+    """Where the stroke of a part of a word goes, by the rule that WinUI's lines follow: the byte of what stands before it, or None. Written from the rule and
+    not from the code. starts are the bytes at which a glyph begins: nothing parts the letters of one sign."""
+    letters = [(len(piece[:n].encode()), letter) for n, letter in enumerate(piece) if not unicodedata.combining(letter)]
+    best = (0, None)
+    for n, ((_at, before), (at, letter)) in enumerate(zip(letters, letters[1:])):
+        if before in JOINS_NOTHING_AFTER or letter == "\u0621" or at not in starts or (before == "\u0644" and letter in "\u0627\u0623\u0625\u0622"):
+            continue
+        ends = n + 2 == len(letters) or letter in JOINS_NOTHING_AFTER or letters[n + 2][1] == "\u0621"
+        rank = 8 if before == "\u0640" else 7 if before in "\u0633\u0634\u0635\u0636" else STROKE_BEFORE.get(letter, (2, 2))[ends]
+        best = max(best, (rank, at), key=lambda one: (one[0], one[1] or 0))
+    if best[1] is None:
+        return None
+    before = piece.encode()[:best[1]].decode()
+    return len(before[:-1].encode())
 
 
 class JoiningScripts(unittest.TestCase):
@@ -156,47 +237,66 @@ class JoiningScripts(unittest.TestCase):
                 bad.append((word, mine, other))
         return bad
 
+    def filled(self, font, texts, width, size=20, other="-", exe=None, picture=()):
+        """The filled lines of each text: line, byte, advance and stroke of each glyph, the last two in 1/64 px. other is a second font for each second letter,
+        or for what the first one lacks when "+" stands before it. picture is the file for a picture of the first text."""
+        batch = self.folder / "lines.txt"
+        batch.write_text("\n".join(texts) + "\n", encoding="utf-8", newline="\n")
+        done = private_desktop.run([str(exe or self.exe), str(font), str(batch), str(size), str(other), str(width), *map(str, picture)], capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        lines = [[tuple(map(int, one.split(","))) for one in line.split(";")] for line in done.stdout.splitlines()]
+        self.assertEqual(len(lines), len(texts))
+        return lines
+
     def justified(self, exe=None):
         """The justified lines that WinUI wrote (tests/fixtures/justified_lines.json: font, width of the lines, text, and for each line the place of the caret
-        before each letter, recorded in the runs 52099718961 and 52101227237) whose letters do not take the same room here. WinUI leaves a gap where a letter is drawn out and here
-        it is a stroke, but the room is the same. It parts a Lam from its Alef too, and here the two stay one letter and the room goes to the best place that is
-        left: of those words only the whole line is compared. Marks take no room of their own: they count with the letter that carries them."""
-        groups, bad, parted = collections.defaultdict(list), [], 0
+        before each letter, recorded in the runs 52099718961 and 52101227237) whose letters do not take the same room here, with the strokes that they have. WinUI
+        leaves a gap where a letter is drawn out and here it is a stroke, but the room is the same. It parts a Lam from its Alef too, and the letters of Allah: here
+        they stay one sign and the room goes to the best place that is left. Of such a word only the letters at the two places may be of another width, and the line
+        as a whole may not. Marks take no room of their own: they count with the letter that carries them."""
+        groups, bad, parted = collections.defaultdict(list), {}, 0
         for font, width, text, lines in json.loads((ROOT / "tests/fixtures/justified_lines.json").read_text(encoding="utf-8")):
             groups[font, width].append((text, lines))
         for (font, width), rows in groups.items():
-            batch = self.folder / "lines.txt"
-            batch.write_text("\n".join(text for text, _lines in rows) + "\n", encoding="utf-8", newline="\n")
-            done = private_desktop.run([str(exe or self.exe), str(FONTS / font), str(batch), "20", "-", str(width)], capture_output=True, text=True, timeout=300)
-            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-            for (text, lines), line in zip(rows, done.stdout.splitlines(), strict=True):
-                room, starts = collections.Counter(), {}
-                for at, byte, advance, _stroke in (tuple(map(int, one.split(","))) for one in line.split(";")):
+            for (text, lines), glyphs in zip(rows, self.filled(FONTS / font, [text for text, _lines in rows], width, exe=exe), strict=True):
+                room, starts, strokes = collections.Counter(), {}, [(at, byte, stroke) for at, byte, _advance, stroke in glyphs if stroke]
+                for at, byte, advance, _stroke in glyphs:
                     room[byte] += advance / 64
                     starts[at] = min(byte, starts.get(at, byte))
                 self.assertEqual(sorted(starts), list(range(len(lines))), text)
+                wrong = False
                 for at, places in enumerate(lines):
                     first, letters = len(text.encode()[:starts[at]].decode()), []
                     for n, (one, other) in enumerate(zip(places, places[1:])):
                         byte, letter = len(text[:first + n].encode()), text[first + n]
                         more = room[byte] - (other - one)
                         if letters and unicodedata.combining(letter):
-                            letters[-1] += more
+                            letters[-1] = (letters[-1][0], letters[-1][1] + more)
                         else:
-                            letters.append(more)
+                            letters.append((first + n, more))
                     part = text[first:first + len(places) - 1]
-                    whole = any(pair in part for pair in LAM_ALEF) or "\u0644\u0644\u0647" in part
-                    parted += whole
-                    if abs(sum(letters)) > 0.15 * max(1, len(letters) ** 0.5) or (not whole and any(abs(more) > 0.15 for more in letters)):
-                        bad.append((font, text, [round(more, 2) for more in letters]))
-        self.assertGreaterEqual(len(groups), 3)
-        self.assertLess(parted, 60)
+                    signs = [(first + m, first + m + len(sign)) for sign in (*LAM_ALEF, "\u0644\u0644\u0647") for m in range(len(part)) if part.startswith(sign, m)]
+                    words = [(first + m.start(), first + m.end()) for m in re.finditer(r"\S+", part)]
+                    mixed = [word for word in words if any(word[0] <= a < word[1] for a, _b in signs)]
+                    parted += bool(signs)
+                    for a, b in signs:  # one glyph, or two that touch: nothing between them
+                        wrong |= any(stroke for on, byte, stroke in strokes if on == at and len(text[:a].encode()) <= byte < len(text[:b - 1].encode()))
+                    free = {n for word in mixed for n in range(*word)} | ({n for n in range(first, first + len(part)) if text[n] == " "} if mixed else set())
+                    wrong |= abs(sum(more for _n, more in letters)) > 0.15 * max(1, len(letters) ** 0.5)
+                    # Another number of strokes in the line makes each of another length: then the letters with a stroke are free too.
+                    if mixed:
+                        free |= {n for n, _more in letters if any(on == at and len(text[:n].encode()) <= byte < len(text[:n + 1].encode()) + 6 for on, byte, _s in strokes)}
+                    wrong |= any(abs(more) > 0.15 for n, more in letters if n not in free)
+                if wrong:
+                    bad[font, width, text] = strokes
+        self.assertEqual(len(groups), 12)
+        self.assertGreater(parted, 20)
         return bad
 
     def caret_walks(self, exe):
-        """The steps of the caret that are not those of WinUI's text box (tests/fixtures/caret_walks.json: direction, width of the box, text, keys, and after each key the
+        """The steps of the caret, each with where it went, that are not those of WinUI's text box (tests/fixtures/caret_walks.json: direction, width of the box, text, keys, and after each key the
         byte, the place from the first one and the line, read from the screen in run 52101227237). The box keeps 19 of its width for itself."""
-        cases, bad = json.loads((ROOT / "tests/fixtures/caret_walks.json").read_text(encoding="utf-8")), []
+        cases, bad = json.loads((ROOT / "tests/fixtures/caret_walks.json").read_text(encoding="utf-8")), {}
         batch = self.folder / "carets.txt"
         batch.write_text("".join(f"BIDI_CARET {flow} {width and width - 19} 20 {text.encode().hex()} {','.join(keys)}\n" for flow, width, text, keys, _steps in cases), encoding="utf-8", newline="\n")
         done = private_desktop.run([str(exe), "--bidi-batch", str(FONTS / "segoeui.ttf"), str(batch)], capture_output=True, text=True, timeout=300)
@@ -204,9 +304,11 @@ class JoiningScripts(unittest.TestCase):
         for case, ((_flow, _width, _text, keys, theirs), line) in enumerate(zip(cases, done.stdout.splitlines(), strict=True)):
             told = dict(one.split("=", 1) for one in line.split()[1:])
             for step, (key, one, (byte, place, on)) in enumerate(zip(keys, told["steps"].split(","), theirs, strict=True)):
-                at, _side, mine, x = map(int, one.split(":"))
-                if (at, mine) != (byte, on) or abs((x - int(told["start_x"])) / 65536 - place) > 2:
-                    bad.append((case, step, key))
+                at, side, mine, x = map(int, one.split(":"))
+                x = (x - int(told["start_x"])) / 65536
+                if (at, mine) != (byte, on) or abs(x - place) > 2:
+                    right = CARET_DIFFERS.get((case, step, key))
+                    bad[case, step, key] = right if right and (at, side, mine) == right[:3] and abs(x - right[3]) < 0.5 else (at, side, mine, x)
         return bad
 
     def test_forms_and_mark_order(self):
@@ -223,83 +325,232 @@ class JoiningScripts(unittest.TestCase):
                     ("ebrima.ttf", words_of([chr(c) for c in range(0x1E922, 0x1E944)], "\U0001E944\U0001E945\U0001E946\U0001E947\U0001E94A", 80, 2))]
         seen = 0
         for name, text in corpora:
-            if not (FONTS / name).is_file():
-                continue  # a Windows without this font: the count below says how many are asked for
             seen += 1
             with self.subTest(font=name, first=text[0]):
                 size, theirs = self.directwrite(FONTS / name, text)
                 bad = self.differences(text, self.shaped(FONTS / name, text, size), theirs)
                 self.assertEqual(bad[:3], [], f"{len(bad)} of {len(text)} words differ from DirectWrite")
-        self.assertGreaterEqual(seen, 4)
+        self.assertEqual(seen, 7)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_change_of_style_parts_no_word(self):
-        """Each second letter in bold, in a run of its own: each letter has the form that it has in the word of one font. Arial has no other forms for
-        certain neighbours, as Segoe UI has for a Dad before a Reh: those are a matter within one font."""
+        """Sixty words with marks, each second sign in bold in a run of its own: each letter has the form that it has in the word of one font. Arial has no other
+        forms for certain neighbours, as Segoe UI has for a Dad before a Reh: those are a matter within one font. A Shadda with its vowel is one glyph of
+        Arial, and no glyph can be in two fonts: those stand below."""
         plain, bold = FONTS / "arial.ttf", FONTS / "arialbd.ttf"
-        # Without Lam and Alef together, which are one glyph in one font and cannot be in two.
-        words = ["".join(c for c in word if c not in "لاآأإ " + VOWELS + SHADDA + "\u0653\u0654\u0655") for word in vowelled_words(60)]
-        words = [word for word in words if len(word) > 2]
-        self.assertGreater(len(words), 30)
+        words = [re.sub("[\u0653\u0654\u0655]", "", re.sub(f"{SHADDA}|\u0644(?=[\u064b-\u0655\u0670]*[\u0627\u0622\u0623\u0625])| ", "", word)) for word in vowelled_words(80)]
+        words = [word for word in words if sum(not unicodedata.combining(c) for c in word) > 2][:60]
+        self.assertEqual(len(words), 60)
+        self.assertGreater(sum(any(map(unicodedata.combining, word)) for word in words), 30)
         mixed = self.shaped(plain, words, 2048, bold)
         whole = {False: self.shaped(plain, words, 2048), True: self.shaped(bold, words, 2048)}
         for n, word in enumerate(words):
             self.assertEqual({g[4] for g in mixed[n]}, {0, 1}, word)
-            for glyph, _x, _y, byte, is_bold in mixed[n]:
+            for glyph, _x, _y, byte, is_bold, _wide in mixed[n]:
                 self.assertEqual(glyph, next(g[0] for g in whole[bool(is_bold)][n] if g[3] == byte), (word, byte, is_bold))
+        # Lam in one font and Alef in the other are two letters, each in the form it has beside another letter: joined, and not one sign.
+        (lam, alef), = self.shaped(plain, ["\u0644\u0627"], 2048, bold)
+        (first, _last), = self.shaped(plain, ["\u0644\u0628"], 2048)
+        (_first, last), = self.shaped(bold, ["\u0628\u0627"], 2048)
+        self.assertEqual((lam[0], alef[0]), (first[0], last[0]))
+        self.assertEqual(len(self.shaped(plain, ["\u0644\u0627"], 2048)[0]), 1)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_what_shows_nothing_is_not_drawn(self):
-        """The fonts of Windows have a bar for U+200C and no glyph for others: none of them is drawn or takes room, and the letters beside the first stay apart."""
+        """The fonts of Windows have a bar for U+200C and no glyph for others: none of them is drawn or takes room, whether or not the font has tables that join,
+        and they still decide what the letters beside them look like."""
         beh, teh = "\u0628", "\u062a"
+        marks = "\u200c\u180e\u2068\u200d\u034f\u2060\u2061\u2064\ufe00\ufe0f\u200b\ufeff\u180b\u200f\U000e0100"  # the first three part letters, as Unicode says of them
         for name in ("segoeui.ttf", "arial.ttf"):
-            apart, joined, *others = self.shaped(FONTS / name, [beh + mark + teh for mark in ("\u200c", "\u200d", "\u034f", "\u2060", "\ufe0f", "\u200b")], 2048)
-            alone = [self.shaped(FONTS / name, [word], 2048)[0] for word in (beh, teh, beh + teh)]
-            self.assertEqual([g[0] for g in apart], [alone[0][0][0], 65535, alone[1][0][0]] if apart[0][3] == 0 else [alone[1][0][0], 65535, alone[0][0][0]])
-            for one in (joined, *others):
-                self.assertEqual(sorted(g[:3] for g in one if g[0] != 65535), sorted(g[:3] for g in alone[2]))
-                self.assertEqual(sum(g[0] == 65535 for g in one), 1)
+            for font in (FONTS / name, font_with(FONTS / name, self.folder / f"bare-{name}", GSUB=None, GPOS=None, GDEF=None, kern=None)):
+                every = self.shaped(font, [beh + mark + teh for mark in marks], 2048)
+                alone = [self.shaped(font, [word], 2048)[0] for word in (beh, teh, beh + teh)]
+                for one in every[:3]:
+                    self.assertEqual([(g[0], g[5]) for g in one], [(alone[0][0][0], alone[0][0][5]), (65535, 0), (alone[1][0][0], alone[1][0][5])])
+                for mark, one in zip(marks[3:], every[3:], strict=True):
+                    self.assertEqual([g[:3] for g in one if g[0] != 65535], [g[:3] for g in alone[2]], hex(ord(mark)))
+                    self.assertEqual([g[5] for g in one if g[0] == 65535], [0], hex(ord(mark)))
+                bare = self.picture(font, beh + teh, 100, 30)[1:]
+                for mark in marks[3:]:
+                    self.assertEqual(self.picture(font, beh + mark + teh, 100, 30)[1:], bare, hex(ord(mark)))
+        # What is not hidden is seen: the bar of U+200C, which Arial has.
+        shown = self.with_fault("nothing is hidden", "ui/paragraph.c", [("if (!im_unicode_default_ignorable(cp)) continue;", "continue;")])
+        self.assertNotIn(65535, [g[0] for g in self.shaped(FONTS / "arial.ttf", [beh + "\u200c" + teh], 2048, exe=shown)[0]], "the fault passes")
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_what_stands_for_something_is_kept(self):
+        """The fillers of Hangul stand for a letter and have its room. A soft hyphen is where a word may be broken: inside a line it shows nothing."""
+        arial, soft = FONTS / "arial.ttf", "\u00ad"
+        self.assertEqual(self.picture(arial, f"mmmm{soft}mmmm", 300, 20)[1:], self.picture(arial, "mmmmmmmm", 300, 20)[1:])
+        self.assertEqual({g[0] for g in self.filled(arial, [f"mmmm{soft}mmmm"], 90)[0] if g[1] > 4}, {1})
+        malgun = FONTS / "malgun.ttf"
+        size, advance = widths(malgun)
+        filler, = self.shaped(malgun, ["\u3164"], size)[0]
+        self.assertEqual((filler[0], filler[5]), (characters(malgun)[0x3164], advance(filler[0])))
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_justified_lines_match_winui(self):
-        """258 words of Arabic, Syriac and N'Ko in lines that are filled: the stroke is drawn where WinUI makes the room, and as long."""
-        differs = self.justified()
-        # A word of nothing but Lam and Alef has no place for a stroke here: its line, with no space either, stays as short as it is.
-        # And where a word goes on in the next line after a Seen, WinUI puts the room behind that letter, at the end of the line, which then looks too short.
-        self.assertEqual([(font, text.split()[0]) for font, text, _letters in differs], [("segoeui.ttf", "\u0644\u0627\u0644\u0627"), ("segoeui.ttf", LONG_WORD)], differs[:5])
-
-    def bare_columns(self, exe=None):
-        """Draw a filled line and count the columns of its strokes that have no ink: how many columns, and how many bare ones."""
-        batch, picture = self.folder / "picture.txt", self.folder / "picture.pgm"
-        batch.write_text("في المستقبل سيكون من الممكن كتابة النصوص العربية بشكل جميل\n", encoding="utf-8", newline="\n")
-        seen = bare = 0
-        for font in ("segoeui.ttf", "times.ttf"):
-            done = private_desktop.run([str(exe or self.exe), str(FONTS / font), str(batch), "26", "-", "330", str(picture)], capture_output=True, text=True, timeout=300)
-            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-            head, pixels = picture.read_bytes().split(b" 255\n", 1)
-            width, height = map(int, head.split()[1:])
-            self.assertEqual(len(pixels), width * height)
-            pen, line = width * 64, 0
-            for on, _byte, advance, stroke in (tuple(map(int, one.split(","))) for one in done.stdout.split(";")):
-                if on != line:
-                    pen, line = width * 64, on
-                pen -= advance
-                if line < 2:  # the last lines are not filled, or only their spaces
-                    for x in range(pen // 64 + 1, (pen + stroke) // 64):
-                        seen += 1
-                        bare += min(pixels[x + width * y] for y in range(height * line // 4 if font == "segoeui.ttf" else 28 * line, height)) > 150
-        return seen, bare
+        """258 words of Arabic, Syriac and N'Ko in lines that are filled, and texts in three fonts and three widths: the stroke is drawn where WinUI makes the
+        room, and as long. Where the room is not WinUI's, it is what is written down above."""
+        self.assertEqual(self.justified(), STROKES_DIFFER)
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
-    def test_a_stroke_leaves_no_gap(self):
-        """WinUI parts the letters of a word where it makes room. Here the font's own stroke fills it, from letter to letter."""
-        seen, bare = self.bare_columns()
-        self.assertGreater(seen, 60)
-        self.assertEqual(bare, 0)
+    def test_each_word_has_its_stroke_in_the_place_of_the_rule(self):
+        """The same lines against the rule, which stroke_byte says in other words than ui/shape_joining.c: with Lam and Alef in one sign, one stroke in each word
+        that has a place, all of one length."""
+        groups, seen = collections.defaultdict(list), 0
+        for font, width, text, _lines in json.loads((ROOT / "tests/fixtures/justified_lines.json").read_text(encoding="utf-8")):
+            if font in ("segoeui.ttf", "arial.ttf", "times.ttf") and all(0x620 <= ord(c) < 0x700 or c == " " for c in text):
+                groups[font, width].append(text)
+        for (font, width), texts in groups.items():
+            for text, glyphs in zip(texts, self.filled(FONTS / font, texts, width)):
+                for line in sorted({g[0] for g in glyphs}):
+                    strokes = {byte: stroke for on, byte, _advance, stroke in glyphs if on == line and stroke}
+                    if not strokes:
+                        continue  # the last line, or one whose room is less than a stroke
+                    starts = {byte for on, byte, *_rest in glyphs if on == line}
+                    begin, end = min(starts), max(starts)
+                    end += len(text.encode()[end:].decode()[0].encode())
+                    want = set()
+                    for word in re.finditer(rb"[^ ]+", text.encode()[begin:end]):
+                        place = stroke_byte(word[0].decode(), {byte - begin - word.start() for byte in starts})
+                        want |= set() if place is None else {begin + word.start() + place}
+                    self.assertEqual(set(strokes), want, (font, width, text, line))
+                    self.assertLessEqual(max(strokes.values()) - min(strokes.values()), 1, text)
+                    seen += len(strokes)
+        self.assertGreater(seen, 250)
+
+    def picture(self, font, text, width, size, other="-", exe=None):
+        """The text as it is drawn: its glyphs as filled says them, the first row of each line, the width, and the pixels."""
+        out = self.folder / "picture.pgm"
+        glyphs, = self.filled(font, [text], width, size, other, exe, [out])
+        tops, measures, pixels = out.read_bytes().split(b"\n", 2)
+        across, down, _most = map(int, measures.split())
+        pixels = pixels[-across * down:]
+        self.assertEqual(len(pixels), across * down)
+        return glyphs, [*map(int, tops.split()[2:]), down], across, pixels
+
+    def loose_joints(self, font, text, width, size, other="-", exe=None):
+        """Draw a text and follow the ink from each letter to the one it joins, over the stroke when there is one: how many joints, how many strokes among them, and
+        the letters at which the ink ends or jumps. Only the rows of the line itself count."""
+        glyphs, tops, across, pixels = self.picture(font, text, width, size, other, exe)
+        where, pen, line, joints, strokes, loose = {}, across * 64, 0, 0, 0, []
+        for on, byte, advance, stroke in glyphs:
+            if on != line:
+                pen, line = across * 64, on
+            pen -= advance
+            where[byte] = on, pen, stroke
+        letters = [(len(text[:n].encode()), letter) for n, letter in enumerate(text)]
+        for (byte, letter), (after, other_letter) in zip(letters, letters[1:]):
+            if " " in (letter, other_letter) or letter in JOINS_NOTHING_AFTER or where[byte][0] != where[after][0]:
+                continue
+            line, pen, stroke = where[byte]
+            joints += 1
+            strokes += stroke > 0
+            rows, reached = range(tops[line], tops[line + 1]), None
+            for x in range(min((pen + stroke) // 64 + 1, across - 1), max(pen // 64 - 2, -1), -1):
+                ink = {y for y in rows if pixels[x + across * y] < 200}
+                near = ink if reached is None else {y for y in ink if {y - 1, y, y + 1} & reached}
+                while more := {y for y in ink - near if {y - 1, y + 1} & near}:
+                    near |= more
+                reached = near
+                if not reached:
+                    loose.append((letter, byte, x))
+                    break
+        return joints, strokes, loose
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_the_ink_goes_from_letter_to_letter(self):
+        """WinUI parts the letters of a word where it makes room. Here the font's own stroke fills it and touches the letter on each side, at the size of text and
+        larger, and also where the letters are bold by turns."""
+        text = "في المستقبل سيكون من الممكن كتابة النص بشكل جميل"
+        cases = [("segoeui.ttf", 26, "-"), ("segoeui.ttf", 14, "-"), ("times.ttf", 26, "-"), ("arial.ttf", 16, "-"), ("segoeui.ttf", 20, "segoeuib.ttf"), ("arial.ttf", 26, "arialbd.ttf")]
+        for font, size, bold in cases:
+            with self.subTest(font=font, size=size, bold=bold):
+                joints, strokes, loose = self.loose_joints(FONTS / font, text, size * 13, size, bold if bold == "-" else FONTS / bold)
+                self.assertGreater(joints, 20)
+                self.assertGreater(strokes, 3)
+                self.assertEqual(loose, [])
         for name, source, changes in (("no stroke", "ui/paragraph.c", [("            if (g->stretch > 0) {", "            if (false) {")]),
-                                      ("as long as the font has it", "ui/font.c", [("own / 2, sat_fx((int64_t)width - own), argb)", "0, 0, argb)")])):
+                                      ("as long as the font has it", "ui/font.c", [("own / 2, sat_fx((int64_t)width - own), argb)", "0, 0, argb)")]),
+                                      ("too high a stroke", "ui/paragraph.c", [("stroke, clamp_fx(sx), (im_fixed)(g->y + origin_y),", "stroke, clamp_fx(sx), (im_fixed)(g->y + origin_y - 5 * IM_ONE),")]),
+                                      ("a stroke beside its place", "ui/paragraph.c", [("int64_t sx = g->x + origin_x +", "int64_t sx = g->x + 4 * IM_ONE + origin_x +")])):
             with self.subTest(fault=name):
-                self.assertGreater(self.bare_columns(self.with_fault(name, source, changes))[1], 0, "the fault passes")
+                self.assertTrue(self.loose_joints(FONTS / "segoeui.ttf", text, 338, 26, exe=self.with_fault(name, source, changes))[2], "the fault passes")
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_the_pointer_and_broken_text(self):
+        """In a line with strokes the pointer, the arrow keys and the selection find the letters and no more, marks are in order however many there are, and
+        bytes that are no UTF-8 stay letters of their own."""
+        for font in ("segoeui.ttf", "arial.ttf", "times.ttf", "tahoma.ttf"):
+            with self.subTest(font=font):
+                done = private_desktop.run([str(self.exe), "--text", str(FONTS / font)], capture_output=True, text=True, timeout=300)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "TEST_JOINING_ALL_OK"), done.stderr[-2000:])
+        for name, source, changes in (
+                ("marks by chance", "ui/paragraph.c", [("items[to] = from == i ? first : items[from];", "items[to] = items[from];")]),
+                ("room that no letter has", "ui/paragraph.c", [("        g->advance = clamp_fx((int64_t)g->advance + add);\n", "")])):
+            with self.subTest(fault=name):
+                done = private_desktop.run([str(self.with_fault(name, source, changes)), "--text", str(FONTS / "segoeui.ttf")], capture_output=True, text=True, timeout=300)
+                self.assertNotEqual(done.returncode, 0, "the fault passes")
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_a_long_text_takes_its_time_and_no_more(self):
+        """Two hundred thousand marks, joiners, letters of one word or broken bytes, and thirty thousand words of two directions."""
+        done = private_desktop.run([str(self.exe), "--long", str(FONTS / "segoeui.ttf")], capture_output=True, text=True, timeout=300)
+        self.assertEqual((done.returncode, done.stdout.splitlines()[-1:]), (0, ["TEST_JOINING_ALL_OK"]), done.stdout + done.stderr[-2000:])
+
+    @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    def test_a_font_that_lacks_or_breaks_something_still_shows_the_letters(self):
+        """Arial without its Tatweel, without the tables that join, with tables that lead in a circle and with 40 that are damaged by chance, and with letters from
+        another font: each text has all its letters, each of a width that a letter has, and what cannot be drawn out leaves the room to the spaces."""
+        arial, made = FONTS / "arial.ttf", self.folder / "made.ttf"
+        whole, glyphs = tables(arial), struct.unpack_from(">H", tables(arial)["maxp"], 4)[0]
+        texts = [VOWELLED_LINE, "\u0643\u062a\u0628 \u0633\u064a\u0643\u0648\u0646 \u0645\u0646 \u0643\u062a\u0627\u0628\u0629 \u062c\u0645\u064a\u0644 \u0645\u0633\u062a\u0642\u0628\u0644"]
+
+        def lines_of(font, other="-", signs=True, exe=None):
+            """Whether there are strokes, after a look at each text: signs says that letters may stand together in one glyph."""
+            strokes = False
+            for text, line in zip(texts, self.filled(font, texts, 100, other=other, exe=exe)):
+                found = {byte for _on, byte, _advance, _stroke in line}
+                missing = [c for n, c in enumerate(text) if len(text[:n].encode()) not in found and not unicodedata.combining(c)]
+                self.assertLess(len(missing), 6 if signs else 1, missing)
+                for on in range(line[-1][0]):
+                    glyphs_of = [g for g in line if g[0] == on]
+                    self.assertTrue(all(0 <= advance < 100 * 64 for _on, _byte, advance, _stroke in glyphs_of))
+                    ends = glyphs_of[-1]
+                    room = sum(g[2] for g in glyphs_of) - (ends[2] if text.encode()[ends[1]:ends[1] + 1] == b" " else 0)
+                    if any(text.encode()[g[1]:g[1] + 1] == b" " for g in glyphs_of[1:-1]) or any(g[3] for g in glyphs_of):  # a word alone has nothing to fill the line with
+                        self.assertLess(abs(room - 100 * 64), 8, (text, on))
+                strokes |= any(g[3] for g in line)
+            return strokes
+
+        self.assertTrue(lines_of(arial))
+        without = {char: glyph for char, glyph in characters(arial).items() if char != 0x640}
+        self.assertEqual(len(characters(arial)) - 1, len(without))
+        self.assertFalse(lines_of(font_with(arial, made, cmap=cmap_of(without))))
+        self.assertTrue(lines_of(font_with(arial, made, cmap=cmap_of(characters(arial)))))
+        self.assertFalse(lines_of(font_with(arial, made, GSUB=None), signs=False))
+        self.assertFalse(lines_of(font_with(arial, made, GSUB=None, GPOS=None, GDEF=None), signs=False))
+        self.assertTrue(lines_of(font_with(arial, made, GPOS=None)))
+        forms = in_a_circle(5, ["fina", "init", "isol", "medi", "rlig"], glyphs)
+        self.assertFalse(lines_of(font_with(arial, made, GSUB=forms, GPOS=in_a_circle(7, ["kern", "mark", "mkmk"], glyphs)), signs=False))
+        draw = random.Random(5)
+        for n in range(40):
+            changed = {}
+            for name in ("GSUB", "GPOS", "GDEF"):
+                data = bytearray(whole[name])
+                for _ in range(draw.choice((1, 4, 40))):
+                    data[draw.randrange(len(data) if draw.random() < .5 else 400)] = draw.choice((0, 1, 255, draw.randrange(256)))
+                changed[name] = bytes(data[:draw.randrange(4, len(data))] if n % 4 == 3 else data)
+            with self.subTest(damaged=n):
+                for text, line in zip(texts, self.filled(font_with(arial, made, **changed), texts, 100)):
+                    self.assertTrue(all(0 <= byte < len(text.encode()) and advance < 1 << 21 for _on, byte, advance, _stroke in line))
+        # A font of Latin letters with Arial for the others, and one that has the letters but not all of them.
+        self.assertTrue(lines_of(ROOT / "fonts/selawk.ttf", f"+{arial}"))
+        few = {char: glyph for char, glyph in characters(arial).items() if char not in (0x633, 0x62a)}
+        lines_of(font_with(arial, made, cmap=cmap_of(few)), f"+{FONTS / 'times.ttf'}")
+        fault = self.with_fault("a stroke between letters apart", "ui/paragraph.c", [("if (cp != 0x0640u && im_font_glyph_index(g->font, cp) == g->glyph_id) return false;", "")])
+        self.assertTrue(lines_of(font_with(arial, made, GSUB=None), signs=False, exe=fault), "the fault passes")
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_planted_fault_is_seen_in_filled_lines(self):
@@ -309,7 +560,7 @@ class JoiningScripts(unittest.TestCase):
                 ("too short a stroke", "ui/paragraph.c", [("extra / (int64_t)words >= least", "extra >= 0")]),
                 ("spaces keep one width", "ui/paragraph.c", [("add = cap_i + over / (int64_t)gaps + ((int64_t)gap_idx < over % (int64_t)gaps ? 1 : 0);", "add = cap_i; (void)over;")])):
             with self.subTest(fault=name):
-                self.assertGreater(len(self.justified(self.with_fault(name, source, changes))), 2, "the fault passes")
+                self.assertNotEqual(self.justified(self.with_fault(name, source, changes)), STROKES_DIFFER, "the fault passes")
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
     def test_a_word_on_two_lines_keeps_its_forms(self):
@@ -350,7 +601,8 @@ class JoiningScripts(unittest.TestCase):
                 ("alef joins on", "ui/shape_joining.c", [("t == IM_JOINING_DUAL || t == IM_JOINING_LEFT ||", "t != IM_JOINING_NONE ||")]),
                 ("marks part letters", "ui/shape_joining.c", [("if (t == IM_JOINING_TRANSPARENT) continue;", "")]),
                 ("no alaph", "ui/shape_joining.c", [("return cp == 0x0710u;", "return cp == 0u;")]),
-                ("marks as typed", "ui/shape_joining.c", [("if (arabic && end - i <= 30u)", "if (arabic && end == i)")])):
+                ("marks as typed", "ui/shape_joining.c", [("} else if (arabic) {", "} else if (arabic && end == i) {")]),
+                ("many marks as typed", "ui/shape_joining.c", [("if (arabic && end - i > 30u) {", "if (arabic && end == i) {"), ("} else if (arabic) {", "} else if (arabic && end - i <= 30u) {")])):
             with self.subTest(fault=name):
                 done = private_desktop.run([str(self.with_fault(name, source, changes))], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(done.returncode, 0, "the fault passes")
@@ -363,7 +615,7 @@ class JoiningScripts(unittest.TestCase):
             self.assertEqual(self.differences(words, self.shaped(FONTS / name, words, size), theirs), [])
         for name, source, changes in (
                 ("isolated forms", "ui/paragraph.c", [("in_glyphs[k].forms = forms[pos + k];", "in_glyphs[k].forms = 0u;")]),
-                ("marks as typed", "ui/paragraph.c", [("if (any_forms) ok = order_marks(", "if (any_forms && !raw_count) ok = order_marks(")]),
+                ("marks as typed", "ui/paragraph.c", [("if (any_marks) ok = order_marks(", "if (any_marks && !raw_count) ok = order_marks(")]),
                 ("left to right", "ui/gpos.c", [("ctx.rtl = rtl;", "ctx.rtl = false;")]),
                 ("nudge and anchor", "ui/gpos.c", [("ctx->work[pos].x_place = 0;", ""), ("ctx->work[pos].y_place = 0;", "")]),
                 ("script lost", "ui/paragraph.c", [("sv.items[sv.count].script_tag = script_tag;", "sv.items[sv.count].script_tag = im_gsub_detect_script(cp_out);")])):

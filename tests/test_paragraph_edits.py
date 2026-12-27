@@ -32,8 +32,9 @@ class TestParagraphEdits(unittest.TestCase):
         """The letters beside an edit take other forms, also across the end of a line, and the strokes of a filled line move."""
         with tempfile.TemporaryDirectory() as folder:
             exe = built("paragraph_edits", folder, flags=["-O1"])
-            done = private_desktop.run([str(exe), str(SEGOE), str(FONTS / "Lato-Regular.ttf"), "5"], capture_output=True, text=True, timeout=300)
-            self.assertEqual((done.returncode, done.stdout), (0, ""))
+            for part in "5", "6":  # 6 refuses each piece of memory in turn
+                done = private_desktop.run([str(exe), str(SEGOE), str(FONTS / "Lato-Regular.ttf"), part], capture_output=True, text=True, timeout=300)
+                self.assertEqual((done.returncode, done.stdout), (0, ""), part)
 
 
 if __name__ == "__main__":

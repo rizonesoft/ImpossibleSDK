@@ -875,9 +875,13 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     return best_cut;
 }
 
-/* Find the stroke, the Tatweel, of the font that drew a glyph, and its own width in a run. Returns false when the font has none. */
-static bool stroke_of(const im_para_glyph *g, const im_para_run *runs, uint16_t *out_gid, im_fixed *out_width) {
+/* Find the stroke, the Tatweel, of the font that drew a letter, and its own width in a run. Returns false when the font has none, or when
+   it did not join the letter: one that has the glyph it has alone reaches no other, and a stroke would hang between the two. */
+static bool stroke_of(const im_para_glyph *g, const char *text, size_t text_len, const im_para_run *runs, uint16_t *out_gid, im_fixed *out_width) {
+    uint32_t cp = 0u;
     if (!g->font || g->missing_cp != 0u) return false;
+    if (im_utf8_decode(text + g->byte_offset, text_len - g->byte_offset, &cp) == 0u) return false;
+    if (cp != 0x0640u && im_font_glyph_index(g->font, cp) == g->glyph_id) return false;
     uint16_t gid = im_font_glyph_index(g->font, 0x0640u);
     im_font vf;
     const im_font *rf = NULL;
@@ -914,7 +918,7 @@ static bool stretch_words(im_para_glyph *glyphs, uint32_t first, uint32_t end, c
         im_stretch_scan_next(&scan, 0x0020u, i);
         uint16_t gid = 0u;
         im_fixed width = 0;
-        if (scan.rank != 0u && stroke_of(&glyphs[scan.from], runs, &gid, &width)) {
+        if (scan.rank != 0u && stroke_of(&glyphs[scan.from], text, text_len, runs, &gid, &width)) {
             /* The room goes to the last glyph of the letter, a vowel or the letter itself: that one stands next to the stroke. */
             uint32_t last = scan.to - 1u;
             while (last > scan.from && (glyphs[last].font != glyphs[scan.from].font || glyphs[last].missing_cp != 0u)) --last;
@@ -1456,19 +1460,20 @@ static bool order_marks(im_allocator alloc, const uint32_t *cps, span_item *item
     if (!order) return false;
     im_joining_mark_order(cps, count, order);
     for (size_t i = 0u; i < count; ++i) {
-        size_t end = i;
-        while (end < count && order[end] != (uint32_t)i) ++end;   /* the marks that changed places among themselves: [i, end) or more */
-        if (end == i || end == count) continue;
-        for (size_t k = i; k <= end; ++k) if (order[k] > end) end = order[k];
-        span_item moved[30];
-        size_t n = end - i + 1u;
-        for (size_t k = 0u; k < n; ++k) moved[k] = items[order[i + k]];
-        for (size_t k = 0u; k < n; ++k) {
-            moved[k].byte_off = items[i + k].byte_off;
-            moved[k].byte_len = items[i + k].byte_len;
+        if (order[i] == (uint32_t)i) continue;
+        /* Follow the marks from place to place until the round is closed: each is moved once, and order says of a done place its own number. */
+        const span_item first = items[i];
+        size_t to = i;
+        for (;;) {
+            const size_t from = order[to];
+            const uint32_t byte_off = items[to].byte_off, byte_len = items[to].byte_len;
+            items[to] = from == i ? first : items[from];
+            items[to].byte_off = byte_off;
+            items[to].byte_len = byte_len;
+            order[to] = (uint32_t)to;
+            if (from == i) break;
+            to = from;
         }
-        for (size_t k = 0u; k < n; ++k) items[i + k] = moved[k];
-        i = end;
     }
     alloc.free(alloc.ctx, order, count * sizeof(uint32_t));
     return true;
@@ -1476,7 +1481,7 @@ static bool order_marks(im_allocator alloc, const uint32_t *cps, span_item *item
 
 /* A joiner, a variation selector and the like show nothing of their own and take no room, whatever the font draws for them:
    the fonts of Windows have a bar for U+200C. Fonts see them until here, since they decide what stands beside them. The fillers of
-   Hangul are of the same property but stand for a letter, and a soft hyphen is shown where a line ends. */
+   Hangul are of the same property but stand for a letter, and a soft hyphen is left out of the lines by those who measure them. */
 static void hide_ignorable(span_item *items, size_t count) {
     for (size_t i = 0u; i < count; ++i) {
         uint32_t cp = items[i].cp;
@@ -1494,17 +1499,17 @@ static void hide_ignorable(span_item *items, size_t count) {
 }
 
 /* The letter that stands before or after a place in the text, past the marks on it, or 0. A line that ends inside of a word joins to it.
-   Past thirty marks it is no word any more, and the time stays short. */
+   Bytes that are no UTF-8 are letters that join nothing. */
 static uint32_t letter_beside(const char *text, size_t text_len, uint32_t place, bool after) {
     size_t at = place;
-    for (uint32_t i = 0u; i < 30u; ++i) {
+    while (after ? at < text_len : at > 0u) {
         uint32_t cp = 0u;
-        if (after ? at >= text_len : at == 0u) return 0u;
+        const size_t end = after ? text_len : at;
         if (!after) {
-            do --at; while (at > 0u && ((unsigned char)text[at] & 0xC0u) == 0x80u);
+            do --at; while (at > 0u && end - at < 4u && ((unsigned char)text[at] & 0xC0u) == 0x80u);
         }
-        size_t n = im_utf8_decode(text + at, text_len - at, &cp);
-        if (n == 0u) return 0u;
+        size_t n = im_utf8_decode(text + at, end - at, &cp);
+        if (n == 0u || (!after && at + n != end)) return 0u;
         if (im_unicode_joining_type(cp) != IM_JOINING_TRANSPARENT) return cp;
         if (after) at += n;
     }
@@ -1670,9 +1675,12 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
     /* The forms of the letters of joined scripts, over the whole slice so that a change of font or style parts no word. */
     uint8_t *forms = ok ? (uint8_t *)alloc.alloc(alloc.ctx, raw_count) : NULL;
     ok = ok && forms != NULL;
-    bool any_forms = ok && im_joining_forms(cps, raw_count, letter_beside(text, text_len, slice_start, false),
+    if (ok) (void)im_joining_forms(cps, raw_count, letter_beside(text, text_len, slice_start, false),
                                              letter_beside(text, text_len, slice_end, true), forms);
-    if (any_forms) ok = order_marks(alloc, cps, raw_items, raw_count);
+    /* Marks are put in order whether or not a letter stands beside them: what is laid out together does not change the order. */
+    bool any_marks = false;
+    for (size_t i = 1u; ok && !any_marks && i < raw_count; ++i) any_marks = im_unicode_ccc(cps[i]) != 0u && im_unicode_ccc(cps[i - 1u]) != 0u;
+    if (any_marks) ok = order_marks(alloc, cps, raw_items, raw_count);
 
     alloc.free(alloc.ctx, cps, raw_count * sizeof(uint32_t));
     if (!ok) {

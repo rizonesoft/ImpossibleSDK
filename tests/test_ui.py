@@ -8150,7 +8150,7 @@ int main(int argc, char **argv) {
                 ROOT / "ui" / "bidi.c", ROOT / "ui" / "breaks.c", ROOT / "ui" / "clip.c", ROOT / "ui" / "draw.c",
                 ROOT / "ui" / "font.c", ROOT / "ui" / "font_variable.c", ROOT / "ui" / "fontset.c", ROOT / "ui" / "glyphs.c",
                 ROOT / "ui" / "gpos.c", ROOT / "ui" / "gsub.c", ROOT / "ui" / "layer.c", ROOT / "ui" / "paragraph.c",
-                ROOT / "ui" / "path.c", ROOT / "ui" / "text.c", ROOT / "ui" / "theme.c",
+                ROOT / "ui" / "path.c", ROOT / "ui" / "shape_joining.c", ROOT / "ui" / "text.c", ROOT / "ui" / "theme.c",
                 ROOT / "ui" / "theme_data.c", ROOT / "ui" / "transform.c",
                 ROOT / "parts" / "unicode" / "unicode.c", ROOT / "parts" / "unicode" / "unicode_data.c",
             ]
@@ -11386,7 +11386,7 @@ class HostEngineInterface(unittest.TestCase):
             "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
             "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c", "number.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
-            "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
+            "scroller.c", "shape_joining.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
@@ -14429,6 +14429,7 @@ class VariableFontTests(unittest.TestCase):
             str(ROOT / "ui" / "breaks.c"),
             str(ROOT / "ui" / "gpos.c"),
             str(ROOT / "ui" / "gsub.c"),
+            str(ROOT / "ui" / "shape_joining.c"),
             str(ROOT / "ui" / "fallback.c"),
             str(ROOT / "ui" / "theme.c"),
             str(ROOT / "ui" / "theme_data.c"),
@@ -14837,8 +14838,6 @@ class BidiTests(unittest.TestCase):
         ("bidi.c", "if (uerr != IM_UNICODE_OK) {", "if (uerr != IM_UNICODE_OK || n > 260u) {", "deep nesting failed"),
         ("bidi.c", "        if (cps)     alloc.free(alloc.ctx, cps, n * sizeof(uint32_t));\n        if (boffs)", "        if (boffs)", "leak after paragraph bidi/OOM tests"),
         ("bidi.c", "if (cp == 0x200Eu || cp == 0x200Fu || cp == 0x061Cu)", "if (cp == 0x061Cu)", "format control classification"),
-        ("paragraph.c", "        if (im_bidi_is_format_control(cp)) {\n            items", "        if (false && im_bidi_is_format_control(cp)) {\n            items",
-         "format control not invisible zero-width"),
         ("paragraph.c", "if (!any_bidi) return true;", "return true;", "RTL visual x order wrong"),
         ("paragraph.c", "if (!collapse || len == 0u) {", "if (true || !collapse || len == 0u) {", "IM_PARA_WS_COLLAPSE newline diverged"),
         ("paragraph.c", "bool valid = (style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)", "bool valid = (true || style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)",
