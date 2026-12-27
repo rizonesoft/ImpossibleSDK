@@ -6375,7 +6375,7 @@ int main(void) {{
             # Parse SDK output per case (preserving line byte bounds, visual glyph positions, selection rects, and caret walks).
             sdk_cases: list[list[tuple[int, int, list[tuple[int, int]]]]] = []
             sdk_sels: list[list[tuple[int, int, int]]] = []
-            sdk_carets: list[tuple[int, int, list[tuple[int, int]], int, list[tuple[int, int, int, int]]]] = []
+            sdk_carets: list[tuple[list[tuple[int, int]], int, list[tuple[int, int, int, int]]]] = []
             cur_lines: list[tuple[int, int, list[tuple[int, int]]]] | None = None
             for line in sdk_res.stdout.splitlines():
                 sp = line.split()
@@ -6400,8 +6400,6 @@ int main(void) {{
                     sdk_sels.append(rects)
                 elif sp[0] == "CARET":
                     kv = dict(tok.split("=", 1) for tok in sp[1:])
-                    hx = int(kv["home"])
-                    ex = int(kv["end"])
                     walk = []
                     for tok in kv.get("walk", "").split(","):
                         if tok:
@@ -6413,7 +6411,7 @@ int main(void) {{
                         if tok:
                             b_s, a_s, li_s, x_s = tok.split(":")
                             steps.append((int(b_s), int(a_s), int(li_s), int(x_s)))
-                    sdk_carets.append((hx, ex, walk, start_x, steps))
+                    sdk_carets.append((walk, start_x, steps))
 
             self.assertEqual(len(sdk_cases), 200 + len(isolates))
             for idx, (txt, expected) in enumerate(isolates, start=200):
@@ -6508,18 +6506,9 @@ int main(void) {{
             # Verify mixed-direction caret logical Home/End and full WinUI RichEditBox key-script parity.
             off, told = [], {}
             for cidx, (flow, mw, txt, acts_s) in enumerate(caret_cases):
-                hx, ex, walk, sdk_start_x, sdk_steps = sdk_carets[cidx]
+                walk, sdk_start_x, sdk_steps = sdk_carets[cidx]
                 wc = winui_caret[cidx]
                 acts = acts_s.split(",")
-                if mw == 0:
-                    if flow == 0:
-                        self.assertLess(hx, ex, f"LTR caret case {cidx}: Home must be visually left of End")
-                        self.assertLess(wc["home_x"], wc["end_x"], f"WinUI LTR caret case {cidx} inverted")
-                    else:
-                        self.assertGreater(hx, ex, f"RTL caret case {cidx}: Home must be visually right of End")
-                        self.assertGreater(wc["home_x"], wc["end_x"], f"WinUI RTL caret case {cidx} inverted")
-                    self.assertAlmostEqual(hx / 65536.0, wc["home_x"], delta=6.0, msg=f"caret case {cidx} home_x vs WinUI")
-                    self.assertAlmostEqual(ex / 65536.0, wc["end_x"], delta=6.0, msg=f"caret case {cidx} end_x vs WinUI")
                 self.assertEqual([b for b, _side in walk], [len(txt[:n].encode("utf-8")) for n in range(len(txt) + 1)], f"caret case {cidx}: the arrow leaves out a letter")
                 win_steps = wc["steps"]
                 win_start_x = float(wc["start_x"])

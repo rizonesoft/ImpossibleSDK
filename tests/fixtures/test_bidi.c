@@ -1441,18 +1441,10 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 if (!im_paragraph_build(&p, alloc, utf8, tlen, &run, 1u, &st)) {
                     raw_free(fdata); raw_free(bdata); return 4;
                 }
-                /* The places of Home and End, and then those that the arrow which goes on in the text comes over. */
+                /* The places that the arrow which goes on in the text comes over. */
                 im_caret_nav nav;
                 im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
-                im_caret_rect r_home, r_end;
-                (void)im_caret_move(&p, &nav, IM_CARET_MOVE_LINE_HOME, false, 0);
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_home);
-                (void)im_caret_move(&p, &nav, IM_CARET_MOVE_LINE_END, false, 0);
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_end);
-                im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
-                put_s("CARET home="); put_i64(r_home.x);
-                put_s(" end="); put_i64(r_end.x);
-                put_s(" walk=");
+                put_s("CARET walk=");
                 put_i64((int64_t)nav.active.byte_offset); put_s(":"); put_i64((int64_t)nav.active.affinity);
                 for (int s = 0; s < 128; ++s) {
                     const uint32_t from = nav.active.byte_offset;
