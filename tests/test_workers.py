@@ -1,6 +1,7 @@
 """Heavy work takes a place in the computer's shared queue, once."""
 import argparse
 import contextlib
+import functools
 import io
 import json
 import os
@@ -77,8 +78,14 @@ class Queue(unittest.TestCase):
         self.assertTrue(asked[0].endswith("--any-sdk --no-test"), asked)
         done, asked = self.run_it(*whole, BOSUN_SLOT="1")
         self.assertEqual((done.returncode, asked), (1, []))
-        said = [line.split(" --any-sdk", 1)[1] for line in done.stderr.splitlines() if line.startswith("    ") and f"{ROOT / 'tools/app_build.py'} {program} --any-sdk" in line]
-        self.assertEqual(said, [" --no-test", " --test-file test_1.py", " --after-tests", ""])
+        said = [line.split(" --any-sdk", 1)[1] for line in done.stderr.splitlines() if line.startswith("    bosun run -- ") and f"{ROOT / 'tools/app_build.py'} {program} --any-sdk" in line]
+        self.assertEqual(said, [" --no-test", " --test-file test_1.py", " --test-file test_2.py", " --after-tests"])
+        self.queue.rename(self.queue.with_name("away"))  # a place whose own program is not to be found is still one
+        done, asked = self.run_it(*whole, BOSUN_SLOT="1", PATH=str(self.queue.parent))
+        self.queue.with_name("away").rename(self.queue)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("would hold one place", done.stderr)
+        self.assertEqual(app_build._typed(["C:\\Program Files\\python.exe", "a b"], windows=True), '& "C:\\Program Files\\python.exe" "a b"')
         for part in (["--no-test"], ["--test-file", "test_1.py"], ["--after-tests"], ["--in-one-place", "a release"]):
             with self.subTest(part):  # each asks for its own
                 done, asked = self.run_it(*whole, *part)
@@ -107,30 +114,41 @@ class Queue(unittest.TestCase):
                 app_build.main()
 
     def test_every_test_that_a_whole_run_finds_has_a_part(self):
-        program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_deep.py", "data/test_not_a_package.py", "helper.py")
-        self.assertEqual(app_build.test_files(program), ["testOrders.py", "test_1.py", "test_deep.py"])
-        (program / "tests/more/test_deep.py").write_text("import os, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(os.environ['IMPOSSIBLE_BUILD'], 'other')\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertNotEqual(app_build.run_test_file(program, program / "build", ROOT, "test_deep.py"), 0)
-            self.assertEqual(app_build.run_test_file(program, Path("other"), ROOT, "test_deep.py"), 0)
+        program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_1.py", "data/test_not_a_package.py", "helper.py", "test-not-a-name.py")
+        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "testOrders.py", "test_1.py"])
+        with mock.patch.object(app_build.fnmatch, "fnmatch", lambda name, pattern: name.lower().startswith("test")):  # as Windows compares names
+            (program / "tests/TestBig.py").write_text("", encoding="utf-8")
+            self.assertIn("TestBig.py", app_build.test_files(program))
+        (program / "tests/more/test_1.py").write_text("import os, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(os.environ['IMPOSSIBLE_BUILD'] + os.environ.get('IMPOSSIBLE_VISUAL_DUMP_RUN_ID', ''), 'otherone')\n", encoding="utf-8")
+        other = self.queue.parent / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, IMPOSSIBLE_VISUAL_DUMP="1"), mock.patch.object(app_build, "test_environment", lambda out, sdk: ({**os.environ, "IMPOSSIBLE_BUILD": out.name, "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "new"}, True)), \
+                mock.patch.object(app_build.subprocess, "run", functools.partial(subprocess.run, stderr=subprocess.DEVNULL)):
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 1)
+            (other / app_build.PICTURES).write_text("one", encoding="utf-8")  # the list that the build began
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 0)
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "test_1.py"), app_build.NO_TESTS if sys.version_info >= (3, 12) else 0)  # and not the one of its name in the package
 
     def test_a_test_file_that_fails_stops_no_other(self):
         program = self.program("test_1.py", "test_2.py", "test_3.py")
         args = argparse.Namespace(any_sdk=True, out=None)
         for bad, last in ((None, ["--after-tests"]), ("test_2.py", ["--test-file", "test_3.py"])):
-            asked, runs = [], []
+            asked = []
 
             def run(command, **how):
                 asked.append([str(part) for part in command][5:])
-                runs.append(how.get("env", {}).get("IMPOSSIBLE_VISUAL_DUMP_RUN_ID"))
-                return subprocess.CompletedProcess(command, 1 if bad in command else 0)
-            with self.subTest(bad), mock.patch.dict(os.environ, IMPOSSIBLE_VISUAL_DUMP="1"), mock.patch.object(app_build.subprocess, "run", run), \
+                return subprocess.CompletedProcess(command, 1 if bad in command else app_build.NO_TESTS if "test_1.py" in command else 0)
+            with self.subTest(bad), mock.patch.object(app_build.subprocess, "run", run), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
                 self.assertEqual(app_build.in_short_places(program, program / "build", ROOT, app_build.test_files(program), args), int(bad is not None))
             self.assertEqual(asked[:4], [["--no-test"], *(["--test-file", f"test_{n}.py"] for n in (1, 2, 3))])
             self.assertEqual(asked[-1], last)
             self.assertEqual("test_2.py" in said.getvalue(), bad is not None)
-            self.assertTrue(runs[1] and len(set(runs[1:4])) == 1, runs)  # they fill one list of pictures
+        args.any_sdk = False  # every part keeps the SDK that the first one had, whatever sdk.json says by then
+        with mock.patch.object(app_build.subprocess, "run", lambda command, **how: asked.append(command) or subprocess.CompletedProcess(command, 0)), contextlib.redirect_stdout(io.StringIO()):
+            asked.clear()
+            app_build.in_short_places(program, program / "build", Path("sdk-" + "1" * 40), ["test_1.py"], args)
+        self.assertEqual([part[4:6] for part in asked], [["--pin", "1" * 40]] * 3)
 
     def test_limits_are_measured_without_a_place(self):
         done, asked = self.run_it(ROOT / "tools/app_build.py", "nowhere", "--any-sdk", "--only-limits")

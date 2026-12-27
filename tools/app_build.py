@@ -17,6 +17,7 @@ and there all of it runs at once.
 import argparse
 import atexit
 import contextlib
+import fnmatch
 import functools
 import io
 import json
@@ -32,6 +33,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -48,6 +50,8 @@ DAY = 24 * 3600  # seconds after which a cache is cleaned, also when no copy is 
 LOCK = ".sdk-copies.lock"  # like the notes, where every version of this tool looks, since programs with several of them share a cache
 OWN = ".sdk-copies"  # the folder of a cache with what is being deleted, and the time of the last cleaning
 FEW = 1  # so many test files run in the place of the build
+NO_TESTS = 5  # how unittest ends when it found none
+PICTURES = "pictures-run"  # in the build folder: which run the list of pictures belongs to
 _held = []  # the open notes of the copies that this process uses
 
 
@@ -59,6 +63,10 @@ def pinned(program):
     if not isinstance(wanted, str) or not re.fullmatch(r"[0-9a-f]{40}", wanted):
         raise SystemExit(f"error: {program / 'sdk.json'}: the commit is not a full hash")
     return wanted
+
+
+def sdk_of(program, args):
+    return SDK if args.any_sdk else sdk_at(args.pin or pinned(program))
 
 
 def _note(copy):
@@ -621,17 +629,26 @@ def _command(program, args, *more):
     return [sys.executable, "-B", str(Path(__file__).resolve()), str(program), *(["--any-sdk"] if args.any_sdk else []), *(["--out", str(args.out.resolve())] if args.out else []), *more]
 
 
+def _typed(command, windows=os.name == "nt"):
+    """A command as a person gives it to a shell: PowerShell on Windows, where a name in quotes is only run behind an &."""
+    if not windows:
+        return shlex.join(command)
+    line = subprocess.list2cmdline(command)
+    return f"& {line}" if line.startswith('"') else line
+
+
 def _knows(sdk, option):
     """Whether the app_build.py of a pinned SDK has this option: an older one has not."""
     return f'"{option}"' in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
 
 
 def test_files(program):
-    """The names of all test files that a whole run finds, those in packages too."""
-    found = set()
-    for folder, inner, names in os.walk(program / "tests"):
+    """All test files that a whole run finds, those in packages too, as paths from the folder of the tests."""
+    tests, found = program / "tests", []
+    for folder, inner, names in os.walk(tests):
         inner[:] = [name for name in inner if (Path(folder) / name / "__init__.py").is_file()]
-        found |= {name for name in names if re.fullmatch(r"test\w*\.py", name)}
+        # As unittest's own discovery picks them: a name that can be imported, by a pattern that knows no capitals on Windows.
+        found += [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name)]
     return sorted(found)
 
 
@@ -646,8 +663,13 @@ def run_test_file(program, out, sdk, name):
     """Run one test file of a program that is built already. The exit code of its tests."""
     import private_desktop
     _hold_pointer(program)
+    pictures = out / PICTURES
+    run = {"IMPOSSIBLE_VISUAL_DUMP_RUN_ID": pictures.read_text(encoding="utf-8")} if pictures.is_file() else {}
     env, _ = test_environment(out, sdk)
-    command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(program / "tests"), "-p", name, "-v"]
+    env = {**env, **run, **{key: value for key, value in os.environ.items() if key in run}}
+    # By its own name and not by a pattern, which would take each file of that name in every package.
+    begin = "import sys, unittest; sys.path.insert(0, sys.argv.pop(1)); unittest.main(module=None)"
+    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), name.removesuffix(".py").replace("/", "."), "-v"]
     if os.name == "nt" and private_desktop.should_use_private_desktop(env):
         return private_desktop.run(command, env=env, timeout=None).returncode
     return subprocess.run(command, env=env).returncode
@@ -669,17 +691,23 @@ def after_tests(program, out, sdk):
 def in_short_places(program, out, sdk, files, args):
     """Build, run each test file and measure, each in a place of its own of the queue. 1 when a test failed."""
     _hold_pointer(program)
-    subprocess.run(_command(program, args, "--no-test"), check=True, close_fds=False)
-    env, _ = test_environment(out, sdk)  # one for all, since they may fill one list of pictures
-    failed = []
+    same = [] if sdk == SDK else ["--pin", sdk.name.removeprefix("sdk-")]  # whatever sdk.json says while a part waits for its turn
+    subprocess.run(_command(program, args, *same, "--no-test"), check=True, close_fds=False)
+    failed, empty = [], 0
     for name in files:
         print(f"\n==== {name}", flush=True)
-        if subprocess.run(_command(program, args, "--test-file", name), env=env, close_fds=False).returncode:
+        code = subprocess.run(_command(program, args, *same, "--test-file", name), close_fds=False).returncode
+        if code == NO_TESTS:
+            empty += 1  # a whole run finds the file too, and minds only when no file has a test
+        elif code:
             failed.append(name)
     if failed:
         print(f"\nerror: {len(failed)} of {len(files)} test files failed: {', '.join(failed)}", file=sys.stderr, flush=True)
         return 1
-    subprocess.run(_command(program, args, "--after-tests"), check=True, close_fds=False)
+    if empty == len(files):
+        print("\nerror: no test file has a test", file=sys.stderr, flush=True)
+        return NO_TESTS
+    subprocess.run(_command(program, args, *same, "--after-tests"), check=True, close_fds=False)
     return 0
 
 
@@ -691,7 +719,8 @@ def main():
     parser.add_argument("--only-limits", action="store_true", help="measure the programs that are built already")
     parser.add_argument("--any-sdk", action="store_true")
     parser.add_argument("--in-one-place", metavar="REASON", help="keep one place of the computer's queue for the build and the whole suite, and say why")
-    parser.add_argument("--test-file", metavar="NAME", help="run one test file of a program that is built already")
+    parser.add_argument("--test-file", metavar="NAME", help="run one test file of a program that is built already, named from its folder of tests")
+    parser.add_argument("--pin", metavar="COMMIT", help="the SDK to use in place of the one that sdk.json names")
     parser.add_argument("--after-tests", action="store_true", help="what a whole run looks at once the tests have passed: the limits, and the pages with their pictures")
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
@@ -702,20 +731,18 @@ def main():
     program = args.program.resolve()
     out = (args.out or program / "build" / bootstrap.host()).resolve()
     part = args.only_limits or args.after_tests or args.test_file or args.no_test
-    files = [] if part or args.in_one_place or not workers.has_a_queue() else test_files(program)
+    files = [] if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_files(program)
     if len(files) > FEW:
         if workers.is_in_a_place():
-            raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Each part takes one of its own when it is started without `bosun run`:\n"
-                             f"    {shlex.join(_command(program, args, '--no-test'))}\n"
-                             f"    {shlex.join(_command(program, args, '--test-file', files[0]))}\n"
-                             f"    {shlex.join(_command(program, args, '--after-tests'))}\n"
-                             "with the second one for each test file that the change touches. All of them, one after the other:\n"
-                             f"    {shlex.join(_command(program, args))}\n"
+            parts = [_typed(["bosun", "run", "--", *_command(program, args, *part)]) for part in (["--no-test"], *(["--test-file", name] for name in files), ["--after-tests"])]
+            raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own: "
+                             "the build, each test file that the change touches (or `bosun suite` for all of them on another computer), and at the end what is measured:\n"
+                             + "".join(f"    {part}\n" for part in parts) +
                              "What has to keep one place for everything says why: --in-one-place \"<reason>\"")
-        return in_short_places(program, out, SDK if args.any_sdk else sdk_at(pinned(program)), files, args)
+        return in_short_places(program, out, sdk_of(program, args), files, args)
     if not args.only_limits:  # measured on programs that are built already
         workers.take_a_place()
-    sdk = SDK if args.any_sdk else sdk_at(pinned(program))
+    sdk = sdk_of(program, args)
     if args.test_file:
         if args.test_file not in test_files(program):
             raise SystemExit(f"error: {program.name} has no test file {args.test_file}")
@@ -747,6 +774,8 @@ def main():
         if not args.skip_pages:
             hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
+    if args.no_test:  # a build begins a list of pictures, and each test file of it adds its own
+        (out / PICTURES).write_text(uuid.uuid4().hex, encoding="utf-8")
 
 
 if __name__ == "__main__":
