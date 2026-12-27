@@ -1582,65 +1582,59 @@ class Drift(Program):
         self.assertEqual(len(screen_steps), 1)
         run_block = screen_steps[0].split("\n        run: |\n", 1)[1]
         script = textwrap.dedent(run_block)
-        self.assertIn("Set-DisplayResolution -Width 1920 -Height 1080 -Force", script)
-        self.assertIn("powershell -NoProfile -NonInteractive", script)
-        self.assertIn("[System.Windows.Forms.Screen]::PrimaryScreen.Bounds", script)
-        self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", script)
-        self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", script)
-        self.assertNotIn("Get-DisplayResolution", script)
-        match = re.search(r"powershell -NoProfile -NonInteractive -Command '([^']+)'", script)
-        self.assertIsNotNone(match)
+        lines = [line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(len(lines), 3, lines)
+        self.assertEqual(lines[0], "Set-DisplayResolution -Width 1920 -Height 1080 -Force")
+        match = re.fullmatch(r"powershell -NoProfile -NonInteractive -Command '([^']+)'", lines[1])
+        self.assertIsNotNone(match, lines[1])
         ps_cmd = match.group(1)
+        self.assertIn("[System.Windows.Forms.Screen]::PrimaryScreen.Bounds", ps_cmd)
+        self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", ps_cmd)
+        self.assertEqual(lines[2], "if ($LASTEXITCODE) { exit $LASTEXITCODE }")
+        self.assertNotIn("Get-DisplayResolution", "\n".join(lines))
         if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
-            def run_ps(command):
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                proc = subprocess.Popen(
-                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+            def run_pwsh(command):
+                return private_desktop.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    capture_output=True,
                     text=True,
-                    creationflags=flags,
+                    timeout=60,
                 )
-                try:
-                    stdout, stderr = proc.communicate(timeout=60)
-                except subprocess.TimeoutExpired:
-                    subprocess.run(
-                        ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                        capture_output=True,
-                        timeout=30,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                    proc.communicate()
-                    raise
-                return proc.returncode, stdout, stderr
 
-            # build.py runs unittest inside a private desktop where Set-DisplayResolution
-            # returns DISP_CHANGE_FAILED, so verify the non-mutating bounds command directly.
-            probe = 'Add-Type -AssemblyName System.Windows.Forms; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Output "$($b.Width)x$($b.Height)"'
-            code, stdout, stderr = run_ps(probe)
-            self.assertEqual(code, 0, stdout + stderr)
-            self.assertNotIn("\x00", stdout)
-            dims = re.fullmatch(r"(\d+)x(\d+)", stdout.strip())
-            self.assertIsNotNone(dims, repr(stdout))
+            # run_tests.py runs Drift inside a --force-private desktop where Set-DisplayResolution
+            # returns DISP_CHANGE_FAILED, so run the active outer pwsh wrapper without mutating display mode.
+            probe = (
+                "powershell -NoProfile -NonInteractive -Command "
+                "'Add-Type -AssemblyName System.Windows.Forms; "
+                "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                'Write-Output "$($b.Width)x$($b.Height)"\'\n'
+                f"{lines[2]}"
+            )
+            res = run_pwsh(probe)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("\x00", res.stdout)
+            dims = re.fullmatch(r"(\d+)x(\d+)", res.stdout.strip())
+            self.assertIsNotNone(dims, repr(res.stdout))
             width, height = int(dims.group(1)), int(dims.group(2))
 
-            code, stdout, stderr = run_ps(ps_cmd)
+            wrapper = "\n".join(lines[1:])
+            res = run_pwsh(wrapper)
             if (width, height) == (1920, 1080):
-                self.assertEqual(code, 0, stdout + stderr)
-                self.assertEqual(stdout.strip(), "1920x1080")
-                mismatch_cmd = ps_cmd.replace("-ne 1920 -or $b.Height -ne 1080", "-ne 1 -or $b.Height -ne 1")
-                self.assertNotEqual(mismatch_cmd, ps_cmd)
-                code, stdout, stderr = run_ps(mismatch_cmd)
-                self.assertNotEqual(code, 0, stdout + stderr)
-                self.assertIn(f"got {width}x{height}", stdout + stderr)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), "1920x1080")
+                mismatch_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", "-ne 1 -or $b.Height -ne 1")
+                self.assertNotEqual(mismatch_wrapper, wrapper)
+                res = run_pwsh(mismatch_wrapper)
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"got {width}x{height}", res.stdout + res.stderr)
             else:
-                self.assertNotEqual(code, 0, stdout + stderr)
-                self.assertIn(f"expected 1920x1080 display resolution, got {width}x{height}", stdout + stderr)
-                matched_cmd = ps_cmd.replace("-ne 1920 -or $b.Height -ne 1080", f"-ne {width} -or $b.Height -ne {height}")
-                self.assertNotEqual(matched_cmd, ps_cmd)
-                code, stdout, stderr = run_ps(matched_cmd)
-                self.assertEqual(code, 0, stdout + stderr)
-                self.assertEqual(stdout.strip(), f"{width}x{height}")
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"expected 1920x1080 display resolution, got {width}x{height}", res.stdout + res.stderr)
+                matched_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", f"-ne {width} -or $b.Height -ne {height}")
+                self.assertNotEqual(matched_wrapper, wrapper)
+                res = run_pwsh(matched_wrapper)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), f"{width}x{height}")
 
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
