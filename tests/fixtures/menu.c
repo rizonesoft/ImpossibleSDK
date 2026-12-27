@@ -916,8 +916,17 @@ static int check_peers_of_changed_rows(im_menu_options o) {
         CHECK(im_peer_get_info(&tree,rows[i].peer,&info)==IM_PEER_OK && info.state_flags==was[i].state_flags);
         CHECK(!memcmp(&info.bounds,&was[i].bounds,sizeof info.bounds));
     }
+    im_input_event wheel={.kind=IM_INPUT_POINTER_WHEEL,.wheel_dy=-120};
+    CHECK(!im_menu_input(&m,&wheel,IM_ONE) && m.offset==0);
+    im_input_event below={.kind=IM_INPUT_POINTER_MOVE,.dev_x=D(20),.dev_y=m.layout.viewport.bottom-D(2),.timestamp_ms=1};
+    CHECK(im_menu_input(&m,&below,IM_ONE) && m.edge==1 && !im_menu_tick(&m,m.generation,200) && m.offset==0);
+    m.edge=0;
     refuse=false;
     CHECK(im_menu_input(&m,&end,IM_ONE) && m.focus==MANY-1);
+    /* The long name is known now: told again it needs no memory. */
+    refuse=true;
+    CHECK(im_menu_sync_peers(&m,D(5),D(5))==IM_PEER_OK && im_menu_restore_selection(&m));
+    refuse=false;
     CHECK(im_peer_get_info(&tree,rows[1].peer,&info)==IM_PEER_OK && !(info.state_flags&IM_PEER_STATE_ENABLED));
     CHECK(im_menu_input(&m,&home,IM_ONE) && m.focus==0);
     /* The row that has the focus is taken away and one beside it given back: the peer is enabled when the focus comes to it. */

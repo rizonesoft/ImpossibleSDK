@@ -632,6 +632,8 @@ static void peer_snap_free(im_allocator alloc, peer_name_snap *s) {
 
 static im_peer_result update_name_affecting_str(im_peer_tree *tree, im_peer_id id, im_peer_str *field,
                                                 const char *utf8, size_t len) {
+    /* The same text again needs no memory, however long it is. */
+    if (utf8 && im_peer_bytes_eq(field->data ? field->data : "", field->len, utf8, len ? len : im_peer_cstr_len(utf8))) return IM_PEER_OK;
     peer_name_snap old_s;
     if (!peer_snap_name(tree, id, &old_s)) return IM_PEER_ERR_NO_MEMORY;
 

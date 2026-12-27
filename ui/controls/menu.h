@@ -147,7 +147,7 @@ bool im_menu_activate(im_menu *menu, size_t index, bool secondary);
 im_peer_result im_menu_create_peer(im_menu *menu, im_peer_tree *tree, im_peer_id parent, im_peer_id *out);
 
 /* Update screen coordinates, enabled state and accessible labels after layout or scrolling. Without memory for a label no row has moved and none
-   has another state, and the next call does it all. */
+   has another state; a label that was told is the one that the program gave, and the next call does the rest. */
 im_peer_result im_menu_sync_peers(im_menu *menu, im_fixed left, im_fixed top);
 
 #ifdef __cplusplus

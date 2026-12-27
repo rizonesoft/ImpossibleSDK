@@ -253,16 +253,20 @@ static void reveal(im_menu *m, size_t index) {
     }
 }
 
+/* Tell the peers that the rows moved from an offset. Without memory they stay where their peers are. */
+static bool publish_offset(im_menu *m, im_fixed before) {
+    if (!m->tree) return true;
+    const im_peer_result told = im_menu_sync_peers(m,m->peer_left,m->peer_top);
+    if (told == IM_PEER_ERR_NO_MEMORY) m->offset = before;
+    return told == IM_PEER_OK;
+}
+
 static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (!enabled(m,index)) return false;
     m->keyboard = keyboard;
     im_fixed previous = m->offset;
     if (keyboard) reveal(m,index);
-    if (previous != m->offset && m->tree) {
-        const im_peer_result told = im_menu_sync_peers(m,m->peer_left,m->peer_top);
-        if (told == IM_PEER_ERR_NO_MEMORY) m->offset = previous; /* the rows stay where their peers are */
-        if (told != IM_PEER_OK) return false;
-    }
+    if (previous != m->offset && !publish_offset(m,previous)) return false;
     if (m->focus == index) return true;
     m->focus = index;
     return m->handler(m,IM_MENU_FOCUS,index,m->ctx);
@@ -566,9 +570,12 @@ bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     if (!m) return false;
     im_fixed before = m->offset;
     uint64_t generation = m->generation;
+    im_peer_tree *tree = m->tree;
+    const im_peer_id root = m->peer;
     bool handled = dispatch(m,event,scale);
+    if (tree && !im_peer_is_alive(tree,root)) return handled; /* whoever heard of it closed the menu, and may have given its memory back */
     /* Keyboard focus publishes before notifying its handler. */
-    if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->generation==generation && m->offset!=before && !publish(m)) return false;
+    if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->generation==generation && m->offset!=before && !publish_offset(m,before)) return false;
     return handled;
 }
 
@@ -579,7 +586,7 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
         scroll(m,(int64_t)m->offset+m->edge*DIP(12));
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
-        return old != m->offset && publish(m);
+        return old != m->offset && publish_offset(m,old);
     }
     return m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
 }
