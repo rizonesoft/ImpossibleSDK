@@ -67,6 +67,7 @@ typedef struct im_scroll_bar {
     bool flow_rtl;
     bool always_show;          /* the user has Windows always show scroll bars */
     bool reduced_motion;
+    bool clear_track;          /* the ground of the program is seen where the track is */
     int density;               /* 0 standard, 1 compact: WinUI's compact sizes leave the bar as it is */
     im_scroll_bar_mode mode;
     bool over;
@@ -111,6 +112,10 @@ void im_scroll_bar_set_always_show(im_scroll_bar *ctl, bool always_show, uint32_
 
 /* Honour the user's reduced animation: grow and shrink at once, after the same wait. */
 void im_scroll_bar_set_reduced_motion(im_scroll_bar *ctl, bool reduced, uint32_t now_ms);
+
+/* Paint no track under the grown bar, for a bar that lies on a ground of the program's own: thumb and arrows alone are seen, and a press beside
+   the thumb still moves by a page. The program answers for how well they stand out there. A contrast theme keeps its track. */
+void im_scroll_bar_set_clear_track(im_scroll_bar *ctl, bool clear);
 
 /* 0 for standard, 1 for compact. False for any other number. */
 bool im_scroll_bar_set_density(im_scroll_bar *ctl, int density);

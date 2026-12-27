@@ -179,6 +179,10 @@ void im_scroll_bar_set_reduced_motion(im_scroll_bar *ctl, bool reduced, uint32_t
     sync(ctl, now_ms);
 }
 
+void im_scroll_bar_set_clear_track(im_scroll_bar *ctl, bool clear) {
+    if (ctl) ctl->clear_track = clear;
+}
+
 bool im_scroll_bar_set_density(im_scroll_bar *ctl, int density) {
     if (!ctl || density < 0 || density > 1) return false;
     ctl->density = density;
@@ -498,7 +502,8 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
         if (ink >> 24) im_fill_argb(surface, in_pixels(r, surface->scale), (im_radii){0}, ink);
     }
     if (shown(ctl) == IM_SCROLL_BAR_TOUCH_INDICATOR) return true;
-    im_fixed track = im_engine_states_sample_fixed(&ctl->sm, n->track, "Opacity", now_ms, 0);
+    const bool clear = ctl->clear_track && p.theme != IM_THEME_HIGH_CONTRAST;
+    im_fixed track = clear ? 0 : im_engine_states_sample_fixed(&ctl->sm, n->track, "Opacity", now_ms, 0);
     im_fixed track_op = (im_fixed)((int64_t)track * all / IM_ONE);
     uint32_t back = im_engine_states_sample_color(&ctl->sm, n->track, "Fill", now_ms, ink_of(&p, IM_BRUSH_ScrollBarTrackFill));
     fill_round(surface, ctl->bounds, faded(back, track_op));
