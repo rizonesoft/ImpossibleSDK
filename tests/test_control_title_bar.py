@@ -232,9 +232,9 @@ int main(int argc, char **argv) {
     CHECK(im_title_bar_update(&late,&early,0) && im_title_bar_focus(&late,IM_TITLE_BACK,1));
     uint64_t destroy_token;
     CHECK(im_peer_add_listener(&tree,destroy_focused,&late,&destroy_token)==IM_PEER_OK);
-    im_peer_id published=IM_PEER_NONE;
-    CHECK(im_title_bar_create_peer(&late,&tree,IM_PEER_NONE,&published)==IM_PEER_OK);
-    CHECK(published!=IM_PEER_NONE && !im_peer_is_alive(&tree,published));
+    im_peer_id published=77u;
+    CHECK(im_title_bar_create_peer(&late,&tree,IM_PEER_NONE,&published)==IM_PEER_ERR_REMOVED); /* its listener ended the bar */
+    CHECK(published==IM_PEER_NONE);
     CHECK(im_peer_remove_listener(&tree,destroy_token)==IM_PEER_OK);
     im_peer_id id;
     CHECK(im_title_bar_create_peer(&b,&tree,IM_PEER_NONE,&id)==IM_PEER_OK);

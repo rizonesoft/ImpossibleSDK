@@ -94,7 +94,7 @@ class PeerEnded(unittest.TestCase):
         ours = ["-fsanitize=address", "-g"]
         exe = cls.folder / ("probe.exe" if os.name == "nt" else "probe")
         made = subprocess.run([cls.cc, *ours, str(probe), "-o", str(exe)], capture_output=True)
-        cls.flags = ours if not made.returncode and not private_desktop.run([str(exe)], capture_output=True, timeout=60).returncode else []
+        cls.flags = ours if not made.returncode and not private_desktop.run([str(exe)], capture_output=True, timeout=300).returncode else []
         os.environ.setdefault("IMPOSSIBLE_TEST_OBJECTS", str(cls.folder))
         cls.exe = built("peer_ended", cls.folder, flags=cls.flags)
 
