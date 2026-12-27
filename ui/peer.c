@@ -434,6 +434,19 @@ static void collect_subtree_eff(const im_peer_tree *tree, im_peer_id root,
     }
 }
 
+/* A peer and all below it as they are. Up to 64 stand in `small`, so that a peer without children never needs memory, whatever else the tree
+   holds. False without memory for more. */
+static bool snap_subtree(im_peer_tree *tree, im_peer_id root, eff_snap_entry small[64], eff_snap_entry **out, size_t *bytes, uint32_t *count) {
+    collect_subtree_eff(tree, root, small, 64u, count, 0u);
+    if (*count < 64u || tree->live_count <= 64u) return true;
+    *bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
+    *out = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, *bytes);
+    if (!*out) return false;
+    *count = 0u;
+    collect_subtree_eff(tree, root, *out, tree->live_count, count, 0u);
+    return true;
+}
+
 static void emit_subtree_eff_diffs(im_peer_tree *tree, const eff_snap_entry *before, uint32_t count) {
     for (uint32_t i = 0u; i < count; i++) {
         im_peer_slot *s = NULL;
@@ -489,17 +502,9 @@ im_peer_result im_peer_reparent(im_peer_tree *tree, im_peer_id id, im_peer_id ne
     if (slot->parent == new_parent) return IM_PEER_OK;
     eff_snap_entry stack_snaps[64];
     eff_snap_entry *snaps = stack_snaps;
-    uint32_t snap_cap = 64u;
     size_t heap_bytes = 0u;
-    if (tree->live_count > 64u) {
-        heap_bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
-        eff_snap_entry *hp = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, heap_bytes);
-        if (!hp) return IM_PEER_ERR_NO_MEMORY;
-        snaps = hp;
-        snap_cap = tree->live_count;
-    }
     uint32_t snap_count = 0u;
-    collect_subtree_eff(tree, id, snaps, snap_cap, &snap_count, 0u);
+    if (!snap_subtree(tree, id, stack_snaps, &snaps, &heap_bytes, &snap_count)) return IM_PEER_ERR_NO_MEMORY;
     im_peer_id old_parent = slot->parent;
     unlink_from_parent(tree, id, slot);
     link_under_parent(tree, id, slot, new_parent);
@@ -627,6 +632,8 @@ static void peer_snap_free(im_allocator alloc, peer_name_snap *s) {
 
 static im_peer_result update_name_affecting_str(im_peer_tree *tree, im_peer_id id, im_peer_str *field,
                                                 const char *utf8, size_t len) {
+    /* The same text again needs no memory, however long it is. */
+    if (utf8 && im_peer_bytes_eq(field->data ? field->data : "", field->len, utf8, len ? len : im_peer_cstr_len(utf8))) return IM_PEER_OK;
     peer_name_snap old_s;
     if (!peer_snap_name(tree, id, &old_s)) return IM_PEER_ERR_NO_MEMORY;
 
@@ -841,6 +848,21 @@ im_peer_result im_peer_set_help_text(im_peer_tree *tree, im_peer_id id, const ch
     return IM_PEER_OK;
 }
 
+im_peer_result im_peer_swap_help_text(im_peer_tree *tree, im_peer_id id, im_peer_str *s) {
+    im_peer_slot *slot = NULL;
+    const im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
+    if (r != IM_PEER_OK) return r;
+    const im_peer_str was = slot->help_text;
+    slot->help_text = *s;
+    *s = was;
+    if (im_peer_bytes_eq(was.data ? was.data : "", was.len, slot->help_text.data ? slot->help_text.data : "", slot->help_text.len)) return IM_PEER_OK;
+    char old[256];
+    size_t old_len = 0u;
+    const size_t copied = im_peer_copy_utf8(old, sizeof(old), was.data ? was.data : "", was.len, &old_len);
+    im_peer_emit_prop_text(tree, id, IM_PEER_PROP_HELP_TEXT, old, copied, slot->help_text.data ? slot->help_text.data : "", slot->help_text.len);
+    return IM_PEER_OK;
+}
+
 im_peer_result im_peer_set_automation_id(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len) {
     im_peer_slot *slot = NULL;
     im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
@@ -1000,20 +1022,10 @@ im_peer_result im_peer_set_state_flags(im_peer_tree *tree, im_peer_id id, uint32
     if (old_flags == state_flags) return IM_PEER_OK;
     eff_snap_entry stack_snaps[64];
     eff_snap_entry *snaps = stack_snaps;
-    uint32_t snap_cap = 64u;
     size_t heap_bytes = 0u;
     bool check_eff = (((old_flags ^ state_flags) & (IM_PEER_STATE_ENABLED | IM_PEER_STATE_OFFSCREEN)) != 0u);
     uint32_t snap_count = 0u;
-    if (check_eff) {
-        if (tree->live_count > 64u) {
-            heap_bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
-            eff_snap_entry *hp = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, heap_bytes);
-            if (!hp) return IM_PEER_ERR_NO_MEMORY;
-            snaps = hp;
-            snap_cap = tree->live_count;
-        }
-        collect_subtree_eff(tree, id, snaps, snap_cap, &snap_count, 0u);
-    }
+    if (check_eff && !snap_subtree(tree, id, stack_snaps, &snaps, &heap_bytes, &snap_count)) return IM_PEER_ERR_NO_MEMORY;
     slot->state_flags = state_flags;
     im_peer_dispatch_enter(tree);
     if (check_eff) {
@@ -1075,4 +1087,16 @@ im_peer_result im_peer_set_patterns(im_peer_tree *tree, im_peer_id id, uint32_t 
     slot->pattern_ops = ops;
     slot->pattern_ctx = ctx;
     return IM_PEER_OK;
+}
+
+im_peer_result im_peer_mute(im_peer_tree *tree, im_peer_id id, im_peer_voice *voice) {
+    im_peer_slot *slot = NULL;
+    const im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
+    if (r != IM_PEER_OK) return r;
+    *voice = (im_peer_voice){slot->pattern_mask, slot->pattern_ops, slot->pattern_ctx};
+    return im_peer_set_patterns(tree, id, IM_PAT_NONE, NULL, NULL);
+}
+
+im_peer_result im_peer_unmute(im_peer_tree *tree, im_peer_id id, const im_peer_voice *voice) {
+    return im_peer_set_patterns(tree, id, voice->mask, voice->ops, voice->ctx);
 }

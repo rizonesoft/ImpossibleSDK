@@ -7531,6 +7531,10 @@ class Drawing(unittest.TestCase):
             (loc_p / "long_alpha.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_a)]))
             (loc_p / "long_beta.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_b)]))
             (loc_p / "fallback_selawk.ttf").write_bytes(base_sel)
+            (loc_p / "euro.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, "A\u20acB".encode("utf-16-be"))]))
+            (loc_p / "euro_mac.ttf").write_bytes(build_ttf_with_name(base_sel, [(1, 0, 0, 1, b"A\xdbB")]))
+            # Halves of a pair: one before a letter, the two in the wrong order, and one at the end.
+            (loc_p / "halves.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, b"\xd8\x3d\x00x\xde\x00\xd8\x3d")]))
             loc_res = private_desktop.run(
                 [str(exe), "--check-localized-names", win_path(loc_p)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
@@ -14414,19 +14418,19 @@ int main(void) {
           opi.help_text && strcmp(opi.help_text, long_help) == 0, "rebind restored owner_p long_help");
     CHECK(im_peer_get_info(&pt, owner_p2, &opi) == IM_PEER_OK &&
           opi.help_text && strcmp(opi.help_text, "Updated Tip") == 0, "rebind synced owner_p2 HelpText");
-    /* Force allocation failure when rebinding back to owner_p (>280-byte long_help) -> NO_MEMORY and owner_p2 binding stays intact! */
-    im_allocator fail_a = {fail_alloc, NULL, c_free, NULL};
-    im_tooltip_set_allocator(&tt, fail_a);
+    /* Rebinding back to owner_p needs memory of the tree for the tip's text there: without it, NO_MEMORY, and owner_p2 stays bound. */
+    const im_allocator tree_a = pt.alloc;
+    pt.alloc = (im_allocator){fail_alloc, NULL, c_free, NULL};
     im_peer_id tip_oom = IM_PEER_NONE;
     CHECK(im_tooltip_create_peer(&tt, &pt, root, owner_p, &tip_oom) == IM_PEER_ERR_NO_MEMORY, "OOM rebind returns IM_PEER_ERR_NO_MEMORY");
-    CHECK(tt.owner_peer_id == owner_p2, "failed rebind preserved previous owner_p2 binding");
+    CHECK(tt.help.owner == owner_p2, "failed rebind preserved previous owner_p2 binding");
     CHECK(im_peer_get_info(&pt, owner_p2, &opi) == IM_PEER_OK &&
           opi.help_text && strcmp(opi.help_text, "Updated Tip") == 0, "failed rebind left owner_p2 HelpText intact");
     CHECK(im_peer_get_info(&pt, owner_p, &opi) == IM_PEER_OK &&
           opi.help_text && strcmp(opi.help_text, long_help) == 0, "failed rebind left owner_p long_help untouched");
-    im_tooltip_set_allocator(&tt, alloc);
-    /* Destroy while bound to owner_p2 restores owner_p2's original HelpText */
+    /* Destroy while bound to owner_p2 restores owner_p2's original HelpText, and needs no memory for it */
     im_tooltip_destroy(&tt);
+    pt.alloc = tree_a;
     CHECK(im_peer_get_info(&pt, owner_p2, &opi) == IM_PEER_OK &&
           opi.help_text && strcmp(opi.help_text, "Owner2 help") == 0, "destroy while bound restored owner_p2 HelpText");
 

@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1274
+Sections: 128 | Checklist items: 1277
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -193,7 +193,7 @@ Sections: 128 | Checklist items: 1274
 | [ ]    | D05 T02 §23 | Pop-up and tooltip store polish                       | windows-host, display-session | 2     |
 | [x]    | D05 T02 §24 | WinUI flyout event timing in the live probe           | windows-host, display-session | 4     |
 | [x]    | D05 T02 §25 | Menu presenter fallback and opening focus             | windows-host, display-session | 8     |
-| [ ]    | D05 T02 §26 | A control that a listener ends as its peer is made    | none                          | 4     |
+| [x]    | D05 T02 §26 | A control that a listener ends as its peer is made    | none                          | 6     |
 | [ ]    | D05 T03 §1  | Message box                                           | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §2  | Text input dialog                                     | windows-host, display-session | 8     |
 | [ ]    | D05 T03 §7  | Colour dialog                                         | windows-host, display-session | 7     |
@@ -208,7 +208,7 @@ Sections: 128 | Checklist items: 1274
 | [ ]    | D05 T01 §51 | Semantic zoom                                         | windows-host, display-session | 11    |
 | [ ]    | D05 T03 §9  | Property sheet and wizard                             | windows-host, display-session | 10    |
 | [x]    | D07 T01 §8  | Screen reader bridge                                  | windows-host, display-session | 8     |
-| [ ]    | D07 T01 §9  | Screen reader text                                    | windows-host, display-session | 6     |
+| [x]    | D07 T01 §9  | Screen reader text                                    | windows-host, display-session | 6     |
 | [x]    | D07 T01 §17 | Threads and locks for C programs                      | windows-host                  | 15    |
 | [x]    | D07 T01 §10 | Worker threads                                        | windows-host                  | 8     |
 | [ ]    | D07 T01 §11 | Watching files                                        | windows-host                  | 6     |
@@ -216,7 +216,7 @@ Sections: 128 | Checklist items: 1274
 | [ ]    | D05 T03 §4  | Open file dialog                                      | windows-host, display-session | 11    |
 | [ ]    | D05 T03 §5  | Save file dialog                                      | windows-host, display-session | 9     |
 | [ ]    | D05 T03 §6  | Folder dialog                                         | windows-host, display-session | 7     |
-| [ ]    | D05 T02 §22 | All controls accepted                                 | windows-host, display-session | 6     |
+| [ ]    | D05 T02 §22 | All controls accepted                                 | windows-host, display-session | 7     |
 | [x]    | D07 T01 §20 | Streaming file reader with sharing-violation status   | windows-host                  | 5     |
 | [x]    | D07 T01 §29 | Native capture cancellation for open windows          | windows-host, display-session | 3     |
 | [x]    | D07 T01 §30 | Atomic multi-file and directory publication           | windows-host                  | 3     |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 150/311 verified sections, 72 ready to run now.
+Progress: 152/311 verified sections, 70 ready to run now.
 
-Checklist: 995/2266 items completed (includes Commit items).
+Checklist: 1007/2269 items completed (includes Commit items).

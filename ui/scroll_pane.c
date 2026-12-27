@@ -136,6 +136,11 @@ void im_scroll_pane_set_enabled(im_scroll_pane *pane, bool enabled, uint32_t now
     if (survived(pane, &t)) (void)follow(pane, now_ms);
 }
 
+void im_scroll_pane_set_clear_track(im_scroll_pane *pane, bool clear) {
+    if (!pane) return;
+    for (int i = 0; i < 2; i++) im_scroll_bar_set_clear_track(&pane->bars[i], clear);
+}
+
 void im_scroll_pane_set_rtl(im_scroll_pane *pane, bool rtl, uint32_t now_ms) {
     if (!pane) return;
     telling t;

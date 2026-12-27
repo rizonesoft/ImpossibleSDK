@@ -400,6 +400,17 @@ bool im_popup_mgr_on_host_closed(im_popup_manager *mgr, uint64_t host_popup_hand
     return false;
 }
 
+/* Take a pop-up that did not come about off the stack, and its window with it. */
+static void popup_drop(im_popup_manager *mgr, im_popup_id id) {
+    const int32_t at = popup_find_index(mgr, id);
+    if (at < 0) return;
+    const uint64_t window = mgr->stack[at].host_popup_handle;
+    for (uint32_t k = (uint32_t)at; k + 1u < mgr->count; k++) mgr->stack[k] = mgr->stack[k + 1u];
+    mgr->count--;
+    popup_memzero(&mgr->stack[mgr->count], sizeof(im_popup_entry));
+    if (window != 0u && mgr->host) (void)im_host_popup_close(mgr->host, (im_host_popup_handle)window);
+}
+
 bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_t now_ms, im_popup_id *out_id) {
     if (!mgr || !desc || mgr->destroying || mgr->count >= IM_POPUP_MAX_OPEN) return false;
     if (desc->bounds.right <= desc->bounds.left || desc->bounds.bottom <= desc->bounds.top) return false;
@@ -433,12 +444,7 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
         hdesc.on_dismiss = popup_host_on_dismiss;
         im_host_popup_handle hpid = 0u;
         if (im_host_popup_open(mgr->host, &hdesc, &hpid) != IM_HOST_OK || hpid == 0u) {
-            int32_t cur = popup_find_index(mgr, id);
-            if (cur >= 0) {
-                for (uint32_t k = (uint32_t)cur; k + 1u < mgr->count; k++) mgr->stack[k] = mgr->stack[k + 1u];
-                mgr->count--;
-                popup_memzero(&mgr->stack[mgr->count], sizeof(im_popup_entry));
-            }
+            popup_drop(mgr, id);
             return false;
         }
         int32_t cur = popup_find_index(mgr, id);
@@ -461,20 +467,12 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
         pd.pattern_mask = IM_PAT_WINDOW;
         pd.pattern_ops = &g_popup_window_ops;
         pd.pattern_ctx = mgr;
+        if (cur >= 0) pd.owner_id = &mgr->stack[cur].peer_id; /* set before a listener hears of it, which may close the pop-up */
         im_peer_id pid = IM_PEER_NONE;
         if (im_peer_create(mgr->peer_tree, mgr->peer_parent, &pd, &pid) != IM_PEER_OK) {
-            cur = popup_find_index(mgr, id);
-            if (cur >= 0) {
-                uint64_t hh = mgr->stack[cur].host_popup_handle;
-                for (uint32_t k = (uint32_t)cur; k + 1u < mgr->count; k++) mgr->stack[k] = mgr->stack[k + 1u];
-                mgr->count--;
-                popup_memzero(&mgr->stack[mgr->count], sizeof(im_popup_entry));
-                if (hh != 0u && mgr->host) (void)im_host_popup_close(mgr->host, (im_host_popup_handle)hh);
-            }
+            popup_drop(mgr, id);
             return false;
         }
-        cur = popup_find_index(mgr, id);
-        if (cur >= 0) mgr->stack[cur].peer_id = pid;
         if (desc->move_focus_in) {
             im_peer_id target = (desc->initial_focus_peer != IM_PEER_NONE &&
                                  im_peer_is_alive(mgr->peer_tree, desc->initial_focus_peer))
@@ -483,6 +481,9 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
             if (im_peer_set_focus(mgr->peer_tree, target) != IM_PEER_OK && target != pid) {
                 (void)im_peer_set_focus(mgr->peer_tree, pid);
             }
+            /* Whoever heard of the focus may have closed it, or taken its peer: nobody would hear of it then. */
+            if (popup_find_index(mgr, id) >= 0 && !im_peer_is_alive(mgr->peer_tree, pid)) popup_drop(mgr, id);
+            if (popup_find_index(mgr, id) < 0) return false;
         }
     }
     if (out_id) *out_id = id;

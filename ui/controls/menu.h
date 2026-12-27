@@ -68,6 +68,8 @@ typedef struct im_menu_options {
     /* Set when something else paints the ground of the menu, so that the presenter stays transparent. For a menu flyout, which
        lets its pop-up paint acrylic or the colour above, it says that the ground is always acrylic. */
     bool live_acrylic;
+    /* Wrap labels across multiple lines and keep row geometry inside max_width (takes precedence over keep_touch_minimum). */
+    bool wrap_labels;
 } im_menu_options;
 
 /* Rectangles are in unscrolled presenter coordinates. Absent parts are empty. */
@@ -95,7 +97,8 @@ typedef enum im_menu_action {
     IM_MENU_EXECUTE, IM_MENU_EXPAND, IM_MENU_COLLAPSE, IM_MENU_DISMISS, IM_MENU_FOCUS
 } im_menu_action;
 
-/* One presenter per level, at a stable address until callbacks return. Initialize to zero.
+/* One presenter per level, at a stable address until callbacks return. Initialize to zero. A listener that hears of its
+   peers while im_menu_create_peer or im_menu_sync_peers makes them may dismiss it and give its memory back at once.
    The caller owns the item array and count row records while open. */
 typedef struct im_menu im_menu;
 typedef bool (*im_menu_handler)(im_menu *menu, im_menu_action action, size_t index, IM_CONTEXT void *ctx);
@@ -113,7 +116,7 @@ struct im_menu {
     uint32_t pointer, due, delay_ms;
     uint64_t generation;
     int edge, pressed_key;
-    bool open, captured, secondary, panning, keyboard;
+    bool open, captured, secondary, panning, keyboard, scrolled;
 };
 
 /* Initialize a new presenter before its first use. */
@@ -135,7 +138,8 @@ bool im_menu_input(im_menu *menu, const im_input_event *event, im_fixed scale);
 /* Run pending hover or edge scrolling for the generation that scheduled it. */
 bool im_menu_tick(im_menu *menu, uint64_t generation, uint32_t now_ms);
 
-/* Move off a disabled command after refreshing a live menu, keeping focus inside the popup. */
+/* Move off a disabled command after the program changed the items of an open menu, keeping focus inside the popup. It tells the peers of the
+   change first, as im_menu_sync_peers does; false when that was refused. */
 bool im_menu_restore_selection(im_menu *menu);
 
 /* Activate or expand the selected entry through the same path as pointer and keyboard input. */
@@ -144,8 +148,12 @@ bool im_menu_activate(im_menu *menu, size_t index, bool secondary);
 /* Publish one Menu and its ordered MenuItem peers. All actions use the presenter. */
 im_peer_result im_menu_create_peer(im_menu *menu, im_peer_tree *tree, im_peer_id parent, im_peer_id *out);
 
-/* Update screen coordinates, enabled state and accessible labels after layout or scrolling. */
+/* Update screen coordinates, enabled state and accessible labels after layout or scrolling. Without memory for a label no row has moved and none
+   has another state; a label that was told is the one that the program gave, and the next call does the rest. */
 im_peer_result im_menu_sync_peers(im_menu *menu, im_fixed left, im_fixed top);
+
+/* Return the clipped interactive rectangle of a non-separator row in viewport coordinates, or false if offscreen. */
+bool im_menu_visible_row(const im_menu *menu, size_t index, im_rect *out);
 
 #ifdef __cplusplus
 }

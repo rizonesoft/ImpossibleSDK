@@ -130,7 +130,8 @@ typedef struct im_popup_entry {
     im_fixed host_scale;
 } im_popup_entry;
 
-/* Portable pop-up stack, light-dismiss controller, shared shadow cache, and Window peer bridge. */
+/* Portable pop-up stack, light-dismiss controller, shared shadow cache, and Window peer bridge.
+   Its storage stays until the call that a listener destroyed it in has returned. */
 typedef struct im_popup_manager {
     im_popup_entry stack[IM_POPUP_MAX_OPEN];
     uint32_t count;
@@ -159,7 +160,8 @@ void im_popup_mgr_set_host(im_popup_manager *mgr, const struct im_host *host);
 /* Synchronize manager state when the native host closes a pop-up externally (e.g. OS focus loss). */
 bool im_popup_mgr_on_host_closed(im_popup_manager *mgr, uint64_t host_popup_handle, im_popup_close_reason reason);
 
-/* Open a new pop-up (optionally nested under desc->parent_popup). Returns false if full or invalid. */
+/* Open a new pop-up (optionally nested under desc->parent_popup). Returns false if full or invalid, or when a listener of its
+   peer closed it again; nothing of it is left then, and out_id gets no id. */
 bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_t now_ms, im_popup_id *out_id);
 
 /* Close a pop-up and any nested descendants above it, returning focus as appropriate. */

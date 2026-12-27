@@ -969,7 +969,7 @@ class TestControlTextBox(unittest.TestCase):
     def test_a_client_walks_through_the_text(self):
         """By line, by place and by what is seen; it chooses in a read-only box, and not in a disabled one."""
         def reads(at, end=None):
-            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size".split()
+            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size side rtl".split()
             return dict(zip(keys, map(float, box.ask("reads", at, at + 1 if end is None else end).split())))
         with self.box("\n".join(f"line {n}" for n in range(20)), 200, 100, lines=1) as box:
             box.peer()
@@ -1005,6 +1005,59 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual((box.peer(2, 2, 5)["result"], box.peer()["chosen"], box.peer(1, text="x")["result"] != 0), (0, (2, 5), True))
             box("on")
             self.assertEqual((box.peer(2, 0, 1)["result"] != 0, box.peer()["chosen"]), (True, (2, 5)))
+
+    def test_a_client_is_told_at_which_side_the_lines_stand_and_how_they_are_read(self):
+        """At the side where they are painted: left, centre and right are 0, 1 and 2 for UI Automation, and both sides 3. A paragraph at another side is another run."""
+        hebrew = "\u05e9\u05dc"
+        for rtl, text, sides in ((0, "ab", (0, 1, 2, 3)), (0, hebrew, (2, 1, 2, 3)), (1, "ab", (0, 1, 0, 3)), (1, hebrew, (2, 1, 0, 3))):
+            for align, side in enumerate(sides):  # left, centre, right and both, as the program says it
+                with self.subTest(rtl=rtl, text=text, align=align), self.box("", 200) as box:
+                    box("rtl", rtl)("align", align)("set", text=text)("place", 200, 0, 100).peer()
+                    seen = box.ask("reads", 0, len(text.encode())).split()
+                    self.assertEqual((int(seen[-2]), int(seen[-5]), int(seen[-1])), (side, 1, text == hebrew))
+                    if side < 3:  # and there they are
+                        left = float(seen[5])
+                        self.assertEqual([left < 40, 40 < left < 120, left > 120].index(True), side)
+        for align in (0, 1):  # in the middle all stand alike, but the one of Hebrew is read the other way
+            with self.box("", 200, 100, lines=0) as box:
+                box("align", align)("set", text=f"ab\ncd\n{hebrew}\nef")("place", 200, 100, 100).peer()
+                seen = box.ask("reads", 0, 1).split()
+                self.assertEqual((int(seen[-5]), int(seen[-4])), (3, 6))
+
+    def test_what_a_client_selects_is_what_it_saw(self):
+        """Its places are of the text with what is composed. Less of that can go in than was shown: what stands behind it is selected still."""
+        for places, wants in (((6, 8), "cd"), ((7, 8), "d"), ((0, 2), "ab"), ((1, 7), "bwc"), ((2, 6), "w"), ((4, 5), ""), ((8, 8), "")):
+            with self.subTest(places), self.box("abcd") as box:
+                box("most", 5)("select", 2, 2)("compose", 4, 0, 1, "wxyz")
+                self.assertEqual(box.peer(2, *places)["result"], 0)
+                box("time", 0)
+                self.assertEqual((box.text, box.chosen), ("abwcd", wants))
+
+    def test_what_is_composed_is_not_lost_without_memory(self):
+        """Whatever interrupts it: nothing has happened, it is shown still, the client hears that there was no memory, and the next time it goes in."""
+        def client(box):
+            said = box.peer(2, 0, 1)["result"]
+            box("time", 0)
+            return said
+        for name, do in (("client", client), ("program", lambda box: box("select", 0, 1)), ("key", lambda box: box.key("Home")), ("all", lambda box: box("do", 5))):
+            failed = 0
+            for room in range(1, 20):
+                with self.subTest(name, room=room), self.box("abcd") as box:
+                    box("select", 2, 2)("compose", 200, 0, 1, 200 * "x").peer()
+                    shown = box.peer()["value"]
+                    box("fail", room)
+                    said = do(box)
+                    box("fail", 0)
+                    if box.text != "abcd":
+                        self.assertEqual(box.text, "ab" + 200 * "x" + "cd")
+                        break
+                    failed += 1
+                    self.assertEqual(box.peer()["value"], shown)
+                    if name == "client":
+                        self.assertNotEqual(said, 0)
+                    do(box)
+                    self.assertEqual(box.text, "ab" + 200 * "x" + "cd")
+            self.assertTrue(failed, name)
 
     def test_a_refused_edit_is_told_once_with_its_reason(self):
         with self.box("abc") as box:
@@ -1087,7 +1140,7 @@ class TestControlTextBox(unittest.TestCase):
             seen = box.peer()
             self.assertEqual({key: seen[key] for key in ("is_edit", "on", "fixed", "name", "value", "chosen")},
                              {"is_edit": True, "on": True, "fixed": False, "name": "Header", "value": "ab", "chosen": (2, 2)})
-            self.assertEqual(seen["heard"].replace("p", ""), "vtsvts")
+            self.assertEqual(seen["heard"].replace("p", ""), "stvstv")
             texts = box("time", 16).texts
             seen = box.peer(1, text="one two")
             self.assertEqual((seen["result"], seen["value"]), (0, "one two"))
@@ -1111,19 +1164,97 @@ class TestControlTextBox(unittest.TestCase):
             box("lines", 1, 0)("most", 0)
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
+    def test_a_client_is_told_which_way_each_word_is_read(self):
+        """A run for each way: a Latin word in Hebrew, a number, and a line of each. The line end goes with its line."""
+        shalom = "\u05e9\u05dc\u05d5\u05dd"  # 8 bytes
+        for rtl, text, runs in ((0, "one two", "0-7:0"), (0, shalom, "0-8:1"), (1, "", "0-0:1"), (1, shalom + " abc", "0-9:1 9-12:0"), (0, f"a {shalom} b", "0-2:0 2-10:1 10-12:0"),
+                                (1, f"{shalom} 12 {shalom}", "0-9:1 9-11:0 11-20:1"), (0, f"ab\n{shalom}\ncd", "0-3:0 3-12:1 12-14:0"), (0, f"a {shalom} 12 b", "0-2:0 2-11:1 11-15:0")):
+            with self.subTest(text=text, rtl=rtl), self.box("", 420, 100, lines=1) as box:
+                box("rtl", rtl)("set", text=text)("place", 420, 100, 100).peer()
+                counted, told, _version, *seen = box.ask("ways").split()
+                self.assertEqual((counted, told, " ".join(seen)), ("0", "0", runs))
+
+    def test_a_text_that_has_no_memory_for_its_place_makes_no_answer_up(self):
+        """After an edit that could not be laid out a client hears that memory is missing, at each question about places, and all is right again
+        with memory. A box that was never laid out has a look and no place."""
+        shalom = "\u05e9\u05dc\u05d5\u05dd"
+        new, runs, no_memory = f"{shalom} abc {shalom}", "0-9:1 9-12:0 12-21:1", 7
+        places = lambda box: [int(result) for result in box.ask("places").split()]
+        refused = 0
+        with self.box("", 420, 100, lines=1) as box:
+            box.peer()
+            for room in range(1, 60):
+                box("fail", 0)("set", text="one")("place", 420, 100, 100)
+                box("fail", room)("set", text=new)
+                stale = places(box)
+                counted, told, _version, *seen = box.ask("ways").split()
+                self.assertIn((told, " ".join(seen)), (("0", runs), ("0", "0-3:0"), (str(no_memory), "")), room)
+                if stale[0]:  # not laid out: no question gets an answer
+                    refused += 1
+                    self.assertEqual((stale, told), ([no_memory] * 5, str(no_memory)), room)
+                box("fail", 0)("set", text=new)
+                self.assertEqual((places(box), box.ask("ways").split()[3:]), ([0] * 5, runs.split()), room)
+            self.assertGreater(refused, 3)
+            # What is composed is put into the text for its place, and that needs memory before any line is made.
+            box("set", text="one two")("focus", 1)("compose", 1, 0, 1, "yy")
+            self.assertEqual(places(box), [0] * 5)
+            box("fail", 1)("place", 60, 100, 100)
+            self.assertEqual(places(box), [no_memory] * 5)
+            box("fail", 0)
+            self.assertEqual(places(box), [0] * 5)
+
+    def test_the_number_of_the_text_changes_with_it(self):
+        """And with nothing else: not with the caret, a choice, the focus or the size."""
+        with self.box("one two", 420) as box:
+            box("focus", 1).peer()
+            number = lambda: box.ask("ways").split()[2]
+            seen = [number()]
+            for change in (lambda: box.key("End").type("x"), lambda: box.key("Back"), lambda: box("compose", 1, 0, 1, "y"), lambda: box("compose", 1, 0, 1, "z"), lambda: box("compose"),
+                           lambda: box("compose", 1, 0, 1, "y")("commit", text="y"), lambda: box("set", text="four"), lambda: box.peer(1, text="five")):
+                change()
+                seen.append(number())
+                self.assertEqual(len(set(seen)), len(seen))
+            for rest in (lambda: box.key("Home"), lambda: box("select", 1, 3), lambda: box("place", 300, 0, 100), lambda: box("focus", 0)):
+                rest()
+                self.assertEqual(number(), seen[-1])
+
+    def test_what_a_client_selects_is_seen(self):
+        """A selection that a client makes is painted as the user's own: in one line, over several, scrolled, and from the right. Without one nothing of it is left."""
+        hebrew = "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd"
+        for name, text, more, ranges in (("a line", "one two three", {}, ((4, 7), (0, 13))), ("lines", "one two three four five six seven", {"width": 120, "height": 60, "lines": 1}, ((4, 18), (20, 33))),
+                                         ("from the right", hebrew, {"rtl": True}, ((4, 11), (0, 8)))):
+            with self.subTest(name), self.box("", more.get("width", 420), more.get("height", 0), more.get("lines")) as box:
+                if more.get("rtl"):
+                    box("rtl", 1)("place", 420, 0, 100)
+                box("set", text=text)("focus", 1)("time", 600)
+                seen = []
+                for a, b in ranges:
+                    box("select", a, b)("time", 600)
+                    own, down = box.picture(self.file), box.down
+                    box("select", 0, 0)("time", 600)
+                    none = box.picture(self.file)
+                    self.assertEqual(box.peer(2, a, b)["result"], 0)
+                    box("time", 600)
+                    self.assertEqual((box.peer()["chosen"], box.down), ((a, b), down))
+                    self.assertTrue(box.picture(self.file) == own != none)
+                    self.assertEqual(box.peer(2, 0, 0)["result"], 0)
+                    self.assertTrue(box("time", 600).picture(self.file) == none)
+                    seen.append(own)
+                self.assertNotEqual(*seen)
+
     def test_a_client_hears_of_each_change_once(self):
-        """A value, a text and a choice, in that order, for a new text; a choice alone for another one; the focus when it comes; and nothing
+        """A choice, a text and a value, in that order as WinUI tells them, for a new text; a choice alone for another one; the focus when it comes; and nothing
         for what an input method only shows."""
-        what = {"a letter": (lambda box: box.type("y"), "vts"), "Back": (lambda box: box.key("Back"), "vts"), "Left": (lambda box: box.key("Left"), "s"),
+        what = {"a letter": (lambda box: box.type("y"), "stv"), "Back": (lambda box: box.key("Back"), "stv"), "Left": (lambda box: box.key("Left"), "s"),
                 "Shift and Home": (lambda box: box.key("Home", SHIFT), "s"), "a click": (lambda box: box.at("down", 40, 16).at("up", 40, 16), "s"),
                 "a drag": (lambda box: box.at("down", 30, 16).at("move", 60, 16).at("up", 60, 16), "ss"), "a finger": (lambda box: box.at("@down", 40, 16)("time", 32).at("@up", 40, 16), "s"),
-                "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "vts"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "vts"),
+                "the clear button": (lambda box: box.at("down", 404, 16).at("up", 404, 16), "stv"), "a drop": (lambda box: box("drop", 100 * 64, 56 * 64, 0, "dd"), "stv"),
                 "what is composed": (lambda box: box("compose", 1, 0, 1, "y"), "c"), "a cancel": (lambda box: box("compose", 1, 0, 1, "y")("compose"), "cc"),
-                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "cvds"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "cvds"),
+                "a commit": (lambda box: box("compose", 1, 0, 1, "y")("commit", text="y"), "csdv"), "a commit by leaving": (lambda box: box("compose", 1, 0, 1, "y")("focus", 0), "csdv"),
                 "leaving": (lambda box: box("focus", 0), ""), "coming back": (lambda box: box("focus", 0)("focus", 1), "f"),
-                "the text of the program": (lambda box: box("set", text="new"), "vts"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
+                "the text of the program": (lambda box: box("set", text="new"), "stv"), "the choice of the program": (lambda box: box("select", 0, 1), "s"),
                 "the same choice": (lambda box: box("select", 8, 8), ""), "a refused letter": (lambda box: box("no_digit", 1).type("1"), "ns")}
-        entries = {"Paste": ("vts", 0), "Undo": ("vts", 0), "Select All": ("s", 0), "Cut": ("vts", 1), "Copy": ("", 1), "Redo": ("vts", 2)}
+        entries = {"Paste": ("stv", 0), "Undo": ("stv", 0), "Select All": ("s", 0), "Cut": ("stv", 1), "Copy": ("", 1), "Redo": ("stv", 2)}
         for name, (do, hears) in what.items():
             with self.subTest(name), self.box("abc def") as box:
                 box("focus", 1).key("End").type("x").peer()

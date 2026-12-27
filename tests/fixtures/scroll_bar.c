@@ -468,6 +468,39 @@ static int contrast_track_and_thumb(void) {
         CHECK(square[80 * 200 + 0] == square[80 * 200 + 1] && square[80 * 200 + 11] == square[80 * 200 + 10]);
         im_scroll_bar_destroy(&b);
     }
+    /* Without a track the program's own ground is seen beside the thumb, and thumb and arrows stay as they are. A contrast theme keeps it. */
+    for (int contrast = 0; contrast < 2; ++contrast) {
+        static uint32_t with[200 * 200];
+        im_scroll_bar b;
+        im_scroll_bar_init(&b, contrast ? &hc : &light, false);
+        im_scroll_bar_set_range(&b, 0, D(300), D(100));
+        im_scroll_bar_set_value(&b, D(100));
+        im_scroll_bar_set_mode(&b, IM_SCROLL_BAR_MOUSE_INDICATOR, 0);
+        im_scroll_bar_layout(&b, (im_rect){0, 0, D(12), D(160)}, IM_ONE);
+        im_scroll_bar_set_always_show(&b, true, 0);
+        im_surface s = {.pixels = with, .width = 200, .height = 200, .stride = 200, .scale = IM_ONE, .palette = contrast ? hc : light};
+        for (size_t i = 0; i < 200 * 200; ++i) with[i] = square[i] = 0xFF30A0C0u;
+        CHECK(im_scroll_bar_draw(&b, &s, heap, 2000));
+        s.pixels = square;
+        im_scroll_bar_set_clear_track(&b, true);
+        CHECK(im_scroll_bar_draw(&b, &s, heap, 2000));
+        im_rect r;
+        CHECK(im_scroll_bar_thumb_ink(&b, 2000, &r));
+        const int thumb = ((r.top + r.bottom) / 2 >> 16) * 200 + ((r.left + r.right) / 2 >> 16);
+        int arrow = 0, ground = 0;
+        for (int y = 0; y < 160; ++y)
+            for (int x = 0; x < 12; ++x) {
+                const uint32_t here = square[y * 200 + x];
+                if (here == 0xFF30A0C0u) ++ground;
+                else if (y < 12) ++arrow;
+            }
+        if (contrast) CHECK(!memcmp(with, square, sizeof with));
+        else CHECK(with[24 * 200 + 1] != 0xFF30A0C0u && ground > 12 * 160 / 3 && arrow > 0 && square[thumb] != 0xFF30A0C0u);
+        /* A press beside the thumb still goes on by a page. */
+        const im_fixed before = b.value;
+        CHECK(send(&b, IM_INPUT_POINTER_DOWN, 6, 140, 3000) && b.value > before);
+        im_scroll_bar_destroy(&b);
+    }
     /* HighContrast Collapsed thumb (2 px wide) uses elliptical rx=1, ry=3 corners. */
     {
         im_scroll_bar b;

@@ -1,5 +1,6 @@
 /* Impossible UI: compiled WinUI ToolTip control and ToolTipService timing/placement. Portable. */
 #include "tooltip.h"
+#include "../peer_internal.h"
 #include "../theme.h"
 
 static void tt_memzero(void *p, size_t n) {
@@ -83,12 +84,11 @@ static im_fixed tt_clamp_i32(int64_t v) {
     return (im_fixed)v;
 }
 
-static void tt_free_prev_help(im_tooltip *tt) {
-    if (tt && tt->prev_owner_help_heap) {
-        if (tt->alloc.free) tt->alloc.free(tt->alloc.ctx, tt->prev_owner_help_heap, tt->prev_owner_help_cap);
-        tt->prev_owner_help_heap = NULL;
-        tt->prev_owner_help_cap = 0u;
-    }
+/* The owner says its own text again. That needs no memory. Whoever hears of it may destroy the tip, so the caller took help out of it. */
+static void tt_help_give_back(im_tooltip_help help) {
+    if (!help.owned) return;
+    (void)im_peer_swap_help_text(help.tree, help.owner, &help.own); /* an owner that is gone leaves its text here */
+    im_peer_str_free(help.alloc, &help.own);
 }
 
 typedef struct tt_scratch_pool {
@@ -121,19 +121,11 @@ static void tt_scratch_free(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t si
     (void)ctx; (void)ptr; (void)size;
 }
 
+/* The tip still knows its owner: another text of the tip goes there again. */
 static void tt_restore_owner_help_text(im_tooltip *tt) {
-    if (!tt || !tt->owns_owner_help_text) return;
-    if (tt->peer_tree && tt->owner_peer_id != IM_PEER_NONE && im_peer_is_alive(tt->peer_tree, tt->owner_peer_id)) {
-        const char *prev = tt->prev_owner_help_heap ? tt->prev_owner_help_heap : tt->prev_owner_help;
-        im_peer_result rr = im_peer_set_help_text(tt->peer_tree, tt->owner_peer_id, prev, tt->prev_owner_help_len);
-        if (rr != IM_PEER_OK && rr != IM_PEER_ERR_REMOVED) {
-            return; /* Preserve saved HelpText for retry when restoration fails (e.g. OOM). */
-        }
-    }
-    tt_free_prev_help(tt);
-    tt->owns_owner_help_text = false;
-    tt->prev_owner_help_len = 0u;
-    tt->prev_owner_help[0] = '\0';
+    const im_tooltip_help before = tt->help;
+    tt->help = (im_tooltip_help){.tree = before.tree, .owner = before.owner};
+    tt_help_give_back(before);
 }
 
 const char *im_template_tooltip(void) {
@@ -238,12 +230,14 @@ void im_tooltip_destroy(im_tooltip *tt) {
         im_peer_id pid = tt->peer_id;
         tt->peer_tree = NULL;
         tt->peer_id = IM_PEER_NONE;
-        tt->owner_peer_id = IM_PEER_NONE;
+        tt->help.tree = NULL;
+        tt->help.owner = IM_PEER_NONE;
         (void)im_peer_remove(pt, pid);
     } else {
         tt->peer_tree = NULL;
         tt->peer_id = IM_PEER_NONE;
-        tt->owner_peer_id = IM_PEER_NONE;
+        tt->help.tree = NULL;
+        tt->help.owner = IM_PEER_NONE;
     }
     tt->is_open = false;
     tt->is_pending = false;
@@ -270,9 +264,9 @@ static void tt_apply_text_internal(im_tooltip *tt, const im_font *font, const ch
         if (tt->peer_id != IM_PEER_NONE && im_peer_is_alive(tt->peer_tree, tt->peer_id)) {
             (void)im_peer_set_content(tt->peer_tree, tt->peer_id, tt->text ? tt->text : "", tt->text_len);
         }
-        if (tt->owner_peer_id != IM_PEER_NONE && im_peer_is_alive(tt->peer_tree, tt->owner_peer_id)) {
+        if (tt->help.owner != IM_PEER_NONE && im_peer_is_alive(tt->help.tree, tt->help.owner)) {
             if (tt->text && tt->text_len > 0u) {
-                (void)tt_bind_owner_help_text(tt, tt->peer_tree, tt->owner_peer_id);
+                (void)tt_bind_owner_help_text(tt, tt->help.tree, tt->help.owner);
             } else {
                 tt_restore_owner_help_text(tt);
             }
@@ -744,74 +738,30 @@ void im_tooltip_paint(const im_tooltip *tt, im_surface *surface, uint32_t now_ms
 
 static void tt_peer_on_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
     im_tooltip *tt = (im_tooltip *)ctx;
-    if (tt && tt->peer_tree == tree && tt->peer_id == peer) {
-        tt_restore_owner_help_text(tt);
-        tt->peer_tree = NULL;
-        tt->peer_id = IM_PEER_NONE;
-        tt->owner_peer_id = IM_PEER_NONE;
-    }
+    if (!tt || tt->peer_tree != tree || tt->peer_id != peer) return;
+    const im_tooltip_help before = tt->help;
+    tt->peer_tree = NULL;
+    tt->peer_id = IM_PEER_NONE;
+    tt_memzero(&tt->help, sizeof(tt->help));
+    tt_help_give_back(before); /* last: a listener may destroy the tip */
 }
 
+/* The owner says the tip's text, and the one before it says its own again. The tip knows of both before anybody hears of either, who
+   may destroy the tip: the caller asks whether its peer is alive. A refusal tells nobody and leaves everything as it was. */
 static im_peer_result tt_bind_owner_help_text(im_tooltip *tt, im_peer_tree *tree, im_peer_id owner_peer) {
-    bool rebinding = (tt->peer_tree != tree || tt->owner_peer_id != owner_peer);
-    if (!tree || owner_peer == IM_PEER_NONE || !im_peer_is_alive(tree, owner_peer)) {
-        if (rebinding) tt_restore_owner_help_text(tt);
-        tt->owner_peer_id = owner_peer;
-        return IM_PEER_OK;
+    const bool there = tree && owner_peer != IM_PEER_NONE && im_peer_is_alive(tree, owner_peer), says = there && tt->text && tt->text_len > 0u;
+    const bool rebinding = tt->help.tree != tree || tt->help.owner != owner_peer;
+    if (!rebinding && (tt->help.owned || !there)) return says ? im_peer_set_help_text(tree, owner_peer, tt->text, tt->text_len) : IM_PEER_OK;
+    im_peer_str text = {0};
+    if (says) {
+        const im_peer_result r = im_peer_str_set(tree->alloc, &text, tt->text, tt->text_len, NULL);
+        if (r != IM_PEER_OK) return r;
     }
-    /* Prepare new owner's saved HelpText and apply tooltip text BEFORE dismantling any prior owner binding. */
-    char *new_heap = NULL;
-    size_t new_cap = 0u;
-    char new_inline[256];
-    new_inline[0] = '\0';
-    size_t new_len = 0u;
-    bool need_save = rebinding || !tt->owns_owner_help_text;
-    if (need_save) {
-        im_peer_info oinfo;
-        if (im_peer_get_info(tree, owner_peer, &oinfo) == IM_PEER_OK && oinfo.help_text && oinfo.help_text[0] != '\0') {
-            size_t full_len = 0u;
-            while (oinfo.help_text[full_len] != '\0') full_len++;
-            if (full_len < sizeof(new_inline)) {
-                for (size_t i = 0u; i < full_len; i++) new_inline[i] = oinfo.help_text[i];
-                new_inline[full_len] = '\0';
-                new_len = full_len;
-            } else if (tt->alloc.alloc) {
-                new_heap = (char *)tt->alloc.alloc(tt->alloc.ctx, full_len + 1u);
-                if (!new_heap) return IM_PEER_ERR_NO_MEMORY;
-                for (size_t i = 0u; i < full_len; i++) new_heap[i] = oinfo.help_text[i];
-                new_heap[full_len] = '\0';
-                new_cap = full_len + 1u;
-                new_len = full_len;
-            } else {
-                size_t cap = sizeof(new_inline) - 1u;
-                while (cap > 0u && (((unsigned char)oinfo.help_text[cap]) & 0xC0u) == 0x80u) cap--;
-                for (size_t i = 0u; i < cap; i++) new_inline[i] = oinfo.help_text[i];
-                new_inline[cap] = '\0';
-                new_len = cap;
-            }
-        }
-    }
-    if (tt->text && tt->text_len > 0u) {
-        im_peer_result hr = im_peer_set_help_text(tree, owner_peer, tt->text, tt->text_len);
-        if (hr != IM_PEER_OK) {
-            if (new_heap && tt->alloc.free) tt->alloc.free(tt->alloc.ctx, new_heap, new_cap);
-            return hr;
-        }
-    }
-    if (rebinding) tt_restore_owner_help_text(tt);
-    tt->owner_peer_id = owner_peer;
-    if (need_save) {
-        tt_free_prev_help(tt);
-        tt->prev_owner_help_heap = new_heap;
-        tt->prev_owner_help_cap = new_cap;
-        tt->prev_owner_help_len = new_len;
-        if (!new_heap) {
-            for (size_t i = 0u; i <= new_len && i < sizeof(tt->prev_owner_help); i++) tt->prev_owner_help[i] = new_inline[i];
-        }
-    }
-    if (tt->text && tt->text_len > 0u) {
-        tt->owns_owner_help_text = true;
-    }
+    const im_tooltip_help before = tt->help;
+    tt->help = (im_tooltip_help){.tree = tree, .owner = owner_peer, .owned = says, .own = text};
+    if (tree) tt->help.alloc = tree->alloc;
+    if (says) (void)im_peer_swap_help_text(tree, owner_peer, &tt->help.own);
+    tt_help_give_back(before);
     return IM_PEER_OK;
 }
 
@@ -820,16 +770,21 @@ im_peer_result im_tooltip_create_peer(im_tooltip *tt, im_peer_tree *tree, im_pee
     if (!tt || !tree || !out_id) return IM_PEER_ERR_INVALID;
     *out_id = IM_PEER_NONE;
     im_peer_tree *old_tree = NULL;
-    im_peer_id old_id = IM_PEER_NONE;
+    im_peer_id id = IM_PEER_NONE, old_id = IM_PEER_NONE;
+    im_peer_result r;
     if (tt->peer_tree && tt->peer_id != IM_PEER_NONE && im_peer_is_alive(tt->peer_tree, tt->peer_id)) {
         if (tt->peer_tree == tree) {
-            im_peer_result hr = tt_bind_owner_help_text(tt, tree, owner_peer);
-            if (hr != IM_PEER_OK) return hr;
-            *out_id = tt->peer_id;
+            id = tt->peer_id;
+            r = tt_bind_owner_help_text(tt, tree, owner_peer);
+            if (r != IM_PEER_OK) return r;
+            if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
+            *out_id = id;
             return IM_PEER_OK;
         }
         old_tree = tt->peer_tree;
         old_id = tt->peer_id;
+        /* The one before is on its own from here: a listener of the new one may destroy the tip. */
+        (void)im_peer_set_patterns(old_tree, old_id, IM_PAT_NONE, NULL, NULL);
     }
     im_peer_desc desc;
     tt_memzero(&desc, sizeof(desc));
@@ -846,27 +801,18 @@ im_peer_result im_tooltip_create_peer(im_tooltip *tt, im_peer_tree *tree, im_pee
     }
     desc.on_removed = tt_peer_on_removed;
     desc.pattern_ctx = tt;
-    im_peer_id id = IM_PEER_NONE;
-    im_peer_result r = im_peer_create(tree, parent, &desc, &id);
-    if (r != IM_PEER_OK) return r;
-    /* Bind new owner HelpText BEFORE replacing tt->peer_tree so cross-tree rebinding restores the OLD tree's owner. */
-    im_peer_result hr = tt_bind_owner_help_text(tt, tree, owner_peer);
-    if (hr != IM_PEER_OK) {
+    desc.owner_tree = &tt->peer_tree; /* set before a listener hears of it, which may end the tip */
+    desc.owner_id = &tt->peer_id;
+    r = im_peer_create(tree, parent, &desc, &id);
+    if (r == IM_PEER_OK && (r = tt_bind_owner_help_text(tt, tree, owner_peer)) != IM_PEER_OK) {
+        tt->peer_tree = old_tree;
+        tt->peer_id = old_id;
         (void)im_peer_remove(tree, id);
-        return hr;
     }
-    tt->peer_tree = tree;
-    tt->peer_id = id;
-    if (old_tree && old_id != IM_PEER_NONE) {
-        (void)im_peer_remove(old_tree, old_id);
-        if (!im_peer_is_alive(tree, id)) {
-            if (tt->peer_tree == tree && tt->peer_id == id) {
-                tt->peer_tree = NULL;
-                tt->peer_id = IM_PEER_NONE;
-            }
-            return IM_PEER_ERR_REMOVED;
-        }
-    }
+    if (old_tree && (r == IM_PEER_OK || r == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old_id);
+    else if (old_tree) (void)im_peer_set_patterns(old_tree, old_id, IM_PAT_NONE, NULL, tt); /* it stays */
+    if (r != IM_PEER_OK) return r;
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the tip may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

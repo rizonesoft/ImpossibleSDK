@@ -28,6 +28,15 @@ static im_peer_result invoke(im_peer_tree *tree, im_peer_id peer, void *ctx) {
     return IM_PEER_ERR_REMOVED;
 }
 
+/* Whether its window and each button that it has are still in the tree: whoever hears of one may take another away. */
+static bool stands_whole(const im_content_dialog *d, im_peer_tree *tree) {
+    for (unsigned i=0;i<3;++i) {
+        const char *label=d->options.buttons[i].label;
+        if (label && *label && !im_peer_is_alive(tree,d->actions[i])) return false;
+    }
+    return im_peer_is_alive(tree,d->peer);
+}
+
 bool im_content_dialog_create_peer(im_content_dialog *d) {
     if (!d || !d->owner || !d->tree || !d->peer) return false;
     im_peer_tree *tree=d->tree;
@@ -46,16 +55,17 @@ bool im_content_dialog_create_peer(im_content_dialog *d) {
         if (generation!=d->generation) return false;
         im_peer_desc action={.role=IM_ROLE_BUTTON,.class_name="Button",.inventory_id="controls:Button",
             .explicit_name=label,.bounds=d->layout.buttons[i],.pattern_mask=IM_PAT_INVOKE,.pattern_ctx=d,
-            .pattern_ops=&ops,.state_flags=IM_PEER_STATE_CONTROL_ELEMENT|IM_PEER_STATE_CONTENT_ELEMENT|
+            .pattern_ops=&ops,.owner_id=&d->actions[i],.state_flags=IM_PEER_STATE_CONTROL_ELEMENT|IM_PEER_STATE_CONTENT_ELEMENT|
                 (enabled ? IM_PEER_STATE_ENABLED|IM_PEER_STATE_KEYBOARD_FOCUSABLE : 0)};
         im_peer_id child;
         if (im_peer_create(tree,d->peer,&action,&child)!=IM_PEER_OK || generation!=d->generation) return false;
-        d->actions[i]=child;
         char encoded[4];
         size_t n=access_key_utf8(d->options.buttons[i].access_key,encoded);
         if (n && (im_peer_set_access_key(tree,child,encoded,n)!=IM_PEER_OK || generation!=d->generation)) return false;
     }
-    return d->focus>=IM_DIALOG_CONTENT || im_peer_set_focus(tree,d->actions[d->focus])==IM_PEER_OK;
+    /* Whoever hears of the focus may end the dialog, or take a part of it away. */
+    if (d->focus<IM_DIALOG_CONTENT && (im_peer_set_focus(tree,d->actions[d->focus])!=IM_PEER_OK || generation!=d->generation)) return false;
+    return stands_whole(d,tree);
 }
 
 static im_fixed clamp(int64_t value, im_fixed low, im_fixed high) {

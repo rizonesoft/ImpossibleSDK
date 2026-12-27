@@ -146,7 +146,7 @@ public partial class App : Application
         bool contrastFourProbe = false;
         int scrollTrace = 0;
         bool barTrace = false;
-        int calendarTrace = 0, textTrace = 0, editTrace = 0, numberTrace = 0, navTrace = 0;
+        int calendarTrace = 0, textTrace = 0, editTrace = 0, numberTrace = 0, navTrace = 0, readerTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -185,6 +185,10 @@ public partial class App : Application
             else if (cli[i] == "--nav-trace" && i + 1 < cli.Length)
             {
                 navTrace = int.Parse(cli[++i]);
+            }
+            else if (cli[i] == "--reader-trace" && i + 1 < cli.Length)
+            {
+                readerTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -231,6 +235,10 @@ public partial class App : Application
             else if (navTrace > 0)
             {
                 await NavTrace.RunAsync(window, canvas, folder, navTrace);
+            }
+            else if (readerTrace > 0)
+            {
+                await ReaderTrace.RunAsync(window, canvas, folder, readerTrace);
             }
             else if (contrastFourProbe)
             {

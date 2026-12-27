@@ -1,0 +1,151 @@
+# What tests/fixtures/text_reader.c asks a text box, and the keys that it presses. reference/reader_trace.json holds what a real TextBox answered.
+box words
+says
+walk character
+walk word
+back word
+each word
+hop word 1
+hop word -2
+hop character 3
+walk format
+walk line
+walk paragraph
+walk page
+walk document
+each document
+attributes
+attributes 4 9
+rects
+rects 0 9
+rects 4 4
+rects 26 40
+points 30 11
+find first exact fox
+find last exact e
+find first exact FOX
+find first any FOX
+find last any THE
+find first exact nothing like it
+selection
+caret
+visible
+focus
+caret
+select 4 9
+selection
+caret
+key Right
+key Shift+Left
+key Ctrl+Left
+key Ctrl+Shift+Right
+key Home
+key End
+selection
+type a
+key Back
+type hi
+key Ctrl+Z
+key Home
+key Delete
+key Ctrl+A
+select 0 0
+select 9 9
+select 4 9
+key Delete
+value A new text
+value A new text
+says
+selection
+show 0 2
+box lines
+says
+walk line
+back line
+each line
+hop line 1
+hop line -1
+walk paragraph
+back paragraph
+each paragraph
+hop paragraph 2
+walk word
+back word
+walk page
+hop page 1
+each page
+rects
+rects 10 40
+rects 16 17
+points 40 9
+visible
+focus
+key Down
+key Down
+key End
+key Ctrl+Down
+key Ctrl+End
+visible
+key Enter
+type b
+key Up
+key Shift+Home
+key Back
+show 0 1
+visible
+show 90 95
+visible
+selection
+box empty
+says
+walk character
+walk word
+walk line
+walk paragraph
+walk document
+back character
+attributes
+rects
+selection
+visible
+caret
+focus
+caret
+type one
+key Ctrl+Left
+key Shift+End
+key Back
+box fixed
+says
+attributes
+focus
+key Right
+key Shift+Right
+key Delete
+type x
+value Not here
+box secret
+says
+walk character
+selection
+caret
+rects
+focus
+type a
+key Back
+box right
+says
+walk character
+walk word
+rects
+rects 0 4
+rects 5 8
+points 30 11
+attributes
+focus
+key Left
+key Left
+key Right
+key End
+selection
+caret

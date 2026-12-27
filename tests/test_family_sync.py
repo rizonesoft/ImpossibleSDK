@@ -98,8 +98,9 @@ class Map(unittest.TestCase):
         self.assertEqual(family.unread_sites(), [])
         for at, row in enumerate(real["rows"]):
             if row["kind"] == "live":
+                other = next(m["repository"].rsplit("/", 1)[-1] for m in real["members"] if m["repository"] and m["repository"].rsplit("/", 1)[-1] != row["consumer"])
                 rest = real["rows"][:at] + real["rows"][at + 1:]
-                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": "Sudoku", "consumer": "Sudoku"}]):
+                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": other, "consumer": other}]):
                     family.data = {**real, "rows": [*rest, *more]}
                     self.assertEqual(family_sync.check_rows(family.data), [])  # nothing else stops it
                     ((name, site, why),) = family.unread_sites()
@@ -109,10 +110,11 @@ class Map(unittest.TestCase):
     def test_a_website_has_one_row_whoever_it_is_compared_with(self):
         real = family_sync.load()
         row = next(r for r in real["rows"] if r["kind"] == "live")
-        for second in (row, {**row, "owner": "Sudoku", "consumer": "Sudoku"}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
+        other = next(m["repository"].rsplit("/", 1)[-1] for m in real["members"] if m["repository"] and m["repository"].rsplit("/", 1)[-1] != row["consumer"])
+        for second in (row, {**row, "owner": other, "consumer": other}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
             data = {**real, "rows": [*real["rows"], second]}
             self.assertTrue(any("has a row already" in fault or "is no path" in fault for fault in family_sync.check_rows(data)), second)
-        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": "Sudoku", "consumer": "Sudoku"}]}, beside=None)
+        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": other, "consumer": other}]}, beside=None)
         ((name, site, why),) = family.unread_sites()  # a map that nobody checked says it too
         self.assertEqual((name, site), (row["consumer"], row["to"]))
         self.assertIn(f"only that of {name} is right", why)
@@ -1490,6 +1492,40 @@ class Docs(Case):
             with self.subTest(source):
                 self.commit("Taker", {"tools/run.py": source + "\n", "docs/guide/a.md": self.GUIDE.replace("--fast", "--slow").replace("reviewed=2026-12-20", "reviewed=2026-12-23")})
                 self.assertEqual("tools/run.py has no --slow" in self.one()[1], not takes)
+
+
+class Prove(unittest.TestCase):
+    def test_failure_line_skips_passing_docstrings_that_mention_error(self):
+        import program_repair
+        cases = (
+            (
+                "test_refused ... a file that stays refused is still an error. ... ok\n"
+                "ERROR handling is verified in unit setup ... ok\n"
+                "warning: earlier error budget note before failure header\n"
+                "FAIL: test_window (tests.test_measure.Screen)\n"
+                "----------------------------------------------------------------------\n"
+                "AssertionError: size mismatch\n"
+                "Ran 12 tests in 3.000s\n"
+                "FAILED (failures=1)\n",
+                "",
+                "FAIL: test_window (tests.test_measure.Screen)",
+            ),
+            (
+                "test_refused ... a file that stays refused is still an error. ... ok\n"
+                "test_skip ... error handling not tested ... skipped 'no display'\n",
+                "error: linker exited with status 1\n"
+                "ninja: build stopped: subcommand failed.\n",
+                "error: linker exited with status 1",
+            ),
+        )
+        for stdout, stderr, expected in cases:
+            with self.subTest(expected=expected):
+                with mock.patch.object(program_repair, "_run_tree", return_value=(1, stdout, stderr)):
+                    with self.assertRaises(RuntimeError) as caught:
+                        family_sync.prove(["python", "build.py"], ROOT, "pin.json")
+                self.assertIn(expected, str(caught.exception))
+                self.assertNotIn("stays refused is still an error", str(caught.exception))
+                self.assertNotIn("ERROR handling is verified", str(caught.exception))
 
 
 if __name__ == "__main__":

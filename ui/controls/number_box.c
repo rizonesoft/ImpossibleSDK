@@ -2,6 +2,7 @@
 #include "number_box.h"
 #include "../icon.h"
 #include "../material.h"
+#include "../peer_internal.h"
 #include "../theme.h"
 
 #define DIP(n) ((im_fixed)((n) * IM_ONE))
@@ -227,9 +228,12 @@ static void place(im_number_box *nb) {
     }
     nb->parts = p;
     if (!has_peer(nb)) return;
-    (void)im_peer_set_bounds(nb->peer_tree, nb->peer_id, nb->text.bounds);
-    if (nb->up.peer_tree) (void)im_peer_set_bounds(nb->up.peer_tree, nb->up.peer_id, p.up);
-    if (nb->down.peer_tree) (void)im_peer_set_bounds(nb->down.peer_tree, nb->down.peer_id, p.down);
+    /* Whoever hears of one may end the box, and its peers go with it. */
+    im_peer_tree *tree = nb->peer_tree, *up = nb->up.peer_tree, *down = nb->down.peer_tree;
+    const im_peer_id id = nb->peer_id, first = nb->up.peer_id, second = nb->down.peer_id;
+    (void)im_peer_set_bounds(tree, id, nb->text.bounds);
+    if (up) (void)im_peer_set_bounds(up, first, p.up);
+    if (down) (void)im_peer_set_bounds(down, second, p.down);
 }
 
 /* OnNumberBoxGotFocus and OnNumberBoxLostFocus, once the text has it or not. False when the box is gone. */
@@ -372,7 +376,7 @@ static bool on_key(im_number_box *nb, const im_input_event *ev, uint32_t now_ms,
     return true;
 }
 
-static void name_text(im_number_box *nb);
+static im_peer_result name_text(im_number_box *nb);
 
 static bool on_event(im_number_box *nb, const im_input_event *ev, im_focus_manager *focus, const guard *g, uint32_t now_ms, bool *repaint) {
     if (is_owed(nb)) {
@@ -547,19 +551,24 @@ static size_t put(char *to, size_t at, const char *s) {
 }
 
 /* ReevaluateForwardedUIAProperties: the text is named by the box and says the limits. */
-static void name_text(im_number_box *nb) {
+static im_peer_result name_text(im_number_box *nb) {
+    if (!has_peer(nb) || nb->text.peer_tree != nb->peer_tree) return IM_PEER_OK;
+    im_peer_tree *tree = nb->peer_tree;
+    const im_peer_id id = nb->peer_id, text = nb->text.peer_id;
+    im_peer_result said = im_peer_set_name(tree, id, nb->name ? nb->name : "", length(nb->name));
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* a listener may have ended the box */
+    const im_peer_result header = im_peer_set_header(tree, id, nb->text.header ? nb->text.header : "", length(nb->text.header));
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
+    if (said == IM_PEER_OK) said = header;
     const char *name = nb->name && nb->name[0] ? nb->name : nb->text.header;
-    if (!has_peer(nb) || nb->text.peer_tree != nb->peer_tree) return;
-    (void)im_peer_set_name(nb->peer_tree, nb->peer_id, nb->name ? nb->name : "", length(nb->name));
-    (void)im_peer_set_header(nb->peer_tree, nb->peer_id, nb->text.header ? nb->text.header : "", length(nb->text.header));
     if (!name || !name[0]) {
-        (void)im_peer_set_name(nb->peer_tree, nb->text.peer_id, "", 0u);
-        return;
+        (void)im_peer_set_name(tree, text, "", 0u);
+        return im_peer_is_alive(tree, id) ? said : IM_PEER_ERR_REMOVED;
     }
     const im_allocator a = nb->text.alloc;
     const size_t cap = length(name) + length(nb->minimum_label) + length(nb->maximum_label) + 2u * IM_NUMBER_TEXT_BYTES + 5u;
     char *all = a.alloc(a.ctx, cap);
-    if (!all) return;
+    if (!all) return IM_PEER_ERR_NO_MEMORY;
     im_number_format format;
     (void)im_host_number_format(nb->text.host, &format);
     size_t n = put(all, 0u, name);
@@ -571,23 +580,73 @@ static void name_text(im_number_box *nb) {
         all[n++] = ' ';
         n += im_number_write(limit, &nb->look, &format, all + n, cap - n);
     }
-    (void)im_peer_set_name(nb->peer_tree, nb->text.peer_id, all, n);
+    const im_peer_result named = im_peer_set_name(tree, text, all, n);
     a.free(a.ctx, all, cap);
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
+    return said == IM_PEER_OK ? named : said;
 }
 
 /* The inline buttons have peers. Those of the pop-up have none, as WinUI hides them from a screen reader: the keys do the same. */
-static void tell_buttons(im_number_box *nb) {
+static im_peer_result tell_buttons(im_number_box *nb) {
     im_peer_id id;
+    im_peer_result all = IM_PEER_OK;
+    im_peer_tree *tree = has_peer(nb) ? nb->peer_tree : NULL;
+    const im_peer_id own = nb->peer_id;
     for (int i = 0; i < 2; i++) {
+        if (tree && !im_peer_is_alive(tree, own)) return IM_PEER_ERR_REMOVED; /* a listener may have ended the box */
         im_button *btn = i ? &nb->down : &nb->up;
-        if (has_peer(nb) && nb->buttons == IM_NUMBER_BUTTONS_INLINE) {
-            if (im_button_create_peer(btn, nb->peer_tree, nb->peer_id, &id) != IM_PEER_OK) continue;
+        if (tree && nb->buttons == IM_NUMBER_BUTTONS_INLINE) {
+            const im_peer_result made = im_button_create_peer(btn, tree, own, &id);
+            if (made != IM_PEER_OK) {
+                all = made;
+                continue;
+            }
             im_peer_info info;
-            if (im_peer_get_info(nb->peer_tree, id, &info) == IM_PEER_OK)
-                (void)im_peer_set_state_flags(nb->peer_tree, id, info.state_flags & ~(uint32_t)IM_PEER_STATE_KEYBOARD_FOCUSABLE);
+            if (im_peer_get_info(tree, id, &info) == IM_PEER_OK)
+                (void)im_peer_set_state_flags(tree, id, info.state_flags & ~(uint32_t)IM_PEER_STATE_KEYBOARD_FOCUSABLE);
         } else if (btn->peer_tree && btn->peer_id != IM_PEER_NONE) {
             (void)im_peer_remove(btn->peer_tree, btn->peer_id);
         }
+    }
+    return tree && !im_peer_is_alive(tree, own) ? IM_PEER_ERR_REMOVED : all;
+}
+
+/* The peers of the box and its parts in the tree that it leaves. They say nothing from here: a listener in the new tree may end the box. */
+typedef struct held_peers {
+    im_peer_tree *tree;
+    struct { im_peer_id id; im_peer_voice voice; } of[4]; /* the box, its text and its two buttons */
+} held_peers;
+
+static void each_peer(im_number_box *nb, im_peer_tree **trees[4], im_peer_id *ids[4]) {
+    trees[0] = &nb->peer_tree, ids[0] = &nb->peer_id;
+    trees[1] = &nb->text.peer_tree, ids[1] = &nb->text.peer_id;
+    trees[2] = &nb->up.peer_tree, ids[2] = &nb->up.peer_id;
+    trees[3] = &nb->down.peer_tree, ids[3] = &nb->down.peer_id;
+}
+
+static held_peers hold_peers(im_number_box *nb) {
+    held_peers held = {.tree = nb->peer_tree};
+    im_peer_tree **trees[4];
+    im_peer_id *ids[4];
+    each_peer(nb, trees, ids);
+    for (int i = 0; i < 4; i++) {
+        if (*trees[i] != held.tree || im_peer_mute(held.tree, *ids[i], &held.of[i].voice) != IM_PEER_OK) continue;
+        held.of[i].id = *ids[i];
+        *trees[i] = NULL;
+        *ids[i] = IM_PEER_NONE;
+    }
+    return held;
+}
+
+/* The new peers did not come about and nobody ended the box: the old ones answer for it as before. */
+static void put_back(im_number_box *nb, const held_peers *held) {
+    im_peer_tree **trees[4];
+    im_peer_id *ids[4];
+    each_peer(nb, trees, ids);
+    for (int i = 0; i < 4; i++) {
+        if (im_peer_unmute(held->tree, held->of[i].id, &held->of[i].voice) != IM_PEER_OK) continue;
+        *trees[i] = held->tree;
+        *ids[i] = held->of[i].id;
     }
 }
 
@@ -634,23 +693,27 @@ im_peer_result im_number_box_create_peer(im_number_box *nb, im_peer_tree *tree, 
         .bounds = nb->text.bounds, .inventory_id = IM_NUMBER_BOX_INVENTORY_ID, .class_name = "Microsoft.UI.Xaml.Controls.NumberBox",
         .header_text = nb->text.header, .header_text_len = length(nb->text.header),
         .pattern_mask = IM_PAT_RANGE_VALUE, .pattern_ops = &PEER_OPS, .pattern_ctx = nb, .on_removed = peer_removed,
+        .owner_tree = &nb->peer_tree, .owner_id = &nb->peer_id, /* set before a listener hears of it, which may end the box */
     };
+    held_peers held = {0};
+    if (has_peer(nb)) held = hold_peers(nb);
     im_peer_id id = IM_PEER_NONE, inner = IM_PEER_NONE;
     im_peer_result result = im_peer_create(tree, parent, &desc, &id);
-    if (result != IM_PEER_OK) return result;
-    if (has_peer(nb)) (void)im_peer_remove(nb->peer_tree, nb->peer_id);
-    nb->peer_tree = tree;
-    nb->peer_id = id;
-    result = im_text_box_create_peer(&nb->text, tree, id, &inner);
-    if (result != IM_PEER_OK) {
-        (void)im_peer_remove(tree, id);
-        return result;
+    if (result == IM_PEER_OK) {
+        /* Whoever hears of any of this may end the box, and the peer goes with it. All of it is there in the end, or nothing. */
+        result = im_text_box_create_peer(&nb->text, tree, id, &inner);
+        if (result == IM_PEER_OK) result = name_text(nb);
+        if (result == IM_PEER_OK) result = tell_buttons(nb);
+        if (result == IM_PEER_OK) place(nb);
+        if (!im_peer_is_alive(tree, id)) result = IM_PEER_ERR_REMOVED;
     }
-    name_text(nb);
-    tell_buttons(nb);
-    place(nb);
-    *out_id = id;
-    return IM_PEER_OK;
+    const bool stays = result != IM_PEER_OK && result != IM_PEER_ERR_REMOVED;
+    if (stays && held.tree) put_back(nb, &held); /* before anybody hears that the new ones go */
+    if (result != IM_PEER_OK && id != IM_PEER_NONE && im_peer_is_alive(tree, id)) (void)im_peer_remove(tree, id);
+    if (!stays && held.tree) (void)im_peer_remove(held.tree, held.of[0].id);
+    if (result == IM_PEER_OK && !im_peer_is_alive(tree, id)) result = IM_PEER_ERR_REMOVED;
+    if (result == IM_PEER_OK) *out_id = id;
+    return result;
 }
 
 int im_number_box_activate(im_number_box *ctl) {

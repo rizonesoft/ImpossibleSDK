@@ -145,6 +145,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 ("client-full", "UIA_CLIENT_FULL_OK"),
                 ("lifetime-stress", "UIA_LIFETIME_STRESS_OK"),
                 ("fault-injection", "UIA_FAULT_INJECTION_OK"),
+                ("text", "UIA_TEXT_OK"),
             ):
                 r = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(r.returncode, 0, f"mode={mode} failed rc={r.returncode}: {r.stdout}{r.stderr}")
@@ -206,8 +207,8 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "break_text_password_check",
                 "uia_text.c",
                 src_txt,
-                "    if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {\n        return E_ACCESSDENIED;\n    }",
-                "    if (false) {\n        return E_ACCESSDENIED;\n    }",
+                "    if (((info.state_flags | info.effective_state_flags) & IM_PEER_STATE_PASSWORD) != 0u) {",
+                "    if (false) {",
                 "client-full",
             ),
             (
@@ -222,14 +223,8 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "break_text_word_trailing_space",
                 "uia_text.c",
                 src_txt,
-                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n"
-                "            while (cur < len) {\n"
-                "                uint32_t n2 = cur;\n"
-                "                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);\n"
-                "                if (!is_horiz_space(c2)) break;\n"
-                "                cur = n2;\n"
-                "            }",
-                "            /* planted fault: drop trailing spaces */",
+                "    *out_e = to;",
+                "    *out_e = to; while (*out_e > pos + 1u && s[*out_e - 1u] == ' ') --*out_e; /* planted fault: drop trailing spaces */",
                 "client-full",
             ),
             (
@@ -240,6 +235,13 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "        if (true) {",
                 "client-full",
             ),
+            ("look_for_all_words_at_each_step", "uia_text.c", src_txt, "    if (!d->starts) {\n", "    txt_free(d->starts);\n    d->starts = NULL;\n    if (true) {\n", "text"),
+            ("read_the_whole_text_at_each_step", "uia_text.c", src_txt, "    if (out->lasts && b->kept.text &&", "    if (false &&", "text"),
+            ("take_the_words_of_another_text", "uia_text.c", src_txt, "b->kept.version == out->version", "true", "text"),
+            ("keep_old_places_in_a_range", "uia_text.c", src_txt, "    out->end = clamp_char_boundary(doc, len, r->end);\n", "    out->end = r->end;\n", "text"),
+            ("cut_an_emoji_at_the_limit", "uia_text.c", src_txt, "            if (keep && full[keep - 1u] >= 0xD800 && full[keep - 1u] <= 0xDBFF) keep--;", "", "text"),
+            ("keep_the_text_that_was_read", "uia_text.c", src_txt, "    if (out->end < out->start) out->end = out->start;\n    give_back(b, prov->peer_id, &d);\n", "    if (out->end < out->start) out->end = out->start;\n", "text"),
+            ("keep_what_a_refused_question_read", "uia_text.c", src_txt, "    if (FAILED(hr) && b->kept.turn != before) im_uia_forget_text(b);\n", "", "text"),
         ]
         for label, fname, orig_text, needle, repl, mode in mutations:
             with self.subTest(mutation=label):

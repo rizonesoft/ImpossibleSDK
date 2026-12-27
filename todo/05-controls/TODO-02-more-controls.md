@@ -54,7 +54,7 @@ title: "TODO-02 -- More Controls"
 | 23 | §23 | Pop-up and tooltip store polish | T01 §3, T01 §14 | [ ] |
 | 24 | §24 | WinUI flyout event timing in the live probe | T01 §3 | [x] |
 | 25 | §25 | Menu presenter fallback and opening focus | T01 §12 | [x] |
-| 26 | §26 | A control that a listener ends as its peer is made | T01 §6 | [ ] |
+| 26 | §26 | A control that a listener ends as its peer is made | T01 §6 | [x] |
 
 ## 1. Text block, rich text block and links
 
@@ -750,6 +750,7 @@ The gallery, the matrix, the screen reader and the speed budgets over everything
 - [ ] Walk every page and every dialog by keyboard, by touch and by a Windows screen reader client in `tests/test_gallery.py`. Done when: three scripts finish and their logs equal the recorded ones. Cheaper substitute: pointer.
 - [ ] Run the matrix with right to left, text at 225 percent and each contrast theme in `tests/test_state_matrix.py`. Done when: every cell passes. Cheaper substitute: light at 100 percent.
 - [ ] Measure opening a menu and scrolling a list of 100,000 rows in `tests/fixtures/bench_controls.c`. Done when: both stay in the budgets of `tests/budgets.json`. Cheaper substitute: primitives only.
+- [ ] Measure making and ending the automation peers of a page of 100 controls in `tests/fixtures/bench_controls.c`, and the same page of real WinUI in `reference/`. Done when: the median and the 95th percentile of both are written down on one machine, and the kit's stay in `tests/budgets.json`. From gap 4 of the completion review of §26. Cheaper substitute: the kit alone.
 - [ ] Find no item of the `docs/os-roadmap/08-graphics-ui` files without an answer by `tools/check_roadmap.py`. Done when: it exits 0. Cheaper substitute: a summary.
 - [ ] Commit: `controls: all accepted`
 
@@ -847,25 +848,41 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 
 ## 26. A control that a listener ends as its peer is made
 
-`im_peer_create` tells of a new peer before the control has its id. When a listener ends the control there, the peer stays in the tree and points at memory that is gone. The round of D05 T01 §6 found this on 2026-12-25 (`docs/reviews/05-controls/D05-T01-s6.md`, finding 3) and repaired it for the buttons with `owner_tree` and `owner_id` of `im_peer_desc`; twelve other calls have the same window.
+> **Started:** 2026-12-27T03:36:31Z
+
+`im_peer_create` tells of a new peer before the control has its id. When a listener ends the control there, the peer stays in the tree and points at memory that is gone. The round of D05 T01 §6 found this on 2026-12-25 (`docs/reviews/05-controls/D05-T01-s6.md`, finding 3) and repaired it for the buttons with `owner_tree` and `owner_id` of `im_peer_desc`; other calls have the same window.
+
+Corrected on 2026-12-27, before the build: `scroll_view.c`, `scroll_bar.c`, `calendar_view.c`, `navigation_view.c` and `info_badge.c` hand over the two fields by now. `number_box.c` and `ui/popup.c` have the same window and were not on the list. A row of `listview.c` is a peer whose id the list does not keep: it goes with the peer of the list. A control that moves from one tree to another has a second window, its old peer, whose callbacks still point at the control while the new one is made. 
+How long the memory of each has to last, and what the call says when a listener ended the thing meanwhile:
+
+- A control with a function `im_<control>_create_peer`, the menu's too: a listener may free it at once. The call gives `IM_PEER_ERR_REMOVED` and no id.
+- The content dialog: a listener may destroy it, and its memory lasts until `im_content_dialog_show` has returned, which then does not say `IM_DIALOG_OK`. No pop-up, no window of the host and no place of the dialog is left, and nobody was told that it opened. A client that presses a button of it at once has closed it.
+- The pop-up manager: a listener may close the pop-up or destroy the manager, whose memory lasts until `im_popup_mgr_open` has returned. It gives `false` and no id, and no window of the host is left. The same when a listener takes only the peer of the pop-up away: nobody would hear of it then.
+- A listener that takes only the peer away, or ends the whole tree, ends no control: the call says that the peer is gone, and the control takes a new peer in a fresh tree. Taking one part away is the same: a control has all its peers or none. The calendar and the navigation view, which make the peers of their many parts anew at each layout, have the missing one back then.
 
 **Phase:** 3
 **Needs:** none
 **Surface:** no
 
-**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A listener may end the control, its tree or a sibling while the peer is made. No files, links or network.
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. One thread. A listener may end the control and give its memory back, take its peer away, or end the tree, while the peer is made or while the one of another tree goes. No files, links or network.
 
 **Build order:**
 
-1. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
-2. End each control from a listener in one test. Done when: the test fails for each control whose fields are left out.
+1. End each control from a listener in one test. Done when: the test fails on `main` for each control that has the window.
+2. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
+3. Let the old peer of a control that changes trees go on by itself before the new one is made. Done when: the same test passes for a control that had a peer in another tree.
 
-- [ ] Hand over the two fields in `ui/controls/text_box.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `scroll_view.c`, `scroll_bar.c`, `title_bar.c` and `content_dialog.c`. Done when: `rg "im_peer_create\(" ui/controls` shows no call without them, or a comment says why it needs none. Cheaper substitute: the text box alone.
-- [ ] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`. Cheaper substitute: a check after the control's memory was read.
-- [ ] Hold it in one test over all controls, in `tests/fixtures/test_controls.c`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
-- [ ] Commit: `controls: a control that ends as its peer is made takes the peer along`
+- [x] Hand over the two fields in `ui/controls/text_box.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `number_box.c`, `title_bar.c`, `content_dialog.c` and in `ui/popup.c`. Done when: `tests/test_peer_ended.py` finds no call of `im_peer_create` in `ui/` without `owner_id`, but for those that the test names with their reason, and no call for the peer of a control itself without `owner_tree`; the calls for what stands below a peer share its tree and are named too. A left out `owner_tree` and a left out `owner_id` both fail. Cheaper substitute: the text box alone.
+- [x] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control and frees it at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`, for the peer itself and for each peer that the control makes below it; and when the listener only takes the peer away, or ends the tree, the call gives the same answer with no id and the control works in a fresh tree. Cheaper substitute: a check after the control's memory was read.
+- [x] Keep a control whole when it moves to another tree in the text box, list view, toggle, scroll view, tooltip and number box. Done when: the control works on with its new peer; with the old one, its patterns and the peers below it when any allocation of the new one is refused, the text inside a number box too, and the next attempt succeeds; and is gone from both trees when a listener of either ends it. The help that a tooltip lends its owner is right in both trees after each of these, also when a listener ends the tooltip as that help changes. Cheaper substitute: refuse a second tree.
+- [x] Hold what a manager shows to the same in `ui/popup.c`, `ui/controls/content_dialog.c` and their headers. Done when: a pop-up and a dialog that a listener closes or destroys at any event of their making leave no id, no window of the host, no taken place and no word that they opened. Cheaper substitute: the peers alone.
+- [x] Hold it in one test over all controls, `tests/fixtures/peer_ended.c` with `tests/test_peer_ended.py`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
+- [x] Commit: `controls: a control that ends as its peer is made takes the peer along`
 
-**Test checkpoint:** The kit's fixtures with address sanitizer, and `python3 tools/check_control.py --all`.
+**Test checkpoint:** `tests.test_peer_ended` with address sanitizer where the host has it, and `python3 tools/check_control.py --all`.
+
+> **Verified:** 2026-12-27 | §26 | 2a204d73dc18d13201b023c622ab52891707b81f
+> **Review:** `docs/reviews/d05-t02-s26.json`
 
 ## Verification
 

@@ -660,20 +660,45 @@ int main(int argc, char **argv) {
             fflush(stdout);
             free(text);
             continue;
+        } else if (!strcmp(word, "ways")) {
+            /* The number of the text, and its runs with the way that each is read. */
+            uint64_t version = 0;
+            uint32_t runs = 0;
+            im_peer_text_run some[16] = {{0}};
+            const im_peer_result counted = im_peer_text_get_version(&tree, peer, &version), told = im_peer_text_get_runs(&tree, peer, some, 16, &runs);
+            printf("%d %d %llu", counted, told, (unsigned long long)version);
+            for (uint32_t i = 0; !told && i < runs; i++) printf(" %u-%u:%d", some[i].start, some[i].end, some[i].right_to_left);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
+        } else if (!strcmp(word, "places")) {
+            /* How each question about places ends: a line, its rectangles, a point, what is seen, and showing a part. */
+            uint32_t start = 0, end = 0, count = 0;
+            im_rect rects[8] = {{0}};
+            const im_peer_result results[] = {im_peer_text_get_line_range(&tree, peer, 0, &start, &end), im_peer_text_get_bounding_rects(&tree, peer, 0, 1, rects, 8, &count),
+                im_peer_text_offset_from_point(&tree, peer, bounds.left + 20 * IM_ONE, bounds.top + 12 * IM_ONE, &start), im_peer_text_get_visible_range(&tree, peer, &start, &end),
+                im_peer_text_scroll_into_view(&tree, peer, 0, 1, true)};
+            for (size_t i = 0; i < sizeof results / sizeof *results; i++) printf("%d ", results[i]);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
         } else if (!strcmp(word, "reads")) {
             /* What a client asks of the text pattern at a byte: its line, its place, what stands at that place, and what is seen. */
             uint32_t start = 0, end = 0, seen_start = 0, seen_end = 0, from = 0, count = 0, at = 0, runs = 0;
             bool active = false;
             im_rect rects[8] = {{0}};
-            im_peer_text_run run = {0};
+            im_peer_text_run some[4] = {{0}}, run;
             const im_peer_result line_is = im_peer_text_get_line_range(&tree, peer, (uint32_t)a, &start, &end);
             const im_peer_result rects_are = im_peer_text_get_bounding_rects(&tree, peer, (uint32_t)a, (uint32_t)b, rects, 8, &count);
             (void)im_peer_text_offset_from_point(&tree, peer, rects[0].left, (rects[0].top + rects[0].bottom) / 2, &from);
             (void)im_peer_text_get_visible_range(&tree, peer, &seen_start, &seen_end);
             (void)im_peer_text_get_caret(&tree, peer, &at, &active);
-            (void)im_peer_text_get_runs(&tree, peer, &run, 1, &runs);
-            printf("%d %d %u %u %u %.2f %.2f %.2f %u %u %u %u %d %u %u %.2f\n", line_is, rects_are, start, end, count, (rects[0].left - bounds.left) / 65536.0,
-                   (rects[0].top - bounds.top) / 65536.0, (rects[0].right - rects[0].left) / 65536.0, from, seen_start, seen_end, at, active, runs, run.end, run.font_size / 65536.0);
+            (void)im_peer_text_get_runs(&tree, peer, some, 4, &runs);
+            run = some[0];
+            printf("%d %d %u %u %u %.2f %.2f %.2f %u %u %u %u %d %u %u %.2f %d %d\n", line_is, rects_are, start, end, count, (rects[0].left - bounds.left) / 65536.0,
+                   (rects[0].top - bounds.top) / 65536.0, (rects[0].right - rects[0].left) / 65536.0, from, seen_start, seen_end, at, active, runs, run.end, run.font_size / 65536.0, (int)run.alignment, run.right_to_left);
             fflush(stdout);
             free(text);
             continue;

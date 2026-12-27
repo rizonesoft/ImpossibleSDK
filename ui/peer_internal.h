@@ -71,6 +71,23 @@ void im_peer_str_free(im_allocator alloc, im_peer_str *s);
 /* Replace an owned im_peer_str buffer transactionally (leaves old buffer intact on OOM). */
 im_peer_result im_peer_str_set(im_allocator alloc, im_peer_str *s, const char *utf8, size_t len, bool *out_changed);
 
+/* Change a peer's help text for the one in s, which gets the old one. It needs no memory, so it cannot fail for want of it. Both are of
+   the tree's allocator. A listener hears of it last, and s is not looked at after that. */
+im_peer_result im_peer_swap_help_text(im_peer_tree *tree, im_peer_id id, im_peer_str *s);
+
+/* Whom a peer asks. A peer that is muted asks nobody and tells nobody that it is removed, until it gets its voice back. */
+typedef struct im_peer_voice {
+    uint32_t mask;
+    const im_peer_pattern_ops *ops;
+    IM_CONTEXT void *ctx;
+} im_peer_voice;
+
+/* Take a peer's voice and keep it in voice. */
+im_peer_result im_peer_mute(im_peer_tree *tree, im_peer_id id, im_peer_voice *voice);
+
+/* Give a peer its voice back. */
+im_peer_result im_peer_unmute(im_peer_tree *tree, im_peer_id id, const im_peer_voice *voice);
+
 /* Emit a property-change event with integer old/new values. */
 void im_peer_emit_prop_int(im_peer_tree *tree, im_peer_id peer, im_peer_property prop, int64_t old_v, int64_t new_v);
 

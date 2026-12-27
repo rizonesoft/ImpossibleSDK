@@ -630,18 +630,16 @@ im_peer_result im_scroll_view_create_peer(im_scroll_view *ctl, im_peer_tree *tre
     desc.on_removed = peer_removed;
     desc.owner_tree = &ctl->peer_tree; /* set before a listener hears of it, which may destroy the view */
     desc.owner_id = &ctl->peer_id;
-    /* The peer of another tree goes first, and whoever hears of that may destroy the view. */
-    bool ended = false, *outer = ctl->ended;
-    ctl->ended = &ended;
-    leave_tree(ctl);
-    if (ended) {
-        if (outer) *outer = true;
-        return IM_PEER_ERR_REMOVED;
-    }
-    ctl->ended = outer;
+    /* The one of another tree is on its own from here: a listener of the new one may destroy the view. */
+    im_peer_tree *old_tree = has_peer(ctl) ? ctl->peer_tree : NULL;
+    const im_peer_id old = ctl->peer_id;
+    if (old_tree) (void)im_peer_set_patterns(old_tree, old, IM_PAT_NONE, NULL, NULL);
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
+    if (old_tree && (r == IM_PEER_OK || r == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old);
+    else if (old_tree) (void)im_peer_set_patterns(old_tree, old, desc.pattern_mask, &peer_ops, ctl); /* it stays */
     if (r != IM_PEER_OK) return r;
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the view may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

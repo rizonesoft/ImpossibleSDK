@@ -32,6 +32,18 @@ def kit(root):
     return [*(str(root / "ui" / name) for name in json.loads((root / "ui/sources.json").read_text(encoding="utf-8"))["portable"]), *parts(root)]
 
 
+def address_flags(compiler, folder, run):
+    """What makes a program stop at a read of memory that it gave back, or nothing where the compiler or the machine has no address sanitizer.
+    run starts a program as the tests do."""
+    folder = pathlib.Path(folder)
+    probe = folder / "probe.c"
+    probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    exe = folder / ("probe.exe" if os.name == "nt" else "probe")
+    ours = ["-fsanitize=address", "-g"]
+    made = subprocess.run([compiler, *ours, str(probe), "-o", str(exe)], capture_output=True, timeout=300)
+    return ours if not made.returncode and not run([str(exe)], capture_output=True, timeout=300).returncode else []
+
+
 def compiled(compiler, root, sources, folder, flags=()):
     """The object of each source, in the order of the sources. A source that does not compile is an AssertionError with what was said."""
     root, folder, keep = pathlib.Path(root), pathlib.Path(folder), os.environ.get("IMPOSSIBLE_TEST_OBJECTS")

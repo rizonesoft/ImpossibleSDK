@@ -310,6 +310,27 @@ static void end_when_told(im_peer_tree *tree, const im_peer_event *ev, IM_CONTEX
     memset(p, 0xA5, sizeof(*p));
 }
 
+/* A pane without tracks leaves the program's ground beside both thumbs and in the corner between them. */
+static int clear_track(void) {
+    for (int clear = 0; clear < 2; ++clear) {
+        im_scroll_pane p;
+        im_appearance look;
+        made(&p, &look);
+        look.always_show_scroll_bars = true;
+        im_scroll_pane_set_appearance(&p, &look, 0);
+        im_scroll_pane_set_clear_track(&p, clear != 0);
+        im_scroll_pane_layout(&p, (im_rect){0, 0, D(400), D(200)}, D(2000), D(2000), IM_ONE, 0);
+        im_surface s = {.pixels = canvas, .width = 400, .height = 200, .stride = 400, .scale = IM_ONE, .palette = look.palette};
+        const bool clipped = im_scroll_pane_begin(&p, &s, 20000);
+        for (size_t i = 0; i < 400 * 200; ++i) canvas[i] = 0xFF30A0C0u;
+        CHECK(im_scroll_pane_end(&p, &s, heap, clipped, 20000));
+        CHECK((canvas[100 * 400 + 389] == 0xFF30A0C0u) == (clear != 0) && (canvas[189 * 400 + 200] == 0xFF30A0C0u) == (clear != 0));
+        CHECK(!clear || canvas[194 * 400 + 394] == 0xFF30A0C0u);
+        im_scroll_pane_destroy(&p);
+    }
+    return 0;
+}
+
 static int automation(void) {
     im_scroll_pane p;
     im_appearance look;
@@ -581,5 +602,5 @@ int main(int argc, char **argv) {
     if (!file || !im_font_init(&font, bytes, fread(bytes, 1, sizeof bytes, file))) return 2;
     fclose(file);
     im_scroll_pane_init(NULL, NULL);
-    return one_offset() || long_content() || drag_without_end() || settings() || automation() || no_memory() || another_tree() || endings_of_a_pane() || gallery(&font);
+    return one_offset() || long_content() || drag_without_end() || settings() || clear_track() || automation() || no_memory() || another_tree() || endings_of_a_pane() || gallery(&font);
 }

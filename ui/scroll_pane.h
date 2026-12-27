@@ -32,6 +32,9 @@ void im_scroll_pane_set_appearance(im_scroll_pane *pane, const im_appearance *lo
 /* Enable or disable it: a disabled one takes no input. */
 void im_scroll_pane_set_enabled(im_scroll_pane *pane, bool enabled, uint32_t now_ms);
 
+/* Paint no track under the bars, for a pane on a ground of the program's own, as im_scroll_bar_set_clear_track. */
+void im_scroll_pane_set_clear_track(im_scroll_pane *pane, bool clear);
+
 /* Mirror it: the content begins at the right, and the bar that goes down stands on the left. */
 void im_scroll_pane_set_rtl(im_scroll_pane *pane, bool rtl, uint32_t now_ms);
 

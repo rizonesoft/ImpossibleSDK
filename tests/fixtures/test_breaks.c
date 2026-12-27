@@ -196,6 +196,25 @@ static int run_self_test(im_allocator alloc) {
     CHECK(im_breaks_prev_word(dogs, 5u, 5u) == 4u, "prev_word dogs' 5 -> 4");
     CHECK(im_breaks_prev_word(dogs, 5u, 4u) == 0u, "prev_word dogs' 4 -> 0");
 
+    /* All places at once are the ones that the two give one by one. */
+    static const char *const places[] = {"hello   world\r\nnext", "dogs' it's 'a' \"b\"", "  \n\n a\r\rb\r\n\r\n  c", "report.pdf 1,234.56 snake_case $5 \xE2\x82\xAC" "5 ?!... ://x",
+                                         "\xED\x95\x9C\xEA\xB8\x80 \xF0\x9F\x98\x80\xF0\x9F\x98\x80\t\xE2\x80\x89.", "a\xE2\x80\xA8  b\x0B c\xC2\x85 d", "a\x80\x80" "b \xE2\x82 \xF0\x9F", " ", ""};
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        const char *s = places[i];
+        const size_t n = slen(s);
+        uint8_t starts[64];
+        im_breaks_word_starts(s, n, starts);
+        for (size_t at = 0u; at <= n; at++) {
+            if (at < n && ((unsigned char)s[at] & 0xC0u) == 0x80u) continue; /* the two are asked at characters */
+            if (at && at < n && s[at] == '\n' && s[at - 1u] == '\r') continue;
+            size_t next = at < n ? at + 1u : n, prev = at ? at - 1u : 0u;
+            while (next < n && !starts[next]) next++;
+            while (prev && !starts[prev]) prev--;
+            CHECK(im_breaks_next_word(s, n, at) == next, "word_starts: the next one");
+            CHECK(im_breaks_prev_word(s, n, at) == prev, "word_starts: the one before");
+        }
+    }
+
     /* 2. Stream edge contracts: empty input, empty chunks, truncated UTF-8 at EOF -> U+FFFD + exact byte offsets. */
     {
         uint8_t eb[8];

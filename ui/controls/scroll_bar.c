@@ -179,6 +179,10 @@ void im_scroll_bar_set_reduced_motion(im_scroll_bar *ctl, bool reduced, uint32_t
     sync(ctl, now_ms);
 }
 
+void im_scroll_bar_set_clear_track(im_scroll_bar *ctl, bool clear) {
+    if (ctl) ctl->clear_track = clear;
+}
+
 bool im_scroll_bar_set_density(im_scroll_bar *ctl, int density) {
     if (!ctl || density < 0 || density > 1) return false;
     ctl->density = density;
@@ -498,7 +502,8 @@ bool im_scroll_bar_draw(const im_scroll_bar *ctl, im_surface *surface, im_alloca
         if (ink >> 24) im_fill_argb(surface, in_pixels(r, surface->scale), (im_radii){0}, ink);
     }
     if (shown(ctl) == IM_SCROLL_BAR_TOUCH_INDICATOR) return true;
-    im_fixed track = im_engine_states_sample_fixed(&ctl->sm, n->track, "Opacity", now_ms, 0);
+    const bool clear = ctl->clear_track && p.theme != IM_THEME_HIGH_CONTRAST;
+    im_fixed track = clear ? 0 : im_engine_states_sample_fixed(&ctl->sm, n->track, "Opacity", now_ms, 0);
     im_fixed track_op = (im_fixed)((int64_t)track * all / IM_ONE);
     uint32_t back = im_engine_states_sample_color(&ctl->sm, n->track, "Fill", now_ms, ink_of(&p, IM_BRUSH_ScrollBarTrackFill));
     fill_round(surface, ctl->bounds, faded(back, track_op));
@@ -781,12 +786,11 @@ static im_peer_result create_parts(im_scroll_bar *c, im_peer_tree *tree, im_peer
             .role = thumb ? IM_ROLE_THUMB : IM_ROLE_BUTTON, .class_name = thumb ? "Thumb" : "RepeatButton",
             .explicit_name = said[c->horizontal][part].name, .automation_id = said[c->horizontal][part].id,
             .pattern_mask = thumb ? 0u : IM_PAT_INVOKE,
-            .pattern_ops = thumb ? NULL : &ops, .pattern_ctx = &c->children[part]};
+            .pattern_ops = thumb ? NULL : &ops, .pattern_ctx = &c->children[part], .owner_id = &c->children[part].id};
         im_peer_id made = IM_PEER_NONE;
         im_peer_result r = im_peer_create(tree, id, &desc, &made);
         if (*ended) return IM_PEER_ERR_REMOVED;
         if (r != IM_PEER_OK) return r;
-        c->children[part].id = made;
     }
     return IM_PEER_OK;
 }
@@ -799,6 +803,7 @@ im_peer_result im_scroll_bar_create_peer(im_scroll_bar *ctl, im_peer_tree *tree,
         *out_id = ctl->peer_id;
         return IM_PEER_OK;
     }
+    *out_id = IM_PEER_NONE;
     const char *name = ctl->horizontal ? "Horizontal" : "Vertical";
     im_peer_desc desc = {
         .role = IM_ROLE_SCROLLBAR, .class_name = "ScrollBar", .inventory_id = IM_SCROLL_BAR_INVENTORY_ID,
@@ -813,7 +818,7 @@ im_peer_result im_scroll_bar_create_peer(im_scroll_bar *ctl, im_peer_tree *tree,
     if (r == IM_PEER_OK && !t.ended && (r = create_parts(ctl, tree, id, &t.ended)) != IM_PEER_OK && !t.ended) (void)im_peer_remove(tree, id);
     if (!survived(ctl, &t)) return IM_PEER_ERR_REMOVED;
     if (r != IM_PEER_OK) return r;
-    if (!tell_parts(ctl)) return IM_PEER_ERR_REMOVED;
+    if (!tell_parts(ctl) || !im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED;
     *out_id = id;
     return IM_PEER_OK;
 }

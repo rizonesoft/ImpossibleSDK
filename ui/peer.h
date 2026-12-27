@@ -363,12 +363,20 @@ typedef enum im_peer_text_edit_kind {
     IM_PEER_TEXT_EDIT_AUTOCOMPLETE = 4
 } im_peer_text_edit_kind;
 
+/* How the lines of a text stand, with the numbers of UI Automation. */
+typedef enum im_peer_text_alignment {
+    IM_PEER_TEXT_LEFT = 0,
+    IM_PEER_TEXT_CENTER = 1,
+    IM_PEER_TEXT_RIGHT = 2,
+    IM_PEER_TEXT_JUSTIFIED = 3
+} im_peer_text_alignment;
+
 /* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */
 typedef struct im_peer_text_run {
     uint32_t start;
     uint32_t end;
     const char *font_name;
-    im_fixed font_size;
+    im_fixed font_size;     /* in effective pixels: a client is given points */
     int32_t font_weight;
     uint32_t foreground_argb;
     uint32_t background_argb;
@@ -378,6 +386,8 @@ typedef struct im_peer_text_run {
     bool is_underline;
     uint32_t link_target_start; /* destination range [start, end); both 0 defaults to run [start, end) */
     uint32_t link_target_end;
+    im_peer_text_alignment alignment;
+    bool right_to_left; /* the way that it is read: a Latin word in a line of Hebrew goes the other way than the line */
 } im_peer_text_run;
 
 /* Event payload delivered to registered automation listeners. */
@@ -515,6 +525,8 @@ typedef struct im_peer_pattern_ops {
     /* Text */
     im_peer_result (*text_get_document)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                         char *buf, size_t cap, size_t *out_len);
+    /* Another number each time that what text_get_document gives has changed (optional). Without it a client's every step reads the whole text again. */
+    im_peer_result (*text_get_version)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint64_t *out_version);
     im_peer_result (*text_get_selection)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
                                          uint32_t *out_start, uint32_t *out_end);
     im_peer_result (*text_set_selection)(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx,
@@ -961,8 +973,13 @@ im_peer_result im_peer_transform_resize(im_peer_tree *tree, im_peer_id id, im_fi
 /* TransformPattern.Rotate: rotate peer by degrees in 16.16 fixed-point (refusing if !CanRotate or disabled). */
 im_peer_result im_peer_transform_rotate(im_peer_tree *tree, im_peer_id id, im_fixed degrees);
 
-/* TextPattern: read full document UTF-8 text (codepoint-safe truncation) and untruncated length. */
+/* TextPattern: read the whole text as it is seen now, with what an input method shows in place of what it is to replace, as UTF-8 (cut at a whole
+   character) and its length without a cut. Every other place of this pattern is one in that text. */
 im_peer_result im_peer_text_get_document(im_peer_tree *tree, im_peer_id id, char *buf, size_t cap, size_t *out_len);
+
+/* TextPattern: a number that is another one after each change of the text that im_peer_text_get_document gives, so that a text which was read
+   can be used again. IM_PEER_ERR_UNSUPPORTED when the control does not count its changes: then read the text again. */
+im_peer_result im_peer_text_get_version(im_peer_tree *tree, im_peer_id id, uint64_t *out_version);
 
 /* TextPattern: read current UTF-8 byte selection range [start, end]. */
 im_peer_result im_peer_text_get_selection(im_peer_tree *tree, im_peer_id id, uint32_t *out_start, uint32_t *out_end);
@@ -989,7 +1006,7 @@ im_peer_result im_peer_text_offset_from_point(im_peer_tree *tree, im_peer_id id,
 /* TextPattern2: query caret UTF-8 byte offset and whether the caret belongs to the active focus. */
 im_peer_result im_peer_text_get_caret(im_peer_tree *tree, im_peer_id id, uint32_t *out_offset, bool *out_active);
 
-/* TextEditPattern: query active IME composition and conversion-target UTF-8 byte ranges. */
+/* TextEditPattern: where in that text what an input method shows now stands, and the part of it that is being converted; 0 letters where there is none. */
 im_peer_result im_peer_text_get_composition(im_peer_tree *tree, im_peer_id id,
                                             uint32_t *out_comp_start, uint32_t *out_comp_end,
                                             uint32_t *out_target_start, uint32_t *out_target_end,
