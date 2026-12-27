@@ -1622,9 +1622,10 @@ typedef enum im_icon_op {
 /* What of im_icon_cmd.look is the operation; the rest are the flags. */
 #define IM_ICON_OP_MASK 0x0Fu
 
-/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in
-   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once,
-   and equal rows of operations too. */
+/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as references in
+   im_icon_path_refs from the byte ref_start (move and line 2, quadratic 4, cubic 6, close 0). A reference below 0x80 is
+   one byte, an index in the coordinates; a larger one is the upper seven bits of the index, and a second byte the lower
+   eight. Equal paths are stored once, and equal rows of operations too. */
 typedef struct im_icon_path {
     uint32_t ref_start;
     uint16_t op_start;
@@ -1660,7 +1661,7 @@ typedef struct im_icon_table {
     const im_icon_cmd *cmds;
     const im_icon_path *paths;
     const uint8_t *ops;
-    const uint16_t *refs;
+    const uint8_t *refs;
     const im_fixed *coords;
     const im_fixed *widths;
     uint32_t first;
@@ -1680,8 +1681,8 @@ typedef struct im_icon_codepoint_entry {
 extern const im_fixed im_icon_widths[];
 /* Every different coordinate of the drawings, in exact 16.16 units. */
 extern const im_fixed im_icon_coords[];
-/* Coordinate indexes of every path, into im_icon_coords. */
-extern const uint16_t im_icon_path_refs[];
+/* References of one or two bytes to the coordinates of every path, in im_icon_coords. */
+extern const uint8_t im_icon_path_refs[];
 /* Operations of every path (im_path_cmd values; arcs are compiled to cubics). */
 extern const uint8_t im_icon_path_ops[];
 /* Compiled paths indexed by im_icon_cmd. */

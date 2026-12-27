@@ -88,13 +88,20 @@ static inline im_fixed map_scale64(im_fixed v, int64_t side, int grid) {
     return clamp_i64_to_fx(scaled);
 }
 
+/* The coordinate that the next reference names: one byte for the 128 most used, two for the others, the first with its high bit set. */
+static inline im_fixed next_coord(const im_icon_table *t, const uint8_t **ref) {
+    uint32_t at = *(*ref)++;
+    if (at & 0x80u) at = (at & 0x7Fu) << 8 | *(*ref)++;
+    return t->coords[at];
+}
+
 /* Decodes one compiled path into dst (t->paths[path].seg_count segments), mapped to the icon's box. The generator
    refuses any other operation, and arcs are compiled to cubics. */
 static void load_icon_path(const im_icon_table *t, uint16_t path, im_path_seg *dst,
                            int64_t ox, int64_t oy, int64_t side, int grid, bool mirror) {
     const im_icon_path *p = &t->paths[path];
     const uint8_t *ops = &t->ops[p->op_start];
-    const uint16_t *ref = &t->refs[p->ref_start];
+    const uint8_t *ref = &t->refs[p->ref_start];
     for (uint16_t i = 0; i < p->seg_count; i++) {
         im_path_seg s = { .cmd = (im_path_cmd)ops[i] };
         im_fixed *const xy[6] = { &s.x1, &s.y1, &s.x2, &s.y2, &s.x3, &s.y3 };
@@ -114,10 +121,9 @@ static void load_icon_path(const im_icon_table *t, uint16_t path, im_path_seg *d
                 break;
         }
         for (int k = 0; k < n; k += 2) {
-            *xy[k] = map_coord64(t->coords[ref[k]], ox, side, grid, mirror);
-            *xy[k + 1] = map_coord64(t->coords[ref[k + 1]], oy, side, grid, false);
+            *xy[k] = map_coord64(next_coord(t, &ref), ox, side, grid, mirror);
+            *xy[k + 1] = map_coord64(next_coord(t, &ref), oy, side, grid, false);
         }
-        ref += n;
         dst[i] = s;
     }
 }

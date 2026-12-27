@@ -208,8 +208,8 @@ class CompilerTests(unittest.TestCase):
         for d, said in (("M1 1 X2 2", "unknown path command 'X'"), ("M1 1 L2", "")):
             with self.subTest(d), mock.patch.dict(GLYPHS, Save={**GLYPHS["Save"], "fn": lambda n, d=d: [core.Part(d)]}):
                 self.compile(lambda d: None, ["Save regular 16 px: ", said])
-        with mock.patch.object(compiler, "MAX_INDEX", 40):
-            self.compile(lambda d: None, ["more than 40 different"])
+        with mock.patch.object(compiler, "MAX_COORDS", 40):
+            self.compile(lambda d: None, ["more than 40 different coordinates"])
 
     def test_bad_drawings_of_the_second_part_are_refused_by_name(self):
         with mock.patch.dict(MORE, Zed=MORE["Table"]):
@@ -300,7 +300,7 @@ sys.exit(icons.main())
         self.assertEqual([(look & 0xF, look & ~0xF, widths[width], path) for look, width, path in zip(*[iter(flat)] * 3)], given)
         self.assertLessEqual(max(flat[0::3] + flat[1::3]), 255)
         back = real()
-        back.coords, back.refs, back.ops = table("im_icon_coords"), table("im_icon_path_refs"), table("im_icon_path_ops")
+        back.packed, back.coords, back.refs, back.ops = True, table("im_icon_coords"), table("im_icon_path_refs"), table("im_icon_path_ops")
         flat = table("im_icon_paths")
         back.paths = [tuple(flat[i:i + 3]) for i in range(0, len(flat), 3)]
         self.assertEqual(sorted(pool.given), list(range(len(back.paths))))
@@ -309,8 +309,28 @@ sys.exit(icons.main())
                 self.assertEqual(back.decode(i), segs, f"path {i}")
         self.assertLessEqual(set(back.ops), {0, 1, 2, 3, 5}, "arcs are compiled to cubics")
         self.assertEqual(len(set(back.coords)), len(back.coords))
+        self.assertLessEqual(max(back.refs), 255)
+        places = sum(len(seg) - 1 for i in range(len(back.paths)) for seg in back.decode(i))
+        self.assertLess(len(back.refs), 1.4 * places, "the coordinates that are used most take one byte")
         self.assertEqual(len({tuple(back.decode(i)) for i in range(len(back.paths))}), len(back.paths), "equal paths are shared")
         self.assertLess(len(back.ops), 4096, "and so are equal rows of operations, of which 6,700 paths have some 230")
+
+    def test_a_reference_takes_one_byte_for_the_128_most_used_coordinates_and_two_for_the_others(self):
+        pool = compiler.PathPool()
+        line = lambda x, y: [{"cmd": 1, "x1": x, "y1": y}]
+        shapes = [line(x, x + 1) for x in range(0, 600, 2)] + [line(7, y) for y in range(1000, 1300)] + [[{"cmd": 5}]]
+        at = [pool.add(s, "here") for s in shapes]
+        before = [pool.decode(i) for i in at]
+        pool.pack()
+        self.assertEqual([pool.decode(i) for i in at], before)
+        self.assertEqual(pool.coords[:3], [7, 0, 1], "the most used comes first, and equals stay in their order")
+        self.assertEqual(sorted(pool.coords), sorted({*range(600), *range(1000, 1300)}))
+        ones = 301 + 127       # 7 in each of its places, and the 127 after it
+        self.assertEqual(len(pool.refs), ones + 2 * (1200 - ones))
+        start = pool.paths[pool.add(line(126, 127), "here")][0]
+        self.assertEqual(pool.refs[start:start + 4], [126, 127, 0x80, 128], "the last two of one byte, and the first of two in the shape after it")
+        with mock.patch.object(compiler, "MAX_COORDS", 1), self.assertRaisesRegex(RuntimeError, "here: more than 1 different coordinates"):
+            compiler.PathPool().add(line(1, 2), "here")
 
     def test_a_table_that_a_field_cannot_hold_is_refused(self):
         pool = compiler.PathPool()

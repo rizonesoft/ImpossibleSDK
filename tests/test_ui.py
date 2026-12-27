@@ -11608,7 +11608,7 @@ class ControlsContractTests(unittest.TestCase):
     def test_only_what_a_fault_touches_is_compiled_again(self):
         sys.path.insert(0, str(ROOT))
         from tests import test_control_scroll_view as control
-        real, made = subprocess.run, []
+        real, made = control.kit_objects.private_desktop.run, []
 
         def counted(command, **more):
             made.extend(str(part) for part in command if str(part).endswith(".c") and "-c" in command)
@@ -11619,7 +11619,7 @@ class ControlsContractTests(unittest.TestCase):
             for part in ("ui", "parts/calendar", "parts/unicode", "tests/fixtures", "samples/gallery"):
                 shutil.copytree(ROOT / part, root / part)
             changed = root / "ui/controls/button.c"
-            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
+            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.private_desktop, "run", counted), \
                     mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=str(kept)):
                 (Path(folder) / "out").mkdir()
                 kept.mkdir()
@@ -11635,6 +11635,21 @@ class ControlsContractTests(unittest.TestCase):
                 header.write_text(header.read_text(encoding="utf-8") + "\n", encoding="utf-8")
                 control.built("button_kinds", Path(folder) / "out")
                 self.assertEqual(len(made), first)
+
+    def test_a_compiler_that_hangs_goes_with_what_it_started(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hangs, late = Path(folder, "hangs.py"), Path(folder, "late")
+            child = f"import time; time.sleep(4); open({str(late)!r}, 'w').close()"
+            hangs.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(30)\n", encoding="utf-8")
+            (Path(folder) / "ui").mkdir()
+            source = Path(folder, "ui", "a.c")
+            source.write_text("", encoding="utf-8")
+            with mock.patch.object(kit_objects, "COMPILE_SECONDS", 2), mock.patch.object(kit_objects, "includes", lambda root: []), \
+                    mock.patch.dict(os.environ), self.assertRaises(subprocess.TimeoutExpired):
+                os.environ.pop("IMPOSSIBLE_TEST_OBJECTS", None)
+                kit_objects.compiled(sys.executable, folder, [source], folder, [str(hangs)])
+            time.sleep(4)
+            self.assertFalse(late.exists(), "a process that the compiler started outlives it")
 
     def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
         sys.path.insert(0, str(ROOT / "tools"))

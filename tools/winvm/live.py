@@ -207,8 +207,8 @@ def build_reader(root, out):
     import bootstrap
     tools = bootstrap.home(next(part for part in bootstrap.components() if part["name"] == "llvm-mingw")) / "bin"
     out.mkdir(parents=True, exist_ok=True)
-    subprocess.run([tools / "x86_64-w64-mingw32-clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000008", "-DTEXT_READER_MAIN",
-                    "text_reader.c", "-o", out / "text_reader.exe", "-lole32", "-loleaut32", "-luuid", "-luser32"], cwd=root / "tests/fixtures", check=True, timeout=120)
+    _run_with_tree_kill([tools / "x86_64-w64-mingw32-clang", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000008", "-DTEXT_READER_MAIN",
+                         "text_reader.c", "-o", out / "text_reader.exe", "-lole32", "-loleaut32", "-luuid", "-luser32"], cwd=root / "tests/fixtures", timeout=120, check=True)
 
 
 def pack(root, tests=True):
