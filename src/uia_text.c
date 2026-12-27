@@ -1434,13 +1434,9 @@ static HRESULT ui_rng_select(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     im_uia_text_range *r = (im_uia_text_range *)raw;
-<<<<<<< HEAD
-    return im_uia_acted(b, im_peer_text_set_selection(b->tree, prov->peer_id, r->start, r->end));
-=======
     text_span at;
     if (FAILED(hr = settled(b, prov, r, &at))) return hr;
-    return im_uia_peer_result_to_hr(im_peer_text_set_selection(b->tree, prov->peer_id, at.start, at.end));
->>>>>>> origin/main
+    return im_uia_acted(b, im_peer_text_set_selection(b->tree, prov->peer_id, at.start, at.end));
 }
 
 static HRESULT STDMETHODCALLTYPE rng_select(ITextRangeProvider *self) {
