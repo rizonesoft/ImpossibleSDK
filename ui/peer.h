@@ -363,7 +363,6 @@ typedef enum im_peer_text_edit_kind {
     IM_PEER_TEXT_EDIT_AUTOCOMPLETE = 4
 } im_peer_text_edit_kind;
 
-/* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */
 /* How the lines of a text stand, with the numbers of UI Automation. */
 typedef enum im_peer_text_alignment {
     IM_PEER_TEXT_LEFT = 0,
@@ -371,6 +370,7 @@ typedef enum im_peer_text_alignment {
     IM_PEER_TEXT_RIGHT = 2
 } im_peer_text_alignment;
 
+/* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */
 typedef struct im_peer_text_run {
     uint32_t start;
     uint32_t end;
