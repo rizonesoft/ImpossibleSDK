@@ -1,6 +1,7 @@
 /* Impossible UI: line, word, and grapheme breaking over parts/unicode with named WinUI adjustments
    and bounded-memory UTF-8 streaming. Portable: no OS calls, no floating point, no libc, no heap. */
 #include "breaks.h"
+#include "breaks_dictionary.h"
 #include "text.h"
 
 /* ---- Named WinUI/DirectWrite line-break adjustment helper ---- */
@@ -50,6 +51,11 @@ bool im_breaks_line_with_flags(const uint32_t *cps, size_t len, uint32_t winui_f
     if (winui_flags != IM_BREAK_WINUI_NONE && len >= 2u) {
         for (size_t i = 1u; i < len; i++) {
             breaks[i] = apply_winui_line_diff(cps[i - 1u], cps[i], breaks[i], winui_flags);
+        }
+        const im_words_text text = {.cps = cps, .len = len};
+        for (size_t i = 0u, end; i < len; i = end > i ? end : i + 1u) {
+            end = im_words_run(&text, i);
+            for (size_t word = i; word < end && (word = im_words_next(&text, i, word, end)) < end;) breaks[word] = IM_BREAK_ALLOW;
         }
     }
     return true;
@@ -383,6 +389,8 @@ static void search_words(word_search *s, const char *utf8, size_t len, size_t fr
     im_unicode_breaker_init(&brk, IM_BREAK_KIND_WORD);
     uint32_t prev = 0u, held = 0u, before_held = 0u; /* `held` waits for what comes after it, as the apostrophe in "it's" does */
     size_t held_at = 0u;
+    const im_words_text text = {.utf8 = utf8, .len = len};
+    size_t run = from, run_end = from, word = from; /* letters that a list of words parts, and where its next word begins */
     for (size_t off = from, n; off < len && !s->done; off += n) {
         uint32_t cp = 0u;
         n = im_utf8_decode(utf8 + off, len - off, &cp);
@@ -399,12 +407,16 @@ static void search_words(word_search *s, const char *utf8, size_t len, size_t fr
             im_unicode_breaker_feed_partial(&brk, NULL, 0u, false, out, sizeof out, &taken, &wrote, &more);
         }
         const bool waits = brk.pending_kind != 0u;
+        const bool inside = off < run_end;
+        const bool listed = inside && off == word;
+        if (!inside && (run_end = im_words_run(&text, off)) > off) run = word = off;
+        if (off < run_end && off == word) word = im_words_next(&text, run, word, run_end);
         if (waited && all && word_begins(before_held, held, first)) word_at(s, utf8, len, held_at, held);
         if (waits && (!waited || all)) {
             held = cp;
             held_at = off;
             before_held = prev;
-        } else if (!waits && all && !s->done && word_begins(prev, cp, last)) {
+        } else if (!waits && all && !s->done && (inside ? listed : word_begins(prev, cp, last))) {
             word_at(s, utf8, len, off, cp);
         }
         prev = cp;

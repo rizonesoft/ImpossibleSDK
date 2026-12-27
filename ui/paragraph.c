@@ -5,6 +5,7 @@
 #include "shape_joining.h"
 #include "shape_script.h"
 #include "breaks.h"
+#include "breaks_dictionary.h"
 #include "fallback.h"
 #include "theme.h"
 #include "text.h"
@@ -2891,14 +2892,21 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             ? IM_PARA_NO_WRAP : para->style.wrap;
         bool intra_splice = false;
         uint32_t splice_li = para->blocks[b0].line_start;
-        bool blk_has_bidi = any_fb || (para->style.base_dir != IM_BIDI_BASE_LTR) || (para->blocks[b0].base_level != 0u);
-        for (uint32_t k = 0; k < para->blocks[b0].glyph_count && !blk_has_bidi; ++k) {
-            if (para->glyphs[para->blocks[b0].glyph_start + k].bidi_level != 0u) blk_has_bidi = true;
+        bool whole_block = any_fb || (para->style.base_dir != IM_BIDI_BASE_LTR) || (para->blocks[b0].base_level != 0u);
+        for (uint32_t k = 0; k < para->blocks[b0].glyph_count && !whole_block; ++k) {
+            if (para->glyphs[para->blocks[b0].glyph_start + k].bidi_level != 0u) whole_block = true;
         }
-        for (uint32_t k = 0; k < nlen && !blk_has_bidi; ++k) {
-            if ((uint8_t)new_utf8[k] >= 0x80u) blk_has_bidi = true;
+        for (uint32_t k = 0; k < nlen && !whole_block; ++k) {
+            if ((uint8_t)new_utf8[k] >= 0x80u) whole_block = true;
         }
-        if (!blk_has_bidi && b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 3u &&
+        /* A list of words parts a whole run anew, from its beginning, which may stand lines above the edit. */
+        for (uint32_t k = para->blocks[b0].byte_start; k < para->blocks[b0].byte_end && !whole_block;) {
+            uint32_t cp = (uint8_t)para->text[k];
+            if (cp < 0xE0u) { k++; continue; }
+            k += (uint32_t)im_utf8_decode(para->text + k, para->text_len - k, &cp);
+            if (im_breaks_has_words(cp)) whole_block = true;
+        }
+        if (!whole_block && b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 3u &&
             byte_start > para->blocks[b0].byte_start) {
             bool del_hard = false;
             for (uint32_t k = byte_start; k < byte_end && !del_hard; ++k) {

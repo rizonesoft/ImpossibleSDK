@@ -52,6 +52,7 @@
         "ui/animate.c",
         "ui/bidi.c",
         "ui/breaks.c",
+        "ui/breaks_dictionary.c",
         "ui/calendar_days.c",
         "ui/calendar_view_paint.c",
         "ui/calendar_view_peer.c",
@@ -121,7 +122,11 @@
         "ui/scroller.c",
         "ui/selection_model.c",
         "ui/shadow.c",
+        "ui/shape_indic.c",
         "ui/shape_joining.c",
+        "ui/shape_script.c",
+        "ui/shape_seasian.c",
+        "ui/shape_universal.c",
         "ui/states.c",
         "ui/template_data.c",
         "ui/text.c",
@@ -243,6 +248,22 @@
       "sources": [
         "parts/unicode/unicode.c",
         "parts/unicode/unicode_data.c"
+      ]
+    },
+    {
+      "name": "words",
+      "folder": "parts/words",
+      "depends": [
+        "ui"
+      ],
+      "licences": [
+        "licenses/ICU.txt"
+      ],
+      "sources": [
+        "parts/words/burmese.c",
+        "parts/words/khmer.c",
+        "parts/words/lao.c",
+        "parts/words/thai.c"
       ]
     },
     {

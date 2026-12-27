@@ -360,6 +360,22 @@ if(NOT TARGET ImpossibleUI)
     target_link_libraries(ImpossibleSDK PRIVATE ImpossibleUI)
 endif()
 
+# The words of Thai, Lao, Khmer and Burmese. A program that links it carries only the lists that it names.
+if(NOT TARGET ImpossibleWords)
+    add_library(ImpossibleWords STATIC EXCLUDE_FROM_ALL
+        "${IMPOSSIBLE_SDK_DIR}/parts/words/burmese.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/words/khmer.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/words/lao.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/words/thai.c")
+    target_include_directories(ImpossibleWords PUBLIC "${IMPOSSIBLE_SDK_DIR}/parts/words")
+    target_link_libraries(ImpossibleWords PUBLIC ImpossibleUI)
+    _impossible_compile(ImpossibleWords)
+    target_compile_options(ImpossibleWords PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
+    set_target_properties(ImpossibleWords PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "words"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
+endif()
+
 if(NOT TARGET ImpossibleUISimd)
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" -B "${IMPOSSIBLE_SDK_DIR}/tools/ui_sources.py"

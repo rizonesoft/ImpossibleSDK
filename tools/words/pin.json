@@ -1,0 +1,12 @@
+{
+  "release": "76.1",
+  "base_url": "https://raw.githubusercontent.com/unicode-org/icu/release-76-1/",
+  "folder": "icu4c/source/data/brkitr/dictionaries/",
+  "license": {"file": "LICENSE", "sha256": "01edac20612b1e590c1c1cfb02b7218c6adc7b0a944eda7a1e03aeee10725aed"},
+  "lists": {
+    "thai": {"first": "0E00", "sha256": "3166abde40c0f44ab91c28f5ce96d7d1472cb7882e1c0bda0a72f8f69dba4274"},
+    "lao": {"first": "0E80", "sha256": "3c876934a3fa81031d2333525eafaca6a7c9f842e3b98f18c38880420afb5d36"},
+    "khmer": {"first": "1780", "sha256": "87bee2d17cd5148aa36957eb05409eefc124de8ad519b81b789298ef3e60b5d9"},
+    "burmese": {"first": "1000", "sha256": "61d8abc3d9102b2f9bf0c9f44db0d7ab89b18172d8cd26832e4c83174bd8673b"}
+  }
+}

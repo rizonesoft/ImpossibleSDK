@@ -362,5 +362,5 @@ static void thai_after(im_script_run *run, uint8_t step) {
 
 const im_script_shaper im_shaper_thai = {
     .features = NULL, .feature_count = 0u, .classify = thai_classify, .syllable = thai_syllable, .before = thai_before, .after = thai_after,
-    .last_step = THAI_FORMS, .circle = K_CIRCLE, .repha = 0u
+    .last_step = THAI_FORMS, .circle = K_CIRCLE, .plain_marks = true, .repha = 0u
 };

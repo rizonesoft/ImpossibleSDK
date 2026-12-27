@@ -4,6 +4,7 @@
 #include <string.h>
 #include "breaks.h"
 #include "edit.h"
+#include "../../parts/words/words.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
 static size_t held;
@@ -42,7 +43,7 @@ int main(void) {
     static char line[1 << 20], word[16], hex[1 << 20], bytes[1 << 19];
     im_edit e;
     const im_allocator alloc = {take, again, drop, NULL};
-    if (!im_edit_init(&e, alloc)) return 1;
+    if (!im_edit_init(&e, alloc) || !im_breaks_use_words(&im_words_thai)) return 1;
     while (fgets(line, sizeof line, stdin)) {
         unsigned a = 0, b = 0;
         size_t n = 0;

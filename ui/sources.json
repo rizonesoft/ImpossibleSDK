@@ -6,6 +6,7 @@
     "animate.c",
     "bidi.c",
     "breaks.c",
+    "breaks_dictionary.c",
     "calendar_days.c",
     "calendar_view_paint.c",
     "calendar_view_peer.c",

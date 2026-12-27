@@ -1455,21 +1455,20 @@ static bool find_feature_variation_table(gpos_ctx *ctx, size_t fv_off, uint16_t 
     return false;
 }
 
-static bool is_default_gpos_feature(uint32_t tag, bool enable_kerning) {
+static bool is_default_gpos_feature(uint32_t script, uint32_t tag, bool enable_kerning) {
     if (tag == IM_OT_TAG('k', 'e', 'r', 'n')) return enable_kerning;
     return tag == IM_OT_TAG('m', 'a', 'r', 'k') ||
            tag == IM_OT_TAG('m', 'k', 'm', 'k') ||
            tag == IM_OT_TAG('c', 'u', 'r', 's') ||
-           tag == IM_OT_TAG('d', 'i', 's', 't') ||
-           tag == IM_OT_TAG('a', 'b', 'v', 'm') ||
-           tag == IM_OT_TAG('b', 'l', 'w', 'm');
+           ((tag == IM_OT_TAG('d', 'i', 's', 't') || tag == IM_OT_TAG('a', 'b', 'v', 'm') || tag == IM_OT_TAG('b', 'l', 'w', 'm')) &&
+            !(im_script_shaper_of(script) && im_script_shaper_of(script)->plain_marks));
 }
 
 /* Determine effective feature enablement (last matching caller override wins; disabled enable_kerning suppresses kern). */
-static bool feature_enabled(uint32_t tag, bool enable_kerning,
+static bool feature_enabled(uint32_t script, uint32_t tag, bool enable_kerning,
                             const im_opentype_feature *features, uint32_t feature_count) {
     if (tag == IM_OT_TAG('k', 'e', 'r', 'n') && !enable_kerning) return false;
-    bool on = is_default_gpos_feature(tag, enable_kerning);
+    bool on = is_default_gpos_feature(script, tag, enable_kerning);
     for (uint32_t i = 0u; i < feature_count; i++) {
         if (features[i].tag == tag) {
             on = (features[i].value != 0u);
@@ -1840,7 +1839,7 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
                             uint16_t frel = 0u;
                             size_t foff = 0u;
                             if (!rd_u32(ctx.d, end, frec, &ftag) || !rd_u16(ctx.d, end, frec + 4u, &frel)) continue;
-                            if (!is_req && !feature_enabled(ftag, enable_kerning, features, feature_count)) {
+                            if (!is_req && !feature_enabled(script_tag, ftag, enable_kerning, features, feature_count)) {
                                 continue;
                             }
                             if (is_req && ftag == IM_OT_TAG('k', 'e', 'r', 'n') && !enable_kerning) {
@@ -1889,7 +1888,7 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
        GPOS has no active kern lookup, and op budget has not been exhausted. */
     (void)has_valid_gpos;
     if (!ctx.budget_exhausted && !has_active_gpos_kern &&
-        feature_enabled(IM_OT_TAG('k', 'e', 'r', 'n'), enable_kerning, features, feature_count)) {
+        feature_enabled(script_tag, IM_OT_TAG('k', 'e', 'r', 'n'), enable_kerning, features, feature_count)) {
         apply_legacy_kern(&ctx);
         if (ctx.oom) {
             alloc.free(alloc.ctx, work, count * sizeof(gpos_work));

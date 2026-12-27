@@ -22,11 +22,7 @@ INSET = 11  # of the text in the box: the recorder noted the places of the chara
 ASIDE = {
     ("ends", 65): "from the same place its other PageDowns went one character further, as ours does",
     ("ends", 68): "as above",
-    ("tap", 21): "Windows takes signs of Chinese and Japanese together by a dictionary, which ui/ does not have (D01 T02 §13)",
-    ("words_3", 9): "Windows looks Thai words up in a dictionary, which ui/ does not have (D01 T02 §13)",
-    ("words_3", 10): "as above",
-    ("words_back_3", 6): "as above",
-    ("words_back_3", 7): "as above",
+    ("tap", 21): "a tap takes a word of Chinese or Japanese whole, by a dictionary of megabytes. Ctrl with an arrow parts every sign there, as here",
 } | {("tap_twice", n): "the menu that it shows over the selection of the step before takes one of the two taps" for n in range(2, 12, 2)}
 
 # Steps with which the real one goes over a part of a flag, or of a syllable of Hangul that is written as its letters. Ours takes such a

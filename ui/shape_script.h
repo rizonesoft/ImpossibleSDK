@@ -23,6 +23,8 @@ typedef struct im_script_feature {
     bool syllable;
 } im_script_feature;
 
+struct im_script_plan;
+
 /* What a shaper may ask of the font while it works on a buffer. */
 typedef struct im_script_run {
     im_allocator alloc;
@@ -30,7 +32,7 @@ typedef struct im_script_run {
     im_gsub_buffer *buf;
     uint32_t script;  /* the script itself, such as 'deva' */
     bool new_tables;  /* the font's table is of the newer kind of its script, such as 'dev2' */
-    const void *plan; /* the lookups that would() looks at, of ui/gsub.c */
+    const struct im_script_plan *plan; /* the lookups that would() looks at, of ui/gsub.c */
 } im_script_run;
 
 /* How one family of scripts is shaped. */
@@ -47,6 +49,7 @@ typedef struct im_script_shaper {
     uint8_t last_step; /* the step of every feature that is not in the list */
     uint8_t circle;    /* the kind of a dotted circle, on which a sign without a letter is set */
     bool narrow_marks; /* a mark has no width before the positions of the font are looked up */
+    bool plain_marks;  /* marks stand where the features mark and mkmk say, and abvm, blwm and dist are for other scripts */
     uint8_t repha;     /* the kind that stays in front of the circle, or 0 */
 } im_script_shaper;
 

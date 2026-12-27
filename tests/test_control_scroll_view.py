@@ -29,6 +29,8 @@ def built(name, folder, *language, flags=()):
     page = {"scroll_view": "scroll_view.c", "gallery_buttons": "buttons.c", "scroll_pane": "scroll.c", "calendar_page": "calendar_view.c", "text_box": "text_box.c", "text_page": "text_box.c", "navigation_page": "navigation_view.c"}.get(name)
     if page:
         sources.append(ROOT / "samples" / "gallery" / page)  # a page of the gallery that the fixture works
+    # The lists of words that the fixture takes: a real box parts Thai into words.
+    sources += [ROOT / "parts" / "words" / f"{word}.c" for word in {"edit_driver": ["thai"], "text_box": ["thai"], "paragraph_edits": ["thai", "khmer"]}.get(name, ())]
 
     cxx = "-std=c++23" in language and (os.environ.get("CXX") or shutil.which("c++") or shutil.which("clang++") or shutil.which("g++"))
     if "-std=c++23" in language and not cxx:

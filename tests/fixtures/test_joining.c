@@ -425,7 +425,7 @@ int main(int argc, char **argv) {
     im_fixed em = (im_fixed)(atoi(argv[3]) << 16);
     im_para_style style;
     memset(&style, 0, sizeof(style));
-    style.base_dir = IM_BIDI_BASE_RTL;
+    style.base_dir = strchr(argv[3], 'L') ? IM_BIDI_BASE_LTR : IM_BIDI_BASE_RTL; /* "20L": lines that begin at the left */
     bool justified = argc > 5; /* the width of justified lines: then each glyph is its line, letter, advance and stroke, in 1/64 px */
     if (justified) {
         style.align = IM_PARA_ALIGN_JUSTIFY;

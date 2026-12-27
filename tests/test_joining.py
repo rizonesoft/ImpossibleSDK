@@ -1,27 +1,18 @@
 """D01 T02 section 12: the letters of Arabic, Syriac, N'Ko and the other scripts whose letters join, against DirectWrite with the fonts of Windows."""
 import collections
+import itertools
 import json
-import os
-import platform
 import random
 import re
-import shutil
 import struct
-import subprocess
 import sys
-import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "tests"))
-import bootstrap  # noqa: E402
-import kit_objects  # noqa: E402
-import private_desktop  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from writing_lab import (FIXTURE, FONTS, ON_WINDOWS, ROOT, WritingTest, characters, cmap_of, font_with, private_desktop, tables, widths)  # noqa: E402
 
-FIXTURE = ROOT / "tests/fixtures/test_joining.c"
 BIDI = ROOT / "tests/fixtures/test_bidi.c"
 LONG_WORD = "المستقبليةالاستراتيجيةوالمستشفيات"
 # (case, key, name of the key) in caret_walks.json where the caret is not WinUI's, each on purpose:
@@ -42,8 +33,6 @@ STROKES_DIFFER = {
     ("segoeui.ttf", 170, "\u0644\u0627\u0644\u0627 " + "\u0627\u0644\u0645\u0633\u062a\u0642\u0628\u0644\u064a\u0629" * 3): [(1, 35, 406)],
 }
 VOWELLED_LINE = "\u0628\u064e\u0651\u062a \u0633\u0644\u0627\u0645 \u0643\u062a\u0627\u0628 \u0627\u0644\u0644\u0647 \u0645\u0633\u062a\u0642\u0628\u0644 \u0644\u0627 \u0642\u0627\u0644"
-ON_WINDOWS = os.name == "nt" or "microsoft" in platform.release().lower()
-FONTS = Path(r"C:\Windows\Fonts") if os.name == "nt" else Path("/mnt/c/Windows/Fonts")
 LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهويةىءآأؤإئ"
 VOWELS = "\u064b\u064c\u064d\u064e\u064f\u0650\u0652\u0670"
 SHADDA = "\u0651"
@@ -52,10 +41,6 @@ STROKE_BEFORE = {letter: rank for letters, rank in (("دذةۀ", (6, 6)), ("ه",
                                                      ("يىئ", (1, 4)), ("ؤو", (3, 3)), ("عغفق", (2, 3)), ("ن", (1, 2))) for letter in letters}
 JOINS_NOTHING_AFTER = "اأإآٱدذرزوؤةء"
 LAM_ALEF = tuple("\u0644" + alef for alef in "\u0627\u0623\u0625\u0622")
-
-
-def win_path(path):
-    return str(path) if os.name == "nt" else subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
 
 
 def vowelled_words(count):
@@ -81,54 +66,6 @@ def vowelled_words(count):
 def words_of(letters, marks, count, seed):
     draw = random.Random(seed)
     return ["".join(draw.choice(letters) + (draw.choice(marks) if draw.random() < .3 else "") for _ in range(draw.randint(2, 6))) for _ in range(count)]
-
-
-def widths(font):
-    """The units of an em and the advance of each glyph, read from the file itself."""
-    data = font.read_bytes()
-    table = {data[at:at + 4]: struct.unpack_from(">I", data, at + 8)[0] for at in range(12, 12 + 16 * struct.unpack_from(">H", data, 4)[0], 16)}
-    count = struct.unpack_from(">H", data, table[b"hhea"] + 34)[0]
-    advances = [struct.unpack_from(">H", data, table[b"hmtx"] + 4 * n)[0] for n in range(count)]
-    return struct.unpack_from(">H", data, table[b"head"] + 18)[0], lambda glyph: advances[min(glyph, count - 1)]
-
-
-def tables(font):
-    """The tables of a font file."""
-    data = font.read_bytes()
-    return {data[at:at + 4].decode(): data[slice(*(lambda off, size: (off, off + size))(*struct.unpack_from(">II", data, at + 8)))]
-            for at in range(12, 12 + 16 * struct.unpack_from(">H", data, 4)[0], 16)}
-
-
-def font_with(font, out, **changes):
-    """The font with other tables, or without one that is None."""
-    kept = {name: data for name, data in sorted({**tables(font), **changes}.items()) if data is not None}
-    head, body, at = struct.pack(">IHHHH", 0x00010000, len(kept), 0, 0, 0), b"", 12 + 16 * len(kept)
-    for name, data in kept.items():
-        head += name.encode() + struct.pack(">III", 0, at + len(body), len(data))
-        body += data + b"\0" * (-len(data) % 4)
-    out.write_bytes(head + body)
-    return out
-
-
-def characters(font):
-    """The glyph of each character of the Basic Multilingual Plane, from the table that Windows reads."""
-    cmap, found = tables(font)["cmap"], {}
-    at = next(off for platform_id, encoding, off in struct.iter_unpack(">HHI", cmap[4:4 + 8 * struct.unpack_from(">H", cmap, 2)[0]]) if (platform_id, encoding) == (3, 1))
-    count = struct.unpack_from(">H", cmap, at + 6)[0] // 2
-    ends, starts, deltas, offsets = (struct.unpack_from(f">{count}H", cmap, at + 14 + 2 * count * n + 2 * (n > 0)) for n in range(4))
-    for n in range(count):
-        for char in range(starts[n], min(ends[n], 0xFFFE) + 1):
-            glyph = char
-            if offsets[n]:
-                glyph = struct.unpack_from(">H", cmap, at + 16 + 6 * count + 2 * n + offsets[n] + 2 * (char - starts[n]))[0]
-            if glyph or not offsets[n]:
-                found[char] = (glyph + deltas[n]) & 0xFFFF
-    return found
-
-
-def cmap_of(found):
-    groups = b"".join(struct.pack(">III", char, char, glyph) for char, glyph in sorted(found.items()))
-    return struct.pack(">HHHHI", 0, 1, 3, 10, 12) + struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(groups) // 12) + groups
 
 
 def table_of(features, kind, subtable, required=False):
@@ -175,85 +112,7 @@ def stroke_byte(piece, starts):
     return len(before[:-1].encode())
 
 
-class JoiningScripts(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="joining-")
-        cls.addClassCleanup(cls.temp.cleanup)
-        cls.folder = Path(cls.temp.name)
-        if os.name == "nt":
-            part = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
-            cls.compiler = str(bootstrap.home(part) / "bin/clang.exe")
-        else:
-            cls.compiler = shutil.which("clang") or shutil.which("cc")
-        cls.address = kit_objects.address_flags(cls.compiler, cls.folder, private_desktop.run)
-        cls.flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", *cls.address, *kit_objects.includes(ROOT)]
-        cls.kit = kit_objects.kit(ROOT)
-        cls.objects = kit_objects.compiled(cls.compiler, ROOT, cls.kit, cls.folder, cls.flags)
-        cls.exe = cls.link("joining", cls.objects)
-
-    @classmethod
-    def link(cls, name, objects, fixture=FIXTURE, *defines):
-        exe = cls.folder / (name + (".exe" if os.name == "nt" else ""))
-        made = subprocess.run([cls.compiler, *cls.flags, *defines, str(fixture), *map(str, objects), "-o", str(exe)], capture_output=True, text=True, timeout=600)
-        if made.returncode:
-            raise AssertionError(made.stderr[-4000:])
-        return exe
-
-    def with_fault(self, name, source, changes, fixture=FIXTURE, *defines):
-        text = (ROOT / source).read_text(encoding="utf-8")
-        for old, new in changes:
-            self.assertGreaterEqual(text.count(old), 1, f"{source} no longer has {old!r}")
-            text = text.replace(old, new)
-        copy = self.folder / f"{name.replace(' ', '_')}.c"
-        copy.write_text(text, encoding="utf-8")
-        made = copy.with_suffix(".o")
-        done = subprocess.run([self.compiler, *self.flags, "-Wno-error", *defines, "-I", str((ROOT / source).parent), "-c", str(copy), "-o", str(made)], capture_output=True, text=True, timeout=300)
-        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        at = next(n for n, path in enumerate(self.kit) if Path(path) == ROOT / source)
-        return self.link(name.replace(" ", "_"), [*self.objects[:at], made, *self.objects[at + 1:]], fixture, *defines)
-
-    def shaped(self, font, words, size, other=None, exe=None):
-        """The glyphs of each word: glyph, place, height, byte, and whether the second font drew it. What shows nothing is 65535."""
-        batch = self.folder / "words.txt"
-        batch.write_text("\n".join(words) + "\n", encoding="utf-8", newline="\n")
-        done = private_desktop.run([str(exe or self.exe), str(font), str(batch), str(size), *([str(other)] if other else [])], capture_output=True, text=True, timeout=300)
-        self.assertEqual(done.returncode, 0, done.stdout[-500:] + done.stderr[-2000:])
-        lines = [[tuple(map(int, one.split(","))) for one in line.split(";")] for line in done.stdout.splitlines()]
-        self.assertEqual(len(lines), len(words))
-        return lines
-
-    def directwrite(self, font, words):
-        """The glyphs of DirectWrite for each word with the place of each: it draws a glyph that runs to the left from the pen, less the advance that
-        the font says, whatever kerning did to the pen."""
-        size, advance = widths(font)
-        batch = self.folder / "dwrite.txt"
-        batch.write_text("\n".join(words) + "\n", encoding="utf-8", newline="\n")
-        script = self.folder / "dwrite_places.ps1"
-        shutil.copyfile(ROOT / "tests/fixtures/dwrite_places.ps1", script)
-        done = private_desktop.run(["powershell" if os.name == "nt" else "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", win_path(script), "-FontPath", win_path(font),
-                                    "-BatchPath", win_path(batch), "-EmSize", str(size), "-RightToLeft"], capture_output=True, text=True, timeout=600)
-        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        lines = []
-        for line in filter(None, map(str.strip, done.stdout.splitlines())):
-            glyphs = [tuple(map(int, one.split(","))) for one in line.split(";")]
-            pen, placed = sum(g[1] for g in glyphs), []
-            for glyph, width, along, up in glyphs:
-                placed.append((glyph, pen - advance(glyph) - along, up))
-                pen -= width
-            lines.append(placed)
-        self.assertEqual(len(lines), len(words))
-        return size, lines
-
-    def differences(self, words, ours, theirs):
-        """The words whose glyphs, or the places of whose glyphs, are not DirectWrite's. A unit of rounding is allowed for each of the two."""
-        bad = []
-        for word, mine, other in zip(words, ours, theirs):
-            mine, other = sorted(g[:3] for g in mine), sorted(other)
-            if [g[0] for g in mine] != [g[0] for g in other] or any(abs(a[1] - b[1]) > 2 or abs(a[2] - b[2]) > 2 for a, b in zip(mine, other)):
-                bad.append((word, mine, other))
-        return bad
-
+class JoiningScripts(WritingTest):
     def filled(self, font, texts, width, size=20, other="-", exe=None, picture=()):
         """The filled lines of each text: line, byte, advance and stroke of each glyph, the last two in 1/64 px. other is a second font for each second letter,
         or for what the first one lacks when "+" stands before it. picture is the file for a picture of the first text."""
@@ -395,6 +254,26 @@ class JoiningScripts(unittest.TestCase):
         self.assertNotIn(65535, [g[0] for g in self.shaped(FONTS / "arial.ttf", [beh + "\u200c" + teh], 2048, exe=shown)[0]], "the fault passes")
 
     @unittest.skipUnless(ON_WINDOWS, "needs the fonts of Windows")
+    @unittest.skipUnless((FONTS / "segoeui.ttf").is_file(), "needs the fonts of Windows")
+    def test_a_soft_hyphen_ends_lines_where_winui_does_and_shows_nothing(self):
+        """tests/fixtures/soft_hyphens.json: text, width, and the characters and the width of each line of a TextBlock without a hyphen at any end, recorded in run 52146482480."""
+        rows = collections.defaultdict(list)
+        for text, width, lengths, _widths in json.loads((ROOT / "tests/fixtures/soft_hyphens.json").read_text(encoding="utf-8")):
+            rows[width].append((text, lengths))
+        for width, cases in rows.items():
+            for (text, lengths), glyphs in zip(cases, self.filled(FONTS / "segoeui.ttf", [text for text, _lengths in cases], width, size="20L"), strict=True):
+                with self.subTest(text=ascii(text), width=width):
+                    starts, shown = {}, {byte for _at, byte, *_rest in glyphs}
+                    for at, byte, *_rest in glyphs:
+                        starts[at] = min(byte, starts.get(at, byte))
+                    mine = [starts[at] for at in sorted(starts)]
+                    if "\u05d0" in text:
+                        # Windows parts a Hebrew word at any letter and not at its soft hyphen, by a rule that Unicode 16 took back (LB21a).
+                        self.assertLessEqual(set(mine), {0} | {len(text[:n + 1].encode()) for n, char in enumerate(text) if char == "\u00ad"})
+                    else:
+                        self.assertEqual(mine, [len(text[:end].encode()) for end in list(itertools.accumulate(lengths, initial=0))[:-1]])
+                    self.assertEqual(shown, {len(text[:n].encode()) for n, char in enumerate(text) if char != "\u00ad"})
+
     def test_what_stands_for_something_is_kept(self):
         """The fillers of Hangul stand for a letter and have its room. A soft hyphen is where a word may be broken: inside a line it shows nothing."""
         arial, soft = FONTS / "arial.ttf", "\u00ad"

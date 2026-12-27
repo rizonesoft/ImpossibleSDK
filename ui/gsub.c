@@ -1707,7 +1707,7 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
 /* ---- Scripts that are written in syllables ---- */
 
 /* What im_script_would looks at. */
-typedef struct script_plan {
+typedef struct im_script_plan {
     gsub_ctx *ctx;
     const im_script_shaper *shaper;
     const active_lookup *active;
@@ -1715,7 +1715,7 @@ typedef struct script_plan {
 } script_plan;
 
 bool im_script_would(const im_script_run *run, uint32_t feature, const uint16_t *glyphs, size_t count) {
-    const script_plan *plan = (const script_plan *)run->plan;
+    const script_plan *plan = run->plan;
     if (!plan || count == 0u || count > 3u || plan->ctx->budget_exhausted) return false;
     const uint8_t step = place_of(feature, false, plan->shaper).step;
     im_gsub_glyph items[16];

@@ -12,6 +12,7 @@
 #include "resources.h"
 #include "states.h"
 #include "tree.h"
+#include "../../parts/words/words.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
 static size_t held;
@@ -289,6 +290,7 @@ int main(int argc, char **argv) {
     im_fixed scale = IM_ONE;
     uint32_t now = 1000;
     const im_allocator alloc = {take, again, drop, NULL};
+    im_breaks_use_words(&im_words_thai);
     const im_palette palette = {.theme = IM_LIGHT};
     im_host host;
     memset(&host, 0, sizeof host);

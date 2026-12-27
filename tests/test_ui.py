@@ -8147,10 +8147,10 @@ int main(int argc, char **argv) {
             mp = Path(mtd)
             (mp / "probe.c").write_text(probe_c, encoding="utf-8")
             base_srcs = [
-                ROOT / "ui" / "bidi.c", ROOT / "ui" / "breaks.c", ROOT / "ui" / "clip.c", ROOT / "ui" / "draw.c",
+                ROOT / "ui" / "bidi.c", ROOT / "ui" / "breaks.c", ROOT / "ui" / "breaks_dictionary.c", ROOT / "ui" / "clip.c", ROOT / "ui" / "draw.c",
                 ROOT / "ui" / "font.c", ROOT / "ui" / "font_variable.c", ROOT / "ui" / "fontset.c", ROOT / "ui" / "glyphs.c",
                 ROOT / "ui" / "gpos.c", ROOT / "ui" / "gsub.c", ROOT / "ui" / "layer.c", ROOT / "ui" / "paragraph.c",
-                ROOT / "ui" / "path.c", ROOT / "ui" / "shape_joining.c", ROOT / "ui" / "text.c", ROOT / "ui" / "theme.c",
+                ROOT / "ui" / "path.c", *sorted((ROOT / "ui").glob("shape_*.c")), ROOT / "ui" / "text.c", ROOT / "ui" / "theme.c",
                 ROOT / "ui" / "theme_data.c", ROOT / "ui" / "transform.c",
                 ROOT / "parts" / "unicode" / "unicode.c", ROOT / "parts" / "unicode" / "unicode_data.c",
             ]
@@ -11383,10 +11383,11 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "accent.c", "bidi.c", "breaks.c", "breaks_dictionary.c", "caret.c", "clip.c", "command.c", "curve.c", "draw.c", "edit.c", "fallback.c", "font.c",
+            "font_variable.c", "fontset.c",
             "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c", "number.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
-            "scroller.c", "shape_joining.c", "text.c", "theme.c", "theme_data.c", "transform.c",
+            "scroller.c", "shape_indic.c", "shape_joining.c", "shape_script.c", "shape_seasian.c", "shape_universal.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
@@ -14427,9 +14428,10 @@ class VariableFontTests(unittest.TestCase):
             str(ROOT / "ui" / "paragraph.c"),
             str(ROOT / "ui" / "bidi.c"),
             str(ROOT / "ui" / "breaks.c"),
+            str(ROOT / "ui" / "breaks_dictionary.c"),
             str(ROOT / "ui" / "gpos.c"),
             str(ROOT / "ui" / "gsub.c"),
-            str(ROOT / "ui" / "shape_joining.c"),
+            *map(str, sorted((ROOT / "ui").glob("shape_*.c"))),
             str(ROOT / "ui" / "fallback.c"),
             str(ROOT / "ui" / "theme.c"),
             str(ROOT / "ui" / "theme_data.c"),

@@ -36,6 +36,19 @@ class TestParagraphEdits(unittest.TestCase):
                 done = private_desktop.run([str(exe), str(SEGOE), str(FONTS / "Lato-Regular.ttf"), part], capture_output=True, text=True, timeout=300)
                 self.assertEqual((done.returncode, done.stdout), (0, ""), part)
 
+    def test_edits_of_text_in_syllables_and_without_spaces(self):
+        """A letter more can move the ones before it and part the words of a whole run anew, lines above it. In the fonts of Windows and in one that has
+        none of these letters."""
+        fonts = [(FONTS / "selawk.ttf", FONTS / "Lato-Regular.ttf")]
+        if SEGOE.is_file():
+            fonts.append((SEGOE.with_name("LeelawUI.ttf"), SEGOE.with_name("Nirmala.ttc" if SEGOE.with_name("Nirmala.ttc").is_file() else "Nirmala.ttf")))
+        with tempfile.TemporaryDirectory() as folder:
+            exe = built("paragraph_edits", folder, flags=["-O1"])
+            for first, second in fonts:
+                for part in "7", "8":  # 8 refuses each piece of memory in turn
+                    done = private_desktop.run([str(exe), str(first), str(second), part], capture_output=True, text=True, timeout=300)
+                    self.assertEqual((done.returncode, done.stdout), (0, ""), (first.name, part))
+
 
 if __name__ == "__main__":
     unittest.main()
