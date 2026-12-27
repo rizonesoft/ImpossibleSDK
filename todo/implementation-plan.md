@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1266
+Sections: 128 | Checklist items: 1269
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -159,7 +159,7 @@ Sections: 128 | Checklist items: 1266
 | [ ]    | D05 T01 §42 | Command bar flyout                                    | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §43 | Teaching tip                                          | windows-host, display-session | 13    |
 | [x]    | D05 T01 §44 | Info badge                                            | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §18 | Navigation view                                       | windows-host, display-session | 15    |
+| [ ]    | D05 T01 §18 | Navigation view                                       | windows-host, display-session | 18    |
 | [ ]    | D05 T01 §45 | Person picture                                        | windows-host, display-session | 10    |
 | [ ]    | D05 T01 §46 | Selector bar and segmented control                    | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §47 | Breadcrumb bar                                        | windows-host, display-session | 12    |
@@ -375,4 +375,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 148/311 verified sections, 73 ready to run now.
 
-Checklist: 971/2258 items completed (includes Commit items).
+Checklist: 971/2261 items completed (includes Commit items).

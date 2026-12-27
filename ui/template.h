@@ -59,6 +59,15 @@ typedef enum im_element_kind {
     IM_ELEM_CALENDAR_PANEL,
     IM_ELEM_TEXT_BOX,
     IM_ELEM_POPUP,
+    IM_ELEM_SPLIT_VIEW,
+    IM_ELEM_ITEMS_REPEATER,
+    IM_ELEM_ITEMS_REPEATER_SCROLL_HOST,
+    IM_ELEM_STACK_LAYOUT,
+    IM_ELEM_NAVIGATION_ITEM_PRESENTER,
+    IM_ELEM_NAVIGATION_ITEM_SEPARATOR,
+    IM_ELEM_ANIMATED_ICON,
+    IM_ELEM_FLYOUT,
+    IM_ELEM_TOOL_TIP,
     IM_ELEM_COUNT
 } im_element_kind;
 
@@ -131,7 +140,7 @@ typedef enum im_keyframe_kind {
     IM_KF_LINEAR_COLOR
 } im_keyframe_kind;
 
-/* A typed value stored inside a compiled template table. */
+/* A typed value of a compiled template. The tables point to it, so that a value that a thousand parts share is stored once. */
 typedef struct im_template_value {
     im_value_kind kind;
     int32_t a, b, c, d;
@@ -145,7 +154,7 @@ typedef im_path_seg im_template_path_seg;
 /* One named property on a compiled template element. */
 typedef struct im_template_prop {
     const char *name;
-    im_template_value value;
+    const im_template_value *value;
 } im_template_prop;
 
 /* One element in a compiled template tree (pre-order; parent == -1 for root). */
@@ -161,14 +170,14 @@ typedef struct im_template_element {
 typedef struct im_template_setter {
     const char *target;
     const char *property;
-    im_template_value value;
+    const im_template_value *value;
 } im_template_setter;
 
 /* One keyframe in a keyframe animation (key_time_ms in ms, spline in 16.16 fixed point). */
 typedef struct im_template_keyframe {
     im_keyframe_kind kind;
     uint32_t key_time_ms;
-    im_template_value value;
+    const im_template_value *value;
     im_fixed spline[4];
 } im_template_keyframe;
 
@@ -183,9 +192,9 @@ typedef struct im_template_anim {
     bool has_from;
     bool has_from_y;
     bool has_to;
-    im_template_value from_val;
-    im_template_value from_y_val;
-    im_template_value to_val;
+    const im_template_value *from_val;
+    const im_template_value *from_y_val;
+    const im_template_value *to_val;
     uint16_t kf_start;
     uint16_t kf_count;
 } im_template_anim;

@@ -246,8 +246,8 @@ def _resolve_missing_control_template(entry, compiled_c, repo_root):
 
 
 def package_target(compiled):
-    """Use the package's local type name for pinned Microsoft.UI.Xaml.Controls styles."""
-    return compiled["target"].removeprefix("controls:")
+    """The type without the prefix of its namespace, as extract_target_types() gives those of the package."""
+    return compiled["target"].split(":")[-1]
 
 
 def verify_missing_controls(pkg_data, template_c_path, pkg_target_types=None, pin_target_types=None):

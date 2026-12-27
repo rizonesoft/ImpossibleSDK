@@ -1623,10 +1623,11 @@ typedef enum im_icon_op {
 #define IM_ICON_OP_MASK 0x0Fu
 
 /* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in
-   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once. */
+   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once,
+   and equal rows of operations too. */
 typedef struct im_icon_path {
-    uint32_t op_start;
     uint32_t ref_start;
+    uint16_t op_start;
     uint16_t seg_count;
 } im_icon_path;
 
@@ -1639,8 +1640,8 @@ typedef struct im_icon_cmd {
 
 /* Command slice for one (style, grid) variant of an icon. */
 typedef struct im_icon_variant {
-    uint32_t cmd_start;
-    uint16_t cmd_count;
+    uint32_t cmd_start : 24;
+    uint32_t cmd_count : 8;
 } im_icon_variant;
 
 /* Compiled metadata and variant table for one icon (indexed by im_icon_id, 0 = none). */

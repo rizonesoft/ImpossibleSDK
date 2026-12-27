@@ -1045,8 +1045,8 @@ static bool draw_reader(int reader, im_allocator alloc, const im_font *font, im_
         const im_template_value v = { IM_TVAL_ICON, (int32_t)id, 0, 0, 0, NULL, NULL };
         const im_template_element elems[2] = { { IM_ELEM_GRID, "Root", -1, 0, 0 }, { reader == 3 ? IM_ELEM_FONT_ICON : IM_ELEM_PATH, "Icon", 0, 0, 2 } };
         const im_template_prop props[2] = {
-            { reader == 3 ? "Glyph" : "Data", reader == 3 ? v : (im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
-            { reader == 3 ? "Foreground" : "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } }
+            { reader == 3 ? "Glyph" : "Data", reader == 3 ? &v : &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
+            { reader == 3 ? "Foreground" : "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } }
         };
         const im_template tpl = { "IconReader", "Control", 0, 0, 0, 2, 0, 0 };
         const im_template_tables tables = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, NULL, 0u, NULL, 0u };
@@ -1098,7 +1098,7 @@ static void check_readers(im_allocator alloc, im_icon_id id, bool known) {
         { IM_ELEM_PATH, "Data", 0, 2, 1 }, { IM_ELEM_PATH, "Bound", 0, 3, 1 }
     };
     const im_template_prop props[4] = {
-        { "Glyph", v }, { "Text", v }, { "Data", v }, { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        { "Glyph", &v }, { "Text", &v }, { "Data", &v }, { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
     };
     const im_template tpl = { "IconReaders", "Control", 0, 0, 0, 5, 0, 0 };
     const im_template_tables tables = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, NULL, 0u, NULL, 0u };

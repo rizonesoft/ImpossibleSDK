@@ -57,15 +57,29 @@ ID_LIMIT = 0xFFFF       # IM_ICON_ID_LIMIT, which no symbol has
 
 class PathPool:
     """The compiled paths, stored once each: one byte per operation and one 16-bit index per coordinate into a pool
-    of exact 16.16 values. Nothing is rounded, so decode() returns the segments that went in."""
+    of exact 16.16 values. Nothing is rounded, so decode() returns the segments that went in. Few shapes differ in their
+    operations, so paths share those too: a sequence that already stands somewhere is not stored again."""
 
     def __init__(self) -> None:
         self.ops: list[int] = []
         self.refs: list[int] = []
         self.coords: list[int] = []
-        self.paths: list[tuple[int, int, int]] = []     # op_start, ref_start, seg_count
+        self.paths: list[tuple[int, int, int]] = []     # ref_start, op_start, seg_count
         self._coord_index: dict[int, int] = {}
         self._path_index: dict[tuple, int] = {}
+        self._ops_index: dict[tuple, int] = {}
+
+    def _ops_at(self, ops: tuple, where: str) -> int:
+        at = self._ops_index.get(ops)
+        if at is None:
+            at = bytes(self.ops).find(bytes(ops))
+            if at < 0:
+                at = len(self.ops)
+                self.ops.extend(ops)
+            if at >= MAX_INDEX:
+                raise RuntimeError(f"{where}: more than {MAX_INDEX} operations; 16 bits cannot say where one stands")
+            self._ops_index[ops] = at
+        return at
 
     def _coord(self, value: int, where: str) -> int:
         i = self._coord_index.get(value)
@@ -92,15 +106,14 @@ class PathPool:
                 raise RuntimeError(f"{where}: more than {MAX_INDEX} different paths; a 16-bit index cannot name them")
             if len(ops) >= MAX_INDEX:
                 raise RuntimeError(f"{where}: a path of {len(ops)} segments is too long")
-            self.paths.append((len(self.ops), len(self.refs), len(ops)))
-            self.ops.extend(ops)
+            self.paths.append((len(self.refs), self._ops_at(key[0], where), len(ops)))
             self.refs.extend(self._coord(v, where) for v in values)
             self._path_index[key] = i
         return i
 
     def decode(self, i: int) -> list[tuple]:
         """The segments of one path as (operation, coordinate, ...), read as ui/icon.c reads them."""
-        op, ref, count = self.paths[i]
+        ref, op, count = self.paths[i]
         out = []
         for cmd in self.ops[op:op + count]:
             k = len(SEG_FIELDS[cmd])
@@ -340,6 +353,8 @@ def compile_set(ordered, glyphs, source: str):
             for grid in GRID_ORDER:
                 if st in styles_set:
                     cmds = _compile_part_ops(drawn[grid], st, pool, f"{gname} {st} {grid} px")
+                    if len(cmds) >= 1 << 8 or len(all_cmds) >= 1 << 24:
+                        raise RuntimeError(f"{gname} {st} {grid} px: {len(cmds)} commands from {len(all_cmds)}; a variant holds 255 of them, from 2^24 at most")
                     variants.append((len(all_cmds), len(cmds)))
                     all_cmds.extend(cmds)
                     authored_variants += 1
@@ -365,7 +380,7 @@ def table_lines(pool, all_cmds, descs, prefix: str, storage: str) -> list[str]:
            f"{storage}im_fixed {prefix}_coords[] = {{", *_rows(pool.coords, 12), "};", "",
            f"{storage}uint16_t {prefix}_path_refs[] = {{", *_rows(pool.refs, 20), "};", "",
            f"{storage}uint8_t {prefix}_path_ops[] = {{", *_rows(pool.ops, 32), "};", "",
-           f"{storage}im_icon_path {prefix}_paths[] = {{", *(f"    {{{op}u, {ref}u, {count}u}}," for op, ref, count in pool.paths), "};", ""]
+           f"{storage}im_icon_path {prefix}_paths[] = {{", *(f"    {{{ref}u, {op}u, {count}u}}," for ref, op, count in pool.paths), "};", ""]
     return out
 
 
@@ -486,10 +501,11 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "#define IM_ICON_OP_MASK 0x0Fu",
         "",
         "/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in",
-        "   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once. */",
+        "   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once,",
+        "   and equal rows of operations too. */",
         "typedef struct im_icon_path {",
-        "    uint32_t op_start;",
         "    uint32_t ref_start;",
+        "    uint16_t op_start;",
         "    uint16_t seg_count;",
         "} im_icon_path;",
         "",
@@ -502,8 +518,8 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "",
         "/* Command slice for one (style, grid) variant of an icon. */",
         "typedef struct im_icon_variant {",
-        "    uint32_t cmd_start;",
-        "    uint16_t cmd_count;",
+        "    uint32_t cmd_start : 24;",
+        "    uint32_t cmd_count : 8;",
         "} im_icon_variant;",
         "",
         "/* Compiled metadata and variant table for one icon (indexed by im_icon_id, 0 = none). */",

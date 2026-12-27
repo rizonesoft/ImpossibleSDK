@@ -71,6 +71,7 @@ typedef struct im_scroll_view {
     bool dragging_bar;
     bool hiding;               /* the bars begin to leave IM_SCROLL_VIEW_HIDE_MS after hide_ms */
     uint32_t hide_ms;
+    int64_t long_h, piece;     /* im_scroll_view_layout_long: how high all of the content is, or 0, and where the piece that `scroller` has begins */
     bool *ended;               /* set while a listener is told: whether it destroyed the view */
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
@@ -109,6 +110,20 @@ void im_scroll_view_set_auto_hide(im_scroll_view *ctl, bool auto_hide, uint32_t 
 
 /* Lay the control out in bounds for content of this size, all in DIPs. */
 void im_scroll_view_layout(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, im_fixed content_h, uint32_t now_ms);
+
+/* The same for content of any height in 48.16 DIPs, also more than an im_fixed holds. The scroller then has the piece of it around where the view
+   stands, and takes another one by itself: its offset, im_scroll_view_scroll_to and im_scroll_view_origin count from where that piece begins.
+   Ask im_scroll_view_at, and draw from there. Home and End go there at once. It has no zoom, anchor or snap points. */
+void im_scroll_view_layout_long(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, int64_t content_h, uint32_t now_ms);
+
+/* How far down the view stands, from the beginning of all of the content. */
+int64_t im_scroll_view_at(const im_scroll_view *ctl);
+
+/* How high all of the content is. */
+int64_t im_scroll_view_content_h(const im_scroll_view *ctl);
+
+/* Stand that far down at once. False when nothing had to move. */
+bool im_scroll_view_stand(im_scroll_view *ctl, int64_t y, uint32_t now_ms);
 
 /* The place in which the content is seen. */
 im_rect im_scroll_view_viewport(const im_scroll_view *ctl);
