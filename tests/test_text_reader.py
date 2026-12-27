@@ -35,7 +35,8 @@ SEEN = "what can be seen: WinUI always says the whole text"
 CUT = "what can be seen of a line that is cut off: WinUI counts the padding of the box in, where it draws none of it"
 SECRET = "nobody gets anything of a secret, not even how long it is: WinUI gives a dot for each letter"
 WHOLE = "the same characters in both, but WinUI counts the two halves of an emoji as two when it jumps over the whole text"
-TWICE = object()  # the same answers, but the two that WinUI gives twice
+TWICE = object()  # the same answers, but WinUI gives one more in the middle of each emoji
+HALVES = (59, 61)  # the second halves of the two emoji in the text of "words"
 MEANT = [
     ("words", "box words", 1, "text text2 edit value selects 1, 65 characters", WHOLE),
     ("words", "each (word|document)|hop word.*", 1, TWICE, WHOLE),
@@ -63,7 +64,7 @@ OF_A_SECRET = {"box secret": "value", "says": "no text", "walk character": "no t
 
 # Faults planted in the bridge: its name, the source, the line, what stands there instead, and the box whose answers have to tell of it.
 FAULTS = [
-    ("a word ends before its spaces", "uia_text.c", "*out_e = (uint32_t)im_breaks_next_word(s, len, pos);", "*out_e = (uint32_t)im_breaks_next_word(s, len, pos); while (*out_e > pos + 1u && s[*out_e - 1u] == ' ') --*out_e;", "words"),
+    ("a word ends before its spaces", "uia_text.c", "    *out_e = to;", "    *out_e = to; while (*out_e > pos + 1u && s[*out_e - 1u] == ' ') --*out_e;", "words"),
     ("a paragraph without its line end", "uia_text.c", "*out_e = after_line_end(s, len, en);", "*out_e = en;", "lines"),
     ("letters counted in pixels", "uia_text.c", "return im_uia_fixed_to_double(size) * 0.75;", "return im_uia_fixed_to_double(size);", "words"),
     ("no word of a changed selection", "uia_events.c", "    case IM_PEER_EVENT_TEXT_SELECTION_CHANGED: {", "    case IM_PEER_EVENT_TEXT_SELECTION_CHANGED: { if (tree) break;", "words"),
@@ -92,10 +93,9 @@ def same_attributes(own, real, used):
 
 
 def given_twice(own, real):
-    """Whether all that is missing from our list are two places that the other one gives twice, one after the other."""
+    """Whether ours is the other list, one answer for each place in the text, without the two in the middle of an emoji."""
     own, real = ([one.strip() for one in re.split("; |;$" if ";" in text else " ", text) if one.strip()] for text in (own, real))
-    left = iter(real)
-    return len(real) - len(own) == 2 and set(own) == set(real) and all(any(one == other for other in left) for one in own)
+    return own == [one for at, one in enumerate(real) if at not in HALVES]
 
 
 def is_meant(answer, own, real):

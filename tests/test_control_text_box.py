@@ -969,7 +969,7 @@ class TestControlTextBox(unittest.TestCase):
     def test_a_client_walks_through_the_text(self):
         """By line, by place and by what is seen; it chooses in a read-only box, and not in a disabled one."""
         def reads(at, end=None):
-            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size".split()
+            keys = "line_is rects_are start end count x y wide from seen seen_end at active runs run_end size side".split()
             return dict(zip(keys, map(float, box.ask("reads", at, at + 1 if end is None else end).split())))
         with self.box("\n".join(f"line {n}" for n in range(20)), 200, 100, lines=1) as box:
             box.peer()
@@ -1005,6 +1005,58 @@ class TestControlTextBox(unittest.TestCase):
             self.assertEqual((box.peer(2, 2, 5)["result"], box.peer()["chosen"], box.peer(1, text="x")["result"] != 0), (0, (2, 5), True))
             box("on")
             self.assertEqual((box.peer(2, 0, 1)["result"] != 0, box.peer()["chosen"]), (True, (2, 5)))
+
+    def test_a_client_is_told_at_which_side_the_lines_stand(self):
+        """At the side where they are painted: left, centre and right are 0, 1 and 2 for UI Automation, and both sides 3. A paragraph at another side is another run."""
+        hebrew = "\u05e9\u05dc"
+        for rtl, text, sides in ((0, "ab", (0, 1, 2, 3)), (0, hebrew, (2, 1, 2, 3)), (1, "ab", (0, 1, 0, 3)), (1, hebrew, (2, 1, 0, 3))):
+            for align, side in enumerate(sides):  # left, centre, right and both, as the program says it
+                with self.subTest(rtl=rtl, text=text, align=align), self.box("", 200) as box:
+                    box("rtl", rtl)("align", align)("set", text=text)("place", 200, 0, 100).peer()
+                    seen = box.ask("reads", 0, len(text.encode())).split()
+                    self.assertEqual((int(seen[-1]), int(seen[-4])), (side, 1))
+                    if side < 3:  # and there they are
+                        left = float(seen[5])
+                        self.assertEqual([left < 40, 40 < left < 120, left > 120].index(True), side)
+        with self.box("", 200, 100, lines=0) as box:
+            box("set", text=f"ab\ncd\n{hebrew}\nef")("place", 200, 100, 100).peer()
+            seen = box.ask("reads", 0, 1).split()
+            self.assertEqual((int(seen[-4]), int(seen[-3])), (3, 6))
+
+    def test_what_a_client_selects_is_what_it_saw(self):
+        """Its places are of the text with what is composed. Less of that can go in than was shown: what stands behind it is selected still."""
+        for places, wants in (((6, 8), "cd"), ((7, 8), "d"), ((0, 2), "ab"), ((1, 7), "bwc"), ((2, 6), "w"), ((4, 5), ""), ((8, 8), "")):
+            with self.subTest(places), self.box("abcd") as box:
+                box("most", 5)("select", 2, 2)("compose", 4, 0, 1, "wxyz")
+                self.assertEqual(box.peer(2, *places)["result"], 0)
+                box("time", 0)
+                self.assertEqual((box.text, box.chosen), ("abwcd", wants))
+
+    def test_what_is_composed_is_not_lost_without_memory(self):
+        """Whatever interrupts it: nothing has happened, it is shown still, the client hears that there was no memory, and the next time it goes in."""
+        def client(box):
+            said = box.peer(2, 0, 1)["result"]
+            box("time", 0)
+            return said
+        for name, do in (("client", client), ("program", lambda box: box("select", 0, 1)), ("key", lambda box: box.key("Home")), ("all", lambda box: box("do", 5))):
+            failed = 0
+            for room in range(1, 20):
+                with self.subTest(name, room=room), self.box("abcd") as box:
+                    box("select", 2, 2)("compose", 200, 0, 1, 200 * "x").peer()
+                    shown = box.peer()["value"]
+                    box("fail", room)
+                    said = do(box)
+                    box("fail", 0)
+                    if box.text != "abcd":
+                        self.assertEqual(box.text, "ab" + 200 * "x" + "cd")
+                        break
+                    failed += 1
+                    self.assertEqual(box.peer()["value"], shown)
+                    if name == "client":
+                        self.assertNotEqual(said, 0)
+                    do(box)
+                    self.assertEqual(box.text, "ab" + 200 * "x" + "cd")
+            self.assertTrue(failed, name)
 
     def test_a_refused_edit_is_told_once_with_its_reason(self):
         with self.box("abc") as box:

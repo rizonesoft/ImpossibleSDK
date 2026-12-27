@@ -7509,6 +7509,10 @@ class Drawing(unittest.TestCase):
             (loc_p / "long_alpha.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_a)]))
             (loc_p / "long_beta.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_b)]))
             (loc_p / "fallback_selawk.ttf").write_bytes(base_sel)
+            (loc_p / "euro.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, "A\u20acB".encode("utf-16-be"))]))
+            (loc_p / "euro_mac.ttf").write_bytes(build_ttf_with_name(base_sel, [(1, 0, 0, 1, b"A\xdbB")]))
+            # Halves of a pair: one before a letter, the two in the wrong order, and one at the end.
+            (loc_p / "halves.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, b"\xd8\x3d\x00x\xde\x00\xd8\x3d")]))
             loc_res = private_desktop.run(
                 [str(exe), "--check-localized-names", win_path(loc_p)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,

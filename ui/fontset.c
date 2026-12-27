@@ -86,6 +86,7 @@ static bool fs_get_sfnt_offset(const uint8_t *data, size_t size, uint32_t face_i
     return true;
 }
 
+/* Behind cp in dst, or `out` itself when it does not fit whole with the end of the string. */
 static size_t encode_utf8_cp(uint32_t cp, char *dst, size_t cap, size_t out) {
     if (cp < 0x80u) {
         if (out + 1u < cap) dst[out++] = (char)cp;
@@ -111,19 +112,25 @@ static size_t encode_utf8_cp(uint32_t cp, char *dst, size_t cap, size_t out) {
     return out;
 }
 
+/* The character at *at, which goes behind it. Half of a pair is no character: U+FFFD stands for it. */
+static uint32_t next_utf16be(const uint8_t *src, size_t bytes, size_t *at) {
+    const uint32_t ch = rd_u16(src + *at);
+    *at += 2u;
+    if (ch < 0xD800u || ch > 0xDFFFu) return ch;
+    const uint32_t low = ch <= 0xDBFFu && *at + 1u < bytes ? rd_u16(src + *at) : 0u;
+    if (low < 0xDC00u || low > 0xDFFFu) return 0xFFFDu;
+    *at += 2u;
+    return 0x10000u + (((ch - 0xD800u) << 10) | (low - 0xDC00u));
+}
+
 static void decode_utf16be_to_utf8(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
     size_t out = 0;
-    for (size_t i = 0; i + 1 < bytes && out + 1 < cap; i += 2) {
-        uint32_t ch = rd_u16(src + i);
+    for (size_t i = 0; i + 1 < bytes;) {
+        const uint32_t ch = next_utf16be(src, bytes, &i);
         if (ch == 0u) continue;
-        if (ch >= 0xD800u && ch <= 0xDBFFu && i + 3 < bytes) {
-            uint32_t lo = rd_u16(src + i + 2);
-            if (lo >= 0xDC00u && lo <= 0xDFFFu) {
-                ch = 0x10000u + (((ch - 0xD800u) << 10) | (lo - 0xDC00u));
-                i += 2;
-            }
-        }
+        const size_t before = out;
         out = encode_utf8_cp(ch, dst, cap, out);
+        if (out == before) break; /* a name is cut, and nothing is left out of it */
     }
     dst[out] = '\0';
 }
@@ -142,11 +149,13 @@ static const uint16_t k_macroman_to_unicode[128] = {
 
 static void decode_macroman_to_utf8(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
     size_t out = 0;
-    for (size_t i = 0; i < bytes && out + 1 < cap; i++) {
+    for (size_t i = 0; i < bytes; i++) {
         uint8_t ch = src[i];
         if (ch == 0u) continue;
         uint32_t cp = (ch < 0x80u) ? (uint32_t)ch : (uint32_t)k_macroman_to_unicode[ch - 0x80u];
+        const size_t before = out;
         out = encode_utf8_cp(cp, dst, cap, out);
+        if (out == before) break;
     }
     dst[out] = '\0';
 }
@@ -167,16 +176,9 @@ static bool record_matches_utf8(const uint8_t *src, size_t bytes, bool is_macrom
             }
         }
     } else {
-        for (size_t i = 0; i + 1 < bytes; i += 2) {
-            uint32_t cp = rd_u16(src + i);
+        for (size_t i = 0; i + 1 < bytes;) {
+            const uint32_t cp = next_utf16be(src, bytes, &i);
             if (cp == 0u) continue;
-            if (cp >= 0xD800u && cp <= 0xDBFFu && i + 3 < bytes) {
-                uint32_t lo = rd_u16(src + i + 2);
-                if (lo >= 0xDC00u && lo <= 0xDFFFu) {
-                    cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
-                    i += 2;
-                }
-            }
             char u8[5];
             size_t n = encode_utf8_cp(cp, u8, sizeof(u8), 0u);
             for (size_t k = 0; k < n; k++) {

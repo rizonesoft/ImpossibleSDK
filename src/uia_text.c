@@ -120,6 +120,13 @@ static uint32_t clamp_char_boundary(const char *s, uint32_t len, uint32_t pos) {
     return pos;
 }
 
+/* Where a line or a run of the program ends: what ends within a character has all of it, and the next one begins behind it. */
+static uint32_t whole_char_end(const char *s, uint32_t len, uint32_t pos) {
+    if (pos >= len) return len;
+    while (pos > 0u && pos < len && is_utf8_cont((unsigned char)s[pos])) pos++;
+    return pos;
+}
+
 static uint32_t next_char(const char *s, uint32_t len, uint32_t pos) {
     pos = clamp_char_boundary(s, len, pos);
     if (pos >= len) return len;
@@ -136,15 +143,39 @@ static uint32_t prev_char(const char *s, uint32_t len, uint32_t pos) {
     return pos;
 }
 
-/* The word around a place, as WinUI gives it and as Ctrl with an arrow goes: with the spaces after it, and a line end by itself. */
-static void enclosing_word(const char *s, uint32_t len, uint32_t pos, uint32_t *out_s, uint32_t *out_e) {
+/* What a text is made of for the unit that is asked for: its runs, or the places where its words begin. */
+typedef struct text_units {
+    im_peer_text_run *runs;
+    uint8_t *starts;
+    uint32_t run_count;
+} text_units;
+
+static void free_units(text_units *u) {
+    txt_free(u->runs);
+    txt_free(u->starts);
+}
+
+static HRESULT load_units(im_peer_tree *tree, im_peer_id peer, const char *s, uint32_t len, enum TextUnit unit, text_units *out) {
+    *out = (text_units){0};
+    if (unit == TextUnit_Format) return load_runs(tree, peer, &out->runs, &out->run_count);
+    if (unit != TextUnit_Word) return S_OK;
+    /* All of them at once: to look each one up from the beginning of its line would take the square of a long line's length. */
+    if (!(out->starts = (uint8_t *)txt_alloc((size_t)len + 1u))) return E_OUTOFMEMORY;
+    im_breaks_word_starts(s, len, out->starts);
+    out->starts[0] = 1u;
+    return S_OK;
+}
+
+/* The word around a place, as WinUI gives it and as Ctrl with an arrow goes: with the spaces after it, and a line end by itself. The word
+   breaks take each piece of a broken character by itself; here the pieces belong to what is before them, or a place would never leave them. */
+static void enclosing_word(const uint8_t *starts, const char *s, uint32_t len, uint32_t pos, uint32_t *out_s, uint32_t *out_e) {
     pos = clamp_char_boundary(s, len, pos);
     if (pos == len) pos = prev_char(s, len, len);
-    *out_s = len ? (uint32_t)im_breaks_prev_word(s, len, next_char(s, len, pos)) : 0u;
-    *out_e = (uint32_t)im_breaks_next_word(s, len, pos);
-    /* The word breaks take each piece of a broken character by itself. Here the pieces belong to what is before them, or a place would never leave them. */
-    *out_s = clamp_char_boundary(s, len, *out_s);
-    while (*out_e < len && is_utf8_cont((unsigned char)s[*out_e])) ++*out_e;
+    uint32_t from = pos, to = pos < len ? pos + 1u : len;
+    while (from > 0u && (!starts[from] || is_utf8_cont((unsigned char)s[from]))) from--;
+    while (to < len && (!starts[to] || is_utf8_cont((unsigned char)s[to]))) to++;
+    *out_s = from;
+    *out_e = to;
 }
 
 /* Behind the line end at pos, whichever of \r, \n and both together it is; pos itself when none stands there. */
@@ -170,18 +201,17 @@ static void enclosing_line(im_peer_tree *tree, im_peer_id peer, const char *s, u
     pos = clamp_char_boundary(s, len, pos);
     uint32_t ls = 0u, le = 0u;
     if (im_peer_text_get_line_range(tree, peer, pos, &ls, &le) == IM_PEER_OK && ls <= le && le <= len) {
-        *out_s = clamp_char_boundary(s, len, ls);
-        *out_e = clamp_char_boundary(s, len, le);
+        *out_s = whole_char_end(s, len, ls);
+        *out_e = whole_char_end(s, len, le);
         return;
     }
     enclosing_paragraph(s, len, pos, out_s, out_e);
 }
 
-static void enclosing_format(const im_peer_text_run *runs, uint32_t run_count, uint32_t len, uint32_t pos,
+static void enclosing_format(const im_peer_text_run *runs, uint32_t run_count, const char *s, uint32_t len, uint32_t pos,
                              uint32_t *out_s, uint32_t *out_e) {
     for (uint32_t i = 0u; i < run_count; i++) {
-        uint32_t rs = runs[i].start <= len ? runs[i].start : len;
-        uint32_t re = runs[i].end <= len ? runs[i].end : len;
+        const uint32_t rs = whole_char_end(s, len, runs[i].start), re = whole_char_end(s, len, runs[i].end);
         if (pos >= rs && (pos < re || (pos == len && re == len && rs < re))) {
             *out_s = rs;
             *out_e = re;
@@ -193,7 +223,7 @@ static void enclosing_format(const im_peer_text_run *runs, uint32_t run_count, u
 }
 
 static uint32_t step_unit_boundary(im_peer_tree *tree, im_peer_id peer, const char *s, uint32_t len,
-                                   const im_peer_text_run *runs, uint32_t run_count,
+                                   const text_units *units,
                                    uint32_t pos, enum TextUnit unit, bool forward, bool *moved) {
     *moved = false;
     pos = clamp_char_boundary(s, len, pos);
@@ -206,13 +236,13 @@ static uint32_t step_unit_boundary(im_peer_tree *tree, im_peer_id peer, const ch
             break;
         case TextUnit_Format: {
             uint32_t fs = 0u, fe = len;
-            enclosing_format(runs, run_count, len, pos, &fs, &fe);
+            enclosing_format(units->runs, units->run_count, s, len, pos, &fs, &fe);
             next = fe > pos ? fe : len;
             break;
         }
         case TextUnit_Word: {
             uint32_t ws = 0u, we = 0u;
-            enclosing_word(s, len, pos, &ws, &we);
+            enclosing_word(units->starts, s, len, pos, &ws, &we);
             next = we > pos ? we : next_char(s, len, pos);
             break;
         }
@@ -245,14 +275,14 @@ static uint32_t step_unit_boundary(im_peer_tree *tree, im_peer_id peer, const ch
         case TextUnit_Format: {
             uint32_t p = prev_char(s, len, pos);
             uint32_t fs = 0u, fe = len;
-            enclosing_format(runs, run_count, len, p, &fs, &fe);
+            enclosing_format(units->runs, units->run_count, s, len, p, &fs, &fe);
             prev = fs < pos ? fs : 0u;
             break;
         }
         case TextUnit_Word: {
             uint32_t p = prev_char(s, len, pos);
             uint32_t ws = 0u, we = 0u;
-            enclosing_word(s, len, p, &ws, &we);
+            enclosing_word(units->starts, s, len, p, &ws, &we);
             prev = ws < pos ? ws : p;
             break;
         }
@@ -308,15 +338,18 @@ typedef struct im_uia_text_range {
     uint32_t end;
 } im_uia_text_range;
 
-/* A range holds places and no letters: before anything is done with it, it is cut to the text as it is now, at whole characters. */
-static HRESULT settle(im_uia_bridge *b, im_uia_provider *prov, im_uia_text_range *r) {
+/* The places of a range in the text as it is now, at whole characters. A range holds places and no letters, and a question leaves it as
+   it is: only what moves it writes into it, or what a client hears would depend on what was asked before. */
+typedef struct text_span { uint32_t start, end; } text_span;
+
+static HRESULT settled(im_uia_bridge *b, im_uia_provider *prov, const im_uia_text_range *r, text_span *out) {
     char *doc = NULL;
     uint32_t len = 0u;
     const HRESULT hr = load_document(b->tree, prov->peer_id, &doc, &len);
     if (FAILED(hr)) return hr;
-    r->start = clamp_char_boundary(doc, len, r->start);
-    r->end = clamp_char_boundary(doc, len, r->end);
-    if (r->end < r->start) r->end = r->start;
+    out->start = clamp_char_boundary(doc, len, r->start);
+    out->end = clamp_char_boundary(doc, len, r->end);
+    if (out->end < out->start) out->end = out->start;
     txt_free(doc);
     return S_OK;
 }
@@ -589,8 +622,9 @@ static HRESULT ui_rng_clone(im_uia_bridge *b, im_uia_provider *prov, void *raw) 
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_clone_arg *a = (rng_clone_arg *)raw;
-    if (FAILED(hr = settle(b, prov, a->src))) return hr;
-    im_uia_text_range *c = rng_create(prov, a->src->start, a->src->end);
+    text_span at;
+    if (FAILED(hr = settled(b, prov, a->src, &at))) return hr;
+    im_uia_text_range *c = rng_create(prov, at.start, at.end);
     if (!c) return E_OUTOFMEMORY;
     *(a->out) = &c->iface;
     return S_OK;
@@ -615,8 +649,9 @@ static HRESULT ui_rng_compare(im_uia_bridge *br, im_uia_provider *prov, void *ra
     if (FAILED(hr)) return hr;
     rng_compare_arg *arg = (rng_compare_arg *)raw;
     if (arg->a->prov != arg->b->prov) return S_OK;
-    if (FAILED(hr = settle(br, prov, arg->a)) || FAILED(hr = settle(br, prov, arg->b))) return hr;
-    arg->result = (arg->a->start == arg->b->start && arg->a->end == arg->b->end) ? TRUE : FALSE;
+    text_span one, other;
+    if (FAILED(hr = settled(br, prov, arg->a, &one)) || FAILED(hr = settled(br, prov, arg->b, &other))) return hr;
+    arg->result = one.start == other.start && one.end == other.end ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -644,9 +679,10 @@ static HRESULT ui_rng_cmp_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_cmp_ep_arg *a = (rng_cmp_ep_arg *)raw;
-    if (FAILED(hr = settle(b, prov, a->a)) || FAILED(hr = settle(b, prov, a->b))) return hr;
-    uint32_t pa = (a->ep_a == TextPatternRangeEndpoint_Start) ? a->a->start : a->a->end;
-    uint32_t pb = (a->ep_b == TextPatternRangeEndpoint_Start) ? a->b->start : a->b->end;
+    text_span one, other;
+    if (FAILED(hr = settled(b, prov, a->a, &one)) || FAILED(hr = settled(b, prov, a->b, &other))) return hr;
+    const uint32_t pa = a->ep_a == TextPatternRangeEndpoint_Start ? one.start : one.end;
+    const uint32_t pb = a->ep_b == TextPatternRangeEndpoint_Start ? other.start : other.end;
     a->result = (pa < pb) ? -1 : (pa > pb ? 1 : 0);
     return S_OK;
 }
@@ -683,28 +719,26 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     uint32_t e = clamp_char_boundary(doc, len, a->r->end);
     if (e < s) e = s;
     uint32_t ns = s, ne = e;
+    text_units units;
+    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    if (FAILED(hr)) { txt_free(doc); return hr; }
     switch (a->unit) {
     case TextUnit_Character:
         ns = s;
         ne = (e > s) ? next_char(doc, len, prev_char(doc, len, e)) : next_char(doc, len, s);
         break;
     case TextUnit_Format: {
-        im_peer_text_run *runs = NULL;
-        uint32_t rc = 0u;
-        hr = load_runs(b->tree, prov->peer_id, &runs, &rc);
-        if (FAILED(hr)) { txt_free(doc); return hr; }
         uint32_t dummy = 0u;
-        enclosing_format(runs, rc, len, s, &ns, &dummy);
+        enclosing_format(units.runs, units.run_count, doc, len, s, &ns, &dummy);
         uint32_t ep = (e > s) ? prev_char(doc, len, e) : s;
-        enclosing_format(runs, rc, len, ep, &dummy, &ne);
-        txt_free(runs);
+        enclosing_format(units.runs, units.run_count, doc, len, ep, &dummy, &ne);
         break;
     }
     case TextUnit_Word: {
         uint32_t dummy = 0u;
-        enclosing_word(doc, len, s, &ns, &dummy);
+        enclosing_word(units.starts, doc, len, s, &ns, &dummy);
         uint32_t ep = (e > s) ? prev_char(doc, len, e) : s;
-        enclosing_word(doc, len, ep, &dummy, &ne);
+        enclosing_word(units.starts, doc, len, ep, &dummy, &ne);
         break;
     }
     case TextUnit_Line: {
@@ -727,6 +761,7 @@ static HRESULT ui_rng_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw)
         ne = len;
         break;
     }
+    free_units(&units);
     txt_free(doc);
     a->r->start = ns;
     a->r->end = ne;
@@ -753,11 +788,12 @@ static HRESULT ui_rng_find_attr(im_uia_bridge *b, im_uia_provider *prov, void *r
     if (FAILED(hr)) return hr;
     rng_find_attr_arg *a = (rng_find_attr_arg *)raw;
     *(a->out) = NULL;
-    if (FAILED(hr = settle(b, prov, a->r))) return hr;
+    text_span at;
+    if (FAILED(hr = settled(b, prov, a->r, &at))) return hr;
     if (a->attr_id == UIA_IsReadOnlyAttributeId) {
         bool ro = (info.effective_state_flags & IM_PEER_STATE_READONLY) != 0u;
         if (a->val.vt == VT_BOOL && ((a->val.boolVal != VARIANT_FALSE) == ro)) {
-            im_uia_text_range *nr = rng_create(prov, a->r->start, a->r->end);
+            im_uia_text_range *nr = rng_create(prov, at.start, at.end);
             if (!nr) return E_OUTOFMEMORY;
             *(a->out) = &nr->iface;
         }
@@ -776,8 +812,8 @@ static HRESULT ui_rng_find_attr(im_uia_bridge *b, im_uia_provider *prov, void *r
     }
     for (uint32_t idx = 0u; idx < rc; idx++) {
         uint32_t i = a->backward ? (rc - 1u - idx) : idx;
-        uint32_t rs = runs[i].start > a->r->start ? runs[i].start : a->r->start;
-        uint32_t re = runs[i].end < a->r->end ? runs[i].end : a->r->end;
+        uint32_t rs = runs[i].start > at.start ? runs[i].start : at.start;
+        uint32_t re = runs[i].end < at.end ? runs[i].end : at.end;
         if (rs >= re) continue;
         if (variant_matches_run(prov, doc_len, &runs[i], a->attr_id, &a->val)) {
             im_uia_text_range *nr = rng_create(prov, rs, re);
@@ -885,7 +921,8 @@ static HRESULT ui_rng_get_attr(im_uia_bridge *b, im_uia_provider *prov, void *ra
         a->out_val->boolVal = (info.effective_state_flags & IM_PEER_STATE_READONLY) ? VARIANT_TRUE : VARIANT_FALSE;
         return S_OK;
     }
-    if (FAILED(hr = settle(b, prov, a->r))) return hr;
+    text_span at;
+    if (FAILED(hr = settled(b, prov, a->r, &at))) return hr;
     im_peer_text_run *runs = NULL;
     uint32_t rc = 0u;
     hr = load_runs(b->tree, prov->peer_id, &runs, &rc);
@@ -903,7 +940,7 @@ static HRESULT ui_rng_get_attr(im_uia_bridge *b, im_uia_provider *prov, void *ra
     }
     const im_peer_text_run *first = NULL;
     bool mixed = false;
-    uint32_t s = a->r->start, e = a->r->end;
+    uint32_t s = at.start, e = at.end;
     for (uint32_t i = 0u; i < rc; i++) {
         bool overlaps = (s == e) ? (s >= runs[i].start && s < runs[i].end)
                                  : (runs[i].end > s && runs[i].start < e);
@@ -963,11 +1000,12 @@ static HRESULT ui_rng_get_rects(im_uia_bridge *b, im_uia_provider *prov, void *r
     if (FAILED(hr)) return hr;
     const im_uia_api *api = im_uia_get_api();
     rng_rects_arg *a = (rng_rects_arg *)raw;
-    if (FAILED(hr = settle(b, prov, a->r))) return hr;
+    text_span at;
+    if (FAILED(hr = settled(b, prov, a->r, &at))) return hr;
     uint32_t cnt = 0u;
     im_rect stack_rc[16];
     im_rect *rects = stack_rc;
-    im_peer_result pr = im_peer_text_get_bounding_rects(b->tree, prov->peer_id, a->r->start, a->r->end, NULL, 0u, &cnt);
+    im_peer_result pr = im_peer_text_get_bounding_rects(b->tree, prov->peer_id, at.start, at.end, NULL, 0u, &cnt);
     if (pr == IM_PEER_ERR_UNSUPPORTED) {
         stack_rc[0] = info.bounds;
         cnt = 1u;
@@ -979,7 +1017,7 @@ static HRESULT ui_rng_get_rects(im_uia_bridge *b, im_uia_provider *prov, void *r
             if (!rects) return E_OUTOFMEMORY;
         }
         uint32_t got = 0u;
-        pr = im_peer_text_get_bounding_rects(b->tree, prov->peer_id, a->r->start, a->r->end, rects, cnt, &got);
+        pr = im_peer_text_get_bounding_rects(b->tree, prov->peer_id, at.start, at.end, rects, cnt, &got);
         if (pr != IM_PEER_OK) {
             if (rects != stack_rc) txt_free(rects);
             return im_uia_peer_result_to_hr(pr);
@@ -1087,7 +1125,7 @@ typedef struct rng_move_arg {
 } rng_move_arg;
 
 static void enclosing_unit_span(im_peer_tree *tree, im_peer_id peer, const char *s, uint32_t len,
-                                const im_peer_text_run *runs, uint32_t run_count,
+                                const text_units *units,
                                 uint32_t pos, enum TextUnit unit, uint32_t *out_s, uint32_t *out_e) {
     pos = clamp_char_boundary(s, len, pos);
     if (len == 0u) { *out_s = 0u; *out_e = 0u; return; }
@@ -1098,10 +1136,10 @@ static void enclosing_unit_span(im_peer_tree *tree, im_peer_id peer, const char 
         *out_e = next_char(s, len, pos);
         break;
     case TextUnit_Format:
-        enclosing_format(runs, run_count, len, pos, out_s, out_e);
+        enclosing_format(units->runs, units->run_count, s, len, pos, out_s, out_e);
         break;
     case TextUnit_Word:
-        enclosing_word(s, len, pos, out_s, out_e);
+        enclosing_word(units->starts, s, len, pos, out_s, out_e);
         break;
     case TextUnit_Line:
         enclosing_line(tree, peer, s, len, pos, out_s, out_e);
@@ -1128,12 +1166,9 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     hr = load_document(b->tree, prov->peer_id, &doc, &len);
     if (FAILED(hr)) return hr;
     if (len == 0u) { txt_free(doc); return S_OK; }
-    im_peer_text_run *runs = NULL;
-    uint32_t rc = 0u;
-    if (a->unit == TextUnit_Format) {
-        hr = load_runs(b->tree, prov->peer_id, &runs, &rc);
-        if (FAILED(hr)) { txt_free(doc); return hr; }
-    }
+    text_units units;
+    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    if (FAILED(hr)) { txt_free(doc); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
     uint32_t orig_s = clamp_char_boundary(doc, len, a->r->start);
@@ -1146,7 +1181,7 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
         uint32_t cur = orig_s;
         for (uint32_t i = 0u; i < steps; i++) {
             bool did = false;
-            cur = step_unit_boundary(b->tree, prov->peer_id, doc, len, runs, rc, cur, a->unit, forward, &did);
+            cur = step_unit_boundary(b->tree, prov->peer_id, doc, len, &units, cur, a->unit, forward, &did);
             if (!did) break;
             actual++;
         }
@@ -1156,12 +1191,12 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
         }
     } else {
         uint32_t cs = orig_s, ce = orig_e;
-        enclosing_unit_span(b->tree, prov->peer_id, doc, len, runs, rc, orig_s, a->unit, &cs, &ce);
+        enclosing_unit_span(b->tree, prov->peer_id, doc, len, &units, orig_s, a->unit, &cs, &ce);
         if (forward) {
             for (uint32_t i = 0u; i < steps; i++) {
                 if (ce >= len) break;
                 uint32_t ns = ce, ne = ce;
-                enclosing_unit_span(b->tree, prov->peer_id, doc, len, runs, rc, ce, a->unit, &ns, &ne);
+                enclosing_unit_span(b->tree, prov->peer_id, doc, len, &units, ce, a->unit, &ns, &ne);
                 if (ns >= len || ne <= ce) break;
                 cs = ns;
                 ce = ne;
@@ -1172,7 +1207,7 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
                 if (cs == 0u) break;
                 uint32_t p = prev_char(doc, len, cs);
                 uint32_t ns = 0u, ne = 0u;
-                enclosing_unit_span(b->tree, prov->peer_id, doc, len, runs, rc, p, a->unit, &ns, &ne);
+                enclosing_unit_span(b->tree, prov->peer_id, doc, len, &units, p, a->unit, &ns, &ne);
                 if (ns >= cs) break;
                 cs = ns;
                 ce = ne;
@@ -1184,7 +1219,7 @@ static HRESULT ui_rng_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
             a->r->end = ce;
         }
     }
-    txt_free(runs);
+    free_units(&units);
     txt_free(doc);
     a->moved = forward ? actual : -actual;
     return S_OK;
@@ -1218,30 +1253,27 @@ static HRESULT ui_rng_move_ep(im_uia_bridge *b, im_uia_provider *prov, void *raw
     uint32_t len = 0u;
     hr = load_document(b->tree, prov->peer_id, &doc, &len);
     if (FAILED(hr)) return hr;
-    im_peer_text_run *runs = NULL;
-    uint32_t rc = 0u;
-    if (a->unit == TextUnit_Format) {
-        hr = load_runs(b->tree, prov->peer_id, &runs, &rc);
-        if (FAILED(hr)) { txt_free(doc); return hr; }
-    }
+    text_units units;
+    hr = load_units(b->tree, prov->peer_id, doc, len, a->unit, &units);
+    if (FAILED(hr)) { txt_free(doc); return hr; }
     bool forward = a->count > 0;
     uint32_t steps = forward ? (uint32_t)a->count : (uint32_t)(-(int64_t)a->count);
-    uint32_t cur = clamp_char_boundary(doc, len, a->ep == TextPatternRangeEndpoint_Start ? a->r->start : a->r->end);
+    text_span at = {clamp_char_boundary(doc, len, a->r->start), clamp_char_boundary(doc, len, a->r->end)};
+    if (at.end < at.start) at.end = at.start;
+    uint32_t cur = a->ep == TextPatternRangeEndpoint_Start ? at.start : at.end;
     int actual = 0;
     for (uint32_t i = 0u; i < steps; i++) {
         bool did = false;
-        cur = step_unit_boundary(b->tree, prov->peer_id, doc, len, runs, rc, cur, a->unit, forward, &did);
+        cur = step_unit_boundary(b->tree, prov->peer_id, doc, len, &units, cur, a->unit, forward, &did);
         if (!did) break;
         actual++;
     }
-    if (a->ep == TextPatternRangeEndpoint_Start) {
-        a->r->start = cur;
-        if (a->r->end < cur) a->r->end = cur;
-    } else {
-        a->r->end = cur;
-        if (a->r->start > cur) a->r->start = cur;
+    if (actual) {
+        const bool start = a->ep == TextPatternRangeEndpoint_Start;
+        a->r->start = start || at.start > cur ? cur : at.start;
+        a->r->end = start && at.end > cur ? at.end : cur;
     }
-    txt_free(runs);
+    free_units(&units);
     txt_free(doc);
     a->moved = forward ? actual : -actual;
     return S_OK;
@@ -1269,8 +1301,11 @@ static HRESULT ui_rng_move_ep_by_range(im_uia_bridge *br, im_uia_provider *prov,
     HRESULT hr = check_text_access(br, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_move_ep_range_arg *arg = (rng_move_ep_range_arg *)raw;
-    if (FAILED(hr = settle(br, prov, arg->a)) || FAILED(hr = settle(br, prov, arg->b))) return hr;
-    uint32_t target = (arg->other_ep == TextPatternRangeEndpoint_Start) ? arg->b->start : arg->b->end;
+    text_span at, other;
+    if (FAILED(hr = settled(br, prov, arg->a, &at)) || FAILED(hr = settled(br, prov, arg->b, &other))) return hr;
+    const uint32_t target = arg->other_ep == TextPatternRangeEndpoint_Start ? other.start : other.end;
+    arg->a->start = at.start;
+    arg->a->end = at.end;
     if (arg->ep == TextPatternRangeEndpoint_Start) {
         arg->a->start = target;
         if (arg->a->end < target) arg->a->end = target;
@@ -1295,8 +1330,9 @@ static HRESULT ui_rng_select(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     im_uia_text_range *r = (im_uia_text_range *)raw;
-    if (FAILED(hr = settle(b, prov, r))) return hr;
-    return im_uia_peer_result_to_hr(im_peer_text_set_selection(b->tree, prov->peer_id, r->start, r->end));
+    text_span at;
+    if (FAILED(hr = settled(b, prov, r, &at))) return hr;
+    return im_uia_peer_result_to_hr(im_peer_text_set_selection(b->tree, prov->peer_id, at.start, at.end));
 }
 
 static HRESULT STDMETHODCALLTYPE rng_select(ITextRangeProvider *self) {
@@ -1330,8 +1366,9 @@ static HRESULT ui_rng_scroll_into_view(im_uia_bridge *b, im_uia_provider *prov, 
     HRESULT hr = check_text_access(b, prov, NULL);
     if (FAILED(hr)) return hr;
     rng_scroll_arg *a = (rng_scroll_arg *)raw;
-    if (FAILED(hr = settle(b, prov, a->r))) return hr;
-    im_peer_result pr = im_peer_text_scroll_into_view(b->tree, prov->peer_id, a->r->start, a->r->end, a->align_to_top);
+    text_span at;
+    if (FAILED(hr = settled(b, prov, a->r, &at))) return hr;
+    im_peer_result pr = im_peer_text_scroll_into_view(b->tree, prov->peer_id, at.start, at.end, a->align_to_top);
     if (pr == IM_PEER_ERR_UNSUPPORTED) return S_OK;
     return im_uia_peer_result_to_hr(pr);
 }

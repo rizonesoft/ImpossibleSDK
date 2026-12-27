@@ -347,11 +347,20 @@ static bool word_begins(uint32_t prev, uint32_t cp, uint8_t found) {
 typedef struct word_search {
     size_t pos, at;
     bool forward, done;
+    uint8_t *starts; /* set: every place where a word begins, and no search */
 } word_search;
 
 static void word_at(word_search *s, const char *utf8, size_t len, size_t off, uint32_t cp) {
     int is = nav_class(cp);
-    if (s->forward) {
+    if (s->starts) {
+        if (is != NAV_SPACE) s->starts[off] = 1u;
+        if (is == NAV_LINE_END) {
+            uint32_t end = 0u;
+            size_t after = off + im_utf8_decode(utf8 + off, len - off, &end);
+            if (end == '\r' && after < len && utf8[after] == '\n') after++;
+            if (after < len) s->starts[after] = 1u;
+        }
+    } else if (s->forward) {
         if (off > s->pos && is != NAV_SPACE && !s->done) {
             s->at = off;
             s->done = true;
@@ -417,6 +426,14 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
     word_search s = {.pos = byte_pos, .at = len, .forward = true};
     search_words(&s, utf8, len, line_start(utf8, byte_pos));
     return s.at;
+}
+
+void im_breaks_word_starts(const char *utf8, size_t len, uint8_t *starts) {
+    if (!utf8 || !starts || !len) return;
+    for (size_t i = 0; i < len; i++) starts[i] = 0u;
+    starts[0] = 1u;
+    word_search s = {.starts = starts};
+    search_words(&s, utf8, len, 0u);
 }
 
 size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {

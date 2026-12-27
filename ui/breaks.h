@@ -76,6 +76,10 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos);
    (or stops at a line break / byte 0). Empty or byte_pos == 0 returns 0; byte_pos > len clamps to len. */
 size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos);
 
+/* Every place that the two above stop at, in one pass: starts[0..len-1] is 1 there and 0 elsewhere. For whoever goes over many words,
+   since each of the two looks at its line from the beginning. */
+void im_breaks_word_starts(const char *utf8, size_t len, uint8_t *starts);
+
 /* Initialize a bounded-memory streaming UTF-8 breaker for grapheme, word, or line segmentation.
    winui_flags applies named WinUI line-break adjustments when kind == IM_BREAK_KIND_LINE. */
 bool im_breaks_stream_init(im_breaks_stream *st, im_unicode_break_kind kind, uint32_t winui_flags);

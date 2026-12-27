@@ -804,6 +804,28 @@ static int cmd_check_localized_names(const wchar_t *loc_dir, im_allocator alloc)
                 im_font_family(&font, small, sizeof small) == (i ? 4u : 3u) && !memcmp(small, k_said[i], i ? 4u : 3u) && im_font_family(NULL, small, sizeof small) == 0u && !small[0];
     }
 
+    /* 4. A name is cut before the first character that has no room, and half of a pair is U+FFFD, for the match too. */
+    static const struct { const wchar_t *file; const char *whole, *three; } k_odd[3] = {
+        {L"euro.ttf", "A\xE2\x82\xAC" "B", "A"}, {L"euro_mac.ttf", "A\xE2\x82\xAC" "B", "A"}, {L"halves.ttf", "\xEF\xBF\xBDx\xEF\xBF\xBD\xEF\xBF\xBD", ""}};
+    for (uint32_t i = 0; i < 3u; i++) {
+        uint8_t *odd = NULL;
+        size_t odd_size = 0, whole = 0, three = 0;
+        im_font font;
+        im_fontset one;
+        char said[16], small[3];
+        while (k_odd[i].whole[whole]) whole++;
+        while (k_odd[i].three[three]) three++;
+        const bool open = join_w(full, MAX_PATH * 2, loc_dir, k_odd[i].file) && read_file_w(full, &odd, &odd_size) && im_font_init(&font, odd, odd_size);
+        named = named && open && im_font_family(&font, said, sizeof said) == whole && !memcmp(said, k_odd[i].whole, whole + 1u) &&
+                im_font_family(&font, small, sizeof small) == three && !memcmp(small, k_odd[i].three, three + 1u);
+        im_fontset_init(&one, alloc);
+        named = named && open && im_fontset_add_memory(&one, bufs[3], sizes[3], 0u) == 1u && im_fontset_add_memory(&one, odd, odd_size, 1u) == 1u;
+        im_fontset_set_fallback(&one, 0u);
+        named = named && im_fontset_match(&one, k_odd[i].whole, 400u, 5u, IM_FONT_SLOPE_NORMAL) == 1;
+        im_fontset_destroy(&one);
+        if (odd) im_free(odd);
+    }
+
     for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
     im_fontset_destroy(&fs);
     if (!named) {

@@ -120,6 +120,7 @@ typedef struct uia_fixture {
     uint32_t text_target_end;
     bool text_scrolled_into_view;
     im_peer_text_run text_runs[30];
+    bool text_halves; /* two lines and two runs, whatever the text */
     im_number range_val;
     bool range_open; /* no limits */
     im_peer_expand_state expand_state;
@@ -516,6 +517,15 @@ static im_peer_result cb_text_get_runs(im_peer_tree *t, im_peer_id id, void *ctx
         if (out_count) *out_count = 0u;
         return IM_PEER_OK;
     }
+    if (f->text_halves) {
+        im_peer_text_run halves[2] = {f->text_runs[0], f->text_runs[1]};
+        halves[0].start = 0u;
+        halves[0].end = halves[1].start = f->text_doc_len / 2u;
+        halves[1].end = f->text_doc_len;
+        if (out_count) *out_count = 2u;
+        for (uint32_t i = 0u; out_runs && i < cap && i < 2u; i++) out_runs[i] = halves[i];
+        return IM_PEER_OK;
+    }
     if (out_count) *out_count = 30u;
     if (out_runs && cap > 0u) {
         uint32_t n = cap < 30u ? cap : 30u;
@@ -527,6 +537,12 @@ static im_peer_result cb_text_get_line_range(im_peer_tree *t, im_peer_id id, voi
                                              uint32_t off, uint32_t *out_s, uint32_t *out_e) {
     (void)t; (void)id;
     uia_fixture *f = (uia_fixture *)ctx;
+    if (f->text_halves) {
+        const uint32_t half = f->text_doc_len / 2u;
+        *out_s = off < half ? 0u : half;
+        *out_e = off < half ? half : f->text_doc_len;
+        return IM_PEER_OK;
+    }
     /* Wrap first paragraph [0, 31) into two visual lines: [0, 17) and [17, 31). */
     if (off < 17u) { *out_s = 0u; *out_e = 17u; }
     else if (off < 31u) { *out_s = 17u; *out_e = 31u; }
@@ -3805,6 +3821,20 @@ static int run_mode_text(void) {
             ITextRangeProvider_Release(fresh);
         }
 
+    /* What only asks leaves a kept range as it was: when the text is long again it is what it was before, whatever was asked in between. */
+    static const int asks[] = {4, 5, 6, 7, 8, 9, 10, 11, 12, 19, 23};
+    for (size_t i = 0; i < sizeof asks / sizeof *asks; i++) {
+        CHECK(put_in(&f, "Hello backward selection"), "the long text");
+        ITextRangeProvider *kept = text_part(&c, 6, 14), *other = text_part(&c, 0, 3);
+        int moved = 9;
+        CHECK(put_in(&f, "Hello ba") && SUCCEEDED(ask_text(&c, kept, asks[i], &given)), "a question while it is short");
+        CHECK(SUCCEEDED(ITextRangeProvider_MoveEndpointByUnit(kept, TextPatternRangeEndpoint_End, TextUnit_Word, 1, &moved)) && !moved, "a move that goes nowhere");
+        CHECK(SUCCEEDED(ITextRangeProvider_MoveEndpointByRange(other, TextPatternRangeEndpoint_End, kept, TextPatternRangeEndpoint_End)) && reads_as(other, -1, L"Hello ba"), "to its end");
+        CHECK(put_in(&f, "Hello backward selection") && reads_as(kept, -1, L"backward") && reads_as(other, -1, L"Hello ba"), "what was asked changed nothing, what was moved stays");
+        ITextRangeProvider_Release(kept);
+        ITextRangeProvider_Release(other);
+    }
+
     /* No half of an emoji at any limit. */
     CHECK(put_in(&f, "a\xF0\x9F\x98\x80" "b"), "an emoji");
     static const wchar_t *const cut[] = {L"", L"a", L"a", L"a\xD83D\xDE00", L"a\xD83D\xDE00" L"b", L"a\xD83D\xDE00" L"b"};
@@ -3873,10 +3903,11 @@ static int run_mode_text(void) {
     for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
         strcpy(f.text_doc, broken[i]);
         f.text_doc_len = (uint32_t)strlen(broken[i]);
+        f.text_halves = true; /* its lines and its runs are then the two halves of the text, which may meet within a character */
         for (int unit = TextUnit_Character; unit <= TextUnit_Document; unit++)
-            if (unit != TextUnit_Line && unit != TextUnit_Format) /* the fixture's own lines and runs are of its first text */
-                CHECK(walks_to_the_end(&rich, (enum TextUnit)unit, 1, (int)f.text_doc_len) && walks_to_the_end(&rich, (enum TextUnit)unit, -1, (int)f.text_doc_len), "a broken text");
+            CHECK(walks_to_the_end(&rich, (enum TextUnit)unit, 1, (int)f.text_doc_len) && walks_to_the_end(&rich, (enum TextUnit)unit, -1, (int)f.text_doc_len), "a broken text");
     }
+    f.text_halves = false;
     text_client_end(&rich);
 
     /* A box that is off takes no choice, one within something that is off neither, and a read-only one does. */

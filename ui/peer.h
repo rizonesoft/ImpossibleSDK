@@ -367,7 +367,8 @@ typedef enum im_peer_text_edit_kind {
 typedef enum im_peer_text_alignment {
     IM_PEER_TEXT_LEFT = 0,
     IM_PEER_TEXT_CENTER = 1,
-    IM_PEER_TEXT_RIGHT = 2
+    IM_PEER_TEXT_RIGHT = 2,
+    IM_PEER_TEXT_JUSTIFIED = 3
 } im_peer_text_alignment;
 
 /* One styled text run exposed through TextPattern attributes (UTF-8 byte range [start, end)). */

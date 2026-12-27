@@ -970,7 +970,8 @@ static bool drag_to(im_text_box *tb, im_fixed x, im_fixed y, uint32_t now_ms) {
     return select_to(tb, tb->range_start, end > tb->range_end ? end : tb->range_end, IM_CARET_TRAILING, false, now_ms);
 }
 
-/* An input method that is interrupted leaves what it showed. False when the box is gone after it. */
+/* An input method that is interrupted leaves what it showed. False when the box is gone after it, and when there is no memory for it:
+   then it is composed still, and what interrupted it does not happen. */
 static bool keep_composition(im_text_box *tb, uint32_t now_ms) {
     if (!tb->composed_len) return true;
     bool gone = false, *outer = tb->destroyed;
@@ -981,7 +982,7 @@ static bool keep_composition(im_text_box *tb, uint32_t now_ms) {
         return false;
     }
     tb->destroyed = outer;
-    return true;
+    return !tb->composed_len;
 }
 
 static uint32_t time_of(const im_input_event *ev, uint32_t now_ms) { return ev->timestamp_ms ? ev->timestamp_ms : now_ms; }
@@ -1439,11 +1440,16 @@ bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bou
 
 /* ---- What an input method does. ---- */
 
-/* It goes into the text as one step to undo: not into the letters that were typed before it, nor those after it into it. */
+/* It goes into the text as one step to undo: not into the letters that were typed before it, nor those after it into it. Without
+   memory for that nothing is done, and what goes in only because something interrupts it stays composed, as it is shown. */
 static bool commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
     char *shown = tb->composed; /* what is committed may be the composition's own text */
-    const size_t held = (size_t)tb->composed_len + 1u;
+    im_composition_clause *clauses = tb->clauses;
+    const size_t held = (size_t)tb->composed_len + 1u, count = tb->clause_count;
+    const uint32_t at = tb->composed_at, replaces = tb->composed_replaces, caret = tb->composed_caret;
+    const bool stale = tb->para_stale;
     tb->composed = NULL;
+    tb->clauses = NULL;
     no_composition(tb);
     before was = stand(tb);
     was.composed = true;
@@ -1454,6 +1460,18 @@ static bool commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_m
         result = im_edit_type(&tb->edit, utf8, len);
         if (result == IM_EDIT_CHANGED) im_edit_move(&tb->edit, tb->edit.anchor, tb->edit.active);
     }
+    if (result == IM_EDIT_NO_MEMORY && shown && utf8 == shown) {
+        tb->composed = shown;
+        tb->clauses = clauses;
+        tb->clause_count = count;
+        tb->composed_len = (uint32_t)(held - 1u);
+        tb->composed_at = at;
+        tb->composed_replaces = replaces;
+        tb->composed_caret = caret;
+        tb->para_stale = stale;
+        return false;
+    }
+    if (clauses) alloc.free(alloc.ctx, clauses, count * sizeof *clauses);
     if (shown) alloc.free(alloc.ctx, shown, held);
     if (result == IM_EDIT_OVERTAKEN) return true;
     if (result != IM_EDIT_CHANGED) place_all(tb, now_ms);
@@ -1701,8 +1719,23 @@ bool im_text_box_put(im_text_box *tb, const char *utf8, size_t len, uint32_t now
     return result != IM_EDIT_NO_MEMORY && result != IM_EDIT_REFUSED;
 }
 
+/* Where a place of the text with what is composed is once that has gone in, of which a limit, a case or the program's rule may have
+   left another length: behind it the letters are the same ones as before. */
+static uint32_t place_after(uint32_t place, uint32_t from, uint32_t end, uint32_t shown, uint32_t len) {
+    if (place <= from) return place;
+    const uint32_t rest = shown - (place > end ? place : end);
+    const uint32_t behind = len > rest ? len - rest : 0u;
+    return place >= end || place > behind ? behind : place;
+}
+
 void im_text_box_select(im_text_box *tb, uint32_t anchor, uint32_t active) {
-    if (!tb || !keep_composition(tb, tb->blink.last_activity_ms)) return;
+    if (!tb) return;
+    if (tb->composed_len) {
+        const uint32_t from = tb->composed_at, end = from + tb->composed_len, shown = shown_len(tb);
+        if (!keep_composition(tb, tb->blink.last_activity_ms)) return;
+        anchor = place_after(anchor < shown ? anchor : shown, from, end, shown, tb->edit.len);
+        active = place_after(active < shown ? active : shown, from, end, shown, tb->edit.len);
+    }
     const before was = stand(tb);
     bool alive;
     im_edit_select(&tb->edit, anchor, active);
@@ -2216,10 +2249,10 @@ static im_peer_result peer_select(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     if (start > shown_len(tb) || end > shown_len(tb)) return IM_PEER_ERR_OUT_OF_RANGE;
     const im_peer_event_kind was = tb->quiet;
     tb->quiet = IM_PEER_EVENT_TEXT_SELECTION_CHANGED;
-    /* What is composed goes into the text first, where the places are the same then. */
-    im_text_box_select(tb, start, end);
-    if (im_peer_is_alive(tree, peer)) tb->quiet = was;
-    return IM_PEER_OK;
+    im_text_box_select(tb, start, end); /* what is composed goes into the text first */
+    if (!im_peer_is_alive(tree, peer)) return IM_PEER_ERR_REMOVED;
+    tb->quiet = was;
+    return tb->composed_len ? IM_PEER_ERR_NO_MEMORY : IM_PEER_OK;
 }
 
 /* For what a client asks about places: they have to be those of the text as it is. */
@@ -2229,19 +2262,41 @@ static im_text_box *placed(IM_CONTEXT void *ctx) {
     return tb && current(tb) ? tb : NULL;
 }
 
+/* The side at which a line stands, as lay_text has it: without a word of the program where its paragraph begins, and "right" is the end
+   of a line in the direction of the box. */
+static im_peer_text_alignment peer_side(const im_text_box *tb, bool from_right) {
+    if (tb->align == IM_TEXT_BOX_CENTER) return IM_PEER_TEXT_CENTER;
+    if (tb->align == IM_TEXT_BOX_JUSTIFY) return IM_PEER_TEXT_JUSTIFIED;
+    if (tb->align == IM_TEXT_BOX_RIGHT) return tb->flow_rtl ? IM_PEER_TEXT_LEFT : IM_PEER_TEXT_RIGHT;
+    return from_right ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT;
+}
+
+/* One look for the whole text, but for the side: a new run begins with each paragraph that stands at another one. */
 static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_text_run *runs, uint32_t cap, uint32_t *count) {
     (void)tree;
     (void)peer;
     const im_text_box *tb = ctx;
     if (!tb || !count) return IM_PEER_ERR_INVALID;
-    *count = 1u; /* an empty text has the look that the first letter will have */
-    if (!runs) return IM_PEER_OK;
-    if (!cap) return IM_PEER_ERR_OUT_OF_RANGE;
+    const im_text_box *seen = placed(ctx);
+    const uint32_t lines = seen ? seen->para.line_count : 0u;
     const im_palette palette = own_palette(tb);
-    runs[0] = (im_peer_text_run){.end = shown_len(tb), .font_name = tb->family, .alignment = tb->flow_rtl ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT, .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
+    im_peer_text_run run = {.font_name = tb->family, .alignment = peer_side(tb, lines ? seen->para.lines[0].base_level & 1u : tb->flow_rtl),
+        .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
         .background_argb = im_brush_over(&palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, IM_ONE),
         .foreground_argb = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", tb->blink.last_activity_ms,
                                                          im_brush_over(&palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, IM_ONE))};
+    uint32_t n = 0u; /* an empty text has the look that the first letter will have */
+    for (uint32_t i = 1u; i <= lines || i == 1u; i++) {
+        const im_peer_text_alignment next = i < lines ? peer_side(tb, seen->para.lines[i].base_level & 1u) : run.alignment;
+        if (i < lines && next == run.alignment) continue;
+        run.end = i < lines ? seen->para.lines[i].byte_start : shown_len(tb);
+        if (runs && n >= cap) return IM_PEER_ERR_OUT_OF_RANGE;
+        if (runs) runs[n] = run;
+        n++;
+        run.start = run.end;
+        run.alignment = next;
+    }
+    *count = n;
     return IM_PEER_OK;
 }
 
