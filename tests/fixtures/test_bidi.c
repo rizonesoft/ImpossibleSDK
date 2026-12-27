@@ -736,27 +736,21 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         return fail("RTL midpoint hit_test halves wrong");
     }
 
-    /* Visual Right navigation across the entire line must move strictly left-to-right in X and terminate. */
+    /* Right goes on in the text, letter by letter, and Left comes back over the same places, as in WinUI: the caret stands where its letter begins, so it
+       leaps over the Hebrew and comes back through it. */
+    static const uint32_t bytes[5] = { 0u, 1u, 2u, 4u, 6u };
+    static const int32_t at[5] = { 0, 12, 48, 36, 48 };
     im_caret_nav nav;
     im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
-    im_caret_rect prev_r;
-    im_caret_rect_for_pos(&p, nav.active, IM_ONE, &prev_r);
-    int steps = 0;
-    for (int s = 0; s < 16; ++s) {
-        im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
-        im_caret_rect cur_r;
-        im_caret_rect_for_pos(&p, nav.active, IM_ONE, &cur_r);
-        if (cur_r.x == prev_r.x) break;
-        if (cur_r.x < prev_r.x) {
+    for (int k = 0; k < 10; ++k) {
+        const int s = k < 5 ? k : 9 - k;
+        im_caret_rect c;
+        if (k) im_caret_move(&p, &nav, k < 5 ? IM_CARET_MOVE_RIGHT : IM_CARET_MOVE_LEFT, false, 0);
+        if (k == 5) im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
+        if (nav.active.byte_offset != bytes[s] || !im_caret_rect_for_pos(&p, nav.active, IM_ONE, &c) || c.x != at[s] * (int64_t)IM_ONE) {
             im_paragraph_destroy(&p);
-            return fail("visual Right moved backward in X");
+            return fail("the arrows do not follow the text through two directions");
         }
-        prev_r = cur_r;
-        ++steps;
-    }
-    if (steps != 4) {
-        im_paragraph_destroy(&p);
-        return fail("visual Right step count != 4");
     }
 
     /* Disjoint multi-rectangle selection: bytes [1, 4) = 'b' + shin -> 2 disjoint visual rects ([12,24] and [36,48])! */
@@ -810,34 +804,13 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
 
     im_paragraph_destroy(&p);
 
-    /* Visual Left on Hebrew in an LTR paragraph ("\u05D0\u05D1") must reach visual left edge cleanly without cycling! */
+    /* Hebrew in a paragraph to the right. */
     const char *he_ltr = "\xD7\x90\xD7\x91";
     im_para_run rh = { 0u, (uint32_t)s_len(he_ltr), f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
     im_para_style sth = { 0 };
     sth.base_dir = IM_BIDI_BASE_LTR;
     im_paragraph ph;
     if (!im_paragraph_build(&ph, alloc, he_ltr, s_len(he_ltr), &rh, 1u, &sth)) return fail("he_ltr build");
-    im_caret_nav nh;
-    im_caret_nav_init(&nh, (im_caret_pos){ 0u, IM_CARET_LEADING }); /* visual right edge of Hebrew in LTR */
-    im_caret_rect rh_prev;
-    im_caret_rect_for_pos(&ph, nh.active, IM_ONE, &rh_prev);
-    int left_steps = 0;
-    for (int s = 0; s < 8; ++s) {
-        im_caret_move(&ph, &nh, IM_CARET_MOVE_LEFT, false, 0);
-        im_caret_rect rh_cur;
-        im_caret_rect_for_pos(&ph, nh.active, IM_ONE, &rh_cur);
-        if (rh_cur.x == rh_prev.x) break;
-        if (rh_cur.x > rh_prev.x) {
-            im_paragraph_destroy(&ph);
-            return fail("visual Left cycled back to visual right on Hebrew-in-LTR");
-        }
-        rh_prev = rh_cur;
-        ++left_steps;
-    }
-    if (left_steps != 2) {
-        im_paragraph_destroy(&ph);
-        return fail("visual Left step count != 2 on Hebrew-in-LTR");
-    }
     /* Outside-left hit-test on Hebrew-in-LTR must land on visual left edge (byte 4, trailing), NOT jump to right! */
     im_caret_hit h_out_l;
     if (!im_caret_hit_test(&ph, -20 * IM_ONE, ph.lines[0].y + (int64_t)ph.lines[0].height / 2, &h_out_l)) {
@@ -899,7 +872,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
     }
     im_paragraph_destroy(&pl);
 
-    /* Regression (Finding 1): Visual Right/Left and Ctrl+Right/Ctrl+Left across opposite-direction
+    /* Regression (Finding 1): Right/Left and Ctrl+Right/Ctrl+Left across opposite-direction
        AUTO hard paragraphs ("a\n\xD7\x90\xD7\x91" and "\xD7\x90\xD7\x91\na") must be acyclic and reach the far end. */
     const char *auto_cases[2] = { "a\n\xD7\x90\xD7\x91", "\xD7\x90\xD7\x91\na" };
     for (int ac = 0; ac < 2; ++ac) {
@@ -933,7 +906,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
             for (int k = 0; k < seen_n; ++k) {
                 if (seen_b[k] == na.active.byte_offset && seen_a[k] == (uint8_t)na.active.affinity) {
                     im_paragraph_destroy(&pa);
-                    return fail("visual walk cycled across opposite-direction AUTO hard break");
+                    return fail("the arrows cycled across opposite-direction AUTO hard break");
                 }
             }
             if (seen_n < 16) {
@@ -946,7 +919,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         }
         if (!reached_line1) {
             im_paragraph_destroy(&pa);
-            return fail("visual forward walk did not cross opposite-direction AUTO hard break");
+            return fail("the arrows did not cross opposite-direction AUTO hard break");
         }
         /* Walk back in reverse direction without cycling and reach line 0. */
         seen_n = 0;
@@ -958,7 +931,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
             for (int k = 0; k < seen_n; ++k) {
                 if (seen_b[k] == na.active.byte_offset && seen_a[k] == (uint8_t)na.active.affinity) {
                     im_paragraph_destroy(&pa);
-                    return fail("reverse visual walk cycled across opposite-direction AUTO hard break");
+                    return fail("reverse the arrows cycled across opposite-direction AUTO hard break");
                 }
             }
             if (seen_n < 16) {
@@ -971,7 +944,7 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         }
         if (!reached_line0) {
             im_paragraph_destroy(&pa);
-            return fail("reverse visual walk did not return to line 0 across AUTO hard break");
+            return fail("the arrows did not return to line 0 across AUTO hard break");
         }
         /* Ctrl+Forward across opposite-direction AUTO hard break must reach text_len monotonically. */
         im_caret_move_kind wfwd_k = doc_rtl ? IM_CARET_MOVE_WORD_LEFT : IM_CARET_MOVE_WORD_RIGHT;
@@ -1468,8 +1441,7 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 if (!im_paragraph_build(&p, alloc, utf8, tlen, &run, 1u, &st)) {
                     raw_free(fdata); raw_free(bdata); return 4;
                 }
-                /* Emit visual Right traversal starting from visual leftmost stop (Home in LTR, End in RTL)
-                   and logical Home/End caret X coordinates. */
+                /* The places of Home and End, and then those that the arrow which goes on in the text comes over. */
                 im_caret_nav nav;
                 im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
                 im_caret_rect r_home, r_end;
@@ -1477,23 +1449,16 @@ static int run_bidi_batch(const char *font_path, const char *batch_path) {
                 (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_home);
                 (void)im_caret_move(&p, &nav, IM_CARET_MOVE_LINE_END, false, 0);
                 (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &r_end);
-                /* Walk visual Right from visual left edge (x = -1000 px hit-test). */
-                im_caret_hit h0;
-                (void)im_caret_hit_test(&p, -1000 * IM_ONE, p.lines[0].y + (int64_t)p.lines[0].height / 2, &h0);
-                im_caret_nav_init(&nav, h0.pos);
+                im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
                 put_s("CARET home="); put_i64(r_home.x);
                 put_s(" end="); put_i64(r_end.x);
                 put_s(" walk=");
-                im_caret_rect prev_r;
-                (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &prev_r);
                 put_i64((int64_t)nav.active.byte_offset); put_s(":"); put_i64((int64_t)nav.active.affinity);
                 for (int s = 0; s < 128; ++s) {
-                    (void)im_caret_move(&p, &nav, IM_CARET_MOVE_RIGHT, false, 0);
-                    im_caret_rect cur_r;
-                    (void)im_caret_rect_for_pos(&p, nav.active, IM_ONE, &cur_r);
-                    if (cur_r.x == prev_r.x && cur_r.line_index == prev_r.line_index) break;
+                    const uint32_t from = nav.active.byte_offset;
+                    (void)im_caret_move(&p, &nav, bdir == 1 ? IM_CARET_MOVE_LEFT : IM_CARET_MOVE_RIGHT, false, 0);
+                    if (nav.active.byte_offset == from) break;
                     put_s(","); put_i64((int64_t)nav.active.byte_offset); put_s(":"); put_i64((int64_t)nav.active.affinity);
-                    prev_r = cur_r;
                 }
                 if (nt >= 6 && toks[5][0]) {
                     im_caret_nav knav;

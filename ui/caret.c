@@ -1,6 +1,8 @@
 /* Impossible UI: caret geometry, hit testing, keyboard navigation, selection rectangles, and host-rate blinking. Portable. */
 #include "caret.h"
+#include "bidi.h"
 #include "gsub.h"
+#include "text.h"
 
 /* Clamp 48.16 integer to 16.16 im_fixed range after viewport clipping. */
 static im_fixed caret_clamp_fx(int64_t v) {
@@ -1220,172 +1222,21 @@ static im_caret_pos pos_on_line_at_x(const im_paragraph *para, uint32_t target_l
     return fallback;
 }
 
-typedef struct visual_step_ctx {
-    int64_t cur_x;
-    bool step_right;
-    bool found;
-    caret_cluster best_cl;
-    bool prev_was_best;
-    bool next_diff_dir;
-} visual_step_ctx;
-
-static bool visual_step_cb(const caret_cluster *cl, void *vctx) {
-    visual_step_ctx *c = (visual_step_ctx *)vctx;
-    if (cl->is_invisible || cl->x1 <= cl->x0) return true;
-    if (c->prev_was_best) {
-        c->next_diff_dir = (cl->is_rtl != c->best_cl.is_rtl);
-        c->prev_was_best = false;
-    }
-    if (c->step_right) {
-        if (cl->x1 > c->cur_x) {
-            if (!c->found || cl->x1 < c->best_cl.x1 ||
-                (cl->x1 == c->best_cl.x1 && cl->x0 < c->best_cl.x0)) {
-                c->found = true;
-                c->best_cl = *cl;
-                c->prev_was_best = true;
-                c->next_diff_dir = false;
-            }
-        }
-    } else {
-        if (cl->x0 < c->cur_x) {
-            if (!c->found || cl->x0 > c->best_cl.x0 ||
-                (cl->x0 == c->best_cl.x0 && cl->x1 > c->best_cl.x1)) {
-                c->found = true;
-                c->best_cl = *cl;
-                c->prev_was_best = true;
-                c->next_diff_dir = false;
-            }
-        }
-    }
-    return true;
-}
-
 static bool para_doc_is_rtl(const im_paragraph *para) {
     if (para->style.base_dir == IM_BIDI_BASE_RTL) return true;
     if (para->style.base_dir == IM_BIDI_BASE_LTR) return false;
     return (para->line_count > 0u && para->lines[0].base_level != 0u);
 }
 
-typedef struct line_edge_ctx {
-    bool left_edge;
-    bool found;
-    caret_cluster edge_cl;
-} line_edge_ctx;
-
-static bool line_edge_cb(const caret_cluster *cl, void *vctx) {
-    line_edge_ctx *c = (line_edge_ctx *)vctx;
-    if (cl->is_invisible || cl->x1 <= cl->x0) return true;
-    if (!c->found) {
-        c->found = true;
-        c->edge_cl = *cl;
-    } else if (c->left_edge) {
-        if (cl->x0 < c->edge_cl.x0 || (cl->x0 == c->edge_cl.x0 && cl->x1 < c->edge_cl.x1)) {
-            c->edge_cl = *cl;
-        }
-    } else {
-        if (cl->x1 > c->edge_cl.x1 || (cl->x1 == c->edge_cl.x1 && cl->x0 > c->edge_cl.x0)) {
-            c->edge_cl = *cl;
-        }
+/* One letter on or back in the order of the text, whatever way it is written, as in WinUI. A control without a width gives no place of its own. */
+static im_caret_pos move_letter(const im_paragraph *para, im_caret_pos pos, bool on) {
+    for (;;) {
+        const uint32_t from = pos.byte_offset;
+        pos = on ? move_grapheme_right(para, pos) : move_grapheme_left(para, pos);
+        uint32_t cp = 0u;
+        if (pos.byte_offset == from || pos.byte_offset == 0u || pos.byte_offset >= para->text_len ||
+            !im_utf8_decode(para->text + pos.byte_offset, para->text_len - pos.byte_offset, &cp) || !im_bidi_is_format_control(cp)) return pos;
     }
-    return true;
-}
-
-/* Return the caret position at the visual left (left_edge=true) or visual right edge of line li. */
-static im_caret_pos line_visual_edge_pos(const im_paragraph *para, uint32_t li, bool left_edge) {
-    const im_para_line *ln = &para->lines[li];
-    line_edge_ctx ectx = { left_edge, false, { 0, 0, 0, 0, false, false } };
-    enumerate_line_clusters(para, li, line_edge_cb, &ectx);
-    if (!ectx.found) {
-        im_caret_pos out = { ln->byte_start, IM_CARET_LEADING };
-        return out;
-    }
-    bool at_trailing = left_edge ? ectx.edge_cl.is_rtl : (!ectx.edge_cl.is_rtl);
-    im_caret_pos out;
-    if (!at_trailing) {
-        out.byte_offset = ectx.edge_cl.byte_start;
-        out.affinity = IM_CARET_LEADING;
-    } else {
-        out.byte_offset = ectx.edge_cl.byte_end;
-        bool soft_end = (!ln->hard_break_after && li + 1u < para->line_count &&
-                         para->lines[li + 1u].byte_start == out.byte_offset);
-        bool end_opposite_base = (ectx.edge_cl.is_rtl != (ln->base_level != 0u));
-        out.affinity = (soft_end || end_opposite_base) ? IM_CARET_TRAILING : IM_CARET_LEADING;
-    }
-    return out;
-}
-
-/* Visual Left/Right step on a mixed or RTL line, wrapping across lines in document reading direction. */
-static im_caret_pos move_visual_horiz(const im_paragraph *para, im_caret_pos pos, bool step_right) {
-    im_caret_pos cur = im_caret_normalize_pos(para, pos);
-    uint32_t li = find_line_for_pos(para, cur);
-    const im_para_line *ln = &para->lines[li];
-    bool doc_rtl = para_doc_is_rtl(para);
-    if (line_is_pure_ltr(para, ln) && !doc_rtl) {
-        bool stays_on_line = step_right ? (cur.byte_offset < ln->byte_end) : (cur.byte_offset > ln->byte_start);
-        bool adj_pure_ltr = step_right
-            ? (li + 1u >= para->line_count || line_is_pure_ltr(para, &para->lines[li + 1u]))
-            : (li == 0u || line_is_pure_ltr(para, &para->lines[li - 1u]));
-        if (stays_on_line || adj_pure_ltr) {
-            return step_right ? move_grapheme_right(para, cur) : move_grapheme_left(para, cur);
-        }
-    }
-
-    int64_t cur_x = x_for_pos_on_line(para, li, cur);
-    visual_step_ctx sctx = { cur_x, step_right, false, { 0, 0, 0, 0, false, false }, false, false };
-    enumerate_line_clusters(para, li, visual_step_cb, &sctx);
-    if (sctx.found) {
-        im_caret_pos out;
-        bool at_trailing = step_right ? (!sctx.best_cl.is_rtl) : sctx.best_cl.is_rtl;
-        if (!at_trailing) {
-            out.byte_offset = sctx.best_cl.byte_start;
-            out.affinity = IM_CARET_LEADING;
-        } else {
-            out.byte_offset = sctx.best_cl.byte_end;
-            bool soft_end = (!ln->hard_break_after && li + 1u < para->line_count &&
-                             para->lines[li + 1u].byte_start == out.byte_offset);
-            bool end_opposite_base = (sctx.best_cl.is_rtl != (ln->base_level != 0u));
-            out.affinity = (soft_end || sctx.next_diff_dir || end_opposite_base) ? IM_CARET_TRAILING : IM_CARET_LEADING;
-        }
-        return out;
-    }
-
-    /* At visual boundary of line li: wrap to adjacent line in document reading order,
-       entering its opposite visual edge so traversal is strictly acyclic across AUTO direction changes. */
-    bool logical_forward = doc_rtl ? (!step_right) : step_right;
-    if (logical_forward) {
-        if (li + 1u < para->line_count) {
-            return line_visual_edge_pos(para, li + 1u, step_right);
-        }
-        return cur;
-    } else {
-        if (li > 0u) {
-            return line_visual_edge_pos(para, li - 1u, step_right);
-        }
-        return cur;
-    }
-}
-
-/* Collapse an active selection visually to its left or right endpoint. */
-static im_caret_pos collapse_selection_visual(const im_paragraph *para, im_caret_pos anchor,
-                                              im_caret_pos active, bool to_right) {
-    im_caret_rect ra, rb;
-    if (!im_caret_rect_for_pos(para, anchor, IM_ONE, &ra) ||
-        !im_caret_rect_for_pos(para, active, IM_ONE, &rb)) {
-        return to_right
-            ? ((anchor.byte_offset > active.byte_offset) ? anchor : active)
-            : ((anchor.byte_offset < active.byte_offset) ? anchor : active);
-    }
-    if (ra.line_index != rb.line_index) {
-        bool anchor_later = (ra.line_index > rb.line_index);
-        return (to_right == anchor_later) ? anchor : active;
-    }
-    if (ra.x != rb.x) {
-        bool anchor_right = (ra.x > rb.x);
-        return (to_right == anchor_right) ? anchor : active;
-    }
-    return to_right
-        ? ((anchor.byte_offset > active.byte_offset) ? anchor : active)
-        : ((anchor.byte_offset < active.byte_offset) ? anchor : active);
 }
 
 bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_kind kind,
@@ -1412,20 +1263,15 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
 
     switch (kind) {
         case IM_CARET_MOVE_LEFT:
+        case IM_CARET_MOVE_RIGHT: {
+            const bool on = (kind == IM_CARET_MOVE_RIGHT) != para_doc_is_rtl(para);
             if (!extend_selection && has_sel) {
-                next = collapse_selection_visual(para, nav->anchor, nav->active, false);
+                next = (nav->anchor.byte_offset > nav->active.byte_offset) == on ? nav->anchor : nav->active;
             } else {
-                next = move_visual_horiz(para, nav->active, false);
+                next = move_letter(para, nav->active, on);
             }
             break;
-
-        case IM_CARET_MOVE_RIGHT:
-            if (!extend_selection && has_sel) {
-                next = collapse_selection_visual(para, nav->anchor, nav->active, true);
-            } else {
-                next = move_visual_horiz(para, nav->active, true);
-            }
-            break;
+        }
 
         case IM_CARET_MOVE_WORD_LEFT: {
             next = para_doc_is_rtl(para)

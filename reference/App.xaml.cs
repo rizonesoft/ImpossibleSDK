@@ -4025,6 +4025,7 @@ public partial class App : Application
                 reb.Height = 160;
                 reb.FontSize = sz;
                 reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                reb.Document.GetRange(0, int.MaxValue).CharacterFormat.Size = (float)(sz * 0.75); // FontSize does not reach a text that is there already
                 reb.Document.Selection.SetRange(0, 0);
                 bool focused = reb.Focus(FocusState.Programmatic);
                 await Task.Delay(25);

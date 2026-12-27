@@ -6331,6 +6331,8 @@ int main(void) {{
             (1, 0, "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd", "L,L,L,L,L,L,L,L,L,L,R,R,H,E"),
             (0, 0, "hi \u062f\u0648\u0631\u0627 ok", "R,R,R,R,R,R,R,R,R,L,L,H,E"),
             (0, 140, "ab \u05e9\u05dc\u05d5\u05dd cd \u05e2\u05d5\u05dc\u05dd ef", "R,R,R,R,R,R,D,R,R,U,H,E"),
+            (0, 0, "ab \u05e9\u05dc\u05d5\u05dd", "R,R,R,R,R,R,R,R,L,L,H,E"),
+            (1, 0, "\u05e9\u05dc\u05d5\u05dd ab", "L,L,L,L,L,L,L,L,R,R,H,E"),
         ]
         batch_lines.extend(
             f"BIDI_CARET {flow} {mw} 20 {txt.encode('utf-8').hex()} {acts}"
@@ -6518,36 +6520,16 @@ int main(void) {{
                         self.assertGreater(wc["home_x"], wc["end_x"], f"WinUI RTL caret case {cidx} inverted")
                     self.assertAlmostEqual(hx / 65536.0, wc["home_x"], delta=6.0, msg=f"caret case {cidx} home_x vs WinUI")
                     self.assertAlmostEqual(ex / 65536.0, wc["end_x"], delta=6.0, msg=f"caret case {cidx} end_x vs WinUI")
-                self.assertLess(len(walk), 100, f"caret case {cidx} hit ceiling (possible cycle): {len(walk)}")
-                self.assertEqual(len(walk), len(set(walk)), f"caret case {cidx} revisited offset (cycle): {walk}")
-                self.assertGreaterEqual(len(walk), 6, f"caret case {cidx} visual walk too short: {walk}")
+                self.assertEqual([b for b, _side in walk], [len(txt[:n].encode("utf-8")) for n in range(len(txt) + 1)], f"caret case {cidx}: the arrow leaves out a letter")
                 win_steps = wc["steps"]
                 win_start_x = float(wc["start_x"])
                 win_start_y = int(wc["start_y"])
                 self.assertEqual(len(sdk_steps), len(acts), f"caret case {cidx} missing SDK keystroke")
                 self.assertEqual(len(win_steps), len(acts), f"caret case {cidx} missing WinUI keystroke")
-                prev_sli, prev_sx = 0, sdk_start_x / 65536.0
-                prev_wy, prev_wx = win_start_y, win_start_x
-                # Compute direction-run boundary byte pairs so dual-affinity boundary spellings (e.g.
-                # LTR trailing vs RTL trailing at the exact same pixel X) are accepted only at true
-                # run boundaries while every interior and wrapped destination is checked byte-for-byte.
-                run_bounds: set[tuple[int, int]] = set()
-                cur_b = 0
-                in_rtl = False
-                run_start = 0
-                for ch in txt:
-                    ch_rtl = ("\u0590" <= ch <= "\u08ff")
-                    if ch_rtl and not in_rtl:
-                        in_rtl = True
-                        run_start = cur_b
-                    elif not ch_rtl and in_rtl:
-                        in_rtl = False
-                        run_bounds.add((run_start, cur_b))
-                        run_bounds.add((cur_b, run_start))
-                    cur_b += len(ch.encode("utf-8"))
-                if in_rtl:
-                    run_bounds.add((run_start, cur_b))
-                    run_bounds.add((cur_b, run_start))
+                prev_sli, prev_wy = 0, win_start_y
+                # In a box that reads from the right RichEdit writes the spaces around a Latin word with that word, where UAX 9 (and WinUI's own TextBlock, in the
+                # 200 paragraphs above) writes them with the Hebrew: the caret before such a space stands on its other side.
+                latin_spaces = {len(txt[:n].encode("utf-8")) for n, ch in enumerate(txt) if flow == 1 and ch == " " and any(c.isascii() and c.isalpha() for c in txt[max(n - 1, 0):n + 2])}
                 for sti, (act, (sb, _sa, sli, sx_fx), ws) in enumerate(zip(acts, sdk_steps, win_steps)):
                     sx = sx_fx / 65536.0
                     wx = float(ws["x"])
@@ -6558,17 +6540,11 @@ int main(void) {{
                     where = f"caret case {cidx} step {sti} ({act})"
                     if sdk_ldir != win_ldir:
                         off.append(f"{where}: line {prev_sli} to {sli}, and in WinUI y {prev_wy} to {wy}")
-                    elif sdk_ldir == 0:
-                        sdk_xdir = 1 if sx > prev_sx + 0.5 else (-1 if sx < prev_sx - 0.5 else 0)
-                        win_xdir = 1 if wx > prev_wx + 0.5 else (-1 if wx < prev_wx - 0.5 else 0)
-                        if sdk_xdir != win_xdir:
-                            off.append(f"{where}: x {prev_sx:.1f} to {sx:.1f}, and in WinUI {prev_wx:.1f} to {wx:.1f}")
-                    if abs(sx - sdk_start_x / 65536.0 - (wx - win_start_x)) > 8.0:
+                    if sb != wb:
+                        off.append(f"{where}: byte {sb}, and in WinUI {wb}")
+                    if wb not in latin_spaces and abs(sx - sdk_start_x / 65536.0 - (wx - win_start_x)) > 2.0:
                         off.append(f"{where}: {sx - sdk_start_x / 65536.0:.1f} from the start, and in WinUI {wx - win_start_x:.1f}")
-                    if sb != wb and (sb, wb) not in run_bounds:
-                        off.append(f"{where}: byte {sb}, and in WinUI {wb}, which is no other name of the same place")
-                    prev_sli, prev_sx = sli, sx
-                    prev_wy, prev_wx = wy, wx
+                    prev_sli, prev_wy = sli, wy
                 told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps], "stops": wc["stops"],
                               "ours": [(sb, round((x - sdk_start_x) / 65536.0, 1), line) for sb, _sa, line, x in sdk_steps]}
             self.assertEqual(off, [], f"{len(off)} differences of the caret from WinUI: {told}")
