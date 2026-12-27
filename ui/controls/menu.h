@@ -149,6 +149,9 @@ im_peer_result im_menu_create_peer(im_menu *menu, im_peer_tree *tree, im_peer_id
 /* Update screen coordinates, enabled state and accessible labels after layout or scrolling. */
 im_peer_result im_menu_sync_peers(im_menu *menu, im_fixed left, im_fixed top);
 
+/* Return the clipped interactive rectangle of a non-separator row in viewport coordinates, or false if offscreen. */
+bool im_menu_visible_row(const im_menu *menu, size_t index, im_rect *out);
+
 #ifdef __cplusplus
 }
 #endif

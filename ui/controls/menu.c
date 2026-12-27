@@ -755,6 +755,28 @@ static uint32_t row_flags(const im_menu *m, size_t i) {
     return flags;
 }
 
+bool im_menu_visible_row(const im_menu *m, size_t index, im_rect *out) {
+    if (!m || !m->open || index >= m->count || m->items[index].kind == IM_MENU_SEPARATOR) return false;
+    im_rect visible = visible_viewport(m);
+    im_rect r = m->rows[index].primary;
+    if (m->items[index].kind != IM_MENU_SPLIT) {
+        const im_fixed *margin = im_value(&m->options.palette, IM_VALUE_MenuFlyoutItemMargin);
+        r.left += margin[0];
+        r.top += margin[1];
+        r.right -= margin[2];
+        r.bottom -= margin[3];
+    }
+    int64_t top = (int64_t)r.top - m->offset;
+    int64_t bottom = (int64_t)r.bottom - m->offset;
+    im_fixed left = larger(visible.left, r.left);
+    im_fixed right = smaller(visible.right, r.right);
+    if (top < visible.top) top = visible.top;
+    if (bottom > visible.bottom) bottom = visible.bottom;
+    if (bottom <= top || right <= left) return false;
+    if (out) *out = (im_rect){left, (im_fixed)top, right, (im_fixed)bottom};
+    return true;
+}
+
 im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     if (!m || !m->tree || !m->open) return IM_PEER_ERR_INVALID;
     if (left > INT32_MAX-m->layout.width || top > INT32_MAX-m->layout.height) return IM_PEER_ERR_OUT_OF_RANGE;
@@ -763,26 +785,14 @@ im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     m->peer_left = left;
     m->peer_top = top;
     im_rect bounds = {left,top,left+m->layout.width,top+m->layout.height};
-    im_rect visible = visible_viewport(m);
     im_peer_result result = im_peer_set_bounds(tree,m->peer,bounds);
     for (size_t i=0; result==IM_PEER_OK && i<m->count; ++i) {
         if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
         im_peer_id id = m->rows[i].peer;
         if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
-        im_rect r = m->rows[i].primary;
-        if (m->items[i].kind != IM_MENU_SPLIT) {
-            const im_fixed *margin = im_value(&m->options.palette,IM_VALUE_MenuFlyoutItemMargin);
-            r.left += margin[0];
-            r.top += margin[1];
-            r.right -= margin[2];
-            r.bottom -= margin[3];
-        }
-        r.left = larger(visible.left,r.left);
-        r.right = smaller(visible.right,r.right);
-        r.top = larger(visible.top,r.top-m->offset);
-        r.bottom = smaller(visible.bottom,r.bottom-m->offset);
+        im_rect r = {0};
         uint32_t flags = row_flags(m,i);
-        if (r.bottom <= r.top || r.right <= r.left) {
+        if (!im_menu_visible_row(m,i,&r)) {
             flags |= IM_PEER_STATE_OFFSCREEN;
             r = (im_rect){0};
         } else {
