@@ -620,6 +620,16 @@ static bool test_paragraph_bidi_and_edits(const im_font *f) {
     }
     im_paragraph_destroy(&inc);
 
+    /* An empty line at the end has the direction of the paragraph, and stands at its side. */
+    const char *open_end = "\xD7\x90\n";
+    im_para_run oe_run = { 0u, 3u, f, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_NONE, false, 0, NULL, 0, 0, 0, NULL, IM_PARA_CASE_AS_IT_IS };
+    im_para_style oe_style = { .max_width = 200 * IM_ONE, .align = IM_PARA_ALIGN_START, .base_dir = IM_BIDI_BASE_RTL };
+    im_paragraph oe;
+    if (!im_paragraph_build(&oe, alloc, open_end, 3u, &oe_run, 1u, &oe_style)) return fail("empty last line build failed");
+    const bool oe_right = oe.line_count == 2u && oe.lines[1].base_level == 1u && oe.lines[1].x == 200 * IM_ONE;
+    im_paragraph_destroy(&oe);
+    if (!oe_right) return fail("the empty last line of an RTL paragraph does not stand at the right");
+
     /* 8. IM_PARA_WS_COLLAPSE collapses '\n' BEFORE bidi resolution so "\u05D0\u05D1\n\u05D2\u05D3" matches "\u05D0\u05D1 \u05D2\u05D3". */
     const char *col_nl = "\xD7\x90\xD7\x91\n\xD7\x92\xD7\x93";
     const char *col_sp = "\xD7\x90\xD7\x91 \xD7\x92\xD7\x93";
@@ -1157,6 +1167,22 @@ static bool test_layout_and_textbox_rtl(const im_font *f) {
         im_text_box_destroy(&tb);
         im_tree_destroy(&tree);
         return fail("RTL overflow TextBox did not scroll to its logical end caret");
+    }
+    /* At the start of the text the caret stands inside of the right edge, and in a box from the right the key Left goes on in the text. */
+    im_text_box_select(&tb, 0u, 0u);
+    im_text_box_draw(&tb, &tb_surf, 17u);
+    const im_rect first_caret = im_text_box_caret(&tb), text_seen = im_scroll_view_viewport(&tb.view);
+    im_input_event arrow = { .kind = IM_INPUT_KEY_DOWN, .key = 0x25 }; /* VK_LEFT */
+    (void)im_text_box_on_event(&tb, &arrow, bounds, IM_ONE, NULL, 17u, &rep);
+    const uint32_t after_left = tb.edit.active;
+    arrow.key = 0x27; /* VK_RIGHT */
+    (void)im_text_box_on_event(&tb, &arrow, bounds, IM_ONE, NULL, 18u, &rep);
+    const char *wrong = first_caret.right > text_seen.right || first_caret.right <= first_caret.left ? "RTL caret at the start stands outside of the right edge"
+                      : after_left != 2u || tb.edit.active != 0u ? "RTL TextBox arrows do not follow the text" : NULL;
+    if (wrong) {
+        im_text_box_destroy(&tb);
+        im_tree_destroy(&tree);
+        return fail(wrong);
     }
     /* OOM during FlowDirection rebuild must preserve the prior valid paragraph. */
     ta.alloc_count = 0;

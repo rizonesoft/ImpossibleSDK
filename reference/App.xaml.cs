@@ -3970,7 +3970,7 @@ public partial class App : Application
                     if (tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run crun && text.Length > 0)
                     {
                         var p0 = crun.ContentStart.GetPositionAtOffset(0, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                        var pe = crun.ContentEnd.GetPositionAtOffset(0, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                        var pe = crun.ContentStart.GetPositionAtOffset(text.Length, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward); // that of ContentEnd has no place
                         if (p0 != null)
                         {
                             var r0 = p0.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
