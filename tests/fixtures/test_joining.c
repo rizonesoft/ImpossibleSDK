@@ -381,10 +381,12 @@ static void test_long(const im_font *font, const char *only) {
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
         if (only && strcmp(cases[n].what, only)) continue;
-        const double part = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times / 8u, 3);
-        double whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 1);
-        if (whole >= 24. * part + .1) whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, cases[n].times, 2); /* another program took the time */
-        MUST(whole < 24. * part + .1, "%s: %.3f s for an eighth and %.3f s for the whole", cases[n].what, part, whole);
+        const uint32_t times = only ? 2u * cases[n].times : cases[n].times; /* one case alone is for a planted fault: longer, and with less grace */
+        const double most = only ? 16. : 24.;
+        const double part = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, times / 8u, 3);
+        double whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, times, 1);
+        if (whole >= most * part + .1) whole = seconds_of(font, cases[n].what, cases[n].head, cases[n].piece, cases[n].tail, times, 2); /* another program took the time */
+        MUST(whole < most * part + .1, "%s: %.3f s for an eighth and %.3f s for the whole", cases[n].what, part, whole);
     }
 }
 
