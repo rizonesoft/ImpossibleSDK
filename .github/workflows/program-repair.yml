@@ -122,11 +122,8 @@ jobs:
       - name: A screen that the whole page has room on
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $res = (Get-DisplayResolution | Out-String).Trim()
-          Write-Output $res
-          if ($res -ne '1920x1080') {
-            throw "expected 1920x1080 display resolution, got: $res"
-          }
+          powershell -NoProfile -NonInteractive -Command 'Add-Type -AssemblyName System.Windows.Forms; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Output "$($b.Width)x$($b.Height)"; if ($b.Width -ne 1920 -or $b.Height -ne 1080) { throw "expected 1920x1080 display resolution, got $($b.Width)x$($b.Height)" }'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: The pages of the program, once it passes with them
         id: pages
         env:

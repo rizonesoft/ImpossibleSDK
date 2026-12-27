@@ -1575,6 +1575,68 @@ class Drift(Program):
         self.assertIn("EXPECTED_SDK: ${{ needs.repair.outputs.commit }}", text)
         self.assertIn("names an Impossible SDK without --check support", text)
 
+    def test_repair_screen_step_checks_windows_bounds(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        screen_steps = [step for step in steps if step.startswith("name: A screen that the whole page has room on\n")]
+        self.assertEqual(len(screen_steps), 1)
+        self.assertNotRegex(screen_steps[0], r"\n        (if|continue-on-error):")
+        run_block = screen_steps[0].split("\n        run: |\n", 1)[1]
+        script = textwrap.dedent(run_block)
+        lines = [line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(len(lines), 3, lines)
+        self.assertEqual(lines[0], "Set-DisplayResolution -Width 1920 -Height 1080 -Force")
+        match = re.fullmatch(r"powershell -NoProfile -NonInteractive -Command '([^']+)'", lines[1])
+        self.assertIsNotNone(match, lines[1])
+        ps_cmd = match.group(1)
+        self.assertIn("[System.Windows.Forms.Screen]::PrimaryScreen.Bounds", ps_cmd)
+        self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", ps_cmd)
+        self.assertEqual(lines[2], "if ($LASTEXITCODE) { exit $LASTEXITCODE }")
+        self.assertNotIn("Get-DisplayResolution", "\n".join(lines))
+        if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
+            def run_pwsh(command):
+                return private_desktop.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+
+            # run_tests.py runs Drift inside a --force-private desktop where Set-DisplayResolution
+            # returns DISP_CHANGE_FAILED, so run the active outer pwsh wrapper without mutating display mode.
+            probe = (
+                "powershell -NoProfile -NonInteractive -Command "
+                "'Add-Type -AssemblyName System.Windows.Forms; "
+                "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                'Write-Output "$($b.Width)x$($b.Height)"\'\n'
+                f"{lines[2]}"
+            )
+            res = run_pwsh(probe)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("\x00", res.stdout)
+            dims = re.fullmatch(r"(\d+)x(\d+)", res.stdout.strip())
+            self.assertIsNotNone(dims, repr(res.stdout))
+            width, height = int(dims.group(1)), int(dims.group(2))
+
+            wrapper = "\n".join(lines[1:])
+            res = run_pwsh(wrapper)
+            if (width, height) == (1920, 1080):
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), "1920x1080")
+                mismatch_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", "-ne 1 -or $b.Height -ne 1")
+                self.assertNotEqual(mismatch_wrapper, wrapper)
+                res = run_pwsh(mismatch_wrapper)
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"got {width}x{height}", res.stdout + res.stderr)
+            else:
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"expected 1920x1080 display resolution, got {width}x{height}", res.stdout + res.stderr)
+                matched_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", f"-ne {width} -or $b.Height -ne {height}")
+                self.assertNotEqual(matched_wrapper, wrapper)
+                res = run_pwsh(matched_wrapper)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), f"{width}x{height}")
+
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
         import program_site
