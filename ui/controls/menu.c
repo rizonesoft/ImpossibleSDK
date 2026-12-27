@@ -258,7 +258,11 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
     m->keyboard = keyboard;
     im_fixed previous = m->offset;
     if (keyboard) reveal(m,index);
-    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
+    if (previous != m->offset && m->tree) {
+        const im_peer_result told = im_menu_sync_peers(m,m->peer_left,m->peer_top);
+        if (told == IM_PEER_ERR_NO_MEMORY) m->offset = previous; /* the rows stay where their peers are */
+        if (told != IM_PEER_OK) return false;
+    }
     if (m->focus == index) return true;
     m->focus = index;
     return m->handler(m,IM_MENU_FOCUS,index,m->ctx);
@@ -266,6 +270,8 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
 
 bool im_menu_restore_selection(im_menu *m) {
     if (!m || !m->open) return false;
+    /* The program changed its items: a row that takes the focus now has to be enabled for a client too. */
+    if (m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
     if (!enabled(m,m->pending)) m->pending = SIZE_MAX;
     if (enabled(m,m->focus)) return true;
     size_t next = selectable(m,m->focus,1);
@@ -645,57 +651,79 @@ static uint32_t row_flags(const im_menu *m, size_t i) {
     return flags;
 }
 
+/* Whether the menu that these peers belong to is still the one that is open. The peer is asked first: while it lives the menu does. */
+static bool same_menu(const im_menu *m, im_peer_tree *tree, im_peer_id root, uint64_t generation) {
+    return im_peer_is_alive(tree,root) && m->generation == generation && m->tree == tree;
+}
+
+/* The texts of a row, which may need memory. */
+static im_peer_result sync_texts(im_menu *m, im_peer_tree *tree, im_peer_id root, uint64_t generation, size_t i) {
+    const im_menu_item *item = &m->items[i];
+    const im_peer_id id = m->rows[i].peer;
+    im_peer_result result = im_peer_set_name(tree,id,item->label,length(item->label));
+    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    if (result == IM_PEER_OK) result = im_peer_set_accelerator_key(tree,id,item->hint,length(item->hint));
+    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    char key[4] = {0};
+    const char *sequence = item->access_sequence;
+    size_t n = sequence ? length(sequence) : access_key_utf8(item->access_key,key);
+    if (result == IM_PEER_OK) result = im_peer_set_access_key(tree,id,sequence ? sequence : key,n);
+    return result;
+}
+
+/* Where a row is and what state it has. A row has no peer below it, so this needs no memory. */
+static im_peer_result sync_place(im_menu *m, im_peer_tree *tree, im_peer_id root, uint64_t generation, im_rect visible, size_t i) {
+    im_rect r = m->rows[i].primary;
+    if (m->items[i].kind != IM_MENU_SPLIT) {
+        const im_fixed *margin = im_value(&m->options.palette,IM_VALUE_MenuFlyoutItemMargin);
+        r.left += margin[0];
+        r.top += margin[1];
+        r.right -= margin[2];
+        r.bottom -= margin[3];
+    }
+    r.left = larger(visible.left,r.left);
+    r.right = smaller(visible.right,r.right);
+    r.top = larger(visible.top,r.top-m->offset);
+    r.bottom = smaller(visible.bottom,r.bottom-m->offset);
+    uint32_t flags = row_flags(m,i);
+    if (r.bottom <= r.top || r.right <= r.left) {
+        flags |= IM_PEER_STATE_OFFSCREEN;
+        r = (im_rect){0};
+    } else {
+        r.left += m->peer_left;
+        r.right += m->peer_left;
+        r.top += m->peer_top;
+        r.bottom += m->peer_top;
+    }
+    const im_peer_id id = m->rows[i].peer;
+    const im_peer_result result = im_peer_set_bounds(tree,id,r);
+    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    return result == IM_PEER_OK ? im_peer_set_state_flags(tree,id,flags) : result;
+}
+
 im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     if (!m || !m->tree || !m->open) return IM_PEER_ERR_INVALID;
     if (left > INT32_MAX-m->layout.width || top > INT32_MAX-m->layout.height) return IM_PEER_ERR_OUT_OF_RANGE;
     im_peer_tree *tree = m->tree;
-    const im_peer_id root = m->peer; /* while it lives the menu does: whoever hears of a change may close it */
-    uint64_t generation = m->generation;
+    const im_peer_id root = m->peer;
+    const uint64_t generation = m->generation;
+    /* All that can be refused comes first: without memory no row has moved. */
+    for (size_t i=0; i<m->count; ++i) {
+        if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
+        const im_peer_result result = sync_texts(m,tree,root,generation,i);
+        if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+        if (result != IM_PEER_OK) return result;
+    }
     m->peer_left = left;
     m->peer_top = top;
-    im_rect bounds = {left,top,left+m->layout.width,top+m->layout.height};
-    im_rect visible = visible_viewport(m);
-    im_peer_result result = im_peer_set_bounds(tree,root,bounds);
-    for (size_t i=0; result==IM_PEER_OK && im_peer_is_alive(tree,root) && i<m->count; ++i) {
-        if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
-        im_peer_id id = m->rows[i].peer;
+    const im_rect visible = visible_viewport(m);
+    im_peer_result result = im_peer_set_bounds(tree,root,(im_rect){left,top,left+m->layout.width,top+m->layout.height});
+    if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
+    for (size_t i=0; result==IM_PEER_OK && i<m->count; ++i) {
         if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
-        im_rect r = m->rows[i].primary;
-        if (m->items[i].kind != IM_MENU_SPLIT) {
-            const im_fixed *margin = im_value(&m->options.palette,IM_VALUE_MenuFlyoutItemMargin);
-            r.left += margin[0];
-            r.top += margin[1];
-            r.right -= margin[2];
-            r.bottom -= margin[3];
-        }
-        r.left = larger(visible.left,r.left);
-        r.right = smaller(visible.right,r.right);
-        r.top = larger(visible.top,r.top-m->offset);
-        r.bottom = smaller(visible.bottom,r.bottom-m->offset);
-        uint32_t flags = row_flags(m,i);
-        if (r.bottom <= r.top || r.right <= r.left) {
-            flags |= IM_PEER_STATE_OFFSCREEN;
-            r = (im_rect){0};
-        } else {
-            r.left += left;
-            r.right += left;
-            r.top += top;
-            r.bottom += top;
-        }
-        result = im_peer_set_bounds(tree,id,r);
-        if (result == IM_PEER_OK) result = im_peer_set_state_flags(tree,id,flags);
-        if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
-        const char *label = m->items[i].label;
-        if (result == IM_PEER_OK) result = im_peer_set_name(tree,id,label,length(label));
-        if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
-        const char *hint = m->items[i].hint;
-        if (result == IM_PEER_OK) result = im_peer_set_accelerator_key(tree,id,hint,length(hint));
-        char key[4] = {0};
-        const char *sequence = m->items[i].access_sequence;
-        size_t n = sequence ? length(sequence) : access_key_utf8(m->items[i].access_key,key);
-        if (result == IM_PEER_OK) result = im_peer_set_access_key(tree,id,sequence ? sequence : key,n);
+        result = sync_place(m,tree,root,generation,visible,i);
+        if (!same_menu(m,tree,root,generation)) return IM_PEER_ERR_REMOVED;
     }
-    if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
     return result;
 }
 

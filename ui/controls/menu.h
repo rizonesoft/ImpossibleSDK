@@ -136,7 +136,8 @@ bool im_menu_input(im_menu *menu, const im_input_event *event, im_fixed scale);
 /* Run pending hover or edge scrolling for the generation that scheduled it. */
 bool im_menu_tick(im_menu *menu, uint64_t generation, uint32_t now_ms);
 
-/* Move off a disabled command after refreshing a live menu, keeping focus inside the popup. */
+/* Move off a disabled command after the program changed the items of an open menu, keeping focus inside the popup. It tells the peers of the
+   change first, as im_menu_sync_peers does; false when that was refused. */
 bool im_menu_restore_selection(im_menu *menu);
 
 /* Activate or expand the selected entry through the same path as pointer and keyboard input. */
@@ -145,7 +146,8 @@ bool im_menu_activate(im_menu *menu, size_t index, bool secondary);
 /* Publish one Menu and its ordered MenuItem peers. All actions use the presenter. */
 im_peer_result im_menu_create_peer(im_menu *menu, im_peer_tree *tree, im_peer_id parent, im_peer_id *out);
 
-/* Update screen coordinates, enabled state and accessible labels after layout or scrolling. */
+/* Update screen coordinates, enabled state and accessible labels after layout or scrolling. Without memory for a label no row has moved and none
+   has another state, and the next call does it all. */
 im_peer_result im_menu_sync_peers(im_menu *menu, im_fixed left, im_fixed top);
 
 #ifdef __cplusplus

@@ -877,6 +877,61 @@ static int test_fallback_and_opening_focus(const im_font *font, im_allocator all
     return 0;
 }
 
+/* An allocator that refuses all from now on. */
+static bool refuse;
+static void *maybe(void *ctx, size_t size) { (void)ctx; return refuse ? NULL : malloc(size); }
+static void *maybe_more(void *ctx, void *p, size_t old, size_t size) { (void)ctx; (void)old; return refuse ? NULL : realloc(p,size); }
+
+/* What the program changes in an open menu reaches its peers as a whole, or not at all. */
+static int check_peers_of_changed_rows(im_menu_options o) {
+    enum { MANY = 70 };
+    static im_menu_item many[MANY];
+    static im_menu_row rows[MANY];
+    static im_peer_info was[MANY];
+    im_peer_tree tree;
+    im_peer_id root;
+    im_peer_info info;
+    im_menu m;
+    im_menu_init(&m);
+    for (size_t i=0; i<MANY; ++i) many[i]=(im_menu_item){.label="Row"};
+    CHECK(im_peer_tree_init(&tree,(im_allocator){maybe,maybe_more,release,NULL})==IM_PEER_OK);
+    CHECK(im_menu_show(&m,&o,many,MANY,rows,handle,NULL));
+    CHECK(im_menu_create_peer(&m,&tree,IM_PEER_NONE,&root)==IM_PEER_OK && tree.live_count>64);
+    /* A row has nothing below it, so that a menu goes to its end and back without memory, however large the tree is. */
+    refuse=true;
+    im_input_event end={.kind=IM_INPUT_KEY_DOWN,.key=0x23}, home={.kind=IM_INPUT_KEY_DOWN,.key=0x24};
+    CHECK(im_menu_input(&m,&end,IM_ONE) && m.focus==MANY-1 && m.offset>0);
+    CHECK(im_peer_get_info(&tree,rows[MANY-1].peer,&info)==IM_PEER_OK && !(info.state_flags&IM_PEER_STATE_OFFSCREEN));
+    CHECK(im_peer_get_info(&tree,rows[0].peer,&info)==IM_PEER_OK && (info.state_flags&IM_PEER_STATE_OFFSCREEN));
+    CHECK(im_menu_input(&m,&home,IM_ONE) && m.focus==0 && m.offset==0);
+    /* A name that finds no memory: no row has moved or changed, the last neither the first, and the menu stands where its peers are. */
+    static char name[400];
+    memset(name,'n',sizeof name-1);
+    many[MANY/2].label=name;
+    many[1].disabled=true;
+    for (size_t i=0; i<MANY; ++i) CHECK(im_peer_get_info(&tree,rows[i].peer,&was[i])==IM_PEER_OK);
+    CHECK(!im_menu_input(&m,&end,IM_ONE) || m.focus==0);
+    CHECK(m.focus==0 && m.offset==0 && im_menu_sync_peers(&m,D(5),D(5))==IM_PEER_ERR_NO_MEMORY);
+    for (size_t i=0; i<MANY; ++i) {
+        CHECK(im_peer_get_info(&tree,rows[i].peer,&info)==IM_PEER_OK && info.state_flags==was[i].state_flags);
+        CHECK(!memcmp(&info.bounds,&was[i].bounds,sizeof info.bounds));
+    }
+    refuse=false;
+    CHECK(im_menu_input(&m,&end,IM_ONE) && m.focus==MANY-1);
+    CHECK(im_peer_get_info(&tree,rows[1].peer,&info)==IM_PEER_OK && !(info.state_flags&IM_PEER_STATE_ENABLED));
+    CHECK(im_menu_input(&m,&home,IM_ONE) && m.focus==0);
+    /* The row that has the focus is taken away and one beside it given back: the peer is enabled when the focus comes to it. */
+    many[0].disabled=true;
+    many[1].disabled=false;
+    CHECK(im_menu_restore_selection(&m) && m.focus==1);
+    CHECK(im_peer_get_info(&tree,rows[1].peer,&info)==IM_PEER_OK && (info.state_flags&IM_PEER_STATE_ENABLED));
+    CHECK(im_peer_get_info(&tree,rows[0].peer,&info)==IM_PEER_OK && !(info.state_flags&IM_PEER_STATE_ENABLED));
+    CHECK(im_peer_set_focus(&tree,rows[1].peer)==IM_PEER_OK);
+    im_menu_close(&m);
+    im_peer_tree_destroy(&tree);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     CHECK(!strcmp(im_template_menu(),IM_MENU_TEMPLATE_KEY));
@@ -904,6 +959,7 @@ int main(int argc, char **argv) {
     im_menu_row rows[5];
     im_menu_item single={.label="Open"};
     if (check_ground_and_opening(o)) return 1;
+    if (check_peers_of_changed_rows(o)) return 1;
     CHECK(im_menu_measure(&o,&single,1,&l,rows));
     CHECK(l.width==D(98) && l.viewport.right-l.viewport.left==D(96));
     CHECK(l.height==D(36) && rows[0].label.left==D(16) && rows[0].label.top==D(9));

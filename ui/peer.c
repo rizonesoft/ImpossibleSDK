@@ -434,6 +434,19 @@ static void collect_subtree_eff(const im_peer_tree *tree, im_peer_id root,
     }
 }
 
+/* A peer and all below it as they are. Up to 64 stand in `small`, so that a peer without children never needs memory, whatever else the tree
+   holds. False without memory for more. */
+static bool snap_subtree(im_peer_tree *tree, im_peer_id root, eff_snap_entry small[64], eff_snap_entry **out, size_t *bytes, uint32_t *count) {
+    collect_subtree_eff(tree, root, small, 64u, count, 0u);
+    if (*count < 64u || tree->live_count <= 64u) return true;
+    *bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
+    *out = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, *bytes);
+    if (!*out) return false;
+    *count = 0u;
+    collect_subtree_eff(tree, root, *out, tree->live_count, count, 0u);
+    return true;
+}
+
 static void emit_subtree_eff_diffs(im_peer_tree *tree, const eff_snap_entry *before, uint32_t count) {
     for (uint32_t i = 0u; i < count; i++) {
         im_peer_slot *s = NULL;
@@ -489,17 +502,9 @@ im_peer_result im_peer_reparent(im_peer_tree *tree, im_peer_id id, im_peer_id ne
     if (slot->parent == new_parent) return IM_PEER_OK;
     eff_snap_entry stack_snaps[64];
     eff_snap_entry *snaps = stack_snaps;
-    uint32_t snap_cap = 64u;
     size_t heap_bytes = 0u;
-    if (tree->live_count > 64u) {
-        heap_bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
-        eff_snap_entry *hp = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, heap_bytes);
-        if (!hp) return IM_PEER_ERR_NO_MEMORY;
-        snaps = hp;
-        snap_cap = tree->live_count;
-    }
     uint32_t snap_count = 0u;
-    collect_subtree_eff(tree, id, snaps, snap_cap, &snap_count, 0u);
+    if (!snap_subtree(tree, id, stack_snaps, &snaps, &heap_bytes, &snap_count)) return IM_PEER_ERR_NO_MEMORY;
     im_peer_id old_parent = slot->parent;
     unlink_from_parent(tree, id, slot);
     link_under_parent(tree, id, slot, new_parent);
@@ -1015,20 +1020,10 @@ im_peer_result im_peer_set_state_flags(im_peer_tree *tree, im_peer_id id, uint32
     if (old_flags == state_flags) return IM_PEER_OK;
     eff_snap_entry stack_snaps[64];
     eff_snap_entry *snaps = stack_snaps;
-    uint32_t snap_cap = 64u;
     size_t heap_bytes = 0u;
     bool check_eff = (((old_flags ^ state_flags) & (IM_PEER_STATE_ENABLED | IM_PEER_STATE_OFFSCREEN)) != 0u);
     uint32_t snap_count = 0u;
-    if (check_eff) {
-        if (tree->live_count > 64u) {
-            heap_bytes = (size_t)tree->live_count * sizeof(eff_snap_entry);
-            eff_snap_entry *hp = (eff_snap_entry *)tree->alloc.alloc(tree->alloc.ctx, heap_bytes);
-            if (!hp) return IM_PEER_ERR_NO_MEMORY;
-            snaps = hp;
-            snap_cap = tree->live_count;
-        }
-        collect_subtree_eff(tree, id, snaps, snap_cap, &snap_count, 0u);
-    }
+    if (check_eff && !snap_subtree(tree, id, stack_snaps, &snaps, &heap_bytes, &snap_count)) return IM_PEER_ERR_NO_MEMORY;
     slot->state_flags = state_flags;
     im_peer_dispatch_enter(tree);
     if (check_eff) {
