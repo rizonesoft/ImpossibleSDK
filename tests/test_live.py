@@ -6504,6 +6504,7 @@ int main(void) {{
                         self.assertLess(r0[1] + r0[2], r1[1], f"sel case {sidx} same-line rects not disjoint left-to-right")
 
             # Verify mixed-direction caret logical Home/End and full WinUI RichEditBox key-script parity.
+            off, told = [], {}
             for cidx, (flow, mw, txt, acts_s) in enumerate(caret_cases):
                 hx, ex, walk, sdk_start_x, sdk_steps = sdk_carets[cidx]
                 wc = winui_caret[cidx]
@@ -6554,28 +6555,23 @@ int main(void) {{
                     wb = int(ws["active"])
                     sdk_ldir = 1 if sli > prev_sli else (-1 if sli < prev_sli else 0)
                     win_ldir = 1 if wy > prev_wy + 2 else (-1 if wy < prev_wy - 2 else 0)
-                    self.assertEqual(
-                        sdk_ldir, win_ldir,
-                        f"caret case {cidx} step {sti} ({act}) line direction mismatch sdk={prev_sli}->{sli} win_y={prev_wy}->{wy}",
-                    )
-                    if sdk_ldir == 0:
+                    where = f"caret case {cidx} step {sti} ({act})"
+                    if sdk_ldir != win_ldir:
+                        off.append(f"{where}: line {prev_sli} to {sli}, and in WinUI y {prev_wy} to {wy}")
+                    elif sdk_ldir == 0:
                         sdk_xdir = 1 if sx > prev_sx + 0.5 else (-1 if sx < prev_sx - 0.5 else 0)
                         win_xdir = 1 if wx > prev_wx + 0.5 else (-1 if wx < prev_wx - 0.5 else 0)
-                        self.assertEqual(
-                            sdk_xdir, win_xdir,
-                            f"caret case {cidx} step {sti} ({act}) visual X direction mismatch sdk={prev_sx:.1f}->{sx:.1f} win={prev_wx:.1f}->{wx:.1f}",
-                        )
-                    self.assertAlmostEqual(
-                        sx - (sdk_start_x / 65536.0), wx - win_start_x, delta=8.0,
-                        msg=f"caret case {cidx} step {sti} ({act}) destination visual X vs WinUI (mw={mw})",
-                    )
-                    if sb != wb:
-                        self.assertIn(
-                            (sb, wb), run_bounds,
-                            f"caret case {cidx} step {sti} ({act}) destination byte mismatch sdk={sb} win={wb} (not a run boundary)",
-                        )
+                        if sdk_xdir != win_xdir:
+                            off.append(f"{where}: x {prev_sx:.1f} to {sx:.1f}, and in WinUI {prev_wx:.1f} to {wx:.1f}")
+                    if abs(sx - sdk_start_x / 65536.0 - (wx - win_start_x)) > 8.0:
+                        off.append(f"{where}: {sx - sdk_start_x / 65536.0:.1f} from the start, and in WinUI {wx - win_start_x:.1f}")
+                    if sb != wb and (sb, wb) not in run_bounds:
+                        off.append(f"{where}: byte {sb}, and in WinUI {wb}, which is no other name of the same place")
                     prev_sli, prev_sx = sli, sx
                     prev_wy, prev_wx = wy, wx
+                told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps], "stops": wc["stops"],
+                              "ours": [(sb, round((x - sdk_start_x) / 65536.0, 1), line) for sb, _sa, line, x in sdk_steps]}
+            self.assertEqual(off, [], f"{len(off)} differences of the caret from WinUI: {told}")
 
     def test_pending_controls_spec_captures_valid_winui_frames(self):
         """D07 T01 s39: prove every pending spec in reference/cases/controls.json captures a real WinUI raster frame in an isolated temp dir."""

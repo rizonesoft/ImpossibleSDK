@@ -4066,6 +4066,14 @@ public partial class App : Application
                         ["y"] = (int)Math.Round(srect.Y),
                     });
                 }
+                var stops = new List<double>();
+                for (int at = 0; at <= text.Length; at++)
+                {
+                    reb.Document.Selection.SetRange(at, at);
+                    reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var stop, out _);
+                    stops.Add(Math.Round(stop.X - initRect.X, 1));
+                }
+                bidiCaret[bcIdx]["stops"] = stops; // where the caret stands before each letter, counted from the start
                 bidiCaret[bcIdx]["start_x"] = Math.Round(initRect.X, 1);
                 bidiCaret[bcIdx]["start_y"] = (int)Math.Round(initRect.Y);
                 bidiCaret[bcIdx]["steps"] = steps;
