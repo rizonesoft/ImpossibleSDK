@@ -4648,6 +4648,9 @@ public partial class App : Application
         int manipStartCount = 0, manipEndCount = 0;
         double maxDragX = 0.0, maxPinchScale = 1.0;
         long pressTick = 0, gestBaseTick = 0, holdStartMs = -1;
+        // Windows hands an injected touch over when it can, the first one of a window half a second late on a busy machine. A tap is timed
+        // from the pointer that WinUI got, so that delay is not taken for the recogniser's.
+        long injectedTick = 0, deliveredLate = 0;
         int manipStartIdx = -1;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var pressedIds = new HashSet<uint>();
@@ -4679,14 +4682,15 @@ public partial class App : Application
         };
         pad.PointerReleased += (s, e) =>
         {
+            deliveredLate = sw.ElapsedMilliseconds - injectedTick;
             if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse) winMouseEvents++;
             releasedIds.Add(e.Pointer.PointerId);
             string tok = "UP:" + NormId(e.Pointer.PointerId);
             if (recordWinSeq) winSeq.Add(tok);
             if (recordCancelSeq) cancelSeq.Add(tok);
         };
-        pad.Tapped += (s, e) => { tapCount++; gestSeq.Add("TAP"); gestTimes.Add((int)(sw.ElapsedMilliseconds - gestBaseTick)); };
-        pad.DoubleTapped += (s, e) => { doubleTapCount++; gestSeq.Add("DOUBLE_TAP"); gestTimes.Add((int)(sw.ElapsedMilliseconds - gestBaseTick)); };
+        pad.Tapped += (s, e) => { tapCount++; gestSeq.Add("TAP"); gestTimes.Add((int)(sw.ElapsedMilliseconds - gestBaseTick - deliveredLate)); };
+        pad.DoubleTapped += (s, e) => { doubleTapCount++; gestSeq.Add("DOUBLE_TAP"); gestTimes.Add((int)(sw.ElapsedMilliseconds - gestBaseTick - deliveredLate)); };
         pad.Holding += (s, e) =>
         {
             int rel = (int)(sw.ElapsedMilliseconds - gestBaseTick);
@@ -4722,6 +4726,7 @@ public partial class App : Application
         var recordings = new Dictionary<string, object?>();
         void AddRecEvent(List<Dictionary<string, object>> list, string kind, uint id, double x, double y, long tMs)
         {
+            injectedTick = sw.ElapsedMilliseconds;
             list.Add(new Dictionary<string, object> { ["k"] = kind, ["id"] = (int)id, ["x"] = Math.Round(x, 2), ["y"] = Math.Round(y, 2), ["t"] = (int)tMs });
         }
 
