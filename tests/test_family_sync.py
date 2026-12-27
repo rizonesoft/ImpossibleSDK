@@ -1494,5 +1494,31 @@ class Docs(Case):
                 self.assertEqual("tools/run.py has no --slow" in self.one()[1], not takes)
 
 
+class Prove(unittest.TestCase):
+    def test_failure_line_skips_passing_docstrings_that_mention_error(self):
+        import program_repair
+        cases = (
+            (
+                "test_refused ... a file that stays refused is still an error. ... ok\n"
+                "FAIL: test_window (tests.test_measure.Screen)\n",
+                "",
+                "FAIL: test_window (tests.test_measure.Screen)",
+            ),
+            (
+                "test_refused ... a file that stays refused is still an error. ... ok\n"
+                "test_skip ... error handling not tested ... skipped 'no display'\n",
+                "error: linker exited with status 1\n",
+                "error: linker exited with status 1",
+            ),
+        )
+        for stdout, stderr, expected in cases:
+            with self.subTest(expected=expected):
+                with mock.patch.object(program_repair, "_run_tree", return_value=(1, stdout, stderr)):
+                    with self.assertRaises(RuntimeError) as caught:
+                        family_sync.prove(["python", "build.py"], ROOT, "pin.json")
+                self.assertIn(expected, str(caught.exception))
+                self.assertNotIn("stays refused is still an error", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

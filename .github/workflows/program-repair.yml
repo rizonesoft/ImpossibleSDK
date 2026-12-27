@@ -88,6 +88,9 @@ jobs:
     permissions:
       contents: write
       issues: write
+    env:  # the runner's work disk: its system disk takes longer to write one save than a whole start may take
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -119,6 +122,10 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             if (Select-String -Quiet '^playwright\b' $needs) { python -m playwright install --with-deps chromium }
           }
+      - name: A screen that the whole page has room on
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
       - name: The pages of the program, once it passes with them
         id: pages
         env:
