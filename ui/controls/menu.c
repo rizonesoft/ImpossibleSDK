@@ -466,8 +466,12 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
         m->offset = prev_offset;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
-        /* Only the places go back, which needs no memory: the handler may have changed a label that finds none. */
-        if (moved && m->tree && sync_places(m) != IM_PEER_OK) return false;
+        if (moved && m->tree) {
+            im_peer_result told = im_menu_sync_peers(m,m->peer_left,m->peer_top);
+            /* The handler may have changed a label that finds no memory. The rows are back all the same, and so are their peers. */
+            if (told == IM_PEER_ERR_NO_MEMORY) told = sync_places(m);
+            if (told != IM_PEER_OK) return false;
+        }
         (void)settle(m, false);
         return false;
     }

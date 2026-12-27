@@ -3008,7 +3008,7 @@ typedef struct brief {
     im_menu menu;
     im_menu_row rows[BRIEF];
     im_menu_item items[BRIEF];
-    bool refuses, relabels, ends_on_way_back, ends_on_collapse;
+    bool refuses, relabels, unforced, ends_on_way_back, ends_on_collapse;
 } brief;
 static brief *brief_one;
 static int brief_ends;
@@ -3030,7 +3030,7 @@ static bool brief_acts(im_menu *menu, im_menu_action action, size_t index, void 
     if (b->relabels) {
         memset(name,'r',sizeof name-1);
         b->items[BRIEF/2].label=name;
-        refuse=true;
+        refuse=!b->unforced;
     }
     b->refuses=false;
     b->ends_on_way_back=!b->relabels;
@@ -3077,9 +3077,19 @@ static int check_menu_that_ends_in_between(im_menu_options o) {
     im_input_event wheel={.kind=IM_INPUT_POINTER_WHEEL,.wheel_dy=-120};
     const size_t had=b->menu.focus;
     CHECK(had==0 && !im_menu_input(&b->menu,&wheel,IM_ONE) && b->menu.offset==0 && !b->menu.scrolled);
+    b->menu.edge=1;
+    b->menu.due=0;
+    CHECK(!im_menu_tick(&b->menu,b->menu.generation,100) && b->menu.offset==0 && !b->menu.scrolled);
     refuse=false;
     b->items[0].disabled=true;
     CHECK(im_menu_restore_selection(&b->menu) && b->menu.focus==1);
+    /* With memory the new label is told as well, though the focus was refused. */
+    b->items[BRIEF/2].label="Row";
+    b->refuses=b->relabels=true;
+    b->unforced=true;
+    CHECK(im_menu_sync_peers(&b->menu,0,0)==IM_PEER_OK && !im_menu_input(&b->menu,&end,IM_ONE) && b->menu.offset==0);
+    char heard[8]={0};
+    CHECK(im_peer_compute_name(&tree,b->rows[BRIEF/2].peer,heard,sizeof heard,NULL)==IM_PEER_OK && !strcmp(heard,"rrrrrrr"));
     end_brief();
     im_peer_tree_destroy(&tree);
     return 0;
