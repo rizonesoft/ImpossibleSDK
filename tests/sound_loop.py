@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import private_desktop
 
 
 def main():
@@ -26,9 +27,9 @@ def main():
     folder = Path(tempfile.mkdtemp(prefix="im_sound_"))
     try:
         exe = folder / "sound_loop.exe"
-        subprocess.run([str(cc), "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
+        private_desktop.run([str(cc), "-std=gnu23", "-O2", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
                         f"-I{ROOT / 'include'}", str(ROOT / "tests/fixtures/sound_loop.c"), str(ROOT / "src/sound_out.c"),
-                        str(ROOT / "src/sound_win.c"), str(ROOT / "src/thread.c"), "-lwinmm", "-lole32", "-o", str(exe)], check=True)
+                        str(ROOT / "src/sound_win.c"), str(ROOT / "src/thread.c"), "-lwinmm", "-lole32", "-o", str(exe)], check=True, timeout=300)
         played = subprocess.run([str(exe), "play", "sweep.raw", str(seconds)], cwd=folder, timeout=seconds + 60).returncode
         right = subprocess.run([str(exe), "check", "sweep.raw", str(seconds)], cwd=folder, timeout=300).returncode
         whole = (folder / "sweep.raw").read_bytes()

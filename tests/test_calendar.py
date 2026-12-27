@@ -4,7 +4,6 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import unicodedata
@@ -35,7 +34,7 @@ class Calendars(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.exe = pathlib.Path(folder.name) / ("driver.exe" if os.name == "nt" else "driver")
-        done = subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "parts/calendar", ROOT / "tests/fixtures/calendar_driver.c",
+        done = private_desktop.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "parts/calendar", ROOT / "tests/fixtures/calendar_driver.c",
                                ROOT / "parts/calendar/calendar.c", "-o", cls.exe], capture_output=True, text=True, timeout=300)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])

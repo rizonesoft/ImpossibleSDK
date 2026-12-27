@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if os.name == "nt" else "linux")))
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import private_desktop
 
 LLVM = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin"
 PROGRAM = BUILD / "test" / "file-open-test.exe"
@@ -26,7 +27,7 @@ class FileOpenHeader(unittest.TestCase):
                 source = Path(folder) / name
                 source.write_text("#include <impossible/file.h>\nvoid *use(void) { return (void *)im_exit; }\n", encoding="utf-8")
                 cc = LLVM / f"x86_64-w64-mingw32-{compiler}{exe}"
-                r = subprocess.run([str(cc), f"-std={std}", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+                r = private_desktop.run([str(cc), f"-std={std}", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                                     "-I", str(ROOT / "include"), str(source)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -34,7 +35,6 @@ class FileOpenHeader(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "the refusals are Windows'")
 class FileOpen(unittest.TestCase):
     def run_it(self, *words):
-        import private_desktop
         return private_desktop.run([str(PROGRAM), *words], capture_output=True, timeout=300)
 
     def test_every_call_and_every_reason(self):
@@ -56,7 +56,6 @@ class FileOpen(unittest.TestCase):
 
     def test_planted_faults_reach_these_calls(self):
         """ImpossibleFileTest plants a full disk, a short write, a flush and a rename that fail here too."""
-        import private_desktop
         with tempfile.TemporaryDirectory() as folder:
             r = private_desktop.run([str(BUILD / "test" / "file-step-faults.exe"), folder], capture_output=True, timeout=300)
             self.assertEqual((r.returncode, r.stdout), (0, b""))

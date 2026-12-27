@@ -1,7 +1,6 @@
 """ui/controls/check_box.c on the kit's engine: its template, states, moving mark, room, family, input, command, peer and callbacks."""
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -55,7 +54,7 @@ class TestControlCheckBox(unittest.TestCase):
             source = pathlib.Path(folder) / "probe.c"
             source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
             try:
-                asan = subprocess.run([cc, "-fsanitize=address", str(source), "-o", str(pathlib.Path(folder) / "probe")], capture_output=True, timeout=300).returncode == 0
+                asan = private_desktop.run([cc, "-fsanitize=address", str(source), "-o", str(pathlib.Path(folder) / "probe")], capture_output=True, timeout=300).returncode == 0
             except OSError:
                 asan = False
         self.works("check_box", str(ROOT / "fonts/selawk.ttf"), flags=("-g", "-O1", "-fsanitize=address") if asan and os.name != "nt" else ())

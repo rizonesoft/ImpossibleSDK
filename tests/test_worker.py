@@ -806,7 +806,7 @@ class WorkerThreadTests(unittest.TestCase):
                 [cc, "-std=c23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", str(hdr_probe)],
                 [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", str(hdr_probe)],
             ):
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
             # Pool-only program passes Tier 0; target-posting program fails Tier 0 (PostMessageW) and passes Tier 1.
@@ -823,7 +823,7 @@ class WorkerThreadTests(unittest.TestCase):
                 encoding="utf-8",
             )
             t0_exe = tmp / "pool_only.exe"
-            r_t0 = subprocess.run([
+            r_t0 = private_desktop.run([
                 cc, *cflags, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                 str(t0_c), str(ROOT / "src/worker.c"), str(ROOT / "src/thread.c"),
                 str(ROOT / "src/start.c"), str(ROOT / "src/mem.c"), str(ROOT / "src/chkstk.S"),
@@ -840,7 +840,7 @@ class WorkerThreadTests(unittest.TestCase):
             t1_exe = tmp / "target_post.exe"
             build_dir = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
             ui_libs = [str(build_dir / "libImpossibleUI.a"), str(build_dir / "libImpossibleParts.a")]
-            r_t1 = subprocess.run([
+            r_t1 = private_desktop.run([
                 cc, *cflags, "-DIM_WORKER_TEST_HOOKS", "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                 str(t1_c), str(ROOT / "src/worker.c"), str(ROOT / "src/worker_win.c"),
                 str(ROOT / "src/thread.c"), str(ROOT / "src/window.c"), str(ROOT / "src/appearance.c"), str(ROOT / "src/settings.c"),
@@ -886,7 +886,7 @@ class WorkerThreadSanitizerHost(unittest.TestCase):
                 str(drv), str(ROOT / "src/worker.c"), str(ROOT / "src/thread.c"),
                 "-o", str(exe),
             ]
-            rb = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            rb = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
             env = dict(os.environ, TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1")
             rr = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300, env=env)
@@ -913,7 +913,7 @@ class WorkerThreadSanitizerHost(unittest.TestCase):
             racy_c = tmp / "worker_racy.c"
             racy_c.write_text(wk_racy, encoding="utf-8")
             racy_exe = tmp / "worker_tsan_racy"
-            rb2 = subprocess.run([
+            rb2 = private_desktop.run([
                 clang, "-std=c11", "-O1", "-g", "-D_POSIX_C_SOURCE=200809L", "-DIM_WORKER_TEST_HOOKS",
                 "-fsanitize=thread", "-pthread",
                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}",

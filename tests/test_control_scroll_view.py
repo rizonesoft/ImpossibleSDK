@@ -3,7 +3,6 @@ import os
 import pathlib
 import shutil
 import sys
-import subprocess
 import tempfile
 import unittest
 
@@ -22,7 +21,7 @@ def built(name, folder, *language, flags=()):
     folder = pathlib.Path(folder)
     # Arithmetic that C leaves open ends the program, where the compiler can see to that without a library.
     watch = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
-    if subprocess.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True).returncode:
+    if private_desktop.run([cc, *watch, "-x", "c", "-c", os.devnull, "-o", os.devnull], capture_output=True, timeout=300).returncode:
         watch = []
     watch += flags
     sources = [*map(pathlib.Path, kit_objects.kit(ROOT)), ROOT / "tests" / "fixtures" / f"{name}.c"]
@@ -35,7 +34,7 @@ def built(name, folder, *language, flags=()):
         raise AssertionError("C++ compiler required to build a C++ program")
 
     def run(*command, compiler=cc):
-        done = subprocess.run([compiler, *watch, *command], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([compiler, *watch, *command], capture_output=True, text=True, timeout=300)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
 

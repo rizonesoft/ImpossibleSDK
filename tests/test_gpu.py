@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build as sdk_build
 import check_imports
 import check_parts
+import private_desktop
 
 
 def _pe_imports(exe):
@@ -88,7 +89,6 @@ class Drawing(unittest.TestCase):
         self.assertTrue(exe.is_file(), f"missing {exe}")
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
-        import private_desktop
         run = private_desktop.run([str(exe), device, "window"], capture_output=True, text=True, timeout=300)
         if run.returncode == 3:
             self.assertEqual((device, run.stdout), ("card", "no graphics card\n"))
@@ -115,7 +115,6 @@ class Sample(unittest.TestCase):
         self.assertTrue(exe.is_file(), f"missing {exe}")
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
-        import private_desktop
         run = private_desktop.run([str(exe), device], capture_output=True, text=True, timeout=300)
         if run.returncode == 3 and device == "card":
             self.assertEqual(run.stdout, "no graphics card\n")
@@ -138,7 +137,6 @@ class Sample(unittest.TestCase):
         self.assertNotRegex((ROOT / "samples" / "gpu" / "main.c").read_text(encoding="utf-8"), r"DXBC|im_test_|IM_D3D|0x43425844")
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
-        import private_desktop
         run = private_desktop.run([str(exe), "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn(run.stdout, ("drawing with Direct3D\n", *(f"drawing on the processor: {why}\n" for why in ("no_dll", "no_export", "no_feature_level", "unsupported", "failed"))))
@@ -152,7 +150,7 @@ class HooksStayOut(unittest.TestCase):
         import bootstrap
         llvm = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
         clang = bootstrap.home(llvm) / "bin" / ("x86_64-w64-mingw32-clang" + (".exe" if os.name == "nt" else ""))
-        run = subprocess.run([str(clang), "-E", "-P", "-I", str(ROOT / "include"), *more, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=300)
+        run = private_desktop.run([str(clang), "-E", "-P", "-I", str(ROOT / "include"), *more, str(path)], capture_output=True, text=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout
 
@@ -192,7 +190,6 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
 
         if not _can_run_windows_exe():
             self.skipTest("cannot execute Windows PE on this host")
-        import private_desktop
         run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
         self.assertEqual(run.returncode, 0, f"gpu-loader-test failed ({run.returncode}):\n{run.stdout}\n{run.stderr}")
         self.assertIn("gpu-loader-test ok", run.stdout)
@@ -292,7 +289,6 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
                 (out_dir / "d3d11.dll").write_bytes(b"NOT_A_VALID_DLL")
                 (out_dir / "dxgi.dll").write_bytes(b"NOT_A_VALID_DLL")
                 try:
-                    import private_desktop
                     run = private_desktop.run([str(ship_exe)], capture_output=True, text=True, timeout=300)
                     self.assertEqual(run.returncode, 0, f"gpu-cpp-ship failed with app-local decoy DLLs:\n{run.stdout}\n{run.stderr}")
                     self.assertIn("ok direct\ndrawn\n", run.stdout)  # a draw of a program that ships, with a shader of its own
@@ -341,7 +337,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
             import bootstrap
             part = {p["name"]: p for p in bootstrap.components()}
             cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
-            bad = subprocess.run(
+            bad = private_desktop.run(
                 [cmake_exe, "--build", str(out_dir), "--target", "gpu-cpp-ship"],
                 capture_output=True, text=True, timeout=300,
             )

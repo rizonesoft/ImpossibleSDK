@@ -76,6 +76,50 @@ def short_limits(source):
     return sorted(value.lineno for value, name in given if name == "timeout" and isinstance(value, ast.Constant) and value.value is not None and value.value < HANG)
 
 
+COMPILES = ("-std=", "-fsyntax-only", "-fsanitize", "-fuse-ld", "-shared", "-nostdlib", "-target", "--target", "-Wl,", "-Wall", "-O1", "-O2", "-I", "-l")
+NO_COMPILER = ("git", "taskkill", "sh", "/bin/sh", "bash", "node", "powershell")
+
+
+def plain_compilers(source):
+    """Lines that start a compiler or a linker with subprocess. When its time is up only the driver ends, and what it started goes on."""
+    tree, found = ast.parse(source), set()
+
+    def words(node, given, seen=()):
+        """Every string of an expression, and of what the names in it were given."""
+        for part in ast.walk(node):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                yield part.value
+            elif isinstance(part, ast.Name) and part.id not in seen:
+                for value in given.get(part.id, ()):
+                    yield from words(value, given, (*seen, part.id))
+
+    def assigned(where):
+        given = {}
+        for node in where:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AugAssign, ast.For)) else []
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
+                        given.setdefault(name.id, []).append(node.iter if isinstance(node, ast.For) else node.value)
+        return given
+
+    everywhere = assigned(tree.body)
+    for scope in [tree, *(node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.Lambda)))]:
+        given = {**everywhere, **assigned(ast.walk(scope))} if scope is not tree else everywhere
+        for call in ast.walk(scope):
+            if not (isinstance(call, ast.Call) and call.args and ast.unparse(call.func) in ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output")):
+                continue
+            command = call.args[0]
+            first = command.elts[0] if isinstance(command, (ast.List, ast.Tuple)) and command.elts else command
+            program = next(words(first, given), "") if not isinstance(command, ast.Name) else next((word for value in given.get(command.id, ()) for word in words(value, given)), "")
+            starts = [first, *(value for part in ast.walk(first) if isinstance(part, ast.Name) for value in given.get(part.id, ()))]
+            python = any(name in ast.unparse(start) for start in starts for name in ("python", "_py", "sys.executable"))
+            said = list(words(command, given))
+            if program not in NO_COMPILER and not python and any(word in ("-c", "-o", "-E") or word.startswith(COMPILES) for word in said):
+                found.add(call.lineno)
+    return sorted(found)
+
+
 class Limits(unittest.TestCase):
     ALONE = {"test_live.py", "test_ci_input.py"}  # nothing runs beside them
 
@@ -84,6 +128,22 @@ class Limits(unittest.TestCase):
         found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
                  for line in short_limits(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
+
+    def test_a_compiler_goes_with_all_that_it_started(self):
+        # clang waits for the compiler proper or the linker. Two reviews of D05 T01 §7 found each time other tests that left those running.
+        found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("*.py")) for line in plain_compilers(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], "start it with private_desktop.run")
+        for source, lines in (
+                ('subprocess.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', [1]),
+                ('def f():\n    cmd = [cc, "-std=c23", str(a)]\n    return subprocess.run(cmd)\n', [3]),
+                ('def f():\n    cmd = [cc, str(a)]\n    cmd += ["-lkernel32"]\n    return subprocess.run(cmd)\n', [4]),
+                ('def f():\n    for cmd in ([cc, "-std=c11", str(a)], [cc, "-std=c23", str(a)]):\n        subprocess.run(cmd)\n', [3]),
+                ('flags = ["-std=c11"]\ndef f():\n    subprocess.check_output([cc, *flags])\n', [3]),
+                ('subprocess.run([str(cmake), "--build", str(out), "--target", "it"])', [1]),
+                ('private_desktop.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', []),
+                ('subprocess.run([sys.executable, "-c", "pass"])', []), ('subprocess.run([*find_windows_python(), "-c", "pass"])', []),
+                ('subprocess.run(["git", "-c", "user.name=a", "log"])', []), ('subprocess.run(["bash", "-c", "true"])', []), ('subprocess.run([str(exe), "--walk"])', [])):
+            self.assertEqual(plain_compilers(source), lines, source)
 
     def test_a_class_that_measures_time_runs_alone(self):
         found = [f"{path.name}: {name}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE

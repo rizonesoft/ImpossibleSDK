@@ -62,7 +62,7 @@ class Portable(unittest.TestCase):
             objects = []
             for idx, source in enumerate([*ui_portable_sources, *dep_sources]):
                 objects.append(Path(temp, f"{idx}_{source.stem}.o"))
-                subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-elf", "-std=gnu23", "-ffreestanding", "-O2",
+                private_desktop.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-elf", "-std=gnu23", "-ffreestanding", "-O2",
                                 "-Wall", "-Wextra", "-Werror", "-mno-red-zone", "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387",
                                 *inc_flags, "-c", str(source), "-o", str(objects[-1])], check=True, timeout=300)
             defined, wanted = set(), set()
@@ -301,7 +301,7 @@ class Portable(unittest.TestCase):
                 "void check_decl(struct im_host *h, im_window *w) { im_win_host_init(h, w); }\n",
                 encoding="utf-8",
             )
-            subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-w64-mingw32", "-std=gnu23", "-ffreestanding",
+            private_desktop.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-w64-mingw32", "-std=gnu23", "-ffreestanding",
                             "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-c", str(src), "-o", str(obj)],
                            check=True, timeout=300)
 
@@ -4280,7 +4280,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe = tp / "stack_tpl_test.exe"
-            comp_res = subprocess.run(
+            comp_res = private_desktop.run(
                 [cc, "-std=gnu23", "-I", str(ROOT / "ui"), str(tp / "main.c"),
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
@@ -6374,14 +6374,14 @@ class Drawing(unittest.TestCase):
             src_p = Path(td) / "e2e_path.c"
             exe_p = Path(td) / "e2e_path.exe"
             src_p.write_text(driver_c, encoding="utf-8")
-            c_res = subprocess.run(
+            c_res = private_desktop.run(
                 [cc, "-std=gnu23", "-O2", "-ffreestanding", "-fno-stack-protector", "-mno-stack-arg-probe",
                  "-I", str(td), "-I", str(ROOT / "ui"), "-I", str(ROOT / "include"),
                  "-I", str(ROOT / "parts" / "image"), "-I", str(ROOT / "parts" / "unicode"),
                  str(src_p), str(Path(td) / "template_data.c"), str(Path(td) / "states.c"),
                  str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), str(BUILD / "libImpossibleSDK.a"),
                  "-nostdlib", "-Wl,--gc-sections", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
             r_res = private_desktop.run([str(exe_p)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -6683,7 +6683,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe_p = tp / "panels_tpl_test.exe"
-            comp_res = subprocess.run(
+            comp_res = private_desktop.run(
                 [cc, "-std=gnu23", "-I", str(ROOT / "ui"), str(tp / "main.c"),
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
@@ -6930,7 +6930,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe_ws = tp / "win_sync_test.exe"
-            comp_ws = subprocess.run(
+            comp_ws = private_desktop.run(
                 [cc, "-std=gnu23", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX",
                  "-DWINVER=0x0A00", "-D_WIN32_WINNT=0x0A00",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "src"),
@@ -8180,18 +8180,18 @@ int main(int argc, char **argv) {
             base_objs = []
             for s in base_srcs:
                 o = mp / (s.stem + ".o")
-                cr = subprocess.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=300)
+                cr = private_desktop.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
                 base_objs.append(str(o))
             probe_o = mp / "probe.o"
-            cr = subprocess.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=300)
+            cr = private_desktop.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=300)
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
 
             # Control: unmutated ui/fallback.c must pass (rc == 0).
             w_sel = win_path(fonts_dir / "selawk.ttf")
             w_lato = win_path(fonts_dir / "Lato-Regular.ttf")
             ctrl_exe = mp / "ctrl.exe"
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(probe_o), *base_objs, "-o", str(ctrl_exe)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -8205,7 +8205,7 @@ int main(int argc, char **argv) {
                 m_src = mp / f"fallback_{name}.c"
                 m_src.write_text(orig_fb.replace(target, repl), encoding="utf-8")
                 m_exe = mp / f"mut_{name}.exe"
-                cr = subprocess.run(
+                cr = private_desktop.run(
                     [str(cc), *c_flags, str(m_src), str(probe_o), *base_objs, "-o", str(m_exe)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -8222,7 +8222,7 @@ int main(int argc, char **argv) {
             m_text.write_text(orig_text_c.replace(text_anchor, text_anchor.replace("cached_use", "style->font"), 1), encoding="utf-8")
             non_text_objs = [o for o in base_objs if Path(o).name != "text.o"]
             m_exe7 = mp / "mut_corrupt_calc_raster.exe"
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(m_text), str(probe_o), *non_text_objs, "-o", str(m_exe7)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -10008,7 +10008,7 @@ class IconSet(unittest.TestCase):
                     '}\n',
                     encoding="utf-8",
                 )
-                b_res = subprocess.run(
+                b_res = private_desktop.run(
                     [str(cc), "-UNDEBUG", "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                      str(dbg_c), str(ROOT / "ui" / "icon.c"), str(BUILD / "libImpossibleUI.a"), "-o", str(dbg_exe)],
                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10164,7 +10164,7 @@ class IconSet(unittest.TestCase):
         fixtures = ROOT / "tests" / "fixtures"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("more" if native else "more.exe")
-            res = subprocess.run(
+            res = private_desktop.run(
                 [cc, "-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
                  str(fixtures / "icons_more_host.c"), str(fixtures / "test_icons_more.c"),
                  *(str(ROOT / "ui" / f"{n}.c") for n in ("icon", "icon_data", "icon_more_data", "draw", "path", "layer", "transform", "gradient", "clip", "theme", "theme_data")),
@@ -10202,7 +10202,7 @@ class IconSet(unittest.TestCase):
                 (Path(td) / f"p.{lang}").write_text(source, encoding="utf-8")
                 for add in (False, True):
                     exe, link_map = Path(td) / f"{lang}{add}.exe", Path(td) / f"{lang}{add}.map"
-                    res = subprocess.run(
+                    res = private_desktop.run(
                         [str(clang), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                          str(Path(td) / f"p.{lang}"), str(BUILD / "libImpossibleUI.a"), "-Wl,--gc-sections", "-s", f"-Wl,-Map,{link_map}", "-o", str(exe)],
                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10343,7 +10343,7 @@ class IconSet(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), "-o", str(cxx_exe)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10412,7 +10412,7 @@ class IconSet(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            sr = subprocess.run(
+            sr = private_desktop.run(
                 [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(syn_src), str(BUILD / "libImpossibleUI.a"), "-o", str(syn_exe)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10462,7 +10462,7 @@ class ClipboardTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc_c = subprocess.run(
+            rc_c = private_desktop.run(
                 [
                     str(clang), "-std=c11", "-O2", "-nostdlib",
                     "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
@@ -10529,7 +10529,7 @@ class ClipboardTests(unittest.TestCase):
                 c_src = Path(td) / "clip_pure.c"
                 c_bin = Path(td) / "clip_pure"
                 c_src.write_text(driver, encoding="utf-8")
-                rc = subprocess.run(
+                rc = private_desktop.run(
                     [cc, "-std=c11", "-O2", "-I", str(ROOT / "src"), "-I", str(ROOT / "tests/fixtures"), str(c_src), "-o", str(c_bin)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -10885,7 +10885,7 @@ class AppearanceSampleTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 [
                     str(clang), "-std=c11", "-O2", "-nostdlib",
                     "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
@@ -11100,7 +11100,7 @@ class PointerAndGestureTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 [cc, "-std=c11", "-O2",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(src), str(ROOT / "src" / "pointer.c"), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
@@ -11211,7 +11211,7 @@ class HostEngineInterface(unittest.TestCase):
 
     @staticmethod
     def _parse_header_engine_signatures(cc: Path, header_path: Path) -> dict[str, tuple[str, list[str]]]:
-        r = subprocess.run(
+        r = private_desktop.run(
             [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
              "-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c", str(header_path)],
             capture_output=True, text=True, check=True, timeout=300,
@@ -11270,7 +11270,7 @@ class HostEngineInterface(unittest.TestCase):
             for inc in extra_inc:
                 cmd += ["-I", str(inc)]
             cmd.append(str(src_path))
-            mr = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=300)
+            mr = private_desktop.run(cmd, capture_output=True, text=True, check=True, timeout=300)
             toks = mr.stdout.replace("\\\n", " ").split()
             return {Path(t).name for t in toks[1:]}
 
@@ -11304,7 +11304,7 @@ class HostEngineInterface(unittest.TestCase):
                 f'_Static_assert(IM_ENGINE_STATE_WORDS == {st_words}u, "words drift");\n',
                 encoding="utf-8",
             )
-            rlc = subprocess.run([str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlc = private_desktop.run([str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_c)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlc.returncode, 0, rlc.stdout + rlc.stderr)
             layout_cpp = tdp / "layout_check.cpp"
@@ -11315,7 +11315,7 @@ class HostEngineInterface(unittest.TestCase):
                 f'static_assert(IM_ENGINE_STATE_WORDS == {st_words}u);\n',
                 encoding="utf-8",
             )
-            rlx = subprocess.run([str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlx = private_desktop.run([str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlx.returncode, 0, rlx.stdout + rlx.stderr)
 
@@ -11330,7 +11330,7 @@ class HostEngineInterface(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            rlm = subprocess.run([str(cxx), "-std=c++23", "-I", str(mut_inc), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlm = private_desktop.run([str(cxx), "-std=c++23", "-I", str(mut_inc), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rlm.returncode, 0, "storage layout mutation (960 -> 961 words) must fail JSON-bound assertion")
 
@@ -11341,10 +11341,10 @@ class HostEngineInterface(unittest.TestCase):
                 "-std=gnu23", "-ffreestanding", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "tests" / "fixtures"),
             ]
-            rk = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / "engine_kit.c"), "-o", str(kit_obj)],
+            rk = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / "engine_kit.c"), "-o", str(kit_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(rk.returncode, 0, rk.stdout + rk.stderr)
-            ra = subprocess.run([str(cc), *c_flags, "-msoft-float", "-mno-sse", "-mno-sse2",
+            ra = private_desktop.run([str(cc), *c_flags, "-msoft-float", "-mno-sse", "-mno-sse2",
                                  "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
@@ -11369,7 +11369,7 @@ class HostEngineInterface(unittest.TestCase):
             forb_src = tdp / "alt_forbidden_dep.c"
             forb_src.write_text(alt_text + "\nextern void forbidden_os_call(void);\nvoid alt_forb_probe(void) { forbidden_os_call(); }\n", encoding="utf-8")
             forb_obj = tdp / "alt_forbidden_dep.o"
-            subprocess.run([str(cc), *c_flags, "-c", str(forb_src), "-o", str(forb_obj)],
+            private_desktop.run([str(cc), *c_flags, "-c", str(forb_src), "-o", str(forb_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertTrue(bool(undef_symbols(forb_obj) - permitted_undef), "planted forbidden external call must be caught")
 
@@ -11380,21 +11380,21 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             missing_obj = tdp / "alt_missing.o"
-            subprocess.run([str(cc), *c_flags, "-Wno-unused-function", "-c", str(missing_src), "-o", str(missing_obj)],
+            private_desktop.run([str(cc), *c_flags, "-Wno-unused-function", "-c", str(missing_src), "-o", str(missing_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, missing_obj), declared_names, "missing export must be detected")
 
             extra_src = tdp / "alt_extra.c"
             extra_src.write_text(alt_text + "\nvoid im_engine_undeclared_extra(void) {}\n", encoding="utf-8")
             extra_obj = tdp / "alt_extra.o"
-            subprocess.run([str(cc), *c_flags, "-c", str(extra_src), "-o", str(extra_obj)],
+            private_desktop.run([str(cc), *c_flags, "-c", str(extra_src), "-o", str(extra_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, extra_obj), declared_names, "extra undeclared export must be detected")
 
             # Planted-fault 4 (signature mismatch) must fail compilation against ui/engine.h.
             bad_sig_src = tdp / "alt_bad_sig.c"
             bad_sig_src.write_text('#include "engine.h"\nint im_engine_states_go_to(im_engine_state *sm, int wrong) { (void)sm; return wrong; }\n', encoding="utf-8")
-            rbs = subprocess.run([str(cc), *c_flags, "-c", str(bad_sig_src), "-o", str(tdp / "alt_bad_sig.o")],
+            rbs = private_desktop.run([str(cc), *c_flags, "-c", str(bad_sig_src), "-o", str(tdp / "alt_bad_sig.o")],
                                  capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rbs.returncode, 0, "signature mismatch against ui/engine.h must fail compilation")
 
@@ -11431,17 +11431,17 @@ class HostEngineInterface(unittest.TestCase):
             ctrl_objs = []
             for src in control_srcs:
                 obj = tdp / (src.stem + ".o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=300)
+                r = private_desktop.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 ctrl_objs.append(str(obj))
             suite_obj = tdp / "test_engine_controls.o"
-            rs = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "test_engine_controls.c"), "-o", str(suite_obj)],
+            rs = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "test_engine_controls.c"), "-o", str(suite_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(rs.returncode, 0, rs.stdout + rs.stderr)
 
             # 1. Link and run on the KIT engine.
             kit_exe = tdp / "controls_on_kit.exe"
-            rk = subprocess.run(
+            rk = private_desktop.run(
                 [str(cc), *c_flags, str(suite_obj), *ctrl_objs,
                  str(ROOT / "tests" / "fixtures" / "engine_kit_test.c"),
                  str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"),
@@ -11457,12 +11457,12 @@ class HostEngineInterface(unittest.TestCase):
             non_eng_objs = []
             for rel in non_engine_ui:
                 obj = tdp / (Path(rel).stem + "_ne.o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=300)
+                r = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 non_eng_objs.append(str(obj))
 
             alt_exe = tdp / "controls_on_alt.exe"
-            ra = subprocess.run(
+            ra = private_desktop.run(
                 [str(cc), *c_flags, str(suite_obj), *ctrl_objs,
                  str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"),
@@ -11481,7 +11481,7 @@ class HostEngineInterface(unittest.TestCase):
                 ("-DALT_ENGINE_PLANT_BAD_CONTENT", "content/multi-select/placeholder suppression"),
             ):
                 bad_alt_exe = tdp / f"controls_on_alt_{macro[2:]}.exe"
-                rb = subprocess.run(
+                rb = private_desktop.run(
                     [str(cc), *c_flags, macro, str(suite_obj), *ctrl_objs,
                      str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                      str(BUILD / "libImpossibleParts.a"),
@@ -11533,7 +11533,7 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             cxx_kit = tdp / "engine_cxx23_kit.exe"
-            rck = subprocess.run(
+            rck = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_kit)],
                 capture_output=True, text=True, timeout=300,
@@ -11542,11 +11542,11 @@ class HostEngineInterface(unittest.TestCase):
             self.assertEqual(subprocess.run([str(cxx_kit)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
 
             alt_c_obj = tdp / "engine_alt_c.o"
-            rc_alt = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_c_obj)],
+            rc_alt = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_c_obj)],
                                     capture_output=True, text=True, timeout=300)
             self.assertEqual(rc_alt.returncode, 0, rc_alt.stdout + rc_alt.stderr)
             cxx_alt = tdp / "engine_cxx23_alt.exe"
-            rca = subprocess.run(
+            rca = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), *ctrl_objs, str(alt_c_obj), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_alt)],
@@ -12075,7 +12075,7 @@ class ControlsContractTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c")]
-                r_ic = subprocess.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
+                r_ic = private_desktop.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ic.returncode, 0, r_ic.stdout + r_ic.stderr)
                 r_ir = subprocess.run([str(init_bin)], capture_output=True, text=True, timeout=300)
@@ -12720,7 +12720,7 @@ class AutomationPeerTests(unittest.TestCase):
             for idx, rel in enumerate(sources):
                 obj = td_p / f"u{idx}.o"
                 wflags = ["-Wall", "-Wextra", "-Werror"] if rel.startswith("ui/peer") else ["-Wall"]
-                rc = subprocess.run(
+                rc = private_desktop.run(
                     [c_cc, "-std=c11", *wflags, *kit_objects.includes(ROOT), "-c", str(ROOT / rel), "-o", str(obj)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -12732,7 +12732,7 @@ class AutomationPeerTests(unittest.TestCase):
                 *kit_objects.includes(ROOT),
                 str(drv), *objs, "-o", str(exe),
             ]
-            rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=300)
+            rl = private_desktop.run(link_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(rl.returncode, 0, f"link failed:\n{rl.stdout}\n{rl.stderr}")
             return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -14527,7 +14527,7 @@ class VariableFontTests(unittest.TestCase):
             *self._ui_sources(var_c),
             "-o", str(exe),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return exe
 
@@ -14712,7 +14712,7 @@ int main(int argc, char **argv) {
                     encoding="utf-8",
                 )
                 dw_exe = td / "dw_var_probe.exe"
-                c_res = subprocess.run(
+                c_res = private_desktop.run(
                     [str(cxx), "-std=c++23", "-O2", "-static", "-Wno-microsoft-exception-spec", str(dw_cpp), "-o", str(dw_exe)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -14947,13 +14947,13 @@ class BidiTests(unittest.TestCase):
 
             def compiled(source: Path, name: str) -> Path:
                 made = td / f"{name}.o"
-                res = subprocess.run([*flags, "-c", str(source), "-o", str(made)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                res = private_desktop.run([*flags, "-c", str(source), "-o", str(made)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 return made
 
             def run(objects, name: str):
                 exe = td / f"{name}{'.exe' if os.name == 'nt' or 'mingw32' in Path(cc).name else ''}"
-                res = subprocess.run([cc, *map(str, objects), "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                res = private_desktop.run([cc, *map(str, objects), "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -14982,7 +14982,7 @@ class CommandsAndListsTests(unittest.TestCase):
             f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             "-c", str(src), "-o", str(obj),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def _link_and_run(self, cc: str, td: Path, name: str, base_objs: dict[str, Path], overrides: dict[str, Path] | None = None):
@@ -14997,7 +14997,7 @@ class CommandsAndListsTests(unittest.TestCase):
                 objs.append(str(mut_obj))
             else:
                 objs.append(str(obj_path))
-        res = subprocess.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -15138,7 +15138,7 @@ class NumberFormatTests(unittest.TestCase):
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
                        str(harness), str(host_c), str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                        "-o", str(exe)]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -15217,7 +15217,7 @@ class NumberFormatTests(unittest.TestCase):
                     str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                     "-o", str(out_exe),
                 ]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(out_exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 

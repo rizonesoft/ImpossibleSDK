@@ -148,7 +148,7 @@ def compile_part_isolated(repo_root, parts, part_name):
                 "-o",
                 str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            res = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
             if res.returncode != 0:
                 return False, f"compile failed for {src_file.name}: {res.stderr.strip()}"
             objects.append(obj)
@@ -298,7 +298,7 @@ class PortableParts(unittest.TestCase):
                 source, made = Path(tmp, "checksum.c"), Path(tmp, "checksum.obj")
                 source.write_text((ROOT / "parts/checksum/checksum.c").read_text(encoding="utf-8") + "\n" + branch + call, encoding="utf-8")
                 kept = words[:words.index("-MD")] if "-MD" in words else words[:words.index("-o")]
-                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=300)
+                private_desktop.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=300)
                 self.assertEqual(undefined(objects("inflate", {"parts/checksum/checksum.c": made}), ALLOWED_SYMBOLS | {STACK_PROBE}),
                                  "undefined symbols outside freestanding allowlist: GetTickCount")
 
@@ -368,7 +368,7 @@ class PortableParts(unittest.TestCase):
 
             # Confirm it would compile in the full checkout where parts/b sits alongside parts/a.
             full_obj = root / "full.o"
-            full_res = subprocess.run(
+            full_res = private_desktop.run(
                 [str(LLVM / f"clang{EXE}"), *OS_CFLAGS, "-c", str(root / "parts/a/a.c"), "-o", str(full_obj)],
                 capture_output=True,
                 text=True,
@@ -561,7 +561,7 @@ class PortableParts(unittest.TestCase):
         #    declaration emitted by header_path itself (catches inactive #ifdef _MSC_VER guards and
         #    types-only/data-only headers alike).
         probe = f"#include {inc_spelling}\n"
-        pp = subprocess.run(
+        pp = private_desktop.run(
             [
                 clang,
                 "--target=x86_64-w64-windows-gnu",
@@ -634,7 +634,7 @@ class PortableParts(unittest.TestCase):
             *inc_flags,
             str(source_path) if source_path is not None else "-",
         ]
-        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=300)
+        res = private_desktop.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=300)
         target_real = os.path.normcase(os.path.realpath(str(source_path))) if source_path is not None else None
         in_main = False
         direct = []
@@ -703,7 +703,7 @@ class PortableParts(unittest.TestCase):
                 "-c", str(fixture),
                 "-o", str(obj),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            res = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(res.returncode, 0, f"hosted C++23 compile failed:\n{res.stderr}")
 
             nm = subprocess.run([llvm_nm, "--undefined-only", str(obj)], capture_output=True, text=True, check=True, timeout=300)
@@ -717,7 +717,7 @@ class PortableParts(unittest.TestCase):
                 inc_spelling = self._consumer_include_for(h, manifest)
                 ok, reason = self._check_header_extern_c_guard(clang, inc_flags, ROOT / h, inc_spelling)
                 self.assertTrue(ok, f"{h}: {reason}")
-                sres = subprocess.run(
+                sres = private_desktop.run(
                     [
                         clang,
                         "--target=x86_64-w64-windows-gnu",
@@ -759,7 +759,7 @@ class PortableParts(unittest.TestCase):
             ok_b, _ = self._check_header_extern_c_guard(clang, scratch_inc, base_h, "<impossible/base.h>")
             self.assertFalse(ok_b, "removing extern \"C\" from base.h must fail guard check")
             probe_obj = tmp_path / "mut_base.o"
-            mres = subprocess.run(
+            mres = private_desktop.run(
                 [
                     clang,
                     "--target=x86_64-w64-windows-gnu",
@@ -2348,7 +2348,7 @@ class DeflatePart(unittest.TestCase):
         #    (combined with _Static_assert(sizeof(im_deflate) + sizeof(im_inflate) < 1,000,000), total peak < 1 MB).
         with tempfile.TemporaryDirectory() as tmp:
             obj = Path(tmp) / "deflate.o"
-            fres = subprocess.run(
+            fres = private_desktop.run(
                 [
                     str(LLVM / f"clang{EXE}"),
                     *OS_CFLAGS,
@@ -2636,7 +2636,7 @@ class CxxLibc(unittest.TestCase):
                 cmd = [cc, "-std=gnu23", "-O2", "-fno-builtin", "-Wall", "-Wextra", "-Werror",
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
                        *extra_flags, *(str(s) for s in sources), "-lm", "-o", str(exe)]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
             if comp.returncode != 0:
                 return comp.returncode, comp.stdout, f"COMPILE FAILED:\n{comp.stderr}"
             run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=timeout)
@@ -2679,7 +2679,7 @@ class CxxLibc(unittest.TestCase):
             planted_c = tmp / "planted.c"
             planted_c.write_text("extern void im_planted_missing_symbol(void);\nvoid im_call_planted(void) { im_planted_missing_symbol(); }\n", encoding="utf-8")
             cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
-            comp = subprocess.run([str(cc), "-c", str(planted_c), "-o", str(tmp / "planted.o")],
+            comp = private_desktop.run([str(cc), "-c", str(planted_c), "-o", str(tmp / "planted.o")],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             bad = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py"), "--cxx-objects", str(tmp)],
@@ -2716,7 +2716,7 @@ class CxxLibc(unittest.TestCase):
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
                             "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
-            subprocess.run([str(cmake), "--build", str(BUILD), "--target", "ImpossibleCxxLibc", "ImpossibleSDK"],
+            private_desktop.run([str(cmake), "--build", str(BUILD), "--target", "ImpossibleCxxLibc", "ImpossibleSDK"],
                            check=True, capture_output=True, timeout=300)
         self.assertTrue(libc_a.is_file(), f"missing production archive {libc_a}")
         self.assertTrue(sdk_a.is_file(), f"missing production archive {sdk_a}")
@@ -2738,7 +2738,7 @@ class CxxLibc(unittest.TestCase):
             exe = tmp / "probe.exe"
             win_a = BUILD / "generated" / "libim_win.a"
             self.assertTrue(win_a.is_file(), f"missing {win_a}")
-            link = subprocess.run(
+            link = private_desktop.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
                  str(probe_c), str(libc_a), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
@@ -2751,7 +2751,7 @@ class CxxLibc(unittest.TestCase):
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
             # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
-            bad_link = subprocess.run(
+            bad_link = private_desktop.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
                  str(probe_c), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
@@ -2878,7 +2878,7 @@ class CxxLibc(unittest.TestCase):
                 "-lkernel32", "-nostdlib", "-Wl,--entry=im_io_entry", "-Wl,--subsystem,console",
                 "-o", str(exe),
             ]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(comp.returncode, 0, comp.stderr)
             if self._can_run_win_exe():
                 run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
@@ -2906,7 +2906,7 @@ class CxxThreading(unittest.TestCase):
                             f"-DIMPOSSIBLE_LLVM={llvm_home}",
                             f"-DPython3_EXECUTABLE={sys.executable}",
                             "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=300)
-            subprocess.run([str(cmake), "--build", str(BUILD), "--target",
+            private_desktop.run([str(cmake), "--build", str(BUILD), "--target",
                             "ImpossibleCxxThreading", "ImpossibleCxxLibc", "ImpossibleSDK"],
                            check=True, capture_output=True, timeout=300)
         return thr_a, libc_a, sdk_a
@@ -2954,7 +2954,7 @@ class CxxThreading(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            comp = subprocess.run(
+            comp = private_desktop.run(
                 [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-stack-protector", "-femulated-tls",
                  "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
@@ -3006,7 +3006,7 @@ class CxxThreading(unittest.TestCase):
             exe = tmp / "abi_probe.exe"
             win_a = BUILD / "generated" / "libim_win.a"
             self.assertTrue(win_a.is_file(), f"missing {win_a}")
-            link = subprocess.run(
+            link = private_desktop.run(
                 [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-exceptions", "-fno-rtti",
                  "-fno-stack-protector", "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
@@ -3095,7 +3095,7 @@ class CxxThreading(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             exe = tmp / "threading_test.exe"
-            link = subprocess.run(
+            link = private_desktop.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  "-Wall", "-Wextra", "-Werror",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
@@ -3178,7 +3178,7 @@ class CxxThreading(unittest.TestCase):
                 encoding="utf-8",
             )
             obs_exe = tmp / "handle_observer.exe"
-            obs_comp = subprocess.run([str(cc), "-std=c23", "-O2", str(obs_c), "-o", str(obs_exe)],
+            obs_comp = private_desktop.run([str(cc), "-std=c23", "-O2", str(obs_c), "-o", str(obs_exe)],
                                       capture_output=True, text=True, timeout=300)
             self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
             child_arg = str(exe)
@@ -3189,7 +3189,7 @@ class CxxThreading(unittest.TestCase):
 
             # 3. Failure-injection and deadline-chunking contracts (-DIM_THREADING_TEST_HOOKS).
             inj_exe = tmp / "threading_inj.exe"
-            inj_link = subprocess.run(
+            inj_link = private_desktop.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  "-Wall", "-Wextra", "-Werror", "-DIM_THREADING_TEST_HOOKS",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
@@ -3218,7 +3218,7 @@ class CxxThreading(unittest.TestCase):
             self.assertEqual(src_text.count(target), 1)
             mut_thr.write_text(src_text.replace(target, "", 1), encoding="utf-8")
             mut_exe = tmp / "threading_mut.exe"
-            mut_link = subprocess.run(
+            mut_link = private_desktop.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}", f"-I{ROOT / 'src'}",
                  "-include", str(BUILD / "generated" / "im_private.h"),
@@ -3241,7 +3241,7 @@ class CxxThreading(unittest.TestCase):
         self.assertIsNotNone(clang, "clang with ThreadSanitizer is required on Linux/WSL")
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "threading_tsan"
-            comp = subprocess.run(
+            comp = private_desktop.run(
                 [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread",
                  "-Wall", "-Wextra", "-Werror", "-DIM_THREADING_TEST_HOOKS",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",

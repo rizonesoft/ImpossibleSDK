@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if os.name == "nt" else "linux")))
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import private_desktop
 
 LLVM = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin"
 EXE = ".exe" if os.name == "nt" else ""
@@ -32,7 +33,6 @@ WATCHDOG_SECONDS = 60
 def run_with_watchdog(cmd, timeout=WATCHDOG_SECONDS):
     """Runs `cmd` in its own process group and returns (returncode or None on timeout, stdout, stderr). On timeout
     the whole group is killed, so no thread or child outlives the test."""
-    import private_desktop
     if cmd and private_desktop._is_windows_exe(cmd[0]):
         try:
             res = private_desktop.run(cmd, timeout=timeout, capture_output=True, text=True)
@@ -79,7 +79,7 @@ class ThreadSanitizerHost(unittest.TestCase):
         cmd = [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread", "-Wall", "-Wextra", "-Werror",
                f"-I{ROOT / 'include'}", *(["-DIM_THREADING_TEST_HOOKS"] if hooks else []),
                str(FIXTURE), *map(str, sources), "-o", str(out)]
-        comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+        comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=300, check=False)
         self.assertEqual(comp.returncode, 0, comp.stderr)
         symbols = subprocess.run(["nm", str(out)], capture_output=True, text=True, timeout=300, check=True).stdout
         self.assertIn("__tsan_init", symbols, "the fixture was not built with ThreadSanitizer")
@@ -208,7 +208,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 cmd = [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread",
                        f"-I{ROOT / 'include'}", "-DIM_THREADING_TEST_HOOKS",
                        str(FIXTURE), str(c_path), "-o", str(exe)]
-                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+                comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(comp.returncode, 0, f"{name} compile failed: {comp.stderr}")
                 rc, out, _err = run_with_watchdog([str(exe)], timeout=timeout)
                 self.assertIsNotNone(
@@ -321,7 +321,7 @@ class WindowsBuild(unittest.TestCase):
                        "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(exe)]
                 if lang == "c++":
                     cmd[cmd.index("-ffreestanding")] = "-fno-exceptions"
-                link = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+                link = private_desktop.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(link.returncode, 0, f"{lang}: {link.stderr}")
                 imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
                                      capture_output=True, text=True, timeout=300, check=False)
@@ -401,7 +401,7 @@ int im_main(void) {
                 cmd = [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                        "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", *inputs, "-lkernel32",
                        "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(exe)]
-                link = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+                link = private_desktop.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(link.returncode, 0, f"{name}: {link.stderr}")
                 if not can_run_windows_programs():
                     self.skipTest("Windows execution requires a Windows or WSL host")
