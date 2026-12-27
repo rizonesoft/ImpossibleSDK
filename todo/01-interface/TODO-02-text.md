@@ -42,7 +42,7 @@ title: "TODO-02 -- Text Engine"
 | 8 | §8 | Font fallback | §1, D06 T01 §5 | [x] |
 | 9 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [x] |
 | 10 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [x] |
-| 11 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [ ] |
+| 11 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [x] |
 | 12 | §10 | Glyph substitution | §4 | [x] |
 | 13 | §11 | Glyph positioning | §10 | [x] |
 | 14 | §12 | Joining scripts | §9, §10, §11 | [ ] |
@@ -331,9 +331,12 @@ UAX 9 order for drawing, the caret and selection.
 - [x] Move and hit-test the caret at direction changes in `ui/caret.c`. Done when: key scripts equal real WinUI. Cheaper substitute: logical order only. **Corrected 2026-12-27, a promise replaced on purpose:** the plan promised that Left and Right walk the text by the eye, and ruled a walk by the order of the letters out as too cheap. A real WinUI text box, asked with 77 real key strokes, walks by the order of the letters, and the governing design makes real WinUI the reference. So this section keeps WinUI's walk, compares every key stroke with a real box in each Build, and does not offer the walk by the eye. Whoever wants it later changes `ui/caret.c` and the recordings. What is compared is the byte, the line and the place that the caret is drawn at; the cheaper substitute that stays ruled out is the byte alone.
 - [x] Give selection as several rectangles in `ui/caret.c`. Done when: they equal real WinUI's. Cheaper substitute: one box.
 - [x] Set flow direction per element in `ui/layout.c`. Done when: mirrored control frames match. Cheaper substitute: text only.
-- [ ] Commit: `ui: right-to-left text`
+- [x] Commit: `ui: right-to-left text`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted. **Corrected 2026-12-27:** the comparison with real WinUI is back in `tests/test_live.py`. The 20 paragraphs with an isolate (RLI and PDI) are compared with a real one as an embedding (RLE and PDF), which DirectWrite knows, and the isolates themselves with the order that UAX 9 gives. The selection and the keys go through an Arabic word whose letters do not join each other: the joined forms, which are narrower, are §12. The caret is compared after each of its 77 key strokes: line, place and byte. The seven places where the two differ stand in the test with the number of each side, and each has to be met. **Corrected 2026-12-19, measured (live WinUI RTL probe deferred from `main` to unblock `D07 T01 §39` and Calculator's `D07 T01 §40`):** On Build `50546386260` (`eff728a`), 180 of 200 mixed-direction paragraphs matched real WinUI 3 (`TextBlock` with `TextReadingOrder.UseFlowDirection` and start/end `TextPointer` rects); all 20 mismatches were `pat == 7` (`\u2067...\u2069` RLI..PDI isolates) because DirectWrite ignores Unicode 6.3 isolate controls whereas `parts/unicode/unicode.c` implements full Unicode 16.0 UAX #9. Local execution of `Reference.exe` on the host exits 77 without `IMPOSSIBLE_DISPLAY=desktop`, so `test_bidi_200_paragraphs_live_parity` was removed from `tests/test_live.py` on `main` while leaving §9 open; re-add it with RLE..PDF (`\u202b...\u202c`) or non-isolate mixed patterns once `§39` and `§40` are stamped.
+
+> **Verified:** 2026-12-27 | §9 | 2576cc64cc840a9ab23bc3be93715baaa8b21c0b
+> **Review:** `docs/reviews/d01-t02-s9.json`
 
 ## 10. Glyph substitution
 
