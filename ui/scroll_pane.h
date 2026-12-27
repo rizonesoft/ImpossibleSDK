@@ -38,6 +38,12 @@ void im_scroll_pane_set_rtl(im_scroll_pane *pane, bool rtl, uint32_t now_ms);
 /* Lay it out in bounds for content of this size, all in DIPs, at a scale (16.16). The bars lie over the content. */
 void im_scroll_pane_layout(im_scroll_pane *pane, im_rect bounds, im_fixed content_w, im_fixed content_h, im_fixed scale, uint32_t now_ms);
 
+/* The same for content of any height, as im_scroll_view_layout_long: the bar shows where the view stands in all of it. */
+void im_scroll_pane_layout_long(im_scroll_pane *pane, im_rect bounds, im_fixed content_w, int64_t content_h, im_fixed scale, uint32_t now_ms);
+
+/* Stand that far down in all of the content at once. False when nothing had to move. */
+bool im_scroll_pane_stand(im_scroll_pane *pane, int64_t y, uint32_t now_ms);
+
 /* Go to an offset, with `how` as in im_scroll_view_scroll_to. False when nothing had to move. */
 bool im_scroll_pane_scroll_to(im_scroll_pane *pane, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms);
 

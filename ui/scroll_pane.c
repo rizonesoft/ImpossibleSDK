@@ -21,18 +21,31 @@ static bool survived(im_scroll_pane *p, telling *t) {
     return !t->ended;
 }
 
+/* A bar counts in 16.16. Where content is longer than that goes it counts in larger steps, each 2 to this power of the content's. */
+static int steps(const im_scroll_pane *p, int i) {
+    int shift = 0;
+    while (i == IM_SCROLLER_Y && p->view.long_h >> shift > INT32_MAX) shift++;
+    return shift;
+}
+
+static im_fixed within(int64_t v) { return v < 0 ? 0 : v > INT32_MAX ? INT32_MAX : (im_fixed)v; }
+
 /* What a bar was moved to. ScrollBarScroll: the thumb takes the content along, and a button gives it a push. */
 static void scrolled(im_scroll_bar *bar, im_fixed value, IM_CONTEXT void *context) {
     im_scroll_pane *p = context;
     const int i = bar == &p->bars[1];
+    const int64_t whole = (int64_t)value * ((int64_t)1 << steps(p, i)), piece = i == IM_SCROLLER_Y ? p->view.piece : 0;
     if (bar->moved_by != IM_SCROLL_BAR_NOTHING) {
-        p->ahead[i] = im_scroller_push(&p->view.scroller, i, value, p->now_ms);
+        p->ahead[i] = im_scroller_push(&p->view.scroller, i, within(whole - piece), p->now_ms);
         return;
     }
-    im_fixed to[2] = {p->view.scroller.axis[0].offset, p->view.scroller.axis[1].offset};
-    to[i] = value;
+    if (i == IM_SCROLLER_Y) {
+        p->ahead[i] = false;
+        (void)im_scroll_view_stand(&p->view, whole, p->now_ms);
+        return;
+    }
     p->ahead[i] = false;
-    (void)im_scroll_view_scroll_to(&p->view, to[0], to[1], IM_SCROLLER_PAST_POINTS, p->now_ms);
+    (void)im_scroll_view_scroll_to(&p->view, value, p->view.scroller.axis[IM_SCROLLER_Y].offset, IM_SCROLLER_PAST_POINTS, p->now_ms);
 }
 
 static bool dragging(const im_scroll_pane *p) {
@@ -64,10 +77,13 @@ static bool follow(im_scroll_pane *p, uint32_t now_ms) {
         const im_rect place = im_scroll_view_bar_rect(&p->view, i);
         const bool there = !empty(place);
         if (a->motion != IM_SCROLLER_DECAY && a->motion != IM_SCROLLER_SETTLE) p->ahead[i] = false;
-        const im_fixed value = p->ahead[i] ? a->to : a->offset, step = a->viewport / ARROW_PART;
-        (void)im_scroll_bar_set_changes(bar, step < IM_ONE ? IM_ONE : step, a->viewport);
+        const int shift = steps(p, i);
+        const bool all = i == IM_SCROLLER_Y && p->view.long_h;
+        const im_fixed seen = a->viewport >> shift, step = seen / ARROW_PART, least = IM_ONE >> shift;
+        const im_fixed value = (im_fixed)(((all ? p->view.piece : 0) + (p->ahead[i] ? a->to : a->offset)) >> shift);
+        (void)im_scroll_bar_set_changes(bar, step < least ? least : step, seen);
         im_scroll_bar_set_enabled(bar, p->view.is_enabled && a->enabled && s->enabled, now_ms);
-        if (!t.ended) (void)im_scroll_bar_set_range(bar, 0, im_scroller_max(s, i), a->viewport);
+        if (!t.ended) (void)im_scroll_bar_set_range(bar, 0, all ? (im_fixed)((p->view.long_h - a->viewport) >> shift) : im_scroller_max(s, i), seen);
         if (!t.ended) (void)im_scroll_bar_set_value(bar, value);
         if (!t.ended) im_scroll_bar_layout(bar, place, p->scale);
         if (!t.ended) im_scroll_bar_set_mode(bar, there ? modes[im_scroll_view_indicator(&p->view, now_ms)] : IM_SCROLL_BAR_NO_INDICATOR, now_ms);
@@ -130,12 +146,24 @@ void im_scroll_pane_set_rtl(im_scroll_pane *pane, bool rtl, uint32_t now_ms) {
 }
 
 void im_scroll_pane_layout(im_scroll_pane *pane, im_rect bounds, im_fixed content_w, im_fixed content_h, im_fixed scale, uint32_t now_ms) {
+    im_scroll_pane_layout_long(pane, bounds, content_w, content_h, scale, now_ms);
+}
+
+void im_scroll_pane_layout_long(im_scroll_pane *pane, im_rect bounds, im_fixed content_w, int64_t content_h, im_fixed scale, uint32_t now_ms) {
     if (!pane || scale <= 0) return;
     pane->scale = scale;
     telling t;
     tell(pane, &t);
-    im_scroll_view_layout(&pane->view, bounds, content_w, content_h, now_ms);
+    im_scroll_view_layout_long(&pane->view, bounds, content_w, content_h, now_ms);
     if (survived(pane, &t)) (void)follow(pane, now_ms);
+}
+
+bool im_scroll_pane_stand(im_scroll_pane *pane, int64_t y, uint32_t now_ms) {
+    if (!pane) return false;
+    pane->ahead[0] = pane->ahead[1] = false;
+    const bool went = im_scroll_view_stand(&pane->view, y, now_ms);
+    (void)follow(pane, now_ms);
+    return went;
 }
 
 bool im_scroll_pane_scroll_to(im_scroll_pane *pane, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms) {

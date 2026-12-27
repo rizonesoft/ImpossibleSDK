@@ -193,6 +193,8 @@ def numbers(item):
 EXTRA_DICTIONARIES = (
     "controls/dev/Materials/Acrylic/AcrylicBrush_themeresources.xaml",
     "controls/dev/TitleBar/TitleBar_themeresources.xaml",
+    "controls/dev/NavigationView/NavigationBackButton_themeresources.xaml",
+    "controls/dev/NavigationView/NavigationView_themeresources.xaml",
     "controls/dev/RadioMenuFlyoutItem/RadioMenuFlyoutItem_themeresources.xaml",
     "controls/dev/ScrollView/ScrollView_themeresources.xaml",
     "controls/dev/InfoBadge/InfoBadge_themeresources.xaml",

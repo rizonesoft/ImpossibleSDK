@@ -2150,21 +2150,21 @@ static bool parse_grid_def_from_elem(const im_palette *palette, const im_templat
         const im_template_prop *pr = &props[el->prop_start + p];
         im_fixed fx = 0;
         if (str_eq(pr->name, "Height") || str_eq(pr->name, "Width")) {
-            if (pr->value.kind == IM_TVAL_ENUM_STR && str_eq(pr->value.text, "Auto")) {
+            if (pr->value->kind == IM_TVAL_ENUM_STR && str_eq(pr->value->text, "Auto")) {
                 out->unit = IM_GRID_AUTO;
                 out->value = 0;
-            } else if (pr->value.kind == IM_TVAL_ENUM_STR && parse_star_weight(pr->value.text, &fx)) {
+            } else if (pr->value->kind == IM_TVAL_ENUM_STR && parse_star_weight(pr->value->text, &fx)) {
                 out->unit = IM_GRID_STAR;
                 out->value = fx;
-            } else if (resolve_fixed_val(palette, &pr->value, &fx)) {
+            } else if (resolve_fixed_val(palette, pr->value, &fx)) {
                 out->unit = IM_GRID_PIXEL;
                 out->value = fx;
             }
         } else if ((str_eq(pr->name, "MinHeight") || str_eq(pr->name, "MinWidth")) &&
-                   resolve_fixed_val(palette, &pr->value, &fx)) {
+                   resolve_fixed_val(palette, pr->value, &fx)) {
             out->min_size = fx;
         } else if ((str_eq(pr->name, "MaxHeight") || str_eq(pr->name, "MaxWidth")) &&
-                   resolve_fixed_val(palette, &pr->value, &fx)) {
+                   resolve_fixed_val(palette, pr->value, &fx)) {
             out->max_size = fx;
         }
     }
@@ -2225,24 +2225,24 @@ static bool parse_transition_decl_from_elem(
     for (uint16_t p = 0; p < el->prop_count; p++) {
         const im_template_prop *pr = &props[el->prop_start + p];
         if ((str_eq(pr->name, "FromHorizontalOffset") || str_eq(pr->name, "HorizontalOffset")) &&
-            pr->value.kind == IM_TVAL_FIXED) {
-            out->from_h = pr->value.a;
+            pr->value->kind == IM_TVAL_FIXED) {
+            out->from_h = pr->value->a;
             out->has_from_h = true;
         } else if ((str_eq(pr->name, "FromVerticalOffset") || str_eq(pr->name, "VerticalOffset")) &&
-                   pr->value.kind == IM_TVAL_FIXED) {
-            out->from_v = pr->value.a;
+                   pr->value->kind == IM_TVAL_FIXED) {
+            out->from_v = pr->value->a;
             out->has_from_v = true;
-        } else if (str_eq(pr->name, "IsStaggeringEnabled") && pr->value.kind == IM_TVAL_BOOL) {
-            out->is_staggering = (pr->value.a != 0);
-        } else if (str_eq(pr->name, "DefaultNavigationTransitionInfo") && pr->value.kind == IM_TVAL_ENUM_STR) {
-            if (str_eq(pr->value.text, "DrillInNavigationTransitionInfo")) {
+        } else if (str_eq(pr->name, "IsStaggeringEnabled") && pr->value->kind == IM_TVAL_BOOL) {
+            out->is_staggering = (pr->value->a != 0);
+        } else if (str_eq(pr->name, "DefaultNavigationTransitionInfo") && pr->value->kind == IM_TVAL_ENUM_STR) {
+            if (str_eq(pr->value->text, "DrillInNavigationTransitionInfo")) {
                 out->nav_info = IM_ELEM_DRILL_IN_NAV_INFO;
-            } else if (str_eq(pr->value.text, "SuppressNavigationTransitionInfo")) {
+            } else if (str_eq(pr->value->text, "SuppressNavigationTransitionInfo")) {
                 out->nav_info = IM_ELEM_SUPPRESS_NAV_INFO;
             }
-        } else if (str_eq(pr->name, "TransitionScope") && pr->value.kind == IM_TVAL_ENUM_STR) {
-            if (str_eq(pr->value.text, "Children")) out->scope = IM_TRANS_SCOPE_CHILDREN;
-            else if (str_eq(pr->value.text, "ItemContainer")) out->scope = IM_TRANS_SCOPE_ITEM_CONTAINER;
+        } else if (str_eq(pr->name, "TransitionScope") && pr->value->kind == IM_TVAL_ENUM_STR) {
+            if (str_eq(pr->value->text, "Children")) out->scope = IM_TRANS_SCOPE_CHILDREN;
+            else if (str_eq(pr->value->text, "ItemContainer")) out->scope = IM_TRANS_SCOPE_ITEM_CONTAINER;
             else out->scope = IM_TRANS_SCOPE_SELF;
         }
     }
@@ -2291,16 +2291,16 @@ im_node *im_tree_instantiate_custom_template_ex(
     for (uint16_t i = 0; i < tpl->style_setter_count; i++) {
         const im_template_setter *st = &setters[tpl->style_setter_start + i];
         if (!st->target) {
-            if (str_eq(st->property, "ItemContainerTransitions") && st->value.kind == IM_TVAL_NESTED_TEMPLATE) {
-                uint32_t nidx = (uint32_t)st->value.a;
-                if (st->value.a < 0 || nidx >= template_count ||
+            if (str_eq(st->property, "ItemContainerTransitions") && st->value->kind == IM_TVAL_NESTED_TEMPLATE) {
+                uint32_t nidx = (uint32_t)st->value->a;
+                if (st->value->a < 0 || nidx >= template_count ||
                     !apply_nested_transition_collection(ctrl, &all_templates[nidx], elems, props, IM_TRANS_SCOPE_ITEM_CONTAINER)) {
                     im_tree_destroy_subtree(tree, ctrl);
                     return NULL;
                 }
                 continue;
             }
-            if (!apply_template_prop(ctrl, palette, st->property, &st->value, true)) {
+            if (!apply_template_prop(ctrl, palette, st->property, st->value, true)) {
                 im_tree_destroy_subtree(tree, ctrl);
                 return NULL;
             }
@@ -2373,7 +2373,7 @@ im_node *im_tree_instantiate_custom_template_ex(
         child->templated_parent = ctrl;
         for (uint16_t p = 0; p < el->prop_count; p++) {
             const im_template_prop *pr = &props[el->prop_start + p];
-            if (!apply_template_prop(child, palette, pr->name, &pr->value, false)) {
+            if (!apply_template_prop(child, palette, pr->name, pr->value, false)) {
                 im_tree_destroy_subtree(tree, child);
                 child = NULL;
                 ok = false;

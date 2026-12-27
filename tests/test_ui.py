@@ -320,14 +320,18 @@ class Generated(unittest.TestCase):
 
         # Round-trip listing must match the complete ordered element, state, and transition inventory for all compiled templates.
         listed = subprocess.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=300, check=True).stdout
-        blocks = {}
-        current = None
-        for line in listed.splitlines():
-            if line.startswith("TEMPLATE["):
-                current = line.split("] ", 1)[1].split(": setters=", 1)[0]
-                blocks[current] = []
-            elif current is not None:
-                blocks[current].append(line.strip())
+
+        def inventory(text):
+            blocks, current = {}, None
+            for line in text.splitlines():
+                if line.startswith("TEMPLATE["):
+                    current = line.split("] ", 1)[1].split(": setters=", 1)[0]
+                    blocks[current] = []
+                elif current is not None:
+                    blocks[current].append(line.strip())
+            return blocks
+
+        blocks = inventory(listed)
         expected_inventory = {
             "DefaultButtonStyle (Button)": [
                 "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
@@ -1064,6 +1068,8 @@ class Generated(unittest.TestCase):
                 "TRANSITION Decade -> Year dur=0ms anims=13",
             ],
             "CalendarViewDayItem (CalendarViewDayItem)": [],
+            # The navigation view has as many parts as all of the others; tests/test_control_navigation_view.py names its states.
+            **inventory((ROOT / "tests/fixtures/navigation_templates.txt").read_text(encoding="utf-8")),
             "InputEater.Template (Button)": [
                 "ELEM[0] parent=-1 IM_ELEM_GRID name=-",
             ],
@@ -1209,7 +1215,8 @@ class TemplateCompiler(unittest.TestCase):
 
     def test_title_bar_uses_sdk_tooltip_labels(self):
         compiled = (ROOT / "ui/template_data.c").read_text(encoding="utf-8")
-        tooltips = [line for line in compiled.splitlines() if '"ToolTipService.ToolTip"' in line]
+        values = compiled.split("im_template_values[] = {\n", 1)[1].split("\n};", 1)[0].splitlines()
+        tooltips = [values[int(n)] for n in re.findall(r'"ToolTipService.ToolTip", &im_template_values\[(\d+)\]', compiled)]
         for name in ("Go back", "Toggle navigation"):
             self.assertTrue(any(f'"{name}"' in line for line in tooltips), name)
 
@@ -2059,8 +2066,14 @@ class TemplateCompiler(unittest.TestCase):
 
         c_h = compile_reposition('FromHorizontalOffset="4"')
         c_v = compile_reposition('FromVerticalOffset="4"')
-        emitted_h = tpl_mod.emit(c_h)["template_data.c"]
-        emitted_v = tpl_mod.emit(c_v)["template_data.c"]
+        def emitted(compiler):
+            """The tables with each value written out where they point to it."""
+            text = tpl_mod.emit(compiler)["template_data.c"]
+            values = re.search(r"im_template_values\[\] = \{\n(.*?)\n\};", text, re.S).group(1).split(",\n")
+            return re.sub(r"&im_template_values\[(\d+)\]", lambda m: values[int(m.group(1))].strip().removesuffix(","), text)
+
+        emitted_h = emitted(c_h)
+        emitted_v = emitted(c_v)
         self.assertIn(
             'true, false, false, {IM_TVAL_FIXED, 262144, 0, 0, 0, NULL, NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}',
             emitted_h,
@@ -2072,8 +2085,8 @@ class TemplateCompiler(unittest.TestCase):
 
         c_bh = compile_reposition('FromHorizontalOffset="{Binding Offset}"')
         c_bv = compile_reposition('FromVerticalOffset="{Binding Offset}"')
-        emitted_bh = tpl_mod.emit(c_bh)["template_data.c"]
-        emitted_bv = tpl_mod.emit(c_bv)["template_data.c"]
+        emitted_bh = emitted(c_bh)
+        emitted_bv = emitted(c_bv)
         self.assertIn(
             'true, false, false, {IM_TVAL_BINDING, IM_BIND_DATA, IM_BIND_ONE_WAY, 0, 0, "Offset", NULL}, {IM_TVAL_NONE, 0, 0, 0, 0, NULL, NULL}',
             emitted_bh,
@@ -2084,7 +2097,7 @@ class TemplateCompiler(unittest.TestCase):
         )
 
         c_mix = compile_reposition('FromHorizontalOffset="{Binding Offset}" FromVerticalOffset="4"')
-        emitted_mix = tpl_mod.emit(c_mix)["template_data.c"]
+        emitted_mix = emitted(c_mix)
         self.assertIn(
             'true, true, false, {IM_TVAL_BINDING, IM_BIND_DATA, IM_BIND_ONE_WAY, 0, 0, "Offset", NULL}, {IM_TVAL_FIXED, 262144, 0, 0, 0, NULL, NULL}',
             emitted_mix,
@@ -2251,6 +2264,19 @@ class TemplateCompiler(unittest.TestCase):
             "ListViewBase": "using:Microsoft.UI.Xaml.Controls",
             "Canvas": "using:Microsoft.UI.Xaml.Controls",
             "AnimatedIcon": "using:Microsoft.UI.Xaml.Controls",
+            "SplitView": "using:Microsoft.UI.Xaml.Controls",
+            "ItemsRepeater": "using:Microsoft.UI.Xaml.Controls",
+            "ItemsRepeaterScrollHost": "using:Microsoft.UI.Xaml.Controls",
+            "StackLayout": "using:Microsoft.UI.Xaml.Controls",
+            "Flyout": "using:Microsoft.UI.Xaml.Controls",
+            "FlyoutPresenter": "using:Microsoft.UI.Xaml.Controls",
+            "ToolTip": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationView": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItem": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItemHeader": "using:Microsoft.UI.Xaml.Controls",
+            "NavigationViewItemSeparator": "using:Microsoft.UI.Xaml.Controls",
+            "FlyoutBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "NavigationViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "ButtonBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
@@ -3631,7 +3657,9 @@ class ReferenceHarness(unittest.TestCase):
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
                                "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
-                               "CalendarViewDayItem", "TextBlock", "NumberBox")
+                               "CalendarViewDayItem", "TextBlock", "NumberBox", "FlyoutPresenter",
+                               "NavigationView", "NavigationViewItem", "NavigationViewItemHeader",
+                               "NavigationViewItemPresenter", "NavigationViewItemSeparator")
             control_styles = "".join(
                 f'<Style x:Key="Default{target}Style" TargetType="{target}"><Setter Property="Template">'
                 '<Setter.Value><ControlTemplate><Grid/></ControlTemplate></Setter.Value></Setter></Style>'
@@ -3696,7 +3724,7 @@ class ReferenceHarness(unittest.TestCase):
         tpl = ROOT / "ui/template_data.c"
         compiled = check_pkg.parse_compiled_templates(tpl)
         self.assertEqual(compiled["DefaultTitleBarStyle"]["target"], "controls:TitleBar")
-        targets = {entry["target"].removeprefix("controls:") for entry in compiled.values()}
+        targets = {check_pkg.package_target(entry) for entry in compiled.values()}
         package = {"missing_controls": []}
         check_pkg.verify_missing_controls(package, tpl, pkg_target_types=targets)
         with self.assertRaisesRegex(check_pkg.PackageDrift, "TitleBar.*absent"):
@@ -4842,6 +4870,57 @@ class Drawing(unittest.TestCase):
                 shown = Counter(c & 0xFFFFFF for c in seen[name].elements())
                 self.assertNotIn(link, shown)
                 self.assertGreater(shown[0x78FABC if "disabled" in name else 0x23A567], 50)
+
+    def test_every_navigation_frame_is_drawn_and_a_wrong_one_is_noticed(self):
+        """All that the live comparison asks for, before a real NavigationView has to be there, and what that comparison refuses."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import navigation_window as nw
+        import run as ref_run
+        rows = [r for r in nw.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/navigation_view.json")) if r["scale"] == 1 and r["theme"] != "Light"]
+        self.assertEqual(len(rows), nw.CASES * 2)
+        # Planted colours for a contrast theme: the window, its text, a disabled text, the chosen entry, and a link, which no text here may have.
+        accents, seen = ["FF123456", "FF23A567", "FF34B678", "FF45C789", "FF56D89A", "FF67E9AB", "FF78FABC"], {}
+        fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root()) as folder:
+            path = Path(folder) / "case.txt"
+            for row in rows:
+                width, height = row["frame"]["width"], row["frame"]["height"]
+                path.write_text(nw.control_file(row, width, height, accents, fonts), encoding="utf-8")
+                done = private_desktop.run([str(BUILD / "test/control-shots.exe"), "--control-file", ref_run.to_win_path(path)], capture_output=True, timeout=300)
+                self.assertEqual(done.returncode, 0, row["id"])
+                size = 4 * width * height
+                self.assertGreater(len(nw.peers(done.stdout[:-size])), 2, row["id"])
+                seen[row["id"]] = done.stdout[-size:]
+        dark = [name for name in seen if "-Dark-" in name]
+        self.assertEqual(len({seen[name] for name in dark}), len(dark))
+        same = {}
+        for name in (name for name in seen if "-Contrast-" in name):
+            same.setdefault(seen[name], []).append(name.split("-", 1)[1].rsplit("-", 2)[0])
+        # WinUI has the same colours there for an entry under the pointer and a pressed one.
+        self.assertEqual([names for names in same.values() if len(names) > 1], [[f"{what}hovered", f"{what}pressed"] for what in ("", "chosen-", "top-", "toggle-")])
+        for name in (name for name in seen if "-Contrast-" in name):
+            with self.subTest(name):
+                shown = Counter(c & 0xFFFFFF for c in struct.unpack(f"<{len(seen[name]) // 4}I", seen[name]))
+                self.assertNotIn(0x8080FF, shown)
+                if "-minimal-Contrast" not in name and "-top-full" not in name and "-rtl-top" not in name:  # which have signs and a chosen entry only
+                    # At the top the entries are words side by side, and their thin letters have few pixels of the full colour.
+                    self.assertGreater(shown[0x23A567], 10 if "-top" in name or "-more" in name else 50)
+        # A comparison of a picture with itself passes, and with one that lacks something it does not.
+        row = next(r for r in rows if r["id"] == "navigation_view-hovered-Dark-100")
+        right, box = seen[row["id"]], {"X": 0, "Y": 0, "Width": 420, "Height": 400}
+        sign = {"Name": "", "Type": "AnimatedIcon", "IsIcon": False, "Visibility": "Visible", "Rect": {"X": 16, "Y": 16, "Width": 16, "Height": 16}, "Children": []}
+        record = {"layout": {**sign, "Type": "Grid", "Rect": box, "Children": [sign]}}
+        self.assertEqual(nw.check_frame(row, right, right, 420, 400, record), (0, 0))
+        def without(x, y, w, h):
+            """The picture with the colour of the pane over a rectangle."""
+            wrong = bytearray(right)
+            for line in range(y, y + h):
+                wrong[4 * (line * 420 + x):4 * (line * 420 + x + w)] = right[4 * 420 * 2 + 40:][:4] * w
+            return bytes(wrong)
+        for what, wrong, said in (("the sign", without(12, 12, 24, 24), "drawn by WinUI only"), ("a text", without(46, 60, 60, 20), "a colour differs"),
+                                  ("the plate", seen["navigation_view-left-Dark-100"], "a colour differs")):
+            with self.subTest(what), self.assertRaisesRegex(AssertionError, said):
+                nw.check_frame(row, right, wrong, 420, 400, record)
 
     def test_every_button_frame_is_drawn_and_a_wrong_one_is_noticed(self):
         """All that the live comparison asks for, before a real button has to be there, and what that comparison refuses."""
@@ -11050,6 +11129,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--text-box", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --text-box: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--navigation", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --navigation: ok", page.stdout)
         import calendar_window
         calendar_window.walk(BUILD / "test/calendar-walk.exe", private_desktop.run)
 
@@ -11518,6 +11600,15 @@ class ControlsContractTests(unittest.TestCase):
             time.sleep(4)
             self.assertFalse(late.exists(), "a process that the tests started outlives them")
 
+    def test_what_the_tests_of_a_control_build_for_all_of_them_is_there(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_control
+        with tempfile.TemporaryDirectory() as folder:
+            tests = Path(folder, "test_control_built.py")
+            tests.write_text("import unittest\ndef setUpModule():\n    global EXE\n    EXE = 1\n"
+                             "class T(unittest.TestCase):\n    def test_a(self): self.assertEqual(EXE, 1)\n", encoding="utf-8")
+            self.assertEqual(check_control._run_control_unittest(tests), (True, {"_im_checked_control_test.T.test_a"}, set(), 0, 0))
+
     def test_the_tests_of_a_control_end_with_the_proof(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import check_control
@@ -11532,7 +11623,7 @@ class ControlsContractTests(unittest.TestCase):
 
             def run(**until):
                 ran.write_text("")
-                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
+                ok, passed, failed, skipped, errors = check_control._run_control_unittest(tests, **{when: names is True or {f"_im_checked_control_test.T.test_{name}" for name in names} for when, names in until.items()})
                 self.assertEqual((ok, skipped, errors), (True, 0, 0))
                 return ran.read_text(), "".join(sorted(name[-1] for name in passed)), "".join(sorted(name[-1] for name in failed))
             self.assertEqual(run(), ("abcd", "ad", "bc"))
@@ -11540,6 +11631,8 @@ class ControlsContractTests(unittest.TestCase):
             self.assertEqual(run(until_failed="cd"), ("abc", "a", "bc"))
             self.assertEqual(run(until_passed="bd"), ("abcd", "ad", "bc"))
             self.assertEqual(run(until_passed="a"), ("a", "a", ""))
+            self.assertEqual(run(first_failure=True), ("ab", "a", "b"))  # the first at all is the proof, and only that one runs without the fault
+            self.assertEqual(run(only="bd"), ("bd", "d", "b"))
 
     def _copy_todo_tree(self, dst_root: Path) -> None:
         shutil.copytree(ROOT / "todo", dst_root / "todo")
@@ -12426,7 +12519,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 103 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 113 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

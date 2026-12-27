@@ -176,6 +176,78 @@ static int settings(void) {
     return 0;
 }
 
+/* 200,000 units of content, which are more than an im_fixed holds: every way to go through it, with the bar and a client told of all of it. */
+static bool stands(const im_scroll_pane *p, int64_t at) {
+    const int64_t is = im_scroll_view_at(&p->view), bar = (int64_t)p->bars[Y].value << 3;
+    return is == at && is - bar >= 0 && is - bar < 8 && offset(p, Y) >= 0 && offset(p, Y) <= im_scroller_max(&p->view.scroller, Y);
+}
+
+static int long_content(void) {
+    const int64_t all = (int64_t)200000 * IM_ONE, end = all - D(200);
+    im_scroll_pane p;
+    im_appearance look;
+    double x, y;
+    made(&p, &look);
+    im_scroll_pane_layout_long(&p, (im_rect){0, 0, D(400), D(200)}, D(400), all, IM_ONE, 0);
+    CHECK(im_scroll_view_content_h(&p.view) == all && stands(&p, 0) && p.bars[Y].maximum == (im_fixed)(end >> 3));
+    /* The wheel, without a jump where the scroller takes another piece. */
+    uint32_t now = 1000;
+    int64_t was = 0;
+    for (int turn = 0; turn < 1500; turn++) {
+        const im_input_event wheel = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(50), .dev_y = D(50), .wheel_dy = -120, .timestamp_ms = now};
+        CHECK(im_scroll_pane_on_event(&p, &wheel));
+        for (int i = 0; i < 3; i++) {
+            (void)im_scroll_pane_step(&p, now += 16);
+            const int64_t is = im_scroll_view_at(&p.view);
+            CHECK(is >= was && is - was < D(200));
+            was = is;
+        }
+    }
+    now = settle(&p, now);
+    CHECK(stands(&p, (int64_t)1500 * IM_SCROLLER_WHEEL_NOTCH));
+    /* A step of any size, and the keys to both ends. */
+    CHECK(im_scroll_pane_stand(&p, (int64_t)123456 * IM_ONE + 7, now) && im_scroll_view_at(&p.view) == (int64_t)123456 * IM_ONE + 7 && !im_scroll_pane_stand(&p, (int64_t)123456 * IM_ONE + 7, now));
+    CHECK(key(&p, 0x23, now) && stands(&p, end) && !key(&p, 0x23, now) && !key(&p, 0x22, now));
+    CHECK(key(&p, 0x21, now));
+    now = settle(&p, now);
+    CHECK(im_scroll_view_at(&p.view) < end && im_scroll_view_at(&p.view) > end - D(400));
+    CHECK(key(&p, 0x24, now) && stands(&p, 0) && !key(&p, 0x24, now) && !im_scroll_pane_stand(&p, -5, now));
+    /* The thumb goes to both ends of all of it, and the track goes on by what is seen. */
+    send(&p, IM_INPUT_POINTER_MOVE, 395, 100, now);
+    CHECK(middle(&p, Y, IM_SCROLL_BAR_THUMB, &x, &y) && send(&p, IM_INPUT_POINTER_DOWN, x, y, now));
+    CHECK(send(&p, IM_INPUT_POINTER_MOVE, x, 100, now + 10) && im_scroll_view_at(&p.view) > all / 3 && im_scroll_view_at(&p.view) < all / 3 * 2);
+    CHECK(send(&p, IM_INPUT_POINTER_MOVE, x, 1000, now + 20) && end - im_scroll_view_at(&p.view) < 8);
+    CHECK(send(&p, IM_INPUT_POINTER_MOVE, x, 100, now + 30) && send(&p, IM_INPUT_POINTER_UP, x, 100, now + 40));
+    now = settle(&p, now + 40);
+    CHECK(im_scroll_pane_stand(&p, 0, now));
+    send(&p, IM_INPUT_POINTER_MOVE, 395, 100, now);
+    CHECK(send(&p, IM_INPUT_POINTER_DOWN, 395, 150, now) && send(&p, IM_INPUT_POINTER_UP, 395, 150, now + 10));
+    now = settle(&p, now + 10);
+    CHECK(im_scroll_view_at(&p.view) > D(150) && im_scroll_view_at(&p.view) < D(250));
+    /* A client. */
+    im_peer_tree tree;
+    im_peer_id id;
+    im_peer_scroll_info info;
+    CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK && im_scroll_pane_create_peer(&p, &tree, IM_PEER_NONE, &id) == IM_PEER_OK);
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, D(75)) == IM_PEER_OK && im_scroll_view_at(&p.view) == (end * 3 + 2) / 4);
+    CHECK(im_peer_scroll_get(&tree, id, &info) == IM_PEER_OK && info.vertical_percent == D(75) && info.vertically_scrollable && info.vertical_view_size == (im_fixed)((int64_t)D(200) * D(100) / all + 1));
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, D(100)) == IM_PEER_OK && im_scroll_view_at(&p.view) == end);
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_OK && im_scroll_view_at(&p.view) == end - D(200));
+    /* What stands stays where the content grows or its end is far enough, else the end is seen; and short content is as ever. */
+    CHECK(im_scroll_pane_stand(&p, all / 2, now));
+    im_scroll_pane_layout_long(&p, (im_rect){0, 0, D(400), D(200)}, D(400), all * 1000, IM_ONE, now);
+    CHECK(im_scroll_view_at(&p.view) == all / 2);
+    im_scroll_pane_layout_long(&p, (im_rect){0, 0, D(400), D(200)}, D(400), all / 2 + D(300), IM_ONE, now);
+    CHECK(im_scroll_view_at(&p.view) == all / 2);
+    im_scroll_pane_layout_long(&p, (im_rect){0, 0, D(400), D(200)}, D(400), all / 4, IM_ONE, now);
+    CHECK(im_scroll_view_at(&p.view) == all / 4 - D(200));
+    im_scroll_pane_layout(&p, (im_rect){0, 0, D(400), D(200)}, D(800), D(1200), IM_ONE, now);
+    CHECK(im_scroll_view_at(&p.view) == D(1000) && offset(&p, Y) == D(1000) && agree(&p));
+    im_scroll_pane_destroy(&p);
+    im_peer_tree_destroy(&tree);
+    return 0;
+}
+
 static im_scroll_pane *doomed;
 static int endings, wait_for;
 
@@ -509,5 +581,5 @@ int main(int argc, char **argv) {
     if (!file || !im_font_init(&font, bytes, fread(bytes, 1, sizeof bytes, file))) return 2;
     fclose(file);
     im_scroll_pane_init(NULL, NULL);
-    return one_offset() || drag_without_end() || settings() || automation() || no_memory() || another_tree() || endings_of_a_pane() || gallery(&font);
+    return one_offset() || long_content() || drag_without_end() || settings() || automation() || no_memory() || another_tree() || endings_of_a_pane() || gallery(&font);
 }

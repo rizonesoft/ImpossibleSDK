@@ -146,7 +146,7 @@ public partial class App : Application
         bool contrastFourProbe = false;
         int scrollTrace = 0;
         bool barTrace = false;
-        int calendarTrace = 0, textTrace = 0, editTrace = 0, numberTrace = 0, readerTrace = 0;
+        int calendarTrace = 0, textTrace = 0, editTrace = 0, numberTrace = 0, navTrace = 0, readerTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -181,6 +181,10 @@ public partial class App : Application
             else if (cli[i] == "--number-trace" && i + 1 < cli.Length)
             {
                 numberTrace = int.Parse(cli[++i]);
+            }
+            else if (cli[i] == "--nav-trace" && i + 1 < cli.Length)
+            {
+                navTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--reader-trace" && i + 1 < cli.Length)
             {
@@ -227,6 +231,10 @@ public partial class App : Application
             else if (numberTrace > 0)
             {
                 await NumberTrace.RunAsync(window, canvas, folder, numberTrace);
+            }
+            else if (navTrace > 0)
+            {
+                await NavTrace.RunAsync(window, canvas, folder, navTrace);
             }
             else if (readerTrace > 0)
             {
@@ -1219,6 +1227,9 @@ public partial class App : Application
                 };
                 break;
             }
+            case "Navigation" when el is NavigationView places:
+                SetNavigation(places, val);
+                break;
             case "Calendar" when el is CalendarView days:
                 SetCalendar(caseId, days, val);
                 break;
@@ -2446,7 +2457,7 @@ public partial class App : Application
             // Measure caption parts from the physical left edge. CreateElement
             // applies the requested flow to the control itself. A mirrored frame
             // that is drawn into a larger picture ("render-target") gives an empty one.
-            var frameFlow = spec.Control is "TitleBar" or "CalendarView" ? FlowDirection.LeftToRight : flowDir;
+            var frameFlow = spec.Control is "TitleBar" or "CalendarView" or "NavigationView" ? FlowDirection.LeftToRight : flowDir;
             int logicalW = spec.Frame.Width;
             int logicalH = spec.Frame.Height;
             int pixelW = (int)Math.Round(logicalW * scale);
@@ -2508,10 +2519,10 @@ public partial class App : Application
                 };
                 captureTarget = innerFrame;
             }
-            else if (nativeScaleMatch || spec.Control is "TitleBar" or "CalendarView")
+            else if (nativeScaleMatch || spec.Control is "TitleBar" or "CalendarView" or "NavigationView")
             {
                 // A scaled Viewbox wider than the client is clipped by the root.
-                // Keep a caption or a calendar at its full logical width and have WinUI
+                // Keep a caption, a calendar or a navigation view at its full logical width and have WinUI
                 // rasterize it directly into the requested pixel dimensions.
                 scaleMode = !nativeScaleMatch ? "render-target" : Math.Abs(scale - 1.0) < 1e-6 ? "native-1x" : "native-dpi";
                 element = CreateElement(spec, 1.0, pendingStates);
@@ -2608,6 +2619,7 @@ public partial class App : Application
                 ApplyCalendarFont(element);
                 element.UpdateLayout();
             }
+            var openList = element is NavigationView navigation ? await ShowNavigation(window, spec, navigation, innerFrame) : null;
             // Capture the idle frame on both hosts before moving focus into Search.
             // Pair the SDK idle render with automation before the script moves focus.
             var idleCaption = hostedCaption ? Dump.DumpAutomation(innerFrame, element, 1.0, 1.0) : null;
@@ -2622,6 +2634,7 @@ public partial class App : Application
             var (pixels, width, height) = scaleMode == "render-target"
                 ? await CaptureSettledAsync(captureTarget, spec.Id, pixelW, pixelH)
                 : await CaptureSettledAsync(captureTarget, spec.Id);
+            if (openList != null) LayList(spec.Id, openList, pixels, width, height);
             if (spec.Script is { Count: > 0 } && spec.Script[^1].Stay) Script.MoveMouse(window, canvas, 8, 8);
             string file = $"{spec.Id}.bgra";
             File.WriteAllBytes(Path.Combine(folder, file), pixels);
@@ -2707,6 +2720,11 @@ public partial class App : Application
                 entry["right_inset"] = window.AppWindow.TitleBar.RightInset;
             }
             if (layoutDump != null) entry["layout"] = layoutDump;
+            if (openList != null)
+            {
+                entry["list"] = openList.Layout;
+                entry["list_at"] = openList.At;
+            }
             if (automationDump != null) entry["automation"] = automationDump;
             var renderedText = CollectRenderedText(innerFrame);
             entry["rendered_text"] = renderedText;
@@ -2843,7 +2861,7 @@ public partial class App : Application
         };
         File.WriteAllText(
             Path.Combine(folder, "cases.json"),
-            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 256 /* the parts of a NavigationView stand deeper than 64 */ }));
     }
 
     private static async Task<Dictionary<string, object?>> ProbeThemeTransitionsAsync(Grid host)
