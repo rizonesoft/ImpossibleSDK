@@ -117,3 +117,42 @@ LENS record: clean
 LENS excellence: findings
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Completion review: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: agy
+- Writer model: gemini-pro-orchestrator-neon
+- Run: 2026-12-27T17:08:26Z
+- Candidate: dee474a6739c97aca351baf711b030d106c9dc8f
+- Effort: low
+- Lenses: plan-delivery, record, excellence
+- Lines: 27
+- Digest: e28f53b61f6f835e
+
+**All five prior findings are closed. No remaining P1 or P2 defect identified.**
+
+| Finding | Verdict |
+|---|---|
+| Callback context lifetime | Closed |
+| Worker registration during teardown (`ui-thread-guard`) | Closed |
+| Reentrant root replacement | Closed |
+| Invalid-peer and clearing fallback assertions | Closed |
+| Callback thread, DPI conversion and reentrancy coverage | Closed |
+
+**Record:** Verified candidate `dee474a6739c97aca351baf711b030d106c9dc8f`, inspected both requested diff ranges and passed `git diff --check`. Confirmed the mutation-tested production file and Python harness are unchanged since the earlier proof. Windows execution and build results rely on the supplied evidence.
+
+**Excellence**
+
+COMPETITOR: Microsoft Windows 11 Narrator 25H2
+
+The implementation preserves rectangular defaults, requires one registration call, recovers from invalid peers and supports shape-aware accessibility at both tested DPI settings. No concrete shortfall identified. Comparative latency and end-user screen-reader polish remain unmeasured.
+
+The repository dispatcher expects `COMPLETION: complete` as its final success marker, so both requested and dispatcher-compatible markers are included.
+
+LENS plan-delivery: clean
+LENS record: clean
+LENS excellence: clean
+HIGHEST: none
+OVERALL: approve
+COMPLETION: clean
+COMPLETION: complete
