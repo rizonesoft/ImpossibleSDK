@@ -18,6 +18,13 @@ struct im_peer_tree;
 typedef bool (*im_uia_focus_request_fn)(struct im_window *window, struct im_peer_tree *tree,
                                         uint64_t peer_id, IM_CONTEXT void *ctx);
 
+/* Callback invoked on the UI thread when a UI Automation client calls FragmentRoot::ElementProviderFromPoint.
+   x_dip and y_dip are client-area logical 16.16 DIP coordinates. Return a live non-offscreen peer_id to override
+   rectangular hit testing (for example non-rectangular shapes or custom viewport clipping), or 0 (IM_PEER_NONE)
+   to fall back to the default rectangular tree hit test. */
+typedef uint64_t (*im_uia_hit_test_fn)(struct im_window *window, struct im_peer_tree *tree,
+                                       int32_t x_dip, int32_t y_dip, IM_CONTEXT void *ctx);
+
 /* Attach a portable automation peer tree to a top-level window with zero idle cost.
    Does not load uiautomationcore.dll or allocate COM providers until a UIA client requests WM_GETOBJECT.
    Callers must call im_uia_detach(window) before destroying tree if tree outlives window teardown. */
@@ -29,6 +36,9 @@ void im_uia_detach(struct im_window *window);
 
 /* Register an optional UI-thread callback invoked when a UIA client calls Fragment::SetFocus. */
 void im_uia_set_focus_callback(struct im_window *window, im_uia_focus_request_fn fn, IM_CONTEXT void *ctx);
+
+/* Register an optional UI-thread callback for shape-aware or clipped ElementProviderFromPoint hit testing. */
+void im_uia_set_hit_test_callback(struct im_window *window, im_uia_hit_test_fn fn, IM_CONTEXT void *ctx);
 
 /* Return true once a UIA client has activated the bridge on window via WM_GETOBJECT. */
 bool im_uia_is_active(const struct im_window *window);

@@ -1307,6 +1307,10 @@ static void uia_disconnect_bridge(im_uia_bridge *b) {
     b->epoch++;
     b->tree = NULL;
     b->listener_id = 0u;
+    b->focus_fn = NULL;
+    b->focus_ctx = NULL;
+    b->hit_fn = NULL;
+    b->hit_ctx = NULL;
     b->window = NULL;
     b->hwnd = NULL;
 
@@ -1453,6 +1457,15 @@ void im_uia_set_focus_callback(struct im_window *window, im_uia_focus_request_fn
     AcquireSRWLockExclusive(&b->lock);
     b->focus_fn = fn;
     b->focus_ctx = ctx;
+    ReleaseSRWLockExclusive(&b->lock);
+}
+
+void im_uia_set_hit_test_callback(struct im_window *window, im_uia_hit_test_fn fn, IM_CONTEXT void *ctx) {
+    if (!window || !window->state || !window->state->uia_ctx) return;
+    im_uia_bridge *b = (im_uia_bridge *)window->state->uia_ctx;
+    AcquireSRWLockExclusive(&b->lock);
+    b->hit_fn = fn;
+    b->hit_ctx = ctx;
     ReleaseSRWLockExclusive(&b->lock);
 }
 

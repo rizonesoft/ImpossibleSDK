@@ -73,7 +73,8 @@ class UIAutomationBridgeTests(unittest.TestCase):
             probe = tmp / "probe.c"
             probe.write_text(
                 "#include <impossible/uia.h>\n"
-                "int ok(struct im_window *w) { return im_uia_is_active(w) ? 1 : 0; }\n",
+                "static uint64_t ht(struct im_window *w, struct im_peer_tree *t, int32_t x, int32_t y, IM_CONTEXT void *c) { (void)w; (void)t; (void)x; (void)y; (void)c; return 0; }\n"
+                "int ok(struct im_window *w) { im_uia_set_hit_test_callback(w, ht, 0); return im_uia_is_active(w) ? 1 : 0; }\n",
                 encoding="utf-8",
             )
             for cmd in (
@@ -167,10 +168,19 @@ class UIAutomationBridgeTests(unittest.TestCase):
         if not _windows_host_available():
             self.skipTest("requires Windows host or WSL")
         src_uia = (ROOT / "src/uia.c").read_text(encoding="utf-8")
+        src_frag = (ROOT / "src/uia_fragment.c").read_text(encoding="utf-8")
         src_ev = (ROOT / "src/uia_events.c").read_text(encoding="utf-8")
         src_txt = (ROOT / "src/uia_text.c").read_text(encoding="utf-8")
 
         mutations = [
+            (
+                "break_hit_test_callback",
+                "uia_fragment.c",
+                src_frag,
+                "    im_uia_hit_test_fn hfn = b->hit_fn;",
+                "    im_uia_hit_test_fn hfn = NULL;",
+                "client-full",
+            ),
             (
                 "break_root_dispatch",
                 "uia.c",

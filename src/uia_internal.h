@@ -137,6 +137,8 @@ struct im_uia_bridge {
     uint64_t listener_id;
     im_uia_focus_request_fn focus_fn;
     void *focus_ctx;
+    im_uia_hit_test_fn hit_fn;
+    void *hit_ctx;
     uint32_t live_providers;
     im_uia_provider *providers_head;
     uint64_t next_req_token;
