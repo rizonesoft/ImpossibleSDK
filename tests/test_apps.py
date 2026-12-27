@@ -328,6 +328,7 @@ class Pin(unittest.TestCase):
         self.age(old, 30)
         self.let_go()
         self.assertTrue(old.is_dir())
+        (self.program / "build" / app_build.bootstrap.host()).mkdir(parents=True)  # what the build that is not run here would leave
         with mock.patch.object(app_build, "sdk_at", return_value=old), mock.patch.object(app_build.workers, "take_a_place"), mock.patch.object(app_build, "refuse_test_builds"), \
                 mock.patch.object(app_build.subprocess, "run") as handed, mock.patch.object(sys, "argv", ["app_build.py", str(self.program), "--no-test"]), contextlib.redirect_stdout(io.StringIO()):
             app_build.main()
