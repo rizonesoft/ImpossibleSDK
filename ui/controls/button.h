@@ -1,4 +1,4 @@
-/* Impossible UI: the button in its four kinds: standard, repeat, toggle and hyperlink. Portable.
+/* Impossible UI: the button in its kinds: standard, repeat, toggle and hyperlink, and the check box of check_box.h. Portable.
    Behaviour ported from pinned microsoft-ui-xaml (MIT):
    - controls/dev/CommonStyles/{Button,RepeatButton,ToggleButton,HyperlinkButton}_themeresources.xaml
    - dxaml/xcp/dxaml/lib/{ButtonBase,RepeatButton,ToggleButton,HyperLinkButton,ContentDialog}_Partial.cpp
@@ -21,11 +21,12 @@ extern "C" {
 /* The command of ui/command.h that a button can stand for. */
 struct im_command;
 
-/* Source-qualified inventory identifiers of the four kinds (inventory.json). */
+/* Source-qualified inventory identifiers of the kinds (inventory.json). */
 #define IM_BUTTON_INVENTORY_ID           "controls:Button"
 #define IM_REPEAT_BUTTON_INVENTORY_ID    "controls:RepeatButton"
 #define IM_TOGGLE_BUTTON_INVENTORY_ID    "controls:ToggleButton"
 #define IM_HYPERLINK_BUTTON_INVENTORY_ID "controls:HyperlinkButton"
+#define IM_CHECK_BOX_INVENTORY_ID        "controls:CheckBox"
 
 /* WinUI's own times of a RepeatButton (DependencyProperty.cpp), not the keyboard rate of the system. */
 #define IM_BUTTON_DEFAULT_REPEAT_DELAY_MS    500u
@@ -51,10 +52,11 @@ typedef enum im_button_kind {
     IM_BUTTON_KIND_STANDARD = 0,
     IM_BUTTON_KIND_REPEAT,
     IM_BUTTON_KIND_TOGGLE,
-    IM_BUTTON_KIND_HYPERLINK
+    IM_BUTTON_KIND_HYPERLINK,
+    IM_BUTTON_KIND_CHECK /* begin one with im_check_box_init, which draws it too */
 } im_button_kind;
 
-/* The state of a toggle button. */
+/* The state of a toggle button or a check box. */
 typedef enum im_button_check {
     IM_BUTTON_OFF = 0,
     IM_BUTTON_ON,
@@ -68,6 +70,9 @@ typedef enum im_button_open_result {
     IM_BUTTON_OPEN_REFUSED,   /* the program's function refused it */
     IM_BUTTON_OPEN_NO_FUNCTION /* the program gave no function */
 } im_button_open_result;
+
+/* What a control that is made of a button puts in (ui/button_internal.h). */
+struct im_button_maker;
 
 /* Stateful button driven by the compiled template of its kind and style. */
 typedef struct im_button {
@@ -117,6 +122,8 @@ typedef struct im_button {
     IM_CONTEXT void *command_param;
     uint32_t command_observer;
     bool command_can_run;
+
+    const struct im_button_maker *maker; /* NULL for a plain button */
 
     struct im_button_scope *scope;
     bool drawn_as_default;
@@ -179,10 +186,10 @@ void im_button_set_repeat(im_button *btn, bool is_repeat, uint32_t delay_ms, uin
 /* Set the button's WinUI ClickMode (Release, Press, or Hover). */
 void im_button_set_click_mode(im_button *btn, im_button_click_mode mode);
 
-/* Let a toggle button go on to the indeterminate state after on. */
+/* Let a toggle button or a check box go on to the indeterminate state after on. */
 void im_button_set_three_state(im_button *btn, bool three_state);
 
-/* Set a toggle button's state. The same state again tells nothing. */
+/* Set the state of a toggle button or a check box. The same state again tells nothing. */
 void im_button_set_check(im_button *btn, im_button_check check, uint32_t now_ms);
 
 /* Set a hyperlink button's address, kept by the program as a label is; NULL or no length clears it.

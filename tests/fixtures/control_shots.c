@@ -6,6 +6,7 @@
 #include <windows.h>
 #include "button.h"
 #include "controls/button.h"
+#include "controls/check_box.h"
 #include "controls/listview.h"
 #include "controls/text_box.h"
 #include "samples/gallery/text_box.h"
@@ -1168,20 +1169,26 @@ static bool render_badge(HANDLE out, im_surface *s, im_info_badge_options o, con
 /* A button of ui/controls/button.h in a state, as a program leaves it there, and what its peer says. */
 typedef struct button_shot { const char *kind, *state, *label, *name; int symbol, focus, check; bool rtl, dump; } button_shot;
 
+static im_button_kind button_kind_of(const char *kind) {
+    return str_eq_c(kind, "RepeatButton") ? IM_BUTTON_KIND_REPEAT : str_eq_c(kind, "ToggleButton") ? IM_BUTTON_KIND_TOGGLE :
+           str_eq_c(kind, "HyperlinkButton") ? IM_BUTTON_KIND_HYPERLINK : str_eq_c(kind, "CheckBox") ? IM_BUTTON_KIND_CHECK : IM_BUTTON_KIND_STANDARD;
+}
+
 static bool put_text(HANDLE out, const char *text) { return write_all(out, text, str_len_c(text) + 1); }
 
-static bool dump_button(HANDLE out, im_button *b, im_allocator alloc) {
+static bool dump_button(HANDLE out, im_check_box *box, im_allocator alloc) {
+    im_button *b = &box->button;
     im_peer_tree peers;
     im_peer_id id;
     im_peer_info info;
     im_peer_toggle_state on;
     char name[256] = {0};
     size_t n;
-    if (im_peer_tree_init(&peers, alloc) != IM_PEER_OK || im_button_create_peer(b, &peers, IM_PEER_NONE, &id) != IM_PEER_OK ||
+    if (im_peer_tree_init(&peers, alloc) != IM_PEER_OK || (b->kind == IM_BUTTON_KIND_CHECK ? im_check_box_create_peer(box, &peers, IM_PEER_NONE, &id) : im_button_create_peer(b, &peers, IM_PEER_NONE, &id)) != IM_PEER_OK ||
         im_peer_get_info(&peers, id, &info) != IM_PEER_OK || im_peer_compute_name(&peers, id, name, sizeof(name), &n) != IM_PEER_OK) return false;
     const bool toggles = (info.pattern_mask & IM_PAT_TOGGLE) != 0u;
     if (toggles && im_peer_get_toggle_state(&peers, id, &on) != IM_PEER_OK) return false;
-    const bool ok = put_text(out, info.role == IM_ROLE_HYPERLINK ? "Hyperlink" : info.role == IM_ROLE_BUTTON ? "Button" : "?") &&
+    const bool ok = put_text(out, info.role == IM_ROLE_HYPERLINK ? "Hyperlink" : info.role == IM_ROLE_CHECKBOX ? "CheckBox" : info.role == IM_ROLE_BUTTON ? "Button" : "?") &&
         put_text(out, toggles ? "Toggle" : info.pattern_mask & IM_PAT_INVOKE ? "Invoke" : "?") && put_text(out, name) &&
         put_text(out, info.effective_state_flags & IM_PEER_STATE_ENABLED ? "1" : "0") &&
         put_text(out, !toggles ? "" : on == IM_TOGGLE_STATE_ON ? "On" : on == IM_TOGGLE_STATE_OFF ? "Off" : "Indeterminate") &&
@@ -1197,33 +1204,74 @@ static bool ends_with(const char *text, const char *end) {
 
 static bool draw_button_shot(HANDLE out, const button_shot *shot, im_surface *s, im_rect dip, im_rect px, const im_palette *pal,
                              const im_font *font, im_allocator alloc) {
-    const im_button_kind kind = str_eq_c(shot->kind, "RepeatButton") ? IM_BUTTON_KIND_REPEAT : str_eq_c(shot->kind, "ToggleButton") ? IM_BUTTON_KIND_TOGGLE :
-                                str_eq_c(shot->kind, "HyperlinkButton") ? IM_BUTTON_KIND_HYPERLINK : IM_BUTTON_KIND_STANDARD;
+    const im_button_kind kind = button_kind_of(shot->kind);
     im_tree tree;
-    im_button b;
+    im_check_box box; /* a button, or a check box, which begins with one */
+    im_button *const b = &box.button;
     if (!im_tree_init(&tree, alloc)) return false;
     im_node *node = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
     if (!node) return false;
     tree.root = node;
     node->absolute_rect = dip;
     im_node_set_flow_direction(node, shot->rtl ? IM_FLOW_RTL : IM_FLOW_LTR);
-    im_button_init_kind(&b, kind, IM_BUTTON, pal);
-    im_button_attach_node(&b, node, NULL);
-    im_button_set_reduced_motion(&b, true, 0u);
-    if (!im_button_set_label(&b, font, shot->label, str_len_c(shot->label)) || !im_button_set_icon(&b, shot->symbol ? IM_ICON_CARET_SOLID_LEFT : IM_ICON_NONE) ||
-        !im_button_set_name(&b, *shot->name ? shot->name : NULL)) return false;
-    im_button_set_three_state(&b, shot->check == IM_BUTTON_INDETERMINATE);
-    im_button_set_check(&b, (im_button_check)shot->check, 0u);
+    if (kind == IM_BUTTON_KIND_CHECK) im_check_box_init(&box, pal);
+    else im_button_init_kind(b, kind, IM_BUTTON, pal);
+    if (kind == IM_BUTTON_KIND_CHECK) im_check_box_attach_node(&box, node, NULL);
+    else im_button_attach_node(b, node, NULL);
+    im_button_set_reduced_motion(b, true, 0u);
+    if (!im_button_set_label(b, font, shot->label, str_len_c(shot->label)) || !im_button_set_icon(b, shot->symbol ? IM_ICON_CARET_SOLID_LEFT : IM_ICON_NONE) ||
+        !im_button_set_name(b, *shot->name ? shot->name : NULL)) return false;
+    im_button_set_three_state(b, shot->check == IM_BUTTON_INDETERMINATE);
+    im_button_set_check(b, (im_button_check)shot->check, 0u);
     im_input_event e = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = (px.left + px.right) / 2, .dev_y = (px.top + px.bottom) / 2};
     bool paint;
-    if (ends_with(shot->state, "PointerOver") || ends_with(shot->state, "Pressed")) (void)im_button_handle_event(&b, &e, dip, s->scale, NULL, 0u, &paint);
+    if (ends_with(shot->state, "PointerOver") || ends_with(shot->state, "Pressed")) (void)im_button_handle_event(b, &e, dip, s->scale, NULL, 0u, &paint);
     e.kind = IM_INPUT_POINTER_DOWN;
-    if (ends_with(shot->state, "Pressed")) (void)im_button_handle_event(&b, &e, dip, s->scale, NULL, 0u, &paint);
-    if (ends_with(shot->state, "Disabled")) im_button_set_enabled(&b, false, 0u);
+    if (ends_with(shot->state, "Pressed")) (void)im_button_handle_event(b, &e, dip, s->scale, NULL, 0u, &paint);
+    if (ends_with(shot->state, "Disabled")) im_button_set_enabled(b, false, 0u);
     if (shot->focus) node->focus_state = IM_FOCUS_KEYBOARD;
-    const bool ok = !shot->dump || dump_button(out, &b, alloc);
-    im_button_draw(&b, s, px, alloc, 1000u);
-    im_button_destroy(&b);
+    const bool ok = !shot->dump || dump_button(out, &box, alloc);
+    bool drawn = true;
+    if (kind == IM_BUTTON_KIND_CHECK) {
+        drawn = im_check_box_draw(&box, s, px, alloc, 1000u);
+        im_check_box_destroy(&box);
+    } else {
+        im_button_draw(b, s, px, alloc, 1000u);
+        im_button_destroy(b);
+    }
+    im_tree_destroy(&tree);
+    return ok && drawn;
+}
+
+/* The mark of a check box some time after its state changed: on, off, or on while the pointer holds it down. */
+static bool draw_mark_shot(const char *way, int ms, im_surface *s, const im_palette *pal, im_allocator alloc) {
+    const bool off = str_eq_c(way, "off"), pressed = str_eq_c(way, "pressed");
+    if (ms < 0 || (!off && !pressed && !str_eq_c(way, "on"))) return false;
+    const im_rect dip = {10 * IM_ONE, 9 * IM_ONE, 40 * IM_ONE, 29 * IM_ONE}; /* the template has the drawing one lower than the box */
+    const im_rect px = {(im_fixed)((int64_t)dip.left * s->scale / IM_ONE), (im_fixed)((int64_t)dip.top * s->scale / IM_ONE),
+                        (im_fixed)((int64_t)dip.right * s->scale / IM_ONE), (im_fixed)((int64_t)dip.bottom * s->scale / IM_ONE)};
+    im_tree tree;
+    im_check_box box;
+    if (!im_tree_init(&tree, alloc)) return false;
+    im_node *node = im_tree_create_node(&tree, IM_ELEM_BUTTON, "box");
+    if (!node) return false;
+    tree.root = node;
+    node->absolute_rect = dip;
+    im_check_box_init(&box, pal);
+    im_check_box_attach_node(&box, node, NULL);
+    im_button_set_check(&box.button, off ? IM_BUTTON_ON : IM_BUTTON_OFF, 0u);
+    if (pressed) {
+        im_input_event e = {.kind = IM_INPUT_POINTER_MOVE, .dev_x = (px.left + px.right) / 2, .dev_y = (px.top + px.bottom) / 2};
+        bool paint;
+        (void)im_check_box_handle_event(&box, &e, dip, s->scale, NULL, 0u, &paint);
+        e.kind = IM_INPUT_POINTER_DOWN;
+        (void)im_check_box_handle_event(&box, &e, dip, s->scale, NULL, 0u, &paint);
+    }
+    bool ok = im_check_box_draw(&box, s, px, alloc, 1000u); /* seen once, or its first state would be there at once */
+    im_fill(s, (im_rect){0, 0, s->width * IM_ONE, s->height * IM_ONE}, (im_radii){0}, IM_BRUSH_SolidBackgroundFillColorBaseBrush);
+    im_button_set_check(&box.button, off ? IM_BUTTON_OFF : IM_BUTTON_ON, 1000u);
+    ok = ok && im_check_box_draw(&box, s, px, alloc, 1000u + (uint32_t)ms);
+    im_check_box_destroy(&box);
     im_tree_destroy(&tree);
     return ok;
 }
@@ -1231,10 +1279,11 @@ static bool draw_button_shot(HANDLE out, const button_shot *shot, im_surface *s,
 /* The script of a case of reference/cases/buttons.json on a button behind the router of a window, with the clock of
    reference/Script.cs: what the program is told goes out, a line for each, with the step before it. */
 typedef struct button_play {
-    im_button b;
+    im_check_box box; /* a button, or a check box, which begins with one */
     im_input_router router;
     im_focus_manager focus;
     im_rect dip;
+    im_fixed x, y; /* where the mouse is */
     HANDLE out;
     int step;
     uint32_t now;
@@ -1257,29 +1306,44 @@ static void play_checked(im_button *b, im_button_check check, void *ctx) {
 static bool play_routed(im_routed_event *e, void *ctx) {
     button_play *p = ctx;
     bool paint = false;
-    return e->current_target == p->b.node && im_button_handle_event(&p->b, &e->input, p->dip, IM_ONE, &p->focus, p->now, &paint);
+    return e->current_target == p->box.button.node &&
+           (p->box.button.kind == IM_BUTTON_KIND_CHECK ? im_check_box_handle_event(&p->box, &e->input, p->dip, IM_ONE, &p->focus, p->now, &paint)
+                                                       : im_button_handle_event(&p->box.button, &e->input, p->dip, IM_ONE, &p->focus, p->now, &paint));
 }
 static void play_wait(button_play *p, uint32_t ms) {
     for (uint32_t i = 0; i < ms; i += 10u) {
         bool paint = false;
         p->now += 10u;
-        (void)im_button_step_repeat(&p->b, p->now, &paint);
+        (void)im_button_step_repeat(&p->box.button, p->now, &paint);
     }
 }
-static void play_input(button_play *p, im_input_event_kind kind, im_pointer_device device, bool inside, uint32_t pen, uint32_t key, uint32_t wait) {
+static void play_input(button_play *p, im_input_event_kind kind, im_pointer_device device, uint32_t pen, uint32_t key, uint32_t wait) {
     im_input_event e = {.kind = kind, .device = device, .pointer_id = (uint32_t)device, .timestamp_ms = p->now, .key = key, .pen_flags = pen,
                         .pointer_valid_mask = device == IM_DEVICE_PEN ? IM_POINTER_HAS_PEN_FLAGS : 0u,
-                        .dev_x = inside ? (p->dip.left + p->dip.right) / 2 : p->dip.left - 15 * IM_ONE,
-                        .dev_y = inside ? (p->dip.top + p->dip.bottom) / 2 : p->dip.top - 15 * IM_ONE};
+                        .dev_x = device == IM_DEVICE_MOUSE ? p->x : (p->dip.left + p->dip.right) / 2,
+                        .dev_y = device == IM_DEVICE_MOUSE ? p->y : (p->dip.top + p->dip.bottom) / 2};
     (void)im_input_route(&p->router, &e);
     play_wait(p, wait);
+}
+
+/* Take the mouse to a place in units of the button, "x,y", or to its middle. */
+static bool play_mouse(button_play *p, const char *at) {
+    int place[2] = {(p->dip.right - p->dip.left) / 2 / IM_ONE, (p->dip.bottom - p->dip.top) / 2 / IM_ONE};
+    if (*at) {
+        char part[8] = {0};
+        size_t n = 0;
+        while (n < 7u && at[n] && at[n] != ',') { part[n] = at[n]; n++; }
+        if (at[n] != ',' || !parse_int_c(part, &place[0]) || !parse_int_c(at + n + 1, &place[1])) return false;
+    }
+    p->x = p->dip.left + place[0] * IM_ONE;
+    p->y = p->dip.top + place[1] * IM_ONE;
+    return true;
 }
 
 static bool play_button(HANDLE out, const char *kind, bool three_state, const char *const *steps, int count, im_rect dip, const im_palette *pal, im_allocator alloc) {
     static button_play p;
     im_tree tree;
-    const im_button_kind is = str_eq_c(kind, "RepeatButton") ? IM_BUTTON_KIND_REPEAT : str_eq_c(kind, "ToggleButton") ? IM_BUTTON_KIND_TOGGLE :
-                              str_eq_c(kind, "HyperlinkButton") ? IM_BUTTON_KIND_HYPERLINK : IM_BUTTON_KIND_STANDARD;
+    const im_button_kind is = button_kind_of(kind);
     if (!im_tree_init(&tree, alloc)) return false;
     im_node *root = im_tree_create_node(&tree, IM_ELEM_CANVAS, "root"), *node = im_tree_create_node(&tree, IM_ELEM_BUTTON, "button");
     if (!root || !node || !im_tree_append_child(&tree, root, node)) return false;
@@ -1289,52 +1353,52 @@ static bool play_button(HANDLE out, const char *kind, bool three_state, const ch
     p.out = out;
     if (!im_focus_init(&p.focus, &tree) || !im_input_router_init(&p.router, &tree, &p.focus, IM_ONE)) return false;
     im_input_router_set_handler(&p.router, play_routed, &p);
-    im_button_init_kind(&p.b, is, IM_BUTTON, pal);
-    im_button_attach_node(&p.b, node, NULL);
-    im_button_set_three_state(&p.b, three_state);
-    p.b.on_click = play_clicked;
-    p.b.on_checked = play_checked;
-    p.b.on_click_ctx = p.b.on_checked_ctx = &p;
+    if (is == IM_BUTTON_KIND_CHECK) im_check_box_init(&p.box, pal);
+    else im_button_init_kind(&p.box.button, is, IM_BUTTON, pal);
+    im_button_attach_node(&p.box.button, node, NULL);
+    im_button_set_three_state(&p.box.button, three_state);
+    p.box.button.on_click = play_clicked;
+    p.box.button.on_checked = play_checked;
+    p.box.button.on_click_ctx = p.box.button.on_checked_ctx = &p;
     for (int i = 0; i < count; i++) {
         const char *step = steps[i];
         int key = 0;
         p.step = i;
-        if (step[1] && !parse_int_c(step + 1, &key)) return false;
+        const bool mouse = step[0] == 'P' || step[0] == 'p' || step[0] == 'M';
+        if (mouse ? !play_mouse(&p, step + 1) : step[1] && !parse_int_c(step + 1, &key)) return false;
         const uint32_t vk = (uint32_t)key;
         switch (step[0]) {
         case 'F': (void)im_focus_set(&p.focus, node, IM_FOCUS_KEYBOARD); play_wait(&p, 80u); break;
         case 'P':
-            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, true, 0u, 0u, 80u);
-            play_input(&p, IM_INPUT_POINTER_DOWN, IM_DEVICE_MOUSE, true, 0u, 0u, 80u);
-            play_input(&p, IM_INPUT_POINTER_UP, IM_DEVICE_MOUSE, true, 0u, 0u, 120u);
-            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, false, 0u, 0u, 80u);
+            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 0u, 0u, 80u);
+            play_input(&p, IM_INPUT_POINTER_DOWN, IM_DEVICE_MOUSE, 0u, 0u, 80u);
+            play_input(&p, IM_INPUT_POINTER_UP, IM_DEVICE_MOUSE, 0u, 0u, 120u);
+            (void)play_mouse(&p, "-15,-15");
+            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 0u, 0u, 80u);
             break;
         case 'p':
-            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, true, 0u, 0u, 60u);
-            play_input(&p, IM_INPUT_POINTER_DOWN, IM_DEVICE_MOUSE, true, 0u, 0u, 80u);
+            play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 0u, 0u, 60u);
+            play_input(&p, IM_INPUT_POINTER_DOWN, IM_DEVICE_MOUSE, 0u, 0u, 80u);
             break;
-        case 'M': case 'm': p.failed = p.failed || key; play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, step[0] == 'M', 0u, 0u, 80u); break;
-        case 'u': { /* where the mouse is */
-            const bool inside = i > 0 && steps[i - 1][0] != 'm';
-            play_input(&p, IM_INPUT_POINTER_UP, IM_DEVICE_MOUSE, inside, 0u, 0u, 120u);
-            break;
-        }
+        case 'M': play_input(&p, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 0u, 0u, 80u); break;
+        case 'u': play_input(&p, IM_INPUT_POINTER_UP, IM_DEVICE_MOUSE, 0u, 0u, 120u); break;
         case 'T': case 'N': case 'B': {
             const im_pointer_device device = step[0] == 'T' ? IM_DEVICE_TOUCH : IM_DEVICE_PEN;
             const uint32_t pen = step[0] == 'T' ? 0u : IM_PEN_FLAG_IN_CONTACT | (step[0] == 'B' ? IM_PEN_FLAG_BARREL : 0u);
-            play_input(&p, IM_INPUT_POINTER_DOWN, device, true, pen, 0u, 80u);
-            play_input(&p, IM_INPUT_POINTER_UP, device, true, pen, 0u, 120u);
+            play_input(&p, IM_INPUT_POINTER_DOWN, device, pen, 0u, 80u);
+            play_input(&p, IM_INPUT_POINTER_UP, device, pen, 0u, 120u);
             break;
         }
-        case 'K': play_input(&p, IM_INPUT_KEY_DOWN, IM_DEVICE_MOUSE, true, 0u, vk, 80u); play_input(&p, IM_INPUT_KEY_UP, IM_DEVICE_MOUSE, true, 0u, vk, 140u); break;
-        case 'D': play_input(&p, IM_INPUT_KEY_DOWN, IM_DEVICE_MOUSE, true, 0u, vk, 80u); break;
-        case 'U': play_input(&p, IM_INPUT_KEY_UP, IM_DEVICE_MOUSE, true, 0u, vk, 80u); break;
+        case 'K': play_input(&p, IM_INPUT_KEY_DOWN, IM_DEVICE_MOUSE, 0u, vk, 80u); play_input(&p, IM_INPUT_KEY_UP, IM_DEVICE_MOUSE, 0u, vk, 140u); break;
+        case 'D': play_input(&p, IM_INPUT_KEY_DOWN, IM_DEVICE_MOUSE, 0u, vk, 80u); break;
+        case 'U': play_input(&p, IM_INPUT_KEY_UP, IM_DEVICE_MOUSE, 0u, vk, 80u); break;
         default: return false;
         }
     }
-    play_line(&p, p.b.check == IM_BUTTON_ON ? "On" : p.b.check == IM_BUTTON_OFF ? "Off" : "Indeterminate", im_focus_current(&p.focus) == node ? "1" : "0");
+    play_line(&p, p.box.button.check == IM_BUTTON_ON ? "On" : p.box.button.check == IM_BUTTON_OFF ? "Off" : "Indeterminate", im_focus_current(&p.focus) == node ? "1" : "0");
     const bool ok = !p.failed;
-    im_button_destroy(&p.b);
+    if (is == IM_BUTTON_KIND_CHECK) im_check_box_destroy(&p.box);
+    else im_button_destroy(&p.box.button);
     im_input_router_destroy(&p.router);
     im_focus_destroy(&p.focus);
     im_tree_destroy(&tree);
@@ -1530,8 +1594,9 @@ static int emit_control_file(HANDLE out) {
     int left_inset = 0, right_inset = 0, caption_dump = 0, caption_hosted = 0, caption_accent = 0;
     char content[256] = "";
     bool button_look = false;
-    char button_step[32][8];
-    int button_steps = 0;
+    char button_step[32][12];
+    int button_steps = 0, button_two_states = 0, mark_ms = -1;
+    char mark_way[8] = "";
     uint32_t link = 0u;
     button_shot button_look_of = {0};
     char on_content[128] = "On";
@@ -1649,6 +1714,9 @@ static int emit_control_file(HANDLE out) {
             if (button_steps >= 32 || !copy_str_checked(button_step[button_steps], sizeof(button_step[0]), v)) return 3;
             button_steps++;
         }
+        else if (str_eq_c(k, "button_two_states")) { if (!parse_int_c(v, &button_two_states)) return 3; }
+        else if (str_eq_c(k, "mark_way")) { if (!copy_str_checked(mark_way, sizeof(mark_way), v)) return 3; }
+        else if (str_eq_c(k, "mark_ms")) { if (!parse_int_c(v, &mark_ms)) return 3; }
         else if (str_eq_c(k, "button_dump")) { if (!str_eq_c(v, "1")) return 3; button_look_of.dump = true; }
         else if (nav_look_key(k) < NAV_LOOKS) { if (!parse_int_c(v, &nav[nav_look_key(k)]) || nav[nav_look_key(k)] < 0) return 3; }
         else if (str_eq_c(k, "calendar_look")) { if (!copy_str_checked(calendar_look, sizeof(calendar_look), v)) return 3; }
@@ -1798,16 +1866,16 @@ static int emit_control_file(HANDLE out) {
     if (button_steps) {
         const char *steps[32];
         for (int i = 0; i < button_steps; i++) steps[i] = button_step[i];
-        return play_button(out, kind, true, steps, button_steps, bounds_dip, &pal, alloc) ? 0 : 1;
+        return play_button(out, kind, !button_two_states, steps, button_steps, bounds_dip, &pal, alloc) ? 0 : 1;
     }
     if (button_look) {
         const char *base = state_s;
-        const char *kinds[] = {"Checked", "Indeterminate"};
+        const char *kinds[] = {"Unchecked", "Checked", "Indeterminate"};
         button_look_of.check = is_checked;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             size_t n = str_len_c(kinds[i]), same = 0u;
             while (same < n && state_s[same] == kinds[i][same]) same++;
-            if (same == n) { button_look_of.check = i + 1; base = state_s + n; }
+            if (same == n) { button_look_of.check = i; base = state_s + n; }
         }
         if (*base && !str_eq_c(base, "Normal") && !str_eq_c(base, "PointerOver") && !str_eq_c(base, "Pressed") && !str_eq_c(base, "Disabled")) return 3;
         button_look_of.kind = kind;
@@ -1992,6 +2060,8 @@ static int emit_control_file(HANDLE out) {
         } else if (!str_eq_c(state_s, "Closed")) {
             return 3;
         }
+    } else if (str_eq_c(kind, "CheckMark")) {
+        if (!draw_mark_shot(mark_way, mark_ms, &s, &pal, alloc)) return 3;
     } else if (str_eq_c(kind, "CheckBox")) {
         im_button_state state = IM_REST;
         if (str_eq_c(state_s, "PointerOver")) state = IM_HOVER;

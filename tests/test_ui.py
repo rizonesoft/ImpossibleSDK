@@ -11120,6 +11120,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--buttons", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --buttons: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--check-box", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --check-box: ok", page.stdout)
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--scroll", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --scroll: ok", page.stdout)
@@ -11555,6 +11558,20 @@ class ControlsContractTests(unittest.TestCase):
         self.assertTrue(reads(button, peer, "IM_BUTTON_INVENTORY_ID"))
         for lost in ("NULL", "peer_kinds[btn->kind].class_name"):  # the class still comes from the table
             self.assertFalse(reads(button, peer.replace("peer_kinds[btn->kind].inventory_id", lost), "IM_BUTTON_INVENTORY_ID"))
+
+    def test_a_control_that_is_made_of_another_is_audited_with_it(self):
+        """A check box begins with a button and gives it its input. The input of a button counts for no control that only looks so."""
+        import check_control
+        header, code = ((ROOT / "ui/controls" / ("check_box" + end)).read_text(encoding="utf-8") for end in (".h", ".c"))
+        base, base_h, base_c = check_control._made_of(ROOT, "check_box", header, code)
+        self.assertEqual(base, "button")
+        self.assertIn("IM_TOUCH_MIN_DIP", base_h)
+        self.assertIn("im_button_handle_event", base_c)
+        for what, h, c in (("its input goes nowhere", header, code.replace("im_button_handle_event", "ignore")), ("a button is not its first member", header.replace("    im_button button;", "    int first;\n    im_button button;"), code),
+                           ("it begins with no control", header.replace("im_button button;", "im_rect button;"), code)):
+            with self.subTest(what):
+                self.assertNotEqual((h, c), (header, code))
+                self.assertEqual(check_control._made_of(ROOT, "check_box", h, c), ("", "", ""))
 
     def test_only_what_a_fault_touches_is_compiled_again(self):
         sys.path.insert(0, str(ROOT))

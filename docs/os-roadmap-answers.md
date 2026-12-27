@@ -1,9 +1,18 @@
 # OS Roadmap Answers and Section Mapping
 
-Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
+Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §1, §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.
 
 ## Detailed Answers
 
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::1::1fa4cfa7` -> `D05 T01 §7` [test]: ui/controls/check_box.h has a type of its own, im_check_box, that begins with an im_button. samples/gallery/check_box.c and tests/fixtures/check_box.c use it.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::2::d3733935` -> `D05 T01 §7` [test]: im_check_box keeps the label, the state and the callback of its button and has three states where the program allows them. tests/fixtures/check_box.c holds each.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::3::371bb1f7` -> `D05 T01 §7` [test]: im_check_box_init and im_check_box_set_label make one with the program's own memory. A label that is not UTF-8 is refused and the one before it stays, in tests/fixtures/check_box.c.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::4::66e5e407` -> `D05 T01 §7` [test]: im_check_box_set_check and im_check_box_check. The same state again tells nothing, in tests/fixtures/check_box.c.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::5::67b8ef18` -> `D05 T01 §7` [test]: tests/check_box_window.py compares all 12 states with real WinUI in dark, light and contrast at 100, 150, 200 and 300 percent. The fills and the mark are WinUI's: turning on takes 19 frames, and nothing fades.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::6::5326bfc7` -> `D05 T01 §7` [test]: ui/engine.h draws the two rings for every control. tests/check_box_window.py compares them around a check box.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::7::cd13ac0d` -> `D05 T01 §7` [test]: tests/fixtures/check_box.c presses the box, the label and the room beside it, and just outside of each edge. The state changes first, then the click is told, as in WinUI.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::8::98f35066` -> `D05 T01 §7` [reason]: src/desktop/controls.c is Impossible OS code. Here a control lives in the program's memory, so no slot is lost, and tests/fixtures/button_kinds.c holds that a click comes as the pointer is let go and that no label is no fault.
+- `08-graphics-ui-TODO-05-widget-library-core.md::S1::9::cdd20ea3` -> `D05 T01 §7` [reason]: A commit message of the OS repository. The SDK's own section carries its own.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::1::93158be3` -> `D01 T01 §14` [test]: tools/check_control.py rejects raw hex colour literals in ui/controls/*.c; tested by planted fault in tests/test_ui.py.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::2::6418bfa5` -> `D01 T01 §14` [reason]: CTRL_COLOR_* belonged to the legacy OS widget header; SDK controls use compiled WinUI theme tokens from D01 T01 §2/§14.
 - `08-graphics-ui-TODO-05-widget-library-core.md::S7::3::f826c719` -> `D01 T01 §14` [test]: All SDK controls draw from im_theme tokens (D01 T01 §14) checked by tools/check_control.py and live theme captures.

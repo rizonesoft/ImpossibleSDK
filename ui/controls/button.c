@@ -1,5 +1,5 @@
 /* Impossible UI: the button in its four kinds. Portable. The sources it is ported from are named in button.h. */
-#include "controls/button.h"
+#include "button_internal.h"
 #include "command.h"
 #include "layer.h"
 #include "text.h"
@@ -120,17 +120,27 @@ void im_draw_button_for_node(im_surface *surface, const struct im_node *node, co
 static im_engine_template_id template_of(const im_button *btn) {
     if (btn->kind == IM_BUTTON_KIND_TOGGLE) return IM_ENGINE_TEMPLATE_TOGGLE_BUTTON;
     if (btn->kind == IM_BUTTON_KIND_HYPERLINK) return IM_ENGINE_TEMPLATE_HYPERLINK_BUTTON;
+    if (btn->kind == IM_BUTTON_KIND_CHECK) return IM_ENGINE_TEMPLATE_CHECK_BOX;
     if (btn->style == IM_BUTTON && btn->drawn_as_default) return IM_ENGINE_TEMPLATE_BUTTON_ACCENT;
     if (btn->style == IM_BUTTON && btn->kind == IM_BUTTON_KIND_REPEAT) return IM_ENGINE_TEMPLATE_REPEAT_BUTTON;
     return style_to_template(btn->style);
 }
 
+/* The kinds that are on or off. */
+static bool has_check(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_TOGGLE || btn->kind == IM_BUTTON_KIND_CHECK; }
+
 static const char *visual_state_name(const im_button *btn) {
+    static const char *const box[3][4] = {
+        { "UncheckedNormal", "UncheckedPointerOver", "UncheckedPressed", "UncheckedDisabled" },
+        { "CheckedNormal", "CheckedPointerOver", "CheckedPressed", "CheckedDisabled" },
+        { "IndeterminateNormal", "IndeterminatePointerOver", "IndeterminatePressed", "IndeterminateDisabled" }
+    };
     static const char *const checked[2][4] = {
         { "Checked", "CheckedPointerOver", "CheckedPressed", "CheckedDisabled" },
         { "Indeterminate", "IndeterminatePointerOver", "IndeterminatePressed", "IndeterminateDisabled" }
     };
     im_button_state state = im_button_visual_state(btn);
+    if (btn->kind == IM_BUTTON_KIND_CHECK) return box[btn->check][state];
     if (btn->kind == IM_BUTTON_KIND_TOGGLE && btn->check != IM_BUTTON_OFF) {
         return checked[btn->check == IM_BUTTON_INDETERMINATE][state];
     }
@@ -141,6 +151,7 @@ static bool sync_visual_state(im_button *btn, uint32_t now_ms) {
     const char *name = visual_state_name(btn);
     if (name == btn->shown_state) return false;
     btn->shown_state = name;
+    if (btn->maker) btn->maker->shown(btn, now_ms);
     return im_engine_states_go_to(&btn->sm, name, now_ms);
 }
 
@@ -159,19 +170,13 @@ static void take_template(im_button *btn) {
 
 static void tell_peer_kind(im_button *btn);
 
-/* A callback may destroy the button: what the caller holds of it is then gone, and leave() says so. */
-typedef struct btn_guard {
-    bool destroyed;
-    bool *outer;
-} btn_guard;
-
-static void enter(im_button *btn, btn_guard *g) {
+void im_button_enter(im_button *btn, im_button_guard *g) {
     g->destroyed = false;
     g->outer = btn->in_callback_destroyed;
     btn->in_callback_destroyed = &g->destroyed;
 }
 
-static bool leave(im_button *btn, btn_guard *g) {
+bool im_button_leave(im_button *btn, im_button_guard *g) {
     if (g->destroyed) {
         if (g->outer) *g->outer = true;
         return false;
@@ -202,7 +207,7 @@ static size_t text_length(const char *s) {
 }
 
 /* The text and the symbol that the button shows: the program's own, or the command's. */
-static const char *shown_label(const im_button *btn, size_t *len) {
+const char *im_button_shown_label(const im_button *btn, size_t *len) {
     if (btn->label || !btn->command) {
         *len = btn->label_len;
         return btn->label;
@@ -219,7 +224,7 @@ static im_icon_id shown_icon(const im_button *btn) {
 static void tell_peer_text(im_button *btn) {
     if (!has_peer(btn)) return;
     size_t len = 0u;
-    const char *label = shown_label(btn, &len);
+    const char *label = im_button_shown_label(btn, &len);
     (void)im_peer_set_content(btn->peer_tree, btn->peer_id, label && len ? label : "", len); /* no length means a text that ends itself */
 }
 
@@ -264,14 +269,13 @@ static void enabled_changed(im_button *btn, uint32_t now_ms) {
     tell_peer_enabled(btn);
 }
 
-/* Set the state, then tell it. Returns false when the program destroyed the button. */
-static bool change_check(im_button *btn, im_button_check check, uint32_t now_ms, bool by_peer) {
+bool im_button_change_check(im_button *btn, im_button_check check, uint32_t now_ms, bool by_peer) {
     im_button_check old = btn->check;
-    if (btn->kind != IM_BUTTON_KIND_TOGGLE || old == check) return true;
+    if (!has_check(btn) || old == check) return true;
     btn->check = check;
     (void)sync_visual_state(btn, now_ms);
-    btn_guard g;
-    enter(btn, &g);
+    im_button_guard g;
+    im_button_enter(btn, &g);
     if (btn->command && btn->command->checkable) im_command_set_checked(btn->command, check == IM_BUTTON_ON);
     if (!g.destroyed && btn->check == check && btn->on_checked) btn->on_checked(btn, check, btn->on_checked_ctx);
     if (!g.destroyed && btn->check == check && !by_peer && has_peer(btn)) {
@@ -285,10 +289,15 @@ static bool change_check(im_button *btn, im_button_check check, uint32_t now_ms,
         ev.new_int = states[check];
         (void)im_peer_raise_event(btn->peer_tree, &ev);
     }
-    return leave(btn, &g);
+    return im_button_leave(btn, &g);
+}
+
+static bool change_check(im_button *btn, im_button_check check, uint32_t now_ms, bool by_peer) {
+    return btn->maker ? btn->maker->change(btn, check, now_ms, by_peer) : im_button_change_check(btn, check, now_ms, by_peer);
 }
 
 static im_button_check next_check(const im_button *btn) {
+    if (btn->maker) return btn->maker->next(btn);
     if (btn->check == IM_BUTTON_OFF) return IM_BUTTON_ON;
     return btn->check == IM_BUTTON_ON && btn->three_state ? IM_BUTTON_INDETERMINATE : IM_BUTTON_OFF;
 }
@@ -298,10 +307,10 @@ static im_button_check next_check(const im_button *btn) {
    against a second one. What is to stop is the command, or the address.
    Returns false when the program destroyed the button. */
 static bool fire_click(im_button *btn, uint32_t now_ms, bool by_peer) {
-    if (btn->kind == IM_BUTTON_KIND_TOGGLE && !change_check(btn, next_check(btn), now_ms, by_peer)) return false;
-    btn_guard g;
-    enter(btn, &g);
-    if (!by_peer && btn->kind != IM_BUTTON_KIND_TOGGLE && has_peer(btn)) {
+    if (has_check(btn) && !change_check(btn, next_check(btn), now_ms, by_peer)) return false;
+    im_button_guard g;
+    im_button_enter(btn, &g);
+    if (!by_peer && !has_check(btn) && has_peer(btn)) {
         im_peer_event ev;
         for (size_t i = 0u; i < sizeof(ev); i++) ((unsigned char *)&ev)[i] = 0u;
         ev.kind = IM_PEER_EVENT_INVOKE;
@@ -318,7 +327,7 @@ static bool fire_click(im_button *btn, uint32_t now_ms, bool by_peer) {
             if (!g.destroyed) btn->open_result = opened ? IM_BUTTON_OPENED : IM_BUTTON_OPEN_REFUSED;
         }
     }
-    return leave(btn, &g);
+    return im_button_leave(btn, &g);
 }
 
 void im_button_init(im_button *btn, im_button_style style, const im_palette *palette) {
@@ -329,7 +338,7 @@ void im_button_init_kind(im_button *btn, im_button_kind kind, im_button_style st
     if (!btn) return;
     for (size_t i = 0; i < sizeof(*btn); i++) ((uint8_t *)btn)[i] = 0u;
     btn->style = style;
-    if ((unsigned)kind > IM_BUTTON_KIND_HYPERLINK) kind = IM_BUTTON_KIND_STANDARD;
+    if ((unsigned)kind > IM_BUTTON_KIND_CHECK) kind = IM_BUTTON_KIND_STANDARD;
     btn->kind = kind;
     btn->click_mode = kind == IM_BUTTON_KIND_REPEAT ? IM_CLICK_PRESS : IM_CLICK_RELEASE;
     btn->is_enabled = true;
@@ -406,6 +415,7 @@ void im_button_destroy(im_button *btn) {
     if (!btn) return;
     if (btn->in_callback_destroyed) {
         *btn->in_callback_destroyed = true;
+        btn->in_callback_destroyed = NULL; /* the page that closes later destroys it once more */
     }
     btn->pointer_over = false;
     end_press(btn);
@@ -528,8 +538,8 @@ void im_button_set_check(im_button *btn, im_button_check check, uint32_t now_ms)
 static void on_command(im_command *command, uint32_t changed, IM_CONTEXT void *ctx) {
     im_button *btn = (im_button *)ctx;
     if (!btn || btn->command != command) return;
-    btn_guard g;
-    enter(btn, &g);
+    im_button_guard g;
+    im_button_enter(btn, &g);
     if (changed & IM_CMD_CHANGED_DESTROYED) {
         btn->command = NULL;
         btn->command_observer = 0u;
@@ -553,7 +563,7 @@ static void on_command(im_command *command, uint32_t changed, IM_CONTEXT void *c
         }
     }
     if (!g.destroyed && (changed & (IM_CMD_CHANGED_LABEL | IM_CMD_CHANGED_DESTROYED))) tell_peer_text(btn);
-    (void)leave(btn, &g);
+    (void)im_button_leave(btn, &g);
 }
 
 bool im_button_set_command(im_button *btn, im_command *command, IM_CONTEXT void *param, uint32_t now_ms) {
@@ -567,8 +577,8 @@ bool im_button_set_command(im_button *btn, im_command *command, IM_CONTEXT void 
     btn->command = command;
     btn->command_observer = observer;
     btn->command_param = param;
-    btn_guard g;
-    enter(btn, &g);
+    im_button_guard g;
+    im_button_enter(btn, &g);
     bool can_run = !command || im_command_can_execute(command, param);
     if (!g.destroyed && btn->command == command) {
         btn->command_can_run = can_run;
@@ -582,7 +592,7 @@ bool im_button_set_command(im_button *btn, im_command *command, IM_CONTEXT void 
             (void)change_check(btn, command->checked ? IM_BUTTON_ON : IM_BUTTON_OFF, now_ms, false);
         }
     }
-    (void)leave(btn, &g);
+    (void)im_button_leave(btn, &g);
     return true;
 }
 
@@ -642,9 +652,14 @@ bool im_button_set_hover(im_button *btn, bool hovered, uint32_t now_ms) {
     return changed;
 }
 
+/* A check box leaves Enter to the default button (CheckBox::Initialize). */
+static bool key_presses(const im_button *btn, uint32_t key) {
+    return key == IM_VK_SPACE || (key == IM_VK_RETURN && btn->kind != IM_BUTTON_KIND_CHECK);
+}
+
 static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, bool *out_repaint) {
     if (btn->click_mode == IM_CLICK_HOVER) return false;
-    if (ev->key == IM_VK_SPACE || ev->key == IM_VK_RETURN) {
+    if (key_presses(btn, ev->key)) {
         if (ev->key_repeat && btn->key_cancelled) return true;
         btn->key_cancelled = false;
     }
@@ -652,7 +667,7 @@ static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, 
         btn->repeat_by_key = true;
         update_repeat(btn, now_ms);
     }
-    if (ev->key != IM_VK_SPACE && ev->key != IM_VK_RETURN) {
+    if (!key_presses(btn, ev->key)) {
         if (!btn->key_pressed) return false;
         btn->pressed = false;
         btn->key_pressed = false;
@@ -673,7 +688,7 @@ static bool key_down(im_button *btn, const im_input_event *ev, uint32_t now_ms, 
 }
 
 static bool key_up(im_button *btn, const im_input_event *ev, uint32_t now_ms, bool *out_repaint) {
-    if (btn->click_mode == IM_CLICK_HOVER || (ev->key != IM_VK_SPACE && ev->key != IM_VK_RETURN)) return false;
+    if (btn->click_mode == IM_CLICK_HOVER || !key_presses(btn, ev->key)) return false;
     bool ours = btn->key_pressed;
     btn->key_pressed = false;
     if (!btn->pointer_pressed) {
@@ -720,10 +735,10 @@ static bool on_pointer(im_button *btn, const im_input_event *ev, im_rect bounds,
         im_button_state before = im_button_visual_state(btn);
         /* RepeatButton::OnPointerMoved does nothing: such a button stays pressed while its pointer is down. */
         if (ours && !btn->key_pressed && btn->kind != IM_BUTTON_KIND_REPEAT) btn->pressed = inside;
-        btn_guard g;
-        enter(btn, &g);
+        im_button_guard g;
+        im_button_enter(btn, &g);
         (void)set_over(btn, inside, now_ms);
-        if (!leave(btn, &g)) return true;
+        if (!im_button_leave(btn, &g)) return true;
         (void)sync_visual_state(btn, now_ms);
         if (out_repaint) *out_repaint = before != im_button_visual_state(btn);
         return ours;
@@ -731,12 +746,12 @@ static bool on_pointer(im_button *btn, const im_input_event *ev, im_rect bounds,
 
     case IM_INPUT_POINTER_DOWN: {
         if (!inside || btn->pointer_pressed || (ev->device == IM_DEVICE_PEN && !on_pen(ev))) return false;
-        btn_guard g;
-        enter(btn, &g);
+        im_button_guard g;
+        im_button_enter(btn, &g);
         if (set_over(btn, true, now_ms) && btn->click_mode != IM_CLICK_HOVER && focus && btn->node) {
             (void)im_engine_focus_set(focus, btn->node, IM_FOCUS_POINTER);
         }
-        if (!leave(btn, &g)) return true;
+        if (!im_button_leave(btn, &g)) return true;
         if (btn->click_mode == IM_CLICK_HOVER || !im_button_is_enabled(btn)) return false;
         btn->pointer_pressed = true;
         btn->pressed = true;
@@ -854,7 +869,7 @@ static void draw_text(const im_button *btn, im_surface *surface, im_allocator al
 /* The symbol and the label in the middle of the button, the symbol first in reading order. */
 static void draw_content(const im_button *btn, im_surface *surface, im_rect bounds, im_allocator alloc, uint32_t now_ms) {
     size_t len = 0u;
-    const char *label = shown_label(btn, &len);
+    const char *label = im_button_shown_label(btn, &len);
     im_icon_id icon = shown_icon(btn);
     bool has_text = btn->font && label && len > 0u, has_icon = icon != IM_ICON_NONE;
     if (!has_text && !has_icon) return;
@@ -984,9 +999,10 @@ static const struct { const char *inventory_id, *class_name; } peer_kinds[] = {
     { IM_BUTTON_INVENTORY_ID, "Button" },
     { IM_REPEAT_BUTTON_INVENTORY_ID, "RepeatButton" },
     { IM_TOGGLE_BUTTON_INVENTORY_ID, "ToggleButton" },
-    { IM_HYPERLINK_BUTTON_INVENTORY_ID, "Hyperlink" }
+    { IM_HYPERLINK_BUTTON_INVENTORY_ID, "Hyperlink" },
+    { IM_CHECK_BOX_INVENTORY_ID, "CheckBox" }
 };
-static uint32_t peer_patterns(const im_button *btn) { return btn->kind == IM_BUTTON_KIND_TOGGLE ? IM_PAT_TOGGLE : IM_PAT_INVOKE; }
+static uint32_t peer_patterns(const im_button *btn) { return has_check(btn) ? IM_PAT_TOGGLE : IM_PAT_INVOKE; }
 
 /* Only im_button_set_repeat gives a button another kind, and both of its kinds are buttons. */
 static void tell_peer_kind(im_button *btn) {
@@ -1012,7 +1028,7 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
     }
     im_peer_desc desc;
     for (size_t i = 0u; i < sizeof(desc); i++) ((unsigned char *)&desc)[i] = 0u;
-    desc.role = btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : IM_ROLE_BUTTON;
+    desc.role = btn->kind == IM_BUTTON_KIND_HYPERLINK ? IM_ROLE_HYPERLINK : btn->kind == IM_BUTTON_KIND_CHECK ? IM_ROLE_CHECKBOX : IM_ROLE_BUTTON;
     desc.state_flags = IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | IM_PEER_STATE_KEYBOARD_FOCUSABLE |
                        (btn->is_enabled && btn->command_can_run ? IM_PEER_STATE_ENABLED : 0u);
     desc.ui_node = btn->node;
@@ -1020,7 +1036,7 @@ im_peer_result im_button_create_peer(im_button *btn, im_peer_tree *tree, im_peer
     desc.class_name = peer_kinds[btn->kind].class_name;
     desc.explicit_name = btn->name;
     size_t len = 0u;
-    const char *label = shown_label(btn, &len);
+    const char *label = im_button_shown_label(btn, &len);
     if (label && len > 0u) {
         desc.content_text = label;
         desc.content_text_len = len;

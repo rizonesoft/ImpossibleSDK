@@ -30,7 +30,7 @@ int im_main(void) {
 
 The button draws its ground and border, without text yet. [Controls](site:controls.html) says what is planned.
 
-For a two-state CheckBox indicator, call `im_draw_check_box` from `ui/button.h` with the same device-space bounds and button state, the checked and right-to-left flags, and an allocator for the checkmark. The box sits at the leading edge of the bounds. The theme supplies its dimensions and the colours of the fill, stroke and mark.
+For a check box that the user works with, use the control in [Check boxes](site:check-box.html). For its picture alone, two-state, call `im_draw_check_box` from `ui/button.h` with the same device-space bounds and button state, the checked and right-to-left flags, and an allocator for the checkmark. The box sits at the leading edge of the bounds. The theme supplies its dimensions and the colours of the fill, stroke and mark.
 
 ## What are the numbers?
 

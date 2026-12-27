@@ -74,6 +74,8 @@ A command of `ui/command.h` gives a button its label, its symbol and whether it 
 
 Call `im_button_step_repeat` from your tick, and `im_button_next_delay_ms` for the time until the next one. The `live` job holds the kinds against real WinUI in every state and theme, with the same mouse, keys, finger and pen (`reference/cases/buttons.json`). In a contrast theme the text stands on a plate of the window's colour, as Windows draws it, so that it can be read on a checked button too.
 
+A check box is a button of its own kind, with its own page: [Check boxes](site:check-box.html).
+
 ## How are corners smoothed?
 
 Corner clamping follows WinUI's `CGeometryBuilder::CalculateRoundedCornersRectangle`, which partitions adjacent corner radii proportionally along each shared edge. Each quarter-circle arc is represented as a cubic Bezier (`kappa = 4*(sqrt(2)-1)/3`) and flattened in 16.16 fixed point into `N = 2^k` chords by Wang's formula at Direct2D's `0.25` px flattening tolerance (`N = 2` up to 2.9 px, `N = 4` up to 11.6 px, `N = 8` up to 46.4 px, `N = 16` up to 185.6 px, scaling up to `N = 256` for signed 16.16 radii under 32,768 px). The remaining difference on probe corners comes from Direct2D's GPU per-primitive triangle antialiasing, which varies by 8 to 24 of 255 across the four corners of a symmetric probe (4-way reflection floor of 4 to 12). On accent buttons, the measured corner limit of 14 of 255 stands on horizontal and vertical reflection symmetry (not diagonal symmetry).

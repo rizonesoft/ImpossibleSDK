@@ -145,6 +145,18 @@ def _gives_inventory_id(c_clean: str, body: str, name: str) -> bool:
     return any(re.search(rf"\b{re.escape(name)}\b", held) and re.search(rf"\binventory_id\s*=\s*{re.escape(table)}\s*\[[^;,]*\]\s*\.\s*inventory_id\b", body) for table, held in tables)
 
 
+def _made_of(root: pathlib.Path, name: str, h_clean: str, c_clean: str) -> tuple[str, str, str]:
+    """The control that this one is made of, with its header and its code: the first member of its struct, whose handler and peer it calls."""
+    m = re.search(rf"\btypedef\s+struct\s+im_{re.escape(name)}\s*\{{\s*im_(\w+)\s+\w+\s*;", h_clean)
+    base = m.group(1) if m else ""
+    paths = [root / "ui" / "controls" / f"{base}.{end}" for end in "hc"]
+    if not base or not all(p.is_file() for p in paths):
+        return "", "", ""
+    if not re.search(rf"\bim_{base}_handle_event\s*\(", c_clean):
+        return "", "", ""
+    return base, *(strip_c_comments(p.read_text(encoding="utf-8")) for p in paths)
+
+
 def find_c_func_body(c_clean: str, pattern: str) -> str | None:
     # Allow callback declarators without consuming a prototype or the next body.
     params = r"(?:[^();{}]|\([^();{}]*\))*"
@@ -664,6 +676,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
         t_text, name, test_path=test_path, root=root
     )
 
+    base, base_h, base_c = _made_of(root, name, h_clean, c_clean)
     upper = name.upper()
     # 1. template (compiler-backed discoverable non-skipped registry test + no raw hex color literals in .h or .c)
     if not c_path.is_file() or not h_path.is_file():
@@ -710,31 +723,34 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
         failures.append(("states", f"{detail}"))
 
     # 3. keyboard
-    kb_body = find_c_func_body(c_clean, r"(?:im_key_[A-Za-z0-9_]+|on_key)")
-    if not _is_nonempty_body(kb_body) and not re.search(r"\bIM_EVENT_KEY[A-Za-z0-9_]*\b", c_clean):
+    takes = c_clean + base_c  # a control that is made of another gives its input there
+    kb_body = find_c_func_body(takes, r"(?:im_key_[A-Za-z0-9_]+|on_key)")
+    if not _is_nonempty_body(kb_body) and not re.search(r"\bIM_EVENT_KEY[A-Za-z0-9_]*\b", takes):
         failures.append(("keyboard", f"ui/controls/{name}.c missing non-empty keyboard handler"))
 
     # 4. pointer
-    ptr_body = find_c_func_body(c_clean, r"(?:im_pointer_[A-Za-z0-9_]+|on_pointer)")
-    if not _is_nonempty_body(ptr_body) and not re.search(r"\bIM_EVENT_POINTER[A-Za-z0-9_]*\b", c_clean):
+    ptr_body = find_c_func_body(takes, r"(?:im_pointer_[A-Za-z0-9_]+|on_pointer)")
+    if not _is_nonempty_body(ptr_body) and not re.search(r"\bIM_EVENT_POINTER[A-Za-z0-9_]*\b", takes):
         failures.append(("pointer", f"ui/controls/{name}.c missing non-empty pointer handler"))
 
     # 5. touch (>= 40 DIP evaluated integer expression from stripped header + non-empty touch handler)
-    touch_min_m = re.search(r"#\s*define\s+IM_TOUCH_MIN_DIP[ \t]+([^\n]+)", h_clean)
+    touch_min_m = re.search(r"#\s*define\s+IM_TOUCH_MIN_DIP[ \t]+([^\n]+)", h_clean + base_h)
     touch_val = _eval_int_macro(touch_min_m.group(1)) if touch_min_m else None
     touch_ok = touch_val is not None and touch_val >= 40
-    touch_body = find_c_func_body(c_clean, r"on_touch")
-    if not touch_ok or not (_is_nonempty_body(touch_body) or re.search(r"\bIM_POINTER_TOUCH\b", c_clean)):
+    touch_body = find_c_func_body(takes, r"on_touch")
+    if not touch_ok or not (_is_nonempty_body(touch_body) or re.search(r"\bIM_POINTER_TOUCH\b", takes)):
         failures.append(("touch", f"ui/controls/{name}.{{h,c}} missing active IM_TOUCH_MIN_DIP >= 40 (got {touch_val!r}) or non-empty touch handler"))
 
     # 6. pen
-    pen_body = find_c_func_body(c_clean, r"on_pen")
-    if not _is_nonempty_body(pen_body) and not re.search(r"\bIM_POINTER_PEN\b", c_clean):
+    pen_body = find_c_func_body(takes, r"on_pen")
+    if not _is_nonempty_body(pen_body) and not re.search(r"\bIM_POINTER_PEN\b", takes):
         failures.append(("pen", f"ui/controls/{name}.c missing non-empty pen handler"))
 
     # 7. automation (control-specific IM_<UPPER>_INVENTORY_ID + real im_<name>_create_peer calling im_peer_create)
-    inv_id_match = re.search(rf'#\s*define\s+IM_{re.escape(upper)}_INVENTORY_ID\s+"([^"]+)"', h_clean)
+    inv_id_match = re.search(rf'#\s*define\s+IM_{re.escape(upper)}_INVENTORY_ID\s+"([^"]+)"', h_clean + base_h)
     peer_fn = find_c_func_body(c_clean, rf"im_{re.escape(name)}_create_peer")
+    if base and re.search(rf"\bim_{base}_create_peer\s*\(", peer_fn or ""):
+        peer_fn = find_c_func_body(base_c, rf"im_{base}_create_peer")
     phase1_roles = {
         "button": "IM_ROLE_BUTTON",
         "toggle": "IM_ROLE_TOGGLESWITCH",
@@ -752,7 +768,7 @@ def check_control(root: pathlib.Path, name: str) -> list[tuple[str, str]]:
         _is_nonempty_body(peer_fn)
         and bool(re.search(r"\bim_peer_create\s*\(", peer_fn or ""))
         and role_ok
-        and _gives_inventory_id(c_clean, peer_fn, f"IM_{upper}_INVENTORY_ID")
+        and _gives_inventory_id(takes, peer_fn, f"IM_{upper}_INVENTORY_ID")
     )
     if not inv_id_match or not has_peer:
         failures.append(("automation", f"missing active IM_{upper}_INVENTORY_ID in .h or real im_{name}_create_peer calling im_peer_create in .c"))

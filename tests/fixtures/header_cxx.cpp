@@ -45,6 +45,7 @@
 #include "clip.h"
 #include "command.h"
 #include "controls/button.h"
+#include "controls/check_box.h"
 #include "content_dialog_internal.h"
 #include "controls/content_dialog.h"
 #include "controls/info_badge.h"
