@@ -1,6 +1,11 @@
 """Heavy work takes a place in the computer's shared queue, once."""
+import argparse
+import contextlib
+import functools
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import app_build
 import workers
 
 
@@ -55,6 +61,96 @@ class Queue(unittest.TestCase):
                 self.assertTrue(asked[0].endswith(" ".join(["-B", *map(str, tool)])), asked[0])  # the whole command, as it was given
                 done, asked = self.run_it(tool[0], "--help")
                 self.assertEqual((done.returncode, asked), (0, []))
+
+    def program(self, *files):
+        program = self.queue.parent / "Program"
+        for file in files:
+            (program / "tests" / file).parent.mkdir(parents=True, exist_ok=True)
+            (program / "tests" / file).write_text("", encoding="utf-8")
+        return program
+
+    def test_a_long_suite_never_holds_one_place(self):
+        """The build asks for a place without the tests. Inside of a place the same command is refused, before anything is built, with those to give instead."""
+        program = self.program("test_1.py", "test_2.py")
+        whole = [ROOT / "tools/app_build.py", program, "--any-sdk"]
+        done, asked = self.run_it(*whole)
+        self.assertEqual((done.returncode, len(asked)), (7, 1), done.stdout + done.stderr)
+        self.assertTrue(asked[0].endswith("--any-sdk --no-test"), asked)
+        done, asked = self.run_it(*whole, BOSUN_SLOT="1")
+        self.assertEqual((done.returncode, asked), (1, []))
+        said = [line.split(" --any-sdk", 1)[1] for line in done.stderr.splitlines() if line.startswith("    bosun run -- ") and f"{ROOT / 'tools/app_build.py'} {program} --any-sdk" in line]
+        self.assertEqual(said, [" --no-test", " --test-file test_1.py", " --test-file test_2.py", " --after-tests"])
+        self.queue.rename(self.queue.with_name("away"))  # a place whose own program is not to be found is still one
+        done, asked = self.run_it(*whole, BOSUN_SLOT="1", PATH=str(self.queue.parent))
+        self.queue.with_name("away").rename(self.queue)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("would hold one place", done.stderr)
+        self.assertEqual(app_build._typed(["C:\\Program Files\\python.exe", "R&D's", "-B"], windows=True), "& 'C:\\Program Files\\python.exe' 'R&D''s' -B")
+        (program / "sdk.json").write_text(json.dumps({"commit": "1" * 40}), encoding="utf-8")
+        for given, kept in (([], "1" * 40), (["--pin", "2" * 40], "2" * 40)):  # and all of them name one SDK
+            done, asked = self.run_it(ROOT / "tools/app_build.py", program, *given, BOSUN_SLOT="1")
+            self.assertEqual(done.stderr.count(f" --pin {kept} --"), 4, done.stderr)
+        for part in (["--no-test"], ["--test-file", "test_1.py"], ["--after-tests"], ["--in-one-place", "a release"]):
+            with self.subTest(part):  # each asks for its own
+                done, asked = self.run_it(*whole, *part)
+                self.assertEqual((done.returncode, len(asked)), (7, 1), done.stderr)
+                self.assertTrue(asked[0].endswith(" ".join(part)), asked)
+        done, asked = self.run_it(*whole, "--in-one-place", " ")
+        self.assertEqual((done.returncode, asked), (1, []))
+        (program / "tests/test_2.py").unlink()
+        done, asked = self.run_it(*whole)
+        self.assertEqual((done.returncode, [one.endswith("--any-sdk") for one in asked]), (7, [True]))  # one test file stays with its build
+
+    def test_a_program_with_an_older_sdk_is_split_too(self):
+        """The pinned copy knows no short places: this one hands them out, and asks it for the build and for what it measures alone."""
+        program, sdk = self.program("test_1.py", "test_2.py"), self.queue.parent / "sdk"
+        (sdk / "tools").mkdir(parents=True)
+        log = self.queue.parent / "old"
+        (sdk / "tools/app_build.py").write_text(f"import sys\nif __name__ == '__main__':\n    open({str(log)!r}, 'a').write(' '.join(sys.argv[2:]) + chr(10))\n    '--only-limits' == \"--only-limits\"\n"
+                                                f"def hold_pages(program, out):\n    open({str(log)!r}, 'a').write('pages' + chr(10))\n", encoding="utf-8")
+        app_build.after_tests(program, program / "build", sdk)
+        self.assertEqual(log.read_text(encoding="utf-8").splitlines(), [f"--any-sdk --out {program / 'build'} --only-limits", "pages"])
+        with mock.patch.object(app_build, "pinned", return_value="0" * 40), mock.patch.object(app_build, "sdk_at", return_value=sdk), mock.patch.object(app_build.workers, "has_a_queue", return_value=True), \
+                mock.patch.dict(os.environ, BOSUN_SLOT=""), mock.patch.object(sys, "argv", ["app_build.py", str(program)]), mock.patch.object(app_build, "in_short_places", return_value=0) as split:
+            self.assertEqual(app_build.main(), 0)
+            self.assertEqual(split.call_args.args[2:4], (sdk, ["test_1.py", "test_2.py"]))
+            with mock.patch.dict(os.environ, BOSUN_SLOT="1"), self.assertRaisesRegex(SystemExit, "would hold one place"):
+                app_build.main()
+
+    def test_every_test_that_a_whole_run_finds_has_a_part(self):
+        program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_1.py", "data/test_not_a_package.py", "helper.py", "test-not-a-name.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "says/test_3.py")
+        (program / "tests/own/__init__.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
+        (program / "tests/says/__init__.py").write_text("def load_tests(loader, tests, pattern):\n    return tests\n", encoding="utf-8")
+        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "testOrders.py", "test_1.py"])
+        with mock.patch.object(app_build.fnmatch, "fnmatch", lambda name, pattern: name.lower().startswith("test")):  # as Windows compares names
+            (program / "tests/TestBig.PY").write_text("", encoding="utf-8")
+            self.assertIn("TestBig.PY", app_build.test_files(program))
+        (program / "tests/more/test_1.py").write_text("import os, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(os.environ['IMPOSSIBLE_BUILD'] + os.environ.get('IMPOSSIBLE_VISUAL_DUMP_RUN_ID', ''), 'otherone')\n", encoding="utf-8")
+        other = self.queue.parent / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, IMPOSSIBLE_VISUAL_DUMP="1"), mock.patch.object(app_build, "test_environment", lambda out, sdk: ({**os.environ, "IMPOSSIBLE_BUILD": out.name, "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "new"}, True)), \
+                mock.patch.object(app_build.subprocess, "run", functools.partial(subprocess.run, stderr=subprocess.DEVNULL)):
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 1)
+            (other / app_build.PICTURES).write_text("one", encoding="utf-8")  # the list that the build began
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 0)
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "own/__init__.py"), 0)
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "test_1.py"), app_build.NO_TESTS if sys.version_info >= (3, 12) else 0)  # and not the one of its name in the package
+
+    def test_a_test_file_that_fails_stops_no_other(self):
+        program = self.program("test_1.py", "test_2.py", "test_3.py")
+        args = argparse.Namespace(any_sdk=True, out=None, pin=None)
+        for bad, last in ((None, ["--after-tests"]), ("test_2.py", ["--test-file", "test_3.py"])):
+            asked = []
+
+            def run(command, **how):
+                asked.append([str(part) for part in command][5:])
+                return subprocess.CompletedProcess(command, 1 if bad in command else app_build.NO_TESTS if "test_1.py" in command else 0)
+            with self.subTest(bad), mock.patch.object(app_build.subprocess, "run", run), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(app_build.in_short_places(program, program / "build", ROOT, app_build.test_files(program), args), int(bad is not None))
+            self.assertEqual(asked[:4], [["--no-test"], *(["--test-file", f"test_{n}.py"] for n in (1, 2, 3))])
+            self.assertEqual(asked[-1], last)
+            self.assertEqual("test_2.py" in said.getvalue(), bad is not None)
 
     def test_limits_are_measured_without_a_place(self):
         done, asked = self.run_it(ROOT / "tools/app_build.py", "nowhere", "--any-sdk", "--only-limits")

@@ -498,7 +498,7 @@ im_peer_result im_info_badge_create_peer(im_info_badge *badge, im_peer_tree *tre
         return r;
     }
     im_peer_desc desc = {
-        .role = IM_ROLE_TEXT, .class_name = "TextBlock",
+        .role = IM_ROLE_TEXT, .class_name = "TextBlock", .automation_id = "ValueTextBlock",
         .inventory_id = IM_INFO_BADGE_INVENTORY_ID, .bounds = badge->bounds,
         .state_flags = peer_flags(badge),
         .content_text = badge->text, .content_text_len = badge->text_len,

@@ -92,8 +92,32 @@ static void show(im_scroll_view *ctl, uint32_t now_ms) {
     im_state_separator(ctl, false, now_ms);
 }
 
+/* As much of long content as the scroller has at a time. */
+#define PIECE ((im_fixed)(32000 * IM_ONE))
+
+static im_fixed fit(int64_t value) { return value > INT32_MAX ? INT32_MAX : value < -INT32_MAX ? -INT32_MAX : (im_fixed)value; }
+
+/* The scroller gets the piece of long content that begins at `piece`, or the nearest one that there is. What is seen and what is under way stay. */
+static void take_piece(im_scroll_view *ctl, int64_t piece) {
+    im_scroller *s = &ctl->scroller;
+    const int64_t last = ctl->long_h - PIECE;
+    piece = piece > last ? last : piece;
+    piece = piece < 0 ? 0 : piece;
+    if (piece != ctl->piece) im_scroller_rebase(s, IM_SCROLLER_Y, fit(ctl->piece - piece));
+    ctl->piece = piece;
+}
+
+/* Another piece before the end of this one comes into view. */
+static void follow_piece(im_scroll_view *ctl) {
+    const im_scroller_axis *y = &ctl->scroller.axis[IM_SCROLLER_Y];
+    const im_fixed room = PIECE - y->viewport;
+    if (ctl->long_h && ((y->offset < room / 4 && ctl->piece > 0) || (y->offset > room / 4 * 3 && ctl->piece < ctl->long_h - PIECE)))
+        take_piece(ctl, ctl->piece + y->offset - room / 2);
+}
+
 /* OnScrollPresenterViewChanged: whatever moves the view shows its bars. */
 static bool moved(im_scroll_view *ctl, bool did, uint32_t now_ms) {
+    follow_piece(ctl);
     if (did && ctl->auto_hide) show(ctl, now_ms);
     return did;
 }
@@ -192,14 +216,40 @@ static im_fixed within(im_fixed edge) {
 }
 
 void im_scroll_view_layout(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, im_fixed content_h, uint32_t now_ms) {
+    im_scroll_view_layout_long(ctl, bounds, content_w, content_h, now_ms);
+}
+
+void im_scroll_view_layout_long(im_scroll_view *ctl, im_rect bounds, im_fixed content_w, int64_t content_h, uint32_t now_ms) {
     if (!ctl) return;
+    ctl->long_h = content_h > INT32_MAX ? content_h : 0;
+    take_piece(ctl, ctl->piece);
+    if (ctl->long_h) content_h = PIECE;
     ctl->bounds = (im_rect){within(bounds.left), within(bounds.top), within(bounds.right), within(bounds.bottom)};
     im_rect place = im_scroll_view_viewport(ctl);
-    im_scroller_resize(&ctl->scroller, place.right - place.left, place.bottom - place.top, content_w, content_h);
+    im_scroller_resize(&ctl->scroller, place.right - place.left, place.bottom - place.top, content_w, (im_fixed)(content_h < 0 ? 0 : content_h));
+    follow_piece(ctl);
     if (!ctl->auto_hide) im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
     (void)im_engine_states_go_to(&ctl->sm, ctl->content_not_clipped ? "ContentNotClipped" : "ContentClipped", now_ms);
     if (has_peer(ctl)) (void)im_peer_set_bounds(ctl->peer_tree, ctl->peer_id, ctl->bounds);
+}
+
+int64_t im_scroll_view_at(const im_scroll_view *ctl) { return ctl ? ctl->piece + ctl->scroller.axis[IM_SCROLLER_Y].offset : 0; }
+
+int64_t im_scroll_view_content_h(const im_scroll_view *ctl) { return !ctl ? 0 : ctl->long_h ? ctl->long_h : ctl->scroller.axis[IM_SCROLLER_Y].extent; }
+
+bool im_scroll_view_stand(im_scroll_view *ctl, int64_t y, uint32_t now_ms) {
+    if (!ctl) return false;
+    im_scroller *s = &ctl->scroller;
+    if (ctl->long_h) {
+        const im_fixed place = s->axis[IM_SCROLLER_Y].viewport;
+        y = y > ctl->long_h - place ? ctl->long_h - place : y < 0 ? 0 : y;
+        if (y != im_scroll_view_at(ctl)) {
+            im_scroller_stop(s);
+            take_piece(ctl, y - (PIECE - place) / 2);
+        }
+    }
+    return im_scroll_view_scroll_to(ctl, s->axis[IM_SCROLLER_X].offset, fit(y - ctl->piece), IM_SCROLLER_PAST_POINTS, now_ms);
 }
 
 void im_scroll_view_origin(const im_scroll_view *ctl, im_fixed *out_x, im_fixed *out_y) {
@@ -269,6 +319,8 @@ static bool on_key(im_scroll_view *ctl, int32_t key, uint32_t now_ms) {
     case VK_END: way = IM_SCROLLER_END; break;
     default: return false;
     }
+    if (ctl->long_h && (way == IM_SCROLLER_HOME || way == IM_SCROLLER_END))
+        return ctl->scroller.enabled && ctl->scroller.axis[IM_SCROLLER_Y].enabled && im_scroll_view_stand(ctl, way == IM_SCROLLER_HOME ? 0 : ctl->long_h, now_ms);
     return moved(ctl, im_scroller_take_key(&ctl->scroller, way, now_ms), now_ms);
 }
 
@@ -490,10 +542,11 @@ static im_peer_result peer_get(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT v
     bool can[2];
     for (int i = 0; i < 2; i++) {
         const im_scroller_axis *a = &ctl->scroller.axis[i];
-        const im_fixed most = im_scroller_max(&ctl->scroller, i);
+        const bool all = i == IM_SCROLLER_Y && ctl->long_h;
+        const int64_t most = all ? ctl->long_h - a->viewport : im_scroller_max(&ctl->scroller, i);
         can[i] = most > 0;
-        percent[i] = can[i] ? percent_of(a->offset, most) : IM_FIXED_AUTO;
-        size[i] = can[i] ? percent_of(a->viewport, (int64_t)a->viewport + most) : HUNDRED;
+        percent[i] = can[i] ? percent_of(all ? im_scroll_view_at(ctl) : a->offset, most) : IM_FIXED_AUTO;
+        size[i] = can[i] ? percent_of(a->viewport, a->viewport + most) : HUNDRED;
     }
     *out = (im_peer_scroll_info){.horizontal_percent = percent[0], .vertical_percent = percent[1], .horizontal_view_size = size[0],
                                  .vertical_view_size = size[1], .horizontally_scrollable = can[0], .vertically_scrollable = can[1]};
@@ -523,6 +576,7 @@ static im_peer_result peer_scroll(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     const im_fixed dx = change(h, s->axis[0].viewport), dy = change(v, s->axis[1].viewport);
     if ((dx && !im_scroller_max(s, 0)) || (dy && !im_scroller_max(s, 1))) return IM_PEER_ERR_UNSUPPORTED;
     (void)im_scroller_by(&ctl->scroller, dx, dy, IM_SCROLLER_PAST_POINTS, 0u);
+    follow_piece(ctl);
     return IM_PEER_OK;
 }
 
@@ -533,10 +587,14 @@ static im_peer_result peer_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT v
     if (!ctl) return IM_PEER_ERR_INVALID;
     const im_fixed percent[2] = {h, v};
     im_fixed to[2];
+    if (ctl->long_h && v != IM_FIXED_AUTO) {
+        const int64_t most = ctl->long_h - ctl->scroller.axis[IM_SCROLLER_Y].viewport;
+        (void)im_scroll_view_stand(ctl, most / HUNDRED * v + (most % HUNDRED * v + HUNDRED / 2) / HUNDRED, 0u);
+    }
     for (int i = 0; i < 2; i++) {
         const im_fixed most = im_scroller_max(&ctl->scroller, i);
         to[i] = ctl->scroller.axis[i].offset;
-        if (percent[i] == IM_FIXED_AUTO) continue;
+        if (percent[i] == IM_FIXED_AUTO || (ctl->long_h && i == IM_SCROLLER_Y)) continue;
         if (!most) return IM_PEER_ERR_UNSUPPORTED;
         to[i] = (im_fixed)(((int64_t)most * percent[i] + HUNDRED / 2) / HUNDRED);
     }

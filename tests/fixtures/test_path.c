@@ -651,18 +651,18 @@ int im_main(void) {
             { IM_ELEM_PATH, "CheckGlyph", 0, 0, 6 },
             { IM_ELEM_PATH, "BoundPath", 0, 6, 1 }
         };
-        static const im_template_prop props[7] = {
-            { "Width", { IM_TVAL_FIXED, FX(18) + IM_ONE / 2, 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(17), 0, 0, 0, NULL, NULL } },
-            { "Stretch", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Fill", NULL } },
-            { "Opacity", { IM_TVAL_FIXED, 0, 0, 0, 0, NULL, NULL } },
-            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_ICON, IM_ICON_CHECKMARK, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        const im_template_prop props[7] = {
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(18) + IM_ONE / 2, 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(17), 0, 0, 0, NULL, NULL } },
+            { "Stretch", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Fill", NULL } },
+            { "Opacity", &(const im_template_value){ IM_TVAL_FIXED, 0, 0, 0, 0, NULL, NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_ICON, IM_ICON_CHECKMARK, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
-        static const im_template_setter state_setters[2] = {
-            { "CheckGlyph", "Opacity", { IM_TVAL_FIXED, 0, 0, 0, 0, NULL, NULL } },
-            { "CheckGlyph", "Opacity", { IM_TVAL_FIXED, IM_ONE, 0, 0, 0, NULL, NULL } }
+        const im_template_setter state_setters[2] = {
+            { "CheckGlyph", "Opacity", &(const im_template_value){ IM_TVAL_FIXED, 0, 0, 0, 0, NULL, NULL } },
+            { "CheckGlyph", "Opacity", &(const im_template_value){ IM_TVAL_FIXED, IM_ONE, 0, 0, 0, NULL, NULL } }
         };
         static const im_template_state states[2] = {
             { "Unselected", 0, 1, 0, 0 },
@@ -730,24 +730,24 @@ int im_main(void) {
             { IM_ELEM_GRID, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, "CaptionPath", 0, 0, 7 }
         };
-        static const im_template_prop props[7] = {
-            { "Width", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Stretch", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Fill", NULL } },
-            { "StrokeThickness", { IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
-            { "StrokeStartLineCap", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Round", NULL } },
-            { "StrokeEndLineCap", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Round", NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        const im_template_prop props[7] = {
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Stretch", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Fill", NULL } },
+            { "StrokeThickness", &(const im_template_value){ IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
+            { "StrokeStartLineCap", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Round", NULL } },
+            { "StrokeEndLineCap", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Round", NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
-        static const im_template_setter state_setters[4] = {
+        const im_template_setter state_setters[4] = {
             /* 0: Normal stroke white */
-            { "CaptionPath", "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "CaptionPath", "Stroke", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
             /* 1: Pressed stroke red */
-            { "CaptionPath", "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFF2020u, (int32_t)0xFFFF2020u, (int32_t)0xFFFF2020u, -1, NULL, NULL } },
+            { "CaptionPath", "Stroke", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFF2020u, (int32_t)0xFFFF2020u, (int32_t)0xFFFF2020u, -1, NULL, NULL } },
             /* 2: WindowStateNormal -> IM_ICON_WINDOW_MAXIMIZE */
-            { "CaptionPath", "Data", { IM_TVAL_ICON, IM_ICON_WINDOW_MAXIMIZE, 0, 0, 0, NULL, NULL } },
+            { "CaptionPath", "Data", &(const im_template_value){ IM_TVAL_ICON, IM_ICON_WINDOW_MAXIMIZE, 0, 0, 0, NULL, NULL } },
             /* 3: WindowStateMaximized -> IM_ICON_WINDOW_RESTORE */
-            { "CaptionPath", "Data", { IM_TVAL_ICON, IM_ICON_WINDOW_RESTORE, 0, 0, 0, NULL, NULL } }
+            { "CaptionPath", "Data", &(const im_template_value){ IM_TVAL_ICON, IM_ICON_WINDOW_RESTORE, 0, 0, 0, NULL, NULL } }
         };
         static const im_template_state states[4] = {
             { "Normal", 0, 1, 0, 0 },
@@ -846,20 +846,20 @@ int im_main(void) {
             { IM_ELEM_PATH, "IconPath", 0, 0, 4 },
             { IM_ELEM_PATH, "EmptyPath", 0, 4, 4 }
         };
-        static const im_template_prop props[8] = {
+        const im_template_prop props[8] = {
             /* IconPath: static IM_ICON_STOP (16x16), Fill=ControlElevationBorderBrush (multi-stop gradient) */
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_ControlElevationBorderBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_ICON, IM_ICON_STOP, 0, 0, 0, NULL, NULL } },
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_ControlElevationBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_ICON, IM_ICON_STOP, 0, 0, 0, NULL, NULL } },
             /* EmptyPath: empty Data="" (IM_TVAL_PATH, b=0) */
-            { "Width", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 0, 0, 0, NULL, NULL } }
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 0, 0, 0, NULL, NULL } }
         };
-        static const im_template_setter setters[1] = {
-            { "IconPath", "Data", { IM_TVAL_ICON, IM_ICON_WINDOW_MAXIMIZE, 0, 0, 0, NULL, NULL } }
+        const im_template_setter setters[1] = {
+            { "IconPath", "Data", &(const im_template_value){ IM_TVAL_ICON, IM_ICON_WINDOW_MAXIMIZE, 0, 0, 0, NULL, NULL } }
         };
         static const im_template_state states[2] = {
             { "Normal", 0, 0, 0, 0 },
@@ -984,17 +984,17 @@ int im_main(void) {
             { IM_ELEM_PATH, "AutoBound", 0, 4, 4 },   /* auto-sized bound path */
             { IM_ELEM_BORDER, "NextSibling", 0, 8, 2 } /* sibling below AutoBound */
         };
-        static const im_template_prop props[10] = {
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
-            { "Width", { IM_TVAL_FIXED, FX(10), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } }
+        const im_template_prop props[10] = {
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(10), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } }
         };
         static const im_template tpl = { "AutoPathTest", "Control", 0, 0, 0, 4, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };
@@ -1128,17 +1128,17 @@ int im_main(void) {
             { IM_ELEM_PATH, NULL, 0, 0, 4 },
             { IM_ELEM_PATH, NULL, 0, 4, 4 }
         };
-        static const im_template_prop props[8] = {
+        const im_template_prop props[8] = {
             /* Unnamed stroke-only path with NO StrokeThickness attribute (must default to 1.0). */
-            { "Width", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Stroke", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Stroke", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
             /* Unnamed fill path with literal #FF112233 color. */
-            { "Width", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFF112233u, (int32_t)0xFF112233u, (int32_t)0xFF112233u, -1, "#FF112233", NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(16), 0, 0, 0, NULL, NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFF112233u, (int32_t)0xFF112233u, (int32_t)0xFF112233u, -1, "#FF112233", NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "DefaultStrokeAndHex", "Control", 0, 0, 0, 3, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
@@ -1211,16 +1211,16 @@ int im_main(void) {
             { IM_ELEM_PATH, NULL, 0, 0, 4 },
             { IM_ELEM_PATH, NULL, 0, 4, 5 }
         };
-        static const im_template_prop props[9] = {
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 3, 1, 0, NULL, NULL } },
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "StrokeThickness", { IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 3, 2, 1, 0, NULL, NULL } }
+        const im_template_prop props[9] = {
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 3, 1, 0, NULL, NULL } },
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Stroke", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "StrokeThickness", &(const im_template_value){ IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 3, 2, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "ArcAndLineAuto", "Control", 0, 0, 0, 3, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
@@ -1379,14 +1379,14 @@ int im_main(void) {
             { IM_ELEM_GRID, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, "BothOp", 0, 0, 7 }
         };
-        static const im_template_prop props[7] = {
-            { "Width", { IM_TVAL_FIXED, FX(24), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(24), 0, 0, 0, NULL, NULL } },
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "StrokeThickness", { IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } },
-            { "Opacity", { IM_TVAL_FIXED, IM_ONE / 2, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
+        const im_template_prop props[7] = {
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(24), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(24), 0, 0, 0, NULL, NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Stroke", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "StrokeThickness", &(const im_template_value){ IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } },
+            { "Opacity", &(const im_template_value){ IM_TVAL_FIXED, IM_ONE / 2, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "GroupOpPath", "Control", 0, 0, 0, 2, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
@@ -1428,9 +1428,9 @@ int im_main(void) {
             { IM_ELEM_GRID, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, NULL, 0, 0, 2 } /* unnamed bound path */
         };
-        static const im_template_prop props[2] = {
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        const im_template_prop props[2] = {
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
         static const im_template tpl = { "UnnamedBound", "Control", 0, 0, 0, 2, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 8u, NULL, 0u };
@@ -1590,11 +1590,11 @@ int im_main(void) {
             { IM_ELEM_STACK_PANEL, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, "LivePath", 0, 0, 4 }
         };
-        static const im_template_prop props[4] = {
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        const im_template_prop props[4] = {
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
         static const im_template tpl = { "DirtyPath", "Control", 0, 0, 0, 2, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };
@@ -1688,14 +1688,14 @@ int im_main(void) {
             { IM_ELEM_STACK_PANEL, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, "StateLine", 0, 0, 4 }
         };
-        static const im_template_prop props[4] = {
-            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
-            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
-            { "StrokeThickness", { IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 2, 1, 0, NULL, NULL } }
+        const im_template_prop props[4] = {
+            { "HorizontalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", &(const im_template_value){ IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "StrokeThickness", &(const im_template_value){ IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 2, 1, 0, NULL, NULL } }
         };
-        static const im_template_setter state_setters[1] = {
-            { "StateLine", "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, -1, NULL, NULL } }
+        const im_template_setter state_setters[1] = {
+            { "StateLine", "Stroke", &(const im_template_value){ IM_TVAL_COLOR, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, -1, NULL, NULL } }
         };
         static const im_template_state states[2] = {
             { "Normal", 0, 0, 0, 0 },
@@ -1770,16 +1770,16 @@ int im_main(void) {
             { IM_ELEM_PATH, "GradFill", 0, 0, 4 },
             { IM_ELEM_PATH, "GradStroke", 0, 4, 5 }
         };
-        static const im_template_prop props[9] = {
-            { "Width", { IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
-            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
-            { "Width", { IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
-            { "Height", { IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
-            { "Stroke", { IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
-            { "StrokeThickness", { IM_TVAL_FIXED, FX(6), 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL } }
+        const im_template_prop props[9] = {
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
+            { "Fill", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
+            { "Width", &(const im_template_value){ IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
+            { "Height", &(const im_template_value){ IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
+            { "Stroke", &(const im_template_value){ IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "StrokeThickness", &(const im_template_value){ IM_TVAL_FIXED, FX(6), 0, 0, 0, NULL, NULL } },
+            { "Data", &(const im_template_value){ IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "ThemeGradTest", "Control", 0, 0, 0, 3, 0, 0 };
         im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };

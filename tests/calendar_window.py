@@ -105,13 +105,15 @@ def apart(windows, sdk, width, height, scale, skipped=()):
     for channel in range(3):
         a, b = windows[channel::4], sdk[channel::4]
         for top in range(0, height - side + 1, side):
+            if a[top * width:(top + side) * width] == b[top * width:(top + side) * width]:
+                continue
             for left in range(0, width - side + 1, side):
-                if any(left < (l + w) * scale and left + side > l * scale and top < (t + h) * scale and top + side > t * scale for l, t, w, h in skipped):
-                    continue
                 x, y = bytearray(), bytearray()
                 for row in range(top, top + side):
                     x += a[row * width + left:row * width + left + side]
                     y += b[row * width + left:row * width + left + side]
+                if x == y or any(left < (l + w) * scale and left + side > l * scale and top < (t + h) * scale and top + side > t * scale for l, t, w, h in skipped):
+                    continue
                 off = abs(sum(x) - sum(y)) / (side * side)
                 if off > mean[0]:
                     mean = (off, (left, top))

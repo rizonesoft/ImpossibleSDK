@@ -8,16 +8,23 @@ is at another commit or has local changes, that commit is copied out of its
 history once and used instead, so a program and the SDK can move separately. A
 copy that no build took for seven days goes when a new one is made or once a day.
 --any-sdk builds with this checkout as it is, for working on both at once.
+
+Where the computer has a queue for heavy work (bosun), a program with more than one test file gets a short place for the build and one for each
+test file, so that nobody waits an hour for a whole suite. Started with `bosun run` it is in one place already: there it is refused before anything is
+built, and says the commands to give instead. A run that has to keep one place for everything says why: --in-one-place "<reason>". GitHub has no queue,
+and there all of it runs at once.
 """
 import argparse
 import atexit
 import contextlib
+import fnmatch
 import functools
 import io
 import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import stat
 import struct
@@ -26,6 +33,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -33,7 +41,7 @@ import app_json
 import bootstrap
 import check_imports
 import workers
-from build import build
+from build import build, test_environment
 
 SDK = Path(__file__).resolve().parents[1]
 KEEP = 7 * 24 * 3600  # seconds for which the cache keeps a copy of the SDK that no build takes
@@ -41,6 +49,9 @@ AT_ONCE = 10  # how many old copies go at a time, since a build waits for it
 DAY = 24 * 3600  # seconds after which a cache is cleaned, also when no copy is new
 LOCK = ".sdk-copies.lock"  # like the notes, where every version of this tool looks, since programs with several of them share a cache
 OWN = ".sdk-copies"  # the folder of a cache with what is being deleted, and the time of the last cleaning
+FEW = 1  # so many test files run in the place of the build
+NO_TESTS = 5  # how unittest ends when it found none
+PICTURES = "pictures-run"  # in the build folder: which run the list of pictures belongs to
 _held = []  # the open notes of the copies that this process uses
 
 
@@ -52,6 +63,10 @@ def pinned(program):
     if not isinstance(wanted, str) or not re.fullmatch(r"[0-9a-f]{40}", wanted):
         raise SystemExit(f"error: {program / 'sdk.json'}: the commit is not a full hash")
     return wanted
+
+
+def sdk_of(program, args):
+    return SDK if args.any_sdk else sdk_at(args.pin or pinned(program))
 
 
 def _note(copy):
@@ -610,6 +625,99 @@ def hold_source(out, built):
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 
 
+def _command(program, args, *more):
+    return [sys.executable, "-B", str(Path(__file__).resolve()), str(program), *(["--any-sdk"] if args.any_sdk else ["--pin", args.pin] if args.pin else []),
+            *(["--out", str(args.out.resolve())] if args.out else []), *more]
+
+
+def _typed(command, windows=os.name == "nt"):
+    """A command as a person gives it to a shell: PowerShell on Windows, where a name in quotes is only run behind an &."""
+    if not windows:
+        return shlex.join(command)
+    line = " ".join(part if re.fullmatch(r"[\w./\\:=-]+", part) else "'" + part.replace("'", "''") + "'" for part in command)
+    return f"& {line}" if line.startswith("'") else line
+
+
+def _knows(sdk, option):
+    """Whether the app_build.py of a pinned SDK has this option: an older one has not."""
+    return f'"{option}"' in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
+
+
+def test_files(program):
+    """All test files that a whole run finds, those in packages too, as paths from the folder of the tests."""
+    tests, found = program / "tests", []
+    for folder, inner, names in os.walk(tests):
+        inner[:] = [name for name in inner if (Path(folder) / name / "__init__.py").is_file()]
+        begins = Path(folder) / "__init__.py"
+        own = begins.read_text(encoding="utf-8") if folder != str(tests) else ""
+        if "unittest" in own or "load_tests" in own:  # tests of the package itself, or its own word on which of its tests there are
+            found.append(begins.relative_to(tests).as_posix())
+        if "load_tests" in own:
+            inner.clear()
+            continue
+        # As unittest's own discovery picks them: a name that can be imported, by a pattern that knows no capitals on Windows.
+        found += [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name, re.IGNORECASE)]
+    return sorted(found)
+
+
+def _hold_pointer(program):
+    import pointer_rules
+    moves = pointer_rules.check(program)
+    if moves:
+        raise SystemExit("\n".join(f"error: {line}" for line in moves))
+
+
+def run_test_file(program, out, sdk, name):
+    """Run one test file of a program that is built already. The exit code of its tests."""
+    import private_desktop
+    _hold_pointer(program)
+    pictures = out / PICTURES
+    run = {"IMPOSSIBLE_VISUAL_DUMP_RUN_ID": pictures.read_text(encoding="utf-8")} if pictures.is_file() else {}
+    env, _ = test_environment(out, sdk)
+    env = {**env, **run, **{key: value for key, value in os.environ.items() if key in run}}
+    # By its own name and not by a pattern, which would take each file of that name in every package.
+    begin = "import sys, unittest; sys.path.insert(0, sys.argv.pop(1)); unittest.main(module=None)"
+    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), name[:-3].removesuffix("/__init__").replace("/", "."), "-v"]
+    if os.name == "nt" and private_desktop.should_use_private_desktop(env):
+        return private_desktop.run(command, env=env, timeout=None).returncode
+    return subprocess.run(command, env=env).returncode
+
+
+def after_tests(program, out, sdk):
+    """What a whole run looks at once the tests have passed: the limits, and the pages with their pictures."""
+    if sdk == SDK:
+        hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
+        hold_pages(program, out)
+        return
+    tool = sdk / "tools/app_build.py"
+    if _knows(sdk, "--only-limits"):
+        subprocess.run([sys.executable, "-B", str(tool), str(program), "--any-sdk", "--out", str(out), "--only-limits"], check=True, close_fds=False)
+    look = "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import app_build; hold = getattr(app_build, 'hold_pages', None); hold and hold(*map(pathlib.Path, sys.argv[2:]))"
+    subprocess.run([sys.executable, "-B", "-c", look, str(tool.parent), str(program), str(out)], check=True, close_fds=False)
+
+
+def in_short_places(program, out, sdk, files, args):
+    """Build, run each test file and measure, each in a place of its own of the queue. 1 when a test failed."""
+    _hold_pointer(program)
+    subprocess.run(_command(program, args, "--no-test"), check=True, close_fds=False)
+    failed, empty = [], 0
+    for name in files:
+        print(f"\n==== {name}", flush=True)
+        code = subprocess.run(_command(program, args, "--test-file", name), close_fds=False).returncode
+        if code == NO_TESTS:
+            empty += 1  # a whole run finds the file too, and minds only when no file has a test
+        elif code:
+            failed.append(name)
+    if failed:
+        print(f"\nerror: {len(failed)} of {len(files)} test files failed: {', '.join(failed)}", file=sys.stderr, flush=True)
+        return 1
+    if empty == len(files):
+        print("\nerror: no test file has a test", file=sys.stderr, flush=True)
+        return NO_TESTS
+    subprocess.run(_command(program, args, "--after-tests"), check=True, close_fds=False)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
@@ -617,21 +725,45 @@ def main():
     parser.add_argument("--skip-pages", action="store_true", help="skip hold_pages() during a --no-test capture build before repair runs full proof")
     parser.add_argument("--only-limits", action="store_true", help="measure the programs that are built already")
     parser.add_argument("--any-sdk", action="store_true")
+    parser.add_argument("--in-one-place", metavar="REASON", help="keep one place of the computer's queue for the build and the whole suite, and say why")
+    parser.add_argument("--test-file", metavar="NAME", help="run one test file of a program that is built already, named from its folder of tests")
+    parser.add_argument("--pin", metavar="COMMIT", help="the SDK to use in place of the one that sdk.json names")
+    parser.add_argument("--after-tests", action="store_true", help="what a whole run looks at once the tests have passed: the limits, and the pages with their pictures")
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
     if args.skip_pages and not args.no_test:
         raise SystemExit("error: --skip-pages requires --no-test")
-    if not args.only_limits:  # measured on programs that are built already
-        workers.take_a_place()
+    if args.in_one_place is not None and not args.in_one_place.strip():
+        raise SystemExit("error: --in-one-place needs a reason")
     program = args.program.resolve()
     out = (args.out or program / "build" / bootstrap.host()).resolve()
-    sdk = SDK if args.any_sdk else sdk_at(pinned(program))
-    if sdk != SDK:
+    part = args.only_limits or args.after_tests or args.test_file or args.no_test
+    files = [] if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_files(program)
+    if len(files) > FEW:
+        args.pin = None if args.any_sdk else args.pin or pinned(program)  # one for all parts, whatever sdk.json says while one waits for its turn
+        if workers.is_in_a_place():
+            parts = [_typed(["bosun", "run", "--", *_command(program, args, *part)]) for part in (["--no-test"], *(["--test-file", name] for name in files), ["--after-tests"])]
+            raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own: "
+                             "the build, each test file that the change touches (or `bosun suite` for all of them on another computer), and at the end what is measured:\n"
+                             + "".join(f"    {part}\n" for part in parts) +
+                             "What has to keep one place for everything says why: --in-one-place \"<reason>\"")
+        return in_short_places(program, out, sdk_of(program, args), files, args)
+    if not args.only_limits:  # measured on programs that are built already
+        workers.take_a_place()
+    sdk = sdk_of(program, args)
+    if args.test_file:
+        if args.test_file not in test_files(program):
+            raise SystemExit(f"error: {program.name} has no test file {args.test_file}")
+        return run_test_file(program, out, sdk, args.test_file)
+    if args.after_tests:
+        after_tests(program, out, sdk)
+    elif sdk != SDK:
         print(f"Impossible SDK {sdk.name}", flush=True)
-        forward_skip_pages = args.skip_pages and "--skip-pages" in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
+        forward_skip_pages = args.skip_pages and _knows(sdk, "--skip-pages")
         del_cmd = [sys.executable, "-B", str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
                    *(["--no-test"] if args.no_test else []), *(["--skip-pages"] if forward_skip_pages else []),
-                   *(["--only-limits"] if args.only_limits else [])]
+                   *(["--only-limits"] if args.only_limits else []),
+                   *(["--in-one-place", args.in_one_place] if args.in_one_place and _knows(sdk, "--in-one-place") else [])]
         del_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         import private_desktop
         if not args.no_test and os.name == "nt" and private_desktop.should_use_private_desktop(del_env):
@@ -650,6 +782,8 @@ def main():
         if not args.skip_pages:
             hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
+    if args.no_test:  # a build begins a list of pictures, and each test file of it adds its own
+        (out / PICTURES).write_text(uuid.uuid4().hex, encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,23 @@ def _is_sdk_root(path):
     )
 
 
+def test_environment(out, sdk, visual_dump=False):
+    """What the tests of a program that is built in `out` are started with, and whether they are to fill a list of pictures."""
+    test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(sdk)}
+    test_env.pop("IMPOSSIBLE_TREE_PGID_FD", None)  # the pipe does not reach the tests: the number would name another file
+    if visual_dump:
+        test_env["IMPOSSIBLE_VISUAL_DUMP"] = "1"
+    want_visual = visual_dump or str(test_env.get("IMPOSSIBLE_VISUAL_DUMP", "")).strip().lower() in ("1", "true", "yes", "on")
+    if want_visual:
+        test_env.setdefault("IMPOSSIBLE_VISUAL_DUMP_RUN_ID", uuid.uuid4().hex)
+        vdefault = Path(out) / "visual"
+        if not test_env.get("IMPOSSIBLE_VISUAL_DIR") and (
+            vdefault.is_symlink() or (vdefault / ".impossible-visual-published").is_file()
+        ):
+            test_env["IMPOSSIBLE_VISUAL_DIR"] = str(Path(out) / "visual-manual")
+    return test_env, want_visual
+
+
 def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None, modules=None):
     """Configure, build and test one source folder with the pinned toolchain."""
     src_path = Path(source).resolve()
@@ -95,18 +112,7 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
         except ImportError:
             pass
     if test:
-        test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)}
-        test_env.pop("IMPOSSIBLE_TREE_PGID_FD", None)  # the pipe does not reach the tests: the number would name another file
-        if visual_dump:
-            test_env["IMPOSSIBLE_VISUAL_DUMP"] = "1"
-        want_visual = visual_dump or str(test_env.get("IMPOSSIBLE_VISUAL_DUMP", "")).strip().lower() in ("1", "true", "yes", "on")
-        if want_visual:
-            test_env.setdefault("IMPOSSIBLE_VISUAL_DUMP_RUN_ID", uuid.uuid4().hex)
-            vdefault = Path(out) / "visual"
-            if not test_env.get("IMPOSSIBLE_VISUAL_DIR") and (
-                vdefault.is_symlink() or (vdefault / ".impossible-visual-published").is_file()
-            ):
-                test_env["IMPOSSIBLE_VISUAL_DIR"] = str(Path(out) / "visual-manual")
+        test_env, want_visual = test_environment(out, ROOT, visual_dump)
         tests = Path(source) / "tests"
         side_by_side = is_sdk_tree and not want_visual
         if shard and not side_by_side:

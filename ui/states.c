@@ -114,7 +114,7 @@ static bool find_style_setter(const im_state_machine *sm, const char *property, 
     for (uint16_t i = 0; i < count; i++) {
         const im_template_setter *s = &sm->tables.setters[start + i];
         if (s->target == NULL && str_eq(s->property, property)) {
-            *out_val = s->value;
+            *out_val = *s->value;
             found = true;
         }
     }
@@ -135,19 +135,19 @@ static bool find_element_base_prop(const im_state_machine *sm, const char *targe
         for (uint16_t p = 0; p < e->prop_count; p++) {
             const im_template_prop *pr = &sm->tables.props[e->prop_start + p];
             if (!prop_matches(pr->name, property)) continue;
-            if (pr->value.kind == IM_TVAL_TEMPLATE_BINDING && pr->value.text) {
+            if (pr->value->kind == IM_TVAL_TEMPLATE_BINDING && pr->value->text) {
                 for (uint32_t bi = 0; bi < sm->binding_count; bi++) {
-                    if (str_eq(sm->bindings[bi].name, pr->value.text)) {
+                    if (str_eq(sm->bindings[bi].name, pr->value->text)) {
                         *out_val = sm->bindings[bi].value;
                         return true;
                     }
                 }
-                return find_style_setter(sm, pr->value.text, out_val);
+                return find_style_setter(sm, pr->value->text, out_val);
             }
-            if (pr->value.kind == IM_TVAL_BINDING) {
-                return resolve_binding(sm, &pr->value, out_val);
+            if (pr->value->kind == IM_TVAL_BINDING) {
+                return resolve_binding(sm, pr->value, out_val);
             }
-            *out_val = pr->value;
+            *out_val = *pr->value;
             return true;
         }
     }
@@ -271,8 +271,8 @@ static void detect_brush_transition(im_state_machine *sm) {
         if (sm->tables.props) {
             for (uint16_t p = 0; p < e->prop_count; p++) {
                 const im_template_prop *pr = &sm->tables.props[e->prop_start + p];
-                if (str_eq(pr->name, "Duration") && pr->value.kind == IM_TVAL_DURATION_MS) {
-                    dur = (uint32_t)pr->value.a;
+                if (str_eq(pr->name, "Duration") && pr->value->kind == IM_TVAL_DURATION_MS) {
+                    dur = (uint32_t)pr->value->a;
                 }
             }
         }
@@ -521,7 +521,7 @@ static void add_anim_entries_captured(im_state_machine *sm, uint8_t group_index,
     if (anim->kind == IM_ANIM_REPOSITION_THEME) {
         if (anim->has_from) {
             im_template_value resolved;
-            resolve_binding(sm, &anim->from_val, &resolved);
+            resolve_binding(sm, anim->from_val, &resolved);
             im_fixed sx = im_template_value_to_fixed(&resolved, &sm->palette, 0);
             im_state_entry e = {
                 .kind = IM_SENTRY_ANIM, .group_index = group_index, .from_transition = from_transition,
@@ -532,7 +532,7 @@ static void add_anim_entries_captured(im_state_machine *sm, uint8_t group_index,
         }
         if (anim->has_from_y) {
             im_template_value resolved;
-            resolve_binding(sm, &anim->from_y_val, &resolved);
+            resolve_binding(sm, anim->from_y_val, &resolved);
             im_fixed sy = im_template_value_to_fixed(&resolved, &sm->palette, 0);
             im_state_entry e = {
                 .kind = IM_SENTRY_ANIM, .group_index = group_index, .from_transition = from_transition,
@@ -780,7 +780,7 @@ bool im_states_go_to(im_state_machine *sm, const char *state_name, uint32_t now_
             im_state_entry e = {
                 .kind = IM_SENTRY_SETTER, .group_index = (uint8_t)target_group, .from_transition = false,
                 .snapped = true, .target = s->target, .property = s->property,
-                .setter_val = s->value, .start_ms = now_ms, .duration_ms = 0u
+                .setter_val = *s->value, .start_ms = now_ms, .duration_ms = 0u
             };
             add_entry(sm, e);
         }

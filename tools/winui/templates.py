@@ -91,6 +91,28 @@ ELEMENT_KINDS = {
     "CalendarPanel": "IM_ELEM_CALENDAR_PANEL",
     "TextBox": "IM_ELEM_TEXT_BOX",
     "Popup": "IM_ELEM_POPUP",
+    "SplitView": "IM_ELEM_SPLIT_VIEW",
+    "ItemsRepeater": "IM_ELEM_ITEMS_REPEATER",
+    "ItemsRepeaterScrollHost": "IM_ELEM_ITEMS_REPEATER_SCROLL_HOST",
+    "StackLayout": "IM_ELEM_STACK_LAYOUT",
+    "primitives:NavigationViewItemPresenter": "IM_ELEM_NAVIGATION_ITEM_PRESENTER",
+    "controls:NavigationViewItemSeparator": "IM_ELEM_NAVIGATION_ITEM_SEPARATOR",
+    "AnimatedIcon": "IM_ELEM_ANIMATED_ICON",
+    "Flyout": "IM_ELEM_FLYOUT",
+    "ToolTip": "IM_ELEM_TOOL_TIP",
+}
+
+# Elements that a template names with the namespace of their assembly, and the tag that the compiler knows them by.
+ASSEMBLY_ELEMENTS = {
+    "using:Microsoft.UI.Xaml.Controls": {
+        **{name: name for name in ("AnimatedIcon", "AnimatedIcon.FallbackIconSource", "AnimatedIcon.RenderTransform", "ItemsRepeater",
+                                   "ItemsRepeater.Layout", "ItemsRepeaterScrollHost", "StackLayout")},
+        "NavigationViewItemSeparator": "controls:NavigationViewItemSeparator",
+    },
+    "using:Microsoft.UI.Xaml.Controls.Primitives": {"NavigationViewItemPresenter": "primitives:NavigationViewItemPresenter"},
+    "using:Microsoft.UI.Xaml.Controls.AnimatedVisuals": {
+        name: name for name in ("AnimatedBackVisualSource", "AnimatedChevronUpDownSmallVisualSource", "AnimatedGlobalNavigationButtonVisualSource")
+    },
 }
 
 _XAML_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -210,6 +232,12 @@ PROP_ELEMENT_TAGS = {
     "ContentControl.Template",
     "Button.Template",
     "VisualStateManager.VisualStateGroups",
+    "Button.Flyout",
+    "FlyoutBase.AttachedFlyout",
+    "ItemsRepeater.Layout",
+    "SplitView.Content",
+    "SplitView.Pane",
+    "ToolTipService.ToolTip",
 }
 
 ANIMATION_KINDS = {
@@ -382,6 +410,7 @@ NON_UI_ELEMENTS = {
     "EntranceThemeTransition", "PopupThemeTransition", "RepositionThemeTransition",
     "NavigationThemeTransition", "DrillInNavigationTransitionInfo",
     "SlideNavigationTransitionInfo", "SuppressNavigationTransitionInfo",
+    "Flyout", "StackLayout",
 }
 
 # What a ScrollView hands to the ScrollPresenter of its template (controls/dev/Generated/ScrollView.properties.h).
@@ -456,6 +485,22 @@ ELEMENT_OWN_PROPS = {
     "Button": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Flyout", "ToolTipService.ToolTip"},
     "RepeatButton": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Delay", "Interval"},
     "Popup": {"Child", "HorizontalOffset", "IsLightDismissEnabled", "IsOpen", "LightDismissOverlayMode", "ShouldConstrainToRootBounds", "VerticalOffset"},
+    "SplitView": CONTROL_PROPS | {"CompactPaneLength", "Content", "DisplayMode", "IsPaneOpen", "LightDismissOverlayMode", "OpenPaneLength", "Pane", "PaneBackground", "PanePlacement"},
+    "ItemsRepeater": {"Background", "HorizontalCacheLength", "ItemTemplate", "ItemsSource", "Layout", "VerticalCacheLength"},
+    "ItemsRepeaterScrollHost": {"ScrollViewer"},
+    "StackLayout": {"DisableVirtualization", "Orientation", "Spacing"},
+    "AnimatedIcon": {"Foreground", "MirroredWhenRightToLeft", "Source", "Glyph", "FontFamily", "FontSize"},
+    "Flyout": {"Content", "ElementSoundMode", "FlyoutPresenterStyle", "Placement"},
+    "FlyoutPresenter": CONTENT_CONTROL_PROPS | {"IsDefaultShadowEnabled", "SystemBackdrop"},
+    "ToolTip": CONTENT_CONTROL_PROPS | {"IsOpen", "Placement"},
+    "controls:NavigationView": CONTENT_CONTROL_PROPS | {
+        "AlwaysShowHeader", "AutoSuggestBox", "CompactPaneLength", "IsBackEnabled", "ContentOverlay", "Header", "HeaderTemplate", "IsPaneOpen", "OpenPaneLength",
+        "PaneCustomContent", "PaneDisplayMode", "PaneFooter", "PaneHeader", "PaneTitle", "PaneToggleButtonStyle",
+    },
+    "controls:NavigationViewItem": CONTENT_CONTROL_PROPS | {"CompactPaneLength", "Icon", "InfoBadge", "IsExpanded", "IsSelected"},
+    "primitives:NavigationViewItemPresenter": CONTENT_CONTROL_PROPS | {"Icon", "InfoBadge"},
+    "controls:NavigationViewItemHeader": CONTENT_CONTROL_PROPS,
+    "controls:NavigationViewItemSeparator": CONTENT_CONTROL_PROPS,
     "controls:NumberBox": CONTROL_PROPS | {
         "AcceptsExpression", "Description", "Header", "HeaderTemplate", "InputScope", "IsWrapEnabled", "LargeChange", "Maximum", "Minimum",
         "NumberFormatter", "PlaceholderText", "PreventKeyboardDisplayOnProgrammaticFocus", "SelectionFlyout", "SelectionHighlightColor",
@@ -583,6 +628,19 @@ ELEMENT_TYPES = {
     "Button": {"Button", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "RepeatButton": {"RepeatButton", "ButtonBase", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "Popup": {"Popup", "FrameworkElement", "UIElement"},
+    "SplitView": {"SplitView", "Control", "FrameworkElement", "UIElement"},
+    "ItemsRepeater": {"ItemsRepeater", "FrameworkElement", "UIElement"},
+    "ItemsRepeaterScrollHost": {"ItemsRepeaterScrollHost", "FrameworkElement", "UIElement"},
+    "StackLayout": {"StackLayout"},
+    "AnimatedIcon": {"AnimatedIcon", "IconElement", "FrameworkElement", "UIElement"},
+    "Flyout": {"Flyout", "FlyoutBase"},
+    "FlyoutPresenter": {"FlyoutPresenter", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "ToolTip": {"ToolTip", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "controls:NavigationView": {"NavigationView", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "controls:NavigationViewItem": {"NavigationViewItem", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "primitives:NavigationViewItemPresenter": {"NavigationViewItemPresenter", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "controls:NavigationViewItemHeader": {"NavigationViewItemHeader", "ContentControl", "Control", "FrameworkElement", "UIElement"},
+    "controls:NavigationViewItemSeparator": {"NavigationViewItemSeparator", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "ScrollViewer": {"ScrollViewer", "ContentControl", "Control", "FrameworkElement", "UIElement"},
     "Thumb": {"Thumb", "Control", "FrameworkElement", "UIElement"},
     "ToggleSwitch": {"ToggleSwitch", "Control", "FrameworkElement", "UIElement"},
@@ -678,10 +736,26 @@ TARGET_STYLES = [
     ("controls/dev/NumberBox/NumberBox.xaml", "NumberBoxSpinButtonStyle", "RepeatButton", "IM_TEMPLATE_NUMBER_BOX_SPIN"),
     ("controls/dev/NumberBox/NumberBox.xaml", "NumberBoxPopupSpinButtonStyle", "RepeatButton", "IM_TEMPLATE_NUMBER_BOX_POPUP_SPIN"),
     ("controls/dev/NumberBox/NumberBox.xaml", None, "controls:NumberBox", "IM_TEMPLATE_NUMBER_BOX"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "PaneToggleButtonStyle", "Button", "IM_TEMPLATE_NAV_PANE_TOGGLE"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "NavigationViewPaneSearchButtonStyle", "Button", "IM_TEMPLATE_NAV_PANE_SEARCH"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "NavigationViewOverflowButtonStyleWhenPaneOnTop", "Button", "IM_TEMPLATE_NAV_OVERFLOW"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "NavigationViewOverflowButtonNoLabelStyleWhenPaneOnTop", "Button", "IM_TEMPLATE_NAV_OVERFLOW_NO_LABEL"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "MUX_NavigationViewItemPresenterStyleWhenOnLeftPane", "primitives:NavigationViewItemPresenter", "IM_TEMPLATE_NAV_ITEM_LEFT"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "MUX_NavigationViewItemPresenterStyleWhenOnTopPane", "primitives:NavigationViewItemPresenter", "IM_TEMPLATE_NAV_ITEM_TOP"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "MUX_NavigationViewItemPresenterStyleWhenOnTopPaneOverflow", "primitives:NavigationViewItemPresenter", "IM_TEMPLATE_NAV_ITEM_OVERFLOW"),
+    ("controls/dev/NavigationView/NavigationView_themeresources.xaml", "MUX_NavigationViewSettingsItemStyleWhenOnTopPane", "controls:NavigationViewItem", "IM_TEMPLATE_NAV_SETTINGS_TOP"),
+    ("controls/dev/NavigationView/NavigationBackButton.xaml", "NavigationBackButtonNormalStyle", "Button", "IM_TEMPLATE_NAV_BACK"),
+    ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationViewItem", "IM_TEMPLATE_NAV_ITEM"),
+    ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationViewItemHeader", "IM_TEMPLATE_NAV_ITEM_HEADER"),
+    ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationViewItemSeparator", "IM_TEMPLATE_NAV_ITEM_SEPARATOR"),
+    ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationView", "IM_TEMPLATE_NAV_VIEW"),
 ]
 
 # The style of a type that a style without a template of its own takes the template from, whether it names it or not.
-DEFAULT_STYLES = {"RepeatButton": ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle")}
+DEFAULT_STYLES = {
+    "Button": ("controls/dev/CommonStyles/Button_themeresources.xaml", "DefaultButtonStyle"),
+    "RepeatButton": ("controls/dev/CommonStyles/RepeatButton_themeresources.xaml", "DefaultRepeatButtonStyle"),
+}
 
 
 # Templates that WinUI names in a style and defines outside of the pages read here. The engine knows them by name.
@@ -852,6 +926,8 @@ def parse_xaml(text, filename):
             elif el_ns == "using:Microsoft.UI.Xaml.Controls.Primitives" and el_local in ("CornerRadiusFilterConverter", "CornerRadiusToThicknessConverter"):
                 # Read with its page; Compiler.converters takes the filters, and a binding with the other stays refused.
                 el_local = "primitives:" + el_local
+            elif el_local in ASSEMBLY_ELEMENTS.get(el_ns, ()):
+                el_local = ASSEMBLY_ELEMENTS[el_ns][el_local]
             else:
                 raise TemplateError(f"{filename}:{base_line}: unsupported element namespace {el_ns!r} for {el_local!r}")
         else:
@@ -1041,6 +1117,19 @@ OWNER_NAMESPACE = {
     "ListViewBase": "using:Microsoft.UI.Xaml.Controls",
     "Canvas": "using:Microsoft.UI.Xaml.Controls",
     "AnimatedIcon": "using:Microsoft.UI.Xaml.Controls",
+    "SplitView": "using:Microsoft.UI.Xaml.Controls",
+    "ItemsRepeater": "using:Microsoft.UI.Xaml.Controls",
+    "ItemsRepeaterScrollHost": "using:Microsoft.UI.Xaml.Controls",
+    "StackLayout": "using:Microsoft.UI.Xaml.Controls",
+    "Flyout": "using:Microsoft.UI.Xaml.Controls",
+    "FlyoutPresenter": "using:Microsoft.UI.Xaml.Controls",
+    "ToolTip": "using:Microsoft.UI.Xaml.Controls",
+    "NavigationView": "using:Microsoft.UI.Xaml.Controls",
+    "NavigationViewItem": "using:Microsoft.UI.Xaml.Controls",
+    "NavigationViewItemHeader": "using:Microsoft.UI.Xaml.Controls",
+    "NavigationViewItemSeparator": "using:Microsoft.UI.Xaml.Controls",
+    "FlyoutBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "NavigationViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "ButtonBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
@@ -1473,7 +1562,7 @@ def brush_aliases(dictionary):
                 if line.tag != "StaticResource":
                     raise TemplateError(f"{line.file}:{line.line}: unknown resource element {line.tag!r}")
                 found[line.take("Key")] = line.take("ResourceKey")
-    if set(themes) != {"Light", "Dark", "HighContrast"} or any(found != themes["Light"] for found in themes.values()):
+    if set(themes) not in ({"Light", "Dark", "HighContrast"}, {"Light", "Default"}) or any(found != themes["Light"] for found in themes.values()):
         raise TemplateError(f"{dictionary.file}:{dictionary.line}: brushes that not every theme takes from the same key")
     return themes["Light"]
 
@@ -1485,6 +1574,17 @@ def aliases_in(node):
             if child.tag == "ResourceDictionary":
                 return brush_aliases(child)
     return next((found for child in node.children if (found := aliases_in(child))), {})
+
+
+def aliases_of(node, name):
+    """Those that one button of a template has in resources of its own, or None. The template of its style is compiled with them."""
+    if node.tag == "Button" and node.attrs.get("Name") == name:
+        return next(brush_aliases(inner) for child in node.children if child.tag == "Button.Resources" for inner in child.children)
+    return next((found for child in node.children if (found := aliases_of(child, name)) is not None), None)
+
+
+# The styles whose only button stands in another file and changes brushes there: (the file, the name of that button).
+BUTTON_OF_STYLE = {"NavigationViewPaneSearchButtonStyle": ("controls/dev/NavigationView/NavigationView.xaml", "PaneAutoSuggestButton")}
 
 
 class Compiler:
@@ -1506,6 +1606,8 @@ class Compiler:
         self.path_segs = []
         self.dash_values = []
         self.local_resources = {}  # nested style and template keys of the resources of an element
+        self.corner_filters = {}  # {key: side} of the converters that keep the corners of one side
+        self.element_names = set()  # the parts of the template being compiled, for a binding with ElementName
         self.aliases = {}  # brush keys that the template being compiled takes from another key, see brush_aliases
         self.converters = {}
 
@@ -1518,7 +1620,9 @@ class Compiler:
             key, corner, scale = node.take("Key"), node.take("Filter"), node.take("Scale", "1")
             corners = {"TopLeftValue": 1, "BottomRightValue": 2}
             if corner in ("Top", "Right", "Bottom", "Left"):
-                continue  # a corner radius, not a number: a binding with it is refused where it stands
+                node.take("Key")
+                self.corner_filters[key] = corner  # a corner radius, not a number: only a radius of the theme goes through it
+                continue
             if not key or key in self.converters or corner not in corners:
                 raise TemplateError(f"{node.file}:{node.line}: unsupported converter {key!r} with the filter {corner!r}")
             self.converters[key] = (corners[corner], parse_fixed(scale, node.file, node.line))
@@ -1580,6 +1684,15 @@ class Compiler:
             parts = inner.split(None, 1)
             head = parts[0]
             rest = parts[1].strip() if len(parts) > 1 else ""
+            filtered = re.fullmatch(r"Source=\{(?:Theme|Static)Resource (\w+)\},\s*Converter=\{StaticResource (\w+)\}", rest) if head == "Binding" else None
+            if filtered:
+                # The corners of one side of a radius that every theme has alike.
+                sides = {"Top": (0, 1), "Right": (1, 2), "Bottom": (2, 3), "Left": (3, 0)}.get(self.corner_filters.get(filtered.group(2)))
+                radii = {tuple(res_mod.numbers(self.res_dict.find(theme, filtered.group(1)))) for theme in ("Light", "Default", "HighContrast")} if sides else ()
+                if len(radii) != 1:
+                    raise TemplateError(f"{file}:{line}: unsupported source or converter in {text!r}")
+                a, b, c, d = (value if corner in sides else 0 for corner, value in enumerate(next(iter(radii))))
+                return {"kind": "IM_TVAL_QUAD", "a": a, "b": b, "c": c, "d": d, "text": None, "fallback": None}
 
             if head == "TemplateBinding":
                 if not rest or not _XAML_PROP_RE.match(rest):
@@ -1635,6 +1748,7 @@ class Compiler:
                 mode = "IM_BIND_ONE_WAY"
                 fallback = None
                 converter = (0, 0)
+                element = None
                 seen_params = set()
                 for tok in tokens:
                     if "=" in tok:
@@ -1656,6 +1770,10 @@ class Compiler:
                             path = v
                         elif k == "TargetNullValue":
                             fallback = v.strip("'\"")
+                        elif k == "ElementName":
+                            if v not in self.element_names:
+                                raise TemplateError(f"{file}:{line}: a Binding to the unknown element {v!r}")
+                            element = v
                         elif k == "RelativeSource":
                             rs = v.strip()
                             if rs in ("{RelativeSource TemplatedParent}", "{RelativeSource Mode=TemplatedParent}", "TemplatedParent"):
@@ -1671,6 +1789,8 @@ class Compiler:
                             raise TemplateError(f"{file}:{line}: unexpected Binding token {tok!r}")
                 if path is not None:
                     parse_binding_path(path, file, line)
+                if element:
+                    path = f"{element}.{path}"  # a property of another part of the template, by its name
                 if converter != (0, 0) and path != "CornerRadius":
                     raise TemplateError(f"{file}:{line}: a corner converter on {path!r}")
                 return {"kind": "IM_TVAL_BINDING", "a": 0, "b": 0, "c": converter[0], "d": converter[1], "source": source, "mode": mode, "text": path or "", "fallback": fallback}
@@ -2246,6 +2366,23 @@ class Compiler:
                         raise TemplateError(f"{extra.file}:{extra.line}: unexpected extra element {extra.tag!r} in {child.tag}")
                     nested_idx = self.compile_control_template(ct, key=f"{name or node.tag}.Template", target_type=node.tag, style_setters=(0, 0), enum_id=None)
                     out_props.append({"name": "Template", "value": {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": nested_idx, "b": 0, "c": 0, "d": 0, "text": f"{name or node.tag}.Template", "fallback": None}})
+                elif node.tag == "AnimatedIcon":
+                    self.compile_animated_icon_part(child, node, out_props)
+                elif child.tag == "Button.Resources" and node.tag == "Button":
+                    child.visit()
+                    for res_node in child.children:
+                        if res_node.tag != "ResourceDictionary":
+                            raise TemplateError(f"{res_node.file}:{res_node.line}: unknown resource element {res_node.tag!r}")
+                        # Brushes that this one button takes from other keys: each stands as a property with the name of its key.
+                        for own, taken in brush_aliases(res_node).items():
+                            out_props.append({"name": own, "value": self.parse_value(f"{{ThemeResource {taken}}}", "Background", res_node.file, res_node.line)})
+                elif child.tag == "Flyout.FlyoutPresenterStyle" and node.tag == "Flyout":
+                    child.visit()
+                    if len(child.children) != 1 or child.children[0].tag != "Style":
+                        raise TemplateError(f"{child.file}:{child.line}: expected one Style in {child.tag}")
+                    key = f"{name or 'Flyout'}.Presenter"
+                    nested_idx = self.compile_style(child.children[0], key_override=key, enum_id=None, nested=True)
+                    out_props.append({"name": "FlyoutPresenterStyle", "value": {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": nested_idx, "b": 0, "c": 0, "d": 0, "text": key, "fallback": None}})
                 elif child.tag == "NavigationThemeTransition.DefaultNavigationTransitionInfo":
                     if node.tag != "NavigationThemeTransition":
                         raise TemplateError(f"{child.file}:{child.line}: {child.tag} is only valid inside NavigationThemeTransition")
@@ -2307,6 +2444,24 @@ class Compiler:
         finally:
             self.local_resources = saved_resources
 
+    def compile_animated_icon_part(self, child, icon, out_props):
+        """An AnimatedIcon names a drawing that moves and a glyph that stands in for it. The drawing's name becomes Source, the
+        glyph and its font the icon's own properties, where it has none."""
+        child.visit()
+        if child.tag in ASSEMBLY_ELEMENTS["using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"]:
+            out_props.append({"name": "Source", "value": {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": child.tag, "fallback": None}})
+        elif child.tag == "AnimatedIcon.FallbackIconSource" and len(child.children) == 1 and child.children[0].tag == "controls:FontIconSource":
+            glyph = child.children[0]
+            glyph.visit()
+            for k in list(glyph.attrs):
+                if k not in ("FontFamily", "FontSize", "Foreground", "Glyph", "MirroredWhenRightToLeft"):
+                    raise TemplateError(f"{glyph.file}:{glyph.attr_line(k)}: unknown property {k!r} on {glyph.tag}")
+                value = self.parse_value(glyph.take(k), k, glyph.file, glyph.attr_line(k))
+                if k not in icon.attrs:
+                    out_props.append({"name": k, "value": value})
+        elif child.tag != "AnimatedIcon.RenderTransform" or child.children:
+            raise TemplateError(f"{child.file}:{child.line}: unexpected {child.tag!r} in an AnimatedIcon")
+
     def compile_transition_collection(self, tc_node, key, target_type, scope_str):
         tc_node.visit()
         if tc_node.attrs:
@@ -2350,6 +2505,18 @@ class Compiler:
     def compile_control_template(self, ct_node, key, target_type, style_setters, enum_id):
         ct_node.visit()
         ct_node.take("TargetType")
+        around = self.element_names
+        pending, self.element_names = list(ct_node.children), set()
+        while pending:
+            node = pending.pop()
+            self.element_names.add(node.attrs.get("Name"))
+            pending.extend(node.children)
+        try:
+            return self.compile_control_tree(ct_node, key, target_type, style_setters, enum_id)
+        finally:
+            self.element_names = around
+
+    def compile_control_tree(self, ct_node, key, target_type, style_setters, enum_id):
         local_elems = []
         local_props = []
         vsm_nodes = []
@@ -2737,7 +2904,8 @@ def compile_checkout(checkout):
             ["git", "-c", f"safe.directory={safe_dir}", "-C", str(checkout), "archive", "--format=tar", PIN["commit"], "--",
              PIN["base"], PIN["controls"].split("*")[0].rstrip("/"),
              *res_mod.EXTRA_DICTIONARIES, "controls/dev/TitleBar/TitleBar.xaml", "controls/dev/ScrollView/ScrollView.xaml",
-             "controls/dev/NumberBox/NumberBox.xaml"],
+             "controls/dev/NumberBox/NumberBox.xaml", "controls/dev/NavigationView/NavigationView.xaml",
+             "controls/dev/NavigationView/NavigationBackButton.xaml"],
             capture_output=True, check=True,
         ).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
@@ -2770,10 +2938,17 @@ def compile_checkout(checkout):
             if found is None:
                 raise TemplateError(f"{rel_path}:1: Style key={style_key!r} TargetType={target_type!r} not found")
             default = None
-            if target_type in DEFAULT_STYLES and (rel_path, style_key) != DEFAULT_STYLES[target_type]:
+            own = any(setter.attrs.get("Property") == "Template" for setter in found.children)
+            if target_type in DEFAULT_STYLES and not own and (rel_path, style_key) != DEFAULT_STYLES[target_type]:
                 path, key = DEFAULT_STYLES[target_type]
                 default = next(node for node in parsed(path).children if node.attrs.get("Key") == key)
-            compiler.aliases = aliases_in(doc)
+            if style_key in BUTTON_OF_STYLE:
+                path, name = BUTTON_OF_STYLE[style_key]
+                compiler.aliases = aliases_of(parsed(path), name)
+                if not compiler.aliases:
+                    raise TemplateError(f"{path}:1: {name} takes no brush from another key")
+            else:
+                compiler.aliases = aliases_in(doc)
             compiler.local_resources = dict(compiled.get(rel_path, {}))
             compiled.setdefault(rel_path, {})[style_key] = compiler.compile_style(found, enum_id=enum_id, default=default)
             verify_fully_consumed(found)
@@ -2829,19 +3004,24 @@ def emit(compiler):
         h.append("/* Number of compiled stroke dash-array values. */\nextern const uint32_t im_template_dash_value_count;\n")
     h.append("\n#ifdef __cplusplus\n}\n#endif\n")
 
-    c = [head, '#include "template.h"\n\n']
+    values = {}  # each distinct value stands once in the program: {its text: its place}
+
+    def ref(value):
+        return f"&im_template_values[{values.setdefault(format_val_c(value), len(values))}]"
+
+    c = [head, '#include "template.h"\n\n', ""]
     c.append("const im_template im_templates[IM_TEMPLATE_COUNT] = {\n")
     for t in compiler.templates:
         c.append(f"    {{{c_str(t['key'])}, {c_str(t['target_type'])}, {t['style_setter_start']}, {t['style_setter_count']}, {t['elem_start']}, {t['elem_count']}, {t['group_start']}, {t['group_count']}}},\n")
     c.append("};\n\nconst im_template_setter im_template_setters[] = {\n")
     for s in compiler.style_setters:
-        c.append(f"    {{{c_str(s['target'])}, {c_str(s['property'])}, {format_val_c(s['value'])}}},\n")
+        c.append(f"    {{{c_str(s['target'])}, {c_str(s['property'])}, {ref(s['value'])}}},\n")
     c.append("};\n\nconst im_template_element im_template_elements[] = {\n")
     for e in compiler.elements:
         c.append(f"    {{{e['kind']}, {c_str(e['name'])}, {e['parent']}, {e['prop_start']}, {e['prop_count']}}},\n")
     c.append("};\n\nconst im_template_prop im_template_props[] = {\n")
     for p in compiler.props:
-        c.append(f"    {{{c_str(p['name'])}, {format_val_c(p['value'])}}},\n")
+        c.append(f"    {{{c_str(p['name'])}, {ref(p['value'])}}},\n")
     c.append("};\n\nconst im_template_group im_template_groups[] = {\n")
     for g in compiler.groups:
         c.append(f"    {{{c_str(g['name'])}, {g['state_start']}, {g['state_count']}, {g['trans_start']}, {g['trans_count']}}},\n")
@@ -2856,11 +3036,11 @@ def emit(compiler):
         hf = "true" if a["has_from"] else "false"
         hfy = "true" if a["has_from_y"] else "false"
         ht = "true" if a["has_to"] else "false"
-        c.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
+        c.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {ref(a['from'])}, {ref(a['from_y'])}, {ref(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
     c.append("};\n\nconst im_template_keyframe im_template_keyframes[] = {\n")
     for kf in compiler.keyframes:
         sp = ", ".join(str(x) for x in kf["spline"])
-        c.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, {format_val_c(kf['value'])}, {{{sp}}}}},\n")
+        c.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, {ref(kf['value'])}, {{{sp}}}}},\n")
     c.append("};\n")
     if compiler.path_segs:
         c.append("\nconst im_template_path_seg im_template_path_segs[] = {\n")
@@ -2876,6 +3056,8 @@ def emit(compiler):
         for dv in compiler.dash_values:
             c.append(f"    {dv},\n")
         c.append(f"}};\n\nconst uint32_t im_template_dash_value_count = {len(compiler.dash_values)}u;\n")
+    if values:
+        c[2] = "/* Every value of the tables below, each once. */\nstatic const im_template_value im_template_values[] = {\n" + "".join(f"    {text},\n" for text in values) + "};\n\n"
     return {"template_data.h": "".join(h), "template_data.c": "".join(c)}
 
 
@@ -2896,7 +3078,7 @@ def emit_static_tables(compiler, prefix, source_label):
         setters_sym = f"{prefix}_setters"
         out.append(f"\nstatic const im_template_setter {setters_sym}[] = {{\n")
         for s in compiler.style_setters:
-            out.append(f"    {{{c_str(s['target'])}, {c_str(s['property'])}, {format_val_c(s['value'])}}},\n")
+            out.append(f"    {{{c_str(s['target'])}, {c_str(s['property'])}, &(const im_template_value){format_val_c(s['value'])}}},\n")
         out.append("};\n")
     elems_sym = "NULL"
     if compiler.elements:
@@ -2910,7 +3092,7 @@ def emit_static_tables(compiler, prefix, source_label):
         props_sym = f"{prefix}_props"
         out.append(f"\nstatic const im_template_prop {props_sym}[] = {{\n")
         for p in compiler.props:
-            out.append(f"    {{{c_str(p['name'])}, {format_val_c(p['value'])}}},\n")
+            out.append(f"    {{{c_str(p['name'])}, &(const im_template_value){format_val_c(p['value'])}}},\n")
         out.append("};\n")
     groups_sym = "NULL"
     if compiler.groups:
@@ -2941,7 +3123,7 @@ def emit_static_tables(compiler, prefix, source_label):
             hf = "true" if a["has_from"] else "false"
             hfy = "true" if a["has_from_y"] else "false"
             ht = "true" if a["has_to"] else "false"
-            out.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
+            out.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, &(const im_template_value){format_val_c(a['from'])}, &(const im_template_value){format_val_c(a['from_y'])}, &(const im_template_value){format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
         out.append("};\n")
     kf_sym = "NULL"
     if compiler.keyframes:
@@ -2949,7 +3131,7 @@ def emit_static_tables(compiler, prefix, source_label):
         out.append(f"\nstatic const im_template_keyframe {kf_sym}[] = {{\n")
         for kf in compiler.keyframes:
             sp = ", ".join(str(x) for x in kf["spline"])
-            out.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, {format_val_c(kf['value'])}, {{{sp}}}}},\n")
+            out.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, &(const im_template_value){format_val_c(kf['value'])}, {{{sp}}}}},\n")
         out.append("};\n")
     segs_sym = "NULL"
     if compiler.path_segs:

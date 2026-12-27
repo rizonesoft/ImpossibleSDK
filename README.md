@@ -49,7 +49,7 @@ Impossible SDK is the C kit that the programs of [Impossible OS](https://github.
 
 <!-- site:small -->
 
-- **Small.** The console sample is 4 KB and the window sample 655 KB, with nothing beside them to install.
+- **Small.** The console sample is 4 KB and the window sample 658 KB, with nothing beside them to install.
 
 <!-- /site:small -->
 - **A list, not a promise.** Every function a program may call is in [`abi/tiers.json`](abi/tiers.json). The build reads the finished program's imports and fails on anything else.
@@ -131,6 +131,8 @@ Start a program's own repository, pinned to this SDK's commit, with [`tools/new_
 python tools/new_app.py ../Hello --label Hello --tier 1 --window --license gpl-3.0.txt
 python tools/app_build.py ../Hello
 ```
+
+On a computer with a shared queue for heavy work (`bosun`), a program with several test files never holds one place for all of them. `app_build.py` takes its own places: one for the build, one for each test file, and one for what it measures at the end. Started behind `bosun run` it cannot do that, so it stops before the build and prints the commands to give instead, each with its own `bosun run`: `--no-test`, then `--test-file <name>` for each test file that a change touches, then `--after-tests`. `--in-one-place "<reason>"` keeps one place for everything. A program with one test file, such as `Hello` above, is built and tested in one place either way.
 
 More in [`samples/`](samples).
 

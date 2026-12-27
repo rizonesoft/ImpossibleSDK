@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 import badge_window
 import calendar_window
+import navigation_window
 import scroll_bar_window
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
@@ -4936,6 +4937,13 @@ class LiveReference(unittest.TestCase):
         calendar_window.check_dump(spec, dump, record)
         calendar_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height, record)
 
+    def compare_navigation_view(self, tmp, out, spec, record, colors):
+        import run as ref_run
+        width, height = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))
+        fonts = [ref_run.to_win_path(ROOT / "fonts" / name) for name in ("selawk.ttf", "selawksb.ttf")]
+        _, pixels = self.drawn_by_the_sdk(tmp, navigation_window.control_file(spec, width, height, colors, fonts), width, height)
+        navigation_window.check_frame(spec, (out / record["file"]).read_bytes(), pixels, width, height, record)
+
     def compare_captured(self, window, cases, count, compare):
         """Capture the light and dark cases of a control, and hold each against the SDK's."""
         import run as ref_run
@@ -4959,6 +4967,9 @@ class LiveReference(unittest.TestCase):
         import run as ref_run
         calendar_window.walk(_test_binary("calendar-walk.exe"), lambda command, **how: ref_run.run_cmd(*command, check=False, **how))
         self.compare_captured(calendar_window, "calendar_view.json", 12 * 8, self.compare_calendar_view)
+
+    def test_live_navigation_view(self):
+        self.compare_captured(navigation_window, "navigation_view.json", navigation_window.CASES * 8, self.compare_navigation_view)
 
     def test_live_info_badge(self):
         self.compare_captured(badge_window, "info_badge.json", 26*8 + 8, self.compare_badge)
@@ -5513,6 +5524,10 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(numbers), NUMBER_CASES*4)
             contrast.update(numbers)
+            panes = {s["id"]: s for s in navigation_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/navigation_view.json"))
+                     if s["theme"] == "Contrast"}
+            self.assertEqual(len(panes), navigation_window.CASES*4)
+            contrast.update(panes)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**real_scroll(s), "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -5602,6 +5617,10 @@ class LiveReference(unittest.TestCase):
                 if cid in days:
                     with self.subTest(case=cid):
                         self.compare_calendar_view(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
+                    continue
+                if cid in panes:
+                    with self.subTest(case=cid):
+                        self.compare_navigation_view(tmp, hc_dir, spec, item, colors)
                     continue
                 if cid in scrolls:
                     with self.subTest(case=cid):
