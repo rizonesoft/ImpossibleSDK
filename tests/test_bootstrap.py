@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -15,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import private_desktop
 
 EXPECTED_RUNTIME_ROOTS = {"cmake", "libcxx", "libcxxabi", "libunwind", "runtimes"}
 
@@ -78,7 +78,7 @@ class BootstrapTest(unittest.TestCase):
 
     def _run(self, repo, tools_dir, *args):
         env = {**os.environ, "IMPOSSIBLE_TOOLS": str(tools_dir)}
-        return subprocess.run(
+        return private_desktop.run(
             [sys.executable, str(repo / "tools/bootstrap.py"), *args],
             env=env, capture_output=True, text=True, timeout=300,
         )

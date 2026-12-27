@@ -111,14 +111,14 @@ class Readme(Program):
         (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
         for name, more in (("Console", ()), ("Window", ("--window",))):
             with self.subTest(name):
-                made = subprocess.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
+                made = private_desktop.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
                                       capture_output=True, text=True, timeout=300, env={**who, **os.environ})
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
                 self.checked(ROOT, self.root.parent / name)
 
     def checked(self, sdk, program, **more):
         """The command that a person and a build give, with the SDK that it chooses by the pin."""
-        done = subprocess.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=300, **more)
+        done = private_desktop.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=300, **more)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("as it should be", done.stdout)
 
@@ -290,7 +290,7 @@ class Readme(Program):
             with self.subTest(name):
                 listed.write_text(text, encoding="utf-8") if text else listed.unlink()
                 program = self.root.parent / name
-                made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
+                made = private_desktop.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
                                       capture_output=True, text=True, timeout=300, env=env)
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
                 self.assertNotIn("Renamed Here", (program / "README.md").read_text(encoding="utf-8"))
@@ -306,7 +306,7 @@ class Readme(Program):
             with self.subTest(case):
                 listed.write_bytes(data) if data else listed.unlink()
                 git("commit", "-qam", "a list that is none")
-                made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", "Never", "--tier", "0", "--license", str(self.root.parent / "LICENSE")],
+                made = private_desktop.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", "Never", "--tier", "0", "--license", str(self.root.parent / "LICENSE")],
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(made.returncode, 2, made.stdout + made.stderr)
                 self.assertIn(says, made.stderr)
@@ -325,7 +325,7 @@ class Readme(Program):
                 with self.subTest(change):
                     tool = program_pages.pinned_tool(self.root)
                     for command in ("readme", "check"):
-                        done = subprocess.run([sys.executable, "-B", str(tool), command, str(self.root), *(["--no-pictures"] if command == "check" else [])], capture_output=True, text=True)
+                        done = private_desktop.run([sys.executable, "-B", str(tool), command, str(self.root), *(["--no-pictures"] if command == "check" else [])], capture_output=True, text=True, timeout=300)
                         self.assertNotIn("README.md: the part", done.stderr)
                     self.assertIn("[Impossible OS](", self.text())
                     self.assertNotIn("Renamed Here", self.text())
@@ -398,7 +398,7 @@ class Readme(Program):
 
     def test_readme_command_checks_and_writes(self):
         tool = [sys.executable, "-B", str(ROOT / "tools/program_pages.py"), "readme", str(self.root)]
-        run = lambda *more: subprocess.run([*tool, *more], capture_output=True, text=True, timeout=300)  # noqa: E731
+        run = lambda *more: private_desktop.run([*tool, *more], capture_output=True, text=True, timeout=300)  # noqa: E731
         self.assertIn("error: README.md: the part head is old", run("--check").stderr)
         self.assertEqual(run().returncode, 0)
         self.assertEqual(run("--check").returncode, 0)
@@ -907,7 +907,7 @@ class Website(Program):
 
     def test_site_is_written_whole_and_never_over_something_else(self):
         out = self.root.parent / "out"
-        run = lambda *more: subprocess.run([sys.executable, str(ROOT / "tools/program_pages.py"), "site", str(self.root), *more], capture_output=True, text=True)  # noqa: E731
+        run = lambda *more: private_desktop.run([sys.executable, str(ROOT / "tools/program_pages.py"), "site", str(self.root), *more], capture_output=True, text=True, timeout=300)  # noqa: E731
         self.assertEqual(run("--out", str(out)).returncode, 0)
         (out / "old.html").write_text("old", encoding="utf-8")
         self.assertEqual(run("--out", str(out)).returncode, 0)
@@ -939,7 +939,7 @@ class Website(Program):
         for name in listed[1:]:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name.removeprefix("SDK/"), self.root / name)
-        done = subprocess.run([sys.executable, "-B", str(self.root / "SDK/tools/site/live.py"), "--help"], capture_output=True, text=True)
+        done = private_desktop.run([sys.executable, "-B", str(self.root / "SDK/tools/site/live.py"), "--help"], capture_output=True, text=True, timeout=300)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_site_workflow_publishes_only_from_a_program_and_only_to_pages(self):
@@ -969,7 +969,7 @@ class Website(Program):
             for passed, address in (("", "https://sample.example/"), (head, "https://sample.example/"), ("b" * 40, "")):
                 out = Path(folder) / "out"
                 out.write_text("", encoding="utf-8")
-                subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
+                private_desktop.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True, timeout=300)
                 self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\nchecked={head}\n")
 
     @unittest.skipIf(os.name == "nt", "the step runs in the shell of a Linux runner")
@@ -990,7 +990,7 @@ class Website(Program):
 
             def step(commit, repository=folder):
                 out.write_text("", encoding="utf-8")
-                code = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env={**os.environ, "CHECKED": commit, "REPOSITORY": repository, "GITHUB_OUTPUT": str(out)}, capture_output=True).returncode
+                code = private_desktop.run(["bash", "-eo", "pipefail", "-c", script], env={**os.environ, "CHECKED": commit, "REPOSITORY": repository, "GITHUB_OUTPUT": str(out)}, capture_output=True, timeout=300).returncode
                 return code, out.read_text(encoding="utf-8")
             self.assertEqual((step(passed), step("")), ((0, "is=yes\n"), (0, "")))
             git("commit", "-q", "--allow-empty", "-m", "newer")  # while the site of the first was built
@@ -1004,7 +1004,7 @@ class Website(Program):
             newest = git("rev-parse", "HEAD")
             for same, commit, repository, right in ((0, newest, folder, True), (3, newest, folder, False), (3, passed, folder, True), (3, "", folder, False), (3, passed, folder + "/none", False), (1, passed, folder, False), (2, passed, folder, False)):
                 tool.write_text(f"raise SystemExit({same})", encoding="utf-8")
-                code = subprocess.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "CHECKED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True).returncode
+                code = private_desktop.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "CHECKED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True, timeout=300).returncode
                 self.assertEqual(code == 0, right, (same, commit, repository))
 
     def test_building_page_is_published_linked_and_indexed(self):
@@ -1575,6 +1575,68 @@ class Drift(Program):
         self.assertIn("EXPECTED_SDK: ${{ needs.repair.outputs.commit }}", text)
         self.assertIn("names an Impossible SDK without --check support", text)
 
+    def test_repair_screen_step_checks_windows_bounds(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        screen_steps = [step for step in steps if step.startswith("name: A screen that the whole page has room on\n")]
+        self.assertEqual(len(screen_steps), 1)
+        self.assertNotRegex(screen_steps[0], r"\n        (if|continue-on-error):")
+        run_block = screen_steps[0].split("\n        run: |\n", 1)[1]
+        script = textwrap.dedent(run_block)
+        lines = [line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(len(lines), 3, lines)
+        self.assertEqual(lines[0], "Set-DisplayResolution -Width 1920 -Height 1080 -Force")
+        match = re.fullmatch(r"powershell -NoProfile -NonInteractive -Command '([^']+)'", lines[1])
+        self.assertIsNotNone(match, lines[1])
+        ps_cmd = match.group(1)
+        self.assertIn("[System.Windows.Forms.Screen]::PrimaryScreen.Bounds", ps_cmd)
+        self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", ps_cmd)
+        self.assertEqual(lines[2], "if ($LASTEXITCODE) { exit $LASTEXITCODE }")
+        self.assertNotIn("Get-DisplayResolution", "\n".join(lines))
+        if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
+            def run_pwsh(command):
+                return private_desktop.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+
+            # run_tests.py runs Drift inside a --force-private desktop where Set-DisplayResolution
+            # returns DISP_CHANGE_FAILED, so run the active outer pwsh wrapper without mutating display mode.
+            probe = (
+                "powershell -NoProfile -NonInteractive -Command "
+                "'Add-Type -AssemblyName System.Windows.Forms; "
+                "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                'Write-Output "$($b.Width)x$($b.Height)"\'\n'
+                f"{lines[2]}"
+            )
+            res = run_pwsh(probe)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("\x00", res.stdout)
+            dims = re.fullmatch(r"(\d+)x(\d+)", res.stdout.strip())
+            self.assertIsNotNone(dims, repr(res.stdout))
+            width, height = int(dims.group(1)), int(dims.group(2))
+
+            wrapper = "\n".join(lines[1:])
+            res = run_pwsh(wrapper)
+            if (width, height) == (1920, 1080):
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), "1920x1080")
+                mismatch_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", "-ne 1 -or $b.Height -ne 1")
+                self.assertNotEqual(mismatch_wrapper, wrapper)
+                res = run_pwsh(mismatch_wrapper)
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"got {width}x{height}", res.stdout + res.stderr)
+            else:
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"expected 1920x1080 display resolution, got {width}x{height}", res.stdout + res.stderr)
+                matched_wrapper = wrapper.replace("-ne 1920 -or $b.Height -ne 1080", f"-ne {width} -or $b.Height -ne {height}")
+                self.assertNotEqual(matched_wrapper, wrapper)
+                res = run_pwsh(matched_wrapper)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(res.stdout.strip(), f"{width}x{height}")
+
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
         import program_site
@@ -1962,7 +2024,7 @@ class Drift(Program):
             with self.assertRaisesRegex(program_repair.OperationalError, "outside its generated page marks"):
                 program_repair.repair_pages(near, proof=YES, build_cmd=tamper_build, expected_sdk=pin_a)
         # app_build.py --skip-pages requires --no-test.
-        bad_build = subprocess.run([sys.executable, "-B", str(ROOT / "tools/app_build.py"), str(near), "--skip-pages"], capture_output=True, text=True)
+        bad_build = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/app_build.py"), str(near), "--skip-pages"], capture_output=True, text=True, timeout=300)
         self.assertNotEqual(bad_build.returncode, 0)
         self.assertIn("--skip-pages requires --no-test", bad_build.stderr)
         # new_app.py SITE template and program-repair.yml compatibility gating.

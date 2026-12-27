@@ -187,7 +187,7 @@ class TextBreaksTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            g_res = subprocess.run(
+            g_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(g_ps)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -376,7 +376,7 @@ class TextBreaksTest(unittest.TestCase):
                 f"[LP]::RunBatch('{w_fonts_uri}', '{w_batch}')\n",
                 encoding="utf-8",
             )
-            ps_res = subprocess.run(
+            ps_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps_script)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
             )
@@ -487,14 +487,14 @@ class GlyphCacheTest(unittest.TestCase):
                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
                 f"-I{ROOT / 'parts' / 'unicode'}",
             ]
-            c_res = subprocess.run(
+            c_res = private_desktop.run(
                 [str(cc), "-O2", "-std=gnu23", "-ffreestanding", "-fno-stack-protector",
                  "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387", *inc_flags,
                  "-c", str(mut_c), "-o", str(mut_obj)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
-            l_res = subprocess.run(
+            l_res = private_desktop.run(
                 [str(cc), "-O2", "-std=gnu23", "-nostdlib",
                  "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  *inc_flags, str(ROOT / "tests" / "fixtures" / "test_glyphs.c"),
@@ -505,7 +505,7 @@ class GlyphCacheTest(unittest.TestCase):
                  str(BUILD / "generated" / "libim_win.a"),
                  "-lkernel32",
                  "-o", str(mut_exe)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertEqual(l_res.returncode, 0, l_res.stdout + l_res.stderr)
             fres = private_desktop.run(
@@ -1243,7 +1243,7 @@ public static class DWriteProbe {
                 s_lines = [ln for ln in sdk_res.stdout.splitlines() if ln.startswith("G ")]
                 self.assertEqual(len(s_lines), len(group), f"SDK count mismatch for {frel}")
 
-                dw_res = subprocess.run(
+                dw_res = private_desktop.run(
                     ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                      "-File", _win_path(ps_path), _win_path(font_p), _win_path(batch_p)],
                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -1341,7 +1341,7 @@ public static class DWriteProbe {
                     str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
                     *ui_c, *ctrl_c, *uni_c, "-o", str(san_bin),
                 ]
-                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+                comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=600)
                 self.assertEqual(comp.returncode, 0, f"ASan/UBSan compile failed:\n{comp.stderr}")
 
                 # Add a synthetic SFNT containing LookupType 8 (Reverse Chaining Contextual Single) so all 8 lookup
@@ -1383,7 +1383,7 @@ public static class DWriteProbe {
                 )
                 planted_bin = td_p / "san_gsub_planted"
                 ui_c_planted = [str(planted_gsub) if Path(p).name == "gsub.c" else p for p in ui_c]
-                p_comp = subprocess.run(
+                p_comp = private_desktop.run(
                     [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                      *kit_objects.includes(ROOT),
                      str(driver), str(ROOT / "tests" / "fixtures" / "fuzz_gsub.c"),
@@ -1439,7 +1439,7 @@ class GposPositioningTest(unittest.TestCase):
                 str(ROOT / "tests" / "fixtures" / "test_gpos.c"),
                 *ui_c, *ctrl_c, *uni_c, "-o", str(exe),
             ]
-            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            comp = private_desktop.run(cmd, capture_output=True, text=True, timeout=600)
             self.assertEqual(comp.returncode, 0, f"test_gpos compile failed:\n{comp.stderr}")
             run = private_desktop.run([str(exe)], capture_output=True, text=True, timeout=300)
             self.assertEqual(run.returncode, 0, f"test_gpos failed:\n{run.stdout}\n{run.stderr}")
@@ -1595,7 +1595,7 @@ int main(int argc, char **argv) {
             ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
             uni_c = kit_objects.parts(ROOT)
             probe_exe = td_p / ("sdk_gpos_probe.exe" if os.name == "nt" else "sdk_gpos_probe")
-            comp = subprocess.run(
+            comp = private_desktop.run(
                 [cc, "-O1", *kit_objects.includes(ROOT),
                  str(c_src), *ui_c, *ctrl_c, *uni_c, "-o", str(probe_exe)],
                 capture_output=True, text=True, timeout=600,
@@ -1723,7 +1723,7 @@ int main(int argc, char **argv) {
                 mut_gpos.write_text(orig_gpos.replace(anchor, repl, 1), encoding="utf-8")
                 mut_exe = td_p / (f"sdk_gpos_{label}.exe" if os.name == "nt" else f"sdk_gpos_{label}")
                 ui_mut = [str(mut_gpos) if Path(p).name == "gpos.c" else p for p in ui_c]
-                mc = subprocess.run(
+                mc = private_desktop.run(
                     [cc, "-O1", *kit_objects.includes(ROOT),
                      str(c_src), *ui_mut, *ctrl_c, *uni_c, "-o", str(mut_exe)],
                     capture_output=True, text=True, timeout=600,
@@ -1781,7 +1781,7 @@ int main(int argc, char **argv) {
             ctrl_c = sorted(str(p) for p in (ROOT / "ui" / "controls").glob("*.c"))
             uni_c = kit_objects.parts(ROOT)
             san_bin = td_p / "san_gpos"
-            comp = subprocess.run(
+            comp = private_desktop.run(
                 [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                  *kit_objects.includes(ROOT),
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),
@@ -1856,7 +1856,7 @@ int main(int argc, char **argv) {
             )
             p_bin = td_p / "san_gpos_planted"
             ui_p = [str(planted) if Path(p).name == "gpos.c" else p for p in ui_c]
-            pc = subprocess.run(
+            pc = private_desktop.run(
                 [clang, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                  *kit_objects.includes(ROOT),
                  str(driver), str(ROOT / "tests" / "fuzz" / "fuzz_gpos.c"),

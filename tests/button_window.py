@@ -13,7 +13,7 @@ LOOKS = ("button-Symbol", "button-SymbolLabel", "button-SymbolLabelRtl", "button
          "repeat_button-Focus", "toggle_button-Focus", "hyperlink_button-Focus")
 PEERS = {"Button": ("Button", "Invoke", "controls:Button", "Button"), "RepeatButton": ("Button", "Invoke", "controls:RepeatButton", "RepeatButton"),
          "ToggleButton": ("Button", "Toggle", "controls:ToggleButton", "ToggleButton"),
-         "HyperlinkButton": ("Hyperlink", "Invoke", "controls:HyperlinkButton", "Hyperlink")}
+         "HyperlinkButton": ("Hyperlink", "Invoke", "controls:HyperlinkButton", "Hyperlink"), "CheckBox": ("CheckBox", "Toggle", "controls:CheckBox", "CheckBox")}
 SYMBOL = "CaretSolidLeft"
 
 
@@ -55,17 +55,16 @@ def lines(spec, link="000000"):
             f"button_focus={int(bool(spec.get('script')))}", f"button_link={link}", "button_dump=1"]
 
 
-KEYS = {"Space": 32, "Enter": 13, "Escape": 27, "A": 65}
-STEPS = {"pointer_click": "P", "pointer_down": "p", "pointer_up": "u", "focus": "F", "touch_tap": "T", "pen_tap": "N", "pen_barrel_tap": "B",
+KEYS = {"Space": 32, "Enter": 13, "Escape": 27, "A": 65, "Add": 107, "Subtract": 109}
+STEPS = {"pointer_click": "P", "pointer_down": "p", "pointer_up": "u", "pointer_move": "M", "focus": "F", "touch_tap": "T", "pen_tap": "N", "pen_barrel_tap": "B",
          "key_press": "K", "key_down": "D", "key_up": "U"}
 
 
 def script_lines(spec):
-    """The script of a case for control-shots, a letter for each step and the key of a step of the keyboard."""
-    done = []
+    """The script of a case for control-shots, a letter for each step with the key of a step of the keyboard or the place of the mouse."""
+    done = [] if spec["control"] != "CheckBox" or spec["properties"].get("IsThreeState") else ["button_two_states=1"]
     for step in spec["script"]:
-        letter = ("m" if "x" in step else "M") if step["action"] == "pointer_move" else STEPS[step["action"]]
-        done.append(f"button_step={letter}{KEYS[step['key']] if 'key' in step else ''}")
+        done.append(f"button_step={STEPS[step['action']]}{KEYS[step['key']] if 'key' in step else ''}{'{x},{y}'.format(**step) if 'x' in step else ''}")
     return done
 
 
@@ -73,7 +72,7 @@ def check_script(spec, data, record):
     """What a program is told in each step, in order, and the state and the focus at the end, against WinUI's own record."""
     log, told = record["script_log"], {"Click", "Checked", "Unchecked", "Indeterminate"}
     want = [f"{event['Step'].split(':')[0]} {event['Event']}" for event in log["Events"] if event["Event"] in told]
-    checked = record.get("is_checked") if spec["control"] == "ToggleButton" else False
+    checked = record.get("is_checked") if spec["control"] in ("ToggleButton", "CheckBox") else False
     want.append(f"{'Indeterminate' if checked is None else 'On' if checked else 'Off'} {int(log['FinalState']['focused'] != 'none')}")
     own = data.decode("ascii").splitlines()
     if len(want) < 6:
@@ -186,53 +185,70 @@ def _unlike(real, theirs, own, ours, width, box, scale, enough):
     return least
 
 
+def check_ink(spec, real, own, name, rect):
+    """A symbol, a mark or a text at a place has WinUI's ink, its ground and its place. Returns the pixels that are its."""
+    cid, scale = spec["id"], spec["scale"]
+    width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
+    box = around = _box(rect, scale, width, height, 2)
+    if spec["theme"] == "Contrast" and name == "text":
+        plate, touched = _plate(rect, scale)
+        if _far(*(real[(y * width + x) * 4:][:3] for x, y in ((touched[0] - 2, plate[1]), plate[:2]))) > 2:
+            box, around = plate, touched  # what is beside the plate is no letter: it is compared where it stands
+    theirs, ours = _ink(real, width, box), _ink(own, width, box)
+    if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24:
+        raise AssertionError(f"{cid}: no ink in the {name}: WinUI {theirs}, own {ours}")
+    if _far(theirs[0], ours[0]) > 2:
+        raise AssertionError(f"{cid}: the ground of the {name} is {tuple(ours[0])}, WinUI's {tuple(theirs[0])}")
+    if _far(theirs[1], ours[1]) > 40:
+        raise AssertionError(f"{cid}: the ink of the {name} is {tuple(ours[1])}, WinUI's {tuple(theirs[1])}")
+    check_strokes(cid, scale, name, real, theirs, own, ours, width, box)
+    return {(x, y) for y in range(around[1], around[3]) for x in range(around[0], around[2])}
+
+
+def check_strokes(cid, scale, name, real, theirs, own, ours, width, box):
+    """The place and the strokes of an ink, whatever its colours are."""
+    if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(1, scale):
+        rows = [[sum(_far(p, ground) * 7 > _far(ink, ground) * 4 for x in range(box[0], box[2]) for p in [pixels[(y * width + x) * 4:][:3]])
+                 for y in range(box[1], box[3])] for pixels, (ground, ink, _) in ((own, ours), (real, theirs))]
+        raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]} (ink by row from {box[1]}: {rows[0]}, WinUI {rows[1]})")
+    unlike = _unlike(real, theirs, own, ours, width, box, scale, UNLIKE[scale])
+    if unlike > UNLIKE[scale]:
+        raise AssertionError(f"{cid}: the {name} has other strokes than WinUI's: {unlike:.2f} of a square of three units, at most {UNLIKE[scale]}")
+
+
+def check_size(spec, real, own):
+    size = [round(spec["frame"][k] * spec["scale"]) for k in ("width", "height")]
+    if len(real) != len(own) or len(real) != size[0] * size[1] * 4:
+        raise AssertionError(f"{spec['id']}: {len(own)} bytes, WinUI has {len(real)}")
+
+
 def check_pixels(spec, real, own, record):
     """A button under the pointer is five levels from one at rest, so these limits are narrower than that.
     Around the content all but the round corners is WinUI's, and the symbol and the text have its ink, its ground and its place."""
-    cid, scale = spec["id"], spec["scale"]
-    width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
-    if len(real) != len(own) or len(real) != width * height * 4:
-        raise AssertionError(f"{cid}: {len(own)} bytes, WinUI has {len(real)}")
-    parts, inside = content(spec, record), set()
+    check_size(spec, real, own)
+    parts = content(spec, record)
     if not parts:
-        raise AssertionError(f"{cid}: WinUI shows neither a symbol nor a text")
-    for name, rect in parts:
-        box = around = _box(rect, scale, width, height, 2)
-        if spec["theme"] == "Contrast" and name == "text":
-            plate, touched = _plate(rect, scale)
-            if _far(*(real[(y * width + x) * 4:][:3] for x, y in ((touched[0] - 2, plate[1]), plate[:2]))) > 2:
-                box, around = plate, touched  # what is beside the plate is no letter: it is compared where it stands
-        inside.update((x, y) for y in range(around[1], around[3]) for x in range(around[0], around[2]))
-        theirs, ours = _ink(real, width, box), _ink(own, width, box)
-        if theirs[2] is None or ours[2] is None or _far(theirs[1], theirs[0]) < 24:
-            raise AssertionError(f"{cid}: no ink in the {name}: WinUI {theirs}, own {ours}")
-        if _far(theirs[0], ours[0]) > 2:
-            raise AssertionError(f"{cid}: the ground of the {name} is {tuple(ours[0])}, WinUI's {tuple(theirs[0])}")
-        if _far(theirs[1], ours[1]) > 40:
-            raise AssertionError(f"{cid}: the ink of the {name} is {tuple(ours[1])}, WinUI's {tuple(theirs[1])}")
-        if max(abs(a - b) for a, b in zip(theirs[2], ours[2])) > max(1, scale):
-            rows = [[sum(_far(p, ground) * 7 > _far(ink, ground) * 4 for x in range(box[0], box[2]) for p in [pixels[(y * width + x) * 4:][:3]])
-                     for y in range(box[1], box[3])] for pixels, (ground, ink, _) in ((own, ours), (real, theirs))]
-            raise AssertionError(f"{cid}: the {name} is at {ours[2]}, WinUI's at {theirs[2]} (ink by row from {box[1]}: {rows[0]}, WinUI {rows[1]})")
-        unlike = _unlike(real, theirs, own, ours, width, box, scale, UNLIKE[scale])
-        if unlike > UNLIKE[scale]:
-            raise AssertionError(f"{cid}: the {name} has other strokes than WinUI's: {unlike:.2f} of a square of three units, at most {UNLIKE[scale]}")
-    check_around(spec, real, own, inside)
+        raise AssertionError(f"{spec['id']}: WinUI shows neither a symbol nor a text")
+    check_around(spec, real, own, set().union(*(check_ink(spec, real, own, name, rect) for name, rect in parts)))
 
 
-def check_around(spec, real, own, inside=frozenset()):
-    """All but the content, pixel by pixel, within the limits that tests/test_ui.py has for a button: a level on the straight sides, the
+def check_around(spec, real, own, inside=frozenset(), place=None, bend=5):
+    """All but the content of a button, or of what stands at a place in units, pixel by pixel, within the limits that tests/test_ui.py has for a button: a level on the straight sides, the
     ground and the fill, and more only where one of the four corners, of the button or of a focus visual, is an arc of a few pixels that
     two rasterizers smooth differently. The reference enlarges a layout of 100 %, so at 150 % its border is a pixel and a half, and a focus
     visual ends on half pixels. The kit draws whole pixels there, as WinUI does on a screen of 150 % (native-dpi.json), so a focus visual is
     not compared at that scale (the others show it), and the two pixels of the border have a mix of what the kit has there and in the pixel
-    on either side: the enlarged edge falls on another part of a pixel in each picture, but it brings no other colour."""
+    on either side: the enlarged edge falls on another part of a pixel in each picture, but it brings no other colour. bend is how far an arc reaches from its corner, in units: the radius and what a focus visual adds to it."""
     cid, scale = spec["id"], spec["scale"]
     width, height = (round(spec["frame"][k] * scale) for k in ("width", "height"))
-    left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
+    if place is None:
+        left, top = (round((spec["frame"][k] - spec["properties"][k.title()]) / 2 * scale) for k in ("width", "height"))
+        right, bottom = width - left, height - top
+    else:
+        left, top, right, bottom = (round(at * scale) for at in (place["X"], place["Y"], place["X"] + place["Width"], place["Y"] + place["Height"]))
     enlarged = scale != int(scale)
     reach = 7 if enlarged and spec["properties"].get("IsTabStop", True) else 0
-    arc = round(5 * scale)
+    arc = round(bend * scale)
 
     def pixel(picture, x, y):
         return picture[(y * width + x) * 4:(y * width + x) * 4 + 3]
@@ -240,7 +256,7 @@ def check_around(spec, real, own, inside=frozenset()):
     def mixed(x, y):
         """Whether WinUI's border here is the kit's, moved by a part of a pixel: each of its two pixels lies between colours that the kit
         has beside each other, and one of the two is mostly border."""
-        across, down = min(x - left, width - left - 1 - x), min(y - top, height - top - 1 - y)
+        across, down = min(x - left, right - 1 - x), min(y - top, bottom - 1 - y)
         step = (0, 1 if y - top == down else -1) if down <= across else (1 if x - left == across else -1, 0)
         outer = (x - step[0] * min(across, down), y - step[1] * min(across, down))
         out, border, inner, further = (pixel(own, outer[0] + step[0] * n, outer[1] + step[1] * n) for n in (-1, 0, 1, 2))
@@ -256,7 +272,7 @@ def check_around(spec, real, own, inside=frozenset()):
         for x in range(width):
             if (x, y) in inside:
                 continue
-            across, down = min(x - left, width - left - 1 - x), min(y - top, height - top - 1 - y)
+            across, down = min(x - left, right - 1 - x), min(y - top, bottom - 1 - y)
             edge = min(across, down)
             far = _far(pixel(real, x, y), pixel(own, x, y))
             if far <= STRAIGHT or enlarged and (-reach <= edge < 0 or edge in (0, 1) and mixed(x, y)):
@@ -268,8 +284,8 @@ def check_around(spec, real, own, inside=frozenset()):
     # A pixel of an arc is a mix of what is on both sides of it. With no fill and in no contrast theme these are close: 34 levels at most were
     # measured. Beside a fill of the accent it was up to 0.58 of the way from the ground to the fill.
     ground = pixel(own, 0, 0)
-    contrast = max(_far(pixel(own, x, y), ground) for y in range(top, height - top) for x in range(left, left + arc))
-    filled = _far(pixel(own, left + arc, height // 2), ground) > 60
+    contrast = max(_far(pixel(own, x, y), ground) for y in range(top, bottom) for x in range(left, left + arc))
+    filled = _far(pixel(own, left + arc, (top + bottom) // 2 if place is None else top + arc), ground) > 60
     # Under a contrast theme WinUI leaves out the faintest pixels of an arc: up to 0.73 of the way, and 0.76 where a border is a pixel and a half.
     share = 0.8 if spec.get("theme") == "Contrast" else 0.65 if filled else 0
     most_bent = max(40, share * contrast)

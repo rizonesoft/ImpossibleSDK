@@ -12,8 +12,9 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools")]
 import build_scope
+import private_desktop
 
 
 class BuildScope(unittest.TestCase):
@@ -41,7 +42,7 @@ class BuildScope(unittest.TestCase):
             Path(temp, "hook").write_text('echo "$@"\n', encoding="utf-8")
             for before, name, start in (("0" * 40, "refs/heads/contribute/x", base), (tip, "refs/heads/contribute/x", tip), ("0" * 40, "refs/heads/main", "0" * 40)):
                 env = {**os.environ, "HOOK": "hook", "EVENT_NAME": "push", "PUSH_BEFORE": before, "PUSH_AFTER": tip, "GITHUB_REF": name, "DEFAULT_BRANCH": "main"}
-                said = subprocess.run(["sh", "-c", script], cwd=temp, env=env, check=True, capture_output=True, text=True).stdout.split()
+                said = private_desktop.run(["sh", "-c", script], cwd=temp, env=env, check=True, capture_output=True, text=True, timeout=300).stdout.split()
                 self.assertEqual(said, ["--commit-range", start, tip])
 
     def test_requires_green_full_build_on_the_exact_code(self):
@@ -121,8 +122,8 @@ class BuildScope(unittest.TestCase):
                 "controls_dev": {"sample": {"section": "D01 T01 §1"}},
                 "generic_xaml_templates": {"sample": {"section": "D01 T01 §2"}},
             }), encoding="utf-8")
-            result = subprocess.run([sys.executable, str(ROOT / "tools/check_control.py"), "--todo-refs",
-                                     "--root", directory], text=True, capture_output=True)
+            result = private_desktop.run([sys.executable, str(ROOT / "tools/check_control.py"), "--todo-refs",
+                                     "--root", directory], text=True, capture_output=True, timeout=300)
             self.assertEqual(result.returncode, 1)
             for source in ("PHASE1_DEFERRED_OBLIGATIONS", "controls_dev:sample", "generic_xaml_templates:sample"):
                 self.assertIn(source, result.stderr)

@@ -581,8 +581,15 @@ static void end_from_change(im_command *c, uint32_t what, void *ctx) { (void)c; 
 static void back_again(im_button *b, im_button_check c, void *ctx) { checked(b, c, ctx); if (c == IM_BUTTON_ON) im_button_set_check(b, IM_BUTTON_INDETERMINATE, 0u); }
 static void no_more(im_button *b, void *ctx) { (void)ctx; say("click"); im_button_set_enabled(b, false, 0u); }
 
+static void destroys(im_button *b, void *ctx) { (void)ctx; im_button_destroy(b); }
+
 /* Each on memory of its own, so that a sanitizer sees a touch of what is gone. */
 static void test_callbacks(void) {
+    /* A page destroys all it has as it closes, also a button that ended in its own click: nothing is kept of that click by then. */
+    im_button *ended = fresh(IM_BUTTON_KIND_STANDARD);
+    ended->on_click = destroys;
+    CHECK(im_button_click(ended, 0u) && !ended->in_callback_destroyed);
+    im_button_destroy(ended);
     for (int way = 0; way < 9; way++) {
         im_button *b = malloc(sizeof *b);
         im_button_init_kind(b, way == 1 || way == 8 ? IM_BUTTON_KIND_TOGGLE : way == 2 ? IM_BUTTON_KIND_HYPERLINK : way == 5 ? IM_BUTTON_KIND_REPEAT :
@@ -1040,7 +1047,7 @@ static void end_from_peer(im_peer_tree *t, const im_peer_event *e, void *ctx) {
     if (e->kind == IM_PEER_EVENT_PROPERTY_CHANGED && e->property == IM_PEER_PROP_IS_ENABLED) end_it((im_button *)ctx, NULL);
 }
 static void test_order(void) {
-    im_button *b = fresh((im_button_kind)4);
+    im_button *b = fresh((im_button_kind)5);
     im_peer_tree peers;
     im_peer_id id;
     im_peer_info info;

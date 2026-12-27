@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import frames
+import private_desktop
 import visual_page
 
 
@@ -893,7 +894,7 @@ class VisualPageTests(unittest.TestCase):
                 # Point update at a status-only or dry probe via --help/status with the exact embedded PATH,
                 # and also invoke the exact generated update command (which exits cleanly with status recorded).
                 shell_cmd = parts[5]
-                cp = subprocess.run(
+                cp = private_desktop.run(
                     ["/bin/sh", "-c", shell_cmd.replace(" update --quiet ", " status --json ")],
                     env=min_env,
                     capture_output=True,
@@ -976,7 +977,7 @@ class VisualPageTests(unittest.TestCase):
                     "assert not missing, f'unreadable images from Windows: {missing}'; "
                     "print(f'OK {len(imgs)} images')"
                 )
-                cp = subprocess.run(
+                cp = private_desktop.run(
                     [*visual_page.windows_python(), "-c", py_check, win_index],
                     stdin=subprocess.DEVNULL,
                     capture_output=True,

@@ -24,6 +24,7 @@ ANSWER_REQUIRED_SECTIONS: set[tuple[str, int]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 14),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 15),
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 22),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1),
     ("08-graphics-ui-TODO-05-widget-library-core.md", 7),
     ("08-graphics-ui-TODO-05-widget-library-core.md", 8),
     ("08-graphics-ui-TODO-05-widget-library-core.md", 9),
@@ -100,7 +101,7 @@ def owner(filename: str, sec: int, idx: int) -> str | None:
     return ROADMAP_ITEM_MAP.get((filename, sec, idx)) or ROADMAP_SECTION_MAP.get((filename, sec))
 
 
-# Detailed item-level answers for TODO-19 S1, S2, S3, S12, S14 & S22 and TODO-05 S7 & S8 and TODO-06 S7.
+# Detailed item-level answers for TODO-19 S1, S2, S3, S12, S14 & S22 and TODO-05 S1, S7, S8 & S9 and TODO-06 S7.
 DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     # TODO-19 §1 (Control Authoring Contract)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 1, 1): (
@@ -167,31 +168,6 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 2, 10): (
         "test",
         "tests/test_control_button.py proves the button family of D05 T01 §6: its kinds, input, scope, commands, peers and drawing.",
-    ),
-    # TODO-05 §9 (Overlay Scroll Bar)
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 1): (
-        "need",
-        "D05 T01 §31 draws WinUI's thin bar. ui/controls/scroll_view.c decides when it shows: 2 s after the last use, and never when all fits.",
-    ),
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 2): (
-        "need",
-        "D05 T01 §31 owns the expanded bar and its arrows. ui/controls/scroll_view.c already tells it that the pointer is over its place.",
-    ),
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 3): (
-        "test",
-        "tests/fixtures/scroll_view.c checks that the bars lie over the content and that the viewport keeps its full size.",
-    ),
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 4): (
-        "need",
-        "D05 T01 §31 owns the thumb. It moves the position model that wheel, touch, pen and keys share in ui/scroller.c.",
-    ),
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 5): (
-        "test",
-        "tests/fixtures/scroll_view.c checks when the bars come and go and the unchanged viewport. D05 T01 §31 adds the thumb's geometry.",
-    ),
-    ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 6): (
-        "need",
-        "D05 T01 §31 commits the scroll bar itself. D05 T01 §2 delivers the view that it moves.",
     ),
     # TODO-19 §3 (Toggle Switch)
     ("08-graphics-ui-TODO-19-fluent-component-library.md", 3, 1): (
@@ -519,6 +495,43 @@ DETAILED_ANSWERS: dict[tuple[str, int, int], tuple[str, str]] = {
         "reason",
         "Audit rule enforced continuously by tools/check_control.py instead of a one-off OS commit.",
     ),
+    # TODO-05 §1 (Checkbox)
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 1): (
+        "test",
+        "ui/controls/check_box.h has a type of its own, im_check_box, that begins with an im_button. samples/gallery/check_box.c and tests/fixtures/check_box.c use it.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 2): (
+        "test",
+        "im_check_box keeps the label, the state and the callback of its button and has three states where the program allows them. tests/fixtures/check_box.c holds each.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 3): (
+        "test",
+        "im_check_box_init and im_check_box_set_label make one with the program's own memory. A label that is not UTF-8 is refused and the one before it stays, in tests/fixtures/check_box.c.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 4): (
+        "test",
+        "im_check_box_set_check and im_check_box_check. The same state again tells nothing, in tests/fixtures/check_box.c.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 5): (
+        "test",
+        "tests/check_box_window.py compares all 12 states with real WinUI in dark, light and contrast at 100, 150, 200 and 300 percent. The fills and the mark are WinUI's: turning on takes 19 frames, and nothing fades.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 6): (
+        "test",
+        "ui/engine.h draws the two rings for every control. tests/check_box_window.py compares them around a check box.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 7): (
+        "test",
+        "tests/fixtures/check_box.c presses the box, the label and the room beside it, and just outside of each edge. The state changes first, then the click is told, as in WinUI.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 8): (
+        "reason",
+        "src/desktop/controls.c is Impossible OS code. Here a control lives in the program's memory, so no slot is lost, and tests/fixtures/button_kinds.c holds that a click comes as the pointer is let go and that no label is no fault.",
+    ),
+    ("08-graphics-ui-TODO-05-widget-library-core.md", 1, 9): (
+        "reason",
+        "A commit message of the OS repository. The SDK's own section carries its own.",
+    ),
     # TODO-05 §9 (Overlay Scroll Bar)
     ("08-graphics-ui-TODO-05-widget-library-core.md", 9, 1): (
         "test",
@@ -653,7 +666,7 @@ def generate_answers_doc(root: pathlib.Path) -> str:
     lines: list[str] = [
         "# OS Roadmap Answers and Section Mapping",
         "",
-        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
+        "Every checklist item in `docs/os-roadmap/` is mapped below by stable item identity (`<file>::S<section>::<index>::<hash8>`) to its owning SDK section in `todo/`, and every item of `08-graphics-ui-TODO-19-fluent-component-library.md` §1, §3, §11, §12, §14 and §22 plus `08-graphics-ui-TODO-05-widget-library-core.md` §1, §7, §8 and §9 and `08-graphics-ui-TODO-06-widget-dialogs.md` §7 carries an explicit answer (`test`, `need`, or `reason`). Verified by `python3 tools/check_roadmap.py`.",
         "",
         "## Detailed Answers",
         "",

@@ -1,6 +1,5 @@
 """D07 T01 s8: Windows UI Automation screen reader bridge tests (Tier 1, patterns, events, lifetime, mutations)."""
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -60,7 +59,7 @@ def _compile_test_uia(out_exe, extra_defines=None, uia_sources=None):
         "-lkernel32", "-luser32", "-lgdi32", "-lole32", "-loleaut32", "-luuid",
         "-o", str(out_exe),
     ]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    return private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
 
 
 class UIAutomationBridgeTests(unittest.TestCase):
@@ -81,7 +80,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 [cc, "-std=c23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", str(probe)],
                 [cxx, "-std=c++23", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", str(probe)],
             ):
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
             # Standalone Tier 1 production executable calling im_uia_attach/detach with -nostdlib.
@@ -116,7 +115,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "-std=c23", "-O2", "-fno-builtin", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
                 "-DNTDDI_VERSION=0x0A000002", f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'ui'}",
             ]
-            r_link = subprocess.run([
+            r_link = private_desktop.run([
                 cc, *cflags, "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                 str(t1_c),
                 str(bdir / "libImpossibleSDK.a"), str(bdir / "libImpossibleUI.a"), str(bdir / "libImpossibleParts.a"),
@@ -125,10 +124,10 @@ class UIAutomationBridgeTests(unittest.TestCase):
             ], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_link.returncode, 0, r_link.stderr + r_link.stdout)
 
-            chk0 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
+            chk0 = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
                                   capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk0.returncode, 0, "Tier 1 UIA executable must fail Tier 0 import check")
-            chk1 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
+            chk1 = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(chk1.returncode, 0, chk1.stdout + chk1.stderr)
 

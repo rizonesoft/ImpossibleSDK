@@ -13,8 +13,9 @@ from unittest import mock
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "reference"))
+sys.path[:0] = [str(ROOT / "reference"), str(ROOT / "tools")]
 import native_dpi
+import private_desktop
 
 
 class Scale(unittest.TestCase):
@@ -138,7 +139,7 @@ class Scale(unittest.TestCase):
                 self.assertIn(words, said.getvalue())
 
     def test_nothing_starts_without_the_name_of_a_display(self):
-        done = subprocess.run([sys.executable, str(ROOT / "reference/native_dpi.py")], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([sys.executable, str(ROOT / "reference/native_dpi.py")], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertIn("--display", done.stdout)
 

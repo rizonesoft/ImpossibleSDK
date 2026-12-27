@@ -1436,7 +1436,7 @@ static HRESULT ui_rng_select(im_uia_bridge *b, im_uia_provider *prov, void *raw)
     im_uia_text_range *r = (im_uia_text_range *)raw;
     text_span at;
     if (FAILED(hr = settled(b, prov, r, &at))) return hr;
-    return im_uia_peer_result_to_hr(im_peer_text_set_selection(b->tree, prov->peer_id, at.start, at.end));
+    return im_uia_acted(b, im_peer_text_set_selection(b->tree, prov->peer_id, at.start, at.end));
 }
 
 static HRESULT STDMETHODCALLTYPE rng_select(ITextRangeProvider *self) {
@@ -1474,7 +1474,7 @@ static HRESULT ui_rng_scroll_into_view(im_uia_bridge *b, im_uia_provider *prov, 
     if (FAILED(hr = settled(b, prov, a->r, &at))) return hr;
     im_peer_result pr = im_peer_text_scroll_into_view(b->tree, prov->peer_id, at.start, at.end, a->align_to_top);
     if (pr == IM_PEER_ERR_UNSUPPORTED) return S_OK;
-    return im_uia_peer_result_to_hr(pr);
+    return im_uia_acted(b, pr);
 }
 
 static HRESULT STDMETHODCALLTYPE rng_scroll_into_view(ITextRangeProvider *self, WINBOOL align_to_top) {

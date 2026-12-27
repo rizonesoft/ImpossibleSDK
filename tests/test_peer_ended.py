@@ -3,7 +3,6 @@ import os
 import pathlib
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,12 +125,12 @@ class PeerEnded(unittest.TestCase):
                     self.assertEqual(times, 1, old)
                 bad = self.folder / f"bad_{source.name}"
                 bad.write_text(text, encoding="utf-8")
-                made = subprocess.run([self.cc, *watch, "-I", str(source.parent), *kit_objects.includes(ROOT), "-c", str(bad), "-o", str(bad.with_suffix(".o"))],
-                                      capture_output=True, text=True, timeout=300)
+                made = private_desktop.run([self.cc, *watch, "-I", str(source.parent), *kit_objects.includes(ROOT), "-c", str(bad), "-o", str(bad.with_suffix(".o"))],
+                                           capture_output=True, text=True, timeout=300)
                 self.assertEqual(made.returncode, 0, made.stderr[-3000:])
                 exe = self.folder / ("bad.exe" if os.name == "nt" else "bad")
-                linked = subprocess.run([self.cc, *watch, *(str(bad.with_suffix(".o")) if path == source else o for path, o in objects.items()), "-o", str(exe)],
-                                        capture_output=True, text=True, timeout=300)
+                linked = private_desktop.run([self.cc, *watch, *(str(bad.with_suffix(".o")) if path == source else o for path, o in objects.items()), "-o", str(exe)],
+                                             capture_output=True, text=True, timeout=300)
                 self.assertEqual(linked.returncode, 0, linked.stderr[-3000:])
                 self.assertNotEqual(self.ran(exe, only).returncode, 0)
 

@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1276
+Sections: 128 | Checklist items: 1280
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -125,7 +125,7 @@ Sections: 128 | Checklist items: 1276
 | [x]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
 | [x]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                  | windows-host, display-session | 21    |
-| [ ]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 12    |
+| [x]    | D05 T01 §7  | Check box                                             | windows-host, display-session | 16    |
 | [x]    | D05 T01 §12 | Menu flyout and context menu                          | windows-host, display-session | 15    |
 | [x]    | D05 T01 §9  | Text box fields and multi-line text                   | windows-host, display-session | 23    |
 | [x]    | D05 T01 §10 | Number box                                            | windows-host, display-session | 13    |
@@ -373,6 +373,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 152/311 verified sections, 70 ready to run now.
+Progress: 153/311 verified sections, 69 ready to run now.
 
-Checklist: 1007/2268 items completed (includes Commit items).
+Checklist: 1023/2272 items completed (includes Commit items).
