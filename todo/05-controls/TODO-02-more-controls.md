@@ -847,25 +847,31 @@ Calculator D01 T02 §13 needs its approved solid menu colours when acrylic is un
 
 ## 26. A control that a listener ends as its peer is made
 
-`im_peer_create` tells of a new peer before the control has its id. When a listener ends the control there, the peer stays in the tree and points at memory that is gone. The round of D05 T01 §6 found this on 2026-12-25 (`docs/reviews/05-controls/D05-T01-s6.md`, finding 3) and repaired it for the buttons with `owner_tree` and `owner_id` of `im_peer_desc`; twelve other calls have the same window.
+> **Started:** 2026-12-27T03:36:31Z
+
+`im_peer_create` tells of a new peer before the control has its id. When a listener ends the control there, the peer stays in the tree and points at memory that is gone. The round of D05 T01 §6 found this on 2026-12-25 (`docs/reviews/05-controls/D05-T01-s6.md`, finding 3) and repaired it for the buttons with `owner_tree` and `owner_id` of `im_peer_desc`; other calls have the same window.
+
+Corrected on 2026-12-27, before the build: `scroll_view.c`, `scroll_bar.c`, `calendar_view.c`, `navigation_view.c` and `info_badge.c` hand over the two fields by now. `number_box.c` and `ui/popup.c` have the same window and were not on the list. A row of `listview.c` is a peer whose id the list does not keep: it goes with the peer of the list. A control that moves from one tree to another has a second window, its old peer, whose callbacks still point at the control while the new one is made. The menu, the content dialog and the pop-up manager count their generation instead of a flag, so their memory has to outlive the call that shows them, and their headers say so.
 
 **Phase:** 3
 **Needs:** none
 **Surface:** no
 
-**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. A listener may end the control, its tree or a sibling while the peer is made. No files, links or network.
+**Threat model:** Windows 11 x64 and the portable build; C11, C23 and C++23. One thread. A listener may end the control and give its memory back, take its peer away, or end the tree, while the peer is made or while the one of another tree goes. No files, links or network.
 
 **Build order:**
 
-1. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
-2. End each control from a listener in one test. Done when: the test fails for each control whose fields are left out.
+1. End each control from a listener in one test. Done when: the test fails on `main` for each control that has the window.
+2. Hand `owner_tree` and `owner_id` to `im_peer_create` in each control. Done when: no control keeps its peer's id from the return alone.
+3. Let the old peer of a control that changes trees go on by itself before the new one is made. Done when: the same test passes for a control that had a peer in another tree.
 
-- [ ] Hand over the two fields in `ui/controls/text_box.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `scroll_view.c`, `scroll_bar.c`, `title_bar.c` and `content_dialog.c`. Done when: `rg "im_peer_create\(" ui/controls` shows no call without them, or a comment says why it needs none. Cheaper substitute: the text box alone.
-- [ ] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`. Cheaper substitute: a check after the control's memory was read.
-- [ ] Hold it in one test over all controls, in `tests/fixtures/test_controls.c`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
+- [ ] Hand over the two fields in `ui/controls/text_box.c`, `listview.c`, `toggle.c`, `tooltip.c`, `menu.c`, `number_box.c`, `title_bar.c`, `content_dialog.c` and in `ui/popup.c`. Done when: `tests/test_peer_ended.py` finds no call of `im_peer_create` in `ui/` without `owner_id`, but for those that say in a comment why they need none. Cheaper substitute: the text box alone.
+- [ ] Return `IM_PEER_ERR_REMOVED` without a look at the control when it was ended, in the same files. Done when: address sanitizer finds nothing when a listener ends each control and frees it at `IM_PEER_EVENT_STRUCTURE_CHILD_ADDED`, for the peer itself and for each peer that the control makes below it. Cheaper substitute: a check after the control's memory was read.
+- [ ] Keep a control whole when it moves to another tree in the text box, list view, toggle, tooltip and number box. Done when: the control works on with its new peer, with the old one when the new one is refused for want of memory, and is gone from both trees when a listener of either ends it. Cheaper substitute: refuse a second tree.
+- [ ] Hold it in one test over all controls, `tests/fixtures/peer_ended.c` with `tests/test_peer_ended.py`. Done when: no peer of an ended control is left in the tree, and a planted fault for each control fails. Cheaper substitute: one control.
 - [ ] Commit: `controls: a control that ends as its peer is made takes the peer along`
 
-**Test checkpoint:** The kit's fixtures with address sanitizer, and `python3 tools/check_control.py --all`.
+**Test checkpoint:** `tests.test_peer_ended` with address sanitizer where the host has it, and `python3 tools/check_control.py --all`.
 
 ## Verification
 
