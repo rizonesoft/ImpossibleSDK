@@ -14374,7 +14374,7 @@ int main(void) {
     im_tooltip_set_allocator(&tt, fail_a);
     im_peer_id tip_oom = IM_PEER_NONE;
     CHECK(im_tooltip_create_peer(&tt, &pt, root, owner_p, &tip_oom) == IM_PEER_ERR_NO_MEMORY, "OOM rebind returns IM_PEER_ERR_NO_MEMORY");
-    CHECK(tt.owner_peer_id == owner_p2, "failed rebind preserved previous owner_p2 binding");
+    CHECK(tt.help.owner == owner_p2, "failed rebind preserved previous owner_p2 binding");
     CHECK(im_peer_get_info(&pt, owner_p2, &opi) == IM_PEER_OK &&
           opi.help_text && strcmp(opi.help_text, "Updated Tip") == 0, "failed rebind left owner_p2 HelpText intact");
     CHECK(im_peer_get_info(&pt, owner_p, &opi) == IM_PEER_OK &&

@@ -77,7 +77,8 @@ typedef struct im_dialog_layout {
     bool full;
 } im_dialog_layout;
 
-/* Stable storage from initialization through the last callback, including reentrant destruction. */
+/* Stable storage from initialization through the last callback, including reentrant destruction: a listener may destroy
+   the dialog while it is shown, and its memory goes once im_content_dialog_show has returned, which then says no. */
 typedef struct im_content_dialog {
     im_dialog_window *owner;
     im_dialog_layout layout;

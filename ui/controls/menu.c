@@ -649,13 +649,14 @@ im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
     if (!m || !m->tree || !m->open) return IM_PEER_ERR_INVALID;
     if (left > INT32_MAX-m->layout.width || top > INT32_MAX-m->layout.height) return IM_PEER_ERR_OUT_OF_RANGE;
     im_peer_tree *tree = m->tree;
+    const im_peer_id root = m->peer; /* while it lives the menu does: whoever hears of a change may close it */
     uint64_t generation = m->generation;
     m->peer_left = left;
     m->peer_top = top;
     im_rect bounds = {left,top,left+m->layout.width,top+m->layout.height};
     im_rect visible = visible_viewport(m);
-    im_peer_result result = im_peer_set_bounds(tree,m->peer,bounds);
-    for (size_t i=0; result==IM_PEER_OK && i<m->count; ++i) {
+    im_peer_result result = im_peer_set_bounds(tree,root,bounds);
+    for (size_t i=0; result==IM_PEER_OK && im_peer_is_alive(tree,root) && i<m->count; ++i) {
         if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
         im_peer_id id = m->rows[i].peer;
         if (m->items[i].kind==IM_MENU_SEPARATOR) continue;
@@ -683,10 +684,10 @@ im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
         }
         result = im_peer_set_bounds(tree,id,r);
         if (result == IM_PEER_OK) result = im_peer_set_state_flags(tree,id,flags);
-        if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
+        if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
         const char *label = m->items[i].label;
         if (result == IM_PEER_OK) result = im_peer_set_name(tree,id,label,length(label));
-        if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
+        if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
         const char *hint = m->items[i].hint;
         if (result == IM_PEER_OK) result = im_peer_set_accelerator_key(tree,id,hint,length(hint));
         char key[4] = {0};
@@ -694,7 +695,7 @@ im_peer_result im_menu_sync_peers(im_menu *m, im_fixed left, im_fixed top) {
         size_t n = sequence ? length(sequence) : access_key_utf8(m->items[i].access_key,key);
         if (result == IM_PEER_OK) result = im_peer_set_access_key(tree,id,sequence ? sequence : key,n);
     }
-    if (m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
+    if (!im_peer_is_alive(tree,root) || m->generation != generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
     return result;
 }
 
@@ -709,17 +710,12 @@ im_peer_result im_menu_create_peer(im_menu *m, im_peer_tree *tree, im_peer_id pa
                                           "MenuFlyoutSubItem","SplitMenuFlyoutItem","MenuFlyoutSeparator"};
     im_peer_desc desc = {.role=IM_ROLE_MENU,.state_flags=IM_PEER_STATE_ENABLED|IM_PEER_STATE_CONTROL_ELEMENT,
                          .inventory_id=IM_MENU_INVENTORY_ID,.class_name="MenuFlyoutPresenter",
-                         .pattern_ctx=m,.on_removed=removed};
+                         .pattern_ctx=m,.on_removed=removed,
+                         .owner_tree=&m->tree,.owner_id=&m->peer}; /* set before a listener hears of it, which may end the menu */
     uint64_t generation = m->generation;
     im_peer_id root;
     im_peer_result result = im_peer_create(tree,parent,&desc,&root);
-    if (result != IM_PEER_OK) return result;
-    if (generation != m->generation || !im_peer_is_alive(tree,root)) {
-        (void)im_peer_remove(tree,root);
-        return IM_PEER_ERR_REMOVED;
-    }
-    m->tree = tree;
-    m->peer = root;
+    if (result != IM_PEER_OK) return result; /* the menu closed, and its peer went with it */
     for (size_t i=0; i<m->count; ++i) {
         im_menu_kind kind = m->items[i].kind;
         if (kind == IM_MENU_SEPARATOR) continue;
@@ -728,12 +724,11 @@ im_peer_result im_menu_create_peer(im_menu *m, im_peer_tree *tree, im_peer_id pa
             kind == IM_MENU_TOGGLE || kind == IM_MENU_RADIO ? IM_PAT_TOGGLE : IM_PAT_INVOKE;
         im_peer_desc child = {.role=IM_ROLE_MENUITEM,
             .state_flags=row_flags(m,i),.inventory_id=IM_MENU_INVENTORY_ID,.class_name=classes[kind],
-            .explicit_name=m->items[i].label,.pattern_mask=patterns,.pattern_ctx=m,.pattern_ops=&ops};
+            .explicit_name=m->items[i].label,.pattern_mask=patterns,.pattern_ctx=m,.pattern_ops=&ops,.owner_id=&m->rows[i].peer};
         im_peer_id id;
         result = im_peer_create(tree,root,&child,&id);
+        if (result != IM_PEER_OK) break; /* perhaps with the whole menu */
         if (generation != m->generation || m->tree != tree) return IM_PEER_ERR_REMOVED;
-        if (result != IM_PEER_OK) break;
-        m->rows[i].peer = id;
     }
     if (result == IM_PEER_OK) result = im_menu_sync_peers(m,0,0);
     if (result != IM_PEER_OK) (void)im_peer_remove(tree,root);

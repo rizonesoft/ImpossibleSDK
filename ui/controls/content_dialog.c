@@ -46,11 +46,10 @@ bool im_content_dialog_create_peer(im_content_dialog *d) {
         if (generation!=d->generation) return false;
         im_peer_desc action={.role=IM_ROLE_BUTTON,.class_name="Button",.inventory_id="controls:Button",
             .explicit_name=label,.bounds=d->layout.buttons[i],.pattern_mask=IM_PAT_INVOKE,.pattern_ctx=d,
-            .pattern_ops=&ops,.state_flags=IM_PEER_STATE_CONTROL_ELEMENT|IM_PEER_STATE_CONTENT_ELEMENT|
+            .pattern_ops=&ops,.owner_id=&d->actions[i],.state_flags=IM_PEER_STATE_CONTROL_ELEMENT|IM_PEER_STATE_CONTENT_ELEMENT|
                 (enabled ? IM_PEER_STATE_ENABLED|IM_PEER_STATE_KEYBOARD_FOCUSABLE : 0)};
         im_peer_id child;
         if (im_peer_create(tree,d->peer,&action,&child)!=IM_PEER_OK || generation!=d->generation) return false;
-        d->actions[i]=child;
         char encoded[4];
         size_t n=access_key_utf8(d->options.buttons[i].access_key,encoded);
         if (n && (im_peer_set_access_key(tree,child,encoded,n)!=IM_PEER_OK || generation!=d->generation)) return false;

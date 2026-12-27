@@ -58,6 +58,17 @@ typedef struct im_tooltip_service {
     uint32_t last_close_ms;
 } im_tooltip_service;
 
+/* The HelpText that the tip's owner had before it said the tip's text. The owner may be in another tree than the tip's own peer. */
+typedef struct im_tooltip_help {
+    im_peer_tree *tree;
+    im_peer_id owner;
+    bool owned; /* the owner says the tip's text now, and gets its own back */
+    char *heap; /* its own one where it does not fit in text */
+    size_t cap;
+    char text[256];
+    size_t len;
+} im_tooltip_help;
+
 /* Stateful compiled-template ToolTip control. */
 typedef struct im_tooltip {
     im_engine_state sm;
@@ -83,18 +94,13 @@ typedef struct im_tooltip {
     bool reduced_motion;
     bool is_auto_trimmed;
     bool has_explicit_text;
-    bool owns_owner_help_text;
     uint32_t pending_since_ms;
     uint32_t opened_ms;
     im_allocator alloc;
     im_tooltip_service *service;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;
-    im_peer_id owner_peer_id;
-    char *prev_owner_help_heap;
-    size_t prev_owner_help_cap;
-    char prev_owner_help[256];
-    size_t prev_owner_help_len;
+    im_tooltip_help help;
 } im_tooltip;
 
 /* Return the compiled WinUI template key in im_templates[] ("DefaultToolTipStyle"). */

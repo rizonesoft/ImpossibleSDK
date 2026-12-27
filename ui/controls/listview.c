@@ -1192,6 +1192,16 @@ static const im_peer_pattern_ops g_listview_row_peer_ops = {
     .realize = lv_row_scroll_into_view
 };
 
+/* The peers of a list and of its rows answer for lv, or for nobody when it is NULL. */
+static void lv_answer_for(im_peer_tree *tree, im_peer_id list, uint32_t mask, im_listview *lv) {
+    im_peer_slot *slot = NULL, *row = NULL;
+    if (im_peer_resolve_slot(tree, list, &slot) != IM_PEER_OK || !slot) return;
+    for (im_peer_id id = slot->first_child; id != IM_PEER_NONE && im_peer_resolve_slot(tree, id, &row) == IM_PEER_OK && row; id = row->next_sibling) {
+        if (row->role == IM_ROLE_LISTITEM) row->pattern_ctx = lv;
+    }
+    (void)im_peer_set_patterns(tree, list, lv ? mask : IM_PAT_NONE, lv ? &g_listview_peer_ops : NULL, lv);
+}
+
 im_peer_result im_listview_create_peer(im_listview *lv, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
     if (!lv || !tree || !out_id) return IM_PEER_ERR_INVALID;
     *out_id = IM_PEER_NONE;
@@ -1204,6 +1214,8 @@ im_peer_result im_listview_create_peer(im_listview *lv, im_peer_tree *tree, im_p
         }
         old_tree = lv->peer_tree;
         old_id = lv->peer_id;
+        /* The one before is on its own from here: a listener of the new one may destroy the list. */
+        lv_answer_for(old_tree, old_id, IM_PAT_NONE, NULL);
     }
     im_peer_desc desc;
     im_peer_memzero(&desc, sizeof(desc));
@@ -1217,21 +1229,14 @@ im_peer_result im_listview_create_peer(im_listview *lv, im_peer_tree *tree, im_p
     desc.pattern_ops = &g_listview_peer_ops;
     desc.pattern_ctx = lv;
     desc.on_removed = lv_peer_on_removed;
+    desc.owner_tree = &lv->peer_tree; /* set before a listener hears of it, which may end the list */
+    desc.owner_id = &lv->peer_id;
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
+    if (old_tree && (r == IM_PEER_OK || r == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old_id);
+    else if (old_tree) lv_answer_for(old_tree, old_id, desc.pattern_mask, lv); /* it stays */
     if (r != IM_PEER_OK) return r;
-    lv->peer_tree = tree;
-    lv->peer_id = id;
-    if (old_tree && old_id != IM_PEER_NONE) {
-        (void)im_peer_remove(old_tree, old_id);
-        if (!im_peer_is_alive(tree, id)) {
-            if (lv->peer_tree == tree && lv->peer_id == id) {
-                lv->peer_tree = NULL;
-                lv->peer_id = IM_PEER_NONE;
-            }
-            return IM_PEER_ERR_REMOVED;
-        }
-    }
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the list may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

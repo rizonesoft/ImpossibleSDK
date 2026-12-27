@@ -2370,18 +2370,18 @@ im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_p
         .bounds = tb->bounds, .ui_node = tb->node, .inventory_id = IM_TEXT_BOX_INVENTORY_ID, .class_name = "TextBox",
         .header_text = name, .header_text_len = length(name), .help_text = tb->description,
         .pattern_mask = IM_PAT_VALUE | IM_PAT_TEXT, .pattern_ops = &PEER_OPS, .pattern_ctx = tb, .on_removed = peer_removed,
+        .owner_tree = &tb->peer_tree, .owner_id = &tb->peer_id, /* set before a listener hears of it, which may end the box */
     };
+    /* The one of another tree is on its own from here: a listener of the new one may end the box. */
+    im_peer_tree *old_tree = has_peer(tb) ? tb->peer_tree : NULL;
+    const im_peer_id old = tb->peer_id;
+    if (old_tree) (void)im_peer_set_patterns(old_tree, old, IM_PAT_NONE, NULL, NULL);
     im_peer_id id = IM_PEER_NONE;
     const im_peer_result result = im_peer_create(tree, parent, &desc, &id);
+    if (old_tree && (result == IM_PEER_OK || result == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old);
+    else if (old_tree) (void)im_peer_set_patterns(old_tree, old, desc.pattern_mask, &PEER_OPS, tb); /* it stays */
     if (result != IM_PEER_OK) return result;
-    im_peer_tree *old_tree = tb->peer_tree;
-    const im_peer_id old = tb->peer_id;
-    tb->peer_tree = tree;
-    tb->peer_id = id;
-    watch w;
-    begin(tb, &w);
-    if (old_tree && old != IM_PEER_NONE && im_peer_is_alive(old_tree, old)) (void)im_peer_remove(old_tree, old);
-    if (!still_there(tb, &w) || !has_peer(tb)) return IM_PEER_ERR_REMOVED;
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the box may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

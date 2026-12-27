@@ -95,7 +95,8 @@ typedef enum im_menu_action {
     IM_MENU_EXECUTE, IM_MENU_EXPAND, IM_MENU_COLLAPSE, IM_MENU_DISMISS, IM_MENU_FOCUS
 } im_menu_action;
 
-/* One presenter per level, at a stable address until callbacks return. Initialize to zero.
+/* One presenter per level, at a stable address until callbacks return. Initialize to zero. A listener that hears of its
+   peers while im_menu_create_peer or im_menu_sync_peers makes them may dismiss it and give its memory back at once.
    The caller owns the item array and count row records while open. */
 typedef struct im_menu im_menu;
 typedef bool (*im_menu_handler)(im_menu *menu, im_menu_action action, size_t index, IM_CONTEXT void *ctx);

@@ -461,6 +461,7 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
         pd.pattern_mask = IM_PAT_WINDOW;
         pd.pattern_ops = &g_popup_window_ops;
         pd.pattern_ctx = mgr;
+        if (cur >= 0) pd.owner_id = &mgr->stack[cur].peer_id; /* set before a listener hears of it, which may close the pop-up */
         im_peer_id pid = IM_PEER_NONE;
         if (im_peer_create(mgr->peer_tree, mgr->peer_parent, &pd, &pid) != IM_PEER_OK) {
             cur = popup_find_index(mgr, id);
@@ -473,8 +474,6 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
             }
             return false;
         }
-        cur = popup_find_index(mgr, id);
-        if (cur >= 0) mgr->stack[cur].peer_id = pid;
         if (desc->move_focus_in) {
             im_peer_id target = (desc->initial_focus_peer != IM_PEER_NONE &&
                                  im_peer_is_alive(mgr->peer_tree, desc->initial_focus_peer))
@@ -483,6 +482,7 @@ bool im_popup_mgr_open(im_popup_manager *mgr, const im_popup_desc *desc, uint32_
             if (im_peer_set_focus(mgr->peer_tree, target) != IM_PEER_OK && target != pid) {
                 (void)im_peer_set_focus(mgr->peer_tree, pid);
             }
+            if (popup_find_index(mgr, id) < 0) return false; /* whoever heard of the focus closed it */
         }
     }
     if (out_id) *out_id = id;

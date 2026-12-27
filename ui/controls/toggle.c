@@ -577,6 +577,8 @@ im_peer_result im_toggle_create_peer(im_toggle *t, im_peer_tree *tree, im_peer_i
         }
         old_tree = t->peer_tree;
         old_id = t->peer_id;
+        /* The one before is on its own from here: a listener of the new one may destroy the switch. */
+        (void)im_peer_set_patterns(old_tree, old_id, IM_PAT_NONE, NULL, NULL);
     }
     im_peer_desc desc;
     for (size_t i = 0u; i < sizeof(desc); i++) ((unsigned char *)&desc)[i] = 0u;
@@ -594,21 +596,14 @@ im_peer_result im_toggle_create_peer(im_toggle *t, im_peer_tree *tree, im_peer_i
     desc.pattern_ops = &g_toggle_peer_ops;
     desc.pattern_ctx = t;
     desc.on_removed = tg_peer_on_removed;
+    desc.owner_tree = &t->peer_tree; /* set before a listener hears of it, which may end the switch */
+    desc.owner_id = &t->peer_id;
     im_peer_id id = IM_PEER_NONE;
     im_peer_result r = im_peer_create(tree, parent, &desc, &id);
+    if (old_tree && (r == IM_PEER_OK || r == IM_PEER_ERR_REMOVED)) (void)im_peer_remove(old_tree, old_id);
+    else if (old_tree) (void)im_peer_set_patterns(old_tree, old_id, desc.pattern_mask, &g_toggle_peer_ops, t); /* it stays */
     if (r != IM_PEER_OK) return r;
-    t->peer_tree = tree;
-    t->peer_id = id;
-    if (old_tree && old_id != IM_PEER_NONE) {
-        (void)im_peer_remove(old_tree, old_id);
-        if (!im_peer_is_alive(tree, id)) {
-            if (t->peer_tree == tree && t->peer_id == id) {
-                t->peer_tree = NULL;
-                t->peer_id = IM_PEER_NONE;
-            }
-            return IM_PEER_ERR_REMOVED;
-        }
-    }
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* with it the switch may be gone */
     *out_id = id;
     return IM_PEER_OK;
 }

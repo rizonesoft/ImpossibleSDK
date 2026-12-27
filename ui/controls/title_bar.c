@@ -489,8 +489,11 @@ static im_peer_result caption_document(im_peer_tree *tree, im_peer_id id, IM_CON
 
 static im_peer_result sync_children(im_title_bar *bar) {
     im_peer_tree *tree = bar->tree;
+    const im_peer_id own = bar->peer;
     im_peer_id previous = IM_PEER_NONE;
     for (int i = 0; i < 2; ++i) {
+        if (!im_peer_is_alive(tree,own)) return IM_PEER_ERR_REMOVED; /* whoever heard of the last one may have ended the bar */
+        const im_rect bounds = bar->layout.parts[i];
         im_button *button = bar->buttons + i;
         const char *tip = im_title_bar_tooltip(bar, (im_title_part)i);
         if (!tip) {
@@ -501,14 +504,14 @@ static im_peer_result sync_children(im_title_bar *bar) {
             continue;
         }
         im_peer_id child;
-        im_peer_result r = im_button_create_peer(button, tree, bar->peer, &child);
+        im_peer_result r = im_button_create_peer(button, tree, own, &child);
         if (r != IM_PEER_OK) return r;
         const char *part = i == IM_TITLE_BACK ? "PART_BackButton" : "PART_PaneToggleButton";
         r = im_peer_set_automation_id(tree, child, part, length(part));
         if (r != IM_PEER_OK) return r;
         r = im_peer_set_tooltip(tree, child, tip, length(tip), false);
         if (r != IM_PEER_OK) return r;
-        r = im_peer_set_bounds(tree, child, bar->layout.parts[i]);
+        r = im_peer_set_bounds(tree, child, bounds);
         if (r != IM_PEER_OK) return r;
         r = im_peer_move_after(tree,child,previous);
         if (r != IM_PEER_OK) return r;
@@ -516,13 +519,14 @@ static im_peer_result sync_children(im_title_bar *bar) {
     }
     static const im_peer_pattern_ops label_ops = {.text_get_document=caption_document};
     for (int i=0; i<3; ++i) {
+        if (!im_peer_is_alive(tree,own)) return IM_PEER_ERR_REMOVED;
         im_rect bounds = bar->layout.parts[IM_TITLE_ICON+i];
         im_peer_id id = bar->visuals[i];
         bool alive = id && im_peer_is_alive(tree,id);
         im_peer_result r;
         if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
-            if (alive && (r = im_peer_remove(tree,id)) != IM_PEER_OK) return r;
             bar->visuals[i] = IM_PEER_NONE;
+            if (alive && (r = im_peer_remove(tree,id)) != IM_PEER_OK) return r;
             continue;
         }
         const char *text = i==1 ? bar->options.title : i==2 ? bar->options.subtitle : NULL;
@@ -533,10 +537,10 @@ static im_peer_result sync_children(im_title_bar *bar) {
                 .automation_id=i==1 ? "PART_TitleText" : i==2 ? "PART_SubtitleText" : NULL,
                 .state_flags=IM_PEER_STATE_ENABLED|IM_PEER_STATE_CONTROL_ELEMENT,
                 .content_text=text, .content_text_len=length(text),
-                .pattern_mask=i ? IM_PAT_TEXT : IM_PAT_NONE, .pattern_ops=i ? &label_ops : NULL
+                .pattern_mask=i ? IM_PAT_TEXT : IM_PAT_NONE, .pattern_ops=i ? &label_ops : NULL,
+                .owner_id=&bar->visuals[i]
             };
-            if ((r = im_peer_create(tree,bar->peer,&desc,&id)) != IM_PEER_OK) return r;
-            bar->visuals[i] = id;
+            if ((r = im_peer_create(tree,own,&desc,&id)) != IM_PEER_OK) return r;
         } else {
             if ((r = im_peer_set_bounds(tree,id,bounds)) != IM_PEER_OK) return r;
             if (i && (r = im_peer_set_content(tree,id,text,length(text))) != IM_PEER_OK) return r;
@@ -544,7 +548,7 @@ static im_peer_result sync_children(im_title_bar *bar) {
         if ((r = im_peer_move_after(tree,id,previous)) != IM_PEER_OK) return r;
         previous = id;
     }
-    return IM_PEER_OK;
+    return im_peer_is_alive(tree,own) ? IM_PEER_OK : IM_PEER_ERR_REMOVED;
 }
 
 im_peer_result im_title_bar_create_peer(im_title_bar *bar, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
@@ -567,15 +571,14 @@ im_peer_result im_title_bar_create_peer(im_title_bar *bar, im_peer_tree *tree, i
     desc.bounds = (im_rect){0, 0, bar->options.width, bar->layout.height};
     desc.on_removed = removed;
     desc.pattern_ctx = bar;
-    im_peer_result result = im_peer_create(tree, parent, &desc, &bar->peer);
+    desc.owner_tree = &bar->tree; /* set before a listener hears of it, which may end the bar */
+    desc.owner_id = &bar->peer;
+    im_peer_id id = IM_PEER_NONE;
+    im_peer_result result = im_peer_create(tree, parent, &desc, &id);
     if (result != IM_PEER_OK) return result;
-    bar->tree = tree;
     result = sync_children(bar);
-    if (result != IM_PEER_OK) {
-        (void)im_peer_remove(tree, bar->peer);
-        return result;
-    }
-    *out_id = bar->peer;
+    if (result != IM_PEER_OK) return im_peer_remove(tree, id) == IM_PEER_OK ? result : IM_PEER_ERR_REMOVED;
+    *out_id = id;
     /* Focus notification can release the whole control synchronously. */
     if ((unsigned)bar->focus <= IM_TITLE_PANE) set_focus(bar, bar->focus, 0);
     return IM_PEER_OK;
