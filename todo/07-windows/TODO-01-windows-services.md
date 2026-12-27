@@ -42,7 +42,7 @@ title: "TODO-01 -- Windows Services"
 | 6 | §6 | Dropping into a window | §1 | [ ] |
 | 7 | §7 | Dragging out of a window | §2, §6 | [ ] |
 | 8 | §8 | Screen reader bridge | D05 T01 §5 | [x] |
-| 9 | §9 | Screen reader text | §8, D05 T01 §9 | [ ] |
+| 9 | §9 | Screen reader text | §8, D05 T01 §9 | [x] |
 | 10 | §10 | Worker threads | D01 T01 §6, §17 | [x] |
 | 11 | §11 | Watching files | §10 | [ ] |
 | 12 | §12 | Sound playback | §10 | [x] |
@@ -334,14 +334,17 @@ Reading, moving and selecting in text by screen reader.
 1. Record what real boxes answer, with `tests/fixtures/text_reader.c` as the client and `reference/ReaderTrace.cs` as the page. Done when: `reference/reader_trace.json` holds an answer to each question of `tests/fixtures/text_reader.txt` for each of the six boxes.
 2. Ask the kit's boxes the same in `tests/test_text_reader.py`, and repair in `src/uia_text.c`, `src/uia_events.c` and `ui/controls/text_box.c` what is another answer without a reason. Done when: the comparison passes and each planted fault is found by it.
 
-- [ ] Give the Text and Text2 patterns in `src/uia_text.c`. Done when: a client that walks, jumps and asks around each place by character, word, line, paragraph, page and document gets the ranges that a real text box gives, each unit walks to the first and the last place of 15 texts and stops there with 0, empty, broken and with each kind of line end, a range from before an edit answers by the text of now, and each limit of letters gives whole characters. Cheaper substitute: whole text.
-- [ ] Give attributes (font, size, weight, colour, alignment, link, spelling error) in `src/uia_text.c`. Done when: a table of 30 runs reads back equal, and all 44 attributes that a client can ask of a text box are there once each and are WinUI's or have their reason in `ATTRIBUTES`, where a reason that nothing needs fails. Cheaper substitute: none.
-- [ ] Give rectangles and selection, both ways, in `src/uia_text.c`. Done when: a client's selection is painted pixel for pixel as the user's own, in one line, over several, scrolled and from the right, and goes when it is cleared, a box that is off refuses it and says nothing, the user's is read, and the frames around text lie where WinUI's do. Cheaper substitute: reading only.
-- [ ] Tell typed and composed text as it changes in `src/uia_text.c`. Done when: a client hears after each key what it hears from a WinUI text box, in the same order, and an input method's text while it is made and when it is taken, and reads it in the text, with the part that is converted. Cheaper substitute: a whole-text event.
-- [ ] Hide password text in `src/uia_text.c`. Done when: no pattern, event or property returns it or its length: each answer of the secret box is held on its own before anything is compared with WinUI, and 24 questions of secrets of three lengths are refused, also through a range from before. Cheaper substitute: masking on screen only.
-- [ ] Commit: `windows: screen reader text`
+- [x] Give the Text and Text2 patterns in `src/uia_text.c`. Done when: a client that walks, jumps and asks around each place by character, word, line, paragraph, page and document gets the ranges that a real text box gives, each unit walks to the first and the last place of 15 texts and stops there with 0, empty, broken and with each kind of line end, a range from before an edit answers by the text of now, and each limit of letters gives whole characters. Cheaper substitute: whole text.
+- [x] Give attributes (font, size, weight, colour, alignment, link, spelling error) in `src/uia_text.c`. Done when: a table of 30 runs reads back equal, and all 44 attributes that a client can ask of a text box are there once each and are WinUI's or have their reason in `ATTRIBUTES`, where a reason that nothing needs fails. Cheaper substitute: none.
+- [x] Give rectangles and selection, both ways, in `src/uia_text.c`. Done when: a client's selection is painted pixel for pixel as the user's own, in one line, over several, scrolled and from the right, and goes when it is cleared, a box that is off refuses it and says nothing, the user's is read, and the frames around text lie where WinUI's do. Cheaper substitute: reading only.
+- [x] Tell typed and composed text as it changes in `src/uia_text.c`. Done when: a client hears after each key what it hears from a WinUI text box, in the same order, and an input method's text while it is made and when it is taken, and reads it in the text, with the part that is converted. Cheaper substitute: a whole-text event.
+- [x] Hide password text in `src/uia_text.c`. Done when: no pattern, event or property returns it or its length: each answer of the secret box is held on its own before anything is compared with WinUI, and 24 questions of secrets of three lengths are refused, also through a range from before. Cheaper substitute: masking on screen only.
+- [x] Commit: `windows: screen reader text`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-27 | §9 | 988eab495f4a7494875b65ff32cc0cb84bbe6fca
+> **Review:** `docs/reviews/d07-t01-s9.json`
 
 ## 10. Worker threads
 
