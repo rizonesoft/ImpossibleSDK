@@ -58,15 +58,13 @@ typedef struct im_tooltip_service {
     uint32_t last_close_ms;
 } im_tooltip_service;
 
-/* The HelpText that the tip's owner had before it said the tip's text. The owner may be in another tree than the tip's own peer. */
+/* The HelpText that the tip's owner had before it said the tip's text, in the memory of the owner's tree. */
 typedef struct im_tooltip_help {
     im_peer_tree *tree;
     im_peer_id owner;
     bool owned; /* the owner says the tip's text now, and gets its own back */
-    char *heap; /* its own one where it does not fit in text */
-    size_t cap;
-    char text[256];
-    size_t len;
+    im_peer_str own;
+    im_allocator alloc; /* the memory of its own text, for a tree that is gone before the tip */
 } im_tooltip_help;
 
 /* Stateful compiled-template ToolTip control. */

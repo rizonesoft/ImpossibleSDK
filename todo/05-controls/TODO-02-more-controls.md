@@ -856,8 +856,8 @@ How long the memory of each has to last, and what the call says when a listener 
 
 - A control with a function `im_<control>_create_peer`, the menu's too: a listener may free it at once. The call gives `IM_PEER_ERR_REMOVED` and no id.
 - The content dialog: a listener may destroy it, and its memory lasts until `im_content_dialog_show` has returned, which then does not say `IM_DIALOG_OK`. No pop-up, no window of the host and no place of the dialog is left, and nobody was told that it opened. A client that presses a button of it at once has closed it.
-- The pop-up manager: a listener may close the pop-up or destroy the manager, whose memory lasts until `im_popup_mgr_open` has returned. It gives `false` and no id, and no window of the host is left.
-- A listener that takes only the peer away, or ends the whole tree, ends no control: the call says that the peer is gone, and the control takes a new peer in a fresh tree.
+- The pop-up manager: a listener may close the pop-up or destroy the manager, whose memory lasts until `im_popup_mgr_open` has returned. It gives `false` and no id, and no window of the host is left. The same when a listener takes only the peer of the pop-up away: nobody would hear of it then.
+- A listener that takes only the peer away, or ends the whole tree, ends no control: the call says that the peer is gone, and the control takes a new peer in a fresh tree. Taking one part away is the same: a control has all its peers or none. The calendar and the navigation view, which make the peers of their many parts anew at each layout, have the missing one back then.
 
 **Phase:** 3
 **Needs:** none

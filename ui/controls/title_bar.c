@@ -578,9 +578,9 @@ im_peer_result im_title_bar_create_peer(im_title_bar *bar, im_peer_tree *tree, i
     if (result != IM_PEER_OK) return result;
     result = sync_children(bar);
     if (result != IM_PEER_OK) return im_peer_remove(tree, id) == IM_PEER_OK ? result : IM_PEER_ERR_REMOVED;
-    *out_id = id;
-    /* Focus notification can release the whole control synchronously. */
     if ((unsigned)bar->focus <= IM_TITLE_PANE) set_focus(bar, bar->focus, 0);
+    if (!im_peer_is_alive(tree, id)) return IM_PEER_ERR_REMOVED; /* whoever heard of the focus ended it, perhaps with the bar */
+    *out_id = id;
     return IM_PEER_OK;
 }
 

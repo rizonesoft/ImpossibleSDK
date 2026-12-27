@@ -841,6 +841,21 @@ im_peer_result im_peer_set_help_text(im_peer_tree *tree, im_peer_id id, const ch
     return IM_PEER_OK;
 }
 
+im_peer_result im_peer_swap_help_text(im_peer_tree *tree, im_peer_id id, im_peer_str *s) {
+    im_peer_slot *slot = NULL;
+    const im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
+    if (r != IM_PEER_OK) return r;
+    const im_peer_str was = slot->help_text;
+    slot->help_text = *s;
+    *s = was;
+    if (im_peer_bytes_eq(was.data ? was.data : "", was.len, slot->help_text.data ? slot->help_text.data : "", slot->help_text.len)) return IM_PEER_OK;
+    char old[256];
+    size_t old_len = 0u;
+    const size_t copied = im_peer_copy_utf8(old, sizeof(old), was.data ? was.data : "", was.len, &old_len);
+    im_peer_emit_prop_text(tree, id, IM_PEER_PROP_HELP_TEXT, old, copied, slot->help_text.data ? slot->help_text.data : "", slot->help_text.len);
+    return IM_PEER_OK;
+}
+
 im_peer_result im_peer_set_automation_id(im_peer_tree *tree, im_peer_id id, const char *utf8, size_t len) {
     im_peer_slot *slot = NULL;
     im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
@@ -1075,4 +1090,16 @@ im_peer_result im_peer_set_patterns(im_peer_tree *tree, im_peer_id id, uint32_t 
     slot->pattern_ops = ops;
     slot->pattern_ctx = ctx;
     return IM_PEER_OK;
+}
+
+im_peer_result im_peer_mute(im_peer_tree *tree, im_peer_id id, im_peer_voice *voice) {
+    im_peer_slot *slot = NULL;
+    const im_peer_result r = im_peer_resolve_slot(tree, id, &slot);
+    if (r != IM_PEER_OK) return r;
+    *voice = (im_peer_voice){slot->pattern_mask, slot->pattern_ops, slot->pattern_ctx};
+    return im_peer_set_patterns(tree, id, IM_PAT_NONE, NULL, NULL);
+}
+
+im_peer_result im_peer_unmute(im_peer_tree *tree, im_peer_id id, const im_peer_voice *voice) {
+    return im_peer_set_patterns(tree, id, voice->mask, voice->ops, voice->ctx);
 }

@@ -44,9 +44,15 @@ FAULTS = {  # the control, its file, and what is put back or left out
 MORE = {  # the control, its file, and a fault that is not about the two fields
     "the tree is not kept": ("toggle", "controls/toggle.c", [(r"^ *desc\.owner_tree = .*\n", "")]),
     "the old peer answers for a list that is gone": ("listview", "controls/listview.c", [(r"^ *lv_answer_for\(old_tree, old_id, IM_PAT_NONE, NULL\);\n", "")]),
-    "a refused peer takes the old one along": ("number_box", "controls/number_box.c", [(r"result != IM_PEER_ERR_REMOVED && old_tree\)", "result != IM_PEER_ERR_REMOVED && !old_tree && nb->open)")]),
-    "the help of the owner before is lost": ("tooltip", "controls/tooltip.c", [(r"^ *\(void\)tt_help_give_back\(&before\);\n", "")]),
-    "a pop-up closed as it takes the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) < 0\) return false; .*\n", "")]),
+    "a refused peer takes the old one along": ("number_box", "controls/number_box.c", [(r"^ *if \(stays && held\.tree\) put_back.*\n", "")]),
+    "the help of the owner before is lost": ("tooltip", "controls/tooltip.c", [(r"(&tt->help\.own\);\n) *tt_help_give_back\(before\);\n", r"\1    im_peer_str_free(before.alloc, &(im_peer_str){before.own.data, before.own.len});\n")]),
+    "the tip is read after its owner's help is back": ("tooltip", "controls/tooltip.c", [(r"^( *)tt_help_give_back\(before\); /\* last:.*\n", r"\1tt_help_give_back(before);\n\1tt->help.owner = IM_PEER_NONE;\n")]),
+    "a button of a number box is left out": ("number_box", "controls/number_box.c", [(r"^ *if \(result == IM_PEER_OK\) result = tell_buttons\(nb\);\n", "        if (result == IM_PEER_OK) (void)tell_buttons(nb);\n")]),
+    "the parts of a refused number box do not come back": ("number_box", "controls/number_box.c", [(r"i = 0; i < 4; i\+\+\) \{\n( *if \(im_peer_unmute)", r"i = 0; i < 1; i++) {\n\1")]),
+    "a title bar ended by its own focus": ("title_bar", "controls/title_bar.c", [(r"^ *if \(!im_peer_is_alive\(tree, id\)\) return IM_PEER_ERR_REMOVED; /\* whoever heard of the focus.*\n", "")]),
+    "a pop-up whose peer went with the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) >= 0 && !im_peer_is_alive.*\n", "")]),
+    "a dialog whose button went with the focus": ("content_dialog", "controls/content_dialog.c", [(r" && im_peer_is_alive\(tree,window\) && im_peer_is_alive\(tree,first\)", "")]),
+    "a pop-up closed as it takes the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) < 0\) return false;\n", "")]),
     "a menu read after it closed": ("menu", "controls/menu.c", [(r"result==IM_PEER_OK && im_peer_is_alive\(tree,root\) && i<", "result==IM_PEER_OK && i<")]),
 }
 
@@ -64,8 +70,10 @@ def unowned(name, text):
         for call in re.finditer(r"\bim_peer_create\(", body):
             if function == "im_peer_create" or function in KEEPS_NO_ID:
                 continue
+            handed = re.match(r"im_peer_create\([^,]+, ?([^,]+), ?&(\w+)", body[call.start():])
+            root = handed.group(1) == "parent"
             about = body[:call.start()]
-            root = re.match(r"im_peer_create\(\w+, ?parent,", body[call.start():])
+            about = about[[m.start() for m in re.finditer(rf"\bim_peer_desc {handed.group(2)}\b", about)][-1]:]  # what is said of this peer, not of another
             if not re.search(r"owner_id ?=", about) or (root and function != "put_peer" or function not in BELOW_ITS_OWN) and not re.search(r"owner_tree ?=", about):
                 wrong.append(f"{name}: {function}")
     return wrong
@@ -80,8 +88,9 @@ class PeerEnded(unittest.TestCase):
         probe = cls.folder / "probe.c"
         probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
         ours = ["-fsanitize=address", "-g"]
-        made = subprocess.run([cls.cc, *ours, str(probe), "-o", str(cls.folder / "probe.exe")], capture_output=True)
-        cls.flags = ours if not made.returncode and not subprocess.run([str(cls.folder / "probe.exe")], capture_output=True).returncode else []
+        exe = cls.folder / ("probe.exe" if os.name == "nt" else "probe")
+        made = subprocess.run([cls.cc, *ours, str(probe), "-o", str(exe)], capture_output=True)
+        cls.flags = ours if not made.returncode and not private_desktop.run([str(exe)], capture_output=True, timeout=60).returncode else []
         os.environ.setdefault("IMPOSSIBLE_TEST_OBJECTS", str(cls.folder))
         cls.exe = built("peer_ended", cls.folder, flags=cls.flags)
 
@@ -98,6 +107,8 @@ class PeerEnded(unittest.TestCase):
         toggle = (ROOT / "ui/controls/toggle.c").read_text(encoding="utf-8")
         for field in ("tree", "id"):
             self.assertEqual(unowned("toggle.c", re.sub(rf"desc\.owner_{field} = [^;]*;", "", toggle)), ["toggle.c: im_toggle_create_peer"])
+        menu = (ROOT / "ui/controls/menu.c").read_text(encoding="utf-8")
+        self.assertEqual(unowned("menu.c", menu.replace(",.owner_id=&m->rows[i].peer", "")), ["menu.c: im_menu_create_peer"], "a row, whose menu does have both")
 
     def test_each_control_is_held(self):
         if not self.flags:

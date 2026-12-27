@@ -24,6 +24,9 @@
 #include <string.h>
 
 #define D(n) ((im_fixed)((n) * IM_ONE))
+#define TEN "ten bytes "
+/* What the window says of itself, longer than any buffer on the way. */
+#define HELP "Its own help" TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN
 
 static int failures;
 static const char *who = "", *doing = "";
@@ -76,6 +79,7 @@ static void *new_number(void) {
     im_number_box *c = malloc(sizeof *c);
     if (!im_number_box_init(c, heap, &no_host, &look.palette)) exit(3);
     im_number_box_set_buttons(c, IM_NUMBER_BUTTONS_INLINE, 0);
+    im_number_box_set_name(c, "How many");
     return c;
 }
 static bool item(void *ctx, uint32_t index, im_list_item *out) {
@@ -97,6 +101,11 @@ static void *new_tip(void) {
     im_tooltip_init(c, &look.palette, &service);
     im_tooltip_set_allocator(c, heap);
     im_tooltip_set_text(c, &font, "Tip", 3);
+    return c;
+}
+static void *new_empty_tip(void) {
+    im_tooltip *c = new_tip();
+    im_tooltip_set_text(c, &font, NULL, 0);
     return c;
 }
 static const im_menu_item inside[] = {{.kind = IM_MENU_COMMAND, .label = "Inside"}};
@@ -127,6 +136,12 @@ static void *new_title(void) {
     const im_title_bar_options o = {.width = D(600), .title = "Title", .subtitle = "More", .name = "Window", .icon = (im_icon_id)1, .back = true, .pane = true,
                                     .text_scale = 100, .palette = look.palette, .alloc = heap, .caption = {.font = &font, .font_size = D(12)}};
     if (!im_title_bar_update(c, &o, 0)) exit(3);
+    return c;
+}
+/* The keyboard is in it before anybody asks for its peer: the peer tells of that as well. */
+static void *new_focused_title(void) {
+    im_title_bar *c = new_title();
+    if (!im_title_bar_focus(c, IM_TITLE_BACK, 0)) exit(3);
     return c;
 }
 static void *new_view(void) {
@@ -185,27 +200,33 @@ ENDS(calendar, im_calendar_view, im_calendar_view_destroy, im_calendar_view_crea
 ENDS(navigation, im_navigation_view, im_navigation_view_destroy, im_navigation_view_create_peer)
 static void end_tip(void *c) { im_tooltip_destroy(c); }
 
+static void lay_calendar(void *c) { im_calendar_view_layout(c, (im_rect){0, 0, D(300), D(350)}, IM_ONE, 0); }
+static void lay_navigation(void *c) { im_navigation_view_layout(c, (im_rect){0, 0, D(1200), D(600)}, IM_ONE, 0); }
+
 typedef struct control {
     const char *name;
     void *(*make)(void);
     void (*end)(void *);
     im_peer_result (*peer)(void *, im_peer_tree *, im_peer_id, im_peer_id *);
     bool moves; /* it takes its peer to another tree when it is asked for one there */
+    void (*again)(void *); /* it makes the peers of its many parts anew at each layout: one that is missing comes back then */
 } control;
 static const control controls[] = {
-    {"button", new_button, end_button, peer_button, true},
-    {"toggle", new_toggle, end_toggle, peer_toggle, true},
-    {"text_box", new_text, end_text, peer_text, true},
-    {"number_box", new_number, end_number, peer_number, true},
-    {"listview", new_list, end_list, peer_list, true},
-    {"tooltip", new_tip, end_tip, peer_tip, true},
-    {"scroll_view", new_view, end_view, peer_view, true},
-    {"menu", new_menu, end_menu, peer_menu, false},
-    {"title_bar", new_title, end_title, peer_title, false},
-    {"scroll_bar", new_bar, end_bar, peer_bar, false},
-    {"info_badge", new_badge, end_badge, peer_badge, false},
-    {"calendar_view", new_calendar, end_calendar, peer_calendar, false},
-    {"navigation_view", new_navigation, end_navigation, peer_navigation, false},
+    {"button", new_button, end_button, peer_button, true, NULL},
+    {"toggle", new_toggle, end_toggle, peer_toggle, true, NULL},
+    {"text_box", new_text, end_text, peer_text, true, NULL},
+    {"number_box", new_number, end_number, peer_number, true, NULL},
+    {"listview", new_list, end_list, peer_list, true, NULL},
+    {"tooltip", new_tip, end_tip, peer_tip, true, NULL},
+    {"tooltip", new_empty_tip, end_tip, peer_tip, true, NULL},
+    {"scroll_view", new_view, end_view, peer_view, true, NULL},
+    {"menu", new_menu, end_menu, peer_menu, false, NULL},
+    {"title_bar", new_title, end_title, peer_title, false, NULL},
+    {"title_bar", new_focused_title, end_title, peer_title, false, NULL},
+    {"scroll_bar", new_bar, end_bar, peer_bar, false, NULL},
+    {"info_badge", new_badge, end_badge, peer_badge, false, NULL},
+    {"calendar_view", new_calendar, end_calendar, peer_calendar, false, lay_calendar},
+    {"navigation_view", new_navigation, end_navigation, peer_navigation, false, lay_navigation},
 };
 
 /* ---- The trees, and what is done in them at one event. ---- */
@@ -217,8 +238,8 @@ typedef struct world {
 } world;
 static world here, there; /* where the peer is made, and where it was before */
 
-typedef enum deed { END, TAKE, TREE } deed;
-static struct { int left, heard; deed what; const control *kind; void *it; bool done; } plan;
+typedef enum deed { END, TAKE, PART, TREE } deed;
+static struct { int left, then, heard; bool part; deed what; const control *kind; void *it; bool done; } plan;
 
 static void heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
     (void)tree;
@@ -226,15 +247,20 @@ static void heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
     plan.heard++;
     if (!plan.left || --plan.left) return;
     plan.done = true;
-    if (plan.what == END) {
+    const deed what = plan.what;
+    if (plan.then) plan.what = END, plan.left = plan.then, plan.then = 0; /* and the control itself ends in what that makes heard */
+    if (what == END) {
         void *it = plan.it;
         plan.it = NULL;
         plan.kind->end(it);
         free(it);
-    } else if (plan.what == TREE) im_peer_tree_destroy(&here.tree);
+    } else if (what == TREE) im_peer_tree_destroy(&here.tree);
+    else if (what == PART) { /* the very peer that is announced, which can be one part of the control */
+        plan.part = tree == &here.tree && ev->kind == IM_PEER_EVENT_STRUCTURE_CHILD_ADDED;
+        if (plan.part) (void)im_peer_remove(tree, ev->related_peer);
+    }
     else {
         im_peer_info window;
-        (void)ev;
         if (im_peer_get_info(&here.tree, here.window, &window) == IM_PEER_OK && window.first_child != IM_PEER_NONE) (void)im_peer_remove(&here.tree, window.first_child);
     }
 }
@@ -242,7 +268,7 @@ static void heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
 static void open_world(world *w) {
     memset(w, 0, sizeof *w);
     uint64_t id;
-    const im_peer_desc about = {.role = IM_ROLE_WINDOW, .class_name = "Window", .explicit_name = "Window", .help_text = "Its own help",
+    const im_peer_desc about = {.role = IM_ROLE_WINDOW, .class_name = "Window", .explicit_name = "Window", .help_text = HELP,
                                 .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
     if (im_peer_tree_init(&w->tree, (im_allocator){allocate, resize, release, &w->refuse}) != IM_PEER_OK ||
         im_peer_create(&w->tree, IM_PEER_NONE, &about, &w->window) != IM_PEER_OK || im_peer_add_listener(&w->tree, heard, NULL, &id) != IM_PEER_OK) exit(3);
@@ -290,12 +316,12 @@ static void works(const control *c) {
     c->end(plan.it);
     free(plan.it);
     plan.it = NULL;
-    CHECK(!peers(&other) && helps(&other, "Its own help"));
+    CHECK(!peers(&other) && helps(&other, HELP));
     im_peer_tree_destroy(&other.tree);
 }
 
 static void one(const control *c) {
-    static const char *const said[] = {"ended at", "peer taken at", "tree ended at"};
+    static const char *const said[] = {"ended at", "peer taken at", "part taken at", "tree ended at"};
     who = c->name;
     for (int m = 0; m < (c->moves ? 2 : 1); m++) {
         moved = m;
@@ -303,8 +329,9 @@ static void one(const control *c) {
         im_peer_id id = IM_PEER_NONE;
         doing = "nothing at", at = 0;
         CHECK(c->peer(plan.it, &here.tree, here.window, &id) == IM_PEER_OK && im_peer_is_alive(&here.tree, id) && !peers(&there));
-        CHECK(helps(&there, "Its own help"));
+        CHECK(helps(&there, HELP));
         const int events = plan.heard;
+        const uint32_t whole = peers(&here);
         CHECK(events > 0);
         stop();
         for (int d = END; d <= TREE; d++)
@@ -317,15 +344,40 @@ static void one(const control *c) {
                 CHECK(plan.done);
                 if (d == END) {
                     CHECK(r == IM_PEER_ERR_REMOVED && id == IM_PEER_NONE);
-                    CHECK(!peers(&here) && !peers(&there) && helps(&here, "Its own help") && helps(&there, "Its own help"));
+                    CHECK(!peers(&here) && !peers(&there) && helps(&here, HELP) && helps(&there, HELP));
                 } else {
                     /* The first event of a move can come before there is a new peer to take. */
-                    CHECK(r == IM_PEER_OK ? d == TAKE && im_peer_is_alive(&here.tree, id) : r == IM_PEER_ERR_REMOVED && id == IM_PEER_NONE && !peers(&here));
-                    CHECK(!peers(&there));
+                    CHECK(r == IM_PEER_OK ? d != TREE && im_peer_is_alive(&here.tree, id) : r == IM_PEER_ERR_REMOVED && id == IM_PEER_NONE && !peers(&here));
+                    CHECK(!peers(&there) && helps(&there, HELP));
+                    if (r == IM_PEER_OK && d == PART) { /* all of it, or nothing */
+                        if (c->again) c->again(plan.it);
+                        CHECK((c->again || !plan.part) && peers(&here) == whole);
+                    }
                     works(c);
                 }
                 stop();
             }
+        /* Two in a row: the peer is taken, and one of the events that follow ends the control. */
+        for (int n = 1; n <= events; n++)
+            for (int m2 = 1; m2 <= 4; m2++) {
+                doing = m2 == 1 ? "taken and ended at once at" : m2 == 2 ? "taken and ended a little later at" : "taken and ended later at", at = n;
+                start(c, TAKE);
+                plan.left = n, plan.then = m2;
+                id = 77;
+                const im_peer_result r = c->peer(plan.it, &here.tree, here.window, &id);
+                plan.left = plan.then = 0;
+                if (!plan.it) CHECK(r != IM_PEER_OK && id == IM_PEER_NONE && !peers(&here) && !peers(&there) && helps(&here, HELP) && helps(&there, HELP));
+                stop();
+            }
+        /* The tree that it leaves has no memory: nothing on the way out may need any. */
+        for (int n = 1; moved && n < 4; n++) {
+            doing = "no memory before at", at = n;
+            start(c, END);
+            there.refuse = n;
+            id = 77;
+            CHECK(c->peer(plan.it, &here.tree, here.window, &id) == IM_PEER_OK && peers(&here) == whole && !peers(&there) && helps(&there, HELP));
+            stop();
+        }
         for (int n = 1; n < 200; n++) {
             doing = "no memory at", at = n;
             start(c, END);
@@ -335,9 +387,11 @@ static void one(const control *c) {
             const im_peer_result r = c->peer(plan.it, &here.tree, here.window, &id);
             const bool refused = here.refuse == 0;
             here.refuse = 0;
-            if (r != IM_PEER_OK) {
+            if (r == IM_PEER_OK && c->again) c->again(plan.it);
+            if (r == IM_PEER_OK) CHECK(peers(&here) == whole && !peers(&there) && helps(&there, HELP));
+            else {
                 CHECK(refused && r == IM_PEER_ERR_NO_MEMORY && id == IM_PEER_NONE && !peers(&here) && peers(&there) == had);
-                CHECK(helps(&here, "Its own help") && helps(&there, moved && c->make == new_tip ? "Tip" : "Its own help"));
+                CHECK(helps(&here, HELP) && helps(&there, moved && c->make == new_tip ? "Tip" : HELP));
                 if (moved) { /* the old one answers for the control as before */
                     im_peer_info window, info;
                     CHECK(im_peer_get_info(&there.tree, there.window, &window) == IM_PEER_OK && im_peer_get_info(&there.tree, window.first_child, &info) == IM_PEER_OK);
@@ -348,7 +402,12 @@ static void one(const control *c) {
                         CHECK(im_peer_toggle(&there.tree, before) == IM_PEER_OK && ((im_toggle *)plan.it)->is_on != was);
                     }
                     im_peer_range_info range;
-                    if (c->make == new_number) CHECK(im_peer_range_get(&there.tree, before, &range) == IM_PEER_OK && peers(&there) == had);
+                    if (c->make == new_number) { /* and so do the parts of a number box */
+                        im_number_box *nb = plan.it;
+                        im_number_box_set_value(nb, im_number_make(3, 0), 0);
+                        CHECK(im_peer_range_get(&there.tree, before, &range) == IM_PEER_OK && peers(&there) == had && nb->text.peer_tree == &there.tree);
+                        CHECK(nb->up.peer_tree == &there.tree && im_peer_invoke(&there.tree, nb->up.peer_id) == IM_PEER_OK && im_number_compare(nb->value, im_number_make(4, 0)) == 0);
+                    }
                     if (c->make == new_text) CHECK(im_peer_set_value(&there.tree, before, "new", 3) == IM_PEER_OK && ((im_text_box *)plan.it)->edit.len == 3);
                 }
                 CHECK(c->peer(plan.it, &here.tree, here.window, &id) == IM_PEER_OK && im_peer_is_alive(&here.tree, id) && !peers(&there));
@@ -493,8 +552,8 @@ static void managed(bool dialog) {
             if (!n) {
                 events = shown.heard;
                 CHECK(ok && events > 0 && manager.count == 1u && peers(&here) == (dialog ? 4u : 1u));
-            } else if (how >= PEER) { /* it may stand without a peer; what is said and what is there agree */
-                CHECK(ok ? manager.count == 1u && host_windows == !dialog : id == IM_POPUP_NONE && !manager.count && !host_windows && !window.current && !shown.opened);
+            } else if (how >= PEER) { /* it stands with all its peers or not at all */
+                CHECK(ok ? manager.count == 1u && host_windows == !dialog && peers(&here) == (dialog ? 4u : 1u) : id == IM_POPUP_NONE && !manager.count && !host_windows && !window.current && !shown.opened);
             } else {
                 CHECK(!ok && id == IM_POPUP_NONE && !manager.count && !peers(&here) && !host_windows && !window.current);
                 CHECK(!shown.opened);

@@ -54,7 +54,10 @@ bool im_content_dialog_create_peer(im_content_dialog *d) {
         size_t n=access_key_utf8(d->options.buttons[i].access_key,encoded);
         if (n && (im_peer_set_access_key(tree,child,encoded,n)!=IM_PEER_OK || generation!=d->generation)) return false;
     }
-    return d->focus>=IM_DIALOG_CONTENT || im_peer_set_focus(tree,d->actions[d->focus])==IM_PEER_OK;
+    if (d->focus>=IM_DIALOG_CONTENT) return true;
+    const im_peer_id window=d->peer, first=d->actions[d->focus];
+    /* Whoever hears of the focus may end the dialog, or take the window or the button away. */
+    return im_peer_set_focus(tree,first)==IM_PEER_OK && generation==d->generation && im_peer_is_alive(tree,window) && im_peer_is_alive(tree,first);
 }
 
 static im_fixed clamp(int64_t value, im_fixed low, im_fixed high) {
