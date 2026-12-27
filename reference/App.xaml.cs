@@ -5532,11 +5532,24 @@ public partial class App : Application
         foreach (char step in accessScript)
         {
             invoked.Clear();
+            string Now()
+            {
+                bool on = Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled;
+                return $"TIP {(on ? "on" : "off")} [{(on ? string.Concat(tips) : "")}] {string.Concat(invoked)}";
+            }
+            string seen = Now();
             if (step == '/') Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
             else Script.SendKeyChord(hwnd, step == '!' ? (ushort)Windows.System.VirtualKey.Menu : step == '^' ? (ushort)Windows.System.VirtualKey.Escape : (ushort)step, false, "access_keys");
-            await Task.Delay(120);
-            bool on = Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled;
-            accessLog.Add($"TIP {(on ? "on" : "off")} [{(on ? string.Concat(tips) : "")}] {string.Concat(invoked)}");
+            // The tips of another scope come after the key that was taken, on a busy machine later than 120 ms: look until nothing moves.
+            for (int looks = 0, still = 0; still < 2; looks++)
+            {
+                if (looks >= 40) throw new InvalidOperationException($"The access keys do not settle: {seen}");
+                await Task.Delay(120);
+                string now = Now();
+                still = now == seen ? still + 1 : 0;
+                seen = now;
+            }
+            accessLog.Add(seen);
         }
         Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
 
