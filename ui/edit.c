@@ -269,7 +269,7 @@ static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving 
     drop_undone(e);
     if (!(join && e->open && e->step_count)) {
         if (e->step_count == IM_EDIT_STEPS) drop_oldest(e);
-        e->steps[e->step_count++] = (im_edit_step){.first = e->change_count, .anchor = anchor, .active = active};
+        e->steps[e->step_count++] = (im_edit_step){.first = e->change_count, .anchor = anchor, .active = active, .side = e->side};
         e->step_done = e->step_count;
     }
     note(e, start, end, in, new_len);
@@ -332,7 +332,11 @@ im_edit_result im_edit_type_over(im_edit *e, const char *utf8, size_t len) {
     const uint32_t end = (uint32_t)im_breaks_next_grapheme(e->text, e->len, at);
     const bool begins = !(e->open && e->step_count);
     const im_edit_result done = forgets(e, bring(e, at, end, utf8, len, true));
-    if (done == IM_EDIT_CHANGED && begins) e->steps[e->step_count - 1u].anchor = e->steps[e->step_count - 1u].active = end; /* where Undo leaves the caret there */
+    if (done == IM_EDIT_CHANGED && begins) { /* where Undo leaves the caret there */
+        im_edit_step *s = &e->steps[e->step_count - 1u];
+        s->anchor = s->active = end;
+        s->side = 0u;
+    }
     return done;
 }
 
@@ -456,8 +460,10 @@ static im_edit_result step(im_edit *e, bool back) {
     if (back) {
         e->anchor = e->steps[which].anchor;
         e->active = e->steps[which].active;
+        e->side = e->steps[which].side;
     } else {
         const im_edit_change *last = &e->changes[end - 1u];
+        e->side = 0u;
         e->anchor = e->active = last->at + last->new_len;
     }
     e->open = false;

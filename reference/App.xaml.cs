@@ -3968,44 +3968,8 @@ public partial class App : Application
                 }
                 else if (kind == "BIDI_CARET")
                 {
-                    int flow = int.Parse(sp[1]);
-                    double w = double.Parse(sp[2]);
-                    double sz = double.Parse(sp[3]);
-                    string text = HexToUtf8(sp[4]);
-                    tb.FlowDirection = flow == 1 ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-                    tb.TextReadingOrder = TextReadingOrder.UseFlowDirection;
-                    tb.FontFamily = new FontFamily("Segoe UI");
-                    tb.FontSize = sz;
-                    tb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                    tb.Width = w > 0 ? w : double.NaN;
-                    tb.Text = text;
-                    double mw = w > 0 ? w : double.PositiveInfinity;
-                    tb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
-                    double arrangeW = w > 0 ? w : Math.Max(tb.DesiredSize.Width, 1.0);
-                    tb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, Math.Max(tb.DesiredSize.Height, 1.0)));
-                    tb.UpdateLayout();
-                    double homeX = 0.0, endX = 0.0;
-                    if (tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run crun && text.Length > 0)
-                    {
-                        var p0 = crun.ContentStart.GetPositionAtOffset(0, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                        var pe = crun.ContentEnd.GetPositionAtOffset(0, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
-                        if (p0 != null)
-                        {
-                            var r0 = p0.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                            homeX = flow == 1 ? (arrangeW - r0.Left) : r0.Left;
-                        }
-                        if (pe != null)
-                        {
-                            var re = pe.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
-                            endX = flow == 1 ? (arrangeW - re.Left) : re.Left;
-                        }
-                    }
                     int bcIdx = bidiCaret.Count;
-                    bidiCaret.Add(new Dictionary<string, object?>
-                    {
-                        ["home_x"] = Math.Round(homeX, 3),
-                        ["end_x"] = Math.Round(endX, 3),
-                    });
+                    bidiCaret.Add(new Dictionary<string, object?>());
                     if (sp.Length >= 6 && !string.IsNullOrWhiteSpace(sp[5]))
                     {
                         bidiCaretKeyLines.Add((bcIdx, sp));
@@ -4041,6 +4005,7 @@ public partial class App : Application
                 reb.Height = 160;
                 reb.FontSize = sz;
                 reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                reb.Document.GetRange(0, int.MaxValue).CharacterFormat.Size = (float)(sz * 0.75); // FontSize does not reach a text that is there already
                 reb.Document.Selection.SetRange(0, 0);
                 bool focused = reb.Focus(FocusState.Programmatic);
                 await Task.Delay(25);
@@ -4082,6 +4047,14 @@ public partial class App : Application
                         ["y"] = (int)Math.Round(srect.Y),
                     });
                 }
+                var stops = new List<double>();
+                for (int at = 0; at <= text.Length; at++)
+                {
+                    reb.Document.Selection.SetRange(at, at);
+                    reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var stop, out _);
+                    stops.Add(Math.Round(stop.X - initRect.X, 1));
+                }
+                bidiCaret[bcIdx]["stops"] = stops; // where the caret stands before each letter, counted from the start
                 bidiCaret[bcIdx]["start_x"] = Math.Round(initRect.X, 1);
                 bidiCaret[bcIdx]["start_y"] = (int)Math.Round(initRect.Y);
                 bidiCaret[bcIdx]["steps"] = steps;
