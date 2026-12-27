@@ -212,7 +212,11 @@ static void say_all(bool used, bool done) {
                 im_para_style style;
                 int64_t wide = 0, high = 0;
                 im_nav_text_style(&nav, true, &run, &style, it->text);
-                if (!im_paragraph_measure(nav.alloc, it->text, run.byte_end, &run, 1, &style, &wide, &high)) return;
+                const long kept = left;
+                left = -1; /* what the test measures for itself is none of the allocations that fail */
+                const bool measured = im_paragraph_measure(nav.alloc, it->text, run.byte_end, &run, 1, &style, &wide, &high);
+                left = kept;
+                if (!measured) exit(5);
                 if (q.text.right - q.text.left > wide) q.text.right = q.text.left + (im_fixed)wide;
             }
             printf("%s\"%u\": {\"list\": %d, \"expanded\": %d, ", first ? "" : ", ", it->id, l, it->expanded);
