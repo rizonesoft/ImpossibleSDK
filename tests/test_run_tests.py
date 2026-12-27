@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_tests  # noqa: E402
+import private_desktop  # noqa: E402
 
 WAIT = 60  # seconds for something that another process does soon; what it is waited for sleeps much longer, so that it cannot end by itself
 HANG = 300  # seconds for a tool or a program that answers a test
@@ -76,48 +77,55 @@ def short_limits(source):
     return sorted(value.lineno for value, name in given if name == "timeout" and isinstance(value, ast.Constant) and value.value is not None and value.value < HANG)
 
 
-COMPILES = ("-std=", "-fsyntax-only", "-fsanitize", "-fuse-ld", "-shared", "-nostdlib", "-target", "--target", "-Wl,", "-Wall", "-O1", "-O2", "-I", "-l")
-NO_COMPILER = ("git", "taskkill", "sh", "/bin/sh", "bash", "node", "powershell")
+# What may be started with subprocess.run: programs that start nothing themselves. By their own word, and by the names that the tests give to
+# programs which they built, to the tools that read an object file, to node and to PowerShell.
+QUIET_WORDS = ("git", "taskkill", "tasklist", "wslpath", "powershell", "powershell.exe", "nm", "rm", "cmd")
+QUIET_NAMES = ("exe", "shots", "shots_exe", "panels_exe", "res_exe", "trans_exe", "obs_exe", "cxx_exe", "test_bidi_exe", "tc_bin", "gallery_bin", "san_bin", "p_bin",
+               "planted_bin", "c_bin", "init_bin", "cxx_kit", "cxx_alt", "test_wi", "test_breaks", "test_para", "test_caret", "test_gsub", "test_ptr", "test_text",
+               "test_if", "built('calendar_page', folder)", "_sample_binary('gallery.exe')", "nm", "nm_tool", "llvm_nm", "LLVM / f'llvm-nm{EXE}'", "node_bin", "pwsh")
+# The one test that must start a tool without the runner: it proves that the tool refuses to work outside it.
+BARE = ("test_the_inner_part_refuses_to_start_a_program_on_the_desktop_of_a_person",)
+STARTS = ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output")
 
 
-def plain_compilers(source):
-    """Lines that start a compiler or a linker with subprocess. When its time is up only the driver ends, and what it started goes on."""
-    tree, found = ast.parse(source), set()
+def plain_starts(source):
+    """Lines that start something with subprocess which may start more: a compiler, a build tool, a shell, a tool of this repository. When its
+    time is up only the first process ends, and what it started goes on. Python code in the line itself (-c) is read with the test."""
+    tree, given = ast.parse(source), {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    given.setdefault(target.id, []).append(node.value)
 
-    def words(node, given, seen=()):
-        """Every string of an expression, and of what the names in it were given."""
-        for part in ast.walk(node):
-            if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                yield part.value
-            elif isinstance(part, ast.Name) and part.id not in seen:
-                for value in given.get(part.id, ()):
-                    yield from words(value, given, (*seen, part.id))
+    def commands(node, seen=()):
+        """The words of each command that the expression may be."""
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+            yield node.elts
+        elif isinstance(node, ast.BinOp):
+            yield from commands(node.left, seen)
+        elif isinstance(node, ast.IfExp):
+            yield from commands(node.body, seen)
+            yield from commands(node.orelse, seen)
+        elif isinstance(node, ast.Name) and node.id in given and node.id not in seen:
+            for value in given[node.id]:
+                yield from commands(value, (*seen, node.id))
+        else:
+            yield [node]
 
-    def assigned(where):
-        given = {}
-        for node in where:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AugAssign, ast.For)) else []
-            for target in targets:
-                for name in ast.walk(target):
-                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
-                        given.setdefault(name.id, []).append(node.iter if isinstance(node, ast.For) else node.value)
-        return given
+    def quiet(words):
+        first = words[0].value if isinstance(words[0], ast.Starred) else words[0]
+        if isinstance(first, ast.Constant):
+            return first.value in QUIET_WORDS or (first.value == "python.exe" and ast.unparse(words[1]) == "'-c'")
+        said = ast.unparse(first.args[0] if isinstance(first, ast.Call) and ast.unparse(first.func) == "str" else first)
+        if "python" in said or said in ("sys.executable", "win_py"):
+            more = [ast.unparse(word) for word in words[1:] if ast.unparse(word) not in ("'-B'", "'-I'", "'-S'")]
+            return more[:1] == ["'-c'"]
+        return said in QUIET_NAMES
 
-    everywhere = assigned(tree.body)
-    for scope in [tree, *(node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.Lambda)))]:
-        given = {**everywhere, **assigned(ast.walk(scope))} if scope is not tree else everywhere
-        for call in ast.walk(scope):
-            if not (isinstance(call, ast.Call) and call.args and ast.unparse(call.func) in ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output")):
-                continue
-            command = call.args[0]
-            first = command.elts[0] if isinstance(command, (ast.List, ast.Tuple)) and command.elts else command
-            program = next(words(first, given), "") if not isinstance(command, ast.Name) else next((word for value in given.get(command.id, ()) for word in words(value, given)), "")
-            starts = [first, *(value for part in ast.walk(first) if isinstance(part, ast.Name) for value in given.get(part.id, ()))]
-            python = any(name in ast.unparse(start) for start in starts for name in ("python", "_py", "sys.executable"))
-            said = list(words(command, given))
-            if program not in NO_COMPILER and not python and any(word in ("-c", "-o", "-E") or word.startswith(COMPILES) for word in said):
-                found.add(call.lineno)
-    return sorted(found)
+    bare = {id(node) for test in ast.walk(tree) if isinstance(test, ast.FunctionDef) and test.name in BARE for node in ast.walk(test)}
+    return sorted({call.lineno for call in ast.walk(tree) if isinstance(call, ast.Call) and id(call) not in bare and call.args and ast.unparse(call.func) in STARTS
+                   and not all(quiet(words) for words in commands(call.args[0]))})
 
 
 class Limits(unittest.TestCase):
@@ -129,21 +137,26 @@ class Limits(unittest.TestCase):
                  for line in short_limits(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
 
-    def test_a_compiler_goes_with_all_that_it_started(self):
-        # clang waits for the compiler proper or the linker. Two reviews of D05 T01 §7 found each time other tests that left those running.
-        found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("*.py")) for line in plain_compilers(path.read_text(encoding="utf-8"))]
-        self.assertEqual(found, [], "start it with private_desktop.run")
+    def test_what_may_start_more_goes_with_all_that_it_started(self):
+        # clang waits for the compiler proper or the linker, cmake for both, and a tool of this repository for all of them. Three reviews of
+        # D05 T01 §7 found each time other tests that left those running. test_private_desktop.py proves the runner, so it goes without it.
+        found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("*.py")) if path.name != "test_private_desktop.py"
+                 for line in plain_starts(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], "start it with private_desktop.run, or name it in QUIET_NAMES if it starts nothing")
         for source, lines in (
                 ('subprocess.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', [1]),
-                ('def f():\n    cmd = [cc, "-std=c23", str(a)]\n    return subprocess.run(cmd)\n', [3]),
-                ('def f():\n    cmd = [cc, str(a)]\n    cmd += ["-lkernel32"]\n    return subprocess.run(cmd)\n', [4]),
-                ('def f():\n    for cmd in ([cc, "-std=c11", str(a)], [cc, "-std=c23", str(a)]):\n        subprocess.run(cmd)\n', [3]),
-                ('flags = ["-std=c11"]\ndef f():\n    subprocess.check_output([cc, *flags])\n', [3]),
-                ('subprocess.run([str(cmake), "--build", str(out), "--target", "it"])', [1]),
+                ('subprocess.run([str(cmake), "-S", str(ROOT)], timeout=300)', [1]),
+                ('def f():\n    cmd = [str(ninja), "-C", str(out)]\n    return subprocess.check_output(cmd)\n', [3]),
+                ('def f():\n    cmd = ["git", "log"] if a else [cc, str(b)]\n    return subprocess.run(cmd)\n', [3]),
+                ('subprocess.run([sys.executable, "-B", str(ROOT / "tools/check_control.py")])', [1]),
+                ('subprocess.run(["bash", "-c", script])', [1]),
+                ('subprocess.run(compile_args(cc, a))', [1]),
+                ('subprocess.run(command)', [1]),
                 ('private_desktop.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', []),
-                ('subprocess.run([sys.executable, "-c", "pass"])', []), ('subprocess.run([*find_windows_python(), "-c", "pass"])', []),
-                ('subprocess.run(["git", "-c", "user.name=a", "log"])', []), ('subprocess.run(["bash", "-c", "true"])', []), ('subprocess.run([str(exe), "--walk"])', [])):
-            self.assertEqual(plain_compilers(source), lines, source)
+                ('subprocess.run([sys.executable, "-B", "-c", "pass"])', []), ('subprocess.run([*find_windows_python(), "-c", "pass"])', []),
+                ('subprocess.run(["git", "-c", "user.name=a", "log"])', []), ('subprocess.run([str(exe), "--walk"])', []),
+                ('def f():\n    cmd = [str(exe)] + more\n    return subprocess.run(cmd)\n', [])):
+            self.assertEqual(plain_starts(source), lines, source)
 
     def test_a_class_that_measures_time_runs_alone(self):
         found = [f"{path.name}: {name}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
@@ -267,7 +280,7 @@ class Runner(unittest.TestCase):
             class T(unittest.TestCase):
                 def test_it(self): sys.stdout.buffer.write("a menu \\u2630\\n".encode("utf-8")); sys.stdout.flush()
         """)
-        said = subprocess.run([sys.executable, str(ROOT / "tools/run_tests.py"), "test_says"], cwd=self.at, capture_output=True, timeout=300,
+        said = private_desktop.run([sys.executable, str(ROOT / "tools/run_tests.py"), "test_says"], cwd=self.at, capture_output=True, timeout=300,
                               env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"})
         self.assertEqual(said.returncode, 0, said.stdout[-2000:] + said.stderr[-2000:])
         self.assertIn(rb"a menu \u2630", said.stdout)
@@ -371,7 +384,7 @@ class Dealt(unittest.TestCase):
     def setUpClass(cls):
         """All that a Build finds, as its shards list it."""
         names = sorted(path.stem for path in (ROOT / "tests").glob("test_*.py"))
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/run_tests.py"), "--list", *names], cwd=ROOT / "tests", capture_output=True, text=True, encoding="utf-8", timeout=300, check=True)
+        done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/run_tests.py"), "--list", *names], cwd=ROOT / "tests", capture_output=True, text=True, timeout=300, check=True)
         cls.rows = json.loads(done.stdout.splitlines()[-1])
 
     def test_every_part_is_in_one_shard_and_a_new_one_too(self):

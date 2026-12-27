@@ -1,7 +1,6 @@
 """The plan's windows-host probe says yes only where Windows can run the proofs."""
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -9,6 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import private_desktop  # noqa: E402
+
 PROBE = ROOT / "tools/windows_host.py"
 SIZE = (ROOT / "toolchain.json").stat().st_size
 WORKING = {"wslpath": "echo there", "python.exe": f"printf {SIZE}", "pwsh.exe": "exit 0", "dotnet.exe": "echo '10.0.100 [C:\\dotnet]'"}
@@ -23,7 +25,7 @@ class Probe(unittest.TestCase):
                     path = Path(folder, name)
                     path.write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
                     path.chmod(0o755)
-            return subprocess.run([sys.executable, str(PROBE)], env={"PATH": folder}, timeout=300).returncode
+            return private_desktop.run([sys.executable, str(PROBE)], env={"PATH": folder}, timeout=300).returncode
 
     def test_yes_when_everything_works(self):
         self.assertEqual(self.probe(), 0)
@@ -57,7 +59,7 @@ class ClaudeOpusProbe(unittest.TestCase):
 
     def run_probe(self, extra_env):
         env = {"PATH": os.environ.get("PATH", ""), **extra_env}
-        return subprocess.run([sys.executable, str(self.PROBE)], env=env, timeout=300).returncode
+        return private_desktop.run([sys.executable, str(self.PROBE)], env=env, timeout=300).returncode
 
     def test_refuses_antigravity_gemini_codex_and_bare_shells(self):
         self.assertEqual(self.run_probe({}), 1)
@@ -92,7 +94,7 @@ class Plan(unittest.TestCase):
         # A stamped section answers 3 to everyone; what it still says is which Needs a run lacks. So the test outlives the plan.
         for ref in ("D01 T02 §15", "D01 T02 §16"):
             def resolve(have, runner_env):
-                r = subprocess.run(
+                r = private_desktop.run(
                     [sys.executable, str(ROOT / "scripts/todo-graph.py"), "resolve", ref, "--have", have],
                     cwd=ROOT,
                     env={**base_env, **runner_env},
@@ -118,7 +120,7 @@ class Plan(unittest.TestCase):
                 self.assertEqual(code, 3 if payload["done"] else 0, payload)
                 self.assertEqual(payload["missing_needs"], [])
         # And auto-detection under CLAUDECODE=1 includes claude-opus in `detect`.
-        d_claude = subprocess.run(
+        d_claude = private_desktop.run(
             [sys.executable, str(ROOT / "scripts/todo-graph.py"), "detect"],
             cwd=ROOT,
             env={**base_env, "CLAUDECODE": "1"},

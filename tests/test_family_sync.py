@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import family_sync
+import private_desktop
 import program_pages
 
 DAY = 86400
@@ -278,7 +279,7 @@ class Rows(Case):
     def test_rows_of_a_checkout_that_is_cut_short_are_read_from_a_copy(self):
         self.commit("Taker", {"words.txt": "words "[:5] + " ", "more.txt": "1"})
         work = self.root / "beside/Taker"
-        subprocess.run(["rm", "-rf", str(work)] if os.name != "nt" else ["cmd", "/c", "rmdir", "/s", "/q", str(work)], check=True)
+        private_desktop.run(["rm", "-rf", str(work)] if os.name != "nt" else ["cmd", "/c", "rmdir", "/s", "/q", str(work)], check=True, timeout=300)
         self.git(self.root, "clone", "-q", "--depth", "1", (self.root / "Taker.git").as_uri(), str(work))
         self.git(work, "remote", "set-url", "origin", "https://github.com/rizonesoft/Taker.git")
         self.assertEqual(self.odd(), [])

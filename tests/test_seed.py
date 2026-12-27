@@ -102,7 +102,7 @@ class ImportCheck(unittest.TestCase):
             planted = Path(tempfile.mkdtemp(), "planted.exe")
             self.addCleanup(shutil.rmtree, planted.parent)
             planted.write_bytes(data)  # a second mistake does not hide what to write for the first
-            said = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=300)
+            said = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(planted), "--tier", "5", "--part", "gpu"], capture_output=True, text=True, timeout=300)
             self.assertEqual(said.returncode, 1)
             self.assertIn(words, said.stderr)
             self.assertIn("write TIER 6 for planted in its CMakeLists.txt", said.stderr)
@@ -1315,7 +1315,7 @@ class TiersReader(unittest.TestCase):
                 else:
                     shutil.copy2(src, site_copy / name)
             (site_copy / "abi/tiers.json").write_text('{"about": "", "tiers": []}\n', encoding="utf-8")
-            res_site = subprocess.run(
+            res_site = private_desktop.run(
                 [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(site_copy), "--no-run", "--no-examples", "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1326,7 +1326,7 @@ class TiersReader(unittest.TestCase):
             # 3) new_app.py CLI (copy minimal SDK with bad tiers.json)
             lic = td_path / "LICENSE"
             lic.write_text("GPL", encoding="utf-8")
-            res_new = subprocess.run(
+            res_new = private_desktop.run(
                 [sys.executable, "-B", str(site_copy / "tools/new_app.py"), str(td_path / "MyApp"),
                  "--label", "MyApp", "--tier", "0", "--license", str(lic)],
                 capture_output=True, text=True, timeout=300,
@@ -1554,7 +1554,7 @@ class TiersReader(unittest.TestCase):
         for sample_name in ("hello-console.exe", "hello-window.exe"):
             sample_exe = BUILD / sample_name
             self.assertTrue(sample_exe.is_file(), f"missing built sample {sample_exe}")
-            res = subprocess.run(
+            res = private_desktop.run(
                 [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(sample_exe), "--tier", "6"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1563,7 +1563,7 @@ class TiersReader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             bad_pe = Path(td) / "uses_d3d11.exe"
             bad_pe.write_bytes(d3d_pe)
-            res_bad = subprocess.run(
+            res_bad = private_desktop.run(
                 [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(bad_pe), "--tier", "6"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1750,17 +1750,17 @@ class TestBuildPath(unittest.TestCase):
         dirty_exe = str(BUILD / "test" / "test-dirty.exe")
         forb_exe = str(BUILD / "test" / "forbidden.exe")
 
-        r_default = subprocess.run([sys.executable, script, dirty_exe, "--tier", "1"],
-                                   capture_output=True, text=True, check=False)
+        r_default = private_desktop.run([sys.executable, script, dirty_exe, "--tier", "1"],
+                                   capture_output=True, text=True, check=False, timeout=300)
         self.assertNotEqual(r_default.returncode, 0)
         self.assertEqual(r_default.stderr.strip(), f"test-dirty.exe: {check_imports.TEST_BUILD_REASON}")
 
-        r_waived = subprocess.run([sys.executable, script, dirty_exe, "--tier", "1", "--allow-test-build"],
-                                  capture_output=True, text=True, check=False)
+        r_waived = private_desktop.run([sys.executable, script, dirty_exe, "--tier", "1", "--allow-test-build"],
+                                  capture_output=True, text=True, check=False, timeout=300)
         self.assertEqual(r_waived.returncode, 0, r_waived.stderr)
 
-        r_forb = subprocess.run([sys.executable, script, forb_exe, "--tier", "4", "--allow-test-build"],
-                                capture_output=True, text=True, check=False)
+        r_forb = private_desktop.run([sys.executable, script, forb_exe, "--tier", "4", "--allow-test-build"],
+                                capture_output=True, text=True, check=False, timeout=300)
         self.assertNotEqual(r_forb.returncode, 0)
         self.assertEqual(r_forb.stderr.strip(), "forbidden.exe: user32.dll: MessageBoxW is not in tier 4")
 

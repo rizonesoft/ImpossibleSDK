@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in ("tools", "scripts")]
 import build_scope
+import private_desktop
 if os.name != "nt":
     import contribute
 
@@ -286,7 +287,7 @@ elif plan.read_text() != "Progress\\n" + made:
 
         def planned(where, name, text):
             (where / "todo" / name).write_text(text)
-            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=300)
+            private_desktop.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=300)
             self.git(where, "add", "-A")
             self.git(where, "commit", "-qm", f"todo: {name}")
         planned(folder, "T2.md", f"[x] stamp {built}")
@@ -309,7 +310,7 @@ elif plan.read_text() != "Progress\\n" + made:
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 self.git(self.root, "clone", "-q", "remote.git", temp)
                 self.git(temp, "checkout", "-q", commit)
-                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=300)
+                private_desktop.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=300)
 
     def test_a_finish_that_stopped_while_it_waited_goes_on_with_the_same_build(self):
         folder, seen = self.started("a", "a"), []
@@ -421,7 +422,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
             self.git(self.root, "clone", "-q", "remote.git", temp)
             self.git(temp, "checkout", "-q", commit)
             for command in (["tools/build.py"], ["tools/site/build.py", "--check"]):
-                subprocess.run([sys.executable, *command], cwd=temp, check=True, timeout=300)
+                private_desktop.run([sys.executable, *command], cwd=temp, check=True, timeout=300)
             return Path(temp, "README.md").read_text()
 
     def test_two_that_both_change_the_size_land_one_after_the_other(self):
@@ -527,7 +528,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         paths = [self.root / name for name in ("base", "ours", "theirs")]
         for path, text in zip(paths, (page.format(1, "old", "old"), page.format(2, "old", "old"), page.format(3, "new", "newer"))):
             path.write_text(text)
-        done = subprocess.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=300)
+        done = private_desktop.run([sys.executable, readme_merge.__file__, *map(str, paths)], timeout=300)
         self.assertEqual((done.returncode, paths[1].read_text()), (0, page.format(2, "new", "newer")))
 
     def test_the_lock_is_free_while_github_proves(self):

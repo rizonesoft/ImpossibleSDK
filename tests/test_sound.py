@@ -7,7 +7,6 @@ src/sound_win.c too. A real device is played and recorded by hand with tests/sou
 import os
 import random
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +17,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if o
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 import bootstrap
+import private_desktop
 from test_thread import can_run_windows_programs, last_step, run_with_watchdog
 
 LLVM = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin"
@@ -31,7 +31,7 @@ RENAMED = ["CreateEventW", "CloseHandle", "SetEvent", "WaitForSingleObject", "wa
 
 
 def run(command, **more):
-    return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=300, check=False, **more)
+    return private_desktop.run([str(c) for c in command], capture_output=True, text=True, timeout=300, check=False, **more)
 
 
 def planted(source, old, new):

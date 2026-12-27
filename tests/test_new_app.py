@@ -40,7 +40,7 @@ class OnCall(unittest.TestCase):
                     if started:
                         Path(folder, ".git/on-call").write_text("")
                         Path(folder, ".git/on-call-session").write_text(own + "\n")
-                    done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=300)
+                    done = private_desktop.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=300)
                     self.assertEqual(done.stdout.strip(), answer, done.stderr)
 
     def test_the_brief_of_this_repository_has_the_same_section(self):
@@ -143,7 +143,7 @@ class Refused(unittest.TestCase):
             for extra, reason in ((given + ["--kits", folder, "--goal", "A goal."], "not a Conclave-SDK checkout"),
                                   (given + ["--kits", folder], "go together"), (given + ["--goal", "A goal."], "go together"),
                                   (["--license", str(licence) + "x"], "is not a file"), (given + ["--tier", invalid_tier], "the tier is one of")):
-                done = subprocess.run([sys.executable, str(TOOL), str(Path(folder, "Demo")), "--label", "Demo", "--tier", "1", *extra],
+                done = private_desktop.run([sys.executable, str(TOOL), str(Path(folder, "Demo")), "--label", "Demo", "--tier", "1", *extra],
                                       capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(reason, done.stderr)
@@ -159,7 +159,7 @@ class Refused(unittest.TestCase):
             env.setdefault("GIT_AUTHOR_EMAIL", "test@impossibleos.co")
             env.setdefault("GIT_COMMITTER_NAME", "ImpossibleSDK Test")
             env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
-            done = subprocess.run(
+            done = private_desktop.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "GpuDemo", "--tier", "6", "--license", str(licence)],
                 capture_output=True, text=True, timeout=300, env=env,
             )
@@ -174,7 +174,7 @@ class Refused(unittest.TestCase):
             licence = Path(folder, "LICENSE")
             licence.write_bytes(sample_program.LICENSE)
             dest = Path(folder, "BadLabel")
-            done = subprocess.run(
+            done = private_desktop.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "  bad  ", "--tier", "1", "--license", str(licence)],
                 capture_output=True, text=True, timeout=300,
             )

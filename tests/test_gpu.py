@@ -182,7 +182,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
         self.assertNotIn("d3d11.dll", imp)
         self.assertNotIn("dxgi.dll", imp)
 
-        chk = subprocess.run(
+        chk = private_desktop.run(
             [sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "6", "--allow-test-build", str(exe)],
             capture_output=True, text=True, timeout=300,
         )
@@ -270,7 +270,7 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
             self.assertIn("LoadLibraryW", k32, "gpu_win.o was not extracted into shipping binary")
             self.assertIn("GetProcAddress", k32, "gpu_win.o was not extracted into shipping binary")
 
-            chk = subprocess.run(
+            chk = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), "--tier", "6", str(ship_exe)],
                 capture_output=True, text=True, timeout=300,
             )

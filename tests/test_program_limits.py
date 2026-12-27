@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -415,6 +416,8 @@ class Verdict(unittest.TestCase):
                 if target.exists() and target.stat().st_size:
                     held.append(True)
                     return _thread.interrupt_main()
+        # A shell that starts a job in its background has it ignore the interrupt, and this one is needed.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         with mock.patch.object(limits, "COPY", hangs):
             waiting = threading.Thread(target=runs_out, daemon=True)
             waiting.start()
@@ -511,7 +514,7 @@ class RealWindow(unittest.TestCase):
 
     def test_time_is_measured_without_the_settings_of_a_person_and_nothing_stays_where_the_tool_was_started(self):
         with tempfile.TemporaryDirectory(dir=BUILD) as at:
-            found = subprocess.run([sys.executable, "-B", ROOT / "tools/program_limits.py", FIXTURE, "--only", "time", "--", "--write"], cwd=at,
+            found = private_desktop.run([sys.executable, "-B", ROOT / "tools/program_limits.py", FIXTURE, "--only", "time", "--", "--write"], cwd=at,
                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             self.assertEqual(found.returncode, 0, found.stderr)
             self.assertEqual(list(Path(at).iterdir()), [])

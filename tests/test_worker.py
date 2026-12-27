@@ -1,7 +1,6 @@
 """D07 T01 s10: worker thread pools, cooperative cancellation, ordered UI-thread posting, and TSan verification."""
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -830,7 +829,7 @@ class WorkerThreadTests(unittest.TestCase):
                 "-lkernel32", "-o", str(t0_exe),
             ], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_t0.returncode, 0, r_t0.stderr + r_t0.stdout)
-            chk0 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t0_exe), "--tier", "0"],
+            chk0 = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t0_exe), "--tier", "0"],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(chk0.returncode, 0, chk0.stdout + chk0.stderr)
 
@@ -850,10 +849,10 @@ class WorkerThreadTests(unittest.TestCase):
                 "-lkernel32", "-luser32", "-lgdi32", "-o", str(t1_exe),
             ], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_t1.returncode, 0, r_t1.stderr + r_t1.stdout)
-            chk1_fail = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
+            chk1_fail = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
                                        capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk1_fail.returncode, 0, "Tier 1 target posting must fail Tier 0 import check")
-            chk1_ok = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
+            chk1_ok = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
                                      capture_output=True, text=True, timeout=300)
             self.assertEqual(chk1_ok.returncode, 0, chk1_ok.stdout + chk1_ok.stderr)
 

@@ -1,6 +1,5 @@
 """D07 T01 s8: Windows UI Automation screen reader bridge tests (Tier 1, patterns, events, lifetime, mutations)."""
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -125,10 +124,10 @@ class UIAutomationBridgeTests(unittest.TestCase):
             ], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_link.returncode, 0, r_link.stderr + r_link.stdout)
 
-            chk0 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
+            chk0 = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "0"],
                                   capture_output=True, text=True, timeout=300)
             self.assertNotEqual(chk0.returncode, 0, "Tier 1 UIA executable must fail Tier 0 import check")
-            chk1 = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
+            chk1 = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(t1_exe), "--tier", "1"],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(chk1.returncode, 0, chk1.stdout + chk1.stderr)
 

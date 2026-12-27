@@ -323,7 +323,7 @@ class WindowsBuild(unittest.TestCase):
                     cmd[cmd.index("-ffreestanding")] = "-fno-exceptions"
                 link = private_desktop.run(cmd, capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(link.returncode, 0, f"{lang}: {link.stderr}")
-                imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                imp = private_desktop.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
                                      capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(imp.returncode, 0, f"{lang}: {imp.stdout}{imp.stderr}")
                 if not can_run_windows_programs():

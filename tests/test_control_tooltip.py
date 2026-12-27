@@ -1,7 +1,6 @@
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,7 +38,7 @@ class TestControlTooltip(unittest.TestCase):
             exe = pathlib.Path(td) / ("driver.exe" if os.name == "nt" else "driver")
             drv.write_text(driver, encoding="utf-8")
             srcs = kit_objects.kit(root)
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 _compile_args(cc, root, srcs, drv, exe),
                 capture_output=True, text=True, timeout=300,
             )
@@ -69,7 +68,7 @@ class TestControlTooltip(unittest.TestCase):
             exe = pathlib.Path(td) / ("tpl_driver.exe" if os.name == "nt" else "tpl_driver")
             drv.write_text(driver, encoding="utf-8")
             srcs = kit_objects.kit(root)
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 _compile_args(cc, root, srcs, drv, exe),
                 capture_output=True, text=True, timeout=300,
             )

@@ -18,6 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import private_desktop
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
 CLANG = next(bootstrap.home(p) for p in bootstrap.components() if p["name"] == "llvm-mingw") / "bin" / ("clang.exe" if os.name == "nt" else "clang")
@@ -98,7 +99,7 @@ class SiteCopy:
         # The work list answers after thousands of steps through the history, and no test changes it: it is asked once for all of them.
         # One test lets the tool ask it itself, and gets the same site.
         cls.plan = Path(cls.folder.name, "plan.json")
-        cls.plan.write_bytes(subprocess.run([sys.executable, "scripts/todo-graph.py", "query", "plan"], cwd=cls.copy, check=True, capture_output=True, timeout=300,
+        cls.plan.write_bytes(private_desktop.run([sys.executable, "scripts/todo-graph.py", "query", "plan"], cwd=cls.copy, check=True, capture_output=True, timeout=300,
                                             env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout)
 
     @classmethod
@@ -164,7 +165,7 @@ class Site(SiteCopy, unittest.TestCase):
             bare, home = Path(folder, "sdk"), Path(folder, "home")
             home.mkdir()
             shutil.copytree(self.copy, bare, ignore=shutil.ignore_patterns(".git"))
-            done = subprocess.run([sys.executable, "-B", str(bare / "tools/site/build.py"), "--names"], cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=300,
+            done = private_desktop.run([sys.executable, "-B", str(bare / "tools/site/build.py"), "--names"], cwd=folder, capture_output=True, text=True, timeout=300,
                                   env={k: v for k, v in os.environ.items() if not k.startswith("IMPOSSIBLE_")} | {"HOME": str(home), "USERPROFILE": str(home), "LOCALAPPDATA": str(home)})
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(json.loads(done.stdout), sorted(sites[0]))
@@ -352,13 +353,13 @@ class SitePages(SiteCopy, unittest.TestCase):
         self.refused("README.md: the start part")
 
     def test_a_partial_site_is_not_written(self):
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--no-run", "--out", str(Path(self.folder.name, "part"))],
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+        done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--no-run", "--out", str(Path(self.folder.name, "part"))],
+                              capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 2)
 
     def test_nothing_built_is_not_the_live_site(self):
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", str(Path(self.folder.name, "nowhere")), "--base", "http://127.0.0.1:9"],
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+        done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", str(Path(self.folder.name, "nowhere")), "--base", "http://127.0.0.1:9"],
+                              capture_output=True, text=True, timeout=300)
         self.assertIn("holds no built site", done.stderr)
 
     def test_a_new_function_reaches_its_page(self):
@@ -638,7 +639,7 @@ class Answers(unittest.TestCase):
                 with self.subTest((home, away)), mock.patch.object(live, "get", lambda url: away if "nothing-is-here" in url else home):
                     self.assertEqual(live.same(args), code)
         with tempfile.TemporaryDirectory() as empty:
-            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=300)
+            done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/site/live.py"), "same", empty, "--base", "http://127.0.0.1:9"], capture_output=True, timeout=300)
         self.assertEqual(done.returncode, 1)
 
     def test_links_that_nobody_answers_for_are_no_pass(self):
