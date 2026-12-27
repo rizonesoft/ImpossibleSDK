@@ -37,7 +37,9 @@ void im_uia_detach(struct im_window *window);
 /* Register an optional UI-thread callback invoked when a UIA client calls Fragment::SetFocus. */
 void im_uia_set_focus_callback(struct im_window *window, im_uia_focus_request_fn fn, IM_CONTEXT void *ctx);
 
-/* Register an optional UI-thread callback for shape-aware or clipped ElementProviderFromPoint hit testing. */
+/* Register an optional UI-thread callback for shape-aware or clipped ElementProviderFromPoint hit testing.
+   Must be called on the UI thread (calls from other threads are ignored).
+   ctx must remain valid while registered and until cleared on the UI thread or im_uia_detach(window) returns. */
 void im_uia_set_hit_test_callback(struct im_window *window, im_uia_hit_test_fn fn, IM_CONTEXT void *ctx);
 
 /* Return true once a UIA client has activated the bridge on window via WM_GETOBJECT. */

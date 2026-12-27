@@ -182,6 +182,14 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "client-full",
             ),
             (
+                "break_hit_test_root_recheck",
+                "uia_fragment.c",
+                src_frag,
+                "        if (!still_alive || !im_peer_is_alive(b->tree, prov->peer_id)) return UIA_E_ELEMENTNOTAVAILABLE;",
+                "        if (!still_alive) return UIA_E_ELEMENTNOTAVAILABLE;",
+                "client-full",
+            ),
+            (
                 "break_root_dispatch",
                 "uia.c",
                 src_uia,

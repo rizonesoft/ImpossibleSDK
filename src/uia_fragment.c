@@ -276,13 +276,14 @@ static HRESULT ui_root_from_point(im_uia_bridge *b, im_uia_provider *prov, void 
     im_uia_hit_test_fn hfn = b->hit_fn;
     void *hctx = b->hit_ctx;
     im_window *win = b->window;
+    uint32_t orig_epoch = b->epoch;
     ReleaseSRWLockExclusive(&b->lock);
     if (hfn) {
         im_peer_id custom = hfn(win, b->tree, dx, dy, hctx);
         AcquireSRWLockExclusive(&b->lock);
-        bool still_alive = b->alive && b->tree != NULL;
+        bool still_alive = b->alive && b->tree != NULL && b->epoch == orig_epoch;
         ReleaseSRWLockExclusive(&b->lock);
-        if (!still_alive) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!still_alive || !im_peer_is_alive(b->tree, prov->peer_id)) return UIA_E_ELEMENTNOTAVAILABLE;
         if (custom != IM_PEER_NONE) {
             im_peer_info cinfo;
             if (im_peer_get_info(b->tree, custom, &cinfo) == IM_PEER_OK &&
