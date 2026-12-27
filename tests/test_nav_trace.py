@@ -1,5 +1,6 @@
 """ui/controls/navigation_view.c against what a real NavigationView did: every step of reference/nav_trace.json, done again. Where a thing
 stands, what is told and in which order, what is chosen and what has the focus have to be the same, except for the differences in MEANT."""
+import itertools
 import json
 import os
 import pathlib
@@ -384,9 +385,12 @@ def place(r):
 BOLDER = 39.74 - (38.08 + 6 * 14 / 75)
 
 
+ICON = 16  # how wide and high the room of an icon is
+
+
 def agrees(name, own, real, far=.02):
     """Whether two descriptions of one thing are the same. WinUI rounds the places of texts to whole units, and an icon is as wide there as its
-    letter: ours stands in the middle of the same 16 units. "child-selected" is a property that WinUI leaves on at each entry that was ever chosen, and
+    letter, but for the one that is a drawing: ours is 16 by 16 always, around the same middle. "child-selected" is a property that WinUI leaves on at each entry that was ever chosen, and
     nothing of it is seen."""
     if name == "ShadowCaster" and real and real.endswith("opacity 0"):  # it throws no shadow, and stands where it was
         real = "away"
@@ -399,12 +403,9 @@ def agrees(name, own, real, far=.02):
         return False
     part = name.partition(".")[2]
     room = far + .48 if part in ("ContentPresenter", "HeaderText", "SelectionIndicator") else far
-    if part == "IconBox":
-        middle = [float(at[0]) + float(at[2]) / 2 for at in (p, q)]
-        p[0::2], q[0::2] = [p[3]] * 2, [q[3]] * 2
-        if abs(middle[0] - middle[1]) > 1:
-            return False
-        room = 1
+    if part == "IconBox" and q[2:4] != ["16", "16"]:
+        (x, y, w, h), (left, top, wide, high) = (map(float, at[:4]) for at in (p, q))
+        return max(abs(w - ICON), abs(h - ICON)) <= far and max(abs(x + w / 2 - left - wide / 2), abs(y + h / 2 - top - high / 2)) <= far + .5 and p[4:] == q[4:]
     if part == "HeaderText":
         if abs(float(p[2]) - float(q[2]) - BOLDER) > .02:
             return False
@@ -691,6 +692,19 @@ class NavigationTraceTests(unittest.TestCase):
         want = json.loads(file.read_text(encoding="utf-8"))
         flat = [{(case, n, name): value for case, at in one.items() for n, what in at.items() for name, value in what.items()} for one in (meant, want)]
         self.assertEqual([(key, flat[0].get(key, "as WinUI"), flat[1].get(key, "as WinUI")) for key in sorted(flat[0].keys() | flat[1].keys()) if flat[0].get(key, "as WinUI") != flat[1].get(key, "as WinUI")][:40], [])
+
+    def test_no_number_of_a_place_goes_unseen(self):
+        """For everything in the recording that has a place: what ours is there agrees, and with any of its four numbers off by a unit it does not."""
+        places = {(name.partition(".")[2] or name, at) for case in self.trace["cases"] for step in case["steps"] for name, at in step["changed"].items()
+                  if isinstance(at, str) and re.fullmatch(r"(-?[\d.]+ ){3}-?[\d.]+", at)}
+        self.assertGreater(len(places), 500)
+        for part, real in places:
+            x, y, w, h = map(float, real.split())
+            own = [x + w / 2 - ICON / 2, y + h / 2 - ICON / 2, ICON, ICON] if part == "IconBox" else [x, y, w + BOLDER * (part == "HeaderText"), h]
+            self.assertTrue(agrees(f"Any.{part}", " ".join(map(str, own)), real), (part, own, real))
+            for n, by in itertools.product(range(4), (-1, 1)):
+                other = own[:n] + [own[n] + by] + own[n + 1:]
+                self.assertFalse(agrees(f"Any.{part}", " ".join(map(str, other)), real), (part, other, real))
 
     def test_a_client_reads_the_tree_that_winui_told(self):
         cases = [case for case in self.trace["cases"] if case["name"].startswith("told")]
