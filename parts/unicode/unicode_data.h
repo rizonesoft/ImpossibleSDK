@@ -130,6 +130,11 @@ typedef struct im_ucd_prop {
 extern const uint32_t im_ucd_joining[532];
 extern const size_t im_ucd_joining_count;
 
+/* A run of codepoints of one Indic_Syllabic_Category and one Indic_Positional_Category: the first << 15 | (count - 1) << 10 |
+   im_syllabic_position << 6 | im_syllabic_category. */
+extern const uint32_t im_ucd_syllabic[1145];
+extern const size_t im_ucd_syllabic_count;
+
 /* The runs of Default_Ignorable_Code_Point: first and last of each. */
 extern const uint32_t im_ucd_ignorable[17][2];
 extern const size_t im_ucd_ignorable_count;

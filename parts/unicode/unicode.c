@@ -92,6 +92,27 @@ im_joining_type im_unicode_joining_type(uint32_t cp) {
     return cp - (run >> 11) <= (run >> 3 & 0xFFu) ? (im_joining_type)(run & 7u) : IM_JOINING_NONE;
 }
 
+/* The run of im_ucd_syllabic that holds cp, or 0. */
+static uint32_t syllabic_of(uint32_t cp) {
+    size_t lo = 0u, hi = im_ucd_syllabic_count;
+    while (lo < hi) { /* the last run that begins at cp or before it */
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (im_ucd_syllabic[mid] >> 15 <= cp) lo = mid + 1u;
+        else hi = mid;
+    }
+    if (lo == 0u) return 0u;
+    uint32_t run = im_ucd_syllabic[lo - 1u];
+    return cp - (run >> 15) <= (run >> 10 & 31u) ? run : 0u;
+}
+
+im_syllabic_category im_unicode_syllabic_category(uint32_t cp) {
+    return (im_syllabic_category)(syllabic_of(cp) & 63u);
+}
+
+im_syllabic_position im_unicode_syllabic_position(uint32_t cp) {
+    return (im_syllabic_position)(syllabic_of(cp) >> 6 & 15u);
+}
+
 bool im_unicode_default_ignorable(uint32_t cp) {
     for (size_t i = 0u; i < im_ucd_ignorable_count && im_ucd_ignorable[i][0] <= cp; ++i) {
         if (cp <= im_ucd_ignorable[i][1]) return true;

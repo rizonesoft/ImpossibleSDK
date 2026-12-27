@@ -54,6 +54,14 @@
       "sha256": "f1365a5173eee18e1f98b240cdc492e84a25f1ce7e0c9d1094eb29c41a22696a",
       "bytes": 113024
     },
+    "IndicSyllabicCategory.txt": {
+      "sha256": "615f1b92ba7ec76e18c5b5c05d2e1836e4b98bc791eb9e27946c7621fc047ae7",
+      "bytes": 85247
+    },
+    "IndicPositionalCategory.txt": {
+      "sha256": "cbb9e2193e26c9b3d595a8f0ff4fd2ad956482309143ceb4ce5469c19f14feba",
+      "bytes": 51892
+    },
     "extracted/DerivedJoiningType.txt": {
       "sha256": "6bd08b97da66b70ccfdab105a352de2984e02625239ec5695422c99b33d854f0",
       "bytes": 40009

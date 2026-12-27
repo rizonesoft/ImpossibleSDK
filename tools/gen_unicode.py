@@ -94,6 +94,20 @@ JAMO_T = [
 # Joining_Type values, in the order of im_joining_type.
 JOINING_ORDER = ["U", "L", "R", "D", "C", "T"]
 
+# Indic_Syllabic_Category and Indic_Positional_Category values, in the order of im_syllabic_category and im_syllabic_position.
+SYLLABIC_ORDER = [
+    "Other", "Avagraha", "Bindu", "Brahmi_Joining_Number", "Cantillation_Mark", "Consonant", "Consonant_Dead", "Consonant_Final",
+    "Consonant_Head_Letter", "Consonant_Initial_Postfixed", "Consonant_Killer", "Consonant_Medial", "Consonant_Placeholder",
+    "Consonant_Preceding_Repha", "Consonant_Prefixed", "Consonant_Subjoined", "Consonant_Succeeding_Repha", "Consonant_With_Stacker",
+    "Gemination_Mark", "Invisible_Stacker", "Joiner", "Modifying_Letter", "Non_Joiner", "Nukta", "Number", "Number_Joiner", "Pure_Killer",
+    "Register_Shifter", "Reordering_Killer", "Syllable_Modifier", "Tone_Letter", "Tone_Mark", "Virama", "Visarga", "Vowel",
+    "Vowel_Dependent", "Vowel_Independent",
+]
+POSITION_ORDER = [
+    "NA", "Right", "Left", "Visual_Order_Left", "Left_And_Right", "Top", "Bottom", "Top_And_Bottom", "Top_And_Right", "Top_And_Left",
+    "Top_And_Left_And_Right", "Bottom_And_Right", "Bottom_And_Left", "Top_And_Bottom_And_Right", "Top_And_Bottom_And_Left", "Overstruck",
+]
+
 
 def load_pin(pin_path=PIN_PATH):
     return json.loads(Path(pin_path).read_text(encoding="utf-8"))
@@ -343,7 +357,24 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         else:
             ignorable.append((lo, hi))
 
-    # 17. extracted/DerivedName.txt
+    # 17. IndicSyllabicCategory.txt and IndicPositionalCategory.txt: runs of one pair, at most 32 long, as (first, count, category, position)
+    parts = {}
+    for name, order in (("IndicSyllabicCategory.txt", SYLLABIC_ORDER), ("IndicPositionalCategory.txt", POSITION_ORDER)):
+        for row in iter_ucd_rows(get(name)):
+            lo, hi = parse_range(row[0])
+            for cp in range(lo, hi + 1):
+                parts.setdefault(cp, {})[name] = order.index(row[1])
+    syllabic = []
+    for cp, found in sorted(parts.items()):
+        pair = (found.get("IndicSyllabicCategory.txt", 0), found.get("IndicPositionalCategory.txt", 0))
+        if cp > 0x1FFFF:
+            raise ValueError(f"U+{cp:04X} has an Indic category, and a run has 17 bits for its first codepoint")
+        if syllabic and syllabic[-1][0] + syllabic[-1][1] == cp and syllabic[-1][2:] == pair and syllabic[-1][1] < 32:
+            syllabic[-1] = (syllabic[-1][0], syllabic[-1][1] + 1, *pair)
+        else:
+            syllabic.append((cp, 1, *pair))
+
+    # 18. extracted/DerivedName.txt
     algo_prefixes = []  # (lo, hi, prefix_str) for "PREFIX-*" rules
     explicit_names = []  # (cp, name_str)
     for row in iter_ucd_rows(get("extracted/DerivedName.txt")):
@@ -384,6 +415,7 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         "lower": lower,
         "joining": joining,
         "ignorable": ignorable,
+        "syllabic": syllabic,
         "algo_prefixes": algo_prefixes,
         "explicit_names": explicit_names,
     }
@@ -607,6 +639,11 @@ def render_files(pin, data):
         f"extern const uint32_t im_ucd_joining[{len(data['joining'])}];",
         "extern const size_t im_ucd_joining_count;",
         "",
+        "/* A run of codepoints of one Indic_Syllabic_Category and one Indic_Positional_Category: the first << 15 | (count - 1) << 10 |",
+        "   im_syllabic_position << 6 | im_syllabic_category. */",
+        f"extern const uint32_t im_ucd_syllabic[{len(data['syllabic'])}];",
+        "extern const size_t im_ucd_syllabic_count;",
+        "",
         "/* The runs of Default_Ignorable_Code_Point: first and last of each. */",
         f"extern const uint32_t im_ucd_ignorable[{len(data['ignorable'])}][2];",
         "extern const size_t im_ucd_ignorable_count;",
@@ -764,6 +801,10 @@ def render_files(pin, data):
     c_parts.append(format_array([first << 11 | count - 1 << 3 | kind for first, count, kind in data["joining"]], per_line=8, fmt=lambda v: f"0x{v:08X}u"))
     c_parts.append("\n};\n")
     c_parts.append(f"const size_t im_ucd_joining_count = {len(data['joining'])}u;\n\n")
+    c_parts.append(f"const uint32_t im_ucd_syllabic[{len(data['syllabic'])}] = {{\n")
+    c_parts.append(format_array([first << 15 | count - 1 << 10 | position << 6 | kind for first, count, kind, position in data["syllabic"]], per_line=8, fmt=lambda v: f"0x{v:08X}u"))
+    c_parts.append("\n};\n")
+    c_parts.append(f"const size_t im_ucd_syllabic_count = {len(data['syllabic'])}u;\n\n")
     c_parts.append(f"const uint32_t im_ucd_ignorable[{len(data['ignorable'])}][2] = {{\n")
     c_parts.extend(f"    {{0x{lo:04X}u, 0x{hi:04X}u}},\n" for lo, hi in data["ignorable"])
     c_parts.append("};\n")

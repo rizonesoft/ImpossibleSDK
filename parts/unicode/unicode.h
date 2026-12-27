@@ -111,6 +111,28 @@ typedef enum im_joining_type {
     IM_JOINING_TRANSPARENT  /* T: a mark, which joining does not see */
 } im_joining_type;
 
+/* Indic_Syllabic_Category: what a character does in a syllable. */
+typedef enum im_syllabic_category {
+    IM_SYLLABIC_OTHER = 0, IM_SYLLABIC_AVAGRAHA, IM_SYLLABIC_BINDU, IM_SYLLABIC_BRAHMI_JOINING_NUMBER,
+    IM_SYLLABIC_CANTILLATION_MARK, IM_SYLLABIC_CONSONANT, IM_SYLLABIC_CONSONANT_DEAD, IM_SYLLABIC_CONSONANT_FINAL,
+    IM_SYLLABIC_CONSONANT_HEAD_LETTER, IM_SYLLABIC_CONSONANT_INITIAL_POSTFIXED, IM_SYLLABIC_CONSONANT_KILLER,
+    IM_SYLLABIC_CONSONANT_MEDIAL, IM_SYLLABIC_CONSONANT_PLACEHOLDER, IM_SYLLABIC_CONSONANT_PRECEDING_REPHA,
+    IM_SYLLABIC_CONSONANT_PREFIXED, IM_SYLLABIC_CONSONANT_SUBJOINED, IM_SYLLABIC_CONSONANT_SUCCEEDING_REPHA,
+    IM_SYLLABIC_CONSONANT_WITH_STACKER, IM_SYLLABIC_GEMINATION_MARK, IM_SYLLABIC_INVISIBLE_STACKER, IM_SYLLABIC_JOINER,
+    IM_SYLLABIC_MODIFYING_LETTER, IM_SYLLABIC_NON_JOINER, IM_SYLLABIC_NUKTA, IM_SYLLABIC_NUMBER, IM_SYLLABIC_NUMBER_JOINER,
+    IM_SYLLABIC_PURE_KILLER, IM_SYLLABIC_REGISTER_SHIFTER, IM_SYLLABIC_REORDERING_KILLER, IM_SYLLABIC_SYLLABLE_MODIFIER,
+    IM_SYLLABIC_TONE_LETTER, IM_SYLLABIC_TONE_MARK, IM_SYLLABIC_VIRAMA, IM_SYLLABIC_VISARGA, IM_SYLLABIC_VOWEL,
+    IM_SYLLABIC_VOWEL_DEPENDENT, IM_SYLLABIC_VOWEL_INDEPENDENT
+} im_syllabic_category;
+
+/* Indic_Positional_Category: the side of its letter on which a dependent sign stands. */
+typedef enum im_syllabic_position {
+    IM_POSITION_NA = 0, IM_POSITION_RIGHT, IM_POSITION_LEFT, IM_POSITION_VISUAL_ORDER_LEFT, IM_POSITION_LEFT_AND_RIGHT,
+    IM_POSITION_TOP, IM_POSITION_BOTTOM, IM_POSITION_TOP_AND_BOTTOM, IM_POSITION_TOP_AND_RIGHT, IM_POSITION_TOP_AND_LEFT,
+    IM_POSITION_TOP_AND_LEFT_AND_RIGHT, IM_POSITION_BOTTOM_AND_RIGHT, IM_POSITION_BOTTOM_AND_LEFT,
+    IM_POSITION_TOP_AND_BOTTOM_AND_RIGHT, IM_POSITION_TOP_AND_BOTTOM_AND_LEFT, IM_POSITION_OVERSTRUCK
+} im_syllabic_position;
+
 /* Break classification emitted at each boundary position 0..len. */
 typedef enum im_break_type {
     /* Break is prohibited at this boundary. */
@@ -205,6 +227,12 @@ const char *im_unicode_script_name(uint16_t script);
 
 /* Return the Canonical_Combining_Class (0..254) of codepoint cp (0 for > 0x10FFFF). */
 uint8_t im_unicode_ccc(uint32_t cp);
+
+/* Return what the character cp does in a syllable of an Indic or related script (IM_SYLLABIC_OTHER for one without the property). */
+im_syllabic_category im_unicode_syllabic_category(uint32_t cp);
+
+/* Return the side of its letter on which the dependent sign cp stands (IM_POSITION_NA for one without the property). */
+im_syllabic_position im_unicode_syllabic_position(uint32_t cp);
 
 /* Return how the letter cp joins the letters beside it (IM_JOINING_NONE for one that never does and for > 0x10FFFF). */
 im_joining_type im_unicode_joining_type(uint32_t cp);

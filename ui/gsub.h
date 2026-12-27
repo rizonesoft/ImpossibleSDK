@@ -49,7 +49,12 @@ typedef struct im_gsub_glyph {
     uint32_t byte_len;            /* UTF-8 byte length of the source cluster covered by this glyph */
     uint32_t run_index;           /* caller-preserved run index */
     uint32_t flags;               /* caller-preserved flags (e.g. space marker) */
-    uint32_t forms;               /* the form of a joined letter (IM_FORM_* of shape_joining.h), 0 when it does not join */
+    uint32_t forms;               /* the form of a joined letter (IM_FORM_* of shape_joining.h), 0 when it does not join; or what features of
+                                     a script that is written in syllables the glyph is for */
+    uint8_t kind;                 /* in such a script what the glyph does in its syllable, where it stands in it, what was done to it, and */
+    uint8_t place;                /* the number of the syllable (shape_script.h); 0 in every other script */
+    uint8_t state;
+    uint8_t syllable;
 } im_gsub_glyph;
 
 /* Allocator-owned glyph stream mutated in place by im_gsub_shape. */
