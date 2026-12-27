@@ -98,8 +98,9 @@ class Map(unittest.TestCase):
         self.assertEqual(family.unread_sites(), [])
         for at, row in enumerate(real["rows"]):
             if row["kind"] == "live":
+                other = next(m["repository"].rsplit("/", 1)[-1] for m in real["members"] if m["repository"] and m["repository"].rsplit("/", 1)[-1] != row["consumer"])
                 rest = real["rows"][:at] + real["rows"][at + 1:]
-                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": "Sudoku", "consumer": "Sudoku"}]):
+                for more in ([], [{**row, "to": "https://other.example/"}], [{**row, "owner": other, "consumer": other}]):
                     family.data = {**real, "rows": [*rest, *more]}
                     self.assertEqual(family_sync.check_rows(family.data), [])  # nothing else stops it
                     ((name, site, why),) = family.unread_sites()
@@ -109,10 +110,11 @@ class Map(unittest.TestCase):
     def test_a_website_has_one_row_whoever_it_is_compared_with(self):
         real = family_sync.load()
         row = next(r for r in real["rows"] if r["kind"] == "live")
-        for second in (row, {**row, "owner": "Sudoku", "consumer": "Sudoku"}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
+        other = next(m["repository"].rsplit("/", 1)[-1] for m in real["members"] if m["repository"] and m["repository"].rsplit("/", 1)[-1] != row["consumer"])
+        for second in (row, {**row, "owner": other, "consumer": other}, {**row, "to": row["to"].upper().replace("HTTPS", "https")}):
             data = {**real, "rows": [*real["rows"], second]}
             self.assertTrue(any("has a row already" in fault or "is no path" in fault for fault in family_sync.check_rows(data)), second)
-        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": "Sudoku", "consumer": "Sudoku"}]}, beside=None)
+        family = family_sync.Family({**real, "rows": [*real["rows"], {**row, "owner": other, "consumer": other}]}, beside=None)
         ((name, site, why),) = family.unread_sites()  # a map that nobody checked says it too
         self.assertEqual((name, site), (row["consumer"], row["to"]))
         self.assertIn(f"only that of {name} is right", why)
