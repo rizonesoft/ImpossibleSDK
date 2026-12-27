@@ -135,6 +135,44 @@ static bool bind_keys(im_menu_level *level) {
     return true;
 }
 
+static im_popup_rect logical(im_rect rect) {
+    return (im_popup_rect){rect.left/IM_ONE,rect.top/IM_ONE,rect.right/IM_ONE,rect.bottom/IM_ONE};
+}
+
+static int32_t ceiling(im_fixed v) {
+    return v/IM_ONE + (v%IM_ONE != 0);
+}
+
+static bool submenu_anchor(const im_menu_level *level, size_t index, im_rect *out) {
+    const im_menu *menu = &level->menu;
+    if (index >= level->count) return false;
+    im_rect anchor = level->bounds;
+    im_rect row = menu->rows[index].bounds;
+    im_rect v = menu->layout.viewport;
+    int64_t top = (int64_t)row.top - menu->offset;
+    int64_t bottom = (int64_t)row.bottom - menu->offset;
+    if (top < v.top) top = v.top;
+    if (bottom > v.bottom) bottom = v.bottom;
+    if (top >= bottom || (int64_t)anchor.top + bottom > INT32_MAX || (int64_t)anchor.top + top < INT32_MIN)
+        return false;
+    anchor.bottom = anchor.top + (im_fixed)bottom;
+    anchor.top += (im_fixed)top;
+    *out = anchor;
+    return true;
+}
+
+static bool place_level(im_menu_level *level, im_rect anchor) {
+    im_menu_flyout *f = level->owner;
+    const im_menu *m = &level->menu;
+    im_popup_monitor monitor = {logical(f->work), 96};
+    im_popup_rect placed;
+    im_popup_placement preferred = !level->depth ? IM_POPUP_BELOW : m->options.rtl ? IM_POPUP_LEFT : IM_POPUP_RIGHT;
+    if (!im_popup_place(logical(anchor), ceiling(m->layout.width), ceiling(m->layout.height),
+                        preferred, &monitor, 1, &placed, NULL)) return false;
+    level->bounds = (im_rect){placed.left * IM_ONE, placed.top * IM_ONE, placed.right * IM_ONE, placed.bottom * IM_ONE};
+    return true;
+}
+
 static bool refresh(im_menu_level *level) {
     im_menu *m = &level->menu;
     im_allocator a = m->options.alloc;
@@ -167,6 +205,21 @@ static bool refresh(im_menu_level *level) {
         if (level->depth+1 >= f->depth ||
             !im_popup_mgr_close(f->manager,f->levels[level->depth+1]->popup,IM_POPUP_CLOSE_PROGRAMMATIC) ||
             level->popup != id) return false;
+    }
+    for (size_t d = level->depth; d + 1 < f->depth; ++d) {
+        im_menu_level *parent = f->levels[d];
+        im_menu_level *child = f->levels[d + 1];
+        im_rect anchor;
+        if (!submenu_anchor(parent, parent->menu.expanded, &anchor)) {
+            im_popup_id id = parent->popup;
+            if (!im_popup_mgr_close(f->manager, child->popup, IM_POPUP_CLOSE_PROGRAMMATIC) ||
+                parent->popup != id) return false;
+            break;
+        }
+        if (!place_level(child, anchor) ||
+            !im_popup_mgr_set_overlay_bounds(f->manager, child->popup, child->bounds) ||
+            (child->menu.tree && im_menu_sync_peers(&child->menu, child->bounds.left, child->bounds.top) != IM_PEER_OK))
+            return false;
     }
     return level->depth+1 != f->depth || im_menu_restore_selection(m);
 }
@@ -331,15 +384,8 @@ static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT v
     uint64_t generation = menu->generation;
     if (act == IM_MENU_EXPAND) {
         if (menu->expanded == index) return true;
-        im_rect anchor = level->bounds;
-        im_rect row = menu->rows[index].bounds;
-        im_rect v = menu->layout.viewport;
-        im_fixed top = row.top-menu->offset, bottom = row.bottom-menu->offset;
-        if (top < v.top) top = v.top;
-        if (bottom > v.bottom) bottom = v.bottom;
-        if (top >= bottom || anchor.top > INT32_MAX-bottom) return false;
-        anchor.bottom = anchor.top + bottom;
-        anchor.top += top;
+        im_rect anchor;
+        if (!submenu_anchor(level, index, &anchor)) return false;
         return open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer,NULL);
     }
     im_menu_link *link = lookup(f,source);
@@ -374,14 +420,6 @@ static void paint_level(im_surface *s, im_rect bounds, im_fixed progress, IM_CON
     int64_t y = (int64_t)bounds.top*IM_ONE/s->scale;
     if (x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX) return;
     level->painted = im_menu_draw(&level->menu,s,(im_fixed)x,(im_fixed)y,level->owner->now_ms);
-}
-
-static im_popup_rect logical(im_rect rect) {
-    return (im_popup_rect){rect.left/IM_ONE,rect.top/IM_ONE,rect.right/IM_ONE,rect.bottom/IM_ONE};
-}
-
-static int32_t ceiling(im_fixed v) {
-    return v/IM_ONE + (v%IM_ONE != 0);
 }
 
 static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t count, im_rect anchor,
@@ -438,12 +476,7 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
     options.live_acrylic = true;
     if (!im_menu_show(m,&options,level->items,count,level->rows,action,level)) goto fail;
     if (!bind_keys(level)) goto fail;
-    im_popup_monitor monitor = {logical(f->work),96};
-    im_popup_rect placed;
-    im_popup_placement preferred = !d ? IM_POPUP_BELOW : options.rtl ? IM_POPUP_LEFT : IM_POPUP_RIGHT;
-    if (!im_popup_place(logical(anchor),ceiling(m->layout.width),ceiling(m->layout.height),
-                        preferred,&monitor,1,&placed,NULL)) goto fail;
-    level->bounds = (im_rect){placed.left*IM_ONE,placed.top*IM_ONE,placed.right*IM_ONE,placed.bottom*IM_ONE};
+    if (!place_level(level, anchor)) goto fail;
     im_peer_tree *tree = f->manager->peer_tree;
     if (tree) {
         im_peer_id id;

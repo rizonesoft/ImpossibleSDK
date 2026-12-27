@@ -315,9 +315,12 @@ static im_rect visible_viewport(const im_menu *m) {
 static bool row_in_view(const im_menu *m, size_t index) {
     im_rect r = m->rows[index].bounds;
     im_rect v = visible_viewport(m);
-    if (r.bottom - r.top > v.bottom - v.top)
-        return r.top - m->offset <= v.top && r.bottom - m->offset >= v.bottom;
-    return r.top - m->offset >= v.top && r.bottom - m->offset <= v.bottom;
+    im_fixed pad = DIP(1);
+    int64_t top = (int64_t)r.top - m->offset;
+    int64_t bottom = (int64_t)r.bottom - m->offset;
+    if ((int64_t)r.bottom - r.top > (int64_t)v.bottom - v.top)
+        return top <= (int64_t)v.top + pad && bottom >= (int64_t)v.bottom - pad;
+    return top >= v.top && bottom <= v.bottom;
 }
 
 static void reveal(im_menu *m, size_t index) {
@@ -325,10 +328,18 @@ static void reveal(im_menu *m, size_t index) {
     im_rect v = visible_viewport(m);
     im_fixed edge = m->layout.viewport.bottom-m->layout.viewport.top > DIP(32) ? DIP(16) : 0;
     im_fixed pad = DIP(1);
-    if (r.top - pad - m->offset < v.top) {
+    int64_t top = (int64_t)r.top - m->offset;
+    int64_t bottom = (int64_t)r.bottom - m->offset;
+    if ((int64_t)r.bottom - r.top > (int64_t)v.bottom - v.top) {
+        if (top <= (int64_t)v.top + pad && bottom >= (int64_t)v.bottom - pad) return;
         int64_t target = (int64_t)r.top - pad - m->layout.viewport.top - edge;
         scroll(m, r.top <= m->layout.viewport.top ? 0 : target);
-    } else if (r.bottom + pad - m->offset > v.bottom) {
+        return;
+    }
+    if (top - pad < v.top) {
+        int64_t target = (int64_t)r.top - pad - m->layout.viewport.top - edge;
+        scroll(m, r.top <= m->layout.viewport.top ? 0 : target);
+    } else if (bottom + pad > v.bottom) {
         int64_t target = (int64_t)r.bottom + pad - m->layout.viewport.bottom + edge;
         scroll(m, r.bottom >= m->layout.extent - (m->layout.height - m->layout.viewport.bottom) ? limit(m) : target);
     }
@@ -834,8 +845,12 @@ const char *im_template_menu(void) {
     return IM_MENU_TEMPLATE_KEY;
 }
 
+static int64_t scale_dip64(int64_t value, im_fixed scale) {
+    return value * (int64_t)scale / IM_ONE;
+}
+
 static im_fixed scale_dip(im_fixed value, im_fixed scale) {
-    int64_t v = (int64_t)value * scale / IM_ONE;
+    int64_t v = scale_dip64(value, scale);
     return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (im_fixed)v;
 }
 
@@ -885,24 +900,83 @@ static void im_state_menu(const im_menu *m, size_t i, im_engine_state *state, ui
                                                                  "KeyboardAcceleratorTextCollapsed",now);
 }
 
-static bool menu_text(const im_menu_options *o, im_surface *s, im_rect r, const char *text, bool hint, bool wrap, uint32_t ink) {
-    if (!text || !*text || r.right <= r.left) return true;
-    im_text_style t = menu_style(o,hint);
+static bool menu_text(const im_menu_options *o, im_surface *s, im_rect logical_r, im_fixed ox, im_fixed oy,
+                      const char *text, bool hint, bool wrap, uint32_t ink) {
+    int64_t logical_w = (int64_t)logical_r.right - (int64_t)logical_r.left;
+    if (!text || !*text || logical_w <= 0) return true;
+    if (logical_w > INT32_MAX) return false;
+    int64_t dev_left = scale_dip64((int64_t)logical_r.left + ox, s->scale);
+    int64_t dev_top = scale_dip64((int64_t)logical_r.top + oy, s->scale);
+    int64_t dev_right = scale_dip64((int64_t)logical_r.right + ox, s->scale);
+    int64_t dev_bottom = scale_dip64((int64_t)logical_r.bottom + oy, s->scale);
+    int64_t dev_w = dev_right - dev_left;
+    int64_t dev_h = dev_bottom - dev_top;
+    if (dev_w <= 0 || dev_h <= 0) return true;
+    if (dev_w > INT32_MAX) return false;
+    int64_t sw = (int64_t)s->width * IM_ONE;
+    int64_t sh = (int64_t)s->height * IM_ONE;
+    int64_t cl = dev_left > 0 ? dev_left : 0;
+    int64_t ct = dev_top > 0 ? dev_top : 0;
+    int64_t cr = dev_right < sw ? dev_right : sw;
+    int64_t cb = dev_bottom < sh ? dev_bottom : sh;
+    if (cr <= cl || cb <= ct) return true;
+    if (cl > INT32_MAX || ct > INT32_MAX || cr > INT32_MAX || cb > INT32_MAX) return false;
+    im_rect clip = {(im_fixed)cl, (im_fixed)ct, (im_fixed)cr, (im_fixed)cb};
+    im_text_style t = menu_style(o, hint);
+    int64_t font_sz64 = scale_dip64(t.font_size, s->scale);
+    int64_t line_h64 = scale_dip64(t.line_height, s->scale);
+    if (font_sz64 <= 0 || font_sz64 > INT32_MAX || line_h64 <= 0 || line_h64 > INT32_MAX) return false;
     size_t n = length(text);
-    im_para_run run = {.byte_end=(uint32_t)n,.font=t.font,.font_size=scale_dip(t.font_size,s->scale),
-                       .color=ink,.kerning=true};
-    im_para_style style = {.max_width=r.right-r.left,.line_height=scale_dip(t.line_height,s->scale),
-        .max_lines=wrap ? 0 : 1,.trim=IM_PARA_TRIM_NONE,.wrap=wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP,
-        .align=o->rtl != hint ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT,
-        .base_dir=o->rtl ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR};
-    im_paragraph para;
-    if (!im_paragraph_build(&para,o->alloc,text,n,&run,1,&style)) return false;
-    bool ok = im_layer_push_clip_rect(s->layers,r);
+    im_para_align align = o->rtl != hint ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT;
+    im_bidi_base_dir base_dir = o->rtl ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR;
+    if (!wrap || s->scale == IM_ONE) {
+        im_para_run run = {.byte_end = (uint32_t)n, .font = t.font, .font_size = (im_fixed)font_sz64,
+                           .color = ink, .kerning = true};
+        im_para_style style = {.max_width = (im_fixed)dev_w, .line_height = (im_fixed)line_h64,
+            .max_lines = wrap ? 0 : 1, .trim = IM_PARA_TRIM_NONE, .wrap = wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP,
+            .align = align, .base_dir = base_dir};
+        im_paragraph para;
+        if (!im_paragraph_build(&para, o->alloc, text, n, &run, 1, &style)) return false;
+        bool ok = im_layer_push_clip_rect(s->layers, clip);
+        if (ok) {
+            ok = im_paragraph_draw(s, o->alloc, &para, dev_left, dev_top + (dev_h - para.height) / 2);
+            im_layer_pop_clip(s->layers);
+        }
+        im_paragraph_destroy(&para);
+        return ok;
+    }
+    im_para_run lrun = {.byte_end = (uint32_t)n, .font = t.font, .font_size = t.font_size, .kerning = true};
+    im_para_style lstyle = {.max_width = (im_fixed)logical_w, .line_height = t.line_height,
+        .max_lines = 0, .trim = IM_PARA_TRIM_NONE, .wrap = IM_PARA_WRAP,
+        .align = align, .base_dir = base_dir};
+    im_paragraph logical_para;
+    if (!im_paragraph_build(&logical_para, o->alloc, text, n, &lrun, 1, &lstyle)) return false;
+    int64_t total_h = (int64_t)logical_para.line_count * line_h64;
+    int64_t base_y = dev_top + (dev_h - total_h) / 2;
+    bool ok = im_layer_push_clip_rect(s->layers, clip);
     if (ok) {
-        ok = im_paragraph_draw(s,o->alloc,&para,r.left,r.top+(r.bottom-r.top-para.height)/2);
+        for (uint32_t li = 0; li < logical_para.line_count && ok; ++li) {
+            int64_t ly = base_y + (int64_t)li * line_h64;
+            if (ly + line_h64 <= ct || ly >= cb) continue;
+            const im_para_line *pl = &logical_para.lines[li];
+            if (pl->byte_end <= pl->byte_start) continue;
+            size_t len = (size_t)(pl->byte_end - pl->byte_start);
+            im_para_run drun = {.byte_end = (uint32_t)len, .font = t.font, .font_size = (im_fixed)font_sz64,
+                                .color = ink, .kerning = true};
+            im_para_style dstyle = {.max_width = (im_fixed)dev_w, .line_height = (im_fixed)line_h64,
+                .max_lines = 1, .trim = IM_PARA_TRIM_NONE, .wrap = IM_PARA_NO_WRAP,
+                .align = align, .base_dir = pl->base_level ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR};
+            im_paragraph dev_line;
+            if (!im_paragraph_build(&dev_line, o->alloc, text + pl->byte_start, len, &drun, 1, &dstyle)) {
+                ok = false;
+                break;
+            }
+            ok = im_paragraph_draw(s, o->alloc, &dev_line, dev_left, ly);
+            im_paragraph_destroy(&dev_line);
+        }
         im_layer_pop_clip(s->layers);
     }
-    im_paragraph_destroy(&para);
+    im_paragraph_destroy(&logical_para);
     return ok;
 }
 
@@ -959,8 +1033,8 @@ static bool draw_row(const im_menu *m, size_t i, im_surface *s, im_fixed x, im_f
                  IM_BRUSH_MenuFlyoutItemKeyboardAcceleratorTextForeground,now);
     im_fixed body_line = menu_style(o, false).line_height;
     bool wrap_label = o->wrap_labels && ((row->label.bottom - row->label.top) > body_line || has_line_break(item->label));
-    if (!menu_text(o,s,device_rect(translate(row->label,x,y),s->scale),item->label,false,wrap_label,text) ||
-        !menu_text(o,s,device_rect(translate(row->hint,x,y),s->scale),item->hint,true,false,hint)) return false;
+    if (!menu_text(o,s,row->label,x,y,item->label,false,wrap_label,text) ||
+        !menu_text(o,s,row->hint,x,y,item->hint,true,false,hint)) return false;
     if (item->icon && !im_icon_draw(s,o->alloc,item->icon,IM_ICON_REGULAR,translate(row->icon,x,y),text,text,o->rtl))
         return false;
     if (toggle && item->checked) {
@@ -1022,8 +1096,8 @@ bool im_menu_draw(const im_menu *m, im_surface *surface, im_fixed x, im_fixed y,
     if (ok) {
         for (size_t i=0; i<m->count && ok; ++i) {
             im_rect b = m->rows[i].bounds;
-            if (b.bottom-m->offset <= m->layout.viewport.top) continue;
-            if (b.top-m->offset >= m->layout.viewport.bottom) break;
+            if ((int64_t)b.bottom - m->offset <= m->layout.viewport.top) continue;
+            if ((int64_t)b.top - m->offset >= m->layout.viewport.bottom) break;
             if ((int64_t)y-m->offset+b.bottom > INT32_MAX) { ok = false; break; }
             ok = draw_row(m,i,&s,x,y-m->offset,now);
         }
