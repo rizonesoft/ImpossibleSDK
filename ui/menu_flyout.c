@@ -143,12 +143,22 @@ static int32_t ceiling(im_fixed v) {
     return v/IM_ONE + (v%IM_ONE != 0);
 }
 
+static im_rect effective_viewport(const im_menu *m) {
+    im_rect v = m->layout.viewport;
+    im_fixed max_off = m->layout.extent > m->layout.height ? m->layout.extent - m->layout.height : 0;
+    if (max_off > 0 && v.bottom - v.top > 32 * IM_ONE) {
+        if (m->offset > 0) v.top += 16 * IM_ONE;
+        if (m->offset < max_off) v.bottom -= 16 * IM_ONE;
+    }
+    return v;
+}
+
 static bool submenu_anchor(const im_menu_level *level, size_t index, im_rect *out) {
     const im_menu *menu = &level->menu;
     if (index >= level->count) return false;
     im_rect anchor = level->bounds;
     im_rect row = menu->rows[index].bounds;
-    im_rect v = menu->layout.viewport;
+    im_rect v = effective_viewport(menu);
     int64_t top = (int64_t)row.top - menu->offset;
     int64_t bottom = (int64_t)row.bottom - menu->offset;
     if (top < v.top) top = v.top;

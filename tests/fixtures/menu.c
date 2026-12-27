@@ -1098,6 +1098,202 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         free(tp);
     }
 
+    /* Round 4 Finding 1: Submenu closes when live growth pushes its parent behind the bottom scroll indicator. */
+    {
+        im_command ic0 = {0};
+        bool iallow = true;
+        im_command_init(&ic0, alloc);
+        im_command_set_handlers(&ic0, execute, &runs, permitted, &iallow);
+        CHECK(im_command_set_label(&ic0, "a"));
+        im_menu_item sub_leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item iitems[3] = {
+            {.kind = IM_MENU_COMMAND, .label = "a"},
+            {.kind = IM_MENU_SUBMENU, .label = "Sub", .children = &sub_leaf, .count = 1},
+            {.kind = IM_MENU_COMMAND, .label = "Tail"}
+        };
+        im_menu_item igrown[3] = {
+            {.kind = IM_MENU_COMMAND, .label = "a\nb\nc\nd\ne"},
+            iitems[1],
+            iitems[2]
+        };
+        im_menu_options ref_io = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = D(600),
+                                  .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout il_ref = {0};
+        im_menu_row ir_ref[3] = {0};
+        CHECK(im_menu_measure(&ref_io, igrown, 3, &il_ref, ir_ref));
+        im_fixed vp_pad = il_ref.height - (il_ref.viewport.bottom - il_ref.viewport.top);
+        im_fixed row0_grown_h = ir_ref[0].bounds.bottom - ir_ref[0].bounds.top;
+        im_fixed max_h = vp_pad + row0_grown_h + D(10);
+        CHECK(max_h < il_ref.extent);
+        im_menu_binding ibinds[1] = {{.item = &iitems[0], .command = &ic0, .parameter = &runs}};
+        im_peer_tree itree;
+        im_peer_id iroot = IM_PEER_NONE;
+        im_peer_desc iowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&itree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&itree, IM_PEER_NONE, &iowner, &iroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&itree, iroot) == IM_PEER_OK);
+        im_popup_manager imgr;
+        im_popup_manager_init(&imgr, alloc, 1024 * 1024, &itree, iroot);
+        im_menu_flyout ifly = {
+            .manager = &imgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = max_h,
+                        .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true,
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(400), max_h},
+            .source = iitems, .count = 3, .bindings = ibinds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&ifly, (im_rect){0, 0, D(40), D(24)}, 100));
+        CHECK(ifly.levels[0]->menu.focus == 0);
+        CHECK(im_menu_activate(&ifly.levels[0]->menu, 1, true));
+        CHECK(ifly.depth == 2);
+        CHECK(im_command_set_label(&ic0, "a\nb\nc\nd\ne"));
+        CHECK(ifly.depth == 1 && ifly.levels[0]->menu.open && ifly.levels[0]->menu.expanded == SIZE_MAX);
+        im_menu_flyout_close(&ifly);
+        im_popup_manager_destroy(&imgr);
+        im_peer_tree_destroy(&itree);
+        im_command_destroy(&ic0);
+    }
+
+    /* Round 4 Finding 2: Exact-fit and < 2 DIP spare-height focused rows stay stationary across repeated refreshes. */
+    for (int spare_case = 0; spare_case < 2; ++spare_case) {
+        im_fixed extra = spare_case ? D(1) : 0;
+        const char *mid_label = "Two wrapped row that spans several lines across a narrow menu";
+        im_menu_item mref[3] = {{.label = "One"}, {.label = mid_label}, {.label = "Three"}};
+        im_menu_options mro = {.alloc = alloc, .font = font, .max_width = D(160), .max_height = D(600),
+                               .text_scale = 125, .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout ml_ref = {0};
+        im_menu_row mr_ref[3] = {0};
+        CHECK(im_menu_measure(&mro, mref, 3, &ml_ref, mr_ref));
+        im_fixed vp_pad = ml_ref.height - (ml_ref.viewport.bottom - ml_ref.viewport.top);
+        im_fixed row1_h = mr_ref[1].bounds.bottom - mr_ref[1].bounds.top;
+        im_fixed max_h = vp_pad + D(32) + row1_h + extra;
+        im_command ec0 = {0}, ec1 = {0}, ec2 = {0};
+        bool eallow = true;
+        im_command_init(&ec0, alloc);
+        im_command_init(&ec1, alloc);
+        im_command_init(&ec2, alloc);
+        im_command_set_handlers(&ec0, execute, &runs, permitted, &eallow);
+        im_command_set_handlers(&ec1, execute, &runs, permitted, &eallow);
+        im_command_set_handlers(&ec2, execute, &runs, permitted, &eallow);
+        CHECK(im_command_set_label(&ec0, "One"));
+        CHECK(im_command_set_label(&ec1, mid_label));
+        CHECK(im_command_set_label(&ec2, "Three"));
+        im_menu_item eitems[3] = {
+            {.kind = IM_MENU_COMMAND, .label = "One"},
+            {.kind = IM_MENU_COMMAND, .label = "Two"},
+            {.kind = IM_MENU_COMMAND, .label = "Three"}
+        };
+        im_menu_binding ebinds[3] = {
+            {.item = &eitems[0], .command = &ec0, .parameter = &runs},
+            {.item = &eitems[1], .command = &ec1, .parameter = &runs},
+            {.item = &eitems[2], .command = &ec2, .parameter = &runs}
+        };
+        im_peer_tree etree;
+        im_peer_id eroot = IM_PEER_NONE;
+        im_peer_desc eowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&etree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&etree, IM_PEER_NONE, &eowner, &eroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&etree, eroot) == IM_PEER_OK);
+        im_popup_manager emgr;
+        im_popup_manager_init(&emgr, alloc, 1024 * 1024, &etree, eroot);
+        im_menu_flyout ef = {
+            .manager = &emgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(160), .max_height = max_h,
+                        .text_scale = 125, .palette = {.theme = IM_LIGHT}, .wrap_labels = true,
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(160), max_h},
+            .source = eitems, .count = 3, .bindings = ebinds, .binding_count = 3
+        };
+        CHECK(im_menu_flyout_open(&ef, (im_rect){0, 0, D(40), D(24)}, 100));
+        im_menu *em = &ef.levels[0]->menu;
+        im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+        CHECK(im_menu_flyout_input(&ef, &down, IM_ONE));
+        CHECK(em->focus == 1);
+        im_fixed max_off = em->layout.extent - em->layout.height;
+        CHECK(em->offset > 0 && em->offset < max_off);
+        CHECK((em->layout.viewport.bottom - em->layout.viewport.top) - D(32) == row1_h + extra);
+        im_fixed off1 = em->offset;
+        CHECK(im_command_set_label(&ec2, "Three!"));
+        CHECK(em->offset == off1);
+        CHECK(im_command_set_label(&ec2, "Three!!"));
+        CHECK(em->offset == off1);
+        im_command_notify_can_execute_changed(&ec2);
+        CHECK(em->offset == off1);
+        im_menu_flyout_close(&ef);
+        im_popup_manager_destroy(&emgr);
+        im_peer_tree_destroy(&etree);
+        im_command_destroy(&ec0);
+        im_command_destroy(&ec1);
+        im_command_destroy(&ec2);
+    }
+
+    /* Round 4 Finding 3: RLO directional override spanning a soft wrap break is preserved at 150% DPI. */
+    {
+        const char *bsrc = "\xE2\x80\xAE" "abcde fghij klmno" "\xE2\x80\xAC";
+        const char *bref = "\xE2\x80\xAE" "abcde fghij" "\xE2\x80\xAC\n\xE2\x80\xAE" "klmno" "\xE2\x80\xAC";
+        const char *bbad = "\xE2\x80\xAE" "abcde fghij" "\xE2\x80\xAC\nklmno";
+        const im_type_ramp_style *ramp = im_type_ramp(IM_TYPE_BODY);
+        im_fixed body_sz = ramp->font_size;
+        im_fixed body_lh = font->hhea_height ? im_font_scale_units(font, font->hhea_height, body_sz) : ramp->line_height;
+        im_fixed target_w = 0;
+        for (im_fixed probe_w = D(50); probe_w <= D(180); probe_w += D(2)) {
+            im_para_run pr = {.byte_end = (uint32_t)strlen(bsrc), .font = font, .font_size = body_sz, .kerning = true};
+            im_para_style ps = {.max_width = probe_w, .line_height = body_lh, .max_lines = 0,
+                                .trim = IM_PARA_TRIM_NONE, .wrap = IM_PARA_WRAP,
+                                .align = IM_PARA_ALIGN_LEFT, .base_dir = IM_BIDI_BASE_LTR};
+            im_paragraph p = {0};
+            CHECK(im_paragraph_build(&p, alloc, bsrc, strlen(bsrc), &pr, 1, &ps));
+            if (p.line_count == 2 && p.lines[1].byte_start < strlen(bsrc) &&
+                !strncmp(bsrc + p.lines[1].byte_start, "klmno", 5)) {
+                target_w = probe_w;
+                im_paragraph_destroy(&p);
+                break;
+            }
+            im_paragraph_destroy(&p);
+        }
+        CHECK(target_w > 0);
+        im_menu_item isrc[2] = {{.label = bsrc}, {.label = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"}};
+        im_menu_item iref[2] = {{.label = bref}, isrc[1]};
+        im_menu_item ibad[2] = {{.label = bbad}, isrc[1]};
+        im_menu_options ro = {.alloc = alloc, .font = font, .max_width = D(60), .max_height = D(400),
+                              .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout rl = {0};
+        im_menu_row rr[2] = {0};
+        CHECK(im_menu_measure(&ro, isrc, 2, &rl, rr));
+        im_fixed ovh = rl.width - (rr[0].label.right - rr[0].label.left);
+        im_menu_options bo = ro;
+        bo.max_width = ovh + target_w;
+        im_menu_layout ls = {0}, lr = {0}, lb = {0};
+        im_menu_row rs[2] = {0}, rrf[2] = {0}, rb[2] = {0};
+        CHECK(im_menu_measure(&bo, isrc, 2, &ls, rs));
+        CHECK(im_menu_measure(&bo, iref, 2, &lr, rrf));
+        CHECK(im_menu_measure(&bo, ibad, 2, &lb, rb));
+        CHECK(ls.width == lr.width && ls.height == lr.height && ls.width == lb.width && ls.height == lb.height);
+        CHECK((rs[0].label.right - rs[0].label.left) == target_w);
+        im_fixed sc = IM_ONE * 3 / 2;
+        int sw = (int)(((int64_t)ls.width * sc) / ((int64_t)IM_ONE * IM_ONE)) + 16;
+        int sh = (int)(((int64_t)ls.height * sc) / ((int64_t)IM_ONE * IM_ONE)) + 16;
+        size_t px_bytes = (size_t)sw * (size_t)sh * sizeof(uint32_t);
+        uint32_t *ps = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        uint32_t *pr = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        uint32_t *pb = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        CHECK(ps && pr && pb);
+        for (size_t k = 0; k < (size_t)sw * (size_t)sh; ++k) ps[k] = pr[k] = pb[k] = 0xffffffffu;
+        im_surface ss = {.pixels = ps, .width = sw, .height = sh, .stride = sw, .scale = sc, .palette = bo.palette};
+        im_surface sr = {.pixels = pr, .width = sw, .height = sh, .stride = sw, .scale = sc, .palette = bo.palette};
+        im_surface sb = {.pixels = pb, .width = sw, .height = sh, .stride = sw, .scale = sc, .palette = bo.palette};
+        im_menu ms, mr, mb;
+        im_menu_init(&ms); im_menu_init(&mr); im_menu_init(&mb);
+        CHECK(im_menu_show(&ms, &bo, isrc, 2, rs, handle, NULL));
+        CHECK(im_menu_show(&mr, &bo, iref, 2, rrf, handle, NULL));
+        CHECK(im_menu_show(&mb, &bo, ibad, 2, rb, handle, NULL));
+        CHECK(im_menu_draw(&ms, &ss, 0, 0, 0) && im_menu_draw(&mr, &sr, 0, 0, 0) && im_menu_draw(&mb, &sb, 0, 0, 0));
+        CHECK(!memcmp(ps, pr, px_bytes));
+        CHECK(memcmp(ps, pb, px_bytes) != 0);
+        im_menu_close(&ms); im_menu_close(&mr); im_menu_close(&mb);
+        free(ps); free(pr); free(pb);
+    }
+
     /* Finding 4: Exact allocation count sweep proving wrapped paragraph OOM is exercised with zero leaks. */
     wo.rtl = false;
     failures cnt_base = {0}, cnt_wrap = {0};
