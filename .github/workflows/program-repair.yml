@@ -88,9 +88,6 @@ jobs:
     permissions:
       contents: write
       issues: write
-    env:  # the runner's work disk: its system disk takes longer to write one save than a whole start may take
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,13 +122,20 @@ jobs:
       - name: A screen that the whole page has room on
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Get-DisplayResolution
+          $res = Get-DisplayResolution | Out-String
+          Write-Output $res
+          if ($res -notmatch '(?s)\b1920\b.*\b1080\b') {
+            throw "expected 1920x1080 display resolution, got: $res"
+          }
       - name: The pages of the program, once it passes with them
         id: pages
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
           EXTRA_CHECK: ${{ inputs.check }}
+          # the runner's work disk: its system disk takes longer to write one save than a whole start may take
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           # The SDK that the program names says how its pages are written, and the proof holds them to that one, so no other writes them. A tool
           # from before NotLooked ends well when it could not read the list of the family: its answer is not taken. The step that moves the pin
@@ -170,6 +174,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --expected-sdk "$env:EXPECTED_SDK" --proof python ../SDK/tools/app_build.py .
       - name: The newest SDK whose Build is green, once the program passes with it
         id: pins
@@ -177,4 +183,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SDK: ${{ needs.repair.outputs.commit }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --expected-sdk "$env:EXPECTED_SDK" --proof python ../SDK/tools/app_build.py .

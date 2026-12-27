@@ -1500,14 +1500,21 @@ class Prove(unittest.TestCase):
         cases = (
             (
                 "test_refused ... a file that stays refused is still an error. ... ok\n"
-                "FAIL: test_window (tests.test_measure.Screen)\n",
+                "ERROR handling is verified in unit setup ... ok\n"
+                "warning: earlier error budget note before failure header\n"
+                "FAIL: test_window (tests.test_measure.Screen)\n"
+                "----------------------------------------------------------------------\n"
+                "AssertionError: size mismatch\n"
+                "Ran 12 tests in 3.000s\n"
+                "FAILED (failures=1)\n",
                 "",
                 "FAIL: test_window (tests.test_measure.Screen)",
             ),
             (
                 "test_refused ... a file that stays refused is still an error. ... ok\n"
                 "test_skip ... error handling not tested ... skipped 'no display'\n",
-                "error: linker exited with status 1\n",
+                "error: linker exited with status 1\n"
+                "ninja: build stopped: subcommand failed.\n",
                 "error: linker exited with status 1",
             ),
         )
@@ -1518,6 +1525,7 @@ class Prove(unittest.TestCase):
                         family_sync.prove(["python", "build.py"], ROOT, "pin.json")
                 self.assertIn(expected, str(caught.exception))
                 self.assertNotIn("stays refused is still an error", str(caught.exception))
+                self.assertNotIn("ERROR handling is verified", str(caught.exception))
 
 
 if __name__ == "__main__":

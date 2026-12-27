@@ -848,14 +848,14 @@ def prove(proof, root, said):
         raise RuntimeError(f"stays as it is, because the proof timed out with {said}") from None
     if code:
         lines = (stdout + "\n" + stderr).split("\n")
+        candidates = [
+            line for line in lines
+            if not re.search(r"\.\.\.\s*(?:ok|skipped|expected failure)\b", line)
+        ]
         first = next(
-            (line for line in lines if re.match(r"^(?:FAIL|ERROR)[: ]", line)),
+            (line for line in candidates if re.match(r"^(?:FAIL|ERROR)[: ]", line)),
             next(
-                (
-                    line for line in lines
-                    if re.search(r"\berror\b", line, re.IGNORECASE)
-                    and not re.search(r"\.\.\.\s*(?:ok|skipped|expected failure)\b", line)
-                ),
+                (line for line in candidates if re.search(r"\berror\b", line, re.IGNORECASE)),
                 next((line for line in reversed(lines) if line.strip()), "no word"),
             ),
         )
