@@ -566,6 +566,11 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
     }
     if (!im_popup_mgr_open(f->manager,&desc,f->now_ms,&level->popup) ||
         !im_popup_mgr_is_open(f->manager,level->popup)) goto fail;
+    if (d > 0 && (f->depth < d || f->levels[d - 1]->popup != parent_popup)) {
+        if (level->popup) (void)im_popup_mgr_close(f->manager, level->popup, IM_POPUP_CLOSE_PROGRAMMATIC);
+        if (level->items) release_level(level);
+        return false;
+    }
     if (old) {
         /* Both popups belong to the same parent. Keep the original until
            the replacement, including its Window peer, has succeeded. */
@@ -578,6 +583,45 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         f->levels[d] = level;
     }
     f->depth = d+1;
+    if (d > 0) {
+        im_popup_id opened = level->popup;
+        for (int pass = 0; pass < 2; ++pass) {
+            im_rect fresh;
+            bool ok = f->depth > d && f->levels[d] == level && level->popup == opened &&
+                      f->levels[d - 1]->popup == parent_popup &&
+                      owner_index < f->levels[d - 1]->count &&
+                      !f->levels[d - 1]->menu.items[owner_index].disabled &&
+                      submenu_anchor(f->levels[d - 1], owner_index, &fresh);
+            if (!ok) {
+                if (f->depth > d && f->levels[d] == level && level->popup == opened)
+                    (void)im_popup_mgr_close(f->manager, opened, IM_POPUP_CLOSE_PROGRAMMATIC);
+                return false;
+            }
+            if (fresh.left == anchor.left && fresh.top == anchor.top &&
+                fresh.right == anchor.right && fresh.bottom == anchor.bottom)
+                return true;
+            anchor = fresh;
+            if (!place_level(level, anchor) ||
+                !im_popup_mgr_set_overlay_bounds(f->manager, opened, level->bounds) ||
+                (tree && im_menu_sync_peers(m, level->bounds.left, level->bounds.top) != IM_PEER_OK)) {
+                if (f->depth > d && f->levels[d] == level && level->popup == opened)
+                    (void)im_popup_mgr_close(f->manager, opened, IM_POPUP_CLOSE_PROGRAMMATIC);
+                return false;
+            }
+        }
+        im_rect final_anchor;
+        if (f->depth <= d || f->levels[d] != level || level->popup != opened ||
+            f->levels[d - 1]->popup != parent_popup ||
+            owner_index >= f->levels[d - 1]->count ||
+            f->levels[d - 1]->menu.items[owner_index].disabled ||
+            !submenu_anchor(f->levels[d - 1], owner_index, &final_anchor) ||
+            final_anchor.left != anchor.left || final_anchor.top != anchor.top ||
+            final_anchor.right != anchor.right || final_anchor.bottom != anchor.bottom) {
+            if (f->depth > d && f->levels[d] == level && level->popup == opened)
+                (void)im_popup_mgr_close(f->manager, opened, IM_POPUP_CLOSE_PROGRAMMATIC);
+            return false;
+        }
+    }
     return true;
 fail:
     release_level(level);

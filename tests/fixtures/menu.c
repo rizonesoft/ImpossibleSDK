@@ -531,6 +531,21 @@ typedef struct grow_parent_ctx {
     bool fired;
 } grow_parent_ctx;
 
+typedef struct focus_mutate_ctx {
+    im_command *parent_cmd;
+    const char *label;
+    bool fired;
+} focus_mutate_ctx;
+
+static void focus_mutate_parent(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
+    (void)tree;
+    focus_mutate_ctx *m = ctx;
+    if (ev->kind == IM_PEER_EVENT_FOCUS_CHANGED && !m->fired) {
+        m->fired = true;
+        (void)im_command_set_label(m->parent_cmd, m->label);
+    }
+}
+
 static bool can_exec_grow_parent(const im_command *cmd, void *parameter, void *ctx) {
     (void)cmd; (void)parameter;
     grow_parent_ctx *g = ctx;
@@ -1272,6 +1287,66 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         im_popup_manager_destroy(&smgr);
         im_peer_tree_destroy(&stree);
         im_command_destroy(&sc);
+    }
+
+    /* Round 13: Synchronous focus listener widening/growing parent during im_peer_expand revalidates placement. */
+    for (int mode = 0; mode < 2; ++mode) {
+        im_command wc = {0};
+        bool wallow = true;
+        int wruns = 0;
+        focus_mutate_ctx wctx = {
+            .parent_cmd = &wc,
+            .label = mode == 0 ? "Much wider parent label widening parent menu" : "a\nb\nc\nd\ne",
+            .fired = false
+        };
+        im_command_init(&wc, alloc);
+        im_command_set_handlers(&wc, count_execute, &wruns, permitted, &wallow);
+        CHECK(im_command_set_label(&wc, "a"));
+        im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item witems[3] = {
+            {.kind = IM_MENU_COMMAND, .label = "a"},
+            {.kind = IM_MENU_SUBMENU, .label = "Sub", .children = &leaf, .count = 1},
+            {.kind = IM_MENU_COMMAND, .label = "Tail"}
+        };
+        im_menu_binding wbinds[1] = {{.item = &witems[0], .command = &wc, .parameter = &wruns}};
+        im_peer_tree wtree;
+        im_peer_id wroot = IM_PEER_NONE;
+        im_peer_desc wowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&wtree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&wtree, IM_PEER_NONE, &wowner, &wroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&wtree, wroot) == IM_PEER_OK);
+        im_popup_manager wmgr;
+        im_popup_manager_init(&wmgr, alloc, 1024 * 1024, &wtree, wroot);
+        im_menu_flyout wf = {
+            .manager = &wmgr,
+            .options = {.alloc = alloc, .font = font,
+                        .max_width = mode == 0 ? D(220) : D(180),
+                        .max_height = mode == 0 ? D(200) : D(96),
+                        .text_scale = 100, .wrap_labels = true, .palette = {.theme = IM_LIGHT},
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, mode == 0 ? D(600) : D(400), mode == 0 ? D(200) : D(96)},
+            .source = witems, .count = 3, .bindings = wbinds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&wf, (im_rect){0, 0, D(40), D(24)}, 100));
+        im_menu *wm = &wf.levels[0]->menu;
+        im_fixed orig_right = wf.levels[0]->bounds.right;
+        uint64_t lid = 0;
+        CHECK(im_peer_add_listener(&wtree, focus_mutate_parent, &wctx, &lid) == IM_PEER_OK);
+        if (mode == 0) {
+            CHECK(im_peer_expand(&wtree, wm->rows[1].peer) == IM_PEER_OK);
+            CHECK(wctx.fired && wf.depth == 2);
+            im_rect pb = wf.levels[0]->bounds, cb = wf.levels[1]->bounds;
+            CHECK(pb.right > orig_right && cb.left >= pb.right);
+        } else {
+            CHECK(im_peer_expand(&wtree, wm->rows[1].peer) == IM_PEER_ERR_DISABLED);
+            CHECK(wctx.fired && wf.depth == 1 && wm->expanded == SIZE_MAX);
+        }
+        (void)im_peer_remove_listener(&wtree, lid);
+        if (check_menu_rules(&wf, &wtree, &wruns)) return 1;
+        im_menu_flyout_close(&wf);
+        im_popup_manager_destroy(&wmgr);
+        im_peer_tree_destroy(&wtree);
+        im_command_destroy(&wc);
     }
     return 0;
 }
