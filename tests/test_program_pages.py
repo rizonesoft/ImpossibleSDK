@@ -1588,28 +1588,59 @@ class Drift(Program):
         self.assertIn("$b.Width -ne 1920 -or $b.Height -ne 1080", script)
         self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", script)
         self.assertNotIn("Get-DisplayResolution", script)
+        match = re.search(r"powershell -NoProfile -NonInteractive -Command '([^']+)'", script)
+        self.assertIsNotNone(match)
+        ps_cmd = match.group(1)
         if sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true":
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            proc = subprocess.Popen(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                creationflags=flags,
-            )
-            try:
-                stdout, stderr = proc.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                    capture_output=True,
-                    timeout=30,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            def run_ps(command):
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                proc = subprocess.Popen(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    creationflags=flags,
                 )
-                proc.communicate()
-                raise
-            self.assertEqual(proc.returncode, 0, stdout + stderr)
-            self.assertIn("1920x1080", stdout)
+                try:
+                    stdout, stderr = proc.communicate(timeout=60)
+                except subprocess.TimeoutExpired:
+                    subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                        capture_output=True,
+                        timeout=30,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    proc.communicate()
+                    raise
+                return proc.returncode, stdout, stderr
+
+            # build.py runs unittest inside a private desktop where Set-DisplayResolution
+            # returns DISP_CHANGE_FAILED, so verify the non-mutating bounds command directly.
+            probe = 'Add-Type -AssemblyName System.Windows.Forms; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Output "$($b.Width)x$($b.Height)"'
+            code, stdout, stderr = run_ps(probe)
+            self.assertEqual(code, 0, stdout + stderr)
+            self.assertNotIn("\x00", stdout)
+            dims = re.fullmatch(r"(\d+)x(\d+)", stdout.strip())
+            self.assertIsNotNone(dims, repr(stdout))
+            width, height = int(dims.group(1)), int(dims.group(2))
+
+            code, stdout, stderr = run_ps(ps_cmd)
+            if (width, height) == (1920, 1080):
+                self.assertEqual(code, 0, stdout + stderr)
+                self.assertEqual(stdout.strip(), "1920x1080")
+                mismatch_cmd = ps_cmd.replace("-ne 1920 -or $b.Height -ne 1080", "-ne 1 -or $b.Height -ne 1")
+                self.assertNotEqual(mismatch_cmd, ps_cmd)
+                code, stdout, stderr = run_ps(mismatch_cmd)
+                self.assertNotEqual(code, 0, stdout + stderr)
+                self.assertIn(f"got {width}x{height}", stdout + stderr)
+            else:
+                self.assertNotEqual(code, 0, stdout + stderr)
+                self.assertIn(f"expected 1920x1080 display resolution, got {width}x{height}", stdout + stderr)
+                matched_cmd = ps_cmd.replace("-ne 1920 -or $b.Height -ne 1080", f"-ne {width} -or $b.Height -ne {height}")
+                self.assertNotEqual(matched_cmd, ps_cmd)
+                code, stdout, stderr = run_ps(matched_cmd)
+                self.assertEqual(code, 0, stdout + stderr)
+                self.assertEqual(stdout.strip(), f"{width}x{height}")
 
     def test_site_json_and_footer_commit_link_and_damaged_git_refusal(self):
         import hashlib
