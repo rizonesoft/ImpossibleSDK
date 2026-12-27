@@ -512,6 +512,84 @@ static bool all_equal_pixel(const uint32_t *px, int stride,
     return true;
 }
 
+static int test_wrap_labels(const im_font *font, im_allocator alloc) {
+    im_menu_item items[4] = {
+        {.kind = IM_MENU_RADIO, .label = "Rotate right", .hint = "ROR \xc2\xb7 F4", .checked = true},
+        {.kind = IM_MENU_RADIO, .label = "Rotate right through carry", .hint = "RCR \xc2\xb7 F4"},
+        {.kind = IM_MENU_SEPARATOR},
+        {.kind = IM_MENU_COMMAND, .label = "Rotate right 1 bit through carry", .hint = "Ctrl+Shift+R"}
+    };
+    im_menu_options base = {.alloc = alloc, .font = font, .max_width = D(382), .max_height = D(800),
+                            .text_scale = 225, .palette = {.theme = IM_LIGHT}};
+    im_menu_layout nl = {0}, wl = {0}, rl = {0};
+    im_menu_row nr[4] = {0}, wr[4] = {0}, rr[4] = {0};
+    CHECK(im_menu_measure(&base, items, 4, &nl, nr));
+    im_fixed single_line_h = nr[0].label.bottom - nr[0].label.top;
+    CHECK(nr[3].label.bottom - nr[3].label.top == single_line_h);
+
+    im_menu_options wo = base;
+    wo.wrap_labels = true;
+    CHECK(im_menu_measure(&wo, items, 4, &wl, wr));
+    CHECK(wl.width == D(382));
+    CHECK(wr[3].label.bottom - wr[3].label.top > single_line_h);
+    CHECK(wr[3].bounds.bottom - wr[3].bounds.top > nr[3].bounds.bottom - nr[3].bounds.top);
+    CHECK(wl.extent > nl.extent);
+    CHECK(wr[3].label.right <= wr[3].hint.left - D(24));
+    CHECK(wr[3].hint.right <= wl.width);
+
+    /* Draw and verify ink appears in both the upper and lower halves of the wrapped label. */
+    im_menu m;
+    im_menu_init(&m);
+    CHECK(im_menu_show(&m, &wo, items, 4, wr, handle, NULL));
+    int cw = (wl.width + IM_ONE - 1) / IM_ONE + 8;
+    int ch = (wl.height + IM_ONE - 1) / IM_ONE + 8;
+    uint32_t *pixels = calloc((size_t)cw * (size_t)ch, sizeof(uint32_t));
+    CHECK(pixels);
+    for (size_t k = 0; k < (size_t)cw * (size_t)ch; ++k) pixels[k] = 0xffffffffu;
+    im_surface s = {.pixels = pixels, .width = cw, .height = ch, .stride = cw, .scale = IM_ONE, .palette = wo.palette};
+    CHECK(im_menu_draw(&m, &s, 0, 0, 0));
+    int lx0 = wr[3].label.left / IM_ONE, lx1 = wr[3].label.right / IM_ONE;
+    int ly0 = wr[3].label.top / IM_ONE, ly1 = wr[3].label.bottom / IM_ONE;
+    int mid = (ly0 + ly1) / 2;
+    size_t top_ink = 0, bot_ink = 0;
+    for (int y = ly0; y < mid; ++y)
+        for (int x = lx0; x < lx1; ++x)
+            if (pixels[y * cw + x] != 0xffffffffu) ++top_ink;
+    for (int y = mid; y < ly1; ++y)
+        for (int x = lx0; x < lx1; ++x)
+            if (pixels[y * cw + x] != 0xffffffffu) ++bot_ink;
+    CHECK(top_ink > 20 && bot_ink > 20);
+    im_menu_close(&m);
+    free(pixels);
+
+    /* RTL parity: same wrapped row height and mirrored non-overlapping hint. */
+    wo.rtl = true;
+    CHECK(im_menu_measure(&wo, items, 4, &rl, rr));
+    CHECK(rr[3].label.bottom - rr[3].label.top == wr[3].label.bottom - wr[3].label.top);
+    CHECK(rr[3].hint.right <= rr[3].label.left - D(24));
+
+    /* OOM safety: every failing allocation returns false cleanly with zero leaks. */
+    wo.rtl = false;
+    int oom_hits = 0;
+    for (size_t k = 1; k <= 64; ++k) {
+        failures fault = {.fail_at = k};
+        im_allocator fa = {fault_alloc, fault_resize, fault_release, &fault};
+        im_menu_options fo = wo;
+        fo.alloc = fa;
+        im_menu_layout fl = {0};
+        im_menu_row fr[4] = {0};
+        bool ok = im_menu_measure(&fo, items, 4, &fl, fr);
+        CHECK(!fault.live);
+        if (ok) {
+            CHECK(fault.call < k);
+            break;
+        }
+        ++oom_hits;
+    }
+    CHECK(oom_hits >= 1);
+    return 0;
+}
+
 static int test_fallback_and_opening_focus(const im_font *font, im_allocator alloc) {
     const uint32_t calc_light = 0xfff9fbfd, calc_dark = 0xff2b323c;
     const uint32_t alt_light = 0xffd0e0f0, alt_dark = 0xff112233;
@@ -1796,6 +1874,7 @@ int main(int argc, char **argv) {
         if (!hit) break;
     }
     CHECK(failed>=3);
+    CHECK(!test_wrap_labels(&font, o.alloc));
     CHECK(!test_fallback_and_opening_focus(&font, o.alloc));
     CHECK(!check_device_of_an_opening(o) && !check_gallery_page(o));
     im_command_destroy(&toggle);

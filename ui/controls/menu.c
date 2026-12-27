@@ -67,6 +67,23 @@ static bool measure_text(const im_menu_options *o, const char *text, bool hint, 
     return true;
 }
 
+static bool measure_label_wrapped(const im_menu_options *o, const char *text, im_fixed max_w, im_fixed *out_h) {
+    if (!text || !*text || max_w <= 0) return false;
+    im_text_style t = menu_style(o, false);
+    size_t n = length(text);
+    im_para_run run = {.byte_end=(uint32_t)n, .font=t.font, .font_size=t.font_size, .kerning=true};
+    im_para_style style = {.max_width=max_w, .line_height=t.line_height, .max_lines=0,
+        .trim=IM_PARA_TRIM_NONE, .wrap=IM_PARA_WRAP,
+        .align=o->rtl ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT,
+        .base_dir=o->rtl ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR};
+    im_paragraph para;
+    if (!im_paragraph_build(&para, o->alloc, text, n, &run, 1, &style)) return false;
+    bool ok = para.height >= 0 && para.height <= INT32_MAX;
+    if (ok) *out_h = (im_fixed)para.height;
+    im_paragraph_destroy(&para);
+    return ok;
+}
+
 static im_rect mirror(im_rect r, im_fixed w) {
     if (r.right <= r.left) return (im_rect){0};
     return (im_rect){w-r.right,r.top,w-r.left,r.bottom};
@@ -153,11 +170,32 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
     }
     im_fixed w = fixed + label > o->max_width ? o->max_width :
                  smaller(o->max_width,larger(minimum,(im_fixed)(fixed+label)));
-    im_fixed h = smaller(o->max_height,larger(im_value(pal, IM_VALUE_MenuFlyoutThemeMinHeight)[0],(im_fixed)extent));
     /* A constrained split needs both actions visible before the first tap.
        Keep the native ScrollViewer minimum for non-split or fixed layouts. */
     im_fixed inner = o->touch && (!split || o->keep_touch_minimum) ? larger(w,minimum) : w;
     im_fixed end = inner-trailing, y = top;
+    im_fixed room_all = end-arrow-(hint ? hint+DIP(24) : 0)-text;
+    if (o->wrap_labels && room_all > 0) {
+        for (size_t i = 0; i < count; ++i) {
+            const im_menu_item *item = &items[i];
+            if (item->kind == IM_MENU_SEPARATOR || !item->label || !*item->label) continue;
+            if (rows[i].label.right <= room_all) continue;
+            im_fixed wrap_h = 0;
+            if (!measure_label_wrapped(o, item->label, room_all, &wrap_h)) return false;
+            im_fixed label_h = whole_dip(larger(wrap_h, line));
+            im_fixed content = larger(label_h, DIP(16));
+            if (item->hint && *item->hint)
+                content = larger(content, whole_dip(hint_line) + (item->kind == IM_MENU_COMMAND ? DIP(4) : 0));
+            if ((int64_t)content + vertical > INT32_MAX) return false;
+            im_fixed height = content + vertical;
+            if (o->touch) height = larger(height, DIP(IM_TOUCH_MIN_DIP) - (count == 1 ? top + bottom : 0));
+            extent += (int64_t)height - rows[i].bounds.bottom;
+            if (extent > INT32_MAX) return false;
+            rows[i].bounds.bottom = height;
+            rows[i].label.bottom = label_h;
+        }
+    }
+    im_fixed h = smaller(o->max_height,larger(im_value(pal, IM_VALUE_MenuFlyoutThemeMinHeight)[0],(im_fixed)extent));
     *layout = (im_menu_layout){w,h,(im_fixed)extent,check,icon,{border[0]+padding[0],top,w-border[2]-padding[2],h-bottom}};
     for (size_t i = 0; i < count; ++i) {
         const im_menu_item *item = &items[i];
@@ -183,9 +221,11 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
                 r.icon = (im_rect){ix,middle-DIP(8),ix+DIP(16),middle+DIP(8)};
             }
             im_fixed natural = rows[i].label.right;
+            im_fixed label_h = rows[i].label.bottom ? rows[i].label.bottom : line;
             im_fixed room = end-arrow-(hint ? hint+DIP(24) : 0)-text;
-            im_fixed label_top = ink_top + centered_offset(ink_height,line);
-            r.label = (im_rect){text,label_top,text+smaller(room,natural),label_top+line};
+            im_fixed label_top = ink_top + centered_offset(ink_height,label_h);
+            im_fixed label_w = (o->wrap_labels && rows[i].label.bottom) ? room : smaller(room,natural);
+            r.label = (im_rect){text,label_top,text+label_w,label_top+label_h};
             if (item->hint && *item->hint) {
                 im_fixed hint_top = ink_top+hint_margin+centered_offset(ink_height-hint_margin,hint_line);
                 r.hint = (im_rect){end-arrow-hint,hint_top,end-arrow,hint_top+hint_line};
@@ -802,8 +842,9 @@ static bool menu_text(const im_menu_options *o, im_surface *s, im_rect r, const 
     size_t n = length(text);
     im_para_run run = {.byte_end=(uint32_t)n,.font=t.font,.font_size=scale_dip(t.font_size,s->scale),
                        .color=ink,.kerning=true};
+    bool wrap = !hint && o->wrap_labels;
     im_para_style style = {.max_width=r.right-r.left,.line_height=scale_dip(t.line_height,s->scale),
-        .max_lines=1,.trim=IM_PARA_TRIM_NONE,.wrap=IM_PARA_NO_WRAP,
+        .max_lines=wrap ? 0 : 1,.trim=IM_PARA_TRIM_NONE,.wrap=wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP,
         .align=o->rtl != hint ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT,
         .base_dir=o->rtl ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR};
     im_paragraph para;

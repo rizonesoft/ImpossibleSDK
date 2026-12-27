@@ -68,6 +68,8 @@ typedef struct im_menu_options {
     /* Set when something else paints the ground of the menu, so that the presenter stays transparent. For a menu flyout, which
        lets its pop-up paint acrylic or the colour above, it says that the ground is always acrylic. */
     bool live_acrylic;
+    /* Wrap labels across multiple lines instead of clipping when constrained by max_width. */
+    bool wrap_labels;
 } im_menu_options;
 
 /* Rectangles are in unscrolled presenter coordinates. Absent parts are empty. */
