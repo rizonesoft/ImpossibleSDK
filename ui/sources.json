@@ -75,6 +75,7 @@
     "scroller.c",
     "selection_model.c",
     "shadow.c",
+    "shape_joining.c",
     "states.c",
     "template_data.c",
     "text.c",

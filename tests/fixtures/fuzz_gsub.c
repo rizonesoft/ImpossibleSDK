@@ -44,7 +44,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         size_t idx1 = (idx0 > 0u) ? (idx0 - 1u) : 0u;
         uint16_t raw_g = (uint16_t)(((uint16_t)data[idx0] << 8) | (uint16_t)data[idx1]);
         uint16_t g = (uint16_t)(raw_g % max_g);
+        items[i] = (im_gsub_glyph){ 0 };
         items[i].glyph_id = g;
+        items[i].forms = data[idx1] & 15u; /* a joined letter, of any form or of several */
         items[i].ligature_components = 1u;
         items[i].byte_offset = (uint32_t)i;
         items[i].byte_len = 1u;

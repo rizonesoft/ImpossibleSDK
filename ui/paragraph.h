@@ -112,6 +112,7 @@ typedef struct im_para_glyph {
     im_fixed x_offset;    /* 16.16 GPOS horizontal placement offset (+right, draw-time only) */
     im_fixed y_offset;    /* 16.16 GPOS vertical placement offset (+up OpenType Y-up, draw-time only) */
     im_fixed advance;     /* 16.16 positioned advance (nominal + GPOS/kern + justify delta) */
+    im_fixed stretch;     /* 16.16 part of advance that a joining stroke fills in a justified line (0 when none) */
     im_fixed nominal_adv; /* 16.16 nominal advance (with GPOS x_advance applied) */
     bool is_ellipsis;     /* true for synthetic trimming ellipsis glyphs */
     bool is_space;        /* true for normalized ASCII space (0x20) eligible for justification */

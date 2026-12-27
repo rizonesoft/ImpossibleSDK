@@ -415,22 +415,31 @@ OpenType GPOS and the older kerning table.
 
 ## 12. Joining scripts
 
+> **Started:** 2026-12-27T10:39Z
+
 Arabic, Syriac, N'Ko and the other scripts whose letters join.
 
 **Phase:** 3
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-27 (plan check):** read against DirectWrite, WinUI's `TextBlock` and `TextBox` and the pinned Unicode data. (1) The tests stand in a file of their own, `tests/test_joining.py`, since `tests/test_ui.py` is the largest file of the tree. (2) WinUI's lines were recorded in CI (runs 52099718961 and 52101227237) and are stored as `tests/fixtures/justified_lines.json` and `tests/fixtures/caret_walks.json`: 287 filled texts and 25 walks of the caret. (3) WinUI makes room in a word and leaves it empty, so that the letters part. Here the font's own Tatweel fills the room, as the script is written, and the room is the same. (4) WinUI parts a Lam from its Alef with some fonts. Here the two stay one sign and the next best place takes the stroke. (5) Six of the seven places of the table `otherwise` were the recorder's fault: it asked for the place of a range where the caret stands elsewhere. (6) DirectWrite and WinUI break the joining at a change of style. A bold letter inside a word stays joined here, as CSS Text 3 section 7.3 asks.
+
+**Threat model:** the text comes from anywhere: bytes that are not UTF-8, a letter with thousands of marks, a word longer than any line, invisible characters of all kinds and text of two directions. The time stays in step with the length, nothing outside the text is read, and an edit leaves what a layout from nothing makes. A font may have no Tatweel, no joining features, or tables that are broken or lead in a circle: the letters are drawn all the same. Every allocation may be refused: a build then says so and gives everything back, and an edit leaves the text as it was. Nothing is written to a file and nothing is shared between threads. `tools/gen_unicode.py` takes its data only from the files pinned in `tools/unicode/pin.json` and compares their SHA-256.
+
 **Build order:**
 
 1. Write `ui/shape_joining.c` with its first item. Done when: the first item below passes.
-2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
+2. Cover it in `tests/test_joining.py`. Done when: the checks fail on a planted fault.
+3. Record WinUI's lines and carets in CI, store them and hold `ui/paragraph.c` and `ui/caret.c` against them. Done when: only the differences that the items below name are left.
 
-- [ ] Compute joining forms in `ui/shape_joining.c`. Done when: the shaping tests of the pinned corpus pass. Cheaper substitute: isolated forms.
-- [ ] Justify with kashida where WinUI does in `ui/paragraph.c`. Done when: line frames match. Cheaper substitute: spaces.
-- [ ] Place marks in the right order in `ui/shape_joining.c`. Done when: 200 vowelled words give DirectWrite's positions. Cheaper substitute: input order.
-- [ ] Shape across style changes in `ui/shape_joining.c`. Done when: a bold letter inside a word stays joined. Cheaper substitute: breaking the word.
-- [ ] Draw the caret beside a Latin word in a box that reads from the right where WinUI's text box has it, in `ui/caret.c`, and let `reference/App.xaml.cs` say the place of the caret itself at the end of a wrapped line instead of the place of a range (left open by §9). Done when: the table `otherwise` of `test_bidi_200_paragraphs_live_parity` in `tests/test_live.py` is empty. Cheaper substitute: the seven places in numbers, as they are now.
+- [ ] Compute joining forms in `ui/shape_joining.c` from the Joining_Type of Unicode in `parts/unicode/unicode_data.c`: isolated, initial, medial, final, and the three further forms of the Syriac Alaph, with marks and format characters passed over, the joiner U+200D and the non-joiner U+200C obeyed, and the letters beside a part of a word counted when the word stands on two lines. `ui/gsub.c` applies each form's feature only to the letters that have it. Done when: `test_forms_and_mark_order` passes with 19 cases, the check of `tests/test_parts.py` over all code points agrees with the pinned `DerivedJoiningType.txt`, and four planted faults fail. Cheaper substitute: isolated forms.
+- [ ] Justify with kashida where WinUI does in `ui/paragraph.c`: one stroke in each word, all of one length, at the place that WinUI chooses, and only when each is at least as long as the font's own Tatweel; else the spaces take the room. N'Ko has no stroke. The last line of a paragraph is not filled and stands at its beginning. `im_font_draw_glyph_wide` of `ui/font.h` draws the stroke with both ends in shape. Done when: `test_justified_lines_match_winui` finds the room of each letter within 0.15 px of WinUI's in 287 texts, but for the lines with Lam and Alef, which are compared as a whole, and two that the test names with their reasons, `test_a_stroke_leaves_no_gap` finds ink in each column of the strokes in two fonts, `test_a_word_on_two_lines_keeps_its_forms` passes, and eight planted faults fail. Cheaper substitute: spaces.
+- [ ] Place marks in the right order in `ui/shape_joining.c` (Shadda before a vowel, Hamza next to its letter, as Unicode's Arabic Mark Rendering says) and attach them in a run that reads from the right in `ui/gpos.c`. Done when: 400 vowelled words in five fonts and words of N'Ko and Adlam give the glyphs and the positions of DirectWrite within two font units, and five planted faults fail. Cheaper substitute: input order.
+- [ ] Shape across style changes in `ui/shape_joining.c`. Done when: a bold letter inside a word stays joined: each letter of 60 words in two fonts by turns has the glyph that it has in the word of one font. Cheaper substitute: breaking the word.
+- [ ] Draw nothing for the characters that show nothing (Default_Ignorable_Code_Point, U+200C, U+200D) in `ui/paragraph.c`, also where the font has a glyph for them. Done when: `test_what_shows_nothing_is_not_drawn` finds no glyph and no room for six of them in two fonts, and the letters beside U+200C stand apart. Cheaper substitute: the font's glyph.
+- [ ] Draw the caret beside a Latin word in a box that reads from the right where WinUI's text box has it, in `ui/caret.c`, and let `reference/App.xaml.cs` say the place of the caret itself at the end of a wrapped line instead of the place of a range (left open by §9): where two directions meet the caret stays beside the letter that is written to the right, also when that one ends the line above, a number does not draw it, and Home goes to the edge of the line. Done when: the table `otherwise` of `test_bidi_200_paragraphs_live_parity` in `tests/test_live.py` holds no place of the six walks that were in it, `test_the_caret_goes_where_winuis_goes` passes with the seven steps of 25 stored walks that `CARET_DIFFERS` names with their reasons, and five planted faults fail. Cheaper substitute: the seven places in numbers, as they are now.
+- [ ] Keep an edit of joined text equal to a layout from nothing in `ui/paragraph.c`. Done when: 700 edits by chance of Arabic in filled lines, a quarter of them with refused memory, give the same glyphs, places and strokes as a fresh layout, in `tests/test_paragraph_edits.py`. Cheaper substitute: laying the whole text out again.
 - [ ] Commit: `ui: joining scripts`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

@@ -3718,7 +3718,8 @@ public partial class App : Application
                     double w = double.Parse(sp[2]);
                     double sz = double.Parse(sp[3]);
                     string text = HexToUtf8(sp[4]);
-                    tb.FontFamily = new FontFamily("Consolas");
+                    tb.FontFamily = new FontFamily(sp.Length > 5 ? HexToUtf8(sp[5]) : "Consolas");
+                    tb.FlowDirection = sp.Length > 6 && sp[6] == "1" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
                     tb.TextAlignment = al == 1 ? TextAlignment.Center : (al == 2 ? TextAlignment.Right : (al == 3 ? TextAlignment.Justify : TextAlignment.Left));
                     tb.TextWrapping = TextWrapping.Wrap;
                     tb.Width = w;
@@ -3988,7 +3989,7 @@ public partial class App : Application
         }
         if (bidiCaretKeyLines.Count > 0)
         {
-            var reb = new RichEditBox
+            var box = new TextBox
             {
                 FontFamily = new FontFamily("Segoe UI"),
                 AcceptsReturn = true,
@@ -3996,7 +3997,7 @@ public partial class App : Application
                 VerticalAlignment = VerticalAlignment.Top,
             };
             innerFrame.Children.Clear();
-            innerFrame.Children.Add(reb);
+            innerFrame.Children.Add(box);
             await Task.Delay(25);
             IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
             foreach (var (bcIdx, sp) in bidiCaretKeyLines)
@@ -4006,27 +4007,25 @@ public partial class App : Application
                 double sz = double.Parse(sp[3]);
                 string text = HexToUtf8(sp[4]);
                 string[] acts = sp[5].Split(',');
-                reb.FlowDirection = flow == 1 ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-                reb.TextReadingOrder = TextReadingOrder.UseFlowDirection;
-                reb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                reb.Width = w > 0 ? w : 420;
-                reb.Height = 160;
-                reb.FontSize = sz;
-                reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
-                reb.Document.GetRange(0, int.MaxValue).CharacterFormat.Size = (float)(sz * 0.75); // FontSize does not reach a text that is there already
-                reb.Document.Selection.SetRange(0, 0);
-                bool focused = reb.Focus(FocusState.Programmatic);
+                box.FlowDirection = flow == 1 ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                box.TextReadingOrder = TextReadingOrder.UseFlowDirection;
+                box.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                box.Width = w > 0 ? w : 420;
+                box.Height = 160;
+                box.FontSize = sz;
+                box.Text = text;
+                box.Select(0, 0);
+                bool focused = box.Focus(FocusState.Programmatic);
                 await Task.Delay(25);
-                if (!focused || reb.FocusState == FocusState.Unfocused)
+                if (!focused || box.FocusState == FocusState.Unfocused)
                 {
-                    throw new InvalidOperationException("RichEditBox failed to acquire focus for BIDI_CARET key probe");
+                    throw new InvalidOperationException("TextBox failed to acquire focus for BIDI_CARET key probe");
                 }
-                reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var initRect, out _);
+                var initRect = await CaretPlace.InAsync(hwnd, box);
                 var steps = new List<Dictionary<string, object?>>();
                 foreach (string rawAct in acts)
                 {
-                    bool shift = rawAct.StartsWith("S+", StringComparison.Ordinal);
-                    string mv = shift ? rawAct.Substring(2) : rawAct;
+                    string mv = rawAct;
                     bool ctrl = false;
                     ushort vk = 0;
                     if (mv == "L") vk = 0x25;
@@ -4039,30 +4038,17 @@ public partial class App : Application
                     else if (mv == "E") vk = 0x23;
                     if (vk != 0)
                     {
-                        Script.SendKeyChord(hwnd, vk, ctrl, $"bidi-{rawAct}", shift);
+                        Script.SendKeyChord(hwnd, vk, ctrl, $"bidi-{rawAct}");
                         await Task.Delay(35);
                     }
-                    int stPos = reb.Document.Selection.StartPosition;
-                    int enPos = reb.Document.Selection.EndPosition;
-                    bool startActive = (reb.Document.Selection.Options & Microsoft.UI.Text.SelectionOptions.StartActive) != 0;
-                    int activePos = startActive ? stPos : enPos;
-                    int maxLen = text.Length;
-                    reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var srect, out _);
+                    var caret = await CaretPlace.InAsync(hwnd, box);
                     steps.Add(new Dictionary<string, object?>
                     {
-                        ["active"] = ParaUtf16ToUtf8(text, Math.Min(activePos, maxLen)),
-                        ["x"] = Math.Round(srect.X, 1),
-                        ["y"] = (int)Math.Round(srect.Y),
+                        ["active"] = ParaUtf16ToUtf8(text, Math.Min(box.SelectionStart, text.Length)),
+                        ["x"] = Math.Round(caret.X, 1),
+                        ["y"] = (int)Math.Round(caret.Y),
                     });
                 }
-                var stops = new List<double>();
-                for (int at = 0; at <= text.Length; at++)
-                {
-                    reb.Document.Selection.SetRange(at, at);
-                    reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var stop, out _);
-                    stops.Add(Math.Round(stop.X - initRect.X, 1));
-                }
-                bidiCaret[bcIdx]["stops"] = stops; // where the caret stands before each letter, counted from the start
                 bidiCaret[bcIdx]["start_x"] = Math.Round(initRect.X, 1);
                 bidiCaret[bcIdx]["start_y"] = (int)Math.Round(initRect.Y);
                 bidiCaret[bcIdx]["steps"] = steps;

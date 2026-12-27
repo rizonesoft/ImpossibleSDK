@@ -349,7 +349,7 @@ static int64_t x_for_pos_on_line(const im_paragraph *para, uint32_t line_idx, im
     uint32_t vg = 0u;
     line_visible_bounds(para, ln, &vis_b_end, &vis_x_start, &vis_x_end, NULL, NULL, NULL, NULL, &vg);
 
-    if (vg == 0u) return vis_x_start;
+    if (vg == 0u || (pos.affinity == IM_CARET_LINE_START && pos.byte_offset == ln->byte_start)) return vis_x_start;
 
     if (line_is_pure_ltr(para, ln)) {
         uint32_t byte_offset = pos.byte_offset;
@@ -470,6 +470,45 @@ static uint32_t find_line_for_pos(const im_paragraph *para, im_caret_pos pos) {
         }
     }
     return lc - 1u;
+}
+
+/* The glyph of a line that is written for the letter before an offset, or for the one after it; NULL when the line has none there. */
+static const im_para_glyph *glyph_beside(const im_paragraph *para, uint32_t line_idx, uint32_t off, bool before) {
+    const im_para_line *ln = &para->lines[line_idx];
+    const im_para_glyph *best = NULL;
+    for (uint32_t i = 0u; i < ln->glyph_count; ++i) {
+        const im_para_glyph *g = &para->glyphs[ln->glyph_start + i];
+        if (g->is_ellipsis || g->byte_len == 0u || (g->font == NULL && g->missing_cp == 0u && g->advance == 0)) continue;
+        if (before ? g->byte_offset >= off : g->byte_offset < off) continue;
+        if (!best || (before ? g->byte_offset > best->byte_offset : g->byte_offset < best->byte_offset)) best = g;
+    }
+    return best;
+}
+
+/* The letter that a caret which a key left stands beside: the one after it, or the one before. WinUI's text box, read from the screen: where two directions meet
+   it is the letter that is written to the right, even when that one ends the line above, and a number does not draw the caret to itself. */
+static im_caret_pos resolve_meeting(const im_paragraph *para, im_caret_pos pos) {
+    if (pos.affinity != IM_CARET_MEETING) return pos;
+    pos.affinity = IM_CARET_TRAILING;
+    const uint32_t above = find_line_for_pos(para, pos);
+    pos.affinity = IM_CARET_LEADING;
+    const uint32_t line = find_line_for_pos(para, pos);
+    const im_para_glyph *before = glyph_beside(para, above, pos.byte_offset, true);
+    if (!before) return pos;
+    const bool before_rtl = (before->bidi_level & 1u) != 0u;
+    const im_para_glyph *after = pos.byte_offset < para->lines[line].byte_end ? glyph_beside(para, line, pos.byte_offset, false) : NULL;
+    bool stays = !before_rtl; /* at the end of the text or of its paragraph too */
+    if (after) {
+        const bool after_rtl = (after->bidi_level & 1u) != 0u;
+        uint32_t cp = 0u;
+        if (after_rtl == before_rtl) return pos;
+        if (!after_rtl && im_utf8_decode(para->text + after->byte_offset, para->text_len - after->byte_offset, &cp)) {
+            const im_bidi_class kind = im_unicode_bidi_class(cp);
+            stays = kind == IM_BIDI_EN || kind == IM_BIDI_AN;
+        }
+    }
+    if (stays) pos.affinity = IM_CARET_TRAILING;
+    return pos;
 }
 
 /* Clip a 48.16 rectangle against the surface viewport (identity transform only) and fill it if non-empty. */
@@ -746,7 +785,7 @@ im_caret_pos im_caret_normalize_pos(const im_paragraph *para, im_caret_pos pos) 
 bool im_caret_rect_for_pos(const im_paragraph *para, im_caret_pos pos, im_fixed caret_width,
                            im_caret_rect *out_rect) {
     if (!para || !out_rect || para->line_count == 0u) return false;
-    im_caret_pos norm = im_caret_normalize_pos(para, pos);
+    im_caret_pos norm = resolve_meeting(para, im_caret_normalize_pos(para, pos));
     uint32_t li = find_line_for_pos(para, norm);
     const im_para_line *ln = &para->lines[li];
     int64_t cx = x_for_pos_on_line(para, li, norm);
@@ -1215,7 +1254,12 @@ static im_caret_pos pos_on_line_at_x(const im_paragraph *para, uint32_t target_l
     const im_para_line *ln = &para->lines[target_li];
     int64_t mid_y = ln->y + (int64_t)ln->height / 2;
     im_caret_hit hit;
+    /* From the left edge the caret goes to the left edge, whatever way the line's first word is written. */
+    int64_t left = ln->x;
+    line_visible_bounds(para, ln, NULL, NULL, NULL, &left, NULL, NULL, NULL, NULL);
+    if (ln->base_level == 0u && target_x <= left) return (im_caret_pos){ ln->byte_start, IM_CARET_LINE_START };
     if (im_caret_hit_test(para, target_x, mid_y, &hit) && hit.line_index == target_li) {
+        if (hit.pos.byte_offset < ln->byte_end) hit.pos.affinity = IM_CARET_MEETING;
         return hit.pos;
     }
     im_caret_pos fallback = { ln->byte_start, IM_CARET_LEADING };
@@ -1233,6 +1277,7 @@ static im_caret_pos move_letter(const im_paragraph *para, im_caret_pos pos, bool
     for (;;) {
         const uint32_t from = pos.byte_offset;
         pos = on ? move_grapheme_right(para, pos) : move_grapheme_left(para, pos);
+        pos.affinity = IM_CARET_MEETING;
         uint32_t cp = 0u;
         if (pos.byte_offset == from || pos.byte_offset == 0u || pos.byte_offset >= para->text_len ||
             !im_utf8_decode(para->text + pos.byte_offset, para->text_len - pos.byte_offset, &cp) || !im_bidi_is_format_control(cp)) return pos;
@@ -1260,6 +1305,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
     }
 
     im_caret_pos next = nav->active;
+    const im_caret_pos stands = resolve_meeting(para, nav->active);
 
     switch (kind) {
         case IM_CARET_MOVE_LEFT:
@@ -1277,6 +1323,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
             next = para_doc_is_rtl(para)
                 ? move_word_right(para, nav->active)
                 : move_word_left(para, nav->active);
+            next.affinity = IM_CARET_MEETING;
             break;
         }
 
@@ -1284,18 +1331,19 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
             next = para_doc_is_rtl(para)
                 ? move_word_left(para, nav->active)
                 : move_word_right(para, nav->active);
+            next.affinity = IM_CARET_MEETING;
             break;
         }
 
         case IM_CARET_MOVE_LINE_HOME: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             next.byte_offset = para->lines[li].byte_start;
-            next.affinity = IM_CARET_LEADING;
+            next.affinity = IM_CARET_LINE_START;
             break;
         }
 
         case IM_CARET_MOVE_LINE_END: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             const im_para_line *ln = &para->lines[li];
             bool soft = (!ln->hard_break_after && li + 1u < para->line_count &&
                          para->lines[li + 1u].byte_start == ln->byte_end);
@@ -1349,7 +1397,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
         }
 
         case IM_CARET_MOVE_UP: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             if (li == 0u) {
                 next.byte_offset = 0u;
                 next.affinity = IM_CARET_LEADING;
@@ -1360,7 +1408,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
         }
 
         case IM_CARET_MOVE_DOWN: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             if (li + 1u >= para->line_count) {
                 next.byte_offset = para->text_len;
                 next.affinity = IM_CARET_LEADING;
@@ -1371,7 +1419,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
         }
 
         case IM_CARET_MOVE_PAGE_UP: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             if (li == 0u) {
                 next.byte_offset = 0u;
                 next.affinity = IM_CARET_LEADING;
@@ -1390,7 +1438,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
         }
 
         case IM_CARET_MOVE_PAGE_DOWN: {
-            uint32_t li = find_line_for_pos(para, nav->active);
+            uint32_t li = find_line_for_pos(para, stands);
             uint32_t last = para->line_count - 1u;
             if (li >= last) {
                 next.byte_offset = para->text_len;

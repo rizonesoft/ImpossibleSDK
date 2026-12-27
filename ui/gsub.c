@@ -1,5 +1,6 @@
 /* Impossible UI: portable OpenType GSUB glyph substitution and GDEF ligature carets. Portable. */
 #include "gsub.h"
+#include "shape_joining.h"
 
 /* ---- Freestanding helpers (no libc, no OS, no float) ---- */
 
@@ -297,7 +298,21 @@ uint32_t im_gsub_detect_script(uint32_t cp) {
     if (cp >= 0x0370u && cp <= 0x03FFu) return IM_OT_TAG('g', 'r', 'e', 'k');
     if (cp >= 0x0400u && cp <= 0x052Fu) return IM_OT_TAG('c', 'y', 'r', 'l');
     if (cp >= 0x0590u && cp <= 0x05FFu) return IM_OT_TAG('h', 'e', 'b', 'r');
-    if (cp >= 0x0600u && cp <= 0x06FFu) return IM_OT_TAG('a', 'r', 'a', 'b');
+    if (cp == 0x0640u || (cp >= 0x064Bu && cp <= 0x0655u) || cp == 0x0670u) return IM_OT_TAG('D', 'F', 'L', 'T'); /* Syriac has them too */
+    if ((cp >= 0x0600u && cp <= 0x06FFu) || (cp >= 0x0750u && cp <= 0x077Fu) || (cp >= 0x0870u && cp <= 0x08FFu) ||
+        (cp >= 0xFB50u && cp <= 0xFDFFu) || (cp >= 0xFE70u && cp <= 0xFEFEu)) return IM_OT_TAG('a', 'r', 'a', 'b');
+    if ((cp >= 0x0700u && cp <= 0x074Fu) || (cp >= 0x0860u && cp <= 0x086Fu)) return IM_OT_TAG('s', 'y', 'r', 'c');
+    if (cp >= 0x07C0u && cp <= 0x07FFu) return IM_OT_TAG('n', 'k', 'o', ' ');
+    if (cp >= 0x0840u && cp <= 0x085Fu) return IM_OT_TAG('m', 'a', 'n', 'd');
+    if ((cp >= 0x1800u && cp <= 0x18AFu) || (cp >= 0x11660u && cp <= 0x1167Fu)) return IM_OT_TAG('m', 'o', 'n', 'g');
+    if (cp >= 0xA840u && cp <= 0xA87Fu) return IM_OT_TAG('p', 'h', 'a', 'g');
+    if (cp >= 0x10AC0u && cp <= 0x10AFFu) return IM_OT_TAG('m', 'a', 'n', 'i');
+    if (cp >= 0x10B80u && cp <= 0x10BAFu) return IM_OT_TAG('p', 'h', 'l', 'p');
+    if (cp >= 0x10D00u && cp <= 0x10D3Fu) return IM_OT_TAG('r', 'o', 'h', 'g');
+    if (cp >= 0x10F30u && cp <= 0x10F6Fu) return IM_OT_TAG('s', 'o', 'g', 'd');
+    if (cp >= 0x10F70u && cp <= 0x10FAFu) return IM_OT_TAG('o', 'u', 'g', 'r');
+    if (cp >= 0x10FB0u && cp <= 0x10FDFu) return IM_OT_TAG('c', 'h', 'r', 's');
+    if (cp >= 0x1E900u && cp <= 0x1E95Fu) return IM_OT_TAG('a', 'd', 'l', 'm');
     if (cp >= 0x0900u && cp <= 0x097Fu) return IM_OT_TAG('d', 'e', 'v', 'a');
     if (cp >= 0x0E00u && cp <= 0x0E7Fu) return IM_OT_TAG('t', 'h', 'a', 'i');
     if (cp >= 0x3040u && cp <= 0x30FFu) return IM_OT_TAG('k', 'a', 'n', 'a');
@@ -321,6 +336,7 @@ typedef struct gsub_ctx {
     uint32_t op_budget;
     uint32_t ops_executed;
     uint16_t next_lig_id;
+    uint32_t forms;    /* the forms the running lookup is for, 0 for every glyph */
     bool budget_exhausted;
     bool oom;
 } gsub_ctx;
@@ -390,6 +406,11 @@ static bool prev_non_ignored(gsub_ctx *ctx, size_t before, uint16_t flag,
         }
     }
     return false;
+}
+
+/* Is the running lookup for this glyph? A lookup of isol, fina, medi or init is only for the letters of that form. */
+static bool form_matches(const gsub_ctx *ctx, const im_gsub_glyph *g) {
+    return ctx->forms == 0u || (g->forms & ctx->forms) != 0u;
 }
 
 /* Forward declaration for nested contextual SequenceLookupRecords. */
@@ -1069,7 +1090,8 @@ static void execute_multiple_linear(gsub_ctx *ctx, uint16_t ltype, uint16_t lfla
     for (size_t pos = 0u; pos < in_cnt && !ctx->oom && !ctx->budget_exhausted; pos++) {
         if (!consume_op(ctx)) break;
         bool matched = false;
-        if (!glyph_ignored(ctx, ctx->buf->items[pos].glyph_id, lflag, has_mf, mf_set)) {
+        if (form_matches(ctx, &ctx->buf->items[pos]) &&
+            !glyph_ignored(ctx, ctx->buf->items[pos].glyph_id, lflag, has_mf, mf_set)) {
             for (uint16_t si = 0u; si < scnt && !matched; si++) {
                 if (si > 0u && !consume_op(ctx)) break;
                 uint16_t srel = 0u;
@@ -1147,6 +1169,7 @@ static void execute_ligature_linear(gsub_ctx *ctx, uint16_t ltype, uint16_t lfla
     for (size_t pos = 0u; pos < in_cnt && !ctx->oom && !ctx->budget_exhausted; pos++) {
         if (deleted[pos]) continue;
         if (!consume_op(ctx)) break;
+        if (!form_matches(ctx, &ctx->buf->items[pos])) continue;
         if (glyph_ignored(ctx, ctx->buf->items[pos].glyph_id, lflag, has_mf, mf_set)) continue;
         bool matched = false;
         for (uint16_t si = 0u; si < scnt && !matched && !ctx->budget_exhausted; si++) {
@@ -1195,6 +1218,7 @@ static void execute_ligature_linear(gsub_ctx *ctx, uint16_t ltype, uint16_t lfla
                         nxt++;
                     }
                     if (!ok || nxt >= in_cnt || ctx->buf->items[nxt].glyph_id != want ||
+                        !form_matches(ctx, &ctx->buf->items[nxt]) ||
                         ctx->buf->items[nxt].run_index != ctx->buf->items[pos].run_index) {
                         ok = false; break;
                     }
@@ -1301,13 +1325,14 @@ static void execute_lookup_pass(gsub_ctx *ctx, uint16_t lookup_idx, uint32_t fea
         while (i > 0u && !ctx->oom && !ctx->budget_exhausted) {
             i--;
             size_t adv = 1u;
+            if (!form_matches(ctx, &ctx->buf->items[i])) continue;
             (void)apply_lookup_at(ctx, lookup_idx, i, feat_val, 0u, &adv);
         }
     } else {
         size_t i = 0u;
         while (i < ctx->buf->count && !ctx->oom && !ctx->budget_exhausted) {
             size_t adv = 1u;
-            (void)apply_lookup_at(ctx, lookup_idx, i, feat_val, 0u, &adv);
+            if (form_matches(ctx, &ctx->buf->items[i])) (void)apply_lookup_at(ctx, lookup_idx, i, feat_val, 0u, &adv);
             i += adv > 0u ? adv : 1u;
         }
     }
@@ -1363,7 +1388,32 @@ static bool is_default_feature(uint32_t tag) {
            tag == IM_OT_TAG('c', 'a', 'l', 't');
 }
 
-static bool resolve_feature_value(uint32_t tag, bool is_required,
+/* The steps in which the lookups of a joined script run. A script that does not join has one step. */
+enum { STEP_FORMS = 2u, STEP_REST = 11u };
+
+/* The step of a feature in a joined script, and the form its lookups are for (0 for every glyph). */
+static uint8_t joined_step(uint32_t tag, uint8_t *forms) {
+    static const struct { uint32_t tag; uint8_t form; } steps[] = {
+        { IM_OT_TAG('i', 's', 'o', 'l'), IM_FORM_ISOLATED }, { IM_OT_TAG('f', 'i', 'n', 'a'), IM_FORM_FINAL },
+        { IM_OT_TAG('f', 'i', 'n', '2'), IM_FORM_FINAL2 },   { IM_OT_TAG('f', 'i', 'n', '3'), IM_FORM_FINAL3 },
+        { IM_OT_TAG('m', 'e', 'd', 'i'), IM_FORM_MEDIAL },   { IM_OT_TAG('m', 'e', 'd', '2'), IM_FORM_MEDIAL2 },
+        { IM_OT_TAG('i', 'n', 'i', 't'), IM_FORM_INITIAL }
+    };
+    *forms = 0u;
+    if (tag == IM_OT_TAG('r', 'v', 'r', 'n')) return 0u;
+    if (tag == IM_OT_TAG('c', 'c', 'm', 'p') || tag == IM_OT_TAG('l', 'o', 'c', 'l')) return 1u;
+    for (size_t i = 0u; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        if (steps[i].tag == tag) {
+            *forms = steps[i].form;
+            return (uint8_t)(STEP_FORMS + i);
+        }
+    }
+    if (tag == IM_OT_TAG('r', 'l', 'i', 'g')) return 9u;
+    if (tag == IM_OT_TAG('r', 'c', 'l', 't') || tag == IM_OT_TAG('c', 'a', 'l', 't')) return 10u;
+    return STEP_REST;
+}
+
+static bool resolve_feature_value(uint32_t tag, bool is_required, bool joined, uint8_t forms,
                                   const im_opentype_feature *features, uint32_t feature_count,
                                   uint32_t *out_val) {
     /* Last caller override for the same tag wins; requiredFeatureIndex is always active unless explicitly disabled?
@@ -1386,7 +1436,7 @@ static bool resolve_feature_value(uint32_t tag, bool is_required,
         *out_val = val;
         return val != 0u;
     }
-    if (is_default_feature(tag)) {
+    if (is_default_feature(tag) || (joined && (forms != 0u || tag == IM_OT_TAG('m', 's', 'e', 't')))) {
         *out_val = 1u;
         return true;
     }
@@ -1395,20 +1445,22 @@ static bool resolve_feature_value(uint32_t tag, bool is_required,
 
 typedef struct active_lookup {
     uint16_t index;
+    uint8_t step;  /* the lookups run by step, then by index */
+    uint8_t forms; /* the forms the lookup is for, 0 for every glyph */
     uint32_t feat_val;
 } active_lookup;
 
 static bool add_active_lookup(gsub_ctx *ctx, active_lookup *arr, size_t *cnt, size_t cap,
-                              uint16_t idx, uint32_t val) {
+                              uint16_t idx, uint32_t val, uint8_t step, uint8_t forms) {
     size_t lo = 0u, hi = *cnt;
     while (lo < hi) {
         if (!consume_op(ctx)) return false;
         size_t mid = lo + (hi - lo) / 2u;
-        if (arr[mid].index == idx) {
+        if (arr[mid].step == step && arr[mid].index == idx) {
             if (val > arr[mid].feat_val) arr[mid].feat_val = val;
             return true;
         }
-        if (arr[mid].index < idx) lo = mid + 1u;
+        if (arr[mid].step < step || (arr[mid].step == step && arr[mid].index < idx)) lo = mid + 1u;
         else hi = mid;
     }
     if (*cnt >= cap) {
@@ -1420,12 +1472,14 @@ static bool add_active_lookup(gsub_ctx *ctx, active_lookup *arr, size_t *cnt, si
     }
     arr[lo].index = idx;
     arr[lo].feat_val = val;
+    arr[lo].step = step;
+    arr[lo].forms = forms;
     (*cnt)++;
     return true;
 }
 
 static bool collect_feature_lookups(gsub_ctx *ctx, const uint8_t *d, size_t end, size_t fl_off, uint16_t feat_cnt,
-                                    uint16_t fidx, uint32_t feat_val, uint16_t lkp_cnt,
+                                    uint16_t fidx, uint32_t feat_val, uint8_t step, uint8_t forms, uint16_t lkp_cnt,
                                     active_lookup *arr, size_t *cnt, size_t cap) {
     if (fidx >= feat_cnt) return true;
     uint16_t frel = 0u;
@@ -1439,7 +1493,7 @@ static bool collect_feature_lookups(gsub_ctx *ctx, const uint8_t *d, size_t end,
         uint16_t lidx = 0u;
         if (!rd_u16(d, end, foff + 4u + (size_t)li * 2u, &lidx)) break;
         if (lidx < lkp_cnt) {
-            if (!add_active_lookup(ctx, arr, cnt, cap, lidx, feat_val)) return false;
+            if (!add_active_lookup(ctx, arr, cnt, cap, lidx, feat_val, step, forms)) return false;
         }
     }
     return true;
@@ -1523,11 +1577,14 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
     uint16_t req_fidx = 0xFFFFu, fidx_cnt = 0u;
     if (!rd_u16(d, end, ls_off + 2u, &req_fidx) || !rd_u16(d, end, ls_off + 4u, &fidx_cnt)) return true;
 
+    bool joined = false;
+    for (size_t i = 0u; i < buf->count && !joined; i++) joined = buf->items[i].forms != 0u;
+
     active_lookup active[IM_GSUB_MAX_ACTIVE_LOOKUPS];
     size_t active_cnt = 0u;
 
     if (req_fidx != 0xFFFFu && req_fidx < feat_cnt) {
-        (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, req_fidx, 1u, lkp_cnt,
+        (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, req_fidx, 1u, joined ? STEP_REST : 0u, 0u, lkp_cnt,
                                       active, &active_cnt, IM_GSUB_MAX_ACTIVE_LOOKUPS);
     }
     for (uint16_t i = 0u; i < fidx_cnt && !ctx.budget_exhausted; i++) {
@@ -1538,8 +1595,10 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
         uint32_t ftag = 0u;
         if (!rd_u32(d, end, fl_off + 2u + (size_t)fidx * 6u, &ftag)) continue;
         uint32_t fval = 0u;
-        if (resolve_feature_value(ftag, fidx == req_fidx, features, feature_count, &fval)) {
-            (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, fidx, fval, lkp_cnt,
+        uint8_t forms = 0u;
+        uint8_t step = joined ? joined_step(ftag, &forms) : 0u;
+        if (resolve_feature_value(ftag, fidx == req_fidx, joined, forms, features, feature_count, &fval)) {
+            (void)collect_feature_lookups(&ctx, d, end, fl_off, feat_cnt, fidx, fval, step, forms, lkp_cnt,
                                           active, &active_cnt, IM_GSUB_MAX_ACTIVE_LOOKUPS);
         }
     }
@@ -1557,6 +1616,7 @@ bool im_gsub_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
     copy_mem(orig_snap, buf->items, orig_cnt * sizeof(im_gsub_glyph));
 
     for (size_t ai = 0u; ai < active_cnt && !ctx.oom && !ctx.budget_exhausted; ai++) {
+        ctx.forms = active[ai].forms;
         execute_lookup_pass(&ctx, active[ai].index, active[ai].feat_val);
     }
 

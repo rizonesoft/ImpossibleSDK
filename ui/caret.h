@@ -14,7 +14,10 @@ extern "C" {
 /* Caret affinity at an ambiguous visual boundary (e.g. soft wrap line end vs next line start). */
 typedef enum im_caret_affinity {
     IM_CARET_LEADING = 0,  /* attached to the character starting at byte_offset (next line start on soft wrap) */
-    IM_CARET_TRAILING = 1  /* attached to the character ending at byte_offset (previous line end on soft wrap) */
+    IM_CARET_TRAILING = 1, /* attached to the character ending at byte_offset (previous line end on soft wrap) */
+    IM_CARET_MEETING = 2,  /* where a key leaves it: between two letters of one direction as LEADING, and where two directions meet beside the letter that is
+                              written to the right, also when that one ends the line above; beside a number it stays with the text before it */
+    IM_CARET_LINE_START = 3 /* at the edge that the line begins from, whatever way its first word is written: the Home key */
 } im_caret_affinity;
 
 /* Logical text position with visual affinity for soft-wrap and future bidi disambiguation. */

@@ -74,7 +74,7 @@ static void run_gpos_on_font(const im_font *font, const uint8_t *seed, size_t se
     im_fixed sz = (h & 8u) ? (16 * IM_ONE) : (im_fixed)1; /* Exercises both normal ppem and <0.5 px edge case */
     uint32_t ops = 0u;
     bool exh = false;
-    (void)im_gpos_shape(font, sc, 0u, NULL, 0u, enable_kern, sz, alloc,
+    (void)im_gpos_shape(font, sc, 0u, NULL, 0u, enable_kern, false, sz, alloc,
                         glyphs, count, pos, &ops, &exh);
 }
 

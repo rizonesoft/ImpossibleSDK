@@ -2,6 +2,7 @@
 #include "paragraph.h"
 #include "font_variable.h"
 #include "gpos.h"
+#include "shape_joining.h"
 #include "breaks.h"
 #include "fallback.h"
 #include "theme.h"
@@ -216,6 +217,7 @@ typedef struct span_item {
     uint32_t missing_cp;
     bool is_suppressed;
     bool is_attached_mark;
+    uint32_t script_tag;  /* the script it was shaped in: a ligature has no character of its own to tell it by */
     bool gpos_positioned;
     bool is_bidi_ctrl;
     uint8_t bidi_level;
@@ -611,7 +613,9 @@ static bool reorder_line_glyphs(im_allocator alloc, const char *text, size_t tex
         uint32_t vo_i = 0u;
         for (uint32_t v = 0u; v < cc; ++v) {
             size_t c = vis_cl[v];
-            for (uint32_t gi = cl_start[c]; gi < cl_end[c]; ++gi) {
+            bool rtl = (cl_lvl[c] & 1u) != 0u;   /* the glyphs of one cluster run as its text does */
+            for (uint32_t k = cl_start[c]; k < cl_end[c]; ++k) {
+                uint32_t gi = rtl ? cl_start[c] + (cl_end[c] - 1u - k) : k;
                 im_para_glyph *g = &glyphs[ln->glyph_start + gi];
                 g->x = pen;
                 pen += (int64_t)g->advance;
@@ -752,6 +756,7 @@ static bool emit_line(line_vec *lvec, glyph_vec *gvec,
         g.x_offset = items[i].x_offset;
         g.y_offset = items[i].y_offset;
         g.advance = adv;
+        g.stretch = 0;
         g.nominal_adv = (items[i].cp == 0x0009u) ? adv : items[i].nominal_adv;
         g.is_ellipsis = false;
         g.is_space = (items[i].cp == 0x0020u);
@@ -779,6 +784,7 @@ static bool emit_line(line_vec *lvec, glyph_vec *gvec,
             g.x_offset = 0;
             g.y_offset = 0;
             g.advance = eadvs[e];
+            g.stretch = 0;
             g.nominal_adv = eadvs[e];
             g.is_ellipsis = true;
             g.is_space = false;
@@ -869,9 +875,83 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     return best_cut;
 }
 
+/* Find the stroke, the Tatweel, of the font that drew a glyph, and its own width in a run. Returns false when the font has none. */
+static bool stroke_of(const im_para_glyph *g, const im_para_run *runs, uint16_t *out_gid, im_fixed *out_width) {
+    if (!g->font || g->missing_cp != 0u) return false;
+    uint16_t gid = im_font_glyph_index(g->font, 0x0640u);
+    im_font vf;
+    const im_font *rf = NULL;
+    im_glyph_metrics gm;
+    if (gid == 0u || !para_resolve_var_font(g->font, runs[g->run_index].font_size, &vf, &rf)) return false;
+    if (!im_font_glyph_metrics(rf, gid, &gm) || gm.advance_width == 0u) return false;
+    *out_gid = gid;
+    *out_width = im_font_scale_units(rf, (int32_t)gm.advance_width, runs[g->run_index].font_size);
+    return true;
+}
+
+/* Make a line of Arabic or Syriac longer by extra as those scripts do: one joining stroke in each word that has a place for one, all of
+   one length, and the spaces stay as they are. A stroke is never shorter than the font's own: when extra is too small for that, nothing
+   changes and the result is false. The glyphs first to end are those between the spaces at both ends of the line. */
+static bool stretch_words(im_para_glyph *glyphs, uint32_t first, uint32_t end, const char *text, size_t text_len,
+                          const im_para_run *runs, int64_t extra) {
+    uint32_t words = 0u;
+    int64_t least = 0;
+    im_stretch_scan scan = { 0 };
+    for (uint32_t i = first; i <= end; ++i) {
+        const im_para_glyph *g = i < end ? &glyphs[i] : NULL;
+        if (g && !g->is_space) {
+            if (g->is_ellipsis || (i > first && glyphs[i - 1u].byte_offset == g->byte_offset)) continue;
+            size_t at = g->byte_offset, stop = at + g->byte_len;
+            while (text && at < stop && at < text_len) {
+                uint32_t cp = 0u;
+                size_t n = im_utf8_decode(text + at, text_len - at, &cp);
+                if (n == 0u) break;
+                im_stretch_scan_next(&scan, cp, i);
+                at += n;
+            }
+            continue;
+        }
+        im_stretch_scan_next(&scan, 0x0020u, i);
+        uint16_t gid = 0u;
+        im_fixed width = 0;
+        if (scan.rank != 0u && stroke_of(&glyphs[scan.from], runs, &gid, &width)) {
+            /* The room goes to the last glyph of the letter, a vowel or the letter itself: that one stands next to the stroke. */
+            uint32_t last = scan.to - 1u;
+            while (last > scan.from && (glyphs[last].font != glyphs[scan.from].font || glyphs[last].missing_cp != 0u)) --last;
+            glyphs[last].stretch = 1;
+            ++words;
+            if (width > least) least = width;
+        }
+        scan = (im_stretch_scan){ 0 };
+    }
+    bool fits = words != 0u && extra / (int64_t)words >= least;
+    int64_t each = fits ? extra / (int64_t)words : 0, left = fits ? extra % (int64_t)words : 0, shift = 0;
+    for (uint32_t i = first; i < end; ++i) {
+        im_para_glyph *g = &glyphs[i];
+        g->x += shift;
+        if (g->stretch == 0) continue;
+        g->stretch = 0;
+        if (!fits) continue;
+        int64_t add = each + (left > 0 ? 1 : 0);
+        if (left > 0) --left;
+        g->stretch = clamp_fx(add);
+        g->advance = clamp_fx((int64_t)g->advance + add);
+        if ((g->bidi_level & 1u) != 0u) g->x_offset = clamp_fx((int64_t)g->x_offset + add); /* the stroke is left of its letter */
+        shift += add;
+    }
+    return fits;
+}
+
+/* Is it a letter of a joined script, or a mark on one? No room goes after those: it would part the word. */
+static bool is_joined_letter(const char *text, size_t text_len, const im_para_glyph *g) {
+    uint32_t cp = 0u;
+    return text && g->byte_offset < text_len && im_utf8_decode(text + g->byte_offset, text_len - g->byte_offset, &cp) != 0u &&
+           im_unicode_joining_type(cp) != IM_JOINING_NONE && im_unicode_ccc(cp) == 0u;
+}
+
 /* Apply alignment (Left/Center/Right/Justify/Start) to a single line and its glyphs. */
 static void align_line(im_para_line *ln, im_para_glyph *glyphs,
-                       const char *text, size_t text_len,
+                       const char *text, size_t text_len, const im_para_run *runs,
                        const im_para_style *style, int64_t align_w) {
     if (style->align == IM_PARA_ALIGN_JUSTIFY &&
         !ln->hard_break_after && !ln->trimmed &&
@@ -881,6 +961,14 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
         while (vis_end > 0 && glyphs[ln->glyph_start + vis_end - 1u].is_space) --vis_end;
         uint32_t first_vis = 0;
         while (first_vis < vis_end && glyphs[ln->glyph_start + first_vis].is_space) ++first_vis;
+        int64_t slack = align_w - ln->width;
+        if (stretch_words(glyphs, ln->glyph_start + first_vis, ln->glyph_start + vis_end, text, text_len, runs, slack)) {
+            for (uint32_t i = vis_end; i < ln->glyph_count; ++i) glyphs[ln->glyph_start + i].x += slack;
+            ln->x = 0;
+            ln->width = align_w;
+            ln->full_width += slack;
+            return;
+        }
         uint32_t gaps = 0;
         for (uint32_t i = first_vis; i < vis_end; ++i) {
             const im_para_glyph *g = &glyphs[ln->glyph_start + i];
@@ -902,7 +990,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                     const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
                     size_t next_g = (text && g->byte_offset < text_len)
                         ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
-                    if ((size_t)gn->byte_offset >= next_g) ++char_gaps;
+                    if ((size_t)gn->byte_offset >= next_g && !is_joined_letter(text, text_len, g)) ++char_gaps;
                 }
             }
             int64_t space_budget = (extra <= max_space_total) ? extra : max_space_total;
@@ -959,7 +1047,11 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 int64_t add = 0;
                 if (i >= first_vis && i < vis_end && !g->is_ellipsis && g->is_space) {
                     int64_t cap_i = (int64_t)g->nominal_adv;
-                    if (space_budget >= max_space_total || cap_i <= settled_thresh) {
+                    if (space_budget >= max_space_total) { /* with no other gap to take it, what is over goes to the spaces alike */
+                        int64_t over = space_budget - max_space_total;
+                        add = cap_i + over / (int64_t)gaps + ((int64_t)gap_idx < over % (int64_t)gaps ? 1 : 0);
+                        ++gap_idx;
+                    } else if (cap_i <= settled_thresh) {
                         add = cap_i;
                     } else {
                         add = cap_thresh + ((int64_t)gap_idx < cap_rem ? 1 : 0);
@@ -969,7 +1061,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                     const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
                     size_t next_g = (text && g->byte_offset < text_len)
                         ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
-                    if ((size_t)gn->byte_offset >= next_g) {
+                    if ((size_t)gn->byte_offset >= next_g && !is_joined_letter(text, text_len, g)) {
                         add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
                         ++cg_idx;
                     }
@@ -989,7 +1081,8 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
     int64_t lx = 0;
     if (style->align == IM_PARA_ALIGN_CENTER) {
         lx = (align_w - ln->width) / 2;
-    } else if (style->align == IM_PARA_ALIGN_RIGHT || (style->align == IM_PARA_ALIGN_START && (ln->base_level & 1u))) {
+    } else if (style->align == IM_PARA_ALIGN_RIGHT ||
+               ((style->align == IM_PARA_ALIGN_START || style->align == IM_PARA_ALIGN_JUSTIFY) && (ln->base_level & 1u))) {
         lx = align_w - ln->width;
     }
     ln->x = lx;
@@ -1356,6 +1449,68 @@ static void shaped_vec_free(shaped_vec *v) {
     v->cap = 0;
 }
 
+/* Put the marks of joined scripts in the order fonts expect. The places in the text stay where they are, in ascending order:
+   what moves is the glyph with its font and style. */
+static bool order_marks(im_allocator alloc, const uint32_t *cps, span_item *items, size_t count) {
+    uint32_t *order = (uint32_t *)alloc.alloc(alloc.ctx, count * sizeof(uint32_t));
+    if (!order) return false;
+    im_joining_mark_order(cps, count, order);
+    for (size_t i = 0u; i < count; ++i) {
+        size_t end = i;
+        while (end < count && order[end] != (uint32_t)i) ++end;   /* the marks that changed places among themselves: [i, end) or more */
+        if (end == i || end == count) continue;
+        for (size_t k = i; k <= end; ++k) if (order[k] > end) end = order[k];
+        span_item moved[30];
+        size_t n = end - i + 1u;
+        for (size_t k = 0u; k < n; ++k) moved[k] = items[order[i + k]];
+        for (size_t k = 0u; k < n; ++k) {
+            moved[k].byte_off = items[i + k].byte_off;
+            moved[k].byte_len = items[i + k].byte_len;
+        }
+        for (size_t k = 0u; k < n; ++k) items[i + k] = moved[k];
+        i = end;
+    }
+    alloc.free(alloc.ctx, order, count * sizeof(uint32_t));
+    return true;
+}
+
+/* A joiner, a variation selector and the like show nothing of their own and take no room, whatever the font draws for them:
+   the fonts of Windows have a bar for U+200C. Fonts see them until here, since they decide what stands beside them. The fillers of
+   Hangul are of the same property but stand for a letter, and a soft hyphen is shown where a line ends. */
+static void hide_ignorable(span_item *items, size_t count) {
+    for (size_t i = 0u; i < count; ++i) {
+        uint32_t cp = items[i].cp;
+        if (cp <= 0x00ADu || cp == 0x115Fu || cp == 0x1160u || cp == 0x3164u || cp == 0xFFA0u) continue;
+        if (!im_unicode_default_ignorable(cp)) continue;
+        items[i].glyph_id = 0u;
+        items[i].font = NULL;
+        items[i].missing_cp = 0u;
+        items[i].nominal_adv = 0;
+        items[i].gpos_x_advance = 0;
+        items[i].x_offset = 0;
+        items[i].y_offset = 0;
+        items[i].is_suppressed = true;
+    }
+}
+
+/* The letter that stands before or after a place in the text, past the marks on it, or 0. A line that ends inside of a word joins to it.
+   Past thirty marks it is no word any more, and the time stays short. */
+static uint32_t letter_beside(const char *text, size_t text_len, uint32_t place, bool after) {
+    size_t at = place;
+    for (uint32_t i = 0u; i < 30u; ++i) {
+        uint32_t cp = 0u;
+        if (after ? at >= text_len : at == 0u) return 0u;
+        if (!after) {
+            do --at; while (at > 0u && ((unsigned char)text[at] & 0xC0u) == 0x80u);
+        }
+        size_t n = im_utf8_decode(text + at, text_len - at, &cp);
+        if (n == 0u) return 0u;
+        if (im_unicode_joining_type(cp) != IM_JOINING_TRANSPARENT) return cp;
+        if (after) at += n;
+    }
+    return 0u;
+}
+
 /* Decode slice, compute UAX #14 / #29 breaks, and run OpenType GSUB per contiguous same-run, same-level segment. */
 static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t text_len,
                                    uint32_t slice_start, uint32_t slice_end,
@@ -1512,8 +1667,16 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         }
     }
 
+    /* The forms of the letters of joined scripts, over the whole slice so that a change of font or style parts no word. */
+    uint8_t *forms = ok ? (uint8_t *)alloc.alloc(alloc.ctx, raw_count) : NULL;
+    ok = ok && forms != NULL;
+    bool any_forms = ok && im_joining_forms(cps, raw_count, letter_beside(text, text_len, slice_start, false),
+                                             letter_beside(text, text_len, slice_end, true), forms);
+    if (any_forms) ok = order_marks(alloc, cps, raw_items, raw_count);
+
     alloc.free(alloc.ctx, cps, raw_count * sizeof(uint32_t));
     if (!ok) {
+        if (forms) alloc.free(alloc.ctx, forms, raw_count);
         alloc.free(alloc.ctx, raw_lbreaks, (raw_count + 1u) * sizeof(uint8_t));
         alloc.free(alloc.ctx, raw_gbreaks, (raw_count + 1u) * sizeof(uint8_t));
         alloc.free(alloc.ctx, raw_items, raw_count * sizeof(span_item));
@@ -1529,6 +1692,8 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         }
     }
     if (!any_shaping) {
+        alloc.free(alloc.ctx, forms, raw_count);
+        hide_ignorable(raw_items, raw_count);
         *out_items = raw_items;
         *out_lbreaks = raw_lbreaks;
         *out_gbreaks = raw_gbreaks;
@@ -1539,6 +1704,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
 
     shaped_vec sv = { alloc, NULL, NULL, NULL, 0, 0 };
     if (!shaped_vec_reserve(&sv, raw_count)) {
+        alloc.free(alloc.ctx, forms, raw_count);
         alloc.free(alloc.ctx, raw_lbreaks, (raw_count + 1u) * sizeof(uint8_t));
         alloc.free(alloc.ctx, raw_gbreaks, (raw_count + 1u) * sizeof(uint8_t));
         alloc.free(alloc.ctx, raw_items, raw_count * sizeof(span_item));
@@ -1553,6 +1719,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             !seg_font || seg_font->gsub_len == 0u) {
             if (!shaped_vec_reserve(&sv, sv.count + 1u)) { ok = false; break; }
             sv.items[sv.count] = raw_items[pos];
+            sv.items[sv.count].script_tag = im_gsub_detect_script(raw_items[pos].cp);
             sv.lbreaks[sv.count] = raw_lbreaks[pos];
             sv.gbreaks[sv.count] = raw_gbreaks[pos];
             ++sv.count;
@@ -1594,6 +1761,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             in_glyphs[k].byte_len = raw_items[pos + k].byte_len;
             in_glyphs[k].run_index = raw_items[pos + k].run_idx;
             in_glyphs[k].flags = (uint32_t)(pos + k);
+            in_glyphs[k].forms = forms[pos + k];
         }
 
         im_gsub_buffer gbuf;
@@ -1644,6 +1812,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
             }
             zero_bytes(&sv.items[sv.count], sizeof(span_item));
             sv.items[sv.count].cp = cp_out;
+            sv.items[sv.count].script_tag = script_tag;
             sv.items[sv.count].run_idx = gg->run_index;
             sv.items[sv.count].byte_off = gg->byte_offset;
             sv.items[sv.count].byte_len = gg->byte_len;
@@ -1667,6 +1836,8 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         pos = seg_end;
     }
 
+    alloc.free(alloc.ctx, forms, raw_count);
+
     if (ok) {
         sv.lbreaks[sv.count] = raw_lbreaks[raw_count];
         sv.gbreaks[sv.count] = raw_gbreaks[raw_count];
@@ -1685,7 +1856,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         const im_para_run *r0 = &runs[sv.items[ppos].run_idx];
         uint8_t seg_level = sv.items[ppos].bidi_level;
         uint32_t script_tag = r0->script_tag;
-        uint32_t cur_sc = (script_tag != 0u) ? script_tag : im_gsub_detect_script(sv.items[ppos].cp);
+        uint32_t cur_sc = (script_tag != 0u) ? script_tag : sv.items[ppos].script_tag;
         size_t pend = ppos + 1u;
         while (pend < sv.count &&
                !is_gpos_boundary_item(sv.items, sv.lbreaks, sv.count, pend) &&
@@ -1693,7 +1864,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
                sv.items[pend].bidi_level == seg_level &&
                runs_share_shaping(r0, &runs[sv.items[pend].run_idx])) {
             if (script_tag == 0u && sv.items[pend].cp != 0x00ADu) {
-                uint32_t det = im_gsub_detect_script(sv.items[pend].cp);
+                uint32_t det = sv.items[pend].script_tag;
                 if (det != IM_OT_TAG('D', 'F', 'L', 'T')) {
                     if (cur_sc == IM_OT_TAG('D', 'F', 'L', 'T')) cur_sc = det;
                     else if (det != cur_sc) break;
@@ -1735,11 +1906,12 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
                 gg[vi].byte_len = sv.items[k].byte_len;
                 gg[vi].run_index = sv.items[k].run_idx;
                 gg[vi].flags = 0u;
+                gg[vi].forms = 0u;
                 vmap[vi] = k;
                 ++vi;
             }
             if (!im_gpos_shape(seg_rf, script_tag, r0->lang_tag, r0->features, r0->feature_count,
-                               r0->kerning, r0->font_size, alloc, gg, vis_cnt, gp, NULL, NULL)) {
+                               r0->kerning, (seg_level & 1u) != 0u, r0->font_size, alloc, gg, vis_cnt, gp, NULL, NULL)) {
                 ok = false;
             } else {
                 for (size_t k = 0u; k < vis_cnt; ++k) {
@@ -1770,6 +1942,7 @@ static bool decode_and_shape_slice(im_allocator alloc, const char *text, size_t 
         return false;
     }
 
+    hide_ignorable(sv.items, sv.count);
     *out_items = sv.items;
     *out_lbreaks = sv.lbreaks;
     *out_gbreaks = sv.gbreaks;
@@ -2317,7 +2490,7 @@ static bool build_full_internal(im_allocator alloc, const char *text, uint32_t t
         int64_t blk_aligned_max_w = 0;
         for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
             im_para_line *ln = &lvec->data[li];
-            align_line(ln, gvec->data, text, text_len, style, align_w);
+            align_line(ln, gvec->data, text, text_len, runs, style, align_w);
             uint32_t *vis_order = NULL;
             uint32_t vis_cap = 0u;
             if (!reorder_line_glyphs(alloc, text, text_len, ln, gvec->data, &vis_order, &vis_cap)) {
@@ -2751,7 +2924,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                 int64_t blk_aligned_max_w = 0;
                 for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
                     im_para_line *ln = &mid_l.data[li];
-                    align_line(ln, mid_g.data, ntext, new_text_len, &para->style, align_w);
+                    align_line(ln, mid_g.data, ntext, new_text_len, nruns, &para->style, align_w);
                     uint32_t *vis_order = NULL;
                     uint32_t vis_cap = 0u;
                     bool line_ok = reorder_line_glyphs(alloc, ntext, new_text_len, ln, mid_g.data, &vis_order, &vis_cap);
@@ -3083,6 +3256,15 @@ bool im_paragraph_draw_part(im_surface *surface, im_allocator alloc, const im_pa
             if (!im_font_draw_glyph(surface, alloc, draw_cached_use, g->glyph_id,
                                     (im_fixed)gx, (im_fixed)gy, r->font_size, argb)) {
                 return false;
+            }
+            if (g->stretch > 0) {
+                /* The stroke fills the room that justification made beside the letter. */
+                int64_t sx = g->x + origin_x + ((g->bidi_level & 1u) != 0u ? 0 : (int64_t)g->advance - (int64_t)g->stretch);
+                uint16_t stroke = im_font_glyph_index(draw_cached_use, 0x0640u);
+                if (!im_font_draw_glyph_wide(surface, alloc, draw_cached_use, stroke, clamp_fx(sx), (im_fixed)(g->y + origin_y),
+                                             r->font_size, g->stretch, argb)) {
+                    return false;
+                }
             }
         }
 

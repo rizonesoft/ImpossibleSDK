@@ -149,6 +149,11 @@ bool im_font_glyph_outline(const im_font *font, uint16_t glyph_id, im_fixed size
 bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *font,
                         uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px, uint32_t argb);
 
+/* Draw glyph_id as im_font_draw_glyph does, but width wide in place of its own advance: the middle is drawn out and both ends keep
+   their shape. It is for a stroke such as the Arabic Tatweel. A width under the glyph's advance draws the glyph as it is. */
+bool im_font_draw_glyph_wide(im_surface *surface, im_allocator alloc, const im_font *font, uint16_t glyph_id,
+                             im_fixed x, im_fixed y, im_fixed size_px, im_fixed width, uint32_t argb);
+
 #ifdef __cplusplus
 }
 #endif

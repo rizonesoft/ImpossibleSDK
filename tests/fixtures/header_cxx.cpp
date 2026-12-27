@@ -101,6 +101,7 @@
 #include "scroller.h"
 #include "selection_model.h"
 #include "shadow.h"
+#include "shape_joining.h"
 #include "simd/simd.h"
 #include "states.h"
 #include "strings/commands.h"

@@ -35,12 +35,14 @@ typedef struct im_gpos_pos {
    is true. Caller features override defaults (value == 0 disables, >= 1 enables); disabled
    enable_kerning suppresses both GPOS kern and legacy kern. Legacy kern runs only when
    enable_kerning is true, kern is not disabled by features, and GPOS has no active kern lookup.
+   With rtl the glyphs, given in the order of the text, are drawn from right to left: a placement is then from the pen after
+   it went to the left by the advance of the glyph, and a mark takes no room.
    Returns true on success (including fonts without GPOS/kern or deterministic cap exhaustion,
    which atomically zeros out_pos and sets *out_budget_exhausted = true without legacy fallback);
    returns false only on invalid arguments or allocator failure. */
 bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
                    const im_opentype_feature *features, uint32_t feature_count,
-                   bool enable_kerning, im_fixed font_size_px, im_allocator alloc,
+                   bool enable_kerning, bool rtl, im_fixed font_size_px, im_allocator alloc,
                    const im_gsub_glyph *glyphs, size_t count,
                    im_gpos_pos *out_pos, uint32_t *out_ops, bool *out_budget_exhausted);
 

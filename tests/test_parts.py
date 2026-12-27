@@ -1063,6 +1063,8 @@ class UnicodePart(unittest.TestCase):
         bidi_exp = [0] * total_cps
         script_exp = ["Unknown"] * total_cps
         name_exp = [""] * total_cps
+        joining_exp = [0] * total_cps  # U: a letter that joins nothing
+        ignorable_exp = [0] * total_cps
         mirror_exp = {}
         bracket_exp = {}
 
@@ -1098,6 +1100,13 @@ class UnicodePart(unittest.TestCase):
             mirror_exp[int(row[0], 16)] = int(row[1], 16)
         for row in _rows("BidiBrackets.txt"):
             bracket_exp[int(row[0], 16)] = (1 if row[2] == "o" else 2, int(row[1], 16))
+        for row in _rows("DerivedCoreProperties.txt"):
+            if row[1] == "Default_Ignorable_Code_Point":
+                lo, hi = _parse_rng(row[0])
+                ignorable_exp[lo : hi + 1] = [1] * (hi - lo + 1)
+        for row in _rows("extracted/DerivedJoiningType.txt"):
+            lo, hi = _parse_rng(row[0])
+            joining_exp[lo : hi + 1] = ["ULRDCT".index(row[1])] * (hi - lo + 1)
         for row in _rows("extracted/DerivedName.txt"):
             lo, hi = _parse_rng(row[0])
             nm = row[1]
@@ -1119,7 +1128,7 @@ class UnicodePart(unittest.TestCase):
                 bt, bp = bracket_exp.get(cp, (0, 0))
                 prop_lines.append(
                     f"{cp:X}|{gc_exp[cp]}|{eaw_exp[cp]}|{ccc_exp[cp]}|{bidi_exp[cp]}|"
-                    f"{script_exp[cp]}|{mirror_exp.get(cp, 0):X}|{bt}|{bp:X}|{name_exp[cp]}"
+                    f"{script_exp[cp]}|{mirror_exp.get(cp, 0):X}|{bt}|{bp:X}|{joining_exp[cp]}|{ignorable_exp[cp]}|{name_exp[cp]}"
                 )
             self._assert_suite("--suite-props", "props", "\n".join(prop_lines) + "\n", end_cp - start_cp)
             checked_total += end_cp - start_cp

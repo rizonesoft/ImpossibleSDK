@@ -101,6 +101,16 @@ typedef enum im_bidi_bracket_type {
     IM_BPT_CLOSE
 } im_bidi_bracket_type;
 
+/* Unicode Joining_Type values: which sides of a letter join, seen in the order of the text. */
+typedef enum im_joining_type {
+    IM_JOINING_NONE = 0,    /* U: joins nothing */
+    IM_JOINING_LEFT,        /* L: joins only the letter after it */
+    IM_JOINING_RIGHT,       /* R: joins only the letter before it, as Alef does */
+    IM_JOINING_DUAL,        /* D: joins both */
+    IM_JOINING_CAUSING,     /* C: makes the letters on both sides join, as Tatweel and the joiner do */
+    IM_JOINING_TRANSPARENT  /* T: a mark, which joining does not see */
+} im_joining_type;
+
 /* Break classification emitted at each boundary position 0..len. */
 typedef enum im_break_type {
     /* Break is prohibited at this boundary. */
@@ -195,6 +205,12 @@ const char *im_unicode_script_name(uint16_t script);
 
 /* Return the Canonical_Combining_Class (0..254) of codepoint cp (0 for > 0x10FFFF). */
 uint8_t im_unicode_ccc(uint32_t cp);
+
+/* Return how the letter cp joins the letters beside it (IM_JOINING_NONE for one that never does and for > 0x10FFFF). */
+im_joining_type im_unicode_joining_type(uint32_t cp);
+
+/* Tell whether cp is of those that show nothing of their own, such as a joiner or a variation selector (Default_Ignorable_Code_Point). */
+bool im_unicode_default_ignorable(uint32_t cp);
 
 /* Return the UAX #9 Bidi_Class of codepoint cp (including default classes for unassigned ranges; IM_BIDI_L for > 0x10FFFF). */
 im_bidi_class im_unicode_bidi_class(uint32_t cp);

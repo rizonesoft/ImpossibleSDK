@@ -1,6 +1,6 @@
 /* Thousands of edits by chance in ui/paragraph.c: each has to leave what a layout from nothing makes of the same text, and one without
    memory has to leave what was there. Then im_paragraph_draw_part. Arguments: two fonts, the second for what the first one lacks, and
-   the part to run: 0 to 3 are the edits without and with a second font and wrapping, 4 the rest. */
+   the part to run: 0 to 3 are the edits without and with a second font and wrapping, 4 the rest, 5 those of Arabic in filled lines. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,7 +58,7 @@ static const char *differs(const im_paragraph *a, const im_paragraph *b) {
     for (uint32_t i = 0; i < a->glyph_count; i++) {
         const im_para_glyph *p = &a->glyphs[i], *q = &b->glyphs[i];
         if (p->glyph_id != q->glyph_id || p->byte_offset != q->byte_offset || p->byte_len != q->byte_len || p->x != q->x || p->y != q->y ||
-            p->advance != q->advance || p->font != q->font || p->missing_cp != q->missing_cp || p->bidi_level != q->bidi_level ||
+            p->advance != q->advance || p->stretch != q->stretch || p->x_offset != q->x_offset || p->y_offset != q->y_offset || p->font != q->font || p->missing_cp != q->missing_cp || p->bidi_level != q->bidi_level ||
             p->run_index != q->run_index) return "glyph";
     }
     for (uint32_t i = 0; i < a->decor_count; i++) {
@@ -76,25 +76,29 @@ static im_para_style style;
 
 #define FAIL(...) do { printf(__VA_ARGS__); printf("\n"); return 1; } while (0)
 
-static int edits(bool with_fallback, bool wrap, uint32_t most_lines) {
+static int edits(bool with_fallback, bool wrap, bool arabic, uint32_t most_lines) {
     static const char *const PIECES[] = {"a", "word ", "\n", "x\ny", "\xE2\x88\x9A", "\xCF\x80 ", "\xD7\xA9\xD7\x9C", "3.14", "  ", "\t", "\r\n", "long and longer words here", "", "\xE4\xB8\x96"};
+    /* Words that join over an edit and over the end of a line, with vowels, and one that is longer than a line. */
+    static const char *const ARABIC[] = {"\xD8\xA8", "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85 ", "\n", "\xD8\xAF", "\xD9\x90", "\xD9\x91\xD9\x8E", "\xD9\x80", " ", "a", "",
+        "\xD9\x85\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xA7\xD8\xAA\xD8\xB3\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A\xD8\xAA\xD8\xB4\xD9\x81\xD9\x8A", "\xE2\x80\x8D", "\xE2\x80\x8C", " \xD9\x84"};
     im_paragraph p, fresh;
     im_font_fallback chain;
     im_font_fallback_init(&chain, alloc);
     if (with_fallback && !im_font_fallback_add(&chain, 0, "other", &font[1])) return 1;
     char start[4000] = "";
-    for (int i = 0; i < 150; i++) sprintf(start + strlen(start), "row %d \xE2\x88\x9A words\n", i);
+    for (int i = 0; i < (arabic ? 30 : 150); i++) sprintf(start + strlen(start), arabic ? "%d \xD8\xB3\xD9\x84\xD8\xA7\xD9\x85 \xD9\x83\xD8\xAA\xD8\xA8\n" : "row %d \xE2\x88\x9A words\n", i);
     const uint32_t len = (uint32_t)strlen(start);
     run = (im_para_run){.byte_end = len, .font = &font[0], .font_size = 14 * IM_ONE, .color = 0xFF000000u, .kerning = true,
                         .decorations = IM_PARA_DEC_UNDERLINE, .fallback = with_fallback ? &chain : NULL};
-    style = (im_para_style){.max_width = wrap ? 120 * IM_ONE : 0, .wrap = wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP, .base_dir = IM_BIDI_BASE_LTR};
+    style = (im_para_style){.max_width = wrap ? 120 * IM_ONE : 0, .wrap = wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP, .base_dir = arabic ? IM_BIDI_BASE_RTL : IM_BIDI_BASE_LTR,
+                            .align = arabic ? IM_PARA_ALIGN_JUSTIFY : IM_PARA_ALIGN_LEFT};
     if (!im_paragraph_build(&p, alloc, start, len, &run, 1u, &style)) return 1;
-    for (int turn = 0; turn < 1500; turn++) {
+    for (int turn = 0; turn < (arabic ? 700 : 1500); turn++) {
         uint32_t from = pick(p.text_len + 1u), to = pick(3) ? from : from + pick(turn % 50 ? 12 : 400);
         if (to > p.text_len) to = p.text_len;
         while (from && from < p.text_len && (p.text[from] & 0xC0) == 0x80) from--;
         while (to < p.text_len && (p.text[to] & 0xC0) == 0x80) to++;
-        const char *piece = PIECES[pick(sizeof PIECES / sizeof *PIECES)];
+        const char *piece = arabic ? ARABIC[pick(sizeof ARABIC / sizeof *ARABIC)] : PIECES[pick(sizeof PIECES / sizeof *PIECES)];
         if (from == to && !*piece) continue;
         const bool refused = !pick(4);
         char *was = malloc(p.text_len + 1u);
@@ -197,6 +201,6 @@ int main(int argc, char **argv) {
         if (!size || !im_font_init(&font[i], file[i], size)) return 4;
     }
     const int which = argc > 3 ? argv[3][0] - '0' : -1;
-    if (which < 0 || which > 4) return 5;
-    return which < 4 ? edits(which >> 1, which & 1, 60) : growing() || letters() || part();
+    if (which < 0 || which > 5) return 5;
+    return which == 5 ? edits(false, true, true, 60) : which < 4 ? edits(which >> 1, which & 1, false, 60) : growing() || letters() || part();
 }

@@ -561,7 +561,7 @@ static bool say_why(im_text_box *tb, im_edit_result result) {
 static bool edited(im_text_box *tb, before was, im_edit_result result, uint32_t now_ms) {
     bool alive;
     if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;
-    tb->affinity = was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING;
+    tb->affinity = was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_MEETING;
     tb->has_preferred_x = false;
     was.refused = result == IM_EDIT_REFUSED;
     return settle(tb, was, result == IM_EDIT_CHANGED, true, now_ms, &alive);
@@ -785,7 +785,7 @@ static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t
     } else if (!done) {
         const uint32_t at = selected && !extend && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT)
             ? kind == IM_CARET_MOVE_LEFT ? im_edit_start(e) : im_edit_end(e) : plain_move(e, nav.active.byte_offset, kind);
-        nav.active = (im_caret_pos){at, IM_CARET_LEADING};
+        nav.active = (im_caret_pos){at, IM_CARET_MEETING};
     }
     tb->grippers = false;
     tb->preferred_x = nav.preferred_x;

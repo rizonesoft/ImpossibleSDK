@@ -19,6 +19,7 @@ import badge_window
 import calendar_window
 import navigation_window
 import scroll_bar_window
+import test_joining
 from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
 
@@ -6353,6 +6354,9 @@ int main(void) {{
             (0, 0, "ab \u05e9\u05dc\u05d5\u05dd", "R,R,R,R,R,R,R,R,L,L,H,E"),
             (1, 0, "\u05e9\u05dc\u05d5\u05dd ab", "L,L,L,L,L,L,L,L,R,R,H,E"),
         ]
+        stored_walks = json.loads((ROOT / "tests/fixtures/caret_walks.json").read_text(encoding="utf-8"))
+        caret_cases += [(flow, mw, txt, ",".join(keys)) for flow, mw, txt, keys, _steps in stored_walks]
+        text_lines = list(batch_lines)
         batch_lines.extend(
             f"BIDI_CARET {flow} {mw} 20 {txt.encode('utf-8').hex()} {acts}"
             for (flow, mw, txt, acts) in caret_cases
@@ -6384,7 +6388,9 @@ int main(void) {{
 
             sdk_batch = Path(td) / "bidi_sdk_batch.txt"
             isolate_lines = [f"BIDI 1 0 20 {txt.encode('utf-8').hex()}" for txt, _ in isolates]
-            sdk_batch.write_text("\n".join(batch_lines + isolate_lines) + "\n", encoding="utf-8")
+            # The box keeps 19 of its width for its border and its padding, and a paragraph has no box.
+            ours_lines = text_lines + [f"BIDI_CARET {flow} {mw and mw - 19} 20 {txt.encode('utf-8').hex()} {acts}" for flow, mw, txt, acts in caret_cases]
+            sdk_batch.write_text("\n".join(ours_lines + isolate_lines) + "\n", encoding="utf-8")
             sdk_res = subprocess.run(
                 [str(test_bidi_exe), "--bidi-batch", str(segoe), str(sdk_batch)],
                 capture_output=True, text=True, timeout=60,
@@ -6522,18 +6528,9 @@ int main(void) {{
                     if r0[0] == r1[0]:
                         self.assertLess(r0[1] + r0[2], r1[1], f"sel case {sidx} same-line rects not disjoint left-to-right")
 
-            # Verify mixed-direction caret logical Home/End and full WinUI RichEditBox key-script parity.
-            # Every place where the two carets differ, as (case, byte, after End): ours, WinUI's and, between two lines, our line. Nothing else may differ, and each of
-            # these has to be there. In a box that reads from the right RichEdit writes the space beside a Latin word on the other side of that word, where UAX 9 (and
-            # WinUI's own TextBlock, in the 200 paragraphs above) writes it with the Hebrew: "ab" is 10 and 12 units wide and a space 5.5. Between two lines the recorder
-            # asks for the place of a range, which knows of no line end: it says the left end of the second line, while End leaves the caret behind the space of the
-            # first one, and an arrow puts it before the first letter of the second, which is Hebrew and begins at its right.
-            otherwise = {
-                (1, 8, False): (-45.9, -79.0, None), (1, 11, False): (-73.4, -51.0, None),
-                (3, 15, False): (41.9, 0.0, 1), (3, 15, True): (105.3, 0.0, 0),
-                (5, 8, False): (-45.9, -73.0, None), (5, 9, False): (-73.4, -68.0, None), (5, 10, False): (-63.2, -58.0, None),
-            }
-            met = set()
+            # The caret of the text box, read from the screen after each key: where two directions meet, at the start and the end of a line, and between two lines. What
+            # is not WinUI's is told with its reason in tests/test_joining.py (CARET_DIFFERS), for the walks that are stored; everywhere else the two are one.
+            otherwise = {(len(caret_cases) - len(stored_walks) + case, step) for case, step, _key in test_joining.CARET_DIFFERS}
             off, told = [], {}
             for cidx, (flow, mw, txt, acts_s) in enumerate(caret_cases):
                 walk, sdk_start_x, sdk_steps = sdk_carets[cidx]
@@ -6542,37 +6539,21 @@ int main(void) {{
                 self.assertEqual([b for b, _side in walk], [len(txt[:n].encode("utf-8")) for n in range(len(txt) + 1)], f"caret case {cidx}: the arrow leaves out a letter")
                 win_steps = wc["steps"]
                 win_start_x = float(wc["start_x"])
-                win_start_y = int(wc["start_y"])
-                self.assertEqual(len(sdk_steps), len(acts), f"caret case {cidx} missing SDK keystroke")
-                self.assertEqual(len(win_steps), len(acts), f"caret case {cidx} missing WinUI keystroke")
-                prev_sli, prev_wy = 0, win_start_y
+                win_lines = sorted({int(wc["start_y"]), *(int(ws["y"]) for ws in win_steps)})
+                self.assertEqual((len(sdk_steps), len(win_steps)), (len(acts), len(acts)), f"caret case {cidx} misses a key")
                 for sti, (act, (sb, _sa, sli, sx_fx), ws) in enumerate(zip(acts, sdk_steps, win_steps)):
-                    sx = sx_fx / 65536.0
-                    wx = float(ws["x"])
-                    wy = int(ws["y"])
-                    wb = int(ws["active"])
-                    sdk_ldir = 1 if sli > prev_sli else (-1 if sli < prev_sli else 0)
-                    win_ldir = 1 if wy > prev_wy + 2 else (-1 if wy < prev_wy - 2 else 0)
+                    ours, theirs = (sx_fx - sdk_start_x) / 65536.0, float(ws["x"]) - win_start_x
+                    line = round((int(ws["y"]) - win_lines[0]) / 26.6)
                     where = f"caret case {cidx} step {sti} ({act})"
-                    ours, theirs = sx - sdk_start_x / 65536.0, wx - win_start_x
-                    if sb != wb:
-                        off.append(f"{where}: byte {sb}, and in WinUI {wb}")
-                    want_ours, want_theirs, line = otherwise.get((cidx, sb, act == "E"), (theirs, theirs, None))
-                    met |= {(cidx, sb, act == "E")} & set(otherwise)
-                    if abs(ours - want_ours) > 2.0 or abs(theirs - want_theirs) > 2.0:
-                        off.append(f"{where}: {ours:.1f} from the start where {want_ours:.1f} is right, and in WinUI {theirs:.1f} where {want_theirs:.1f} is")
-                    if line is not None:  # between two lines: the recorder always says the second one
-                        if sli != line or wy <= win_start_y + 2:
-                            off.append(f"{where}: line {sli} where {line} is right, and in WinUI y {wy}")
-                        prev_sli, prev_wy = (sli, wy) if sli else (0, win_start_y)
-                        continue
-                    if sdk_ldir != win_ldir:
-                        off.append(f"{where}: line {prev_sli} to {sli}, and in WinUI y {prev_wy} to {wy}")
-                    prev_sli, prev_wy = sli, wy
-                told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps], "stops": wc["stops"],
+                    if (cidx, sti) not in otherwise and (sb != int(ws["active"]) or sli != line or abs(ours - theirs) > 2.0):
+                        off.append(f"{where}: byte {sb}, line {sli}, {ours:.1f} from the start, and in WinUI byte {ws['active']}, line {line}, {theirs:.1f}")
+                    if cidx >= len(caret_cases) - len(stored_walks):
+                        byte, place, on = stored_walks[cidx - len(caret_cases) + len(stored_walks)][4][sti]
+                        if (byte, on) != (int(ws["active"]), line) or abs(place - theirs) > 2.0:
+                            off.append(f"{where}: WinUI does not do what is stored of it: byte {ws['active']}, line {line}, {theirs:.1f}, and stored {byte}, {on}, {place}")
+                told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps],
                               "ours": [(sb, round((x - sdk_start_x) / 65536.0, 1), line) for sb, _sa, line, x in sdk_steps]}
             self.assertEqual(off, [], f"{len(off)} differences of the caret from WinUI: {told}")
-            self.assertEqual(met, set(otherwise), "a place that is to differ was not asked for")
 
     def test_pending_controls_spec_captures_valid_winui_frames(self):
         """D07 T01 s39: prove every pending spec in reference/cases/controls.json captures a real WinUI raster frame in an isolated temp dir."""

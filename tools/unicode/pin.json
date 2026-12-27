@@ -54,6 +54,10 @@
       "sha256": "f1365a5173eee18e1f98b240cdc492e84a25f1ce7e0c9d1094eb29c41a22696a",
       "bytes": 113024
     },
+    "extracted/DerivedJoiningType.txt": {
+      "sha256": "6bd08b97da66b70ccfdab105a352de2984e02625239ec5695422c99b33d854f0",
+      "bytes": 40009
+    },
     "extracted/DerivedBidiClass.txt": {
       "sha256": "71ed943a49c58568d8d92e80ecc2ba2f06e62aee9c8ebb0e6e8bd2c3ed8b180e",
       "bytes": 171034

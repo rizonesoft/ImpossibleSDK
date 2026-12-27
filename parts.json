@@ -121,6 +121,7 @@
         "ui/scroller.c",
         "ui/selection_model.c",
         "ui/shadow.c",
+        "ui/shape_joining.c",
         "ui/states.c",
         "ui/template_data.c",
         "ui/text.c",

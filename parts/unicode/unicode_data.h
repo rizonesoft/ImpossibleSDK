@@ -126,6 +126,14 @@ typedef struct im_ucd_prop {
     uint16_t script;
 } im_ucd_prop;
 
+/* A run of codepoints of one Joining_Type: the first << 11 | (count - 1) << 3 | im_joining_type. */
+extern const uint32_t im_ucd_joining[532];
+extern const size_t im_ucd_joining_count;
+
+/* The runs of Default_Ignorable_Code_Point: first and last of each. */
+extern const uint32_t im_ucd_ignorable[17][2];
+extern const size_t im_ucd_ignorable_count;
+
 typedef struct im_ucd_pair {
     uint32_t cp;
     uint32_t val;

@@ -80,6 +80,25 @@ uint8_t im_unicode_ccc(uint32_t cp) {
     return prop_of(cp)->ccc;
 }
 
+im_joining_type im_unicode_joining_type(uint32_t cp) {
+    size_t lo = 0u, hi = im_ucd_joining_count;
+    while (lo < hi) { /* the last run that begins at cp or before it */
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (im_ucd_joining[mid] >> 11 <= cp) lo = mid + 1u;
+        else hi = mid;
+    }
+    if (lo == 0u) return IM_JOINING_NONE;
+    uint32_t run = im_ucd_joining[lo - 1u];
+    return cp - (run >> 11) <= (run >> 3 & 0xFFu) ? (im_joining_type)(run & 7u) : IM_JOINING_NONE;
+}
+
+bool im_unicode_default_ignorable(uint32_t cp) {
+    for (size_t i = 0u; i < im_ucd_ignorable_count && im_ucd_ignorable[i][0] <= cp; ++i) {
+        if (cp <= im_ucd_ignorable[i][1]) return true;
+    }
+    return false;
+}
+
 im_bidi_class im_unicode_bidi_class(uint32_t cp) {
     return (im_bidi_class)prop_of(cp)->bidi;
 }

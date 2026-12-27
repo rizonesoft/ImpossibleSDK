@@ -91,6 +91,10 @@ JAMO_T = [
 ]
 
 
+# Joining_Type values, in the order of im_joining_type.
+JOINING_ORDER = ["U", "L", "R", "D", "C", "T"]
+
+
 def load_pin(pin_path=PIN_PATH):
     return json.loads(Path(pin_path).read_text(encoding="utf-8"))
 
@@ -322,7 +326,24 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         mapping = [int(x, 16) for x in row[2].split()]
         cf_by_cp.setdefault(cp, {})[status] = mapping
 
-    # 15. extracted/DerivedName.txt
+    # 15. extracted/DerivedJoiningType.txt: runs of one type, at most 256 long, as (first, count, type); what is not named does not join
+    joining = []
+    for row in iter_ucd_rows(get("extracted/DerivedJoiningType.txt")):
+        lo, hi = parse_range(row[0])
+        kind = JOINING_ORDER.index(row[1])
+        if kind:
+            joining.extend((first, min(256, hi + 1 - first), kind) for first in range(lo, hi + 1, 256))
+    joining.sort()
+
+    # 16. DerivedCoreProperties.txt: runs of Default_Ignorable_Code_Point as (first, last)
+    ignorable = []
+    for lo, hi in sorted(parse_range(row[0]) for row in iter_ucd_rows(get("DerivedCoreProperties.txt")) if row[1] == "Default_Ignorable_Code_Point"):
+        if ignorable and ignorable[-1][1] + 1 == lo:
+            ignorable[-1] = (ignorable[-1][0], hi)
+        else:
+            ignorable.append((lo, hi))
+
+    # 17. extracted/DerivedName.txt
     algo_prefixes = []  # (lo, hi, prefix_str) for "PREFIX-*" rules
     explicit_names = []  # (cp, name_str)
     for row in iter_ucd_rows(get("extracted/DerivedName.txt")):
@@ -361,6 +382,8 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         "cf_by_cp": cf_by_cp,
         "upper": upper,
         "lower": lower,
+        "joining": joining,
+        "ignorable": ignorable,
         "algo_prefixes": algo_prefixes,
         "explicit_names": explicit_names,
     }
@@ -580,6 +603,14 @@ def render_files(pin, data):
         "    uint16_t script;",
         "} im_ucd_prop;",
         "",
+        "/* A run of codepoints of one Joining_Type: the first << 11 | (count - 1) << 3 | im_joining_type. */",
+        f"extern const uint32_t im_ucd_joining[{len(data['joining'])}];",
+        "extern const size_t im_ucd_joining_count;",
+        "",
+        "/* The runs of Default_Ignorable_Code_Point: first and last of each. */",
+        f"extern const uint32_t im_ucd_ignorable[{len(data['ignorable'])}][2];",
+        "extern const size_t im_ucd_ignorable_count;",
+        "",
         "typedef struct im_ucd_pair {",
         "    uint32_t cp;",
         "    uint32_t val;",
@@ -728,6 +759,15 @@ def render_files(pin, data):
             c_parts.append(f"    {{0x{first:04X}u, {delta}, {count}u, {step}u}},\n")
         c_parts.append("};\n")
         c_parts.append(f"const size_t im_ucd_{name}_run_count = {len(runs)}u;\n\n")
+
+    c_parts.append(f"const uint32_t im_ucd_joining[{len(data['joining'])}] = {{\n")
+    c_parts.append(format_array([first << 11 | count - 1 << 3 | kind for first, count, kind in data["joining"]], per_line=8, fmt=lambda v: f"0x{v:08X}u"))
+    c_parts.append("\n};\n")
+    c_parts.append(f"const size_t im_ucd_joining_count = {len(data['joining'])}u;\n\n")
+    c_parts.append(f"const uint32_t im_ucd_ignorable[{len(data['ignorable'])}][2] = {{\n")
+    c_parts.extend(f"    {{0x{lo:04X}u, 0x{hi:04X}u}},\n" for lo, hi in data["ignorable"])
+    c_parts.append("};\n")
+    c_parts.append(f"const size_t im_ucd_ignorable_count = {len(data['ignorable'])}u;\n\n")
 
     c_parts.append(f"const char *const im_ucd_algo_prefixes[{len(algo_prefix_strs)}] = {{\n")
     for s in algo_prefix_strs:

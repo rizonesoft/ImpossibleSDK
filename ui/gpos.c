@@ -329,6 +329,7 @@ struct gpos_ctx {
     uint32_t ops_executed;
     bool budget_exhausted;
     bool oom;
+    bool rtl; /* the text runs from right to left */
 };
 
 static bool consume_ops(gpos_ctx *ctx, size_t n) {
@@ -668,9 +669,16 @@ static bool apply_cursive_pos(gpos_ctx *ctx, size_t sub_off, size_t pos,
     if (!consume_op(ctx)) return false;
 
     /* Adjust horizontal advances so shifted exit of pos meets entry of pos2, and chain Y offset. */
-    ctx->work[pos].x_adv = sat_sub_i64(sat_add_i64(ex, ctx->work[pos].x_place), ctx->work[pos].nominal_adv);
-    ctx->work[pos2].x_place = sat_sub_i64(ctx->work[pos2].x_place, nx);
-    ctx->work[pos2].x_adv = sat_sub_i64(ctx->work[pos2].x_adv, nx);
+    if (ctx->rtl) {
+        int64_t back = sat_add_i64(ex, ctx->work[pos].x_place);
+        ctx->work[pos].x_adv = sat_sub_i64(ctx->work[pos].x_adv, back);
+        ctx->work[pos].x_place = sat_sub_i64(ctx->work[pos].x_place, back);
+        ctx->work[pos2].x_adv = sat_sub_i64(sat_add_i64(nx, ctx->work[pos2].x_place), ctx->work[pos2].nominal_adv);
+    } else {
+        ctx->work[pos].x_adv = sat_sub_i64(sat_add_i64(ex, ctx->work[pos].x_place), ctx->work[pos].nominal_adv);
+        ctx->work[pos2].x_place = sat_sub_i64(ctx->work[pos2].x_place, nx);
+        ctx->work[pos2].x_adv = sat_sub_i64(ctx->work[pos2].x_adv, nx);
+    }
     if (flag & 0x0001u) {
         /* RIGHT_TO_LEFT: first glyph aligns vertically to second glyph. */
         ctx->work[pos].attach_parent = (int32_t)pos2;
@@ -750,6 +758,8 @@ static bool apply_mark_to_base(gpos_ctx *ctx, size_t sub_off, size_t pos, size_t
     ctx->work[pos].attach_dx = sat_sub_i64(bax, max_x);
     ctx->work[pos].attach_dy = sat_sub_i64(bay, max_y);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
+    ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
     *out_adv = 1u;
     return true;
@@ -818,6 +828,8 @@ static bool apply_mark_to_ligature(gpos_ctx *ctx, size_t sub_off, size_t pos, si
     ctx->work[pos].attach_dx = sat_sub_i64(lax, max_x);
     ctx->work[pos].attach_dy = sat_sub_i64(lay, max_y);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
+    ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
     *out_adv = 1u;
     return true;
@@ -878,6 +890,8 @@ static bool apply_mark_to_mark(gpos_ctx *ctx, size_t sub_off, size_t pos,
     ctx->work[pos].attach_dx = sat_sub_i64(m2ax, m1ax);
     ctx->work[pos].attach_dy = sat_sub_i64(m2ay, m1ay);
     ctx->work[pos].attach_kind = GPOS_ATTACH_MARK;
+    ctx->work[pos].x_place = 0;   /* the anchor says where the mark goes: what moved it before does not count */
+    ctx->work[pos].y_place = 0;
     ctx->work[pos].is_attached_mark = true;
     *out_adv = 1u;
     return true;
@@ -1512,6 +1526,13 @@ static bool resolve_attachment(gpos_ctx *ctx, size_t idx, uint8_t *state, uint32
                     dx_pen = sat_sub_i64(dx_pen, sat_add_i64(ctx->work[k].nominal_adv, ctx->work[k].x_adv));
                 }
             }
+            /* Right to left the pen goes to the left by the advance of a glyph before the glyph is drawn there: between the
+               origins of the two stand the advances from the one after the first to the last, not from the first. */
+            if (ctx->rtl) {
+                dx_pen = sat_sub_i64(dx_pen, sat_add_i64(ctx->work[p].nominal_adv, ctx->work[p].x_adv));
+                dx_pen = sat_add_i64(dx_pen, sat_add_i64(ctx->work[idx].nominal_adv, ctx->work[idx].x_adv));
+                dx_pen = sat_sub_i64(0, dx_pen);
+            }
             x = sat_add_i64(sat_sub_i64(sat_add_i64(res_x[p], w->attach_dx), dx_pen), w->x_place);
             y = sat_add_i64(sat_add_i64(res_y[p], w->attach_dy), w->y_place);
         } else {
@@ -1705,7 +1726,7 @@ static void apply_legacy_kern(gpos_ctx *ctx) {
 
 bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
                    const im_opentype_feature *features, uint32_t feature_count,
-                   bool enable_kerning, im_fixed font_size_px, im_allocator alloc,
+                   bool enable_kerning, bool rtl, im_fixed font_size_px, im_allocator alloc,
                    const im_gsub_glyph *glyphs, size_t count,
                    im_gpos_pos *out_pos, uint32_t *out_ops, bool *out_budget_exhausted) {
     if (out_ops) *out_ops = 0u;
@@ -1738,6 +1759,7 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
     ctx.font = font;
     ctx.d = font->data;
     ctx.font_size_px = font_size_px;
+    ctx.rtl = rtl;
     ctx.alloc = alloc;
     ctx.glyphs = glyphs;
     ctx.work = work;
@@ -1859,6 +1881,13 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
         if (ctx.oom) {
             alloc.free(alloc.ctx, work, count * sizeof(gpos_work));
             return false;
+        }
+    }
+
+    /* A mark takes no room in text from right to left, whatever the font says: Tahoma's small Hamza is as wide as a letter. */
+    if (rtl && !ctx.budget_exhausted) {
+        for (size_t i = 0u; i < count; i++) {
+            if (im_gdef_glyph_class(font, glyphs[i].glyph_id) == IM_GDEF_CLASS_MARK) work[i].x_adv = -work[i].nominal_adv;
         }
     }
 

@@ -2242,14 +2242,13 @@ bool im_font_glyph_outline(const im_font *font, uint16_t glyph_id, im_fixed size
     return ok;
 }
 
-bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *font,
-                        uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px, uint32_t argb) {
-    if (!surface || !font || !font->data || glyph_id >= font->metrics.num_glyphs || size_px <= 0) return false;
-    if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
-    if (surface->glyphs) {
-        return im_glyph_cache_draw(surface->glyphs, surface, alloc, font, glyph_id, x, y, size_px, argb);
-    }
+static im_fixed moved(im_fixed x, im_fixed split, im_fixed wider, im_fixed dx) {
+    return sat_fx((int64_t)x + (x > split ? wider : 0) + dx);
+}
 
+/* Fill the outline of a glyph at a baseline origin. What lies right of split moves on by wider. */
+static bool draw_outline(im_surface *surface, im_allocator alloc, const im_font *font, uint16_t glyph_id,
+                         im_fixed x, im_fixed y, im_fixed size_px, im_fixed split, im_fixed wider, uint32_t argb) {
     int32_t cell_x = 0, cell_y = 0;
     uint8_t phase_x = 0u;
     bool snapped = im_glyph_snap_device_origin(surface->transform, x, y, &cell_x, &phase_x, &cell_y);
@@ -2263,19 +2262,19 @@ bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *
         for (uint32_t i = 0; i < path.count; ++i) {
             im_path_seg *s = &path.segs[i];
             if (s->cmd == IM_PATH_MOVE || s->cmd == IM_PATH_LINE) {
-                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->x1 = moved(s->x1, split, wider, dx);
                 s->y1 = sat_fx((int64_t)s->y1 + dy);
             } else if (s->cmd == IM_PATH_QUAD) {
-                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->x1 = moved(s->x1, split, wider, dx);
                 s->y1 = sat_fx((int64_t)s->y1 + dy);
-                s->x2 = sat_fx((int64_t)s->x2 + dx);
+                s->x2 = moved(s->x2, split, wider, dx);
                 s->y2 = sat_fx((int64_t)s->y2 + dy);
             } else if (s->cmd == IM_PATH_CUBIC) {
-                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->x1 = moved(s->x1, split, wider, dx);
                 s->y1 = sat_fx((int64_t)s->y1 + dy);
-                s->x2 = sat_fx((int64_t)s->x2 + dx);
+                s->x2 = moved(s->x2, split, wider, dx);
                 s->y2 = sat_fx((int64_t)s->y2 + dy);
-                s->x3 = sat_fx((int64_t)s->x3 + dx);
+                s->x3 = moved(s->x3, split, wider, dx);
                 s->y3 = sat_fx((int64_t)s->y3 + dy);
             }
         }
@@ -2288,4 +2287,26 @@ bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *
     }
     im_path_destroy(&path);
     return ok;
+}
+
+bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *font,
+                        uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px, uint32_t argb) {
+    if (!surface || !font || !font->data || glyph_id >= font->metrics.num_glyphs || size_px <= 0) return false;
+    if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    if (surface->glyphs) {
+        return im_glyph_cache_draw(surface->glyphs, surface, alloc, font, glyph_id, x, y, size_px, argb);
+    }
+
+    return draw_outline(surface, alloc, font, glyph_id, x, y, size_px, 0, 0, argb);
+}
+
+bool im_font_draw_glyph_wide(im_surface *surface, im_allocator alloc, const im_font *font, uint16_t glyph_id,
+                             im_fixed x, im_fixed y, im_fixed size_px, im_fixed width, uint32_t argb) {
+    if (!surface || !font || !font->data || size_px <= 0) return false;
+    if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    im_glyph_metrics m;
+    if (!im_font_glyph_metrics(font, glyph_id, &m)) return false;
+    im_fixed own = im_font_scale_units(font, (int32_t)m.advance_width, size_px);
+    if (width <= own) return im_font_draw_glyph(surface, alloc, font, glyph_id, x, y, size_px, argb);
+    return draw_outline(surface, alloc, font, glyph_id, x, y, size_px, own / 2, sat_fx((int64_t)width - own), argb);
 }

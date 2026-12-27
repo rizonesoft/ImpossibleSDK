@@ -49,6 +49,7 @@ typedef struct im_gsub_glyph {
     uint32_t byte_len;            /* UTF-8 byte length of the source cluster covered by this glyph */
     uint32_t run_index;           /* caller-preserved run index */
     uint32_t flags;               /* caller-preserved flags (e.g. space marker) */
+    uint32_t forms;               /* the form of a joined letter (IM_FORM_* of shape_joining.h), 0 when it does not join */
 } im_gsub_glyph;
 
 /* Allocator-owned glyph stream mutated in place by im_gsub_shape. */
@@ -75,6 +76,9 @@ uint32_t im_gsub_detect_script(uint32_t codepoint);
 
 /* Execute OpenType GSUB lookups for (script_tag, lang_tag) with default features
    (ccmp, locl, rvrn, rlig, rclt, liga, clig, calt) and caller overrides on buf in ascending LookupList order.
+   When a glyph of buf has a form, the text is of a joined script: the lookups run in the order OpenType gives such a script
+   (rvrn, then ccmp and locl, then isol, fina, fin2, fin3, medi, med2 and init, each only at the letters of that form, then
+   rlig, then rclt and calt, then the rest with mset), and in ascending LookupList order within each step.
    Returns true when shaping succeeds (including fonts without GSUB or deterministic cap exhaustion, which
    atomically restores buf to its original input glyphs with buf->budget_exhausted = true); returns false
    only on invalid arguments or allocator failure (leaving buf untouched on OOM). */

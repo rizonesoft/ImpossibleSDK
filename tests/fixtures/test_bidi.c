@@ -752,10 +752,10 @@ static bool test_caret_and_selection_bidi(const im_font *f) {
         return fail("RTL midpoint hit_test halves wrong");
     }
 
-    /* Right goes on in the text, letter by letter, and Left comes back over the same places, as in WinUI: the caret stands where its letter begins, so it
-       leaps over the Hebrew and comes back through it. */
+    /* Right goes on in the text, letter by letter, and Left comes back over the same places, as in WinUI: where the two directions meet the caret stays
+       beside the Latin letter, and it goes through the Hebrew from its right. */
     static const uint32_t bytes[5] = { 0u, 1u, 2u, 4u, 6u };
-    static const int32_t at[5] = { 0, 12, 48, 36, 48 };
+    static const int32_t at[5] = { 0, 12, 24, 36, 48 };
     im_caret_nav nav;
     im_caret_nav_init(&nav, (im_caret_pos){ 0u, IM_CARET_LEADING });
     for (int k = 0; k < 10; ++k) {

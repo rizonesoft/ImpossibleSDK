@@ -1137,6 +1137,7 @@ static bool menu_text(const im_menu_options *o, im_surface *s, im_rect logical_r
             g->x_offset = scale_dip(g->x_offset, s->scale);
             g->y_offset = scale_dip(g->y_offset, s->scale);
             g->advance = scale_dip(g->advance, s->scale);
+            g->stretch = scale_dip(g->stretch, s->scale);
         }
     }
     bool ok = im_layer_push_clip_rect(s->layers, clip);
