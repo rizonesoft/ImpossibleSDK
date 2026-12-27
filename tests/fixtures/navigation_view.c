@@ -206,7 +206,15 @@ static void say_all(bool used, bool done) {
         if (brief && !im_nav_rows_seen(&nav, l, &from, &to)) continue;
         for (int32_t r = from; r <= to; r++) {
             const im_nav_item *it = &nav.items[nav.lists[l].rows[r]];
-            const im_nav_item_parts q = im_nav_row_parts(&nav, l, r);
+            im_nav_item_parts q = im_nav_row_parts(&nav, l, r);
+            if (it->kind == IM_NAV_HEADER && it->text) { /* its text, as wide as it is drawn, and not the room that it has */
+                im_para_run run;
+                im_para_style style;
+                int64_t wide = 0, high = 0;
+                im_nav_text_style(&nav, true, &run, &style, it->text);
+                if (!im_paragraph_measure(nav.alloc, it->text, run.byte_end, &run, 1, &style, &wide, &high)) return;
+                if (q.text.right - q.text.left > wide) q.text.right = q.text.left + (im_fixed)wide;
+            }
             printf("%s\"%u\": {\"list\": %d, \"expanded\": %d, ", first ? "" : ", ", it->id, l, it->expanded);
             first = false;
             say_rect("row", q.row), say_rect("plate", q.plate), say_rect("mark", q.mark), say_rect("icon", q.icon), say_rect("text", q.text), say_rect("chevron", q.chevron), say_rect("badge", q.badge);

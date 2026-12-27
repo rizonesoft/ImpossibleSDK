@@ -652,6 +652,27 @@ class Keys(Navigation):
         self.assertTrue(view.key("Right"))
         self.assertEqual(view.focused(), inside[-1])
 
+    def test_an_entry_that_the_program_chooses_in_the_rest_stays_there_until_the_room_changes(self):
+        """As in WinUI: the mark of the entry before it shrinks to its left end, the page comes from the left, and the way back is the other way round."""
+        view = self.view("overflow none")
+        view("place", *AT, 500, 300)
+        view("choose", view.n("Item1"))
+        view("time", 700)
+        shown = [name for name, one in ((view.names[int(k)], one) for k, one in view.is_["items"].items()) if one["list"] == 0]
+        self.assertNotIn("Item8", shown)
+        view.events = []
+        view("choose", view.n("Item8"))
+        self.assertEqual([(kind, view.names[of], trace.WAYS[way]) for kind, of, _was, way, *_ in view.events], [("SelectionChanged", "Item8", "FromLeft")])
+        self.assertEqual(view.chosen(), "Item8")
+        view("time", 700)
+        self.assertEqual([view.names[int(k)] for k, one in view.is_["items"].items() if one["list"] == 0], shown, "the row stands as it stood")
+        view.events = []
+        view("choose", view.n("Item1"))
+        self.assertEqual([(kind, view.names[of], trace.WAYS[way]) for kind, of, _was, way, *_ in view.events], [("SelectionChanged", "Item1", "FromRight")])
+        view("choose", view.n("Item8"))
+        view("place", *AT, 490, 300)
+        self.assertEqual(view.is_["items"][str(view.n("Item8"))]["list"], 0, "another room is measured, and the chosen entry gets its place in it")
+
 
 class Memory(Navigation):
     """When memory runs out a call changes nothing, or does all of it and a screen reader gets the rest with the next step. Each allocation fails in

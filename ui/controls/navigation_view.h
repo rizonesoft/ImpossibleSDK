@@ -219,6 +219,9 @@ struct im_navigation_view {
     bool begun;                /* the first layout is done */
     int32_t chosen;            /* or -1 */
     int32_t pinned;            /* the entry at the top that came from behind the button, or -1 */
+    bool behind;               /* the program chose an entry behind the button, and nothing has been measured since */
+    bool lone;                 /* one of two entries stands behind the button, so the mark of the other goes or comes by itself */
+    im_fixed top_room;         /* that the entries at the top had */
     int32_t flyout;            /* whose entries the flyout has; or IM_NAV_NO_FLYOUT, or IM_NAV_REST for those that have no room at the top */
     im_nav_motion moving;      /* the pane */
     im_fixed from_w;           /* how much of it was seen when that began */

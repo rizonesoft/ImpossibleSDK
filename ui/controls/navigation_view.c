@@ -403,14 +403,17 @@ static void fit_top(im_navigation_view *ctl, im_fixed room) {
     if (all <= room) {
         for (int32_t i = 0; i < foot; i = ctl->items[i].end) ctl->items[i].shut = false;
         ctl->pinned = -1;
+        ctl->behind = false;
         return;
     }
+    if (room != ctl->top_room) ctl->behind = false;
+    ctl->top_room = room;
     room -= ctl->sizes.more_w; /* the button */
     if (ctl->pinned >= foot || (ctl->pinned != chosen && kept > room) || (ctl->pinned >= 0 && top_width(ctl, ctl->pinned) > room)) ctl->pinned = -1;
     for (int pass = 0; pass < 2; pass++) {
         const im_fixed own = ctl->pinned >= 0 ? top_width(ctl, ctl->pinned) : 0;
         int64_t sum = own;
-        bool full = false, in_sight = chosen < 0 || chosen >= foot || chosen == ctl->pinned;
+        bool full = false, in_sight = ctl->behind || chosen < 0 || chosen >= foot || chosen == ctl->pinned;
         for (int32_t i = 0; i < foot; i = ctl->items[i].end) {
             if (i != ctl->pinned && !full) {
                 full = sum + top_width(ctl, i) > room && (i > 0 || ctl->pinned >= 0); /* the first one is always there */
@@ -872,6 +875,9 @@ static bool adapt(im_navigation_view *ctl, uint32_t now_ms) {
 
 /* ---- the choice ---- */
 
+/* Where an entry stands at the top: one behind the button stands before all others, as in WinUI, where it has no place in the row. */
+static int32_t stands_at(const im_navigation_view *ctl, int32_t root) { return ctl->items[root].shut ? -1 : root; }
+
 /* GetRecommendedTransitionDirection: only at the top the page comes from the side where the entry stands. */
 static im_nav_way way_to(const im_navigation_view *ctl, int32_t i) {
     int list;
@@ -880,12 +886,14 @@ static im_nav_way way_to(const im_navigation_view *ctl, int32_t i) {
     if (!im_nav_top(ctl)) return IM_NAV_WAY_ENTRANCE;
     if (im_nav_where(ctl, is, &list, &row) && list == IM_NAV_FLYOUT) return IM_NAV_WAY_FROM_RIGHT;
     if (was < 0) return IM_NAV_WAY_ENTRANCE;
-    return was == is ? (ctl->chosen == i ? IM_NAV_WAY_ENTRANCE : IM_NAV_WAY_FROM_RIGHT) : is > was ? IM_NAV_WAY_FROM_RIGHT : IM_NAV_WAY_FROM_LEFT;
+    return was == is ? (ctl->chosen == i ? IM_NAV_WAY_ENTRANCE : IM_NAV_WAY_FROM_RIGHT) : stands_at(ctl, is) > stands_at(ctl, was) ? IM_NAV_WAY_FROM_RIGHT : IM_NAV_WAY_FROM_LEFT;
 }
 
 static bool choose(im_navigation_view *ctl, int32_t i, im_nav_way way, uint32_t now_ms) {
     if (i == ctl->chosen) return true;
     im_nav_event event = {.kind = IM_NAV_CHOSEN, .id = i < 0 ? 0 : ctl->items[i].id, .before = im_navigation_view_chosen(ctl), .way = way, .display = ctl->display};
+    const int32_t was = im_nav_root(ctl, ctl->chosen), is = im_nav_root(ctl, i);
+    ctl->lone = im_nav_top(ctl) && was >= 0 && is >= 0 && (ctl->items[was].shut || ctl->items[is].shut);
     ctl->turn++;
     ctl->chosen = i;
     if (im_nav_top(ctl)) ctl->stale = true;
@@ -931,6 +939,7 @@ static bool invoke(im_navigation_view *ctl, int32_t i, uint32_t now_ms) {
     i = im_nav_find(ctl, id);
     if (turn != ctl->turn || !usable(ctl, i)) return true; /* the listener has done something else with it, and that stands */
     const bool chooses = !ctl->items[i].not_chosen;
+    if (chooses) ctl->behind = false;
     if (chooses && !choose(ctl, i, event.way, now_ms)) return false;
     i = im_nav_find(ctl, id);
     if (i < 0 || (chooses && ctl->chosen != i)) return true;
@@ -995,9 +1004,10 @@ static void follow_mark(im_navigation_view *ctl, uint32_t now_ms) {
         ctl->plate_was = ctl->plate;
         ctl->mark_was_list = ctl->mark_list;
         ctl->mark_was_down = ctl->mark_down;
-        ctl->marking = (im_nav_motion){.start_ms = now_ms, .ms = 600u, .on = !ctl->reduced_motion && !empty(ctl->mark) && !empty(now)};
+        ctl->marking = (im_nav_motion){.start_ms = now_ms, .ms = 600u, .on = !ctl->reduced_motion && (ctl->lone ? !empty(ctl->mark) || !empty(now) : !empty(ctl->mark) && !empty(now))};
         ctl->mark_id = id;
     }
+    ctl->lone = false;
     ctl->mark = now;
     ctl->plate = plate;
     ctl->mark_list = list;
@@ -1026,7 +1036,7 @@ bool im_nav_mark_at(const im_navigation_view *ctl, int list, bool leaves, uint32
         const bool line = own_list == IM_NAV_FLYOUT || other_list == IM_NAV_FLYOUT ? own_list == other_list && own.left == other.left : im_nav_top(ctl) || own.left == other.left;
         im_fixed *low = wide ? &own.left : &own.top, *high = wide ? &own.right : &own.bottom;
         const im_fixed there = wide ? other.left : other.top + held((leaves ? ctl->mark_down : ctl->mark_was_down) - im_nav_offset(ctl, other_list), -SIDE_MOST, SIDE_MOST), size = *high - *low;
-        if (line) {
+        if (line && !empty(other)) {
             const im_fixed from = leaves ? 0 : there - *low, to = leaves ? there - *low : 0, far = from < to ? to - from : from - to;
             const im_fixed most = (im_fixed)((int64_t)far * IM_ONE / size) + IM_ONE;
             const im_fixed scale = gone < half ? curved(IM_ONE, most, 0, gone, half) : curved(most, IM_ONE, 1, gone - half, ctl->marking.ms - half);
@@ -1037,7 +1047,7 @@ bool im_nav_mark_at(const im_navigation_view *ctl, int list, bool leaves, uint32
         } else {
             const im_fixed scale = curved(leaves ? IM_ONE : 0, leaves ? 0 : IM_ONE, 2, gone, ctl->marking.ms), left = (im_fixed)((int64_t)size * scale / IM_ONE);
             const bool below = leaves ? there > *low : there < *low; /* the other one stands there */
-            if (wide) *low += (size - left) / 2;
+            if (wide) *low += empty(other) ? 0 : (size - left) / 2; /* what stands behind the button has no mark, and this one goes and comes by itself */
             else if (below == leaves) *low = *high - left;
             *high = *low + left;
         }
@@ -1693,6 +1703,7 @@ bool im_navigation_view_set_entries(im_navigation_view *ctl, const im_nav_entry 
     if (focus && !usable(ctl, ctl->focus_item)) ctl->focus_item = heir(ctl, was, were, had);
     ctl->pane_item = im_nav_find(ctl, pane);
     ctl->pinned = -1;
+    ctl->behind = false;
     ctl->pressed = ctl->pressed == IM_NAV_PART_ITEM ? IM_NAV_PART_NONE : ctl->pressed;
     ctl->pressed_item = -1;
     ctl->stale = true;
@@ -1731,6 +1742,7 @@ void im_navigation_view_set_pane(im_navigation_view *ctl, im_nav_pane pane, uint
     if (pane == IM_NAV_PANE_TOP && !close_pane(ctl, true, now_ms)) return;
     ctl->pane = pane;
     ctl->pinned = -1;
+    ctl->behind = false;
     if (pane != IM_NAV_PANE_TOP) for (int32_t i = 0; i < ctl->count; i++) ctl->items[i].shut = false;
     ctl->stale = true;
     ctl->kept_shut = false;
@@ -1799,6 +1811,7 @@ bool im_navigation_view_choose(im_navigation_view *ctl, uint32_t id, uint32_t no
     const int32_t i = im_nav_find(ctl, id);
     if ((id && i < 0) || (i >= 0 && (ctl->items[i].kind != IM_NAV_ITEM || (i == ctl->count - 1 && !ctl->settings)))) return false;
     if (i == ctl->chosen) return true;
+    ctl->behind = im_nav_top(ctl) && i >= 0 && ctl->items[im_nav_root(ctl, i)].shut; /* it stays there until the room or the entries change */
     if (!choose(ctl, i, i < 0 ? IM_NAV_WAY_ENTRANCE : way_to(ctl, i), now_ms)) return true;
     const int32_t is = im_nav_find(ctl, id);
     if (is >= 0 && is == ctl->chosen && !im_nav_parent(ctl, is) && im_nav_over(ctl) && !close_pane(ctl, true, now_ms)) return true;

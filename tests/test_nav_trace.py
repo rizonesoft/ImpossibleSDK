@@ -379,9 +379,15 @@ def place(r):
     return " ".join(f"{round(n, 2):g}" for n in r)
 
 
+# How much wider "Places" is in the semibold face, which draws our headers. The recorder's page gave its header the file of the regular one, 38.08 wide, and
+# DirectWrite made that bold itself: each of the six letters is 1/75 of the 14 units of the font wider then, 39.2 together, against 39.74 of the real face.
+BOLDER = 39.74 - (38.08 + 6 * 14 / 75)
+
+
 def agrees(name, own, real, far=.02):
     """Whether two descriptions of one thing are the same. WinUI rounds the places of texts to whole units, and an icon is as wide there as its
-    letter: ours stands in the middle of the same 16 units."""
+    letter: ours stands in the middle of the same 16 units. "child-selected" is a property that WinUI leaves on at each entry that was ever chosen, and
+    nothing of it is seen."""
     if name == "ShadowCaster" and real and real.endswith("opacity 0"):  # it throws no shadow, and stands where it was
         real = "away"
     if own == real or (own or "away") == "away" and (real or "away") == "away":
@@ -400,6 +406,8 @@ def agrees(name, own, real, far=.02):
             return False
         room = 1
     if part == "HeaderText":
+        if abs(float(p[2]) - float(q[2]) - BOLDER) > .02:
+            return False
         p[2] = q[2]
     return all(a == b or a[0] in "-.0123456789" and abs(float(a) - float(b)) <= room for a, b in zip(p, q))
 
@@ -455,7 +463,7 @@ MEANT = [
     ("modes", (5, 9), ".*", ".*", "the header is as wide at the top as its text from the start; WinUI holds 72 units until it is measured again"),
     ("modes", (10, 10), ".*", ".*", "a closed list is as wide as the pane that holds it; WinUI leaves the entries at 48 of 60 units"),
     (".*", None, "Page|ContentRoot", r"0 4[89] [123]\d0 \d+", "the page is as wide as the view, and not 320 at least with its end cut off"),
-    ("keys Top", (19, 99), ".*", ".*", "the chosen entry always comes out of the list of the rest when it has room at the top, chosen by the program too. All that the keys do afterwards follows from it: tests/test_control_navigation_view.py has it"),
+    ("keys Top", (44, 46), "focus", "Home", "Alt and Left is the way back and moves the focus nowhere, as in a pane at the left; WinUI takes the Left of it at the top"),
     ("keys minimal", (10, 11), ".*", ".*", "Escape closes the pane from the search box too, which keeps it for itself in WinUI"),
     ("keys in a top list", (6, 8), ".*", ".*", "an entry that is wider than all of the room stays in the list of the rest, where WinUI pushes the settings out of the view"),
     ("overflow Item6", (11, 15), "(Item1|Item6|SettingsItem|TopNavOverflowButton|TopNavMenuItemsHost|TopFooterMenuItemsHost|ContentGrid).*", ".*", "the same"),
@@ -463,7 +471,6 @@ MEANT = [
     ("overflow .*", (32, 34), "focus", "TopNavOverflowButton", "the focus goes to what is nearest when an entry is taken away"),
     ("moves out of the rest at the Top", (3, 4), "TopNavOverflowButton", "459 4 40 40", "an entry is left in the list of the rest, so its button stays; WinUI shows none until it measures again"),
     ("moves out of the rest at the Top", (3, 3), "focus", "Plain", "the entry that was chosen in the list of the rest has the focus at the top, and not another one"),
-    ("moves Top", (4, 9), "EVENTS|(Off|Plain|TopNavOverflowButton|TopNavMenuItemsHost).*", ".*", "an entry that the program chooses comes out of the list of the rest, and its page from the side where it stands"),
     ("mouse Left", (8, 9), "focus", "Mail", "a list that closes over the focus gives it to the entry it hangs from, and not to the next one"),
     ("mouse Left", (10, 11), "focus", "Mail", "an entry that is off takes the focus from nobody"),
     ("mouse LeftCompact", (9, 13), "focus", "Mail|Home", "a pane that closes leaves the focus at the entry when that can still be seen, and not at the button"),
@@ -511,13 +518,7 @@ def outline(node, depth=0):
 # How long the recorder had filmed before something began to move: the same for all pictures of a film.
 BEGAN = {("moves Left", 3): 74, ("moves Left", 4): 80, ("moves Left", 5): 74, ("moves Left", 6): 70, ("moves Left", 7): 78, ("moves Left", 8): 72, ("moves Left", 10): 60, ("moves Left", 12): 74,
          ("moves Left", 13): 60, ("moves the pane", 1): 116, ("moves the pane", 2): 92, ("moves the pane", 4): 106, ("moves the pane", 5): 76, ("moves the pane", 7): 80, ("moves the pane", 8): 80,
-         ("moves Top", 2): 74, ("moves Top", 3): 94, ("moves Top", 6): 66, ("moves Top", 7): 74, ("moves out of the rest at the Top", 3): 304, ("moves out of the rest at the Top", 4): 300, ("moves the items", 1): 60, ("moves the items", 2): 60}
-# An entry in the list of the rest that the program chooses stays there in WinUI: the mark shrinks where it is, and grows there again on the way back. Ours comes
-# out of it, as one that the user chooses does in both, and the mark goes to it by the law of WinUI's own way between two entries, which the films of
-# "moves out of the rest at the Top" show. So for these two movements the ends of our mark stand here, every 48 ms from the choice on.
-OWN_WAY = {
-    ("moves Top", 4): [(83, 99), (83, 108), (83, 120), (83, 134), (84, 134), (323, 396), (327, 397), (355, 397), (368, 397), (375, 397), (379, 397), (380, 397), (381, 397), (381, 397), (381, 397)],
-    ("moves Top", 5): [(381, 397), (372, 397), (360, 397), (336, 397), (323, 396), (84, 134), (83, 134), (83, 125), (83, 112), (83, 105), (83, 101), (83, 100), (83, 99), (83, 99), (83, 99)]}
+         ("moves Top", 2): 74, ("moves Top", 3): 94, ("moves Top", 4): 70, ("moves Top", 5): 94, ("moves Top", 6): 66, ("moves Top", 7): 74, ("moves out of the rest at the Top", 3): 304, ("moves out of the rest at the Top", 4): 300, ("moves the items", 1): 60, ("moves the items", 2): 60}
 FRAME, STEP = 16, 4  # a picture of the recorder is as old as one frame of its display at most, in ms
 # How long each film is, in ms. The recorder looked every ms and kept what was new: while there is nothing new, all stood still. Its display had a picture
 # each 48 ms, so what stands longer than two of them is looked at every 48 ms too, or closer when that is not enough.
@@ -711,28 +712,6 @@ class NavigationTraceTests(unittest.TestCase):
                 self.assertEqual(outline(own), outline(step["more"]), f"{case['name']}, step {number}: {step['what']}")
             self.assertEqual(view.close(), 0)
 
-    def our_own_way(self, view, what, film, want, file):
-        """A movement that is another one than in the film: where it is at each instant, and that the film is still another one."""
-        theirs = [mark_ends([int(color, 16) for count, color in frame["runs"] for _ in range(count)]) for frame in film["frames"]]
-        self.assertGreaterEqual(len(theirs), 10, what)
-        self.assertLessEqual(max(max(ends, default=0) for ends in theirs), 99, f"{what}: the mark of WinUI stays at its entry")
-        plain, own = view.wait, []
-
-        def wait(ms):
-            if ms != 750:
-                return plain(ms)
-            for _ in want:
-                file.unlink(missing_ok=True)
-                self.assertTrue(view("film", file, AT[0] + film["x"], AT[1] + film["y"], film["width"], film["height"])["done"])
-                own.append(tuple(mark_ends([p & 0xffffff for p in memoryview(file.read_bytes()).cast("I")])))
-                plain(STILL)
-            plain(max(750 - STILL * len(want), 1))
-        view.wait = wait
-        view.do(what)
-        view.wait = plain
-        self.assertEqual([len(ends) for ends in own], [2] * len(want), what)
-        self.assertLessEqual(max(abs(a - b) for one, there in zip(own, want) for a, b in zip(one, there)), 1, (what, own))
-
     def test_what_moves_is_where_it_was_in_the_films(self):
         """The mark of the chosen entry, the pane with its shadow, the page and the entries, at each instant that the recorder saw."""
         seen = set()
@@ -749,9 +728,6 @@ class NavigationTraceTests(unittest.TestCase):
                         view.do(step["what"])
                         continue
                     seen.add(key)
-                    if key in OWN_WAY:
-                        self.our_own_way(view, step["what"], film, OWN_WAY[key], file)
-                        continue
                     at_all = instants(film, BEGAN[key], FILMED.get(case["name"], (800,) * 99)[n])
                     self.assertGreaterEqual(len(at_all), 10, key)
                     shots = [(i, when + d) for i, (_, when) in enumerate(at_all) for d in range(-FRAME, FRAME + 1, STEP)]
@@ -793,7 +769,7 @@ class NavigationTraceTests(unittest.TestCase):
                         with self.subTest(case=case["name"], step=step["what"], ms=when + BEGAN[key]):
                             self.assertLessEqual(far, 2)
                 self.assertEqual(view.close(), 0)
-        self.assertEqual(seen, set(BEGAN) | set(OWN_WAY), "every film of the recording")
+        self.assertEqual(seen, set(BEGAN), "every film of the recording")
 
 
 if __name__ == "__main__":
