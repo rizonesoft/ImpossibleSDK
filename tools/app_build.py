@@ -15,6 +15,7 @@ built, and says the commands to give instead. A run that has to keep one place f
 and there all of it runs at once.
 """
 import argparse
+import ast
 import atexit
 import contextlib
 import fnmatch
@@ -643,16 +644,22 @@ def _knows(sdk, option):
     return f'"{option}"' in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
 
 
+def _has_code(begins):
+    """Whether the __init__.py of a test package holds more than its description."""
+    try:
+        return any(not (isinstance(step, ast.Expr) and isinstance(step.value, ast.Constant)) for step in ast.parse(begins.read_bytes()).body)
+    except (SyntaxError, ValueError):
+        return True  # its part shows what is wrong with it
+
+
 def test_files(program):
     """All test files that a whole run finds, those in packages too, as paths from the folder of the tests."""
     tests, found = program / "tests", []
     for folder, inner, names in os.walk(tests):
         inner[:] = [name for name in inner if (Path(folder) / name / "__init__.py").is_file()]
         begins = Path(folder) / "__init__.py"
-        own = begins.read_text(encoding="utf-8") if folder != str(tests) else ""
-        if "unittest" in own or "load_tests" in own:  # tests of the package itself, or its own word on which of its tests there are
-            found.append(begins.relative_to(tests).as_posix())
-        if "load_tests" in own:
+        if folder != str(tests) and _has_code(begins):
+            found.append(begins.relative_to(tests).as_posix())  # one part with all below it: only unittest itself knows which tests such a package says that it has
             inner.clear()
             continue
         # As unittest's own discovery picks them: a name that can be imported, by a pattern that knows no capitals on Windows.
@@ -677,7 +684,9 @@ def run_test_file(program, out, sdk, name):
     env = {**env, **run, **{key: value for key, value in os.environ.items() if key in run}}
     # By its own name and not by a pattern, which would take each file of that name in every package.
     begin = "import sys, unittest; sys.path.insert(0, sys.argv.pop(1)); unittest.main(module=None)"
-    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), name[:-3].removesuffix("/__init__").replace("/", "."), "-v"]
+    package = name.endswith("/__init__.py")
+    what = ["discover", "-s", str((program / "tests" / name).parent), "-t", str(program / "tests")] if package else [name[:-3].replace("/", ".")]
+    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), *what, "-v"]
     if os.name == "nt" and private_desktop.should_use_private_desktop(env):
         return private_desktop.run(command, env=env, timeout=None).returncode
     return subprocess.run(command, env=env).returncode

@@ -121,7 +121,7 @@ class Queue(unittest.TestCase):
         program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_1.py", "data/test_not_a_package.py", "helper.py", "test-not-a-name.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "says/test_3.py")
         (program / "tests/own/__init__.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
         (program / "tests/says/__init__.py").write_text("def load_tests(loader, tests, pattern):\n    return tests\n", encoding="utf-8")
-        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "testOrders.py", "test_1.py"])
+        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "own/__init__.py", "says/__init__.py", "testOrders.py", "test_1.py"])
         with mock.patch.object(app_build.fnmatch, "fnmatch", lambda name, pattern: name.lower().startswith("test")):  # as Windows compares names
             (program / "tests/TestBig.PY").write_text("", encoding="utf-8")
             self.assertIn("TestBig.PY", app_build.test_files(program))
@@ -135,6 +135,44 @@ class Queue(unittest.TestCase):
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 0)
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "own/__init__.py"), 0)
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "test_1.py"), app_build.NO_TESTS if sys.version_info >= (3, 12) else 0)  # and not the one of its name in the package
+
+    def test_a_package_with_code_of_its_own_is_one_part_as_unittest_finds_it(self):
+        """The parts together run each test once that unittest's own discovery runs, however a package comes to its tests."""
+        case = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n"
+        packages = {
+            "comment": '"""No load_tests hook here, and no unittest."""\n# load_tests\n',
+            "shares": "from shared import SharedCase\nclass T(SharedCase):\n    pass\n",
+            "named": "import shared\nT = shared.SharedCase\n",
+            "star": "from hooks import *\n",
+            "maybe": "import os\nif os.name == 'none':\n    def load_tests(loader, tests, pattern):\n        return tests\n",
+            "nothing": "load_tests = None\n",
+            "adds": "import os\ndef load_tests(loader, tests, pattern):\n    assert pattern == 'test*.py', pattern\n    tests.addTests(loader.discover(os.path.dirname(__file__), pattern))\n    return tests\n",
+        }
+        program = self.program("test_0.py", "shared.py", "hooks.py", *(f"{name}/{file}" for name in packages for file in ("__init__.py", "test_1.py")))
+        tests = program / "tests"
+        (tests / "shared.py").write_text(case.replace("class T", "class SharedCase"), encoding="utf-8")
+        (tests / "hooks.py").write_text("def load_tests(loader, tests, pattern):\n    return tests\n", encoding="utf-8")
+        for path in (tests / "test_0.py", *tests.glob("*/test_1.py")):
+            path.write_text(case, encoding="utf-8")
+        for name, text in packages.items():
+            (tests / name / "__init__.py").write_text(text, encoding="utf-8")
+        parts = app_build.test_files(program)
+        self.assertEqual(parts, sorted(["test_0.py", "comment/test_1.py", *(f"{name}/__init__.py" for name in packages if name != "comment")]))
+        seen, run = [], subprocess.run
+        with mock.patch.object(app_build, "test_environment", lambda out, sdk: (dict(os.environ), False)), \
+                mock.patch.object(app_build.subprocess, "run", lambda *a, **k: seen.append(run(*a, **k, stderr=subprocess.PIPE, text=True)) or seen[-1]):
+            for part in parts:
+                self.assertIn(app_build.run_test_file(program, self.queue.parent, ROOT, part), (0, app_build.NO_TESTS), part)
+
+        def ran(said):
+            return sorted(re.findall(r"^test_\w+ \(([\w.]+)\)", said, re.M))
+        whole = run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests), "-t", str(tests), "-v"], stderr=subprocess.PIPE, text=True)
+        self.assertEqual(whole.returncode, 0, whole.stderr)
+        self.assertEqual(sorted(name for one in seen for name in ran(one.stderr)), ran(whole.stderr))
+        self.assertGreater(len(ran(whole.stderr)), 8)
+        (tests / "broken").mkdir()
+        (tests / "broken/__init__.py").write_text("class (:\n", encoding="utf-8")
+        self.assertIn("broken/__init__.py", app_build.test_files(program))
 
     def test_a_test_file_that_fails_stops_no_other(self):
         program = self.program("test_1.py", "test_2.py", "test_3.py")
