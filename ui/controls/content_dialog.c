@@ -28,6 +28,15 @@ static im_peer_result invoke(im_peer_tree *tree, im_peer_id peer, void *ctx) {
     return IM_PEER_ERR_REMOVED;
 }
 
+/* Whether its window and each button that it has are still in the tree: whoever hears of one may take another away. */
+static bool stands_whole(const im_content_dialog *d, im_peer_tree *tree) {
+    for (unsigned i=0;i<3;++i) {
+        const char *label=d->options.buttons[i].label;
+        if (label && *label && !im_peer_is_alive(tree,d->actions[i])) return false;
+    }
+    return im_peer_is_alive(tree,d->peer);
+}
+
 bool im_content_dialog_create_peer(im_content_dialog *d) {
     if (!d || !d->owner || !d->tree || !d->peer) return false;
     im_peer_tree *tree=d->tree;
@@ -54,10 +63,9 @@ bool im_content_dialog_create_peer(im_content_dialog *d) {
         size_t n=access_key_utf8(d->options.buttons[i].access_key,encoded);
         if (n && (im_peer_set_access_key(tree,child,encoded,n)!=IM_PEER_OK || generation!=d->generation)) return false;
     }
-    if (d->focus>=IM_DIALOG_CONTENT) return true;
-    const im_peer_id window=d->peer, first=d->actions[d->focus];
-    /* Whoever hears of the focus may end the dialog, or take the window or the button away. */
-    return im_peer_set_focus(tree,first)==IM_PEER_OK && generation==d->generation && im_peer_is_alive(tree,window) && im_peer_is_alive(tree,first);
+    /* Whoever hears of the focus may end the dialog, or take a part of it away. */
+    if (d->focus<IM_DIALOG_CONTENT && (im_peer_set_focus(tree,d->actions[d->focus])!=IM_PEER_OK || generation!=d->generation)) return false;
+    return stands_whole(d,tree);
 }
 
 static im_fixed clamp(int64_t value, im_fixed low, im_fixed high) {

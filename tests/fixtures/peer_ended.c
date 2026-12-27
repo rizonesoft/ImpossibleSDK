@@ -459,7 +459,7 @@ static im_host_result host_close(void *ctx, im_host_popup_handle handle) {
     return IM_HOST_OK;
 }
 
-typedef enum way { CLOSE, ALL, PEER, WHOLE } way;
+typedef enum way { CLOSE, ALL, PEER, WHOLE, OTHER } way; /* OTHER: a button that was told of before */
 static struct { int left, heard; way how; im_content_dialog *dialog; int opened, closed; bool press; } shown;
 static void heard_shown(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
     (void)ctx;
@@ -473,6 +473,14 @@ static void heard_shown(im_peer_tree *tree, const im_peer_event *ev, void *ctx) 
     if (shown.how == ALL) im_popup_manager_destroy(&manager);
     else if (shown.how == PEER) (void)im_peer_remove(tree, ev->kind == IM_PEER_EVENT_STRUCTURE_CHILD_ADDED ? ev->related_peer : ev->peer);
     else if (shown.how == WHOLE) im_peer_tree_destroy(tree);
+    else if (shown.how == OTHER) {
+        for (int i = 2; i >= 0; i--) {
+            const im_peer_id button = shown.dialog->actions[i];
+            if (button == ev->related_peer || button == ev->peer || !im_peer_is_alive(tree, button)) continue;
+            (void)im_peer_remove(tree, button);
+            break;
+        }
+    }
     else if (shown.dialog) im_content_dialog_destroy(shown.dialog);
     else (void)im_popup_mgr_close(&manager, manager.stack[manager.count - 1u].id, IM_POPUP_CLOSE_PROGRAMMATIC);
 }
@@ -538,9 +546,9 @@ static void pressed_at_once(void) {
 static void managed(bool dialog) {
     who = dialog ? "content_dialog" : "popup";
     int events = 1;
-    for (int how = CLOSE; how <= WHOLE; how++)
+    for (int how = CLOSE; how <= (dialog ? OTHER : WHOLE); how++)
         for (int n = 0; n <= events; n++) {
-            static const char *const ways[] = {"closed at", "manager ended at", "peer taken at", "tree ended at"};
+            static const char *const ways[] = {"closed at", "manager ended at", "peer taken at", "tree ended at", "another button taken at"};
             doing = ways[how], at = n;
             open_window();
             im_dialog_window window = {0};

@@ -39,6 +39,9 @@ FAULTS = {  # the control, its file, and what is put back or left out
     "menu": ("controls/menu.c", [(r",\n *\.owner_tree=&m->tree,\.owner_id=&m->peer\};", "};"), (r"(im_peer_create\(tree,parent,&desc,&root\);\n)", r"\1    if (result == IM_PEER_OK) m->tree = tree, m->peer = root;\n")]),
     "title_bar": ("controls/title_bar.c", [*BOTH, (KEEP, r"\1    if (result == IM_PEER_OK) bar->tree = tree, bar->peer = id;\n")]),
     "content_dialog": ("controls/content_dialog.c", [(r"\.owner_id=&d->actions\[i\],", ""), (r"(        char encoded\[4\];)", r"        d->actions[i]=child;\n\1")]),
+    "calendar_view": ("controls/calendar_view.c", [(r"(\.on_removed = im_calendar_view_peer_removed,) \.owner_tree = [^\n]*", r"\1"), (r"( : im_peer_create\(tree, parent, &desc, &id\);\n)", r"\1    if (r == IM_PEER_OK) ctl->peer_tree = tree, ctl->peer_id = id;\n")]),
+    "navigation_view": ("controls/navigation_view.c", [(r"^ *\.owner_tree = &ctl->peer_tree, [^\n]*\n", ""), (r"( : im_peer_create\(tree, parent, &desc, &id\);\n)", r"\1    if (r == IM_PEER_OK) ctl->peer_tree = tree, ctl->peer_id = id;\n")]),
+    "info_badge": ("controls/info_badge.c", [(r"^ *\.owner_tree = &badge->tree, [^\n]*\n", ""), (r"^    return im_peer_create\(tree, owner, &desc, out_id\);\n", "    const im_peer_result r = im_peer_create(tree, owner, &desc, out_id);\n    if (r == IM_PEER_OK) badge->tree = tree, badge->peer = *out_id;\n    return r;\n")]),
     "popup": ("popup.c", [(r"^ *if \(cur >= 0\) pd\.owner_id = .*\n", ""), (r"( *if \(desc->move_focus_in\) \{\n)", r"        cur = popup_find_index(mgr, id);\n        if (cur >= 0) mgr->stack[cur].peer_id = pid;\n\1")]),
 }
 MORE = {  # the control, its file, and a fault that is not about the two fields
@@ -51,7 +54,8 @@ MORE = {  # the control, its file, and a fault that is not about the two fields
     "the parts of a refused number box do not come back": ("number_box", "controls/number_box.c", [(r"i = 0; i < 4; i\+\+\) \{\n( *if \(im_peer_unmute)", r"i = 0; i < 1; i++) {\n\1")]),
     "a title bar ended by its own focus": ("title_bar", "controls/title_bar.c", [(r"^ *if \(!im_peer_is_alive\(tree, id\)\) return IM_PEER_ERR_REMOVED; /\* whoever heard of the focus.*\n", "")]),
     "a pop-up whose peer went with the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) >= 0 && !im_peer_is_alive.*\n", "")]),
-    "a dialog whose button went with the focus": ("content_dialog", "controls/content_dialog.c", [(r" && im_peer_is_alive\(tree,window\) && im_peer_is_alive\(tree,first\)", "")]),
+    "a dialog whose button went with the focus": ("content_dialog", "controls/content_dialog.c", [(r"^    return stands_whole\(d,tree\);\n", "    return true;\n")]),
+    "a dialog without a button that was told of before": ("content_dialog", "controls/content_dialog.c", [(r"!im_peer_is_alive\(tree,d->actions\[i\]\)", "(int)i == (int)d->focus && !im_peer_is_alive(tree,d->actions[i])")]),
     "a pop-up closed as it takes the focus": ("popup", "popup.c", [(r"^ *if \(popup_find_index\(mgr, id\) < 0\) return false;\n", "")]),
     "a menu read after it closed": ("menu", "controls/menu.c", [(r"result==IM_PEER_OK && im_peer_is_alive\(tree,root\) && i<", "result==IM_PEER_OK && i<")]),
 }
