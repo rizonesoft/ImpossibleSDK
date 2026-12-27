@@ -122,9 +122,9 @@ jobs:
       - name: A screen that the whole page has room on
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $res = Get-DisplayResolution | Out-String
+          $res = (Get-DisplayResolution | Out-String).Trim()
           Write-Output $res
-          if ($res -notmatch '(?s)\b1920\b.*\b1080\b') {
+          if ($res -ne '1920x1080') {
             throw "expected 1920x1080 display resolution, got: $res"
           }
       - name: The pages of the program, once it passes with them
