@@ -185,7 +185,10 @@ static bool lay_text(im_text_box *tb, im_fixed width) {
     uint32_t len;
     bool owned, ok = false;
     char *text = shown_text(tb, &len, &owned);
-    if (!text) return false;
+    if (!text) {
+        tb->para_stale = true; /* what is laid out is that of another width, size or text */
+        return false;
+    }
     if (fits) ok = edit_para(tb, text, len);
     /* Lines from the left all begin at 0, whatever the width, and an edit moves none of them: the others are laid out for it. */
     im_para_align align = asked;
@@ -2275,11 +2278,13 @@ static im_peer_result peer_select(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     return tb->composed_len ? IM_PEER_ERR_NO_MEMORY : IM_PEER_OK;
 }
 
-/* For what a client asks about places: they have to be those of the text as it is. */
-static im_text_box *placed(IM_CONTEXT void *ctx) {
-    im_text_box *tb = ctx;
-    if (tb && tb->para_stale) place_all(tb, tb->blink.last_activity_ms);
-    return tb && current(tb) ? tb : NULL;
+/* For what a client asks about places: they have to be those of the text as it is. A box that was never laid out has none, and one whose text
+   could not be laid out for want of memory says that, so that no answer is made up from what it had before. */
+static im_peer_result placed(IM_CONTEXT void *ctx, im_text_box **out) {
+    im_text_box *tb = *out = ctx;
+    if (!tb || !tb->font || tb->para_scale <= 0) return IM_PEER_ERR_INVALID;
+    if (tb->para_stale) place_all(tb, tb->blink.last_activity_ms);
+    return current(tb) ? IM_PEER_OK : IM_PEER_ERR_NO_MEMORY;
 }
 
 /* The side at which a line stands, as lay_text has it: without a word of the program where its paragraph begins, and "right" is the end
@@ -2315,9 +2320,11 @@ static uint8_t *peer_ways(const im_text_box *tb) {
 static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_text_run *runs, uint32_t cap, uint32_t *count) {
     (void)tree;
     (void)peer;
-    const im_text_box *tb = ctx;
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
     if (!tb || !count) return IM_PEER_ERR_INVALID;
-    const im_text_box *seen = placed(ctx);
+    if (is_placed == IM_PEER_ERR_NO_MEMORY) return is_placed;
+    const im_text_box *seen = is_placed == IM_PEER_OK ? tb : NULL; /* NULL: it has a look before it has a place */
     const uint32_t lines = seen ? seen->para.line_count : 0u;
     const im_palette palette = own_palette(tb);
     const bool from_right = lines ? seen->para.lines[0].base_level & 1u : tb->flow_rtl;
@@ -2363,8 +2370,10 @@ static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
 static im_peer_result peer_line(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t at, uint32_t *start, uint32_t *end) {
     (void)tree;
     (void)peer;
-    const im_text_box *tb = placed(ctx);
-    if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
+    if (!start || !end) return IM_PEER_ERR_INVALID;
+    if (is_placed != IM_PEER_OK) return is_placed;
     if (at > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
     uint32_t line = 0u;
     while (line + 1u < tb->para.line_count && tb->para.lines[line + 1u].byte_start <= at) line++;
@@ -2383,9 +2392,11 @@ static int64_t space_width(const im_text_box *tb) {
 static im_peer_result peer_rects(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t start, uint32_t end, im_rect *rects, uint32_t cap, uint32_t *count) {
     (void)tree;
     (void)peer;
-    const im_text_box *tb = placed(ctx);
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
     uint32_t n = 0;
-    if (!tb || !count) return IM_PEER_ERR_INVALID;
+    if (!count) return IM_PEER_ERR_INVALID;
+    if (is_placed != IM_PEER_OK) return is_placed;
     *count = 0;
     if (start > end || end > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
     const im_caret_pos a = {start, IM_CARET_LEADING}, b = {end, IM_CARET_TRAILING};
@@ -2423,8 +2434,10 @@ static im_peer_result peer_from_point(im_peer_tree *tree, im_peer_id peer, IM_CO
     (void)peer;
     im_caret_pos pos;
     uint32_t character;
-    const im_text_box *tb = placed(ctx);
-    if (!tb || !at || !hit(tb, x, y, &pos, &character)) return IM_PEER_ERR_INVALID;
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
+    if (is_placed != IM_PEER_OK) return is_placed;
+    if (!at || !hit(tb, x, y, &pos, &character)) return IM_PEER_ERR_INVALID;
     *at = pos.byte_offset;
     if (*at < tb->para.text_len && tb->para.text[*at] == '\n') ++*at; /* past the last letter of a line WinUI gives the place behind its line end */
     return IM_PEER_OK;
@@ -2445,8 +2458,10 @@ static im_peer_result peer_seen(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     (void)peer;
     im_caret_pos from, to;
     uint32_t character;
-    const im_text_box *tb = placed(ctx);
-    if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
+    if (!start || !end) return IM_PEER_ERR_INVALID;
+    if (is_placed != IM_PEER_OK) return is_placed;
     const im_rect seen = im_scroll_view_viewport(&tb->view);
     const im_fixed first = tb->flow_rtl ? seen.right - 1 : seen.left, last = tb->flow_rtl ? seen.left : seen.right - 1;
     if (seen.right <= seen.left || seen.bottom <= seen.top) { /* no place for a letter: nothing is seen */
@@ -2462,9 +2477,10 @@ static im_peer_result peer_seen(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
 static im_peer_result peer_show(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t start, uint32_t end, bool at_top) {
     (void)tree;
     (void)peer;
-    im_text_box *tb = placed(ctx);
+    im_text_box *tb;
+    const im_peer_result is_placed = placed(ctx, &tb);
     im_caret_rect r;
-    if (!tb) return IM_PEER_ERR_INVALID;
+    if (is_placed != IM_PEER_OK) return is_placed;
     if (start > end || end > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
     /* A range ends on the line of its last character, not on the next one, where the place behind a line end or a wrap is. */
     if (!at_top && end > start && tb->para.text[end - 1] == '\n') end--;

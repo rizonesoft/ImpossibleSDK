@@ -672,6 +672,18 @@ int main(int argc, char **argv) {
             fflush(stdout);
             free(text);
             continue;
+        } else if (!strcmp(word, "places")) {
+            /* How each question about places ends: a line, its rectangles, a point, what is seen, and showing a part. */
+            uint32_t start = 0, end = 0, count = 0;
+            im_rect rects[8] = {{0}};
+            const im_peer_result results[] = {im_peer_text_get_line_range(&tree, peer, 0, &start, &end), im_peer_text_get_bounding_rects(&tree, peer, 0, 1, rects, 8, &count),
+                im_peer_text_offset_from_point(&tree, peer, bounds.left + 20 * IM_ONE, bounds.top + 12 * IM_ONE, &start), im_peer_text_get_visible_range(&tree, peer, &start, &end),
+                im_peer_text_scroll_into_view(&tree, peer, 0, 1, true)};
+            for (size_t i = 0; i < sizeof results / sizeof *results; i++) printf("%d ", results[i]);
+            printf("\n");
+            fflush(stdout);
+            free(text);
+            continue;
         } else if (!strcmp(word, "reads")) {
             /* What a client asks of the text pattern at a byte: its line, its place, what stands at that place, and what is seen. */
             uint32_t start = 0, end = 0, seen_start = 0, seen_end = 0, from = 0, count = 0, at = 0, runs = 0;

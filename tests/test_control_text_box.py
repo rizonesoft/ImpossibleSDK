@@ -1174,6 +1174,35 @@ class TestControlTextBox(unittest.TestCase):
                 counted, told, _version, *seen = box.ask("ways").split()
                 self.assertEqual((counted, told, " ".join(seen)), ("0", "0", runs))
 
+    def test_a_text_that_has_no_memory_for_its_place_makes_no_answer_up(self):
+        """After an edit that could not be laid out a client hears that memory is missing, at each question about places, and all is right again
+        with memory. A box that was never laid out has a look and no place."""
+        shalom = "\u05e9\u05dc\u05d5\u05dd"
+        new, runs, no_memory = f"{shalom} abc {shalom}", "0-9:1 9-12:0 12-21:1", 7
+        places = lambda box: [int(result) for result in box.ask("places").split()]
+        refused = 0
+        with self.box("", 420, 100, lines=1) as box:
+            box.peer()
+            for room in range(1, 60):
+                box("fail", 0)("set", text="one")("place", 420, 100, 100)
+                box("fail", room)("set", text=new)
+                stale = places(box)
+                counted, told, _version, *seen = box.ask("ways").split()
+                self.assertIn((told, " ".join(seen)), (("0", runs), ("0", "0-3:0"), (str(no_memory), "")), room)
+                if stale[0]:  # not laid out: no question gets an answer
+                    refused += 1
+                    self.assertEqual((stale, told), ([no_memory] * 5, str(no_memory)), room)
+                box("fail", 0)("set", text=new)
+                self.assertEqual((places(box), box.ask("ways").split()[3:]), ([0] * 5, runs.split()), room)
+            self.assertGreater(refused, 3)
+            # What is composed is put into the text for its place, and that needs memory before any line is made.
+            box("set", text="one two")("focus", 1)("compose", 1, 0, 1, "yy")
+            self.assertEqual(places(box), [0] * 5)
+            box("fail", 1)("place", 60, 100, 100)
+            self.assertEqual(places(box), [no_memory] * 5)
+            box("fail", 0)
+            self.assertEqual(places(box), [0] * 5)
+
     def test_the_number_of_the_text_changes_with_it(self):
         """And with nothing else: not with the caret, a choice, the focus or the size."""
         with self.box("one two", 420) as box:
