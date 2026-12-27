@@ -403,8 +403,10 @@ static bool settle(im_menu *m, bool allow_select) {
         size_t old_focus = m->focus;
         bool was_disabled = !enabled(m, old_focus);
         m->focus = SIZE_MAX;
-        m->pressed = SIZE_MAX;
-        m->pressed_key = 0;
+        if (!m->captured) {
+            m->pressed = SIZE_MAX;
+            m->pressed_key = 0;
+        }
         if (allow_select && m->expanded == SIZE_MAX && !m->scrolled && was_disabled && (old_focus != SIZE_MAX || m->keyboard)) {
             size_t next = selectable(m, old_focus, 1);
             if (next != SIZE_MAX) return focus(m, next, true);
@@ -429,6 +431,7 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
         m->offset = prev_offset;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
+        (void)im_menu_sync_peers(m, m->peer_left, m->peer_top);
         (void)settle(m, false);
         return false;
     }
@@ -495,18 +498,22 @@ bool im_menu_activate(im_menu *ctl, size_t index, bool secondary) {
         /* Automation can expand a row outside the visible viewport. Reveal
            it before the popup owner translates the anchor to screen space. */
         im_rect row = ctl->rows[index].bounds, v = visible_viewport(ctl);
-        if (row.top-ctl->offset < v.top || row.bottom-ctl->offset > v.bottom) {
+        if (row.top-ctl->offset < v.top || row.bottom-ctl->offset > v.bottom || !im_menu_visible_row(ctl, index, NULL)) {
             bool frame = ctl->keyboard; /* The row moves into view whoever opens it. Only a key shows the frame. */
             if (!focus(ctl,index,true) || generation != ctl->generation || !enabled(ctl,index)) return false;
             ctl->keyboard = frame;
         }
-        if (!ctl->handler(ctl,IM_MENU_EXPAND,index,ctl->ctx)) return false;
+        if (!ctl->handler(ctl,IM_MENU_EXPAND,index,ctl->ctx)) {
+            if (ctl->open && ctl->generation == generation) (void)settle(ctl, false);
+            return false;
+        }
         if (ctl->generation == generation) {
             /* The popup restores its owner on return. While the submenu
                is pending, keyboard focus stays on the previous item. */
             ctl->focus = index;
             ctl->expanded = index;
-            return publish(ctl);
+            bool ok = publish(ctl);
+            return settle(ctl, false) && ok;
         }
         return true;
     }

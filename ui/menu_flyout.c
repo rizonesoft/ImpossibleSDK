@@ -151,6 +151,11 @@ static im_popup_rect logical(im_rect rect) {
     return (im_popup_rect){rect.left/IM_ONE,rect.top/IM_ONE,rect.right/IM_ONE,rect.bottom/IM_ONE};
 }
 
+static im_popup_rect logical_inward(im_rect rect) {
+    im_popup_rect r = {ceil_dip(rect.left), ceil_dip(rect.top), floor_dip(rect.right), floor_dip(rect.bottom)};
+    return (r.left < r.right && r.top < r.bottom) ? r : logical(rect);
+}
+
 static bool submenu_anchor(const im_menu_level *level, size_t index, im_rect *out) {
     const im_menu *menu = &level->menu;
     im_rect vis;
@@ -167,13 +172,24 @@ static bool submenu_anchor(const im_menu_level *level, size_t index, im_rect *ou
 static bool place_level(im_menu_level *level, im_rect anchor) {
     im_menu_flyout *f = level->owner;
     const im_menu *m = &level->menu;
-    im_popup_monitor monitor = {logical(f->work), 96};
+    im_popup_monitor monitor = {logical_inward(f->work), 96};
     im_popup_rect placed;
     im_popup_placement preferred = !level->depth ? IM_POPUP_BELOW : m->options.rtl ? IM_POPUP_LEFT : IM_POPUP_RIGHT;
     if (!im_popup_place(logical_outward(anchor), ceil_dip(m->layout.width), ceil_dip(m->layout.height),
                         preferred, &monitor, 1, &placed, NULL)) return false;
     im_fixed w = m->layout.width, h = m->layout.height;
     im_fixed left = placed.left * IM_ONE, top = placed.top * IM_ONE;
+    if (level->depth > 0) {
+        bool right_fits = (int64_t)anchor.right + w <= f->work.right && anchor.right >= f->work.left;
+        bool left_fits = (int64_t)anchor.left - w >= f->work.left && anchor.left <= f->work.right;
+        if (m->options.rtl) {
+            if (left_fits) left = anchor.left - w;
+            else if (right_fits) left = anchor.right;
+        } else {
+            if (right_fits) left = anchor.right;
+            else if (left_fits) left = anchor.left - w;
+        }
+    }
     if ((int64_t)left + w > f->work.right) left = f->work.right - w;
     if ((int64_t)top + h > f->work.bottom) top = f->work.bottom - h;
     if (left < f->work.left) left = f->work.left;
@@ -367,7 +383,7 @@ static void closed(im_popup_id id, im_popup_close_reason reason, IM_CONTEXT void
         parent->departing = false;
         if (parent->menu.tree)
             (void)im_menu_sync_peers(&parent->menu,parent->bounds.left,parent->bounds.top);
-        (void)settle_flyout(f, depth - 1, false);
+        (void)settle_flyout(f, depth - 1, true);
     }
 }
 
@@ -407,10 +423,16 @@ static bool action(im_menu *menu, im_menu_action act, size_t index, IM_CONTEXT v
     const im_menu_item *source = level->source+index;
     uint64_t generation = menu->generation;
     if (act == IM_MENU_EXPAND) {
-        if (menu->expanded == index) return true;
+        if (menu->expanded == index) {
+            (void)settle_flyout(f, level->depth, false);
+            return true;
+        }
         im_rect anchor;
-        if (!submenu_anchor(level, index, &anchor)) return false;
-        return open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer,NULL);
+        bool ok = submenu_anchor(level, index, &anchor) &&
+                  open_level(f,source->children,source->count,anchor,level->depth+1,menu->rows[index].peer,NULL);
+        if (!ok && f->depth > level->depth && f->levels[level->depth] == level)
+            (void)settle_flyout(f, level->depth, false);
+        return ok;
     }
     im_menu_link *link = lookup(f,source);
     if (!link) {
@@ -681,8 +703,10 @@ bool im_menu_flyout_tick(im_menu_flyout *f, im_popup_id id, uint32_t now_ms) {
                 (void)im_menu_tick(&level->menu,level->menu.generation,now_ms);
                 return true;
             }
+            im_fixed before = level->menu.offset;
             bool handled = im_menu_tick(&level->menu,level->menu.generation,now_ms);
-            if (f->depth > 0 && !settle_flyout(f, i < f->depth ? i : f->depth - 1, false)) return false;
+            if ((handled || (f->depth > i && f->levels[i] == level && level->menu.offset != before)) && f->depth > 0 &&
+                !settle_flyout(f, i < f->depth ? i : f->depth - 1, false)) return false;
             return handled;
         }
     }
