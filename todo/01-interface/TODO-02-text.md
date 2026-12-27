@@ -433,6 +433,7 @@ Arabic, Syriac, N'Ko and the other scripts whose letters join.
 - [ ] Justify with kashida where WinUI does in `ui/paragraph.c`. Done when: line frames match. Cheaper substitute: spaces.
 - [ ] Place marks in the right order in `ui/shape_joining.c`. Done when: 200 vowelled words give DirectWrite's positions. Cheaper substitute: input order.
 - [ ] Shape across style changes in `ui/shape_joining.c`. Done when: a bold letter inside a word stays joined. Cheaper substitute: breaking the word.
+- [ ] Draw the caret beside a Latin word in a box that reads from the right where WinUI's text box has it, in `ui/caret.c`, and let `reference/App.xaml.cs` say the place of the caret itself at the end of a wrapped line instead of the place of a range (left open by §9). Done when: the table `otherwise` of `test_bidi_200_paragraphs_live_parity` in `tests/test_live.py` is empty. Cheaper substitute: the seven places in numbers, as they are now.
 - [ ] Commit: `ui: joining scripts`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

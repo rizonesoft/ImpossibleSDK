@@ -103,7 +103,7 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 128 | Checklist items: 1269
+Sections: 128 | Checklist items: 1270
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
@@ -114,7 +114,7 @@ Sections: 128 | Checklist items: 1269
 | [ ]    | D01 T02 §9  | Right-to-left and mixed direction text                | windows-host, display-session | 6     |
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
-| [ ]    | D01 T02 §12 | Joining scripts                                       | windows-host                  | 5     |
+| [ ]    | D01 T02 §12 | Joining scripts                                       | windows-host                  | 6     |
 | [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 6     |
 | [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 7     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
@@ -375,4 +375,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 149/311 verified sections, 72 ready to run now.
 
-Checklist: 989/2261 items completed (includes Commit items).
+Checklist: 989/2262 items completed (includes Commit items).

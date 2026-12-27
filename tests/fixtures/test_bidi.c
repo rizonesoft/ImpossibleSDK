@@ -1362,8 +1362,8 @@ static bool test_controls_forward_direction(const im_font *f) {
     return true;
 }
 
-/* Where the direction changes the caret has two places for one byte. A step that is undone or done again brings back the text and the
-   selection, and the caret stands where the letter at it begins, not at the edge that it had before. */
+/* Where the direction changes the caret has two places for one byte. Undo brings the caret back to the one where the step found it, and
+   after a step that is done again it stands behind the new letters, where the next one begins. */
 static bool test_undo_brings_the_caret_back(const im_font *f) {
     track_alloc ta;
     im_allocator alloc = make_track_alloc(&ta);
@@ -1378,14 +1378,22 @@ static bool test_undo_brings_the_caret_back(const im_font *f) {
     const im_rect begins = im_text_box_caret(&tb);
     tb.affinity = IM_CARET_TRAILING; /* as a click at the end of "ab" leaves it */
     const im_rect ends = im_text_box_caret(&tb);
-    im_text_box_select(&tb, 6u, 6u);
-    ok = ok && im_text_box_put(&tb, "c", 1u, 1u) && begins.left != ends.left;
+    ok = ok && begins.left != ends.left;
     const char *wrong = NULL;
-    for (uint32_t again = 0; ok && again < 2u && !wrong; ++again) {
-        /* the selection of the step stands at 6, so each time the caret is put where both edges differ and the edge is the other one */
-        tb.affinity = IM_CARET_TRAILING;
-        ok = im_text_box_do(&tb, again ? IM_TEXT_BOX_REDO : IM_TEXT_BOX_UNDO, 2u);
-        if (tb.affinity != IM_CARET_LEADING || tb.edit.len != (again ? 7u : 6u) || tb.edit.active != tb.edit.len) wrong = "undo kept the edge of the caret";
+    for (uint32_t from_end = 0; ok && from_end < 2u && !wrong; ++from_end) {
+        im_text_box_select(&tb, 2u, 2u);
+        tb.affinity = from_end ? IM_CARET_TRAILING : IM_CARET_LEADING;
+        ok = im_text_box_put(&tb, "\xD7\x9D", 2u, 1u);
+        for (uint32_t i = 0; ok && i < 4u && !wrong; ++i) { /* back, on, back, on */
+            im_text_box_select(&tb, i & 1u ? 2u : 4u, i & 1u ? 2u : 4u); /* the caret has been elsewhere meanwhile, at its other edge */
+            tb.affinity = from_end ? IM_CARET_LEADING : IM_CARET_TRAILING;
+            ok = im_text_box_do(&tb, i & 1u ? IM_TEXT_BOX_REDO : IM_TEXT_BOX_UNDO, 2u);
+            const im_rect now = im_text_box_caret(&tb), *want = from_end ? &ends : &begins;
+            if (tb.edit.len != (i & 1u ? 8u : 6u) || tb.edit.active != (i & 1u ? 4u : 2u)) wrong = "undo of a letter between two directions";
+            else if (i & 1u ? tb.affinity != IM_CARET_LEADING : now.left != want->left || tb.affinity != (from_end ? IM_CARET_TRAILING : IM_CARET_LEADING))
+                wrong = "undo lost the edge of the caret";
+        }
+        ok = ok && (wrong || im_text_box_do(&tb, IM_TEXT_BOX_UNDO, 3u));
     }
     im_text_box_destroy(&tb);
     if (!ok) return fail("undo of a typed letter");

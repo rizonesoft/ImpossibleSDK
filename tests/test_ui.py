@@ -14866,8 +14866,11 @@ class BidiTests(unittest.TestCase):
             ("controls/toggle.c", "", "the label of a toggle does not read from the right"), ("controls/button.c", "", "the label of a button does not read from the right"),
             ("controls/listview.c", "_item", "the row of a list does not read from the right"), ("states.c", "", "the text of a node is not drawn from the right"),
             ("engine_kit.c", "", "the text of a node is not measured from the right"))),
-        ("controls/text_box.c", "    if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;\n    tb->affinity = IM_CARET_LEADING;",
-         "    if (result == IM_EDIT_OVERTAKEN || !say_why(tb, result)) return true;", "undo kept the edge of the caret"),
+        ("controls/text_box.c", "was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING", "IM_CARET_LEADING", "undo lost the edge of the caret"),
+        ("controls/text_box.c", "was.put_back ? (im_caret_affinity)tb->edit.side : IM_CARET_LEADING", "was.affinity", "undo lost the edge of the caret"),
+        ("controls/text_box.c", "    tb->edit.side = (uint8_t)tb->affinity;", "", "undo lost the edge of the caret"),
+        ("edit.c", ".active = active, .side = e->side};", ".active = active};", "undo lost the edge of the caret"),
+        ("edit.c", "        e->side = 0u;\n", "", "undo lost the edge of the caret"),
     )
 
     def test_bidi_self_tests_and_planted_mutations(self):

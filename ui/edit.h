@@ -44,6 +44,7 @@ typedef struct im_edit_change {
 typedef struct im_edit_step {
     uint32_t first;          /* its first change */
     uint32_t anchor, active; /* the selection that undo brings back */
+    uint8_t side;            /* and the caret's side */
 } im_edit_step;
 
 /* A text that is edited. Read its fields; change it with the functions below, and set the rules between two edits. */
@@ -52,6 +53,7 @@ typedef struct im_edit {
     char *text; /* ends with a NUL that len does not count */
     uint32_t len, text_cap;
     uint32_t anchor, active; /* the selection: where it began, and the end that moves with Shift */
+    uint8_t side; /* which of its two places the caret has between two lines or two directions. The owner sets it before an edit; undo brings it back, and redo gives 0 */
 
     uint32_t max_length; /* UTF-16 units that typing and pasting may fill, as WinUI counts; 0 is no limit */
     im_edit_casing casing;
