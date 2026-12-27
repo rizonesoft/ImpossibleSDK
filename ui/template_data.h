@@ -54,7 +54,8 @@ typedef enum im_template_id {
     IM_TEMPLATE_NAV_ITEM_HEADER = 61,
     IM_TEMPLATE_NAV_ITEM_SEPARATOR = 62,
     IM_TEMPLATE_NAV_VIEW = 64,
-    IM_TEMPLATE_COUNT = 65
+    IM_TEMPLATE_CHECK_BOX = 65,
+    IM_TEMPLATE_COUNT = 66
 } im_template_id;
 
 /* Top-level compiled templates table. */

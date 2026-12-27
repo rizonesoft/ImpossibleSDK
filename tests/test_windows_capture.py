@@ -64,7 +64,7 @@ def _win_pid_alive(win_python: list[str], pid: int) -> bool:
     # Its own codes, so that a failed start of the interpreter is no answer.
     for attempt in range(4):
         time.sleep(attempt)
-        res = subprocess.run(
+        res = private_desktop.run(
             [*win_python, "-c", code, str(pid)],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -84,7 +84,7 @@ def _win_kill_pid(win_python: list[str], pid: int) -> None:
         "    k.TerminateProcess(h, 1)\n"
         "    k.CloseHandle(h)\n"
     )
-    res = subprocess.run(
+    res = private_desktop.run(
         [*win_python, "-c", code, str(pid)],
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -506,7 +506,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 "    if hk: k.TerminateProcess(hk, 1); k.CloseHandle(hk)\n"
             )
             mut_pid_file = out_dir / "win_gc_mut.pid"
-            res_mut = subprocess.run(
+            res_mut = private_desktop.run(
                 [*win_py, "-c", mut_check_code, windows_capture.to_windows_path(mut_pid_file)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,

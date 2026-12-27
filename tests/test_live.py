@@ -5018,6 +5018,8 @@ class LiveReference(unittest.TestCase):
         import run as ref_run
         import test_ui
         from button_window import check_button_dump, check_pixels, lines
+        if spec["control"] == "CheckBox":
+            from check_box_window import check_pixels
 
         width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
         self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
@@ -5071,6 +5073,50 @@ class LiveReference(unittest.TestCase):
                     run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
                                           capture_output=True, timeout=60)
                     check_script(spec, run.stdout, row)
+
+    def record_specs(self, tmp, specs):
+        """What WinUI shows and tells for some cases: the folder of the pictures, their rows and the accents."""
+        import run as ref_run
+        out = Path(tmp) / "out"
+        ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+        manifest = json.loads((out / "cases.json").read_text(encoding="utf-8"))
+        self.assertCountEqual([row["id"] for row in manifest["cases"]], specs.keys())
+        return out, manifest["cases"], [manifest["accents"][key] for key in ("Accent", "AccentLight1", "AccentLight2", "AccentLight3", "AccentDark1", "AccentDark2", "AccentDark3")]
+
+    def test_live_check_box(self):
+        import run as ref_run
+        from check_box_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/check_box.json")) if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), 16*8)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="check-box-") as tmp:
+            out, rows, palette = self.record_specs(tmp, specs)
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    self.compare_button(tmp, out, specs[row["id"]], row, palette)
+
+    def test_live_check_box_input_and_mark(self):
+        """The same mouse, keys, finger and pen on WinUI's check box and the kit's, and the line of the mark at ten moments."""
+        import run as ref_run
+        import test_ui
+        from button_window import check_script, script_lines
+        from check_box_window import MARK_CASES, check_mark, marks, scripts
+        inputs = ref_run.load_case_specs(ROOT / "reference/cases/check_box.json")
+        played, moments = scripts(inputs), marks(inputs)
+        self.assertEqual((len(played), len(moments), MARK_CASES), (3, 10, 10))
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="check-box-") as tmp:
+            out, rows, palette = self.record_specs(tmp, {**played, **{name: spec for name, (spec, _) in moments.items()}})
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    spec, more = moments[row["id"]] if row["id"] in moments else (played[row["id"]], script_lines(played[row["id"]]))
+                    size = [round(spec["frame"][k] * spec["scale"]) for k in ("width", "height")]
+                    source = Path(tmp) / "one.txt"
+                    kv = test_ui.Drawing._spec_to_control_file_kv({**spec, "control": "CheckMark"} if row["id"] in moments else spec, *size, palette, [])
+                    source.write_text("\n".join([*kv, *more, ""]), encoding="utf-8")
+                    run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source), capture_output=True, timeout=60)
+                    if row["id"] in moments:
+                        check_mark(spec, (out / row["file"]).read_bytes(), run.stdout)
+                    else:
+                        check_script(spec, run.stdout, row)
 
     def compare_text(self, tmp, out, spec, record, colors):
         import run as ref_run
@@ -5506,6 +5552,10 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(buttons), 28*4)
             contrast.update(buttons)
+            from check_box_window import state_matrix as check_box_matrix
+            boxes = {s["id"]: s for s in check_box_matrix(ref_run.load_case_specs(ROOT / "reference/cases/check_box.json")) if s["theme"] == "Contrast"}
+            self.assertEqual(len(boxes), 16*4)
+            contrast.update(boxes)
             bars = {s["id"]: s for s in scroll_bar_window.state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_bar.json"))
                     if s["theme"] == "Contrast"}
             self.assertEqual(len(bars), 26*4)
@@ -5610,7 +5660,7 @@ class LiveReference(unittest.TestCase):
                     with self.subTest(case=cid):
                         self.compare_badge(tmp, hc_dir, spec, item, colors)
                     continue
-                if cid in buttons:
+                if cid in buttons or cid in boxes:
                     with self.subTest(case=cid):
                         self.compare_button(tmp, hc_dir, spec, item, colors, caption_color("link")[2:])
                     continue

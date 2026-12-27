@@ -226,6 +226,15 @@ HRESULT im_uia_peer_result_to_hr(im_peer_result r) {
     }
 }
 
+HRESULT im_uia_acted(im_uia_bridge *b, im_peer_result r) {
+    if (r != IM_PEER_OK) return im_uia_peer_result_to_hr(r);
+    AcquireSRWLockExclusive(&b->lock);
+    im_window *window = b->alive ? b->window : NULL;
+    ReleaseSRWLockExclusive(&b->lock);
+    if (window) (void)im_window_invalidate(window, 0, 0, INT16_MAX, INT16_MAX);
+    return S_OK;
+}
+
 static size_t uia_utf8_decode_one(const char *s, size_t len, uint32_t *out_cp) {
     const uint8_t *p = (const uint8_t *)s;
     if (len == 0u) { *out_cp = 0u; return 0u; }

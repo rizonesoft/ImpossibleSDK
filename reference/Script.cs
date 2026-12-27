@@ -23,6 +23,8 @@ public sealed class ScriptActionSpec
     [JsonPropertyName("modifiers")] public List<string>? Modifiers { get; set; }
     /// <summary>On a pointer_move that ends a script: the pointer is still there for the picture.</summary>
     [JsonPropertyName("stay")] public bool Stay { get; set; }
+    /// <summary>On a pointer_down: the place may be beside the control.</summary>
+    [JsonPropertyName("outside")] public bool Outside { get; set; }
     [JsonPropertyName("use_focused")] public bool UseFocused { get; set; }
     [JsonPropertyName("x")] public double? X { get; set; }
     [JsonPropertyName("y")] public double? Y { get; set; }
@@ -1251,7 +1253,7 @@ public static class Script
 
                     case "pointer_down":
                     {
-                        var pt = TargetScreenPoint(window, target, step.X, step.Y, requireInside: true, step: currentStep);
+                        var pt = TargetScreenPoint(window, target, step.X, step.Y, requireInside: !step.Outside, step: currentStep);
                         EnsureForeground(hwnd, currentStep);
                         SendMouse(pt, MOUSEEVENTF_MOVE);
                         lastMousePt = pt;

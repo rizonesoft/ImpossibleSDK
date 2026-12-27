@@ -62,7 +62,7 @@ class Portable(unittest.TestCase):
             objects = []
             for idx, source in enumerate([*ui_portable_sources, *dep_sources]):
                 objects.append(Path(temp, f"{idx}_{source.stem}.o"))
-                subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-elf", "-std=gnu23", "-ffreestanding", "-O2",
+                private_desktop.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-elf", "-std=gnu23", "-ffreestanding", "-O2",
                                 "-Wall", "-Wextra", "-Werror", "-mno-red-zone", "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387",
                                 *inc_flags, "-c", str(source), "-o", str(objects[-1])], check=True, timeout=300)
             defined, wanted = set(), set()
@@ -234,32 +234,32 @@ class Portable(unittest.TestCase):
                 f"-DPython3_EXECUTABLE={sys.executable}",
                 "-DCMAKE_BUILD_TYPE=Release",
             ]
-            res_ok = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=300)
+            res_ok = private_desktop.run(cfg_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
 
             # Incremental rebuild detects an unnamed .c file added under ui/ via CONFIGURE_DEPENDS and fails.
             (sdk_copy / "ui" / "stray_incremental.c").write_text("int im_stray(void) { return 0; }\n", encoding="utf-8")
-            res_stray = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+            res_stray = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_stray.returncode, 0, "CMake incremental reconfigure must refuse unnamed ui/*.c")
             self.assertIn("stray_incremental.c", res_stray.stdout + res_stray.stderr)
             (sdk_copy / "ui" / "stray_incremental.c").unlink()
 
             # Re-check clean reconfigure succeeds, then verify all paired manifest failure cases fail CMake reconfigure with diagnostics.
             orig_manifest = (sdk_copy / "ui" / "sources.json").read_text(encoding="utf-8")
-            res_clean = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+            res_clean = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertEqual(res_clean.returncode, 0, res_clean.stderr)
             for label, bad_text, expected_diag in self._HOSTILE_MANIFEST_CASES:
                 (sdk_copy / "ui" / "sources.json").write_text(bad_text, encoding="utf-8")
-                res_bad = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+                res_bad = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_bad.returncode, 0, f"CMake reconfigure must refuse {label}")
                 self.assertIn(expected_diag, res_bad.stdout + res_bad.stderr, f"missing diagnostic for {label}")
             (sdk_copy / "ui" / "sources.json").unlink()
-            res_miss = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+            res_miss = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_miss.returncode, 0, "CMake reconfigure must refuse missing ui/sources.json")
             self.assertIn("cannot stat", res_miss.stdout + res_miss.stderr)
             if os.name != "nt":
                 os.mkfifo(sdk_copy / "ui" / "sources.json")
-                res_fifo = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+                res_fifo = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_fifo.returncode, 0, "CMake reconfigure must refuse FIFO ui/sources.json")
                 self.assertIn("non-regular file", res_fifo.stdout + res_fifo.stderr)
                 (sdk_copy / "ui" / "sources.json").unlink()
@@ -271,7 +271,7 @@ class Portable(unittest.TestCase):
                 bad_sym = json.loads(orig_manifest)
                 bad_sym["portable"].append("escape_link.c")
                 (sdk_copy / "ui" / "sources.json").write_text(json.dumps(bad_sym), encoding="utf-8")
-                res_sym = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+                res_sym = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                 self.assertNotEqual(res_sym.returncode, 0, "CMake reconfigure must refuse escaping symlink in ui/")
                 self.assertIn("escapes ui/", res_sym.stdout + res_sym.stderr)
                 sym_c.unlink()
@@ -280,7 +280,7 @@ class Portable(unittest.TestCase):
                 if hasattr(os, "geteuid") and os.geteuid() != 0:
                     os.chmod(sdk_copy / "ui" / "sources.json", 0)
                     try:
-                        res_unr = subprocess.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
+                        res_unr = private_desktop.run([ninja_exe, "-C", str(out_dir), "build.ninja"], capture_output=True, text=True, timeout=300)
                         self.assertNotEqual(res_unr.returncode, 0, "CMake reconfigure must refuse unreadable ui/sources.json")
                         self.assertIn("cannot read", res_unr.stdout + res_unr.stderr)
                     finally:
@@ -288,7 +288,7 @@ class Portable(unittest.TestCase):
             (sdk_copy / "ui" / "sources.json").write_text(orig_manifest, encoding="utf-8")
             # Missing ui/ directory entirely must fail closed in CMake configure (never silently skip validation).
             shutil.rmtree(sdk_copy / "ui")
-            res_nodir = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=300)
+            res_nodir = private_desktop.run(cfg_cmd, capture_output=True, text=True, timeout=300)
             self.assertNotEqual(res_nodir.returncode, 0, "CMake configure must refuse missing ui/ directory")
             self.assertIn("ui directory does not exist", " ".join((res_nodir.stdout + res_nodir.stderr).split()))
 
@@ -301,7 +301,7 @@ class Portable(unittest.TestCase):
                 "void check_decl(struct im_host *h, im_window *w) { im_win_host_init(h, w); }\n",
                 encoding="utf-8",
             )
-            subprocess.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-w64-mingw32", "-std=gnu23", "-ffreestanding",
+            private_desktop.run([str(LLVM / f"clang{EXE}"), "--target=x86_64-w64-mingw32", "-std=gnu23", "-ffreestanding",
                             "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-c", str(src), "-o", str(obj)],
                            check=True, timeout=300)
 
@@ -309,17 +309,17 @@ class Portable(unittest.TestCase):
 @unittest.skipUnless((WINUI / "LICENSE").is_file(), f"no WinUI checkout at {WINUI}")
 class Generated(unittest.TestCase):
     def test_the_theme_data_is_what_the_pinned_winui_gives(self):
-        result = subprocess.run([sys.executable, str(ROOT / "tools/winui/resources.py"), str(WINUI), "--check"],
+        result = private_desktop.run([sys.executable, str(ROOT / "tools/winui/resources.py"), str(WINUI), "--check"],
                                 capture_output=True, text=True, timeout=300)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_compiled_templates_match_the_pinned_winui(self):
         script = str(ROOT / "tools/winui/templates.py")
-        res = subprocess.run([sys.executable, script, str(WINUI), "--check"], capture_output=True, text=True, timeout=300)
+        res = private_desktop.run([sys.executable, script, str(WINUI), "--check"], capture_output=True, text=True, timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr)
 
         # Round-trip listing must match the complete ordered element, state, and transition inventory for all compiled templates.
-        listed = subprocess.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=300, check=True).stdout
+        listed = private_desktop.run([sys.executable, script, str(WINUI), "--list"], capture_output=True, text=True, timeout=300, check=True).stdout
 
         def inventory(text):
             blocks, current = {}, None
@@ -505,6 +505,28 @@ class Generated(unittest.TestCase):
                 "STATE ReorderedPlaceholder: setters=0 anims=1",
                 "STATE DragOver: setters=0 anims=1",
                 "TRANSITION * -> NotDragging dur=200ms anims=0",
+            ],
+            "DefaultCheckBoxStyle (CheckBox)": [
+                "ELEM[0] parent=-1 IM_ELEM_GRID name=RootGrid",
+                "ELEM[1] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[2] parent=0 IM_ELEM_COLUMN_DEFINITION name=-",
+                "ELEM[3] parent=0 IM_ELEM_GRID name=-",
+                "ELEM[4] parent=3 IM_ELEM_RECTANGLE name=NormalRectangle",
+                "ELEM[5] parent=3 IM_ELEM_ANIMATED_ICON name=CheckGlyph",
+                "ELEM[6] parent=0 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
+                "GROUP CombinedStates: states=12 transitions=0",
+                "STATE UncheckedNormal: setters=0 anims=0",
+                "STATE UncheckedPointerOver: setters=1 anims=6",
+                "STATE UncheckedPressed: setters=1 anims=6",
+                "STATE UncheckedDisabled: setters=1 anims=6",
+                "STATE CheckedNormal: setters=1 anims=6",
+                "STATE CheckedPointerOver: setters=1 anims=6",
+                "STATE CheckedPressed: setters=1 anims=6",
+                "STATE CheckedDisabled: setters=1 anims=6",
+                "STATE IndeterminateNormal: setters=2 anims=7",
+                "STATE IndeterminatePointerOver: setters=2 anims=7",
+                "STATE IndeterminatePressed: setters=2 anims=7",
+                "STATE IndeterminateDisabled: setters=2 anims=7",
             ],
             "DefaultRepeatButtonStyle (RepeatButton)": [
                 "ELEM[0] parent=-1 IM_ELEM_CONTENT_PRESENTER name=ContentPresenter",
@@ -1167,19 +1189,19 @@ class Generated(unittest.TestCase):
             tdir = Path(tmp)
             (tdir / "template_data.h").write_text(h_orig, encoding="utf-8")
             (tdir / "template_data.c").write_text(c_orig, encoding="utf-8")
-            ok = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
+            ok = private_desktop.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertEqual(ok.returncode, 0, ok.stderr)
 
             mut_h = h_orig + "\n/* drift */\n"
             (tdir / "template_data.h").write_text(mut_h, encoding="utf-8")
-            bad_h = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
+            bad_h = private_desktop.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad_h.returncode, 0)
             self.assertEqual((tdir / "template_data.h").read_text(encoding="utf-8"), mut_h)
 
             (tdir / "template_data.h").write_text(h_orig, encoding="utf-8")
             mut_c = c_orig.replace("IM_BRUSH_ButtonBorderBrushPointerOver", "IM_BRUSH_ButtonBorderBrushPressed", 1)
             (tdir / "template_data.c").write_text(mut_c, encoding="utf-8")
-            bad_c = subprocess.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
+            bad_c = private_desktop.run([sys.executable, script, str(WINUI), "--check", "--out-dir", str(tdir)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(bad_c.returncode, 0)
             self.assertEqual((tdir / "template_data.c").read_text(encoding="utf-8"), mut_c)
 
@@ -1224,7 +1246,7 @@ class TemplateCompiler(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / name
             path.write_text(xaml, encoding="utf-8")
-            res = subprocess.run([sys.executable, str(ROOT / "tools/winui/templates.py"), "--parse-file", str(path)],
+            res = private_desktop.run([sys.executable, str(ROOT / "tools/winui/templates.py"), "--parse-file", str(path)],
                                  capture_output=True, text=True, timeout=300)
             return res, path
 
@@ -2747,7 +2769,7 @@ class ReferenceHarness(unittest.TestCase):
             ref_run.validate_store_dir(tstore, specs)
 
         # 6. --cases combined with --update-store is refused without touching the store.
-        res = subprocess.run(
+        res = private_desktop.run(
             [sys.executable, str(ROOT / "reference/run.py"), "--cases", str(ROOT / "reference/cases/button.json"), "--update-store"],
             capture_output=True, text=True, timeout=300,
         )
@@ -3656,7 +3678,7 @@ class ReferenceHarness(unittest.TestCase):
             control_targets = ("ContentControl", "ContentDialog", "InfoBadge", "MenuFlyoutItem", "ToggleMenuFlyoutItem",
                                "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator",
                                "MenuFlyoutPresenter", "RadioMenuFlyoutItem", "ScrollBar", "ScrollView", "ScrollViewer",
-                               "RepeatButton", "ToggleButton", "HyperlinkButton", "CalendarView",
+                               "RepeatButton", "ToggleButton", "HyperlinkButton", "CheckBox", "CalendarView",
                                "CalendarViewDayItem", "TextBlock", "NumberBox", "FlyoutPresenter",
                                "NavigationView", "NavigationViewItem", "NavigationViewItemHeader",
                                "NavigationViewItemPresenter", "NavigationViewItemSeparator")
@@ -4006,9 +4028,9 @@ class DrawingSpeed(unittest.TestCase):
         self.assertIn("SCROLL: OK", sc.stdout)
 
         # Verify tools/bench.py --check passes against tests/budgets.json.
-        b_ok = subprocess.run(
+        b_ok = private_desktop.run(
             [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
         scenes = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
@@ -4016,9 +4038,9 @@ class DrawingSpeed(unittest.TestCase):
             self.assertIn(scene, b_ok.stdout)
 
         # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
-        b_slow = subprocess.run(
+        b_slow = private_desktop.run(
             [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
         self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
         self.assertIn("FAIL: fill:", b_slow.stderr)
@@ -4049,9 +4071,9 @@ class DrawingSpeed(unittest.TestCase):
             else:
                 fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
                 fake.chmod(0o755)
-            b_uns = subprocess.run(
+            b_uns = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
             self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
@@ -4063,9 +4085,9 @@ class DrawingSpeed(unittest.TestCase):
             # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
             bad_b = Path(td) / "bad_budgets.json"
             bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
-            b_mal = subprocess.run(
+            b_mal = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertNotEqual(b_mal.returncode, 0)
             self.assertIn("bad_budgets.json", b_mal.stderr)
@@ -4075,9 +4097,9 @@ class DrawingSpeed(unittest.TestCase):
             empty_build = Path(td) / "empty_build"
             empty_build.mkdir()
             env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
-            b_env = subprocess.run(
+            b_env = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty, timeout=300,
             )
             self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
             self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
@@ -4258,7 +4280,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe = tp / "stack_tpl_test.exe"
-            comp_res = subprocess.run(
+            comp_res = private_desktop.run(
                 [cc, "-std=gnu23", "-I", str(ROOT / "ui"), str(tp / "main.c"),
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
@@ -5906,9 +5928,9 @@ class Drawing(unittest.TestCase):
                 '</ResourceDictionary>\n',
                 encoding="utf-8",
             )
-            p_bad = subprocess.run(
+            p_bad = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "winui" / "templates.py"), "--parse-file", str(bad_xaml)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(p_bad.returncode, 0)
             self.assertIn("extra_style.xaml:7:", p_bad.stderr + p_bad.stdout)
@@ -5940,9 +5962,9 @@ class Drawing(unittest.TestCase):
                 '</ResourceDictionary>\n',
                 encoding="utf-8",
             )
-            p_bs = subprocess.run(
+            p_bs = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "winui" / "templates.py"), "--parse-file", str(bad_setter)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(p_bs.returncode, 0)
             self.assertIn("bad_setter.xaml:11:", p_bs.stderr + p_bs.stdout)
@@ -6352,14 +6374,14 @@ class Drawing(unittest.TestCase):
             src_p = Path(td) / "e2e_path.c"
             exe_p = Path(td) / "e2e_path.exe"
             src_p.write_text(driver_c, encoding="utf-8")
-            c_res = subprocess.run(
+            c_res = private_desktop.run(
                 [cc, "-std=gnu23", "-O2", "-ffreestanding", "-fno-stack-protector", "-mno-stack-arg-probe",
                  "-I", str(td), "-I", str(ROOT / "ui"), "-I", str(ROOT / "include"),
                  "-I", str(ROOT / "parts" / "image"), "-I", str(ROOT / "parts" / "unicode"),
                  str(src_p), str(Path(td) / "template_data.c"), str(Path(td) / "states.c"),
                  str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), str(BUILD / "libImpossibleSDK.a"),
                  "-nostdlib", "-Wl,--gc-sections", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
             r_res = private_desktop.run([str(exe_p)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -6661,7 +6683,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe_p = tp / "panels_tpl_test.exe"
-            comp_res = subprocess.run(
+            comp_res = private_desktop.run(
                 [cc, "-std=gnu23", "-I", str(ROOT / "ui"), str(tp / "main.c"),
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
@@ -6794,9 +6816,9 @@ class Drawing(unittest.TestCase):
         # Verify generated theme_data.{h,c} matches pinned WinUI checkout when cached locally.
         winui_cache = Path.home() / ".cache/impossible-sdk/winui"
         if (winui_cache / ".git").exists():
-            chk = subprocess.run(
+            chk = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/winui/resources.py"), str(winui_cache), "--check"],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
@@ -6908,7 +6930,7 @@ class Drawing(unittest.TestCase):
                 encoding="utf-8",
             )
             exe_ws = tp / "win_sync_test.exe"
-            comp_ws = subprocess.run(
+            comp_ws = private_desktop.run(
                 [cc, "-std=gnu23", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX",
                  "-DWINVER=0x0A00", "-D_WIN32_WINNT=0x0A00",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "src"),
@@ -7266,9 +7288,9 @@ class Drawing(unittest.TestCase):
             (td_p / "tools").mkdir()
             shutil.copy2(ROOT / "tools" / "bootstrap.py", td_p / "tools" / "bootstrap.py")
             shutil.copy2(ROOT / "toolchain.json", td_p / "toolchain.json")
-            br = subprocess.run(
+            br = private_desktop.run(
                 [sys.executable, "-B", str(td_p / "tools" / "bootstrap.py"), "--verify-fonts"],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
             self.assertNotEqual(br.returncode, 0, "bootstrap --verify-fonts accepted missing fonts/ dir")
             self.assertIn("missing bundled font manifest", br.stderr)
@@ -7333,7 +7355,7 @@ class Drawing(unittest.TestCase):
             '  }\n'
             '}\n'
         )
-        dw_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        dw_res = private_desktop.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(dw_res.returncode, 0, dw_res.stdout + dw_res.stderr)
         dw_map = {}
         for line in dw_res.stdout.splitlines():
@@ -7405,7 +7427,7 @@ class Drawing(unittest.TestCase):
                 '  if ($tf.TryGetGlyphTypeface([ref]$gt)) { Write-Output ("DWW " + $s + " " + $gt.Stretch.ToOpenTypeStretch()) }\n'
                 '}\n'
             )
-            dww_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps_w], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            dww_res = private_desktop.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps_w], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(dww_res.returncode, 0, dww_res.stdout + dww_res.stderr)
             dw_w = {}
             for line in dww_res.stdout.splitlines():
@@ -7602,7 +7624,7 @@ class Drawing(unittest.TestCase):
             "  Write-Output (\"$sn \" + [Math]::Round($gt.Height * $sz, 6) + \" \" + [Math]::Round($adv, 6))\n"
             "}\n"
         )
-        ps_r = subprocess.run(
+        ps_r = private_desktop.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_ramp],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
@@ -7694,7 +7716,7 @@ class Drawing(unittest.TestCase):
             f"& '{win_path(exe)}' --check-reparse-dir $j; $ec = $LASTEXITCODE; "
             "cmd /c rmdir $j | Out-Null; Remove-Item -Recurse -Force $b; exit $ec"
         )
-        jr = subprocess.run(
+        jr = private_desktop.run(
             ["powershell.exe", "-NoProfile", "-Command", ps_junc],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
         )
@@ -7985,7 +8007,7 @@ public static class DwFallbackProbe {
                 f"'{win_path(fonts_dir / 'Lato-Regular.ttf')}', "
                 f"'{win_path(fonts_dir / 'LiberationSans-Bold.ttf')}', '{utf8_bytes.hex()}')"
             )
-            ps_res = subprocess.run(
+            ps_res = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -8158,18 +8180,18 @@ int main(int argc, char **argv) {
             base_objs = []
             for s in base_srcs:
                 o = mp / (s.stem + ".o")
-                cr = subprocess.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=300)
+                cr = private_desktop.run([str(cc), *c_flags, "-c", str(s), "-o", str(o)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
                 base_objs.append(str(o))
             probe_o = mp / "probe.o"
-            cr = subprocess.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=300)
+            cr = private_desktop.run([str(cc), *c_flags, "-c", str(mp / "probe.c"), "-o", str(probe_o)], capture_output=True, text=True, timeout=300)
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
 
             # Control: unmutated ui/fallback.c must pass (rc == 0).
             w_sel = win_path(fonts_dir / "selawk.ttf")
             w_lato = win_path(fonts_dir / "Lato-Regular.ttf")
             ctrl_exe = mp / "ctrl.exe"
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(probe_o), *base_objs, "-o", str(ctrl_exe)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -8183,7 +8205,7 @@ int main(int argc, char **argv) {
                 m_src = mp / f"fallback_{name}.c"
                 m_src.write_text(orig_fb.replace(target, repl), encoding="utf-8")
                 m_exe = mp / f"mut_{name}.exe"
-                cr = subprocess.run(
+                cr = private_desktop.run(
                     [str(cc), *c_flags, str(m_src), str(probe_o), *base_objs, "-o", str(m_exe)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -8200,7 +8222,7 @@ int main(int argc, char **argv) {
             m_text.write_text(orig_text_c.replace(text_anchor, text_anchor.replace("cached_use", "style->font"), 1), encoding="utf-8")
             non_text_objs = [o for o in base_objs if Path(o).name != "text.o"]
             m_exe7 = mp / "mut_corrupt_calc_raster.exe"
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cc), *c_flags, str(ROOT / "ui" / "fallback.c"), str(m_text), str(probe_o), *non_text_objs, "-o", str(m_exe7)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -8304,7 +8326,7 @@ int main(int argc, char **argv) {
             "  }\n"
             "}\n"
         )
-        dw_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        dw_res = private_desktop.run([pwsh, "-NoProfile", "-Command", ps_script], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         self.assertEqual(dw_res.returncode, 0, dw_res.stderr)
         dw_adv = {}
         for line in dw_res.stdout.splitlines():
@@ -8854,7 +8876,7 @@ class PngAndBmpWriters(unittest.TestCase):
                     "  } finally { $fs.Dispose() }",
                     "}",
                 ])
-                wic_res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=300)
+                wic_res = private_desktop.run([pwsh, "-NoProfile", "-Command", ps_script], input=wic_payload, capture_output=True, text=True, timeout=300)
                 self.assertEqual(wic_res.returncode, 0, wic_res.stdout + wic_res.stderr)
                 wic_map = {}
                 for line in wic_res.stdout.splitlines():
@@ -9432,7 +9454,7 @@ elif cmd == "load_verify":
 
         def call_win_oracle(payload_obj):
             py_cmd = [sys.executable, "-c", win_oracle_code] if os.name == "nt" else ["python.exe", "-c", win_oracle_code]
-            cp = subprocess.run(
+            cp = private_desktop.run(
                 py_cmd,
                 input=json.dumps(payload_obj),
                 capture_output=True,
@@ -9776,7 +9798,7 @@ class InputFocus(unittest.TestCase):
         # Tier 1 window-input fixture must be built and stay within abi/tiers.json Tier 1 imports.
         win_exe = BUILD / "test" / "test-window-input.exe"
         self.assertTrue(win_exe.exists(), f"missing {win_exe}; run tools/build.py first")
-        chk = subprocess.run(
+        chk = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "check_imports.py"),
              "--tier", "1",
              "--allow-test-build",
@@ -9789,7 +9811,7 @@ class InputFocus(unittest.TestCase):
 class IconSet(unittest.TestCase):
     def test_icon_generator_drift_and_template_guard(self):
         """D01 T02 s6: icon data drift check, manifest mirror preservation, every template icon identifier, and PINNED_ICON_PATH_SLOTS refusal."""
-        chk = subprocess.run(
+        chk = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check"],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
         )
@@ -9821,7 +9843,7 @@ class IconSet(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td_drift:
             mut_h = Path(td_drift) / "icon_data.h"
             mut_h.write_text((ROOT / "ui" / "icon_data.h").read_text(encoding="utf-8") + "\n/* drift */\n", encoding="utf-8")
-            drift_res = subprocess.run(
+            drift_res = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check",
                  "--h", str(mut_h), "--c", str(ROOT / "ui" / "icon_data.c")],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
@@ -9986,7 +10008,7 @@ class IconSet(unittest.TestCase):
                     '}\n',
                     encoding="utf-8",
                 )
-                b_res = subprocess.run(
+                b_res = private_desktop.run(
                     [str(cc), "-UNDEBUG", "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                      str(dbg_c), str(ROOT / "ui" / "icon.c"), str(BUILD / "libImpossibleUI.a"), "-o", str(dbg_exe)],
                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10142,7 +10164,7 @@ class IconSet(unittest.TestCase):
         fixtures = ROOT / "tests" / "fixtures"
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / ("more" if native else "more.exe")
-            res = subprocess.run(
+            res = private_desktop.run(
                 [cc, "-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
                  str(fixtures / "icons_more_host.c"), str(fixtures / "test_icons_more.c"),
                  *(str(ROOT / "ui" / f"{n}.c") for n in ("icon", "icon_data", "icon_more_data", "draw", "path", "layer", "transform", "gradient", "clip", "theme", "theme_data")),
@@ -10180,7 +10202,7 @@ class IconSet(unittest.TestCase):
                 (Path(td) / f"p.{lang}").write_text(source, encoding="utf-8")
                 for add in (False, True):
                     exe, link_map = Path(td) / f"{lang}{add}.exe", Path(td) / f"{lang}{add}.map"
-                    res = subprocess.run(
+                    res = private_desktop.run(
                         [str(clang), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                          str(Path(td) / f"p.{lang}"), str(BUILD / "libImpossibleUI.a"), "-Wl,--gc-sections", "-s", f"-Wl,-Map,{link_map}", "-o", str(exe)],
                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
@@ -10321,7 +10343,7 @@ class IconSet(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            cr = subprocess.run(
+            cr = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), "-o", str(cxx_exe)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10390,7 +10412,7 @@ class IconSet(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            sr = subprocess.run(
+            sr = private_desktop.run(
                 [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(syn_src), str(BUILD / "libImpossibleUI.a"), "-o", str(syn_exe)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
@@ -10440,7 +10462,7 @@ class ClipboardTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc_c = subprocess.run(
+            rc_c = private_desktop.run(
                 [
                     str(clang), "-std=c11", "-O2", "-nostdlib",
                     "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
@@ -10456,12 +10478,12 @@ class ClipboardTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rc_c.returncode, 0, rc_c.stdout + rc_c.stderr)
-            r_t2 = subprocess.run(
+            r_t2 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "2"],
                 capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_t2.returncode, 0, r_t2.stdout + r_t2.stderr)
-            r_t1 = subprocess.run(
+            r_t1 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "1"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -10473,7 +10495,7 @@ class ClipboardTests(unittest.TestCase):
                 cmd = [sys.executable, str(ROOT / "tools/check_imports.py"), str(tier1_bin), "--tier", "1"]
                 if allow_test:
                     cmd.append("--allow-test-build")
-                r_ok = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                r_ok = private_desktop.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ok.returncode, 0, f"{tier1_bin} leaked Tier 2 import: {r_ok.stdout}{r_ok.stderr}")
 
         if self._can_run_win_exe():
@@ -10507,7 +10529,7 @@ class ClipboardTests(unittest.TestCase):
                 c_src = Path(td) / "clip_pure.c"
                 c_bin = Path(td) / "clip_pure"
                 c_src.write_text(driver, encoding="utf-8")
-                rc = subprocess.run(
+                rc = private_desktop.run(
                     [cc, "-std=c11", "-O2", "-I", str(ROOT / "src"), "-I", str(ROOT / "tests/fixtures"), str(c_src), "-o", str(c_bin)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -10631,7 +10653,7 @@ print("refused")
 
             ps_set = tdp / "set_files.ps1"
             ps_set.write_text(f"Set-Clipboard -Path @({quoted(f1)}, {quoted(f2)})\n", encoding="utf-8-sig")
-            rp1 = subprocess.run(
+            rp1 = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -10653,7 +10675,7 @@ print("refused")
                 f"[System.IO.File]::WriteAllLines({quoted(ps_out)}, $lines, [System.Text.UTF8Encoding]::new($false))\n",
                 encoding="utf-8-sig",
             )
-            rp2 = subprocess.run(
+            rp2 = private_desktop.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_get)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300,
             )
@@ -10863,7 +10885,7 @@ class AppearanceSampleTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 [
                     str(clang), "-std=c11", "-O2", "-nostdlib",
                     "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
@@ -10894,7 +10916,7 @@ class PointerAndGestureTests(unittest.TestCase):
         exe = build_dir / "test" / "test-pointer.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}; build test-pointer first")
         # Tier 0 must refuse specifically the new Tier 1 pointer imports on a real consumer binary.
-        chk = subprocess.run(
+        chk = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "check_imports.py"), str(exe), "--tier", "0", "--allow-test-build"],
             capture_output=True, text=True, timeout=300,
         )
@@ -11078,7 +11100,7 @@ class PointerAndGestureTests(unittest.TestCase):
                 '}\n',
                 encoding="utf-8",
             )
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 [cc, "-std=c11", "-O2",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(src), str(ROOT / "src" / "pointer.c"), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
@@ -11124,6 +11146,9 @@ class FirstFourControls(unittest.TestCase):
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--buttons", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --buttons: ok", page.stdout)
+        page = private_desktop.run([str(BUILD / "gallery.exe"), "--check-box", "--one-frame"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
+        self.assertIn("gallery --check-box: ok", page.stdout)
         page = private_desktop.run([str(BUILD / "gallery.exe"), "--scroll", "--one-frame"], capture_output=True, text=True, timeout=300)
         self.assertEqual(page.returncode, 0, page.stdout + page.stderr)
         self.assertIn("gallery --scroll: ok", page.stdout)
@@ -11186,7 +11211,7 @@ class HostEngineInterface(unittest.TestCase):
 
     @staticmethod
     def _parse_header_engine_signatures(cc: Path, header_path: Path) -> dict[str, tuple[str, list[str]]]:
-        r = subprocess.run(
+        r = private_desktop.run(
             [str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
              "-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c", str(header_path)],
             capture_output=True, text=True, check=True, timeout=300,
@@ -11245,7 +11270,7 @@ class HostEngineInterface(unittest.TestCase):
             for inc in extra_inc:
                 cmd += ["-I", str(inc)]
             cmd.append(str(src_path))
-            mr = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=300)
+            mr = private_desktop.run(cmd, capture_output=True, text=True, check=True, timeout=300)
             toks = mr.stdout.replace("\\\n", " ").split()
             return {Path(t).name for t in toks[1:]}
 
@@ -11279,7 +11304,7 @@ class HostEngineInterface(unittest.TestCase):
                 f'_Static_assert(IM_ENGINE_STATE_WORDS == {st_words}u, "words drift");\n',
                 encoding="utf-8",
             )
-            rlc = subprocess.run([str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlc = private_desktop.run([str(cc), "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_c)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlc.returncode, 0, rlc.stdout + rlc.stderr)
             layout_cpp = tdp / "layout_check.cpp"
@@ -11290,7 +11315,7 @@ class HostEngineInterface(unittest.TestCase):
                 f'static_assert(IM_ENGINE_STATE_WORDS == {st_words}u);\n',
                 encoding="utf-8",
             )
-            rlx = subprocess.run([str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlx = private_desktop.run([str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertEqual(rlx.returncode, 0, rlx.stdout + rlx.stderr)
 
@@ -11305,7 +11330,7 @@ class HostEngineInterface(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            rlm = subprocess.run([str(cxx), "-std=c++23", "-I", str(mut_inc), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+            rlm = private_desktop.run([str(cxx), "-std=c++23", "-I", str(mut_inc), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                                   "-fsyntax-only", str(layout_cpp)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rlm.returncode, 0, "storage layout mutation (960 -> 961 words) must fail JSON-bound assertion")
 
@@ -11316,10 +11341,10 @@ class HostEngineInterface(unittest.TestCase):
                 "-std=gnu23", "-ffreestanding", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "tests" / "fixtures"),
             ]
-            rk = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / "engine_kit.c"), "-o", str(kit_obj)],
+            rk = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / "engine_kit.c"), "-o", str(kit_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(rk.returncode, 0, rk.stdout + rk.stderr)
-            ra = subprocess.run([str(cc), *c_flags, "-msoft-float", "-mno-sse", "-mno-sse2",
+            ra = private_desktop.run([str(cc), *c_flags, "-msoft-float", "-mno-sse", "-mno-sse2",
                                  "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
@@ -11344,7 +11369,7 @@ class HostEngineInterface(unittest.TestCase):
             forb_src = tdp / "alt_forbidden_dep.c"
             forb_src.write_text(alt_text + "\nextern void forbidden_os_call(void);\nvoid alt_forb_probe(void) { forbidden_os_call(); }\n", encoding="utf-8")
             forb_obj = tdp / "alt_forbidden_dep.o"
-            subprocess.run([str(cc), *c_flags, "-c", str(forb_src), "-o", str(forb_obj)],
+            private_desktop.run([str(cc), *c_flags, "-c", str(forb_src), "-o", str(forb_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertTrue(bool(undef_symbols(forb_obj) - permitted_undef), "planted forbidden external call must be caught")
 
@@ -11355,21 +11380,21 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             missing_obj = tdp / "alt_missing.o"
-            subprocess.run([str(cc), *c_flags, "-Wno-unused-function", "-c", str(missing_src), "-o", str(missing_obj)],
+            private_desktop.run([str(cc), *c_flags, "-Wno-unused-function", "-c", str(missing_src), "-o", str(missing_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, missing_obj), declared_names, "missing export must be detected")
 
             extra_src = tdp / "alt_extra.c"
             extra_src.write_text(alt_text + "\nvoid im_engine_undeclared_extra(void) {}\n", encoding="utf-8")
             extra_obj = tdp / "alt_extra.o"
-            subprocess.run([str(cc), *c_flags, "-c", str(extra_src), "-o", str(extra_obj)],
+            private_desktop.run([str(cc), *c_flags, "-c", str(extra_src), "-o", str(extra_obj)],
                            capture_output=True, text=True, check=True, timeout=300)
             self.assertNotEqual(self._defined_engine_symbols(nm, extra_obj), declared_names, "extra undeclared export must be detected")
 
             # Planted-fault 4 (signature mismatch) must fail compilation against ui/engine.h.
             bad_sig_src = tdp / "alt_bad_sig.c"
             bad_sig_src.write_text('#include "engine.h"\nint im_engine_states_go_to(im_engine_state *sm, int wrong) { (void)sm; return wrong; }\n', encoding="utf-8")
-            rbs = subprocess.run([str(cc), *c_flags, "-c", str(bad_sig_src), "-o", str(tdp / "alt_bad_sig.o")],
+            rbs = private_desktop.run([str(cc), *c_flags, "-c", str(bad_sig_src), "-o", str(tdp / "alt_bad_sig.o")],
                                  capture_output=True, text=True, timeout=300)
             self.assertNotEqual(rbs.returncode, 0, "signature mismatch against ui/engine.h must fail compilation")
 
@@ -11406,17 +11431,17 @@ class HostEngineInterface(unittest.TestCase):
             ctrl_objs = []
             for src in control_srcs:
                 obj = tdp / (src.stem + ".o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=300)
+                r = private_desktop.run([str(cc), *c_flags, "-c", str(src), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 ctrl_objs.append(str(obj))
             suite_obj = tdp / "test_engine_controls.o"
-            rs = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "test_engine_controls.c"), "-o", str(suite_obj)],
+            rs = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "test_engine_controls.c"), "-o", str(suite_obj)],
                                 capture_output=True, text=True, timeout=300)
             self.assertEqual(rs.returncode, 0, rs.stdout + rs.stderr)
 
             # 1. Link and run on the KIT engine.
             kit_exe = tdp / "controls_on_kit.exe"
-            rk = subprocess.run(
+            rk = private_desktop.run(
                 [str(cc), *c_flags, str(suite_obj), *ctrl_objs,
                  str(ROOT / "tests" / "fixtures" / "engine_kit_test.c"),
                  str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"),
@@ -11432,12 +11457,12 @@ class HostEngineInterface(unittest.TestCase):
             non_eng_objs = []
             for rel in non_engine_ui:
                 obj = tdp / (Path(rel).stem + "_ne.o")
-                r = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=300)
+                r = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "ui" / rel), "-o", str(obj)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 non_eng_objs.append(str(obj))
 
             alt_exe = tdp / "controls_on_alt.exe"
-            ra = subprocess.run(
+            ra = private_desktop.run(
                 [str(cc), *c_flags, str(suite_obj), *ctrl_objs,
                  str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"),
@@ -11456,7 +11481,7 @@ class HostEngineInterface(unittest.TestCase):
                 ("-DALT_ENGINE_PLANT_BAD_CONTENT", "content/multi-select/placeholder suppression"),
             ):
                 bad_alt_exe = tdp / f"controls_on_alt_{macro[2:]}.exe"
-                rb = subprocess.run(
+                rb = private_desktop.run(
                     [str(cc), *c_flags, macro, str(suite_obj), *ctrl_objs,
                      str(ROOT / "tests" / "fixtures" / "engine_alt.c"), *non_eng_objs,
                      str(BUILD / "libImpossibleParts.a"),
@@ -11508,7 +11533,7 @@ class HostEngineInterface(unittest.TestCase):
                 encoding="utf-8",
             )
             cxx_kit = tdp / "engine_cxx23_kit.exe"
-            rck = subprocess.run(
+            rck = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_kit)],
                 capture_output=True, text=True, timeout=300,
@@ -11517,11 +11542,11 @@ class HostEngineInterface(unittest.TestCase):
             self.assertEqual(subprocess.run([str(cxx_kit)], cwd=str(ROOT), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).returncode, 0)
 
             alt_c_obj = tdp / "engine_alt_c.o"
-            rc_alt = subprocess.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_c_obj)],
+            rc_alt = private_desktop.run([str(cc), *c_flags, "-c", str(ROOT / "tests" / "fixtures" / "engine_alt.c"), "-o", str(alt_c_obj)],
                                     capture_output=True, text=True, timeout=300)
             self.assertEqual(rc_alt.returncode, 0, rc_alt.stdout + rc_alt.stderr)
             cxx_alt = tdp / "engine_cxx23_alt.exe"
-            rca = subprocess.run(
+            rca = private_desktop.run(
                 [str(cxx), "-std=c++23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                  str(cxx_src), *ctrl_objs, str(alt_c_obj), *non_eng_objs,
                  str(BUILD / "libImpossibleParts.a"), "-o", str(cxx_alt)],
@@ -11534,7 +11559,7 @@ class HostEngineInterface(unittest.TestCase):
 class ControlsAudit(unittest.TestCase):
     def test_every_control_of_the_sdk_keeps_the_contract(self):
         # Repository-wide --all audit passes on the real tree.
-        r_all = subprocess.run(
+        r_all = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "check_control.py"), "--all"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=900,
         )
@@ -11560,10 +11585,30 @@ class ControlsContractTests(unittest.TestCase):
         for lost in ("NULL", "peer_kinds[btn->kind].class_name"):  # the class still comes from the table
             self.assertFalse(reads(button, peer.replace("peer_kinds[btn->kind].inventory_id", lost), "IM_BUTTON_INVENTORY_ID"))
 
+    def test_a_control_that_is_made_of_another_is_audited_with_it(self):
+        """A check box begins with a button and gives it its input. The input of a button counts for no control that only looks so."""
+        import check_control
+        header, code = ((ROOT / "ui/controls" / ("check_box" + end)).read_text(encoding="utf-8") for end in (".h", ".c"))
+        base, base_h, base_c = check_control._made_of(ROOT, "check_box", header, code)
+        self.assertEqual(base, "button")
+        self.assertIn("IM_TOUCH_MIN_DIP", base_h)
+        self.assertIn("im_button_handle_event", base_c)
+        for what, h, c in (("its input goes nowhere", header, code.replace("im_button_handle_event", "ignore")), ("a button is not its first member", header.replace("    im_button button;", "    int first;\n    im_button button;"), code),
+                           ("it begins with no control", header.replace("im_button button;", "im_rect button;"), code)):
+            with self.subTest(what):
+                self.assertNotEqual((h, c), (header, code))
+                self.assertEqual(check_control._made_of(ROOT, "check_box", h, c), ("", "", ""))
+
+    def test_a_check_box_that_calls_itself_a_button_is_found(self):
+        import check_control
+        peer = check_control.find_c_func_body((ROOT / "ui/controls/button.c").read_text(encoding="utf-8"), "im_button_create_peer")
+        self.assertTrue(check_control._gives_role("check_box", peer))
+        self.assertFalse(check_control._gives_role("check_box", peer.replace("IM_ROLE_CHECKBOX", "IM_ROLE_BUTTON")))
+
     def test_only_what_a_fault_touches_is_compiled_again(self):
         sys.path.insert(0, str(ROOT))
         from tests import test_control_scroll_view as control
-        real, made = subprocess.run, []
+        real, made = control.kit_objects.private_desktop.run, []
 
         def counted(command, **more):
             made.extend(str(part) for part in command if str(part).endswith(".c") and "-c" in command)
@@ -11574,7 +11619,7 @@ class ControlsContractTests(unittest.TestCase):
             for part in ("ui", "parts/calendar", "parts/unicode", "tests/fixtures", "samples/gallery"):
                 shutil.copytree(ROOT / part, root / part)
             changed = root / "ui/controls/button.c"
-            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.subprocess, "run", counted), \
+            with mock.patch.object(control, "ROOT", root), mock.patch.object(control.kit_objects.private_desktop, "run", counted), \
                     mock.patch.dict(os.environ, IMPOSSIBLE_TEST_OBJECTS=str(kept)):
                 (Path(folder) / "out").mkdir()
                 kept.mkdir()
@@ -11590,6 +11635,21 @@ class ControlsContractTests(unittest.TestCase):
                 header.write_text(header.read_text(encoding="utf-8") + "\n", encoding="utf-8")
                 control.built("button_kinds", Path(folder) / "out")
                 self.assertEqual(len(made), first)
+
+    def test_a_compiler_that_hangs_goes_with_what_it_started(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hangs, late = Path(folder, "hangs.py"), Path(folder, "late")
+            child = f"import time; time.sleep(4); open({str(late)!r}, 'w').close()"
+            hangs.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(30)\n", encoding="utf-8")
+            (Path(folder) / "ui").mkdir()
+            source = Path(folder, "ui", "a.c")
+            source.write_text("", encoding="utf-8")
+            with mock.patch.object(kit_objects, "COMPILE_SECONDS", 2), mock.patch.object(kit_objects, "includes", lambda root: []), \
+                    mock.patch.dict(os.environ), self.assertRaises(subprocess.TimeoutExpired):
+                os.environ.pop("IMPOSSIBLE_TEST_OBJECTS", None)
+                kit_objects.compiled(sys.executable, folder, [source], folder, [str(hangs)])
+            time.sleep(4)
+            self.assertFalse(late.exists(), "a process that the compiler started outlives it")
 
     def test_the_tests_of_a_control_that_do_not_end_are_not_called_missing(self):
         sys.path.insert(0, str(ROOT / "tools"))
@@ -11642,7 +11702,7 @@ class ControlsContractTests(unittest.TestCase):
         shutil.copytree(ROOT / "todo", dst_root / "todo")
 
     def test_inventory_passes_and_refuses_byte_provenance_record_and_derived_faults(self):
-        rc = subprocess.run(
+        rc = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "inventory.py"), "--check"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
@@ -11656,7 +11716,7 @@ class ControlsContractTests(unittest.TestCase):
             self._copy_todo_tree(tr)
 
             # SDK-only checkout (no ../OS) passes offline.
-            r0 = subprocess.run(
+            r0 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11667,7 +11727,7 @@ class ControlsContractTests(unittest.TestCase):
             orig = ctrl_md.read_bytes()
             mut = orig[:-1] + (b"X" if orig[-1:] != b"X" else b"Y")
             ctrl_md.write_bytes(mut)
-            r1 = subprocess.run(
+            r1 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11678,7 +11738,7 @@ class ControlsContractTests(unittest.TestCase):
             inv = json.loads((tr / "inventory.json").read_text(encoding="utf-8"))
             inv["files"]["docs/inventory/controls.md"]["sha256"] = hashlib.sha256(mut).hexdigest()
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
-            r2 = subprocess.run(
+            r2 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11693,7 +11753,7 @@ class ControlsContractTests(unittest.TestCase):
             self.assertIn("classic-controls:Button", inv["records"])
             inv["records"].pop("controls:Button")
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
-            r3 = subprocess.run(
+            r3 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11706,7 +11766,7 @@ class ControlsContractTests(unittest.TestCase):
                 inv = json.loads((tr / "inventory.json").read_text(encoding="utf-8"))
                 inv["records"]["controls:Button"]["section"] = bad_sec
                 (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
-                rb = subprocess.run(
+                rb = private_desktop.run(
                     [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -11724,7 +11784,7 @@ class ControlsContractTests(unittest.TestCase):
             inv["files"]["docs/inventory/states-metrics-motions.json"]["sha256"] = hashlib.sha256(smm_bytes).hexdigest()
             inv["files"]["docs/inventory/states-metrics-motions.json"]["bytes"] = len(smm_bytes)
             (tr / "inventory.json").write_text(json.dumps(inv, indent=2) + "\n", encoding="utf-8")
-            r4 = subprocess.run(
+            r4 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "inventory.py"), "--root", str(tr), "--check"],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11830,7 +11890,7 @@ class ControlsContractTests(unittest.TestCase):
             for peer_c in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c"):
                 shutil.copy2(ROOT / "ui" / peer_c, tr / "ui" / peer_c)
 
-            r_new = subprocess.run(
+            r_new = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "sample_widget",
                  "--inventory-id", "controls:Button", "--template-key", "Button", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
@@ -11840,7 +11900,7 @@ class ControlsContractTests(unittest.TestCase):
             # Re-running new_control.py refuses overwrite without modifying existing files.
             c_path = tr / "ui" / "controls" / "sample_widget.c"
             orig_c = c_path.read_text(encoding="utf-8")
-            r_dup = subprocess.run(
+            r_dup = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "sample_widget",
                  "--inventory-id", "controls:Button", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
@@ -11852,7 +11912,7 @@ class ControlsContractTests(unittest.TestCase):
             sym_h = tr / "ui" / "controls" / "sym_widget.h"
             if os.name != "nt":
                 sym_h.symlink_to(tr / "does_not_exist.h")
-                r_sym = subprocess.run(
+                r_sym = private_desktop.run(
                     [sys.executable, str(ROOT / "tools" / "new_control.py"), "sym_widget",
                      "--inventory-id", "controls:Button", "--root", str(tr)],
                     capture_output=True, text=True, timeout=300,
@@ -11861,7 +11921,7 @@ class ControlsContractTests(unittest.TestCase):
                 self.assertFalse((tr / "ui" / "controls" / "sym_widget.c").exists())
 
             # Scaffold passes check_control.py 14/14 (which internally runs reference/run.py:load_case_specs).
-            r_chk = subprocess.run(
+            r_chk = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11871,20 +11931,20 @@ class ControlsContractTests(unittest.TestCase):
             # Finding #5 & #8: compiled_template fallback is refused for a control NOT in reference/package.json missing_controls,
             # accepted for data_grid WITHOUT borrowing another control's --inventory-id, passes check_missing_control_case(),
             # and conflicting dual manifests are refused.
-            r_tpl_inelig = subprocess.run(
+            r_tpl_inelig = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "button_clone",
                  "--inventory-id", "controls:Button", "--template-key", "Button",
                  "--reference-mode", "compiled_template", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
             self.assertNotEqual(r_tpl_inelig.returncode, 0, "compiled_template must be refused for controls not in missing_controls")
-            r_tpl = subprocess.run(
+            r_tpl = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "new_control.py"), "data_grid",
                  "--reference-mode", "compiled_template", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(r_tpl.returncode, 0, r_tpl.stdout + r_tpl.stderr)
-            r_tchk = subprocess.run(
+            r_tchk = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11931,7 +11991,7 @@ class ControlsContractTests(unittest.TestCase):
                 clang_cand = LLVM / ("clang.exe" if os.name == "nt" else "clang")
                 if clang_cand.is_file():
                     test_env_dg["CC"] = str(clang_cand)
-            r_dg_reg = subprocess.run(
+            r_dg_reg = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_data_grid.py",
                  "-k", "test_data_grid_template_in_registry"],
                 capture_output=True, text=True, timeout=300, env=test_env_dg,
@@ -11944,7 +12004,7 @@ class ControlsContractTests(unittest.TestCase):
             dg_c_orig = dg_c.read_text(encoding="utf-8")
             dg_h.write_text(dg_h_orig.replace("DefaultDataGridStyle", "Button"), encoding="utf-8")
             dg_c.write_text(dg_c_orig.replace("DefaultDataGridStyle", "Button"), encoding="utf-8")
-            r_dg_bad = subprocess.run(
+            r_dg_bad = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11955,7 +12015,7 @@ class ControlsContractTests(unittest.TestCase):
             # Conflicting manifests (both reference/cases/data_grid.json and reference/template_cases/data_grid.json) must fail.
             dup_case = tr / "reference" / "cases" / "data_grid.json"
             shutil.copy2(tr / "reference" / "template_cases" / "data_grid.json", dup_case)
-            r_dup = subprocess.run(
+            r_dup = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "data_grid", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -11972,7 +12032,7 @@ class ControlsContractTests(unittest.TestCase):
                 clang_cand = LLVM / ("clang.exe" if os.name == "nt" else "clang")
                 if clang_cand.is_file():
                     test_env["CC"] = str(clang_cand)
-            r_tpl_ok = subprocess.run(
+            r_tpl_ok = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
                 capture_output=True, text=True, timeout=300, env=test_env,
@@ -11983,7 +12043,7 @@ class ControlsContractTests(unittest.TestCase):
                 + orig_c.replace('return "Button";', 'return (1 ? k_outside : "Button");'),
                 encoding="utf-8",
             )
-            r_tpl_bad = subprocess.run(
+            r_tpl_bad = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
                 capture_output=True, text=True, timeout=300, env=test_env,
@@ -11994,7 +12054,7 @@ class ControlsContractTests(unittest.TestCase):
                 orig_c.replace('return "Button";', 'return "ToggleSwitch";'),
                 encoding="utf-8",
             )
-            r_tpl_wrong = subprocess.run(
+            r_tpl_wrong = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py",
                  "-k", "test_sample_widget_template_in_registry"],
                 capture_output=True, text=True, timeout=300, env=test_env,
@@ -12015,7 +12075,7 @@ class ControlsContractTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 peer_srcs = [str(tr / "ui" / p) for p in ("peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "number.c")]
-                r_ic = subprocess.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
+                r_ic = private_desktop.run([cc_bin, "-I", str(tr), "-I", str(tr / "ui"), str(c_path), *peer_srcs, str(init_drv), "-o", str(init_bin)],
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(r_ic.returncode, 0, r_ic.stdout + r_ic.stderr)
                 r_ir = subprocess.run([str(init_bin)], capture_output=True, text=True, timeout=300)
@@ -12025,7 +12085,7 @@ class ControlsContractTests(unittest.TestCase):
             # 1) untouched stub fails with AssertionError;
             # 2) fake non-mutating stub ('return ctl->activated_count;') STILL fails;
             # 3) real state transition ('ctl->activated_count += 1; return ctl->activated_count;') passes.
-            r_disc_red = subprocess.run(
+            r_disc_red = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
                 capture_output=True, text=True, timeout=300, env=test_env,
             )
@@ -12036,7 +12096,7 @@ class ControlsContractTests(unittest.TestCase):
                 orig_c.replace("/* TODO: implement real sample_widget activation behaviour */\n    return 0;", "return ctl->activated_count;"),
                 encoding="utf-8",
             )
-            r_disc_fake = subprocess.run(
+            r_disc_fake = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
                 capture_output=True, text=True, timeout=300, env=test_env,
             )
@@ -12047,7 +12107,7 @@ class ControlsContractTests(unittest.TestCase):
                 orig_c.replace("/* TODO: implement real sample_widget activation behaviour */\n    return 0;", "ctl->activated_count += 1;\n    return ctl->activated_count;"),
                 encoding="utf-8",
             )
-            r_disc_green = subprocess.run(
+            r_disc_green = private_desktop.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", str(tr / "tests"), "-p", "test_control_sample_widget.py"],
                 capture_output=True, text=True, timeout=300, env=test_env,
             )
@@ -12089,7 +12149,7 @@ class ControlsContractTests(unittest.TestCase):
                 j_path.write_text(orig_j, encoding="utf-8")
                 t_path.write_text(orig_t, encoding="utf-8")
                 mutate()
-                rm = subprocess.run(
+                rm = private_desktop.run(
                     [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -12098,12 +12158,12 @@ class ControlsContractTests(unittest.TestCase):
 
             # Finding #5 + Round 1 #3: class-level @unittest.skip, method-level @unittest.skip, or renaming activation test must fail.
             t_path.write_text(orig_t.replace("class TestControlSampleWidget", "@unittest.skip('pending')\nclass TestControlSampleWidget"), encoding="utf-8")
-            r_csk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_csk = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_csk.returncode, 0, "class-level @unittest.skip must fail [template] and [test_file]")
             self.assertIn("[template]", r_csk.stderr)
             self.assertIn("[test_file]", r_csk.stderr)
             t_path.write_text(orig_t.replace("    def test_sample_widget_template_in_registry", "    @unittest.skip('pending')\n    def test_sample_widget_template_in_registry"), encoding="utf-8")
-            r_sk = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_sk = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_sk.returncode, 0, "@unittest.skip on registry test must fail [template]")
             self.assertIn("[template]", r_sk.stderr)
             t_path.write_text(orig_t.replace("def test_sample_widget_activation_implemented", "def helper_sample_widget_activation_implemented"), encoding="utf-8")
@@ -12124,7 +12184,7 @@ class ControlsContractTests(unittest.TestCase):
             )
             t_path.write_text(fake_assert_early_ret, encoding="utf-8")
             self.assertEqual(_cc_mod._check_control_test_file(fake_assert_early_ret, "sample_widget", test_path=t_path, root=tr), (False, False))
-            r_fake_early = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_fake_early = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_fake_early.returncode, 0, "unrelated assertTrue(True) + early return must fail check_control.py")
             self.assertIn("[template]", r_fake_early.stderr)
             self.assertIn("[test_file]", r_fake_early.stderr)
@@ -12132,7 +12192,7 @@ class ControlsContractTests(unittest.TestCase):
             self.assertEqual(_cc_mod._eval_int_macro("39 - (39 - 40) / 2"), 39)
             h_path.write_text(orig_h.replace("#define IM_TOUCH_MIN_DIP 40", "#define IM_TOUCH_MIN_DIP (39 - (39 - 40) / 2)"), encoding="utf-8")
             t_path.write_text(orig_t, encoding="utf-8")
-            r_div = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_div = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_div.returncode, 0, "C truncated 39-DIP touch expression must fail [touch]")
             self.assertIn("[touch]", r_div.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
@@ -12152,7 +12212,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'crash_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cr = subprocess.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=300)
+            r_cr = private_desktop.run([sys.executable, "-B", "-c", crash_code], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cr.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "crash_widget.h").is_file())
             self.assertTrue((tr / ".im_scaffold_cleanup_crash_widget.json").is_file())
@@ -12185,7 +12245,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'foreign_widget', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_cf = subprocess.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=300)
+            r_cf = private_desktop.run([sys.executable, "-B", "-c", crash_foreign], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_cf.returncode, 99)
             self.assertTrue((tr / "ui" / "controls" / "foreign_widget.h").is_file())
             _nc_mod.recover_scaffold(tr, "foreign_widget")
@@ -12220,7 +12280,7 @@ class ControlsContractTests(unittest.TestCase):
                 "new_control._write_exclusive = _boom\n"
                 f"new_control.scaffold_control(pathlib.Path({str(tr)!r}), 'empty_foreign', 'controls:Button', 'winui_package', 'Button')\n"
             )
-            r_ce = subprocess.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=300)
+            r_ce = private_desktop.run([sys.executable, "-B", "-c", crash_empty], capture_output=True, text=True, timeout=300)
             self.assertEqual(r_ce.returncode, 99)
             self.assertTrue(empty_c.is_file() and empty_c.stat().st_size == 0)
             _nc_mod.recover_scaffold(tr, "empty_foreign")
@@ -12229,7 +12289,7 @@ class ControlsContractTests(unittest.TestCase):
             empty_c.unlink()
             foreign_g.unlink()
             t_path.write_text(orig_t.replace("def test_sample_widget_activation_implemented", "def helper_sample_widget_activation_implemented"), encoding="utf-8")
-            r_bh = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_bh = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_bh.returncode, 0, "renaming activation test to helper_ must fail [test_file]")
             self.assertIn("[test_file]", r_bh.stderr)
             t_path.write_text(orig_t, encoding="utf-8")
@@ -12245,7 +12305,7 @@ class ControlsContractTests(unittest.TestCase):
                 "        pass\n",
                 encoding="utf-8",
             )
-            r_cmt = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_cmt = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cmt.returncode, 0, "comment-only pass tests must fail [template] and [test_file]")
             self.assertIn("[template]", r_cmt.stderr)
             self.assertIn("[test_file]", r_cmt.stderr)
@@ -12254,7 +12314,7 @@ class ControlsContractTests(unittest.TestCase):
                                "class TestControlSampleWidget(unittest.TestCase):\n    def setUp(self):\n        self.skipTest('waiting')\n"),
                 encoding="utf-8",
             )
-            r_su = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_su = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_su.returncode, 0, "setUp() calling skipTest must fail [template] and [test_file]")
             self.assertIn("[template]", r_su.stderr)
             self.assertIn("[test_file]", r_su.stderr)
@@ -12262,7 +12322,7 @@ class ControlsContractTests(unittest.TestCase):
 
             # Gap 2 (touch-macro-prefix-validation): expression evaluating below 40 DIP (#define IM_TOUCH_MIN_DIP 40 - 10) must fail [touch].
             h_path.write_text(orig_h.replace("#define IM_TOUCH_MIN_DIP 40", "#define IM_TOUCH_MIN_DIP 40 - 10"), encoding="utf-8")
-            r_te = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_te = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_te.returncode, 0, "IM_TOUCH_MIN_DIP 40 - 10 (30 DIP) must fail [touch]")
             self.assertIn("[touch]", r_te.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
@@ -12273,7 +12333,7 @@ class ControlsContractTests(unittest.TestCase):
                       .replace('#define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Button"', '/* #define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Button" */\n#define IM_SAMPLE_WIDGET_INVENTORY_ID "controls:Wrong"'),
                 encoding="utf-8",
             )
-            r_cm = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_cm = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cm.returncode, 0, "commented-out touch/automation macros must not mask invalid active macros")
             self.assertIn("[touch]", r_cm.stderr)
             self.assertIn("[automation]", r_cm.stderr)
@@ -12281,21 +12341,21 @@ class ControlsContractTests(unittest.TestCase):
 
             # Round 1 #6: package-mode cases carrying another control's identity ("Button" for SampleWidget) must fail.
             j_path.write_text(orig_j.replace('"control": "SampleWidget"', '"control": "Button"'), encoding="utf-8")
-            r_wc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_wc = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_wc.returncode, 0, "package-mode case with mismatched control identity must fail")
             self.assertIn("[matrix_row]", r_wc.stderr)
             j_path.write_text(orig_j, encoding="utf-8")
 
             # Finding #6: commenting out IM_SAMPLE_WIDGET_STATES in .h must fail [states].
             h_path.write_text(orig_h.replace('#define IM_SAMPLE_WIDGET_STATES', '/* #define IM_SAMPLE_WIDGET_STATES') .replace('"Normal,PointerOver,Pressed,Disabled,Focused"', '"Normal,PointerOver,Pressed,Disabled,Focused" */'), encoding="utf-8")
-            r_cs = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_cs = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_cs.returncode, 0, "commented-out IM_SAMPLE_WIDGET_STATES must fail [states]")
             self.assertIn("[states]", r_cs.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
 
             # Finding #8: gallery page keeping control variable but removing im_sample_widget_init(...) call must fail [gallery_page].
             g_path.write_text(orig_g.replace("im_sample_widget_init(&ctl);", "(void)ctl;"), encoding="utf-8")
-            r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+            r_gl = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_gl.returncode, 0, "gallery page without im_<name>_init(...) call must fail [gallery_page]")
             self.assertIn("[gallery_page]", r_gl.stderr)
             # A page that opens the control through its flyout is one only while that flyout starts the control.
@@ -12303,7 +12363,7 @@ class ControlsContractTests(unittest.TestCase):
             flyout_path = tr / "ui" / "sample_widget_flyout.c"
             for body, whole in (("/* im_sample_widget_init(&ctl); */", False), ("im_sample_widget_init(&ctl);", True)):
                 flyout_path.write_text("void im_sample_widget_flyout_open(void) { " + body + " }\n", encoding="utf-8")
-                r_gl = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
+                r_gl = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)], capture_output=True, text=True, timeout=300)
                 self.assertEqual("[gallery_page]" not in r_gl.stderr, whole, r_gl.stderr)
             flyout_path.unlink()
             g_path.write_text(orig_g, encoding="utf-8")
@@ -12313,12 +12373,12 @@ class ControlsContractTests(unittest.TestCase):
             shutil.copytree(ROOT / "ui" / "controls", audit_tr / "ui" / "controls")
             self._copy_todo_tree(audit_tr)
             (audit_tr / "ui" / "controls" / "orphan_widget.h").write_text("#define IM_TOUCH_MIN_DIP 40\n", encoding="utf-8")
-            r_orph = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
+            r_orph = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_orph.returncode, 0, "orphaned .h without .c must fail --all audit")
             self.assertIn("orphan_widget", r_orph.stderr)
             (audit_tr / "ui" / "controls" / "orphan_widget.h").unlink()
             (audit_tr / "ui" / "controls" / "button.c").unlink()
-            r_miss_p1 = subprocess.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
+            r_miss_p1 = private_desktop.run([sys.executable, str(ROOT / "tools" / "check_control.py"), "--all", "--root", str(audit_tr)], capture_output=True, text=True, timeout=300)
             self.assertNotEqual(r_miss_p1.returncode, 0, "deleting a shipped Phase-1 control .c must fail --all audit")
             self.assertIn("button", r_miss_p1.stderr)
 
@@ -12330,7 +12390,7 @@ class ControlsContractTests(unittest.TestCase):
                 h_path.write_text(orig_h, encoding="utf-8")
                 g_path.write_text(orig_g, encoding="utf-8")
                 j_path.write_text(orig_j, encoding="utf-8")
-                rlit = subprocess.run(
+                rlit = private_desktop.run(
                     [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -12339,7 +12399,7 @@ class ControlsContractTests(unittest.TestCase):
             # Finding #4: hardcoded hex colour literal in header (.h) must also fail [template].
             c_path.write_text(orig_c, encoding="utf-8")
             h_path.write_text(orig_h.replace("#endif", "#define BAD_FILL 0xFF112233u\n#endif"), encoding="utf-8")
-            rh_lit = subprocess.run(
+            rh_lit = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12347,14 +12407,14 @@ class ControlsContractTests(unittest.TestCase):
             self.assertIn("[template]", rh_lit.stderr)
             h_path.write_text(orig_h, encoding="utf-8")
             c_path.write_text(orig_c + "\nstatic unsigned mask_rgb(unsigned c) { return c & 0x00FFFFFFu; }\n", encoding="utf-8")
-            rmask = subprocess.run(
+            rmask = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "sample_widget", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(rmask.returncode, 0, rmask.stdout + rmask.stderr)
 
     def test_winui_coverage_and_pin_move_fault(self):
-        rc = subprocess.run(
+        rc = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "check_control.py"), "--winui-coverage"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
@@ -12370,7 +12430,7 @@ class ControlsContractTests(unittest.TestCase):
             self._copy_todo_tree(tr)
 
             # Fault 1: missing WinUI checkout -> fails explicitly.
-            rmiss = subprocess.run(
+            rmiss = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(tr / "nonexistent_winui")],
                 capture_output=True, text=True, timeout=300,
@@ -12407,7 +12467,7 @@ class ControlsContractTests(unittest.TestCase):
             gx.write_text(render_tpls(base_tids), encoding="utf-8")
 
             # Fault 1b: non-Git directory (unverified source) -> must fail.
-            rnogit = subprocess.run(
+            rnogit = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12428,7 +12488,7 @@ class ControlsContractTests(unittest.TestCase):
             sha1 = commit_fake("base")
 
             # Fault 1c: stale HEAD (fake_winui HEAD != pin.json commit) -> fails.
-            rstale = subprocess.run(
+            rstale = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12444,7 +12504,7 @@ class ControlsContractTests(unittest.TestCase):
                 (tr / "docs" / "winui-coverage.json").write_text(json.dumps(c, indent=2) + "\n", encoding="utf-8")
 
             pin_to(sha1)
-            rok = subprocess.run(
+            rok = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12454,7 +12514,7 @@ class ControlsContractTests(unittest.TestCase):
             # Fault 2: pin move adds a new ControlTemplate for an existing TargetType (Button) -> fails.
             gx.write_text(render_tpls(base_tids + ["Button#NewPinMoveButtonStyle#1"]), encoding="utf-8")
             pin_to(commit_fake("add button tpl"))
-            rf = subprocess.run(
+            rf = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12466,7 +12526,7 @@ class ControlsContractTests(unittest.TestCase):
             swapped = [t for t in base_tids if t != "ToolTip#implicit#1"] + ["ToolTip#ReplacedKey#1"]
             gx.write_text(render_tpls(swapped), encoding="utf-8")
             pin_to(commit_fake("swap tpl"))
-            rsw = subprocess.run(
+            rsw = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12480,7 +12540,7 @@ class ControlsContractTests(unittest.TestCase):
             rc_dir.mkdir()
             (rc_dir / ".keep").write_text("ok\n", encoding="utf-8")
             pin_to(commit_fake("charts runtime"))
-            rch = subprocess.run(
+            rch = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12496,7 +12556,7 @@ class ControlsContractTests(unittest.TestCase):
                 "section": None, "exclusion_category": "service-browser", "reason": "misclassified"
             }
             (tr / "docs" / "winui-coverage.json").write_text(json.dumps(cov_cur, indent=2) + "\n", encoding="utf-8")
-            rb = subprocess.run(
+            rb = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12509,7 +12569,7 @@ class ControlsContractTests(unittest.TestCase):
             cov_r["winui_commit"] = json.loads((tr / "tools" / "winui" / "pin.json").read_text(encoding="utf-8"))["commit"]
             cov_r["controls_dev"]["Charts"]["reason"] = "browser service"
             (tr / "docs" / "winui-coverage.json").write_text(json.dumps(cov_r, indent=2) + "\n", encoding="utf-8")
-            rr = subprocess.run(
+            rr = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "--root", str(tr),
                  "--winui-coverage", "--winui-root", str(fake_winui)],
                 capture_output=True, text=True, timeout=300,
@@ -12518,12 +12578,12 @@ class ControlsContractTests(unittest.TestCase):
             self.assertIn("Charts", rr.stderr)
 
     def test_os_roadmap_answers_and_unmapped_or_shifted_item_faults(self):
-        rc = subprocess.run(
+        rc = private_desktop.run(
             [sys.executable, str(ROOT / "tools" / "check_roadmap.py")],
             cwd=str(ROOT), capture_output=True, text=True, timeout=300,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 113 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 122 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))
@@ -12551,7 +12611,7 @@ class ControlsContractTests(unittest.TestCase):
             rm_file = tr / "docs" / "os-roadmap" / "10-platform-services-TODO-01-audio-system.md"
             orig_rm = rm_file.read_text(encoding="utf-8")
             rm_file.write_text(orig_rm + "\n- [ ] Unmapped synthetic audio item\n", encoding="utf-8")
-            r1 = subprocess.run(
+            r1 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12560,7 +12620,7 @@ class ControlsContractTests(unittest.TestCase):
 
             # Fault 2: count-preserving text replacement (same count, changed hash8) -> fails.
             rm_file.write_text(orig_rm.replace("- [ ] ", "- [ ] Altered ", 1), encoding="utf-8")
-            r2 = subprocess.run(
+            r2 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12575,7 +12635,7 @@ class ControlsContractTests(unittest.TestCase):
                 if not ("08-graphics-ui-TODO-19-fluent-component-library.md::S3::1::" in ln and "[test]:" in ln)
             ]
             ans_path.write_text("\n".join(ans_lines) + "\n", encoding="utf-8")
-            r3 = subprocess.run(
+            r3 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12596,7 +12656,7 @@ class ControlsContractTests(unittest.TestCase):
             emptied = re.sub(r"(?m)^(- `[^`]*-19-fluent-component-library\.md::S2::4::[^`]*` -> `[^`]*` \[test\]:) .*$", r"\1 ", orig_ans)
             self.assertNotEqual(emptied, orig_ans)
             ans_path.write_text(emptied, encoding="utf-8")
-            r_empty = subprocess.run(
+            r_empty = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12613,7 +12673,7 @@ class ControlsContractTests(unittest.TestCase):
             swapped_lines[s1_idxs[0]] = f"{p1_head}]: {p2_body}"
             swapped_lines[s1_idxs[1]] = f"{p2_head}]: {p1_body}"
             ans_path.write_text("\n".join(swapped_lines) + "\n", encoding="utf-8")
-            r_sw = subprocess.run(
+            r_sw = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12622,7 +12682,7 @@ class ControlsContractTests(unittest.TestCase):
 
             # Fault 5: invalid [need] section ref -> fails.
             ans_path.write_text(orig_ans.replace("D05 T01 §5", "D99 T99 §999", 1), encoding="utf-8")
-            r4 = subprocess.run(
+            r4 = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_roadmap.py"), "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -12660,7 +12720,7 @@ class AutomationPeerTests(unittest.TestCase):
             for idx, rel in enumerate(sources):
                 obj = td_p / f"u{idx}.o"
                 wflags = ["-Wall", "-Wextra", "-Werror"] if rel.startswith("ui/peer") else ["-Wall"]
-                rc = subprocess.run(
+                rc = private_desktop.run(
                     [c_cc, "-std=c11", *wflags, *kit_objects.includes(ROOT), "-c", str(ROOT / rel), "-o", str(obj)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -12672,7 +12732,7 @@ class AutomationPeerTests(unittest.TestCase):
                 *kit_objects.includes(ROOT),
                 str(drv), *objs, "-o", str(exe),
             ]
-            rl = subprocess.run(link_cmd, capture_output=True, text=True, timeout=300)
+            rl = private_desktop.run(link_cmd, capture_output=True, text=True, timeout=300)
             self.assertEqual(rl.returncode, 0, f"link failed:\n{rl.stdout}\n{rl.stderr}")
             return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -13588,7 +13648,7 @@ int main() {
                 "controls:ToggleSwitch", "controls:ToggleButton"
             )
             (tr / "ui" / "controls" / "toggle.h").write_text(bad_h, encoding="utf-8")
-            rc = subprocess.run(
+            rc = private_desktop.run(
                 [sys.executable, str(ROOT / "tools" / "check_control.py"), "toggle", "--root", str(tr)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -14467,7 +14527,7 @@ class VariableFontTests(unittest.TestCase):
             *self._ui_sources(var_c),
             "-o", str(exe),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return exe
 
@@ -14652,7 +14712,7 @@ int main(int argc, char **argv) {
                     encoding="utf-8",
                 )
                 dw_exe = td / "dw_var_probe.exe"
-                c_res = subprocess.run(
+                c_res = private_desktop.run(
                     [str(cxx), "-std=c++23", "-O2", "-static", "-Wno-microsoft-exception-spec", str(dw_cpp), "-o", str(dw_exe)],
                     capture_output=True, text=True, timeout=300,
                 )
@@ -14887,13 +14947,13 @@ class BidiTests(unittest.TestCase):
 
             def compiled(source: Path, name: str) -> Path:
                 made = td / f"{name}.o"
-                res = subprocess.run([*flags, "-c", str(source), "-o", str(made)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                res = private_desktop.run([*flags, "-c", str(source), "-o", str(made)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 return made
 
             def run(objects, name: str):
                 exe = td / f"{name}{'.exe' if os.name == 'nt' or 'mingw32' in Path(cc).name else ''}"
-                res = subprocess.run([cc, *map(str, objects), "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                res = private_desktop.run([cc, *map(str, objects), "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -14922,7 +14982,7 @@ class CommandsAndListsTests(unittest.TestCase):
             f"-I{ROOT / 'include'}", *kit_objects.includes(ROOT),
             "-c", str(src), "-o", str(obj),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def _link_and_run(self, cc: str, td: Path, name: str, base_objs: dict[str, Path], overrides: dict[str, Path] | None = None):
@@ -14937,7 +14997,7 @@ class CommandsAndListsTests(unittest.TestCase):
                 objs.append(str(mut_obj))
             else:
                 objs.append(str(obj_path))
-        res = subprocess.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+        res = private_desktop.run([cc, *objs, "-o", str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -15078,7 +15138,7 @@ class NumberFormatTests(unittest.TestCase):
                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
                        str(harness), str(host_c), str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                        "-o", str(exe)]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 
@@ -15157,7 +15217,7 @@ class NumberFormatTests(unittest.TestCase):
                     str(ROOT / "ui" / "theme.c"), str(ROOT / "ui" / "theme_data.c"),
                     "-o", str(out_exe),
                 ]
-                r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+                r = private_desktop.run(cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=300)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return private_desktop.run([str(out_exe)], capture_output=True, text=True, cwd=str(ROOT), timeout=300)
 

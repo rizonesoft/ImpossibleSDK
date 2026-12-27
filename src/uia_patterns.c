@@ -122,7 +122,7 @@ void im_uia_dispatch_async_invoke(im_uia_bridge *b, uint64_t token) {
 
     if (!found) return;
     if (run && tree && im_peer_is_alive(tree, pid)) {
-        (void)im_peer_invoke(tree, pid);
+        (void)im_uia_acted(b, im_peer_invoke(tree, pid));
     }
     pat_free(found);
     im_uia_bridge_release(b);
@@ -155,7 +155,7 @@ DEFINE_PAT_IUNK(tog, IToggleProvider, p_toggle)
 static HRESULT ui_tog_toggle(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_toggle(b->tree, prov->peer_id));
+    return im_uia_acted(b, im_peer_toggle(b->tree, prov->peer_id));
 }
 static HRESULT STDMETHODCALLTYPE tog_toggle(IToggleProvider *self) {
     return im_uia_run_on_ui_thread(tog_to_prov(self), ui_tog_toggle, NULL);
@@ -188,7 +188,7 @@ typedef struct set_val_arg { const char *utf8; size_t len; } set_val_arg;
 static HRESULT ui_val_set(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     set_val_arg *a = (set_val_arg *)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_set_value(b->tree, prov->peer_id, a->utf8, a->len));
+    return im_uia_acted(b, im_peer_set_value(b->tree, prov->peer_id, a->utf8, a->len));
 }
 static HRESULT STDMETHODCALLTYPE val_set_value(IValueProvider *self, LPCWSTR ws) {
     if (!ws) return E_INVALIDARG;
@@ -256,7 +256,7 @@ DEFINE_PAT_IUNK(rng, IRangeValueProvider, p_range)
 
 static HRESULT ui_rng_set(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_range_set_value(b->tree, prov->peer_id, *(const im_number *)raw));
+    return im_uia_acted(b, im_peer_range_set_value(b->tree, prov->peer_id, *(const im_number *)raw));
 }
 static HRESULT STDMETHODCALLTYPE rng_set(IRangeValueProvider *self, double v) {
     im_number number;
@@ -328,11 +328,11 @@ DEFINE_PAT_IUNK(expc, IExpandCollapseProvider, p_expand)
 
 static HRESULT ui_expc_expand(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_expand(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_expand(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_expc_collapse(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_collapse(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_collapse(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_expc_state(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     enum ExpandCollapseState *out = (enum ExpandCollapseState *)raw;
@@ -417,15 +417,15 @@ DEFINE_PAT_IUNK(seli, ISelectionItemProvider, p_sel_item)
 
 static HRESULT ui_seli_select(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_selection_item_select(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_selection_item_select(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_seli_add(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_selection_item_add(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_selection_item_add(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_seli_rem(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_selection_item_remove(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_selection_item_remove(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 typedef struct seli_q_arg { bool sel; im_peer_id cont; IRawElementProviderSimple **out_cont; } seli_q_arg;
 static HRESULT ui_seli_query(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
@@ -478,7 +478,7 @@ typedef struct scr_arg { enum ScrollAmount h, v; } scr_arg;
 static HRESULT ui_scr_scroll(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     scr_arg *a = (scr_arg *)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_scroll(b->tree, prov->peer_id,
+    return im_uia_acted(b, im_peer_scroll(b->tree, prov->peer_id,
                                                    (im_peer_scroll_amount)a->h, (im_peer_scroll_amount)a->v));
 }
 static HRESULT STDMETHODCALLTYPE scr_scroll(IScrollProvider *self, enum ScrollAmount h, enum ScrollAmount v) {
@@ -490,7 +490,7 @@ typedef struct scr_pct_arg { im_fixed h, v; } scr_pct_arg;
 static HRESULT ui_scr_set_pct(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     scr_pct_arg *a = (scr_pct_arg *)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_scroll_set_percent(b->tree, prov->peer_id, a->h, a->v));
+    return im_uia_acted(b, im_peer_scroll_set_percent(b->tree, prov->peer_id, a->h, a->v));
 }
 static bool scroll_double_to_fixed(double d, im_fixed *out) {
     if (!isfinite(d)) return false;
@@ -570,7 +570,7 @@ DEFINE_PAT_IUNK(scri, IScrollItemProvider, p_scroll_item)
 
 static HRESULT ui_scri_into_view(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_scroll_into_view(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_scroll_into_view(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT STDMETHODCALLTYPE scri_into_view(IScrollItemProvider *self) {
     return im_uia_run_on_ui_thread(scri_to_prov(self), ui_scri_into_view, NULL);
@@ -864,7 +864,7 @@ DEFINE_PAT_IUNK(virt, IVirtualizedItemProvider, p_virt_item)
 
 static HRESULT ui_virt_realize(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_realize(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_realize(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT STDMETHODCALLTYPE virt_realize(IVirtualizedItemProvider *self) {
     return im_uia_run_on_ui_thread(virt_to_prov(self), ui_virt_realize, NULL);
@@ -1009,11 +1009,11 @@ DEFINE_PAT_IUNK(winp, IWindowProvider, p_window)
 static HRESULT ui_winp_vis(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     enum WindowVisualState st = *(const enum WindowVisualState *)raw;
     if (!b->tree) return UIA_E_ELEMENTNOTAVAILABLE;
-    return im_uia_peer_result_to_hr(im_peer_window_set_visual_state(b->tree, prov->peer_id, (im_peer_window_visual_state)st));
+    return im_uia_acted(b, im_peer_window_set_visual_state(b->tree, prov->peer_id, (im_peer_window_visual_state)st));
 }
 static HRESULT ui_winp_close(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     (void)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_window_close(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_window_close(b->tree, prov->peer_id)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_winp_info(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     im_peer_window_info *out = (im_peer_window_info *)raw;
@@ -1144,15 +1144,15 @@ DEFINE_PAT_IUNK(xform, ITransformProvider, p_transform)
 typedef struct xform_pair_arg { im_fixed a, b; } xform_pair_arg;
 static HRESULT ui_xform_move(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     xform_pair_arg *p = (xform_pair_arg *)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_transform_move(b->tree, prov->peer_id, p->a, p->b)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_transform_move(b->tree, prov->peer_id, p->a, p->b)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_xform_resize(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     xform_pair_arg *p = (xform_pair_arg *)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_transform_resize(b->tree, prov->peer_id, p->a, p->b)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_transform_resize(b->tree, prov->peer_id, p->a, p->b)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_xform_rotate(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     im_fixed deg = *(const im_fixed *)raw;
-    return b->tree ? im_uia_peer_result_to_hr(im_peer_transform_rotate(b->tree, prov->peer_id, deg)) : UIA_E_ELEMENTNOTAVAILABLE;
+    return b->tree ? im_uia_acted(b, im_peer_transform_rotate(b->tree, prov->peer_id, deg)) : UIA_E_ELEMENTNOTAVAILABLE;
 }
 static HRESULT ui_xform_info(im_uia_bridge *b, im_uia_provider *prov, void *raw) {
     im_peer_transform_info *out = (im_peer_transform_info *)raw;

@@ -143,12 +143,12 @@ class TextReaderTests(unittest.TestCase):
 
     def answers(self, name, sources=None):
         exe, out = self.folder / f"{name}.exe", self.folder / f"{name}.txt"
-        run = test_uia.subprocess.run
+        run = private_desktop.run
 
         def with_our_window(cmd, *args, **how):
             own = [str(ROOT / "tests/fixtures/text_reader.c"), str(ROOT / "tests/fixtures/text_reader_host.c")]
             return run([part.replace("0x0A000002", "0x0A000008") for part in cmd if not part.endswith("test_uia.c")] + own, *args, **how)
-        with mock.patch.object(test_uia.subprocess, "run", with_our_window):
+        with mock.patch.object(test_uia.private_desktop, "run", with_our_window):
             built = test_uia._compile_test_uia(exe, uia_sources=sources)
         self.assertEqual(built.returncode, 0, built.stderr)
         out.write_text("")

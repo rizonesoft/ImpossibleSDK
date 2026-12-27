@@ -9,11 +9,13 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import private_desktop
 
+
+COMPILE_SECONDS = 300  # for a hang alone: a compiler that is stopped goes with all that it started
 PARTS = ("calendar", "unicode")  # what the kit needs of parts/, as its row in parts.json says
 
 
@@ -40,7 +42,7 @@ def address_flags(compiler, folder, run):
     probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
     exe = folder / ("probe.exe" if os.name == "nt" else "probe")
     ours = ["-fsanitize=address", "-g"]
-    made = subprocess.run([compiler, *ours, str(probe), "-o", str(exe)], capture_output=True, timeout=300)
+    made = private_desktop.run([compiler, *ours, str(probe), "-o", str(exe)], capture_output=True, timeout=COMPILE_SECONDS)
     return ours if not made.returncode and not run([str(exe)], capture_output=True, timeout=300).returncode else []
 
 
@@ -63,7 +65,7 @@ def compiled(compiler, root, sources, folder, flags=()):
             kept = pathlib.Path(keep) / (own.hexdigest() + ".o")
             if kept.is_file():
                 return kept
-        done = subprocess.run([compiler, *flags, *includes(root), "-c", str(source), "-o", str(made)], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([compiler, *flags, *includes(root), "-c", str(source), "-o", str(made)], capture_output=True, text=True, timeout=COMPILE_SECONDS)
         if done.returncode:
             raise AssertionError(f"{inside}: {done.stdout[-1500:]}{done.stderr[-3000:]}")
         if not kept:

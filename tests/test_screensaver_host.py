@@ -22,18 +22,18 @@ class HostProcess(unittest.TestCase):
     def test_portable_host(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "host"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Iinclude",
+            private_desktop.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Iinclude",
                             "tests/fixtures/host_public.c", "tests/fixtures/host_fake.c", "-o", str(exe)],
-                           cwd=ROOT, check=True)
+                           cwd=ROOT, check=True, timeout=300)
             private_desktop.run([str(exe)], check=True, timeout=300)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "portable process host runs on Linux")
     def test_portable_process_host(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "process"
-            subprocess.run(["cc", "-std=c11", "-fshort-wchar", "-Wall", "-Wextra", "-Werror", "-Iinclude",
+            private_desktop.run(["cc", "-std=c11", "-fshort-wchar", "-Wall", "-Wextra", "-Werror", "-Iinclude",
                             "tests/fixtures/host_process.c", "tests/fixtures/host_process_fake.c", "-o", str(exe)],
-                           cwd=ROOT, check=True)
+                           cwd=ROOT, check=True, timeout=300)
             private_desktop.run([str(exe)], check=True, timeout=300)
 
     @unittest.skipUnless(os.name == "nt" or private_desktop._is_wsl(), "requires Windows")

@@ -100,7 +100,7 @@ class Pin(unittest.TestCase):
     def take(self, commit, days=None):
         """What a build of a program that is over did, that many days ago."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); import app_build; from pathlib import Path; print(app_build.sdk_at(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])))"
-        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=300)
+        done = private_desktop.run([sys.executable, "-B", "-c", code, str(ROOT / "tools"), commit, str(self.sdk), str(self.cache)], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr)
         copy = Path(done.stdout.strip())
         if days is not None:
@@ -1298,7 +1298,7 @@ class AppJsonFormat(unittest.TestCase):
             (root / "SDK/tests/fixtures/apps/bad/app.json").write_text("{not json", encoding="utf-8")
 
             # Clean folder with only GoodApp passes
-            ok_run = subprocess.run(
+            ok_run = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1314,7 +1314,7 @@ class AppJsonFormat(unittest.TestCase):
             (root / "Malformed").mkdir()
             (root / "Malformed/app.json").write_text('{"name": "A", "name": "B"}', encoding="utf-8")
 
-            bad_run = subprocess.run(
+            bad_run = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1331,7 +1331,7 @@ class AppJsonFormat(unittest.TestCase):
             # Escaped unpaired surrogate in an unknown JSON key must exit 1 cleanly without UnicodeEncodeError.
             surr_file = root / "SurrKey.json"
             surr_file.write_text('{"\\ud800": 0}', encoding="utf-8")
-            surr_run = subprocess.run(
+            surr_run = private_desktop.run(
                 [sys.executable, str(ROOT / "tools/app_json.py"), str(surr_file)],
                 capture_output=True, text=True, timeout=300,
             )
@@ -1365,7 +1365,7 @@ class AppJsonFormat(unittest.TestCase):
                 (locked / "app.json").write_text("{}", encoding="utf-8")
                 locked.chmod(0o000)
                 try:
-                    locked_run = subprocess.run(
+                    locked_run = private_desktop.run(
                         [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
                         capture_output=True, text=True, timeout=300,
                     )
@@ -1720,8 +1720,8 @@ class SourceCheck(unittest.TestCase):
             path.write_bytes(text if isinstance(text, bytes) else text.encode())
 
     def run_on(self, *folders):
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/source_check.py"), *(str(self.root / f) for f in folders)],
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+        done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/source_check.py"), *(str(self.root / f) for f in folders)],
+                              capture_output=True, text=True, timeout=300)
         return done.returncode, done.stdout.replace(self.root.as_posix() + "/", ""), done.stderr
 
     def test_forty_headers_are_judged(self):

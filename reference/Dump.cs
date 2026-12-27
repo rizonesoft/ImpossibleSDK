@@ -448,7 +448,7 @@ public static class Dump
         if (peer.GetPattern(PatternInterface.RangeValue) is Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider range)
             node.Value = range.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
-        if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer))
+        if (menu || peer.GetType() == typeof(ToggleButtonAutomationPeer) || peer.GetType() == typeof(CheckBoxAutomationPeer))
         {
             if (patterns.Contains("Toggle"))
                 node.ToggleState = ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)peer.GetPattern(PatternInterface.Toggle)).ToggleState.ToString();

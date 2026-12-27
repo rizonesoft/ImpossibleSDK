@@ -100,7 +100,8 @@ typedef enum im_engine_template_id {
     IM_ENGINE_TEMPLATE_NAV_BACK = 58,
     IM_ENGINE_TEMPLATE_NAV_ITEM_HEADER = 61,
     IM_ENGINE_TEMPLATE_NAV_ITEM_SEPARATOR = 62,
-    IM_ENGINE_TEMPLATE_NAV_VIEW = 64
+    IM_ENGINE_TEMPLATE_NAV_VIEW = 64,
+    IM_ENGINE_TEMPLATE_CHECK_BOX = 65
 } im_engine_template_id;
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
@@ -145,6 +146,8 @@ typedef void (*im_frame_cancel_fn)(IM_CONTEXT void *ctx);
 #define IM_VK_MENU   0x12
 #define IM_VK_ESCAPE 0x1B
 #define IM_VK_SPACE  0x20
+#define IM_VK_ADD    0x6B /* plus and minus of the number pad */
+#define IM_VK_SUBTRACT 0x6D
 #define IM_VK_LEFT   0x25
 #define IM_VK_UP     0x26
 #define IM_VK_RIGHT  0x27
@@ -282,6 +285,9 @@ bool im_engine_input_draw_focus_visual(im_surface *surface, const im_node *node)
 
 /* Draw the WinUI system focus visual at logical_rect using node's focus-visual styling (e.g. a virtualized ListView row). */
 bool im_engine_input_draw_focus_visual_rect(im_surface *surface, const im_node *node, im_rect logical_rect);
+
+/* Give the keyboard focus visual of a node another margin than WinUI's -3: left, top, right and bottom, in 16.16 units. */
+void im_engine_node_set_focus_margin(im_node *node, const im_fixed margin[4]);
 
 /* Draw the shared keyboard focus visual for a virtual button. */
 bool im_engine_input_draw_button_focus(im_surface *surface, im_rect logical_rect);

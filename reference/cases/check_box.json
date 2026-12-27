@@ -1,0 +1,906 @@
+{
+  "pending_store_capture": true,
+  "cases": [
+    {
+      "id": "check_box-UncheckedNormal",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "UncheckedNormal"
+    },
+    {
+      "id": "check_box-UncheckedPointerOver",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Light",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "UncheckedPointerOver"
+    },
+    {
+      "id": "check_box-UncheckedPressed",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Default",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false
+      },
+      "state": "UncheckedPressed"
+    },
+    {
+      "id": "check_box-UncheckedDisabled",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsEnabled": false
+      },
+      "state": "UncheckedDisabled"
+    },
+    {
+      "id": "check_box-CheckedNormal",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Light",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "CheckedNormal"
+    },
+    {
+      "id": "check_box-CheckedPointerOver",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Default",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "CheckedPointerOver"
+    },
+    {
+      "id": "check_box-CheckedPressed",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      },
+      "state": "CheckedPressed"
+    },
+    {
+      "id": "check_box-CheckedDisabled",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Light",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true,
+        "IsEnabled": false
+      },
+      "state": "CheckedDisabled"
+    },
+    {
+      "id": "check_box-IndeterminateNormal",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Default",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "IndeterminateNormal"
+    },
+    {
+      "id": "check_box-IndeterminatePointerOver",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.5,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "IndeterminatePointerOver"
+    },
+    {
+      "id": "check_box-IndeterminatePressed",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Light",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null
+      },
+      "state": "IndeterminatePressed"
+    },
+    {
+      "id": "check_box-IndeterminateDisabled",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Default",
+      "scale": 3.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsThreeState": true,
+        "IsChecked": null,
+        "IsEnabled": false
+      },
+      "state": "IndeterminateDisabled"
+    },
+    {
+      "id": "check_box-Focus",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite"
+      },
+      "script": [
+        {
+          "action": "focus"
+        }
+      ]
+    },
+    {
+      "id": "check_box-Lines",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 48,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Show hidden files and folders",
+        "IsTabStop": false,
+        "IsChecked": true
+      }
+    },
+    {
+      "id": "check_box-NoLabel",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "IsTabStop": false,
+        "IsChecked": true,
+        "AutomationProperties.Name": "Select the row"
+      }
+    },
+    {
+      "id": "check_box-Rtl",
+      "case_group": "check_box",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "RightToLeft",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "IsTabStop": false,
+        "IsChecked": true
+      }
+    },
+    {
+      "id": "check_box-script-TwoStates",
+      "case_group": "check_box-script",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "Name": "Scripted"
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "Add"
+        },
+        {
+          "action": "key_press",
+          "key": "Add"
+        },
+        {
+          "action": "key_press",
+          "key": "Subtract"
+        },
+        {
+          "action": "key_press",
+          "key": "Subtract"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    },
+    {
+      "id": "check_box-script-ThreeStates",
+      "case_group": "check_box-script",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "Name": "Scripted",
+        "IsThreeState": true
+      },
+      "script": [
+        {
+          "action": "pointer_click"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_press",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Enter"
+        },
+        {
+          "action": "key_press",
+          "key": "Add"
+        },
+        {
+          "action": "key_press",
+          "key": "Add"
+        },
+        {
+          "action": "key_press",
+          "key": "Subtract"
+        },
+        {
+          "action": "key_press",
+          "key": "Subtract"
+        },
+        {
+          "action": "touch_tap"
+        },
+        {
+          "action": "pen_tap"
+        },
+        {
+          "action": "pen_barrel_tap"
+        },
+        {
+          "action": "focus"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "A"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "key_down",
+          "key": "Space"
+        },
+        {
+          "action": "key_press",
+          "key": "Escape"
+        },
+        {
+          "action": "key_up",
+          "key": "Space"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down"
+        },
+        {
+          "action": "pointer_move",
+          "x": -15,
+          "y": -15
+        },
+        {
+          "action": "pointer_move"
+        },
+        {
+          "action": "pointer_up"
+        }
+      ]
+    },
+    {
+      "id": "check_box-script-Room",
+      "case_group": "check_box-script",
+      "control": "CheckBox",
+      "theme": "Dark",
+      "scale": 1.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 200,
+        "height": 64
+      },
+      "properties": {
+        "Width": 140,
+        "Height": 32,
+        "FontFamily": "ms-appx:///fonts/selawk.ttf#Selawik",
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "Content": "Favourite",
+        "Name": "Scripted"
+      },
+      "script": [
+        {
+          "action": "pointer_click",
+          "x": 10,
+          "y": 16
+        },
+        {
+          "action": "pointer_click",
+          "x": 20,
+          "y": 16
+        },
+        {
+          "action": "pointer_click",
+          "x": 50,
+          "y": 16
+        },
+        {
+          "action": "pointer_click",
+          "x": 130,
+          "y": 16
+        },
+        {
+          "action": "pointer_click",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "action": "pointer_click",
+          "x": 139,
+          "y": 31
+        },
+        {
+          "action": "pointer_down",
+          "x": -2,
+          "y": 16,
+          "outside": true
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down",
+          "x": 142,
+          "y": 16,
+          "outside": true
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down",
+          "x": 70,
+          "y": -2,
+          "outside": true
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "pointer_down",
+          "x": 70,
+          "y": 34,
+          "outside": true
+        },
+        {
+          "action": "pointer_up"
+        },
+        {
+          "action": "focus"
+        }
+      ]
+    },
+    {
+      "id": "check_box-mark-on-50",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.1128125
+      }
+    },
+    {
+      "id": "check_box-mark-on-100",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.1315625
+      }
+    },
+    {
+      "id": "check_box-mark-on-150",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.1503125
+      }
+    },
+    {
+      "id": "check_box-mark-on-200",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.1690625
+      }
+    },
+    {
+      "id": "check_box-mark-on-250",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.1878125
+      }
+    },
+    {
+      "id": "check_box-mark-pressed-50",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.6753125
+      }
+    },
+    {
+      "id": "check_box-mark-pressed-100",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.6940625
+      }
+    },
+    {
+      "id": "check_box-mark-off-10",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.00375
+      }
+    },
+    {
+      "id": "check_box-mark-off-30",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.01125
+      }
+    },
+    {
+      "id": "check_box-mark-off-50",
+      "case_group": "check_box-mark",
+      "control": "AnimatedVisualPlayer",
+      "theme": "Dark",
+      "scale": 2.0,
+      "flow_direction": "LeftToRight",
+      "frame": {
+        "width": 40,
+        "height": 40
+      },
+      "properties": {
+        "Width": 20,
+        "Height": 20,
+        "HorizontalAlignment": "Center",
+        "VerticalAlignment": "Center",
+        "AutoPlay": false,
+        "Source": "AnimatedAcceptVisualSource",
+        "Progress": 0.01875
+      }
+    }
+  ]
+}

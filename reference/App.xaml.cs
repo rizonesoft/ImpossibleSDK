@@ -1322,6 +1322,20 @@ public partial class App : Application
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
                 break;
             }
+            case "AutoPlay" when el is AnimatedVisualPlayer playing:
+                playing.AutoPlay = val.GetBoolean();
+                break;
+            case "Source" when el is AnimatedVisualPlayer player:
+            {
+                if (val.GetString() != "AnimatedAcceptVisualSource") throw new InvalidOperationException($"{caseId}.{prop}: unknown drawing '{val.GetString()}'");
+                var drawing = new Microsoft.UI.Xaml.Controls.AnimatedVisuals.AnimatedAcceptVisualSource();
+                drawing.SetColorProperty("Foreground", Microsoft.UI.Colors.White);
+                player.Source = drawing;
+                break;
+            }
+            case "Progress" when el is AnimatedVisualPlayer moved:
+                moved.SetProgress(val.GetDouble());
+                break;
             case "Foreground":
             {
                 var brush = ParseBrush(caseId, prop, val, el.RequestedTheme);
@@ -2683,7 +2697,7 @@ public partial class App : Application
                 entry["is_checked"] = tbEl.IsChecked;
             }
             if (element.GetType() is var kind && (kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.RepeatButton) ||
-                kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton) || kind == typeof(HyperlinkButton)))
+                kind == typeof(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton) || kind == typeof(HyperlinkButton) || kind == typeof(CheckBox)))
             {
                 entry["peer_class"] = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element).GetClassName();
             }

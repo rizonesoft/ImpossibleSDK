@@ -967,7 +967,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             mut_c = Path(td) / "test_dirty_mut.c"
             mut_exe = Path(td) / "test_dirty_mut.exe"
             mut_c.write_text(mut_dirty, encoding="utf-8")
-            rc_c = subprocess.run(
+            rc_c = private_desktop.run(
                 [
                     str(cc), "-std=gnu23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                     "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DUNICODE", "-D_UNICODE",

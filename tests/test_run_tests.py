@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_tests  # noqa: E402
+import private_desktop  # noqa: E402
 
 WAIT = 60  # seconds for something that another process does soon; what it is waited for sleeps much longer, so that it cannot end by itself
 HANG = 300  # seconds for a tool or a program that answers a test
@@ -76,6 +77,55 @@ def short_limits(source):
     return sorted(value.lineno for value, name in given if name == "timeout" and isinstance(value, ast.Constant) and value.value is not None and value.value < HANG)
 
 
+# What may be started with subprocess.run: git, whose helpers read from it and end with it, small tools of the system, and, by the names that the tests
+# give them, programs which they built and the tools that read an object file. No Python, whatever it is told to do: what its code calls is not seen here.
+# No PowerShell either: it starts the C# compiler for Add-Type.
+QUIET_WORDS = ("git", "taskkill", "tasklist", "wslpath", "nm", "rm", "cmd")
+QUIET_NAMES = ("exe", "shots", "shots_exe", "panels_exe", "res_exe", "trans_exe", "obs_exe", "cxx_exe", "test_bidi_exe", "tc_bin", "gallery_bin", "san_bin", "p_bin",
+               "planted_bin", "c_bin", "init_bin", "cxx_kit", "cxx_alt", "test_wi", "test_breaks", "test_para", "test_caret", "test_gsub", "test_ptr", "test_text",
+               "test_if", "built('calendar_page', folder)", "_sample_binary('gallery.exe')", "nm", "nm_tool", "llvm_nm", "LLVM / f'llvm-nm{EXE}'")
+# The one test that must start a tool without the runner: it proves that the tool refuses to work outside it.
+BARE = ("test_the_inner_part_refuses_to_start_a_program_on_the_desktop_of_a_person",)
+STARTS = ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output")
+
+
+def plain_starts(source):
+    """Lines that start something with subprocess which may start more: a compiler, a build tool, a shell, a tool of this repository, Python code. When
+    its time is up only the first process ends, and what it started goes on."""
+    tree, given = ast.parse(source), {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    given.setdefault(target.id, []).append(node.value)
+
+    def commands(node, seen=()):
+        """The words of each command that the expression may be."""
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+            yield node.elts
+        elif isinstance(node, ast.BinOp):
+            yield from commands(node.left, seen)
+        elif isinstance(node, ast.IfExp):
+            yield from commands(node.body, seen)
+            yield from commands(node.orelse, seen)
+        elif isinstance(node, ast.Name) and node.id in given and node.id not in seen:
+            for value in given[node.id]:
+                yield from commands(value, (*seen, node.id))
+        else:
+            yield [node]
+
+    def quiet(words):
+        first = words[0].value if isinstance(words[0], ast.Starred) else words[0]
+        if isinstance(first, ast.Constant):
+            return first.value in QUIET_WORDS
+        said = ast.unparse(first.args[0] if isinstance(first, ast.Call) and ast.unparse(first.func) == "str" else first)
+        return said in QUIET_NAMES
+
+    bare = {id(node) for test in ast.walk(tree) if isinstance(test, ast.FunctionDef) and test.name in BARE for node in ast.walk(test)}
+    return sorted({call.lineno for call in ast.walk(tree) if isinstance(call, ast.Call) and id(call) not in bare and call.args and ast.unparse(call.func) in STARTS
+                   and not all(quiet(words) for words in commands(call.args[0]))})
+
+
 class Limits(unittest.TestCase):
     ALONE = {"test_live.py", "test_ci_input.py"}  # nothing runs beside them
 
@@ -84,6 +134,28 @@ class Limits(unittest.TestCase):
         found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
                  for line in short_limits(path.read_text(encoding="utf-8"))]
         self.assertEqual(found, [], f"write timeout={HANG}: other classes run beside this one")
+
+    def test_what_may_start_more_goes_with_all_that_it_started(self):
+        # clang waits for the compiler proper or the linker, cmake for both, and a tool of this repository for all of them. Four reviews of
+        # D05 T01 §7 found each time other tests that left those running, the last one behind a line of Python. test_private_desktop.py proves the runner, so it goes without it.
+        found = [f"{path.name}:{line}" for path in sorted((ROOT / "tests").glob("*.py")) if path.name != "test_private_desktop.py"
+                 for line in plain_starts(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], "start it with private_desktop.run, or name it in QUIET_NAMES if it starts nothing")
+        for source, lines in (
+                ('subprocess.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', [1]),
+                ('subprocess.run([str(cmake), "-S", str(ROOT)], timeout=300)', [1]),
+                ('def f():\n    cmd = [str(ninja), "-C", str(out)]\n    return subprocess.check_output(cmd)\n', [3]),
+                ('def f():\n    cmd = ["git", "log"] if a else [cc, str(b)]\n    return subprocess.run(cmd)\n', [3]),
+                ('subprocess.run([sys.executable, "-B", str(ROOT / "tools/check_control.py")])', [1]),
+                ('subprocess.run(["bash", "-c", script])', [1]),
+                ('subprocess.run(compile_args(cc, a))', [1]),
+                ('subprocess.run(command)', [1]),
+                ('private_desktop.run([cc, "-c", str(a), "-o", str(b)], timeout=300)', []),
+                ('subprocess.run([sys.executable, "-B", "-c", code])', [1]), ('subprocess.run([*find_windows_python(), "-c", code])', [1]),
+                ('subprocess.run(["powershell.exe", "-Command", script])', [1]), ('subprocess.run([node_bin, "-e", script])', [1]),
+                ('subprocess.run(["git", "-c", "user.name=a", "log"])', []), ('subprocess.run([str(exe), "--walk"])', []),
+                ('def f():\n    cmd = [str(exe)] + more\n    return subprocess.run(cmd)\n', [])):
+            self.assertEqual(plain_starts(source), lines, source)
 
     def test_a_class_that_measures_time_runs_alone(self):
         found = [f"{path.name}: {name}" for path in sorted((ROOT / "tests").glob("test_*.py")) if path.name not in self.ALONE
@@ -207,7 +279,7 @@ class Runner(unittest.TestCase):
             class T(unittest.TestCase):
                 def test_it(self): sys.stdout.buffer.write("a menu \\u2630\\n".encode("utf-8")); sys.stdout.flush()
         """)
-        said = subprocess.run([sys.executable, str(ROOT / "tools/run_tests.py"), "test_says"], cwd=self.at, capture_output=True, timeout=300,
+        said = private_desktop.run([sys.executable, str(ROOT / "tools/run_tests.py"), "test_says"], cwd=self.at, capture_output=True, timeout=300,
                               env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"})
         self.assertEqual(said.returncode, 0, said.stdout[-2000:] + said.stderr[-2000:])
         self.assertIn(rb"a menu \u2630", said.stdout)
@@ -311,7 +383,7 @@ class Dealt(unittest.TestCase):
     def setUpClass(cls):
         """All that a Build finds, as its shards list it."""
         names = sorted(path.stem for path in (ROOT / "tests").glob("test_*.py"))
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/run_tests.py"), "--list", *names], cwd=ROOT / "tests", capture_output=True, text=True, encoding="utf-8", timeout=300, check=True)
+        done = private_desktop.run([sys.executable, "-B", str(ROOT / "tools/run_tests.py"), "--list", *names], cwd=ROOT / "tests", capture_output=True, text=True, timeout=300, check=True)
         cls.rows = json.loads(done.stdout.splitlines()[-1])
 
     def test_every_part_is_in_one_shard_and_a_new_one_too(self):

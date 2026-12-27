@@ -56,6 +56,7 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_NAV_BACK == (int)IM_TEMPLATE_NAV_BACK, "t
 _Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_HEADER == (int)IM_TEMPLATE_NAV_ITEM_HEADER, "template id mismatch: NAV_ITEM_HEADER");
 _Static_assert((int)IM_ENGINE_TEMPLATE_NAV_ITEM_SEPARATOR == (int)IM_TEMPLATE_NAV_ITEM_SEPARATOR, "template id mismatch: NAV_ITEM_SEPARATOR");
 _Static_assert((int)IM_ENGINE_TEMPLATE_NAV_VIEW == (int)IM_TEMPLATE_NAV_VIEW, "template id mismatch: NAV_VIEW");
+_Static_assert((int)IM_ENGINE_TEMPLATE_CHECK_BOX == (int)IM_TEMPLATE_CHECK_BOX, "template id mismatch: CHECK_BOX");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
@@ -99,6 +100,11 @@ void im_engine_node_set_enabled(im_node *node, bool enabled) {
 
 bool im_engine_node_is_effectively_enabled(const im_node *node) {
     return im_node_is_effectively_enabled(node);
+}
+
+void im_engine_node_set_focus_margin(im_node *node, const im_fixed margin[4]) {
+    if (!node || !margin) return;
+    node->focus_visual_margin = (im_thickness){ margin[0], margin[1], margin[2], margin[3] };
 }
 
 bool im_engine_node_shows_focus_visual(const im_node *node) {

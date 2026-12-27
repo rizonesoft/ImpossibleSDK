@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,12 +53,14 @@ FLAG_CLOSED = 0x20
 SEG_FIELDS = {0: ("x1", "y1"), 1: ("x1", "y1"), 2: ("x1", "y1", "x2", "y2"),
               3: ("x1", "y1", "x2", "y2", "x3", "y3"), 5: ()}
 MAX_INDEX = 0x10000
+MAX_COORDS = 0x8000     # what a reference of one or two bytes can name
 ID_LIMIT = 0xFFFF       # IM_ICON_ID_LIMIT, which no symbol has
 
 
 class PathPool:
-    """The compiled paths, stored once each: one byte per operation and one 16-bit index per coordinate into a pool
-    of exact 16.16 values. Nothing is rounded, so decode() returns the segments that went in. Few shapes differ in their
+    """The compiled paths, stored once each: one byte per operation and an index per coordinate into a pool of exact 16.16
+    values. pack() sorts the pool by use, so that the 128 values which stand in half of all places take one byte there and
+    the others two. Nothing is rounded, so decode() returns the segments that went in. Few shapes differ in their
     operations, so paths share those too: a sequence that already stands somewhere is not stored again."""
 
     def __init__(self) -> None:
@@ -65,6 +68,7 @@ class PathPool:
         self.refs: list[int] = []
         self.coords: list[int] = []
         self.paths: list[tuple[int, int, int]] = []     # ref_start, op_start, seg_count
+        self.packed = False     # refs holds indexes, one for each coordinate; after pack() it holds bytes
         self._coord_index: dict[int, int] = {}
         self._path_index: dict[tuple, int] = {}
         self._ops_index: dict[tuple, int] = {}
@@ -85,8 +89,8 @@ class PathPool:
         i = self._coord_index.get(value)
         if i is None:
             i = len(self.coords)
-            if i >= MAX_INDEX:
-                raise RuntimeError(f"{where}: more than {MAX_INDEX} different coordinates; a 16-bit index cannot name them")
+            if i >= MAX_COORDS:
+                raise RuntimeError(f"{where}: more than {MAX_COORDS} different coordinates; the 15 bits of a reference cannot name them")
             self.coords.append(value)
             self._coord_index[value] = i
         return i
@@ -111,14 +115,35 @@ class PathPool:
             self._path_index[key] = i
         return i
 
+    def pack(self) -> None:
+        """Sorts the coordinates by how often they are used, the first met first among equals, and writes each reference as
+        one byte below 0x80, or as two, the first of them with the high bit and the upper seven bits of the index."""
+        used = Counter(self.refs)
+        order = sorted(range(len(self.coords)), key=lambda i: (-used[i], i))
+        place = {old: new for new, old in enumerate(order)}
+        packed, at = [], {}
+        for n, ref in enumerate(self.refs):
+            at[n] = len(packed)
+            new = place[ref]
+            packed.extend((new,) if new < 0x80 else (0x80 | new >> 8, new & 0xFF))
+        at[len(self.refs)] = len(packed)
+        self.paths = [(at[ref], op, count) for ref, op, count in self.paths]
+        self.coords, self.refs, self.packed = [self.coords[i] for i in order], packed, True
+
     def decode(self, i: int) -> list[tuple]:
         """The segments of one path as (operation, coordinate, ...), read as ui/icon.c reads them."""
         ref, op, count = self.paths[i]
         out = []
         for cmd in self.ops[op:op + count]:
-            k = len(SEG_FIELDS[cmd])
-            out.append((cmd, *(self.coords[r] for r in self.refs[ref:ref + k])))
-            ref += k
+            values = []
+            for _ in SEG_FIELDS[cmd]:
+                index = self.refs[ref]
+                ref += 1
+                if self.packed and index >= 0x80:
+                    index = (index & 0x7F) << 8 | self.refs[ref]
+                    ref += 1
+                values.append(self.coords[index])
+            out.append((cmd, *values))
         return out
 
 
@@ -363,6 +388,7 @@ def compile_set(ordered, glyphs, source: str):
         codepoint = entry["codepoint"]
         descs.append({"name": gname, "enum": ename, "codepoint": int(codepoint[2:], 16) if codepoint else 0,
                       "intrinsic_dip": intrinsic_dip, "mirror": bool(entry["mirror"]), "style_mask": style_mask, "variants": variants})
+    pool.pack()
     return pool, all_cmds, descs, authored_variants
 
 
@@ -378,7 +404,7 @@ def table_lines(pool, all_cmds, descs, prefix: str, storage: str) -> list[str]:
     """The arrays of a compiled set, named with the prefix."""
     out = [f"{storage}im_fixed {prefix}_widths[] = {{", *_rows(stroke_widths(all_cmds), 12), "};", "",
            f"{storage}im_fixed {prefix}_coords[] = {{", *_rows(pool.coords, 12), "};", "",
-           f"{storage}uint16_t {prefix}_path_refs[] = {{", *_rows(pool.refs, 20), "};", "",
+           f"{storage}uint8_t {prefix}_path_refs[] = {{", *_rows(pool.refs, 32), "};", "",
            f"{storage}uint8_t {prefix}_path_ops[] = {{", *_rows(pool.ops, 32), "};", "",
            f"{storage}im_icon_path {prefix}_paths[] = {{", *(f"    {{{ref}u, {op}u, {count}u}}," for ref, op, count in pool.paths), "};", ""]
     return out
@@ -500,9 +526,10 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "/* What of im_icon_cmd.look is the operation; the rest are the flags. */",
         "#define IM_ICON_OP_MASK 0x0Fu",
         "",
-        "/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in",
-        "   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once,",
-        "   and equal rows of operations too. */",
+        "/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as references in",
+        "   im_icon_path_refs from the byte ref_start (move and line 2, quadratic 4, cubic 6, close 0). A reference below 0x80 is",
+        "   one byte, an index in the coordinates; a larger one is the upper seven bits of the index, and a second byte the lower",
+        "   eight. Equal paths are stored once, and equal rows of operations too. */",
         "typedef struct im_icon_path {",
         "    uint32_t ref_start;",
         "    uint16_t op_start;",
@@ -538,7 +565,7 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "    const im_icon_cmd *cmds;",
         "    const im_icon_path *paths;",
         "    const uint8_t *ops;",
-        "    const uint16_t *refs;",
+        "    const uint8_t *refs;",
         "    const im_fixed *coords;",
         "    const im_fixed *widths;",
         "    uint32_t first;",
@@ -558,8 +585,8 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         f"extern const im_fixed im_icon_widths[];",
         "/* Every different coordinate of the drawings, in exact 16.16 units. */",
         f"extern const im_fixed im_icon_coords[];",
-        "/* Coordinate indexes of every path, into im_icon_coords. */",
-        f"extern const uint16_t im_icon_path_refs[];",
+        "/* References of one or two bytes to the coordinates of every path, in im_icon_coords. */",
+        f"extern const uint8_t im_icon_path_refs[];",
         "/* Operations of every path (im_path_cmd values; arcs are compiled to cubics). */",
         f"extern const uint8_t im_icon_path_ops[];",
         "/* Compiled paths indexed by im_icon_cmd. */",

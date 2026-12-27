@@ -111,7 +111,7 @@ ASSEMBLY_ELEMENTS = {
     },
     "using:Microsoft.UI.Xaml.Controls.Primitives": {"NavigationViewItemPresenter": "primitives:NavigationViewItemPresenter"},
     "using:Microsoft.UI.Xaml.Controls.AnimatedVisuals": {
-        name: name for name in ("AnimatedBackVisualSource", "AnimatedChevronUpDownSmallVisualSource", "AnimatedGlobalNavigationButtonVisualSource")
+        name: name for name in ("AnimatedAcceptVisualSource", "AnimatedBackVisualSource", "AnimatedChevronUpDownSmallVisualSource", "AnimatedGlobalNavigationButtonVisualSource")
     },
 }
 
@@ -749,6 +749,7 @@ TARGET_STYLES = [
     ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationViewItemHeader", "IM_TEMPLATE_NAV_ITEM_HEADER"),
     ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationViewItemSeparator", "IM_TEMPLATE_NAV_ITEM_SEPARATOR"),
     ("controls/dev/NavigationView/NavigationView.xaml", None, "controls:NavigationView", "IM_TEMPLATE_NAV_VIEW"),
+    ("controls/dev/CommonStyles/CheckBox_themeresources.xaml", "DefaultCheckBoxStyle", "CheckBox", "IM_TEMPLATE_CHECK_BOX"),
 ]
 
 # The style of a type that a style without a template of its own takes the template from, whether it names it or not.
@@ -1963,6 +1964,7 @@ class Compiler:
         node.take("Name")
         kind = ANIMATION_KINDS[node.tag]
         target_name_key, target_name = node.take_one_of("Storyboard.TargetName", "TargetName")
+        target_name = self.glyph_names.get(target_name, target_name)
         if target_name is not None and target_name not in named_elements:
             raise TemplateError(
                 f"{node.file}:{node.attr_line(target_name_key)}: unknown Storyboard.TargetName {target_name!r}"
@@ -2453,7 +2455,8 @@ class Compiler:
         elif child.tag == "AnimatedIcon.FallbackIconSource" and len(child.children) == 1 and child.children[0].tag == "controls:FontIconSource":
             glyph = child.children[0]
             glyph.visit()
-            for k in list(glyph.attrs):
+            self.glyph_names[glyph.take("Name")] = icon.attrs.get("Name")  # what a state sets on the glyph, it sets on the icon
+            for k in [k for k in glyph.attrs if k != "Name"]:
                 if k not in ("FontFamily", "FontSize", "Foreground", "Glyph", "MirroredWhenRightToLeft"):
                     raise TemplateError(f"{glyph.file}:{glyph.attr_line(k)}: unknown property {k!r} on {glyph.tag}")
                 value = self.parse_value(glyph.take(k), k, glyph.file, glyph.attr_line(k))
@@ -2520,6 +2523,7 @@ class Compiler:
         local_elems = []
         local_props = []
         vsm_nodes = []
+        self.glyph_names = {}
         for child in ct_node.children:
             self.compile_element_tree(child, -1, vsm_nodes, local_elems, local_props)
 

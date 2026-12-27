@@ -38,7 +38,7 @@ title: "TODO-01 -- Controls"
 | 4 | §4 | Commands and data lists | §1 | [x] |
 | 5 | §5 | Automation peers and inventory ids | §1 | [x] |
 | 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [x] |
-| 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
+| 7 | §7 | Check box | §5, D01 T01 §13 | [x] |
 | 8 | §8 | Slider | §5, §14 | [ ] |
 | 9 | §9 | Text box fields and multi-line text | §2, §12, §4, §5, D01 T02 §4 | [x] |
 | 10 | §10 | Number box | §9 | [x] |
@@ -338,36 +338,56 @@ The single-part buttons beyond the standard one, with icon and text content.
 
 ## 7. Check box
 
+> **Started:** 2026-12-27T06:42:04Z
+
 Two and three state choice with its drawn mark.
 
 **Phase:** 3
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** real WinUI at the commit in `tools/winui/pin.json`, drawn by `reference/`; the limits are in `tests/test_ui.py`.
+**Fidelity:** real WinUI at the commit in `tools/winui/pin.json`, drawn by `reference/`; the limits are in `tests/button_window.py` and `tests/test_ui.py`.
 **Job:** the user turns a choice on, off or sees it mixed.
 **Treatment:** WinUI's own states, sizes, timings and focus visual; Selawik or Segoe text in the same rectangle.
 **Chrome:** none of its own; the gallery window hosts it.
 
+**Threat model:** Windows x64, Linux or WSL, C23 and C++23 programs, Python 3. A check box belongs to one window and one thread. Labels, commands and input come from the program and count as untrusted: invalid UTF-8, an empty label, one that needs more room than there is, a pointer that vanishes. A callback may destroy the box, its parent, a box beside it or its command, or set any of their states again. The control writes no file. The generators keep their guards against links, special files and a second writer, and every child process of a test ends with its test.
+**Generated files (finding 4 of the plan review):** a full disk, a held file, a folder without the right to write or a stop in the middle of a write leaves the last whole `ui/template_data.c`, so that a second try works; `tests/test_ui.py` holds that for the generator already.
+
+**Corrected 2026-12-27:** `reference/scripts/check_box.json` and `tests/state_matrix.json` do not exist: cases, scripts and matrix are in `reference/cases/check_box.json`, marked `pending_store_capture`, and the `live` job compares them with real WinUI on every push, as it does for §6.
+
+**Corrected 2026-12-27:** WinUI's CheckBox is a ToggleButton. So press, click, keys, commands, scope and peer are those of `ui/controls/button.c`, which gets the kind `IM_BUTTON_KIND_CHECK`, and `ui/controls/check_box.c` owns what is its own: the room, the drawing, the moving mark and the boxes that belong together. `ui/check_box.c`, which draws a settled box for programs that have it already, stays, and both draw one mark.
+
+**Corrected 2026-12-27:** The mark is no letter of the symbol font: it is `AnimatedAcceptVisualSource`, a line with round ends in a square of 48 units, shown 20 units high and one lower than the middle. Turning on draws the line in 19 frames of 1/60 s (9 while the button stays down), turning off takes it away from its start in 4, and mixed appears at once (`AnimatedIcon.cpp`, `TransitionStates` and `PlaySegment`). A change during such a step waits for its end, four of them at most (`QueueOne`).
+
+**Corrected 2026-12-27:** WinUI's compact sizes (`DensityStyles/Compact.xaml`) name none for a check box, so both densities have the same.
+
 **Build order:**
 
-1. Compile the template and lay it out in `ui/controls/check_box.c`. Done when: the rectangles equal real WinUI's dump.
-2. Add states, behaviour and the peer in `ui/controls/check_box.c`. Done when: the recorded script and the automation dump are equal.
-3. Show it in `samples/gallery/check_box.c`. Done when: the state matrix row passes.
+1. Compile the template, make `reference/cases/check_box.json` with its fixture, comparison and script reader and their place in the ordinary and the contrast run, and draw every state in `ui/controls/check_box.c`. Done when: pixels and rectangles equal real WinUI's in the `live` job.
+2. Add behaviour, the mark's steps, the boxes that belong together and the peer. Done when: the recorded scripts and the automation dump are equal.
+3. Show it in `samples/gallery/check_box.c`. Done when: its test passes.
 
-- [ ] Compile into `ui/template_data.c` the template `CheckBox` of `controls/dev/CommonStyles/CheckBox_themeresources.xaml` (states UncheckedNormal, UncheckedPointerOver, UncheckedPressed, UncheckedDisabled, CheckedNormal, CheckedPointerOver, CheckedPressed, CheckedDisabled, IndeterminateNormal, IndeterminatePointerOver, IndeterminatePressed, IndeterminateDisabled). Done when: the listing names every state and part, and an unknown property is refused. Cheaper substitute: drawing by hand.
-- [ ] Draw every state from the theme data in `ui/controls/check_box.c`, with its cases in `reference/cases/check_box.json`. Done when: frames equal real WinUI at 100, 150, 200 and 300 percent in light, dark and contrast. Cheaper substitute: one theme.
-- [ ] Cycle unchecked, checked and indeterminate by the allowed states in `ui/controls/check_box.c`. Done when: each order equals real WinUI. Cheaper substitute: two states.
-- [ ] Animate the mark's stroke in `ui/controls/check_box.c`. Done when: frames at 10 instants match. Cheaper substitute: at once.
-- [ ] Take presses on the label as well as the box in `ui/controls/check_box.c`. Done when: the hit area equals real WinUI's. Cheaper substitute: the box only.
-- [ ] Set a parent box from its children and back in `ui/controls/check_box.c`. Done when: a select-all script equals the WinUI Gallery sample. Cheaper substitute: by the program.
-- [ ] Handle Space in `ui/controls/check_box.c`. Done when: the script `reference/scripts/check_box.json` gives the events and focus real WinUI gives. Cheaper substitute: pointer only.
-- [ ] Give the automation peer in `ui/controls/check_box.c`: CheckBox with Toggle, with name, state and inventory id. Done when: the dump equals real WinUI's. Cheaper substitute: a name.
-- [ ] Mirror right to left, keep a 40 unit touch target and honour reduced animation in `ui/controls/check_box.c`. Done when: `tools/check_control.py check_box` passes every point of the contract. Cheaper substitute: left to right only.
-- [ ] Add the page `samples/gallery/check_box.c` and its row in `tests/state_matrix.json`. Done when: the page shows each state and the row passes. Cheaper substitute: a screenshot.
-- [ ] Answer each item of §1 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`. Done when: each has a test, a declared need or a reason. Cheaper substitute: a summary.
-- [ ] Commit: `controls: check box`
+- [x] Let `tools/winui/templates.py` take `AnimatedAcceptVisualSource` as the drawing of an AnimatedIcon, and compile into `ui/template_data.c`, by a row in `TARGET_STYLES` of `tools/winui/templates.py`, `DefaultCheckBoxStyle` of `controls/dev/CommonStyles/CheckBox_themeresources.xaml` (states UncheckedNormal, UncheckedPointerOver, UncheckedPressed, UncheckedDisabled, CheckedNormal, CheckedPointerOver, CheckedPressed, CheckedDisabled, IndeterminateNormal, IndeterminatePointerOver, IndeterminatePressed, IndeterminateDisabled). Done when: a test in `tests/test_control_check_box.py` names all 12 states and the parts RootGrid, NormalRectangle, CheckGlyph and ContentPresenter, `CheckGlyph` keeps the name of its drawing, and a planted unknown property and an unknown drawing are refused. Cheaper substitute: drawing by hand.
+- [x] Draw every state from the template in `ui/controls/check_box.c`, with its cases in `reference/cases/check_box.json`: the 12 states, the keyboard's focus, a label of several lines, no label, and right to left. Done when: `test_live_check_box` compares the 128 light and dark frames at 100, 150, 200 and 300 percent and the contrast run the other 64, text included, on the control itself as a program uses it; the exact names of the cases are asserted, a missing one fails, and so does a planted wrong brush. `im_draw_check_box` gives the same settled box and mark, and a fault in either way of drawing fails its test. Cheaper substitute: one theme.
+- [x] Give the room that a box needs by `im_check_box_measure` in `ui/controls/check_box.c`: 120 by 32 units at least, the box of 20 in the middle of the height, the label 28 from the edge and 5 from the top, on as many lines as the width asks for. The user's text size makes the text larger and leaves the box. Done when: box and text stand where real WinUI's layout record has them, for one line and for several, at text sizes of 100, 150, 200 and 300 percent the room grows with the lines at every scale of the display, a word that is wider than the room is cut at its edge with nothing drawn beside it, both densities are the same, and a failed allocation is told by false and works at the next try. Cheaper substitute: one line.
+- [x] Cycle off, on and, for three states, on to mixed to off, before the click is told, in `ui/controls/check_box.c` through the button. Done when: a script of clicks and set states gives the events that real WinUI records, in order, and the same value set again tells nothing. Cheaper substitute: two states.
+- [x] Move the mark in `ui/controls/check_box.c` through WinUI's own steps: which of them runs from one state to the next, how long, along which curve, what waits and what cuts. Done when: the line at 10 instants (five of turning on, two of turning on while pressed, three of turning off) is the ink of real WinUI's own drawing at the same progress, a script with a virtual clock gives the progress of `AnimatedIcon.cpp` for each of the 18 steps, for a change during a step and for six in a row, a box that begins on or mixed shows it at once, and the control asks for a frame only while the line moves: none after its end, after reduced motion is switched on in the middle (the last state is shown and what waited is gone), after it is disabled and settled, or after it is destroyed. Cheaper substitute: at once.
+- [x] Take presses on the label and on the empty room beside it as well as on the box, in `ui/controls/check_box.c`. Done when: a press at the box, the label, the empty room and just outside each edge does what it does in real WinUI. Cheaper substitute: the box only.
+- [x] Join a box with those below it by `im_check_box_set_parent` in `ui/controls/check_box.c`: a click on the parent turns all on, or all off when all or some are on, and a child's change makes the parent on, off or mixed. Done when: for every state of three children and every click, the end is that of the WinUI Gallery's sample (`CheckBoxPage.xaml.cs`, its handlers written out in the test), each box is told once of its change, and these hold: joining, leaving and moving to another parent make both parents right again, the last child that leaves lets its parent keep its state, a disabled child keeps its state when the parent is clicked and counts for the parent, mixed children make the parent mixed, a parent may have a parent and a change reaches the top, a cycle and a box under itself are refused with everything as it was, the state that a callback sets last wins and the parent follows it, and a child or a parent that a callback destroys leaves the others whole. A program can ask how many of a parent's boxes are on, and the parent's peer tells it as its help text ("2 of 3 selected" in the program's own words). Cheaper substitute: by the program.
+- [x] Bind an `im_command` through the button's own call, in `ui/controls/button.c`: its checked state when it is bound and when it changes, its label where the box has none, whether it can run, and its execution once after the click. Done when: a test on a check box does each of these, a mixed box makes the command not checked, a command that can no longer run ends a press and puts its reason on the peer, a replaced or destroyed one gets nothing more, and a program's own label stays. Cheaper substitute: the tests of the toggle button.
+- [x] Handle the keys as `CheckBox_Partial.cpp` does, in `ui/controls/button.c`: Space presses and clicks as it is let go, Enter is left to the default button, and with two states plus turns on and minus turns off without a click. Done when: the scripts of `reference/cases/check_box.json` for keys, mouse, finger and pen give the events, states and focus that real WinUI gives, and a test holds Tab and Shift+Tab, an access key, plus and minus of the number pad and not those of the letters, neither with three states nor disabled, a held key that another key cancels, a pointer that leaves and comes back, lost capture, a cancelled finger, a pen's barrel button and its leaving, and Enter that reaches a real default button. Cheaper substitute: pointer only.
+- [x] Give the automation peer in `ui/controls/check_box.c`: CheckBox with Toggle, with name, three states, the class name `CheckBox` and the inventory id `controls:CheckBox`. `reference/App.xaml.cs` records the class of a CheckBox's peer as it does for the buttons. Done when: the dump equals real WinUI's, a box without a label has the name that the program gave, the toggle action gives the next state, tells it once and clicks once, and a disabled one refuses and stays. Cheaper substitute: a name.
+- [x] Mirror right to left without turning the mark round, keep a 40 unit touch target and show the end at once under reduced motion, in `ui/controls/check_box.c`. Done when: `python3 tools/check_control.py check_box` passes every point of the contract, with a test for each of the three. Cheaper substitute: left to right only.
+- [x] Survive what a callback does, in `ui/controls/check_box.c` and `ui/controls/button.c`: destroys the box, its parent or a sibling, sets a state again, replaces its own label, takes the command away. A label that is not UTF-8 is refused with false and the one before it stays, in the picture and on the peer; no label gives the command's, an empty one is empty. Done when: tests under the address sanitizer do each of them, and an allocation that fails while measuring or drawing is told or leaves the box without its text, and the next try is whole. Cheaper substitute: one successful life.
+- [x] Add the page `samples/gallery/check_box.c`. Done when: a test opens it and works through the peers a box with two states, one with three, one that is not available with its reason on the peer, where the action changes nothing, and that works after another box makes it available, and a list whose parent tells how many are on. Cheaper substitute: a screenshot.
+- [x] Answer each item of §1 of `docs/os-roadmap/08-graphics-ui-TODO-05-widget-library-core.md` in `docs/os-roadmap-answers.md`; §1 joins the required sections in `tools/check_roadmap.py`. Done when: `python3 tools/check_roadmap.py` passes and each answer names a test, a need or a reason. Cheaper substitute: a summary.
+- [x] Describe the check box in `docs/guide/check-box.md`, each piece of code taken from a program that the build compiles. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: comments in the header.
+- [x] Commit: `controls: check box`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 tools/build.py` exits 0, the new tests fail when their production change is taken back, and the pushed Build passes on Linux and Windows with every live comparison of `reference/cases/check_box.json`.
+
+> **Verified:** 2026-12-27 | §7 | fc60c28c129924ebfdb8ff6fd649be372d7795c1
+> **Review:** `docs/reviews/d05-t01-s7.json`
 
 ## 8. Slider
 
@@ -1287,7 +1307,7 @@ A program that shows every control, for people and for tests.
 1. Write `samples/gallery/main.c` with its first item. Done when: the first item below passes.
 2. Cover it in `tests/test_gallery.py`. Done when: the checks fail on a planted fault.
 
-- [ ] Build the navigation, search and page register in `samples/gallery/main.c` and add gallery pages (`gallery_page`) for the four Phase-1 controls (`button`, `listview`, `textbox`, `toggle`), removing their `gallery_page` exemption from `PHASE1_DEFERRED_OBLIGATIONS` in `tools/check_control.py`. Done when: every page file made so far is found, shown and searched with zero `gallery_page` deferrals. Cheaper substitute: a list.
+- [ ] Build the navigation, search and page register in `samples/gallery/main.c` and add gallery pages (`gallery_page`) for the four Phase-1 controls (`button`, `listview`, `textbox`, `toggle`), removing their `gallery_page` exemption from `PHASE1_DEFERRED_OBLIGATIONS` in `tools/check_control.py`. Done when: every page file made so far is found, shown and searched with zero `gallery_page` deferrals, and from the window that opens without an argument each page, the check box's too, is reached in at most two selections, with the pointer and by keyboard. Cheaper substitute: a list.
 - [ ] Switch disabled, right-to-left, theme, accent, contrast, text size and scale per page in `samples/gallery/options.c`. Done when: each switch changes the page at once. Cheaper substitute: the window.
 - [ ] Hold each state still in a strip in `samples/gallery/strip.c`. Done when: the matrix reads every state without input. Cheaper substitute: live only.
 - [ ] Open a page and state from the command line in `samples/gallery/main.c`. Done when: `gallery button/pressed` shows it. Cheaper substitute: by hand.

@@ -61,7 +61,7 @@ class Scroller(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.exe = pathlib.Path(folder.name) / ("driver.exe" if os.name == "nt" else "driver")
-        done = subprocess.run([cc, "-std=c11", "-I", ROOT, *kit_objects.includes(ROOT), ROOT / "tests/fixtures/scroller_driver.c", *kit_objects.kit(ROOT), "-o", cls.exe],
+        done = private_desktop.run([cc, "-std=c11", "-I", ROOT, *kit_objects.includes(ROOT), ROOT / "tests/fixtures/scroller_driver.c", *kit_objects.kit(ROOT), "-o", cls.exe],
                               capture_output=True, text=True, timeout=300)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
