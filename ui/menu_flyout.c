@@ -149,6 +149,9 @@ static bool refresh(im_menu_level *level) {
             m->rows[i] = rows[i];
         }
         m->layout = layout;
+        im_fixed max_off = layout.extent > layout.height ? layout.extent - layout.height : 0;
+        if (m->offset < 0) m->offset = 0;
+        else if (m->offset > max_off) m->offset = max_off;
     }
     a.free(a.ctx,rows,size);
     if (!ok || !bind_keys(level)) return false;
@@ -158,14 +161,14 @@ static bool refresh(im_menu_level *level) {
     if (y + layout.height > f->work.bottom) y = f->work.bottom - layout.height;
     level->bounds = (im_rect){(im_fixed)x,(im_fixed)y,(im_fixed)(x+layout.width),(im_fixed)(y+layout.height)};
     if (!im_popup_mgr_set_overlay_bounds(f->manager,level->popup,level->bounds)) return false;
-    if (m->tree && im_menu_sync_peers(m,level->bounds.left,level->bounds.top)!=IM_PEER_OK) return false;
     if (m->expanded < m->count && m->items[m->expanded].disabled) {
         im_popup_id id = level->popup;
         if (level->depth+1 >= f->depth ||
             !im_popup_mgr_close(f->manager,f->levels[level->depth+1]->popup,IM_POPUP_CLOSE_PROGRAMMATIC) ||
             level->popup != id) return false;
     }
-    return level->depth+1 != f->depth || im_menu_restore_selection(m);
+    if (level->depth+1 == f->depth && !im_menu_restore_selection(m)) return false;
+    return !m->tree || im_menu_sync_peers(m,level->bounds.left,level->bounds.top)==IM_PEER_OK;
 }
 
 static void changed(im_command *cmd, uint32_t flags, IM_CONTEXT void *ctx) {

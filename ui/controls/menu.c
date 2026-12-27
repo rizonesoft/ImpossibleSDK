@@ -67,6 +67,31 @@ static bool measure_text(const im_menu_options *o, const char *text, bool hint, 
     return true;
 }
 
+static bool has_line_break(const char *s) {
+    if (!s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; ++p) {
+        if (*p == '\n' || *p == '\r') return true;
+        if (p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0xA8 || p[2] == 0xA9)) return true;
+    }
+    return false;
+}
+
+static im_fixed whole_dip(im_fixed v);
+
+static bool menu_row_height(const im_menu_options *o, const im_menu_item *item, im_fixed label_h,
+                            im_fixed hint_line, im_fixed vertical, im_fixed top, im_fixed bottom,
+                            size_t count, im_fixed *out) {
+    im_fixed content = larger(whole_dip(label_h), DIP(16));
+    if (item->hint && *item->hint)
+        content = larger(content, whole_dip(hint_line) + (item->kind == IM_MENU_COMMAND ? DIP(4) : 0));
+    if ((int64_t)content + vertical > INT32_MAX) return false;
+    im_fixed height = content + vertical;
+    /* A single target can also use the presenter padding for touch. */
+    if (o->touch) height = larger(height, DIP(IM_TOUCH_MIN_DIP) - (count == 1 ? top + bottom : 0));
+    *out = height;
+    return true;
+}
+
 static bool measure_label_wrapped(const im_menu_options *o, const char *text, im_fixed max_w, im_fixed *out_h) {
     if (!text || !*text || max_w <= 0) return false;
     im_text_style t = menu_style(o, false);
@@ -128,12 +153,8 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
     im_fixed label = 0, hint = 0;
     for (size_t i = 0; i < count; ++i) {
         const im_menu_item *item = &items[i];
-        im_fixed content = larger(whole_dip(line),DIP(16));
-        if (item->hint && *item->hint)
-            content = larger(content,whole_dip(hint_line)+(item->kind==IM_MENU_COMMAND ? DIP(4) : 0));
-        im_fixed height = content + vertical;
-        /* A single target can also use the presenter padding for touch. */
-        if (o->touch) height = larger(height,DIP(IM_TOUCH_MIN_DIP)-(count==1 ? top+bottom : 0));
+        im_fixed height = 0;
+        if (!menu_row_height(o, item, line, hint_line, vertical, top, bottom, count, &height)) return false;
         rows[i]=(im_menu_row){.bounds.bottom=item->kind==IM_MENU_SEPARATOR ? separator : height};
         extent += rows[i].bounds.bottom;
         if (extent > INT32_MAX) return false;
@@ -174,21 +195,19 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
        Keep the native ScrollViewer minimum for non-split or fixed layouts. */
     im_fixed inner = o->touch && (!split || o->keep_touch_minimum) ? larger(w,minimum) : w;
     im_fixed end = inner-trailing, y = top;
-    im_fixed room_all = end-arrow-(hint ? hint+DIP(24) : 0)-text;
+    im_fixed col_end = o->wrap_labels ? (smaller(inner, w) - trailing) : end;
+    im_fixed room_all = col_end-arrow-(hint ? hint+DIP(24) : 0)-text;
     if (o->wrap_labels && room_all > 0) {
+        im_fixed wrap_max = room_all > DIP(2) ? room_all - IM_ONE : room_all;
         for (size_t i = 0; i < count; ++i) {
             const im_menu_item *item = &items[i];
             if (item->kind == IM_MENU_SEPARATOR || !item->label || !*item->label) continue;
-            if (rows[i].label.right <= room_all) continue;
+            if (rows[i].label.right <= room_all && !has_line_break(item->label)) continue;
             im_fixed wrap_h = 0;
-            if (!measure_label_wrapped(o, item->label, room_all, &wrap_h)) return false;
+            if (!measure_label_wrapped(o, item->label, wrap_max, &wrap_h)) return false;
             im_fixed label_h = whole_dip(larger(wrap_h, line));
-            im_fixed content = larger(label_h, DIP(16));
-            if (item->hint && *item->hint)
-                content = larger(content, whole_dip(hint_line) + (item->kind == IM_MENU_COMMAND ? DIP(4) : 0));
-            if ((int64_t)content + vertical > INT32_MAX) return false;
-            im_fixed height = content + vertical;
-            if (o->touch) height = larger(height, DIP(IM_TOUCH_MIN_DIP) - (count == 1 ? top + bottom : 0));
+            im_fixed height = 0;
+            if (!menu_row_height(o, item, label_h, hint_line, vertical, top, bottom, count, &height)) return false;
             extent += (int64_t)height - rows[i].bounds.bottom;
             if (extent > INT32_MAX) return false;
             rows[i].bounds.bottom = height;
@@ -222,16 +241,16 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
             }
             im_fixed natural = rows[i].label.right;
             im_fixed label_h = rows[i].label.bottom ? rows[i].label.bottom : line;
-            im_fixed room = end-arrow-(hint ? hint+DIP(24) : 0)-text;
+            im_fixed room = col_end-arrow-(hint ? hint+DIP(24) : 0)-text;
             im_fixed label_top = ink_top + centered_offset(ink_height,label_h);
             im_fixed label_w = (o->wrap_labels && rows[i].label.bottom) ? room : smaller(room,natural);
             r.label = (im_rect){text,label_top,text+label_w,label_top+label_h};
             if (item->hint && *item->hint) {
                 im_fixed hint_top = ink_top+hint_margin+centered_offset(ink_height-hint_margin,hint_line);
-                r.hint = (im_rect){end-arrow-hint,hint_top,end-arrow,hint_top+hint_line};
+                r.hint = (im_rect){col_end-arrow-hint,hint_top,col_end-arrow,hint_top+hint_line};
             }
             if (item->kind == IM_MENU_SPLIT || item->kind == IM_MENU_SUBMENU)
-                r.chevron = (im_rect){end-DIP(12),ink_top,end,ink_top+ink_height-im_value(pal,IM_VALUE_MenuFlyoutItemChevronMargin)[3]};
+                r.chevron = (im_rect){col_end-DIP(12),ink_top,col_end,ink_top+ink_height-im_value(pal,IM_VALUE_MenuFlyoutItemChevronMargin)[3]};
             if (o->rtl) {
                 r.bounds = mirror(r.bounds,w);
                 r.primary = mirror(r.primary,w);
@@ -306,11 +325,17 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
 
 bool im_menu_restore_selection(im_menu *m) {
     if (!m || !m->open) return false;
+    im_fixed previous = m->offset;
+    scroll(m, m->offset);
     if (!enabled(m,m->pending)) m->pending = SIZE_MAX;
-    if (enabled(m,m->focus)) return true;
+    if (enabled(m,m->focus)) {
+        if (m->keyboard) reveal(m, m->focus);
+        return previous == m->offset || !m->tree || im_menu_sync_peers(m,m->peer_left,m->peer_top) == IM_PEER_OK;
+    }
     size_t next = selectable(m,m->focus,1);
     if (next != SIZE_MAX) return focus(m,next,true);
     m->focus = SIZE_MAX;
+    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
     return !m->tree || im_peer_set_focus(m->tree,m->peer)==IM_PEER_OK;
 }
 
@@ -836,13 +861,12 @@ static void im_state_menu(const im_menu *m, size_t i, im_engine_state *state, ui
                                                                  "KeyboardAcceleratorTextCollapsed",now);
 }
 
-static bool menu_text(const im_menu_options *o, im_surface *s, im_rect r, const char *text, bool hint, uint32_t ink) {
+static bool menu_text(const im_menu_options *o, im_surface *s, im_rect r, const char *text, bool hint, bool wrap, uint32_t ink) {
     if (!text || !*text || r.right <= r.left) return true;
     im_text_style t = menu_style(o,hint);
     size_t n = length(text);
     im_para_run run = {.byte_end=(uint32_t)n,.font=t.font,.font_size=scale_dip(t.font_size,s->scale),
                        .color=ink,.kerning=true};
-    bool wrap = !hint && o->wrap_labels;
     im_para_style style = {.max_width=r.right-r.left,.line_height=scale_dip(t.line_height,s->scale),
         .max_lines=wrap ? 0 : 1,.trim=IM_PARA_TRIM_NONE,.wrap=wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP,
         .align=o->rtl != hint ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT,
@@ -909,8 +933,10 @@ static bool draw_row(const im_menu *m, size_t i, im_surface *s, im_fixed x, im_f
     uint32_t hint = state_color(s,&state,"KeyboardAcceleratorTextBlock","Foreground",
         toggle ? IM_BRUSH_ToggleMenuFlyoutItemKeyboardAcceleratorTextForeground :
                  IM_BRUSH_MenuFlyoutItemKeyboardAcceleratorTextForeground,now);
-    if (!menu_text(o,s,device_rect(translate(row->label,x,y),s->scale),item->label,false,text) ||
-        !menu_text(o,s,device_rect(translate(row->hint,x,y),s->scale),item->hint,true,hint)) return false;
+    im_fixed body_line = menu_style(o, false).line_height;
+    bool wrap_label = o->wrap_labels && ((row->label.bottom - row->label.top) > body_line || has_line_break(item->label));
+    if (!menu_text(o,s,device_rect(translate(row->label,x,y),s->scale),item->label,false,wrap_label,text) ||
+        !menu_text(o,s,device_rect(translate(row->hint,x,y),s->scale),item->hint,true,false,hint)) return false;
     if (item->icon && !im_icon_draw(s,o->alloc,item->icon,IM_ICON_REGULAR,translate(row->icon,x,y),text,text,o->rtl))
         return false;
     if (toggle && item->checked) {

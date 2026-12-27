@@ -568,10 +568,170 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
     CHECK(rr[3].label.bottom - rr[3].label.top == wr[3].label.bottom - wr[3].label.top);
     CHECK(rr[3].hint.right <= rr[3].label.left - D(24));
 
-    /* OOM safety: every failing allocation returns false cleanly with zero leaks. */
+    /* Finding 1: DPI rounding on fitting single-line label ("iii" at 120% text_scale x 125% DPI) never wraps. */
+    {
+        im_menu_item fit_item = {.label = "iii"};
+        im_menu_options fo = {.alloc = alloc, .font = font, .max_width = D(382), .max_height = D(400),
+                              .text_scale = 120, .palette = {.theme = IM_LIGHT}, .wrap_labels = false};
+        im_menu_options fwo = fo;
+        fwo.wrap_labels = true;
+        im_menu_layout fl0 = {0}, fl1 = {0};
+        im_menu_row fr0 = {0}, fr1 = {0};
+        CHECK(im_menu_measure(&fo, &fit_item, 1, &fl0, &fr0));
+        CHECK(im_menu_measure(&fwo, &fit_item, 1, &fl1, &fr1));
+        CHECK(fr0.label.bottom - fr0.label.top == fr1.label.bottom - fr1.label.top);
+        CHECK(fl0.width == fl1.width && fl0.height == fl1.height);
+        im_fixed sc = IM_ONE * 5 / 4;
+        int sw = (int)(((int64_t)fl0.width * sc) / ((int64_t)IM_ONE * IM_ONE)) + 8;
+        int sh = (int)(((int64_t)fl0.height * sc) / ((int64_t)IM_ONE * IM_ONE)) + 8;
+        uint32_t *p0 = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        uint32_t *p1 = calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        CHECK(p0 && p1);
+        for (size_t k = 0; k < (size_t)sw * (size_t)sh; ++k) p0[k] = p1[k] = 0xffffffffu;
+        im_surface s0 = {.pixels = p0, .width = sw, .height = sh, .stride = sw, .scale = sc, .palette = fo.palette};
+        im_surface s1 = {.pixels = p1, .width = sw, .height = sh, .stride = sw, .scale = sc, .palette = fwo.palette};
+        im_menu m0, m1;
+        im_menu_init(&m0);
+        im_menu_init(&m1);
+        CHECK(im_menu_show(&m0, &fo, &fit_item, 1, &fr0, handle, NULL));
+        CHECK(im_menu_show(&m1, &fwo, &fit_item, 1, &fr1, handle, NULL));
+        CHECK(im_menu_draw(&m0, &s0, 0, 0, 0) && im_menu_draw(&m1, &s1, 0, 0, 0));
+        CHECK(!memcmp(p0, p1, (size_t)sw * (size_t)sh * sizeof(uint32_t)));
+        im_menu_close(&m0);
+        im_menu_close(&m1);
+        free(p0);
+        free(p1);
+    }
+
+    /* Finding 2: Narrow touch menu (208 DIP < 240 DIP touch min) wraps inside visible viewport (LTR and RTL). */
+    for (int rtl = 0; rtl <= 1; ++rtl) {
+        im_menu_options to = {.alloc = alloc, .font = font, .max_width = D(208), .max_height = D(800),
+                              .text_scale = 125, .touch = true, .rtl = rtl != 0,
+                              .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout tl = {0};
+        im_menu_row tr[4] = {0};
+        CHECK(im_menu_measure(&to, items, 4, &tl, tr));
+        CHECK(tl.width == D(208));
+        for (int i = 0; i < 4; ++i) {
+            if (items[i].kind == IM_MENU_SEPARATOR) continue;
+            CHECK(tr[i].label.left >= tl.viewport.left && tr[i].label.right <= tl.viewport.right);
+            CHECK(tr[i].hint.left >= tl.viewport.left && tr[i].hint.right <= tl.viewport.right);
+        }
+        CHECK(tr[3].label.bottom - tr[3].label.top > D(24));
+    }
+
+    /* Finding 3: Live im_command_set_label refresh clamps scroll offset and keeps focused item visible. */
+    {
+        im_command cmd_head = {0}, cmd_tail = {0};
+        bool allow = true;
+        im_command_init(&cmd_head, alloc);
+        im_command_init(&cmd_tail, alloc);
+        im_command_set_handlers(&cmd_head, execute, &runs, permitted, &allow);
+        im_command_set_handlers(&cmd_tail, execute, &runs, permitted, &allow);
+        CHECK(im_command_set_label(&cmd_head, "Top item that wraps across multiple lines when narrow"));
+        CHECK(im_command_set_label(&cmd_tail, "Bottom target item"));
+        im_menu_item live_items[2] = {
+            {.kind = IM_MENU_COMMAND, .label = "Top"},
+            {.kind = IM_MENU_COMMAND, .label = "Bottom"}
+        };
+        im_menu_binding binds[2] = {
+            {.item = &live_items[0], .command = &cmd_head, .parameter = &runs},
+            {.item = &live_items[1], .command = &cmd_tail, .parameter = &runs}
+        };
+        im_peer_tree ltree;
+        im_peer_id lroot = IM_PEER_NONE;
+        im_peer_desc lowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&ltree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&ltree, IM_PEER_NONE, &lowner, &lroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&ltree, lroot) == IM_PEER_OK);
+        im_popup_manager lmgr;
+        im_popup_manager_init(&lmgr, alloc, 1024 * 1024, &ltree, lroot);
+        im_menu_flyout lf = {
+            .manager = &lmgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(200), .max_height = D(110),
+                        .text_scale = 150, .palette = {.theme = IM_LIGHT}, .wrap_labels = true,
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(200), D(110)},
+            .source = live_items, .count = 2,
+            .bindings = binds, .binding_count = 2
+        };
+        im_rect anchor = {0, 0, D(40), D(32)};
+        CHECK(im_menu_flyout_open(&lf, anchor, 100));
+        im_menu *lm = &lf.levels[0]->menu;
+        im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+        CHECK(im_menu_flyout_input(&lf, &down, IM_ONE));
+        CHECK(lm->focus == 1 && lm->offset > 0);
+        /* Shorten head label: offset must clamp to new limit (never blank). */
+        CHECK(im_command_set_label(&cmd_head, "Hi"));
+        im_fixed max_off = lm->layout.extent > lm->layout.height ? lm->layout.extent - lm->layout.height : 0;
+        CHECK(lm->offset >= 0 && lm->offset <= max_off);
+        /* Lengthen head label again: focused item 1 must stay visible in viewport. */
+        CHECK(im_command_set_label(&cmd_head, "Top item that wraps across many lines again to push focus down further"));
+        im_rect rb = lm->rows[1].bounds;
+        im_rect vp = lm->layout.viewport;
+        CHECK(rb.bottom - lm->offset <= vp.bottom && rb.top - lm->offset >= vp.top - D(16));
+        im_menu_flyout_close(&lf);
+        im_popup_manager_destroy(&lmgr);
+        im_peer_tree_destroy(&ltree);
+        im_command_destroy(&cmd_head);
+        im_command_destroy(&cmd_tail);
+    }
+
+    /* Finding 5: Explicit line break triggers multi-line measurement even when line width fits. */
+    {
+        im_menu_item br_item = {.label = "Open\nrecent"};
+        im_menu_options bo = {.alloc = alloc, .font = font, .max_width = D(382), .max_height = D(400),
+                              .text_scale = 100, .palette = {.theme = IM_LIGHT}, .wrap_labels = true};
+        im_menu_layout bl = {0};
+        im_menu_row br = {0};
+        CHECK(im_menu_measure(&bo, &br_item, 1, &bl, &br));
+        im_menu_item one_item = {.label = "Open"};
+        im_menu_layout ol = {0};
+        im_menu_row orow = {0};
+        CHECK(im_menu_measure(&bo, &one_item, 1, &ol, &orow));
+        im_fixed one_h = orow.label.bottom - orow.label.top;
+        CHECK(br.label.bottom - br.label.top > one_h);
+        im_menu bm;
+        im_menu_init(&bm);
+        CHECK(im_menu_show(&bm, &bo, &br_item, 1, &br, handle, NULL));
+        int bw = (bl.width + IM_ONE - 1) / IM_ONE + 8;
+        int bh = (bl.height + IM_ONE - 1) / IM_ONE + 8;
+        uint32_t *bp = calloc((size_t)bw * (size_t)bh, sizeof(uint32_t));
+        CHECK(bp);
+        for (size_t k = 0; k < (size_t)bw * (size_t)bh; ++k) bp[k] = 0xffffffffu;
+        im_surface bs = {.pixels = bp, .width = bw, .height = bh, .stride = bw, .scale = IM_ONE, .palette = bo.palette};
+        CHECK(im_menu_draw(&bm, &bs, 0, 0, 0));
+        int bx0 = br.label.left / IM_ONE, bx1 = br.label.right / IM_ONE;
+        int by0 = br.label.top / IM_ONE, by1 = br.label.bottom / IM_ONE;
+        int bmid = (by0 + by1) / 2;
+        size_t top_ink = 0, bot_ink = 0;
+        for (int y = by0; y < bmid; ++y)
+            for (int x = bx0; x < bx1; ++x)
+                if (bp[y * bw + x] != 0xffffffffu) ++top_ink;
+        for (int y = bmid; y < by1; ++y)
+            for (int x = bx0; x < bx1; ++x)
+                if (bp[y * bw + x] != 0xffffffffu) ++bot_ink;
+        CHECK(top_ink > 10 && bot_ink > 10);
+        im_menu_close(&bm);
+        free(bp);
+    }
+
+    /* Finding 4: Exact allocation count sweep proving wrapped paragraph OOM is exercised with zero leaks. */
     wo.rtl = false;
-    int oom_hits = 0;
-    for (size_t k = 1; k <= 64; ++k) {
+    failures cnt_base = {0}, cnt_wrap = {0};
+    im_allocator fa_base = {fault_alloc, fault_resize, fault_release, &cnt_base};
+    im_allocator fa_wrap = {fault_alloc, fault_resize, fault_release, &cnt_wrap};
+    im_menu_options ob = base;
+    ob.alloc = fa_base;
+    im_menu_options ow = wo;
+    ow.alloc = fa_wrap;
+    im_menu_layout tl0 = {0}, tl1 = {0};
+    im_menu_row tr0[4] = {0}, tr1[4] = {0};
+    CHECK(im_menu_measure(&ob, items, 4, &tl0, tr0) && !cnt_base.live);
+    CHECK(im_menu_measure(&ow, items, 4, &tl1, tr1) && !cnt_wrap.live);
+    CHECK(cnt_wrap.call > cnt_base.call);
+    int wrap_oom_hits = 0;
+    for (size_t k = 1; k <= cnt_wrap.call; ++k) {
         failures fault = {.fail_at = k};
         im_allocator fa = {fault_alloc, fault_resize, fault_release, &fault};
         im_menu_options fo = wo;
@@ -579,14 +739,19 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         im_menu_layout fl = {0};
         im_menu_row fr[4] = {0};
         bool ok = im_menu_measure(&fo, items, 4, &fl, fr);
-        CHECK(!fault.live);
-        if (ok) {
-            CHECK(fault.call < k);
-            break;
-        }
-        ++oom_hits;
+        CHECK(!ok && !fault.live);
+        if (k > cnt_base.call) ++wrap_oom_hits;
     }
-    CHECK(oom_hits >= 1);
+    CHECK(wrap_oom_hits >= 1);
+    {
+        failures fault = {.fail_at = cnt_wrap.call + 1};
+        im_allocator fa = {fault_alloc, fault_resize, fault_release, &fault};
+        im_menu_options fo = wo;
+        fo.alloc = fa;
+        im_menu_layout fl = {0};
+        im_menu_row fr[4] = {0};
+        CHECK(im_menu_measure(&fo, items, 4, &fl, fr) && !fault.live);
+    }
     return 0;
 }
 
