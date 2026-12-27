@@ -1,6 +1,7 @@
 /* MenuFlyoutPresenter and MenuFlyoutItem geometry from the pinned WinUI styles (MIT). */
 #include "controls/menu.h"
 #include "unicode.h"
+#include "breaks.h"
 #include "access_key_utf8.h"
 #include "layer.h"
 #include "paragraph.h"
@@ -69,9 +70,18 @@ static bool measure_text(const im_menu_options *o, const char *text, bool hint, 
 
 static bool has_line_break(const char *s) {
     if (!s) return false;
-    for (const unsigned char *p = (const unsigned char *)s; *p; ++p) {
-        if (*p == '\n' || *p == '\r') return true;
-        if (p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0xA8 || p[2] == 0xA9)) return true;
+    size_t n = length(s);
+    for (size_t i = 0; i < n;) {
+        uint32_t cp = 0;
+        size_t used = im_utf8_decode(s + i, n - i, &cp);
+        if (!used) break;
+        i += used;
+        if (cp < 0x20u || cp >= 0x7Fu) {
+            uint32_t probe[2] = {cp, (uint32_t)'a'};
+            uint8_t brk[3] = {0, 0, 0};
+            if (im_breaks_line_with_flags(probe, 2u, IM_BREAK_WINUI_NONE, brk, 3u) &&
+                brk[1] == IM_BREAK_MUST) return true;
+        }
     }
     return false;
 }
@@ -192,19 +202,17 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
     im_fixed w = fixed + label > o->max_width ? o->max_width :
                  smaller(o->max_width,larger(minimum,(im_fixed)(fixed+label)));
     /* A constrained split needs both actions visible before the first tap.
-       Keep the native ScrollViewer minimum for non-split or fixed layouts. */
-    im_fixed inner = o->touch && (!split || o->keep_touch_minimum) ? larger(w,minimum) : w;
+       Keep the native ScrollViewer minimum for non-split or fixed layouts unless wrapping keeps geometry inside max_width. */
+    im_fixed inner = o->touch && !o->wrap_labels && (!split || o->keep_touch_minimum) ? larger(w,minimum) : w;
     im_fixed end = inner-trailing, y = top;
-    im_fixed col_end = o->wrap_labels ? (smaller(inner, w) - trailing) : end;
-    im_fixed room_all = col_end-arrow-(hint ? hint+DIP(24) : 0)-text;
+    im_fixed room_all = end-arrow-(hint ? hint+DIP(24) : 0)-text;
     if (o->wrap_labels && room_all > 0) {
-        im_fixed wrap_max = room_all > DIP(2) ? room_all - IM_ONE : room_all;
         for (size_t i = 0; i < count; ++i) {
             const im_menu_item *item = &items[i];
             if (item->kind == IM_MENU_SEPARATOR || !item->label || !*item->label) continue;
             if (rows[i].label.right <= room_all && !has_line_break(item->label)) continue;
             im_fixed wrap_h = 0;
-            if (!measure_label_wrapped(o, item->label, wrap_max, &wrap_h)) return false;
+            if (!measure_label_wrapped(o, item->label, room_all, &wrap_h)) return false;
             im_fixed label_h = whole_dip(larger(wrap_h, line));
             im_fixed height = 0;
             if (!menu_row_height(o, item, label_h, hint_line, vertical, top, bottom, count, &height)) return false;
@@ -241,16 +249,16 @@ bool im_menu_measure(const im_menu_options *o, const im_menu_item *items, size_t
             }
             im_fixed natural = rows[i].label.right;
             im_fixed label_h = rows[i].label.bottom ? rows[i].label.bottom : line;
-            im_fixed room = col_end-arrow-(hint ? hint+DIP(24) : 0)-text;
+            im_fixed room = end-arrow-(hint ? hint+DIP(24) : 0)-text;
             im_fixed label_top = ink_top + centered_offset(ink_height,label_h);
             im_fixed label_w = (o->wrap_labels && rows[i].label.bottom) ? room : smaller(room,natural);
             r.label = (im_rect){text,label_top,text+label_w,label_top+label_h};
             if (item->hint && *item->hint) {
                 im_fixed hint_top = ink_top+hint_margin+centered_offset(ink_height-hint_margin,hint_line);
-                r.hint = (im_rect){col_end-arrow-hint,hint_top,col_end-arrow,hint_top+hint_line};
+                r.hint = (im_rect){end-arrow-hint,hint_top,end-arrow,hint_top+hint_line};
             }
             if (item->kind == IM_MENU_SPLIT || item->kind == IM_MENU_SUBMENU)
-                r.chevron = (im_rect){col_end-DIP(12),ink_top,col_end,ink_top+ink_height-im_value(pal,IM_VALUE_MenuFlyoutItemChevronMargin)[3]};
+                r.chevron = (im_rect){end-DIP(12),ink_top,end,ink_top+ink_height-im_value(pal,IM_VALUE_MenuFlyoutItemChevronMargin)[3]};
             if (o->rtl) {
                 r.bounds = mirror(r.bounds,w);
                 r.primary = mirror(r.primary,w);
@@ -289,6 +297,12 @@ static void scroll(im_menu *m, int64_t offset) {
     m->offset = offset <= 0 ? 0 : offset >= limit(m) ? limit(m) : (im_fixed)offset;
 }
 
+static void user_scroll(im_menu *m, int64_t offset) {
+    im_fixed before = m->offset;
+    scroll(m, offset);
+    if (m->offset != before) m->scrolled = true;
+}
+
 static im_rect visible_viewport(const im_menu *m) {
     im_rect v = m->layout.viewport;
     if (limit(m) && v.bottom-v.top > DIP(32)) {
@@ -296,6 +310,14 @@ static im_rect visible_viewport(const im_menu *m) {
         if (m->offset < limit(m)) v.bottom -= DIP(16);
     }
     return v;
+}
+
+static bool row_in_view(const im_menu *m, size_t index) {
+    im_rect r = m->rows[index].bounds;
+    im_rect v = visible_viewport(m);
+    if (r.bottom - r.top > v.bottom - v.top)
+        return r.top - m->offset <= v.top && r.bottom - m->offset >= v.bottom;
+    return r.top - m->offset >= v.top && r.bottom - m->offset <= v.bottom;
 }
 
 static void reveal(im_menu *m, size_t index) {
@@ -315,6 +337,7 @@ static void reveal(im_menu *m, size_t index) {
 static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (!enabled(m,index)) return false;
     m->keyboard = keyboard;
+    if (keyboard) m->scrolled = false;
     im_fixed previous = m->offset;
     if (keyboard) reveal(m,index);
     if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
@@ -329,13 +352,14 @@ bool im_menu_restore_selection(im_menu *m) {
     scroll(m, m->offset);
     if (!enabled(m,m->pending)) m->pending = SIZE_MAX;
     if (enabled(m,m->focus)) {
-        if (m->keyboard) reveal(m, m->focus);
+        if (m->keyboard && !m->scrolled && !row_in_view(m, m->focus)) reveal(m, m->focus);
         return previous == m->offset || !m->tree || im_menu_sync_peers(m,m->peer_left,m->peer_top) == IM_PEER_OK;
     }
+    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK)
+        return false;
     size_t next = selectable(m,m->focus,1);
     if (next != SIZE_MAX) return focus(m,next,true);
     m->focus = SIZE_MAX;
-    if (previous != m->offset && m->tree && im_menu_sync_peers(m,m->peer_left,m->peer_top) != IM_PEER_OK) return false;
     return !m->tree || im_peer_set_focus(m->tree,m->peer)==IM_PEER_OK;
 }
 
@@ -481,7 +505,7 @@ static bool inside(im_rect r, im_fixed x, im_fixed y) {
 static bool on_touch(im_menu *m, im_fixed y) {
     int64_t delta = (int64_t)m->pointer_y-y;
     if (!m->panning && delta < DIP(4) && delta > -DIP(4)) return false;
-    scroll(m,m->offset+delta);
+    user_scroll(m,m->offset+delta);
     m->pointer_y = y;
     m->panning = true;
     m->pressed = m->pending = SIZE_MAX;
@@ -533,7 +557,7 @@ static bool on_pointer(im_menu *m, const im_input_event *e, im_fixed x, im_fixed
     }
     if (e->kind == IM_INPUT_POINTER_WHEEL) {
         cancel_pointer(m);
-        scroll(m,m->offset-(int64_t)e->wheel_dy*DIP(48)/120);
+        user_scroll(m,m->offset-(int64_t)e->wheel_dy*DIP(48)/120);
         return true;
     }
     if (e->kind == IM_INPUT_POINTER_MOVE && m->captured && e->device == IM_DEVICE_TOUCH)
@@ -561,7 +585,7 @@ static bool on_pointer(im_menu *m, const im_input_event *e, im_fixed x, im_fixed
         m->pending = SIZE_MAX;
     }
     if (edge) {
-        if (e->kind == IM_INPUT_POINTER_DOWN) scroll(m,(int64_t)m->offset+edge*DIP(16));
+        if (e->kind == IM_INPUT_POINTER_DOWN) user_scroll(m,(int64_t)m->offset+edge*DIP(16));
         if (e->kind == IM_INPUT_POINTER_UP) cancel_pointer(m);
         return true;
     }
@@ -635,7 +659,7 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
     if (!m || !m->open || generation != m->generation || now_ms-m->due > INT32_MAX) return false;
     if (m->edge) {
         im_fixed old = m->offset;
-        scroll(m,(int64_t)m->offset+m->edge*DIP(12));
+        user_scroll(m,(int64_t)m->offset+m->edge*DIP(12));
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
         return old != m->offset && publish(m);
