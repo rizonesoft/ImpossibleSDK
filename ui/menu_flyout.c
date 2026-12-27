@@ -172,7 +172,13 @@ static bool place_level(im_menu_level *level, im_rect anchor) {
     im_popup_placement preferred = !level->depth ? IM_POPUP_BELOW : m->options.rtl ? IM_POPUP_LEFT : IM_POPUP_RIGHT;
     if (!im_popup_place(logical_outward(anchor), ceil_dip(m->layout.width), ceil_dip(m->layout.height),
                         preferred, &monitor, 1, &placed, NULL)) return false;
-    level->bounds = (im_rect){placed.left * IM_ONE, placed.top * IM_ONE, placed.right * IM_ONE, placed.bottom * IM_ONE};
+    im_fixed w = m->layout.width, h = m->layout.height;
+    im_fixed left = placed.left * IM_ONE, top = placed.top * IM_ONE;
+    if ((int64_t)left + w > f->work.right) left = f->work.right - w;
+    if ((int64_t)top + h > f->work.bottom) top = f->work.bottom - h;
+    if (left < f->work.left) left = f->work.left;
+    if (top < f->work.top) top = f->work.top;
+    level->bounds = (im_rect){left, top, left + w, top + h};
     return true;
 }
 
@@ -192,6 +198,7 @@ static bool settle_flyout(im_menu_flyout *f, size_t from_depth, bool allow_selec
                 parent->popup != id) return false;
             return im_menu_restore_selection(&parent->menu);
         }
+        if (!im_menu_restore_selection(&parent->menu)) return false;
         if (!place_level(child, anchor) ||
             !im_popup_mgr_set_overlay_bounds(f->manager, child->popup, child->bounds) ||
             (child->menu.tree && im_menu_sync_peers(&child->menu, child->bounds.left, child->bounds.top) != IM_PEER_OK))
@@ -507,7 +514,7 @@ static bool open_level(im_menu_flyout *f, const im_menu_item *source, size_t cou
         .bounds=level->bounds,
         /* SplitMenuFlyoutItem redirects only keyboard and programmatic focus
            to its primary button. Its provider reports that button's focus. */
-        .initial_focus_peer=m->focus>=count ? IM_PEER_NONE :
+        .initial_focus_peer=m->focus>=count ? m->peer :
             (!d && options.pointer_open && m->items[m->focus].kind==IM_MENU_SPLIT) ? m->peer : m->rows[m->focus].peer,
         .reduced_motion=options.reduced_motion,.paint_content=paint_level,.on_closed=closed,.user_ctx=level,
         .palette=&m->options.palette,.fallback_light=options.fallback_light,.fallback_dark=options.fallback_dark
@@ -591,8 +598,10 @@ bool im_menu_flyout_input(im_menu_flyout *f, const im_input_event *e, im_fixed s
     }
     if (e->kind == IM_INPUT_KEY_DOWN && !e->key_repeat) {
         im_key_chord chord = {e->key,e->mods & (IM_INPUT_MOD_SHIFT|IM_INPUT_MOD_CTRL|IM_INPUT_MOD_ALT)};
-        (void)im_accelerator_resolve(&level->accelerators,NULL,chord,e->key_repeat,false);
-        if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
+        if (chord.modifiers || (chord.key != IM_VK_RETURN && chord.key != IM_VK_SPACE)) {
+            (void)im_accelerator_resolve(&level->accelerators,NULL,chord,e->key_repeat,false);
+            if (level->selected != SIZE_MAX) return im_menu_activate(&level->menu,level->selected,false);
+        }
     }
     if ((e->kind == IM_INPUT_KEY_DOWN || e->kind == IM_INPUT_TEXT) && level->access.count &&
         ((e->mods & IM_INPUT_MOD_ALT) || im_access_key_is_active(&level->access))) {

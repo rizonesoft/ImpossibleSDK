@@ -117,6 +117,10 @@ static void execute(im_command *cmd, void *parameter, void *ctx) {
     if (parameter==ctx && cmd->enabled) ++runs;
 }
 
+static void count_execute(im_command *cmd, void *parameter, void *ctx) {
+    if (parameter==ctx && cmd->enabled) ++(*(int *)ctx);
+}
+
 static bool glass;
 static im_host_result transparency(void *ctx, bool *enabled) { (void)ctx; *enabled = glass; return IM_HOST_OK; }
 
@@ -561,9 +565,13 @@ static int check_menu_rules(im_menu_flyout *f, const im_peer_tree *tree, int *ex
             im_peer_info oinfo = {0};
             CHECK(im_peer_get_info(tree, parent->rows[parent->menu.expanded].peer, &oinfo) == IM_PEER_OK);
             CHECK((oinfo.state_flags & IM_PEER_STATE_OFFSCREEN) == 0);
-            if ((int64_t)(f->work.right - f->work.left) >=
-                (int64_t)(parent->bounds.right - parent->bounds.left) +
-                (int64_t)(child->bounds.right - child->bounds.left)) {
+            int64_t cw = (int64_t)child->bounds.right - child->bounds.left;
+            int64_t cw_dip = cw > 0 ? (cw + IM_ONE - 1) / IM_ONE : 0;
+            int64_t p_left_dip = parent->bounds.left >= 0 ? parent->bounds.left / IM_ONE : -((-(int64_t)parent->bounds.left + IM_ONE - 1) / IM_ONE);
+            int64_t p_right_dip = parent->bounds.right >= 0 ? ((int64_t)parent->bounds.right + IM_ONE - 1) / IM_ONE : -((-(int64_t)parent->bounds.right) / IM_ONE);
+            int64_t right_room = ((int64_t)f->work.right / IM_ONE) - p_right_dip;
+            int64_t left_room = p_left_dip - ((int64_t)f->work.left / IM_ONE);
+            if (right_room >= cw_dip || left_room >= cw_dip) {
                 CHECK(child->bounds.left >= parent->bounds.right || child->bounds.right <= parent->bounds.left);
             }
             im_peer_info cinfo = {0};
@@ -589,10 +597,10 @@ static int apply_pair_op(im_menu_flyout *f, im_command *c0, int op, int step) {
         (void)im_menu_flyout_input(f, &wh, IM_ONE);
         break;
     }
-    case 2: /* size / work-area width change + refresh */
+    case 2: /* size / work-area width change + refresh (including fractional 160.5 DIP width) */
         f->work.right = (step & 1) ? D(400) : D(190);
-        f->levels[0]->menu.options.max_width = (step & 1) ? D(180) : D(130);
-        CHECK(im_command_set_label(c0, (step & 1) ? "Top wrapped label text" : "Top"));
+        f->levels[0]->menu.options.max_width = (step & 1) ? D(160) + IM_ONE / 2 : D(130);
+        CHECK(im_command_set_label(c0, (step & 1) ? "Top wrapped label text saturating width" : "Top"));
         break;
     case 3: { /* pointer */
         im_input_event mv = {.kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_MOUSE,
@@ -610,8 +618,11 @@ static int apply_pair_op(im_menu_flyout *f, im_command *c0, int op, int step) {
         if (f->depth > 1) {
             im_input_event esc = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_ESCAPE};
             (void)im_menu_flyout_input(f, &esc, IM_ONE);
+            CHECK(f->depth == 1);
         } else {
+            bool vis = im_menu_visible_row(&f->levels[0]->menu, 1, NULL);
             (void)im_menu_activate(&f->levels[0]->menu, 1, true);
+            if (vis) CHECK(f->depth == 2);
         }
         break;
     }
@@ -627,10 +638,10 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         int exec_runs = 0;
         im_command_init(&c0, alloc); im_command_init(&c1, alloc);
         im_command_init(&c2, alloc); im_command_init(&cl, alloc);
-        im_command_set_handlers(&c0, execute, &exec_runs, permitted, &allow);
-        im_command_set_handlers(&c1, execute, &exec_runs, permitted, &allow);
-        im_command_set_handlers(&c2, execute, &exec_runs, permitted, &allow);
-        im_command_set_handlers(&cl, execute, &exec_runs, permitted, &allow);
+        im_command_set_handlers(&c0, count_execute, &exec_runs, permitted, &allow);
+        im_command_set_handlers(&c1, count_execute, &exec_runs, permitted, &allow);
+        im_command_set_handlers(&c2, count_execute, &exec_runs, permitted, &allow);
+        im_command_set_handlers(&cl, count_execute, &exec_runs, permitted, &allow);
         CHECK(im_command_set_label(&c0, "a"));
         CHECK(im_command_set_label(&c1, "Sub"));
         CHECK(im_command_set_label(&c2, "Split"));
@@ -667,11 +678,11 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         CHECK(im_menu_flyout_open(&pf, (im_rect){0, 0, D(40), D(24)}, 100));
         if (check_menu_rules(&pf, &ptree, &exec_runs)) return 1;
         if (apply_pair_op(&pf, &c0, a, 0)) return 1;
-        if (pf.depth > 0 && check_menu_rules(&pf, &ptree, &exec_runs)) return 1;
-        if (pf.depth > 0) {
-            if (apply_pair_op(&pf, &c0, b, 1)) return 1;
-            if (pf.depth > 0 && check_menu_rules(&pf, &ptree, &exec_runs)) return 1;
-        }
+        CHECK(pf.depth > 0);
+        if (check_menu_rules(&pf, &ptree, &exec_runs)) return 1;
+        if (apply_pair_op(&pf, &c0, b, 1)) return 1;
+        CHECK(pf.depth > 0);
+        if (check_menu_rules(&pf, &ptree, &exec_runs)) return 1;
         im_menu_flyout_close(&pf);
         im_popup_manager_destroy(&pmgr);
         im_peer_tree_destroy(&ptree);
@@ -688,17 +699,31 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         im_menu_row rows[6] = {0};
         im_menu_options o = {.alloc = alloc, .font = font, .max_width = D(180), .max_height = D(96),
                              .text_scale = 100, .palette = {.theme = IM_LIGHT}, .keyboard_open = true};
+        im_peer_tree rtree;
+        im_peer_id rroot = IM_PEER_NONE;
+        im_peer_desc rwin = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&rtree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&rtree, IM_PEER_NONE, &rwin, &rroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&rtree, rroot) == IM_PEER_OK);
         im_menu m;
         im_menu_init(&m);
         CHECK(im_menu_show(&m, &o, items, 6, rows, reject_focus_handler, NULL));
+        im_peer_id rm = IM_PEER_NONE;
+        CHECK(im_menu_create_peer(&m, &rtree, rroot, &rm) == IM_PEER_OK);
         im_fixed off0 = m.offset;
         size_t foc0 = m.focus;
         reject_focus_calls = 0;
         im_input_event end_key = {.kind = IM_INPUT_KEY_DOWN, .key = 0x23};
         CHECK(!im_menu_input(&m, &end_key, IM_ONE) && reject_focus_calls > 0);
         CHECK(m.offset == off0 && m.focus == foc0);
-        if (m.focus != SIZE_MAX) CHECK(im_menu_visible_row(&m, m.focus, NULL));
+        if (m.focus != SIZE_MAX) {
+            CHECK(im_menu_visible_row(&m, m.focus, NULL));
+            im_peer_info rinfo = {0};
+            CHECK(im_peer_get_info(&rtree, m.rows[m.focus].peer, &rinfo) == IM_PEER_OK);
+            CHECK((rinfo.state_flags & IM_PEER_STATE_OFFSCREEN) == 0);
+        }
         im_menu_close(&m);
+        im_peer_tree_destroy(&rtree);
 
         im_menu_item oitems[70];
         im_menu_row orows[70];
@@ -722,6 +747,30 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         fault.fail_at = 0;
         CHECK(m.offset == foff0 && m.focus == ffoc0);
         if (m.focus != SIZE_MAX) CHECK(im_menu_visible_row(&m, m.focus, NULL));
+
+        /* Round 10 Finding 7: Failed wheel scroll and edge-scroll publication still run logical settle(). */
+        for (int smode = 0; smode < 2; ++smode) {
+            fault.fail_at = 0;
+            m.offset = 0;
+            m.focus = 0;
+            m.keyboard = true;
+            m.scrolled = false;
+            CHECK(im_menu_sync_peers(&m, 0, 0) == IM_PEER_OK);
+            size_t cb = fault.call;
+            fault.fail_at = cb + 1;
+            if (smode == 0) {
+                im_input_event wh = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(40), .dev_y = D(40), .wheel_dy = -240};
+                CHECK(!im_menu_input(&m, &wh, IM_ONE));
+            } else {
+                m.offset = D(30);
+                m.edge = 1;
+                m.due = 0;
+                CHECK(!im_menu_tick(&m, m.generation, 100));
+            }
+            CHECK(fault.call > cb);
+            fault.fail_at = 0;
+            CHECK(m.focus == SIZE_MAX);
+        }
         im_menu_close(&m);
         im_peer_tree_destroy(&otree);
         CHECK(!fault.live);
@@ -733,7 +782,7 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         bool allow = true;
         int exec_runs = 0;
         im_command_init(&c0, alloc);
-        im_command_set_handlers(&c0, execute, &exec_runs, permitted, &allow);
+        im_command_set_handlers(&c0, count_execute, &exec_runs, permitted, &allow);
         CHECK(im_command_set_label(&c0, "a"));
         im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
         im_menu_item items[3] = {
@@ -775,6 +824,116 @@ static int test_settle_pairs(const im_font *font, im_allocator alloc) {
         im_popup_manager_destroy(&pmgr);
         im_peer_tree_destroy(&ptree);
         im_command_destroy(&c0);
+    }
+    /* Round 10 Finding 1 (P1): Unmodified Enter/Space accelerators cannot bypass focus guard; Ctrl+Enter still works. */
+    {
+        im_command ac0 = {0}, ac1 = {0}, ac2 = {0};
+        bool aallow = true;
+        int aruns0 = 0, aruns1 = 0, aruns2 = 0;
+        im_command_init(&ac0, alloc); im_command_init(&ac1, alloc); im_command_init(&ac2, alloc);
+        im_command_set_handlers(&ac0, count_execute, &aruns0, permitted, &aallow);
+        im_command_set_handlers(&ac1, count_execute, &aruns1, permitted, &aallow);
+        im_command_set_handlers(&ac2, count_execute, &aruns2, permitted, &aallow);
+        CHECK(im_command_set_label(&ac0, "EnterCmd"));
+        CHECK(im_command_set_label(&ac1, "SpaceCmd"));
+        CHECK(im_command_set_label(&ac2, "CtrlEnterCmd"));
+        im_key_chord kret = {IM_VK_RETURN, 0}, kspc = {IM_VK_SPACE, 0}, kctrlret = {IM_VK_RETURN, IM_INPUT_MOD_CTRL};
+        CHECK(im_command_set_keys(&ac0, &kret, 1));
+        CHECK(im_command_set_keys(&ac1, &kspc, 1));
+        CHECK(im_command_set_keys(&ac2, &kctrlret, 1));
+        im_menu_item aitems[6] = {
+            {.kind = IM_MENU_COMMAND, .label = "EnterCmd"},
+            {.kind = IM_MENU_COMMAND, .label = "SpaceCmd"},
+            {.kind = IM_MENU_COMMAND, .label = "CtrlEnterCmd"},
+            {.kind = IM_MENU_COMMAND, .label = "Three"},
+            {.kind = IM_MENU_COMMAND, .label = "Four"},
+            {.kind = IM_MENU_COMMAND, .label = "Five"}
+        };
+        im_menu_binding abinds[3] = {
+            {.item = &aitems[0], .command = &ac0, .parameter = &aruns0},
+            {.item = &aitems[1], .command = &ac1, .parameter = &aruns1},
+            {.item = &aitems[2], .command = &ac2, .parameter = &aruns2}
+        };
+        im_peer_tree atree;
+        im_peer_id aroot = IM_PEER_NONE;
+        im_peer_desc aowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&atree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&atree, IM_PEER_NONE, &aowner, &aroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&atree, aroot) == IM_PEER_OK);
+        im_popup_manager amgr;
+        im_popup_manager_init(&amgr, alloc, 1024 * 1024, &atree, aroot);
+        im_menu_flyout af = {
+            .manager = &amgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(200), .max_height = D(96),
+                        .text_scale = 100, .palette = {.theme = IM_LIGHT},
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(200), D(96)},
+            .source = aitems, .count = 6, .bindings = abinds, .binding_count = 3
+        };
+        CHECK(im_menu_flyout_open(&af, (im_rect){0, 0, D(40), D(24)}, 100));
+        im_input_event wh = {.kind = IM_INPUT_POINTER_WHEEL, .dev_x = D(40), .dev_y = D(40), .wheel_dy = -120};
+        CHECK(im_menu_flyout_input(&af, &wh, IM_ONE));
+        CHECK(af.levels[0]->menu.focus == SIZE_MAX && atree.focused_peer == af.levels[0]->menu.peer);
+        im_input_event kd_ret = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN};
+        im_input_event kd_spc = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE};
+        (void)im_menu_flyout_input(&af, &kd_ret, IM_ONE);
+        (void)im_menu_flyout_input(&af, &kd_spc, IM_ONE);
+        CHECK(aruns0 == 0 && aruns1 == 0 && af.depth == 1);
+        im_input_event kd_cret = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RETURN, .mods = IM_INPUT_MOD_CTRL};
+        CHECK(im_menu_flyout_input(&af, &kd_cret, IM_ONE) && aruns2 == 1);
+        im_menu_flyout_close(&af);
+        im_popup_manager_destroy(&amgr);
+        im_peer_tree_destroy(&atree);
+        im_command_destroy(&ac0); im_command_destroy(&ac1); im_command_destroy(&ac2);
+    }
+
+    /* Round 10 Finding 4: Disabling a hovered sibling while a submenu is open clears parent hover. */
+    {
+        im_command hc0 = {0};
+        bool hallow = true;
+        int hruns = 0;
+        im_command_init(&hc0, alloc);
+        im_command_set_handlers(&hc0, count_execute, &hruns, permitted, &hallow);
+        CHECK(im_command_set_label(&hc0, "HoverCmd"));
+        im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
+        im_menu_item hitems[2] = {
+            {.kind = IM_MENU_COMMAND, .label = "HoverCmd"},
+            {.kind = IM_MENU_SUBMENU, .label = "Sub", .children = &leaf, .count = 1}
+        };
+        im_menu_binding hbinds[1] = {{.item = &hitems[0], .command = &hc0, .parameter = &hruns}};
+        im_peer_tree htree;
+        im_peer_id hroot = IM_PEER_NONE;
+        im_peer_desc howner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
+        CHECK(im_peer_tree_init(&htree, alloc) == IM_PEER_OK);
+        CHECK(im_peer_create(&htree, IM_PEER_NONE, &howner, &hroot) == IM_PEER_OK);
+        CHECK(im_peer_set_focus(&htree, hroot) == IM_PEER_OK);
+        im_popup_manager hmgr;
+        im_popup_manager_init(&hmgr, alloc, 1024 * 1024, &htree, hroot);
+        im_menu_flyout hf = {
+            .manager = &hmgr,
+            .options = {.alloc = alloc, .font = font, .max_width = D(200), .max_height = D(200),
+                        .text_scale = 100, .palette = {.theme = IM_LIGHT},
+                        .keyboard_open = true, .reduced_motion = true},
+            .work = {0, 0, D(400), D(200)},
+            .source = hitems, .count = 2, .bindings = hbinds, .binding_count = 1
+        };
+        CHECK(im_menu_flyout_open(&hf, (im_rect){0, 0, D(40), D(24)}, 100));
+        im_rect r0 = hf.levels[0]->menu.rows[0].bounds;
+        im_input_event mv = {.kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_MOUSE,
+                             .dev_x = hf.levels[0]->bounds.left + D(40),
+                             .dev_y = hf.levels[0]->bounds.top + (r0.top + r0.bottom) / 2};
+        CHECK(im_menu_flyout_input(&hf, &mv, IM_ONE) && hf.levels[0]->menu.hover == 0);
+        im_input_event down = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN};
+        im_input_event right = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_RIGHT};
+        CHECK(im_menu_flyout_input(&hf, &down, IM_ONE));
+        CHECK(im_menu_flyout_input(&hf, &right, IM_ONE) && hf.depth == 2);
+        hallow = false;
+        im_command_notify_can_execute_changed(&hc0);
+        CHECK(hf.depth == 2 && hf.levels[0]->menu.hover == SIZE_MAX);
+        im_menu_flyout_close(&hf);
+        im_popup_manager_destroy(&hmgr);
+        im_peer_tree_destroy(&htree);
+        im_command_destroy(&hc0);
     }
     return 0;
 }
@@ -1018,6 +1177,8 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         };
         CHECK(im_menu_flyout_open(&ef, (im_rect){0, 0, D(40), D(32)}, 100));
         CHECK(ef.depth == 1 && ef.levels[0]->menu.focus == SIZE_MAX);
+        /* Round 10 Finding 6: All-disabled flyout focuses menu presenter peer instead of popup Window peer. */
+        CHECK(etree.focused_peer == ef.levels[0]->menu.peer);
         en1 = true;
         im_command_notify_can_execute_changed(&c1);
         CHECK(ef.depth == 1 && ef.levels[0]->menu.open);
@@ -1746,7 +1907,7 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         bool sp_allow = true;
         int sp_runs = 0;
         im_command_init(&sp_cmd, alloc);
-        im_command_set_handlers(&sp_cmd, execute, &sp_runs, permitted, &sp_allow);
+        im_command_set_handlers(&sp_cmd, count_execute, &sp_runs, permitted, &sp_allow);
         CHECK(im_command_set_label(&sp_cmd, "Split 1"));
         im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
         im_menu_item sp_items[6] = {
@@ -1850,17 +2011,23 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
 
     /* Round 6 Finding 3: Fractional parent bounds round outward on the attachment axis so submenus never overlap. */
     for (int rtl = 0; rtl <= 1; ++rtl) {
-        im_command fc = {0};
+        im_command fc = {0}, fsc = {0};
         bool fallow = true;
         im_command_init(&fc, alloc);
+        im_command_init(&fsc, alloc);
         im_command_set_handlers(&fc, execute, &runs, permitted, &fallow);
+        im_command_set_handlers(&fsc, execute, &runs, permitted, &fallow);
         CHECK(im_command_set_label(&fc, "Hi"));
+        CHECK(im_command_set_label(&fsc, "Leaf"));
         im_menu_item leaf = {.kind = IM_MENU_COMMAND, .label = "Leaf"};
         im_menu_item fitems[2] = {
             {.kind = IM_MENU_COMMAND, .label = "Hi"},
             {.kind = IM_MENU_SUBMENU, .label = "Sub", .children = &leaf, .count = 1}
         };
-        im_menu_binding fbinds[1] = {{.item = &fitems[0], .command = &fc, .parameter = &runs}};
+        im_menu_binding fbinds[2] = {
+            {.item = &fitems[0], .command = &fc, .parameter = &runs},
+            {.item = &leaf, .command = &fsc, .parameter = &runs}
+        };
         im_peer_tree ftree;
         im_peer_id froot = IM_PEER_NONE;
         im_peer_desc fowner = {.role = IM_ROLE_WINDOW, .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_KEYBOARD_FOCUSABLE};
@@ -1874,17 +2041,24 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
             .options = {.alloc = alloc, .font = font, .max_width = D(160) + IM_ONE / 2, .max_height = D(300),
                         .text_scale = 100, .rtl = rtl != 0, .palette = {.theme = IM_LIGHT},
                         .wrap_labels = true, .keyboard_open = true, .reduced_motion = true},
-            .work = rtl ? (im_rect){-D(500), 0, 0, D(300)} : (im_rect){0, 0, D(500), D(300)},
-            .source = fitems, .count = 2, .bindings = fbinds, .binding_count = 1
+            .work = rtl ? (im_rect){-D(500), 0, 0, D(300)} : (im_rect){0, 0, D(600), D(300)},
+            .source = fitems, .count = 2, .bindings = fbinds, .binding_count = 2
         };
         im_fixed ax = rtl ? -D(120) : D(180);
         CHECK(im_menu_flyout_open(&ff, (im_rect){ax, D(10), ax + D(40), D(34)}, 100));
         CHECK(im_menu_activate(&ff.levels[0]->menu, 1, true));
         CHECK(ff.depth == 2);
         CHECK(im_command_set_label(&fc, "Long label that saturates the fractional 160.5 DIP maximum menu width"));
+        /* Round 10 Finding 5: Fractional child width matches child presenter peer bounds exactly. */
+        CHECK(im_command_set_label(&fsc, "Long submenu label saturating the fractional 160.5 DIP maximum width"));
         CHECK(ff.depth == 2);
         im_rect pb = ff.levels[0]->bounds, cb = ff.levels[1]->bounds;
         CHECK((pb.right - pb.left) == D(160) + IM_ONE / 2);
+        CHECK((cb.right - cb.left) == D(160) + IM_ONE / 2);
+        im_peer_info cinfo = {0};
+        CHECK(im_peer_get_info(&ftree, ff.levels[1]->menu.peer, &cinfo) == IM_PEER_OK);
+        CHECK(cinfo.bounds.left == cb.left && cinfo.bounds.top == cb.top &&
+              cinfo.bounds.right == cb.right && cinfo.bounds.bottom == cb.bottom);
         if (rtl) CHECK(pb.left == -D(160) - IM_ONE / 2);
         else CHECK((pb.right % IM_ONE) != 0);
         CHECK(rtl ? cb.right <= pb.left : cb.left >= pb.right);
@@ -1892,6 +2066,7 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         im_popup_manager_destroy(&fmgr);
         im_peer_tree_destroy(&ftree);
         im_command_destroy(&fc);
+        im_command_destroy(&fsc);
     }
 
     /* Round 8 Finding 1 & 2: Pointer focus / scrolled focus pushed offscreen clears, and margin-only hover cannot refocus. */
@@ -1901,8 +2076,8 @@ static int test_wrap_labels(const im_font *font, im_allocator alloc) {
         int r8runs = 0, target_runs = 0;
         im_command_init(&r8c0, alloc);
         im_command_init(&r8c1, alloc);
-        im_command_set_handlers(&r8c0, execute, &r8runs, permitted, &r8allow);
-        im_command_set_handlers(&r8c1, execute, &target_runs, permitted, &r8allow);
+        im_command_set_handlers(&r8c0, count_execute, &r8runs, permitted, &r8allow);
+        im_command_set_handlers(&r8c1, count_execute, &target_runs, permitted, &r8allow);
         CHECK(im_command_set_label(&r8c0, "a"));
         CHECK(im_command_set_label(&r8c1, "Target"));
         im_menu_item r8items[4] = {

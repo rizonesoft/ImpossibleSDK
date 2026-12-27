@@ -405,7 +405,7 @@ static bool settle(im_menu *m, bool allow_select) {
         m->focus = SIZE_MAX;
         m->pressed = SIZE_MAX;
         m->pressed_key = 0;
-        if (allow_select && !m->scrolled && was_disabled && (old_focus != SIZE_MAX || m->keyboard)) {
+        if (allow_select && m->expanded == SIZE_MAX && !m->scrolled && was_disabled && (old_focus != SIZE_MAX || m->keyboard)) {
             size_t next = selectable(m, old_focus, 1);
             if (next != SIZE_MAX) return focus(m, next, true);
         }
@@ -435,11 +435,12 @@ static bool focus(im_menu *m, size_t index, bool keyboard) {
     if (m->focus == index) return true;
     m->focus = index;
     if (!m->handler(m,IM_MENU_FOCUS,index,m->ctx)) {
+        bool moved = prev_offset != m->offset;
         m->focus = prev_focus;
         m->offset = prev_offset;
         m->keyboard = prev_keyboard;
         m->scrolled = prev_scrolled;
-        if (prev_offset != m->offset && m->tree)
+        if (moved && m->tree)
             (void)im_menu_sync_peers(m, m->peer_left, m->peer_top);
         (void)settle(m, false);
         return false;
@@ -742,8 +743,10 @@ bool im_menu_input(im_menu *m, const im_input_event *event, im_fixed scale) {
     bool handled = dispatch(m,event,scale);
     /* Keyboard focus publishes before notifying its handler. */
     if (m->generation == generation && m->open) {
-        if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->offset != before && !publish(m)) return false;
-        if (!settle(m, false)) return false;
+        bool published = true;
+        if (event && event->kind <= IM_INPUT_POINTER_WHEEL && m->offset != before)
+            published = publish(m);
+        if (!settle(m, false) || !published) return false;
     }
     return handled;
 }
@@ -756,8 +759,8 @@ bool im_menu_tick(im_menu *m, uint64_t generation, uint32_t now_ms) {
         m->due = now_ms + 60;
         if (old == m->offset) m->edge = 0;
         if (old == m->offset) return false;
-        if (!publish(m) || !settle(m, false)) return false;
-        return true;
+        bool published = publish(m);
+        return settle(m, false) && published;
     }
     bool handled = m->pending != SIZE_MAX && im_menu_activate(m,m->pending,true);
     if (m->open && m->generation == generation && !settle(m, false)) return false;
