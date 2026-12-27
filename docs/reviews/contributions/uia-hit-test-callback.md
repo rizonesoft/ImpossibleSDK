@@ -71,3 +71,49 @@ LENS quality: findings
 LENS optimization: clean
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Completion review: none
+
+- Writer: agy
+- Writer model: gemini-pro-orchestrator-neon
+- Run: 2026-12-27T17:00:18Z
+- Candidate: 9088d97f1e338e1cae3741df6b1ba5f0d0710056
+- Effort: low
+- Lenses: plan-delivery, record, excellence
+- Skipped: astra (incomplete: no final completion verdict line and no ## Gap list heading for its blocking findings)
+- Lines: 33
+- Digest: b09c2d6c25a58bb8
+
+**Round 1 findings 1, 3 and 4 are closed. Finding 2 remains partially open, and finding 5 has a remaining coverage gap.** One P2 remains.
+
+### Plan delivery
+
+1. **P2.** Worker registration can still race final-window teardown.
+
+   Class: ui-thread-guard
+
+   Path: A worker calls the callback setter while the last application window closes.
+
+   Evidence: traced `src/window.c:1262-1264,1305-1316,2812-2817` and `src/uia.c:1463-1466`. `im_win_is_ui_thread()` accepts every thread when `g_ui_thread_id` is zero. Teardown resets that ID before freeing window state. A worker can pass the guard and dereference state concurrently with its release. Require a strictly established UI-thread identity before accessing window state.
+
+2. **P3.** The coordinate test cannot detect missing DPI scaling.
+
+   `tests/fixtures/test_uia.c:1576-1577,1637-1647` restores 96 DPI before testing callback coordinates. A conversion that ignores scaling would pass. Exercise the callback at 144 DPI and verify both logical coordinates.
+
+### Record
+
+The supplied verification distinguishes the two passing test methods from the separately executed mutation. The recorded mutation demonstrates that removing root revalidation is detected. No evidence discrepancy found.
+
+I verified the candidate SHA, inspected both requested ranges and ran `git diff --check` successfully. Windows execution was not independently repeated.
+
+### Excellence
+
+COMPETITOR: Microsoft Windows 11 Narrator 25H2
+
+The optional override preserves rectangular defaults and requires one registration call. Invalid-peer recovery and accessibility integration are convincing. The teardown race and missing scaled-coordinate coverage prevent a clean verdict. Comparative latency and assistive-technology polish could not be judged from the available evidence.
+
+LENS plan-delivery: findings
+LENS record: clean
+LENS excellence: findings
+HIGHEST: P2
+OVERALL: needs-attention

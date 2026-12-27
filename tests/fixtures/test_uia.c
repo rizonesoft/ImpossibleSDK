@@ -1647,6 +1647,31 @@ static DWORD WINAPI client_full_thread(LPVOID raw) {
                 goto done;
             }
         }
+        /* Verify DIP scaling at 144 DPI (1.5x): (150, 60) px from client origin maps to (100, 40) DIP. */
+        SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 144, 0);
+        {
+            POINT cl_org = { 0, 0 };
+            ClientToScreen(ctx->hwnd, &cl_org);
+            POINT pt_144 = { cl_org.x + 150, cl_org.y + 60 };
+            IUIAutomationElement *dpi_el = NULL;
+            InterlockedExchange(&ctx->f->hit_cb_mode, 2);
+            if (FAILED(IUIAutomation_ElementFromPoint(uia, pt_144, &dpi_el)) || !dpi_el) {
+                SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 96, 0);
+                fprintf(stderr, "ElementFromPoint 144 DPI hit-test failed\n");
+                goto done;
+            }
+            IUIAutomationElement_Release(dpi_el);
+            SendMessageW(ctx->hwnd, WM_UIA_TEST_SETDPI, 96, 0);
+            int32_t exp_x = 100 * IM_ONE;
+            int32_t exp_y = 40 * IM_ONE;
+            int32_t got_x = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_x_dip, 0, 0);
+            int32_t got_y = (int32_t)InterlockedCompareExchange(&ctx->f->hit_last_y_dip, 0, 0);
+            if (abs(got_x - exp_x) > IM_ONE || abs(got_y - exp_y) > IM_ONE) {
+                fprintf(stderr, "ElementFromPoint 144 DPI DIP mismatch: got (%d,%d) exp (%d,%d)\n",
+                        got_x, got_y, exp_x, exp_y);
+                goto done;
+            }
+        }
         /* mode=2 returns IM_PEER_NONE inside btn_invoke -> falls back to rectangular hit test */
         InterlockedExchange(&ctx->f->hit_cb_mode, 2);
         IUIAutomationElement *fb_el = NULL;

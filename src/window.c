@@ -1263,6 +1263,11 @@ bool im_win_is_ui_thread(void) {
     return g_ui_thread_id == 0u || GetCurrentThreadId() == g_ui_thread_id;
 }
 
+bool im_win_is_active_ui_thread(void) {
+    DWORD tid = g_ui_thread_id;
+    return tid != 0u && GetCurrentThreadId() == tid;
+}
+
 static void finish_window_teardown(im_window *window) {
     if (!window) return;
     im_window_state *st = window->state;

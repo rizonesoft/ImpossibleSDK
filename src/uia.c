@@ -1461,7 +1461,7 @@ void im_uia_set_focus_callback(struct im_window *window, im_uia_focus_request_fn
 }
 
 void im_uia_set_hit_test_callback(struct im_window *window, im_uia_hit_test_fn fn, IM_CONTEXT void *ctx) {
-    if (!im_win_is_ui_thread() || !window || !window->state || window->state->closing ||
+    if (!im_win_is_active_ui_thread() || !window || !window->state || window->state->closing ||
         !window->state->native || !window->state->uia_ctx) return;
     im_uia_bridge *b = (im_uia_bridge *)window->state->uia_ctx;
     AcquireSRWLockExclusive(&b->lock);
