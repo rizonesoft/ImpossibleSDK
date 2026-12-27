@@ -6,6 +6,7 @@
 
 #include "ui/font.h"
 #include "ui/gsub.h"
+#include "ui/shape_script.h"
 
 static void *fuzz_alloc(void *ctx, size_t sz) { (void)ctx; return malloc(sz ? sz : 1u); }
 static void *fuzz_realloc(void *ctx, void *p, size_t old_sz, size_t new_sz) {
@@ -70,6 +71,23 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                                            16 * IM_ONE, 1u, 2u, &cx);
         }
         im_gsub_buffer_destroy(&buf, alloc);
+    }
+
+    /* The same bytes as the characters of a script that is written in syllables, by each shaper. */
+    static const uint32_t blocks[] = { 0x0900u, 0x0980u, 0x0B80u, 0x0D00u, 0x0E00u, 0x0F00u, 0x1000u, 0x1780u, 0xA980u, 0x11000u };
+    const uint32_t block = blocks[data[size / 2u] % (sizeof(blocks) / sizeof(blocks[0]))];
+    im_script_char chars[32];
+    const size_t letters = size < 32u ? size : 32u;
+    for (size_t i = 0; i < letters; ++i) {
+        const uint8_t b = data[size - 1u - i];
+        chars[i] = (im_script_char){ .cp = b < 0x80u ? block + b : b < 0xA0u ? 0x200Cu + (b & 1u) : 0x25CCu, .byte_offset = (uint32_t)i, .byte_len = 1u };
+    }
+    const uint32_t script = im_script_of_syllables(block + 0x15u);
+    const im_script_shaper *shaper = im_script_shaper_of(script);
+    im_gsub_buffer made;
+    if (shaper && im_script_prepare(shaper, script, &font, alloc, chars, letters, &made)) {
+        (void)im_gsub_shape_script(&font, shaper, script, lang_tag, feats, 3u, alloc, &made);
+        im_gsub_buffer_destroy(&made, alloc);
     }
     return 0;
 }

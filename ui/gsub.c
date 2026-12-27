@@ -208,6 +208,76 @@ uint16_t im_gdef_glyph_class(const im_font *font, uint16_t glyph_id) {
     return class_def_lookup(font->data, end, cd_off, glyph_id);
 }
 
+void im_gdef_classes_init(im_gdef_classes *seen) {
+    zero_mem(seen, sizeof(*seen));
+    seen->known[0] = 1u << 16; /* glyph 1 has another place: nothing is known here either */
+}
+
+uint16_t im_gdef_class_of(im_gdef_classes *seen, const im_font *font, uint16_t glyph_id) {
+    uint32_t *known = &seen->known[glyph_id & 63u];
+    if (*known >> 16 != glyph_id) *known = (uint32_t)glyph_id << 16 | im_gdef_glyph_class(font, glyph_id);
+    return (uint16_t)*known;
+}
+
+/* ---- Where a lookup may begin ---- */
+
+static const uint8_t mark_shifts[3] = { 0u, 4u, 9u }; /* near glyphs, those of one letter and those of one script share a mark */
+
+static void add_starts(im_ot_starts *starts, uint16_t first, uint16_t last) {
+    for (size_t i = 0u; i < 3u; i++) {
+        const uint32_t from = (uint32_t)first >> mark_shifts[i], to = (uint32_t)last >> mark_shifts[i];
+        const uint64_t a = 1ull << (from & 63u), b = 1ull << (to & 63u);
+        starts->marks[i] |= to - from >= 63u ? UINT64_MAX : b + (b - a) - (b < a); /* the marks from a to b, also when b is before a */
+    }
+}
+
+bool im_ot_may_start(const im_ot_starts *starts, uint16_t glyph_id) {
+    for (size_t i = 0u; i < 3u; i++) if (!(starts->marks[i] >> (glyph_id >> mark_shifts[i] & 63u) & 1u)) return false;
+    return true;
+}
+
+/* The coverage table of the first glyph of a subtable. */
+static bool first_coverage(const uint8_t *d, size_t end, size_t sub, uint16_t type, uint16_t context, size_t *out) {
+    uint16_t format = 0u, before = 0u, rel = 0u;
+    size_t at = sub + 2u;
+    if (!rd_u16(d, end, sub, &format)) return false;
+    if (format == 3u && type == context) at = sub + 6u;
+    if (format == 3u && type == context + 1u) {
+        if (!rd_u16(d, end, sub + 2u, &before)) return false;
+        at = sub + 6u + (size_t)before * 2u; /* behind the glyphs before it and the count of its own */
+    }
+    return rd_u16(d, end, at, &rel) && add_off16(sub, rel, end, out);
+}
+
+void im_ot_starts_of(const uint8_t *data, size_t size, size_t lookup, uint16_t context, uint16_t extension, size_t worth, im_ot_starts *out) {
+    const im_ot_starts all = { { UINT64_MAX, UINT64_MAX, UINT64_MAX } };
+    uint16_t type = 0u, subtables = 0u;
+    im_ot_starts found = { { 0u } };
+    *out = all;
+    if (!rd_u16(data, size, lookup, &type) || !rd_u16(data, size, lookup + 4u, &subtables)) return;
+    for (uint16_t i = 0u; i < subtables; i++) {
+        uint16_t rel = 0u, kind = type, format = 0u, count = 0u;
+        size_t sub = 0u, coverage = 0u;
+        if (!rd_u16(data, size, lookup + 6u + (size_t)i * 2u, &rel) || !add_off16(lookup, rel, size, &sub)) return;
+        if (type == extension) {
+            uint32_t far = 0u;
+            if (!rd_u16(data, size, sub + 2u, &kind) || !rd_u32(data, size, sub + 4u, &far) || !add_off32(sub, far, size, &sub)) return;
+        }
+        if (!first_coverage(data, size, sub, kind, context, &coverage) || !rd_u16(data, size, coverage, &format) ||
+            !rd_u16(data, size, coverage + 2u, &count) || format - 1u > 1u || count >= worth) return;
+        worth -= (size_t)count + 1u;
+        for (uint16_t k = 0u; k < count; k++) {
+            const size_t at = coverage + 4u + (size_t)k * (format == 1u ? 2u : 6u);
+            uint16_t first = 0u, last = 0u;
+            if (!rd_u16(data, size, at, &first)) return;
+            last = first;
+            if (format == 2u && !rd_u16(data, size, at + 2u, &last)) return;
+            if (first <= last) add_starts(&found, first, last);
+        }
+    }
+    *out = found;
+}
+
 static uint16_t gdef_mark_attach_class(const im_font *font, uint16_t glyph_id) {
     size_t base = 0u, end = 0u;
     if (!gdef_bounds(font, &base, &end)) return 0u;
@@ -339,6 +409,8 @@ typedef struct gsub_ctx {
     uint32_t op_budget;
     uint32_t ops_executed;
     uint16_t next_lig_id;
+    im_ot_starts starts;     /* where the running lookup may begin */
+    im_gdef_classes classes; /* of the glyphs seen last */
     uint32_t forms;    /* the forms the running lookup is for, 0 for every glyph */
     bool in_syllable;  /* the running lookup sees only the syllable at which it is applied */
     uint8_t syllable;
@@ -379,10 +451,10 @@ static bool consume_op(gsub_ctx *ctx) {
     return consume_ops(ctx, 1u);
 }
 
-static bool glyph_ignored(const gsub_ctx *ctx, uint16_t gid, uint16_t lookup_flag,
+static bool glyph_ignored(gsub_ctx *ctx, uint16_t gid, uint16_t lookup_flag,
                           bool has_mark_filter, uint16_t mark_filter_set) {
     if ((lookup_flag & 0xFF1Eu) == 0u) return false;
-    uint16_t cls = im_gdef_glyph_class(ctx->font, gid);
+    uint16_t cls = im_gdef_class_of(&ctx->classes, ctx->font, gid);
     if ((lookup_flag & 0x0002u) && cls == IM_GDEF_CLASS_BASE) return true;
     if ((lookup_flag & 0x0004u) && cls == IM_GDEF_CLASS_LIGATURE) return true;
     if (cls == IM_GDEF_CLASS_MARK) {
@@ -432,8 +504,10 @@ static bool form_matches(const gsub_ctx *ctx, const im_gsub_glyph *g) {
     return ctx->forms == 0u || (g->forms & ctx->forms) != 0u;
 }
 
-/* The same for the glyph at which the lookup is applied: a lookup of a syllable stays in the syllable of this one. */
+/* The same for the glyph at which the lookup is applied, which has to be one of those that it begins with: a lookup of a syllable stays in
+   the syllable of this one. */
 static bool starts_at(gsub_ctx *ctx, const im_gsub_glyph *g) {
+    if (!im_ot_may_start(&ctx->starts, g->glyph_id)) return false;
     ctx->syllable = g->syllable;
     return form_matches(ctx, g);
 }
@@ -1336,6 +1410,8 @@ static void execute_lookup_pass(gsub_ctx *ctx, uint16_t lookup_idx, uint32_t fea
     size_t loff = 0u;
     bool has_mf = false;
     if (!load_lookup_header(ctx, lookup_idx, &ltype, &lflag, &scnt, &loff, &has_mf, &mf_set)) return;
+    if (!consume_ops(ctx, ctx->buf->count / 8u + 1u)) return; /* to see where it may begin */
+    im_ot_starts_of(ctx->d, ctx->gsub_end, loff, 5u, 7u, ctx->buf->count * 8u, &ctx->starts);
 
     /* Determine effective lookup type (unwrapping homogeneous Extension Type 7). */
     uint16_t eff_type = ltype;
@@ -1606,6 +1682,7 @@ static bool open_table(gsub_ctx *ctx, const im_font *font, im_allocator alloc, i
     if (max_glyphs < buf->count) max_glyphs = buf->count;
     *ctx = (gsub_ctx){ .font = font, .d = d, .gsub_base = base, .gsub_end = end, .lookup_list_off = ll_off, .lookup_count = lkp_cnt,
                        .alloc = alloc, .buf = buf, .max_glyphs = max_glyphs, .op_budget = op_budget };
+    im_gdef_classes_init(&ctx->classes);
     return true;
 }
 

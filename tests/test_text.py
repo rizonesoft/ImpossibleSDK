@@ -1371,7 +1371,7 @@ public static class DWriteProbe {
                 # Prove parser sanitizer failure propagation with a planted out-of-bounds read inside ui/gsub.c itself.
                 planted_gsub = td_p / "gsub_planted.c"
                 orig_gsub_src = (ROOT / "ui" / "gsub.c").read_text(encoding="utf-8")
-                target_line = "    if (major != 1u || (minor != 0u && minor != 1u)) return true;"
+                target_line = "    if (major != 1u || (minor != 0u && minor != 1u)) return false;"
                 self.assertIn(target_line, orig_gsub_src)
                 planted_gsub.write_text(
                     orig_gsub_src.replace(

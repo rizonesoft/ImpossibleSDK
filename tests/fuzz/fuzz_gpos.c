@@ -64,12 +64,15 @@ static void run_gpos_on_font(const im_font *font, const uint8_t *seed, size_t se
         glyphs[i].byte_len = 1u;
     }
 
-    static const uint32_t scripts[3] = {
+    static const uint32_t scripts[6] = {
         IM_OT_TAG('l', 'a', 't', 'n'),
         IM_OT_TAG('a', 'r', 'a', 'b'),
-        IM_OT_TAG('D', 'F', 'L', 'T')
+        IM_OT_TAG('D', 'F', 'L', 'T'),
+        IM_OT_TAG('d', 'e', 'v', 'a'), /* the newer tables of a script come first, */
+        IM_OT_TAG('m', 'y', 'm', 'r'), /* marks have no width of their own */
+        IM_OT_TAG('t', 'h', 'a', 'i')
     };
-    uint32_t sc = scripts[h % 3u];
+    uint32_t sc = scripts[h % 6u];
     bool enable_kern = (h & 4u) == 0u;
     im_fixed sz = (h & 8u) ? (16 * IM_ONE) : (im_fixed)1; /* Exercises both normal ppem and <0.5 px edge case */
     uint32_t ops = 0u;

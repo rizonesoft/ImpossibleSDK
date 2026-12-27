@@ -76,6 +76,26 @@ bool im_gsub_buffer_init_from_glyphs(im_gsub_buffer *buf, im_allocator alloc,
 /* Return the GDEF GlyphClassDef class (0..4) for glyph_id, or IM_GDEF_CLASS_UNKNOWN when absent or invalid. */
 uint16_t im_gdef_glyph_class(const im_font *font, uint16_t glyph_id);
 
+/* The glyph classes that a text asked for last: a text has few glyphs, and each lookup asks for the class of each of them. */
+typedef struct im_gdef_classes { uint32_t known[64]; } im_gdef_classes; /* glyph << 16 | class, at the glyph's last six bits */
+
+/* Make seen ready: it knows no glyph. */
+void im_gdef_classes_init(im_gdef_classes *seen);
+
+/* im_gdef_glyph_class, from seen where it knows the glyph. */
+uint16_t im_gdef_class_of(im_gdef_classes *seen, const im_font *font, uint16_t glyph_id);
+
+/* The glyphs at which a lookup may begin, as three marks for each: a glyph without all of them is none, one with them may be one. */
+typedef struct im_ot_starts { uint64_t marks[3]; } im_ot_starts;
+
+/* Find them for the lookup of a GSUB or GPOS table at lookup in the size bytes of data. context and extension are the numbers that the
+   table gives its contextual and its extended lookups. A lookup that names more than worth glyphs and ranges, or that is damaged, may
+   begin at every glyph: then looking the glyphs up costs less, or finds out. */
+void im_ot_starts_of(const uint8_t *data, size_t size, size_t lookup, uint16_t context, uint16_t extension, size_t worth, im_ot_starts *out);
+
+/* May the lookup begin at the glyph? */
+bool im_ot_may_start(const im_ot_starts *starts, uint16_t glyph_id);
+
 /* Return the OpenType 4-byte script tag for a Unicode scalar value (e.g. 'latn', 'arab', 'deva', 'DFLT'). */
 uint32_t im_gsub_detect_script(uint32_t codepoint);
 

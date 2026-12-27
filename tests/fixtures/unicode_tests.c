@@ -777,17 +777,17 @@ static int run_props_suite(const char *data, size_t len) {
         if (line_end > line_start && data[line_end - 1u] == '\r') line_end--;
         if (line_start == line_end) continue;
 
-        /* Format: CP_HEX|GC|EAW|CCC|BIDI|SCRIPT_NAME|MIRROR_HEX|BTYPE|BPAIR_HEX|JOINING|IGNORABLE|NAME */
-        size_t f[11];
+        /* Format: CP_HEX|GC|EAW|CCC|BIDI|SCRIPT_NAME|MIRROR_HEX|BTYPE|BPAIR_HEX|JOINING|IGNORABLE|SYLLABIC|POSITION|NAME */
+        size_t f[13];
         size_t cur = line_start;
         bool parsed = true;
-        for (int i = 0; i < 11; i++) {
+        for (int i = 0; i < 13; i++) {
             f[i] = find_pipe(data, cur, line_end);
             if (f[i] >= line_end) { parsed = false; break; }
             cur = f[i] + 1u;
         }
         uint32_t cp = 0u, mirror = 0u, bpair = 0u;
-        int64_t gc = 0, eaw = 0, ccc = 0, bidi = 0, btype = 0, joining = 0, ignorable = 0;
+        int64_t gc = 0, eaw = 0, ccc = 0, bidi = 0, btype = 0, joining = 0, ignorable = 0, syllabic = 0, position = 0;
         if (parsed) {
             size_t p = line_start; parsed = parse_hex_checked(data, &p, f[0], &cp);
             if (parsed) { p = f[0] + 1u; parsed = parse_int_checked(data, &p, f[1], &gc); }
@@ -799,9 +799,11 @@ static int run_props_suite(const char *data, size_t len) {
             if (parsed) { p = f[7] + 1u; parsed = parse_hex_checked(data, &p, f[8], &bpair); }
             if (parsed) { p = f[8] + 1u; parsed = parse_int_checked(data, &p, f[9], &joining); }
             if (parsed) { p = f[9] + 1u; parsed = parse_int_checked(data, &p, f[10], &ignorable); }
+            if (parsed) { p = f[10] + 1u; parsed = parse_int_checked(data, &p, f[11], &syllabic); }
+            if (parsed) { p = f[11] + 1u; parsed = parse_int_checked(data, &p, f[12], &position); }
         }
         size_t sn_start = f[4] + 1u, sn_len = parsed ? (f[5] - sn_start) : 0u;
-        size_t nm_start = f[10] + 1u, nm_len = parsed ? (line_end - nm_start) : 0u;
+        size_t nm_start = f[12] + 1u, nm_len = parsed ? (line_end - nm_start) : 0u;
 
         executed++;
         bool ok = parsed;
@@ -816,6 +818,7 @@ static int run_props_suite(const char *data, size_t len) {
         if (ok && im_unicode_bidi_mirror(cp) != mirror) ok = false;
         if (ok && (int64_t)im_unicode_joining_type(cp) != joining) ok = false;
         if (ok && (int64_t)im_unicode_default_ignorable(cp) != ignorable) ok = false;
+        if (ok && ((int64_t)im_unicode_syllabic_category(cp) != syllabic || (int64_t)im_unicode_syllabic_position(cp) != position)) ok = false;
         if (ok) {
             uint32_t got_bp = 0u;
             if ((int64_t)im_unicode_bidi_bracket(cp, &got_bp) != btype || got_bp != bpair) ok = false;

@@ -332,6 +332,7 @@ struct gpos_ctx {
     bool budget_exhausted;
     bool oom;
     bool rtl; /* the text runs from right to left */
+    im_gdef_classes classes; /* of the glyphs seen last */
 };
 
 static bool consume_ops(gpos_ctx *ctx, size_t n) {
@@ -349,10 +350,10 @@ static bool consume_op(gpos_ctx *ctx) {
     return consume_ops(ctx, 1u);
 }
 
-static bool glyph_ignored(const gpos_ctx *ctx, uint16_t gid, uint16_t lookup_flag,
+static bool glyph_ignored(gpos_ctx *ctx, uint16_t gid, uint16_t lookup_flag,
                           bool has_mark_filter, uint16_t mark_filter_set) {
     if ((lookup_flag & 0xFF1Eu) == 0u) return false;
-    uint16_t cls = im_gdef_glyph_class(ctx->font, gid);
+    uint16_t cls = im_gdef_class_of(&ctx->classes, ctx->font, gid);
     if ((lookup_flag & 0x0002u) && cls == IM_GDEF_CLASS_BASE) return true;
     if ((lookup_flag & 0x0004u) && cls == IM_GDEF_CLASS_LIGATURE) return true;
     if (cls == IM_GDEF_CLASS_MARK) {
@@ -1768,6 +1769,7 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
 
     gpos_ctx ctx;
     zero_mem(&ctx, sizeof(ctx));
+    im_gdef_classes_init(&ctx.classes);
     ctx.font = font;
     ctx.d = font->data;
     ctx.font_size_px = font_size_px;
@@ -1871,10 +1873,16 @@ bool im_gpos_shape(const im_font *font, uint32_t script_tag, uint32_t lang_tag,
 
                         /* Execute active GPOS lookups in ascending LookupList order. */
                         for (uint32_t ai = 0u; ai < active_cnt && !ctx.budget_exhausted; ai++) {
-                            size_t pos = 0u;
+                            uint16_t kind = 0u, flag = 0u, subtables = 0u, set = 0u;
+                            size_t at = 0u, pos = 0u;
+                            bool has_set = false;
+                            im_ot_starts starts;
+                            if (!load_lookup_header(&ctx, active[ai], &kind, &flag, &subtables, &at, &has_set, &set)) continue;
+                            if (!consume_ops(&ctx, ctx.count / 8u + 1u)) break; /* to see where it may begin */
+                            im_ot_starts_of(ctx.d, end, at, 7u, 9u, ctx.count * 8u, &starts);
                             while (pos < ctx.count && !ctx.budget_exhausted) {
                                 size_t adv = 1u;
-                                (void)apply_lookup_at(&ctx, active[ai], pos, 0u, &adv);
+                                if (im_ot_may_start(&starts, glyphs[pos].glyph_id)) (void)apply_lookup_at(&ctx, active[ai], pos, 0u, &adv);
                                 pos += adv ? adv : 1u;
                             }
                         }

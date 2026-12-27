@@ -1065,6 +1065,17 @@ class UnicodePart(unittest.TestCase):
         name_exp = [""] * total_cps
         joining_exp = [0] * total_cps  # U: a letter that joins nothing
         ignorable_exp = [0] * total_cps
+        # The values of the two Indic properties by the names in the header, not by the order in the generator.
+        header = (ROOT / "parts/unicode/unicode.h").read_text(encoding="utf-8")
+        indic_exp = []
+        for prefix, file in (("IM_SYLLABIC_", "IndicSyllabicCategory.txt"), ("IM_POSITION_", "IndicPositionalCategory.txt")):
+            order = re.findall(rf"\b{prefix}(\w+)", header)
+            order = list(dict.fromkeys(order))
+            values = [0] * total_cps
+            for row in _rows(file):
+                lo, hi = _parse_rng(row[0])
+                values[lo : hi + 1] = [order.index(row[1].upper())] * (hi - lo + 1)
+            indic_exp.append(values)
         mirror_exp = {}
         bracket_exp = {}
 
@@ -1128,7 +1139,7 @@ class UnicodePart(unittest.TestCase):
                 bt, bp = bracket_exp.get(cp, (0, 0))
                 prop_lines.append(
                     f"{cp:X}|{gc_exp[cp]}|{eaw_exp[cp]}|{ccc_exp[cp]}|{bidi_exp[cp]}|"
-                    f"{script_exp[cp]}|{mirror_exp.get(cp, 0):X}|{bt}|{bp:X}|{joining_exp[cp]}|{ignorable_exp[cp]}|{name_exp[cp]}"
+                    f"{script_exp[cp]}|{mirror_exp.get(cp, 0):X}|{bt}|{bp:X}|{joining_exp[cp]}|{ignorable_exp[cp]}|{indic_exp[0][cp]}|{indic_exp[1][cp]}|{name_exp[cp]}"
                 )
             self._assert_suite("--suite-props", "props", "\n".join(prop_lines) + "\n", end_cp - start_cp)
             checked_total += end_cp - start_cp

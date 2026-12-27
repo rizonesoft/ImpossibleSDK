@@ -97,6 +97,9 @@ class WordsTests(writing_lab.WritingTest):
     def test_a_planted_fault_is_seen(self):
         """Each change of the rules parts some line elsewhere."""
         source = "ui/breaks_dictionary.c"
+        lines = [line.replace("|", "") for lines in sentences().values() for line in lines]
+        lines += ["\u0e1a\u0e49\u0e32\u0e19\u0e42\u0e15\u0e4a\u0e30" + sign + "\u0e1a\u0e49\u0e32\u0e19" for sign in "\u0e46\u0e2f"]
+        right = self.told(lines)
         for name, old, new in (
                 ("the longest word is taken", "if (found->count == 1u || best >= end) return best;", "return best;"),
                 ("one letter that no list has is a word", "if (may && begins && any_word(list, text, at, end)) break;", "break;"),
@@ -105,7 +108,7 @@ class WordsTests(writing_lab.WritingTest):
                 ("a word ends at a letter that needs another", "bool may = (before < script->leads[0] || before > script->leads[1]) && before != script->vowel", "bool may = true")):
             with self.subTest(fault=name):
                 exe = self.with_fault(name, source, [(old, new)], ROOT / "tests/fixtures/test_words.c")
-                self.assertTrue(any(stops(line) != stops(got) for lines in sentences().values() for line, (got, *_) in zip(lines, self.told([line.replace("|", "") for line in lines], exe), strict=True)))
+                self.assertNotEqual(self.told(lines, exe), right)
 
     def test_a_long_text_takes_its_time_and_no_more(self):
         """Eight times the letters take eight times as long: words of the list, and letters that no word begins with, in one run."""
