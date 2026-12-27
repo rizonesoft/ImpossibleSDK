@@ -6517,8 +6517,11 @@ int main(void) {{
                 self.assertEqual(len(win_steps), len(acts), f"caret case {cidx} missing WinUI keystroke")
                 prev_sli, prev_wy = 0, win_start_y
                 # In a box that reads from the right RichEdit writes the spaces around a Latin word with that word, where UAX 9 (and WinUI's own TextBlock, in the
-                # 200 paragraphs above) writes them with the Hebrew: the caret before such a space stands on its other side.
+                # 200 paragraphs above) writes them with the Hebrew: the caret before such a space stands on its other side,
+                # and the letters of a word whose space went to its left stand one space more to the right.
                 latin_spaces = {len(txt[:n].encode("utf-8")) for n, ch in enumerate(txt) if flow == 1 and ch == " " and any(c.isascii() and c.isalpha() for c in txt[max(n - 1, 0):n + 2])}
+                latin = {len(txt[:n].encode("utf-8")) for n, ch in enumerate(txt) if flow == 1 and ch.isascii() and ch.isalpha()}
+                wide = 5.47  # a space of the 20 units of the font
                 for sti, (act, (sb, _sa, sli, sx_fx), ws) in enumerate(zip(acts, sdk_steps, win_steps)):
                     sx = sx_fx / 65536.0
                     wx = float(ws["x"])
@@ -6527,11 +6530,19 @@ int main(void) {{
                     sdk_ldir = 1 if sli > prev_sli else (-1 if sli < prev_sli else 0)
                     win_ldir = 1 if wy > prev_wy + 2 else (-1 if wy < prev_wy - 2 else 0)
                     where = f"caret case {cidx} step {sti} ({act})"
+                    # The recorder asks for the place of a range, which knows of no line end: between two lines it says the beginning of the second one, whether
+                    # the caret stands there or at the end of the first, where End puts it.
+                    if wb == sb and wy > win_start_y + 2 and wx == win_start_x and flow == 0:
+                        if sli != (0 if act == "E" else 1):
+                            off.append(f"{where}: line {sli} between the two lines")
+                        prev_sli, prev_wy = (sli, wy) if sli else (0, win_start_y)
+                        continue
                     if sdk_ldir != win_ldir:
                         off.append(f"{where}: line {prev_sli} to {sli}, and in WinUI y {prev_wy} to {wy}")
                     if sb != wb:
                         off.append(f"{where}: byte {sb}, and in WinUI {wb}")
-                    if wb not in latin_spaces and abs(sx - sdk_start_x / 65536.0 - (wx - win_start_x)) > 2.0:
+                    beside = sx - sdk_start_x / 65536.0 - (wx - win_start_x)
+                    if wb not in latin_spaces and abs(beside) > 2.0 and not (wb in latin and abs(beside + wide) <= 1.0):
                         off.append(f"{where}: {sx - sdk_start_x / 65536.0:.1f} from the start, and in WinUI {wx - win_start_x:.1f}")
                     prev_sli, prev_wy = sli, wy
                 told[cidx] = {"WinUI": [(ws["active"], round(float(ws["x"]) - win_start_x, 1), ws["y"]) for ws in win_steps], "stops": wc["stops"],
