@@ -85,7 +85,11 @@ class Queue(unittest.TestCase):
         self.queue.with_name("away").rename(self.queue)
         self.assertEqual(done.returncode, 1)
         self.assertIn("would hold one place", done.stderr)
-        self.assertEqual(app_build._typed(["C:\\Program Files\\python.exe", "a b"], windows=True), '& "C:\\Program Files\\python.exe" "a b"')
+        self.assertEqual(app_build._typed(["C:\\Program Files\\python.exe", "R&D's", "-B"], windows=True), "& 'C:\\Program Files\\python.exe' 'R&D''s' -B")
+        (program / "sdk.json").write_text(json.dumps({"commit": "1" * 40}), encoding="utf-8")
+        for given, kept in (([], "1" * 40), (["--pin", "2" * 40], "2" * 40)):  # and all of them name one SDK
+            done, asked = self.run_it(ROOT / "tools/app_build.py", program, *given, BOSUN_SLOT="1")
+            self.assertEqual(done.stderr.count(f" --pin {kept} --"), 4, done.stderr)
         for part in (["--no-test"], ["--test-file", "test_1.py"], ["--after-tests"], ["--in-one-place", "a release"]):
             with self.subTest(part):  # each asks for its own
                 done, asked = self.run_it(*whole, *part)
@@ -114,11 +118,13 @@ class Queue(unittest.TestCase):
                 app_build.main()
 
     def test_every_test_that_a_whole_run_finds_has_a_part(self):
-        program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_1.py", "data/test_not_a_package.py", "helper.py", "test-not-a-name.py")
-        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "testOrders.py", "test_1.py"])
+        program = self.program("test_1.py", "testOrders.py", "more/__init__.py", "more/test_1.py", "data/test_not_a_package.py", "helper.py", "test-not-a-name.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "says/test_3.py")
+        (program / "tests/own/__init__.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
+        (program / "tests/says/__init__.py").write_text("def load_tests(loader, tests, pattern):\n    return tests\n", encoding="utf-8")
+        self.assertEqual(app_build.test_files(program), ["more/test_1.py", "own/__init__.py", "own/test_2.py", "says/__init__.py", "testOrders.py", "test_1.py"])
         with mock.patch.object(app_build.fnmatch, "fnmatch", lambda name, pattern: name.lower().startswith("test")):  # as Windows compares names
-            (program / "tests/TestBig.py").write_text("", encoding="utf-8")
-            self.assertIn("TestBig.py", app_build.test_files(program))
+            (program / "tests/TestBig.PY").write_text("", encoding="utf-8")
+            self.assertIn("TestBig.PY", app_build.test_files(program))
         (program / "tests/more/test_1.py").write_text("import os, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(os.environ['IMPOSSIBLE_BUILD'] + os.environ.get('IMPOSSIBLE_VISUAL_DUMP_RUN_ID', ''), 'otherone')\n", encoding="utf-8")
         other = self.queue.parent / "other"
         other.mkdir()
@@ -127,11 +133,12 @@ class Queue(unittest.TestCase):
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 1)
             (other / app_build.PICTURES).write_text("one", encoding="utf-8")  # the list that the build began
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "more/test_1.py"), 0)
+            self.assertEqual(app_build.run_test_file(program, other, ROOT, "own/__init__.py"), 0)
             self.assertEqual(app_build.run_test_file(program, other, ROOT, "test_1.py"), app_build.NO_TESTS if sys.version_info >= (3, 12) else 0)  # and not the one of its name in the package
 
     def test_a_test_file_that_fails_stops_no_other(self):
         program = self.program("test_1.py", "test_2.py", "test_3.py")
-        args = argparse.Namespace(any_sdk=True, out=None)
+        args = argparse.Namespace(any_sdk=True, out=None, pin=None)
         for bad, last in ((None, ["--after-tests"]), ("test_2.py", ["--test-file", "test_3.py"])):
             asked = []
 
@@ -144,11 +151,6 @@ class Queue(unittest.TestCase):
             self.assertEqual(asked[:4], [["--no-test"], *(["--test-file", f"test_{n}.py"] for n in (1, 2, 3))])
             self.assertEqual(asked[-1], last)
             self.assertEqual("test_2.py" in said.getvalue(), bad is not None)
-        args.any_sdk = False  # every part keeps the SDK that the first one had, whatever sdk.json says by then
-        with mock.patch.object(app_build.subprocess, "run", lambda command, **how: asked.append(command) or subprocess.CompletedProcess(command, 0)), contextlib.redirect_stdout(io.StringIO()):
-            asked.clear()
-            app_build.in_short_places(program, program / "build", Path("sdk-" + "1" * 40), ["test_1.py"], args)
-        self.assertEqual([part[4:6] for part in asked], [["--pin", "1" * 40]] * 3)
 
     def test_limits_are_measured_without_a_place(self):
         done, asked = self.run_it(ROOT / "tools/app_build.py", "nowhere", "--any-sdk", "--only-limits")

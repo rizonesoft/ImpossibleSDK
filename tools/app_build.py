@@ -626,15 +626,16 @@ def hold_source(out, built):
 
 
 def _command(program, args, *more):
-    return [sys.executable, "-B", str(Path(__file__).resolve()), str(program), *(["--any-sdk"] if args.any_sdk else []), *(["--out", str(args.out.resolve())] if args.out else []), *more]
+    return [sys.executable, "-B", str(Path(__file__).resolve()), str(program), *(["--any-sdk"] if args.any_sdk else ["--pin", args.pin] if args.pin else []),
+            *(["--out", str(args.out.resolve())] if args.out else []), *more]
 
 
 def _typed(command, windows=os.name == "nt"):
     """A command as a person gives it to a shell: PowerShell on Windows, where a name in quotes is only run behind an &."""
     if not windows:
         return shlex.join(command)
-    line = subprocess.list2cmdline(command)
-    return f"& {line}" if line.startswith('"') else line
+    line = " ".join(part if re.fullmatch(r"[\w./\\:=-]+", part) else "'" + part.replace("'", "''") + "'" for part in command)
+    return f"& {line}" if line.startswith("'") else line
 
 
 def _knows(sdk, option):
@@ -647,8 +648,15 @@ def test_files(program):
     tests, found = program / "tests", []
     for folder, inner, names in os.walk(tests):
         inner[:] = [name for name in inner if (Path(folder) / name / "__init__.py").is_file()]
+        begins = Path(folder) / "__init__.py"
+        own = begins.read_text(encoding="utf-8") if folder != str(tests) else ""
+        if "unittest" in own or "load_tests" in own:  # tests of the package itself, or its own word on which of its tests there are
+            found.append(begins.relative_to(tests).as_posix())
+        if "load_tests" in own:
+            inner.clear()
+            continue
         # As unittest's own discovery picks them: a name that can be imported, by a pattern that knows no capitals on Windows.
-        found += [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name)]
+        found += [(Path(folder) / name).relative_to(tests).as_posix() for name in names if fnmatch.fnmatch(name, "test*.py") and re.fullmatch(r"\w+\.py", name, re.IGNORECASE)]
     return sorted(found)
 
 
@@ -669,7 +677,7 @@ def run_test_file(program, out, sdk, name):
     env = {**env, **run, **{key: value for key, value in os.environ.items() if key in run}}
     # By its own name and not by a pattern, which would take each file of that name in every package.
     begin = "import sys, unittest; sys.path.insert(0, sys.argv.pop(1)); unittest.main(module=None)"
-    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), name.removesuffix(".py").replace("/", "."), "-v"]
+    command = [sys.executable, "-B", "-c", begin, str(program / "tests"), name[:-3].removesuffix("/__init__").replace("/", "."), "-v"]
     if os.name == "nt" and private_desktop.should_use_private_desktop(env):
         return private_desktop.run(command, env=env, timeout=None).returncode
     return subprocess.run(command, env=env).returncode
@@ -691,12 +699,11 @@ def after_tests(program, out, sdk):
 def in_short_places(program, out, sdk, files, args):
     """Build, run each test file and measure, each in a place of its own of the queue. 1 when a test failed."""
     _hold_pointer(program)
-    same = [] if sdk == SDK else ["--pin", sdk.name.removeprefix("sdk-")]  # whatever sdk.json says while a part waits for its turn
-    subprocess.run(_command(program, args, *same, "--no-test"), check=True, close_fds=False)
+    subprocess.run(_command(program, args, "--no-test"), check=True, close_fds=False)
     failed, empty = [], 0
     for name in files:
         print(f"\n==== {name}", flush=True)
-        code = subprocess.run(_command(program, args, *same, "--test-file", name), close_fds=False).returncode
+        code = subprocess.run(_command(program, args, "--test-file", name), close_fds=False).returncode
         if code == NO_TESTS:
             empty += 1  # a whole run finds the file too, and minds only when no file has a test
         elif code:
@@ -707,7 +714,7 @@ def in_short_places(program, out, sdk, files, args):
     if empty == len(files):
         print("\nerror: no test file has a test", file=sys.stderr, flush=True)
         return NO_TESTS
-    subprocess.run(_command(program, args, *same, "--after-tests"), check=True, close_fds=False)
+    subprocess.run(_command(program, args, "--after-tests"), check=True, close_fds=False)
     return 0
 
 
@@ -733,6 +740,7 @@ def main():
     part = args.only_limits or args.after_tests or args.test_file or args.no_test
     files = [] if part or args.in_one_place or not (workers.has_a_queue() or workers.is_in_a_place()) else test_files(program)
     if len(files) > FEW:
+        args.pin = None if args.any_sdk else args.pin or pinned(program)  # one for all parts, whatever sdk.json says while one waits for its turn
         if workers.is_in_a_place():
             parts = [_typed(["bosun", "run", "--", *_command(program, args, *part)]) for part in (["--no-test"], *(["--test-file", name] for name in files), ["--after-tests"])]
             raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own: "
