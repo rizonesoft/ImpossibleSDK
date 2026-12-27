@@ -145,6 +145,7 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 ("client-full", "UIA_CLIENT_FULL_OK"),
                 ("lifetime-stress", "UIA_LIFETIME_STRESS_OK"),
                 ("fault-injection", "UIA_FAULT_INJECTION_OK"),
+                ("text", "UIA_TEXT_OK"),
             ):
                 r = private_desktop.run([str(exe), "--mode", mode], capture_output=True, text=True, timeout=300, check=False)
                 self.assertEqual(r.returncode, 0, f"mode={mode} failed rc={r.returncode}: {r.stdout}{r.stderr}")
@@ -222,14 +223,8 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "break_text_word_trailing_space",
                 "uia_text.c",
                 src_txt,
-                "            /* Include trailing horizontal spaces in the preceding word/token span. */\n"
-                "            while (cur < len) {\n"
-                "                uint32_t n2 = cur;\n"
-                "                uint32_t c2 = decode_utf8_at(s, len, cur, &n2);\n"
-                "                if (!is_horiz_space(c2)) break;\n"
-                "                cur = n2;\n"
-                "            }",
-                "            /* planted fault: drop trailing spaces */",
+                "*out_e = (uint32_t)im_breaks_next_word(s, len, pos);",
+                "*out_e = (uint32_t)im_breaks_next_word(s, len, pos); while (*out_e > pos + 1u && s[*out_e - 1u] == ' ') --*out_e; /* planted fault: drop trailing spaces */",
                 "client-full",
             ),
             (
@@ -240,6 +235,9 @@ class UIAutomationBridgeTests(unittest.TestCase):
                 "        if (true) {",
                 "client-full",
             ),
+            ("keep_old_places_in_a_range", "uia_text.c", src_txt, "    r->end = clamp_char_boundary(doc, len, r->end);\n", "", "text"),
+            ("cut_an_emoji_at_the_limit", "uia_text.c", src_txt, "            if (keep && full[keep - 1u] >= 0xD800 && full[keep - 1u] <= 0xDBFF) keep--;", "", "text"),
+            ("keep_the_text_that_was_read", "uia_text.c", src_txt, "    if (r->end < r->start) r->end = r->start;\n    txt_free(doc);\n", "    if (r->end < r->start) r->end = r->start;\n", "text"),
         ]
         for label, fname, orig_text, needle, repl, mode in mutations:
             with self.subTest(mutation=label):

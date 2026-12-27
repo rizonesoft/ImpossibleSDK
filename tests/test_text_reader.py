@@ -20,6 +20,7 @@ import test_uia  # noqa: E402
 SCRIPT = ROOT / "tests/fixtures/text_reader.txt"
 
 # Attributes that the kit answers in another way everywhere: the number of the attribute, WinUI's answer, ours, and why.
+EVERY_ATTRIBUTE = list(range(40000, 40044))
 ATTRIBUTES = {
     40004: ("1033|mixed", "unsupported", "the language of the text: WinUI says that of its own window, and a wrong one gives a reader the wrong voice. The kit does not know it and says so"),
     40005: ("'ms-appx:///fonts/selawk.ttf#Selawik'", "'Selawik'", "WinUI gives the address that the program wrote, where the name of the font belongs"),
@@ -57,6 +58,9 @@ MEANT = [
     ("right", "rects 5 8", 1, "1: 127.0,6.0,22.0,19.0", "WinUI forgets the Latin word in a box that reads from the right"),
 ]
 
+# All that a client may ever hear of a secret, whatever WinUI tells of its own: held before anything is compared, since equal answers could be equally open.
+OF_A_SECRET = {"box secret": "value", "says": "no text", "walk character": "no text", "selection": "no text", "caret": "no text", "rects": "no text", "focus": "", "type a": "", "key Back": ""}
+
 # Faults planted in the bridge: its name, the source, the line, what stands there instead, and the box whose answers have to tell of it.
 FAULTS = [
     ("a word ends before its spaces", "uia_text.c", "*out_e = (uint32_t)im_breaks_next_word(s, len, pos);", "*out_e = (uint32_t)im_breaks_next_word(s, len, pos); while (*out_e > pos + 1u && s[*out_e - 1u] == ' ') --*out_e;", "words"),
@@ -77,10 +81,14 @@ def asked(answers):
         yield box, question, times[question], answer
 
 
-def same_attributes(own, real):
-    own, real = ({int(k): v for k, v in re.findall(r"(\d{5})=('[^']*'|\S+)", text)} for text in (own, real))
-    return own.keys() == real.keys() and all(
-        own[n] == real[n] or n in ATTRIBUTES and re.fullmatch(ATTRIBUTES[n][0], real[n]) and re.fullmatch(ATTRIBUTES[n][1], own[n]) for n in own)
+def same_attributes(own, real, used):
+    """Whether both give each of the 44 attributes once and in the same way, or in the one that ATTRIBUTES has for it, which goes into used."""
+    own, real = (re.findall(r"(\d{5})=('[^']*'|\S+)", text) for text in (own, real))
+    if [int(n) for n, _ in own] != EVERY_ATTRIBUTE or [int(n) for n, _ in real] != EVERY_ATTRIBUTE:
+        return False
+    other = [(int(n), ours, theirs) for (n, ours), (_, theirs) in zip(own, real) if ours != theirs]
+    used |= {n for n, *_ in other}
+    return all(n in ATTRIBUTES and re.fullmatch(ATTRIBUTES[n][0], theirs) and re.fullmatch(ATTRIBUTES[n][1], ours) for n, ours, theirs in other)
 
 
 def given_twice(own, real):
@@ -101,13 +109,13 @@ def is_meant(answer, own, real):
 
 
 def differences(own, real):
-    """What is not as it was recorded, and the reasons in MEANT that nothing needed."""
-    off, used = [], set()
+    """What is not as it was recorded, and the reasons in MEANT and in ATTRIBUTES that something needed."""
+    off, used, used_attributes = [], set(), set()
     own, real = list(asked(own)), list(asked(real))
     if [one[:3] for one in own] != [one[:3] for one in real]:
-        return [f"{len(own)} answers to {len(real)} questions, other ones from {next((mine for mine, theirs in zip(own, real) if mine[:3] != theirs[:3]), 'the end')} on"], used
+        return [f"{len(own)} answers to {len(real)} questions, other ones from {next((mine for mine, theirs in zip(own, real) if mine[:3] != theirs[:3]), 'the end')} on"], used, used_attributes
     for (box, question, time, mine), (*_, theirs) in zip(own, real):
-        if mine == theirs or question.startswith("attributes") and same_attributes(mine, theirs):
+        if mine == theirs or question.startswith("attributes") and same_attributes(mine, theirs, used_attributes):
             continue
         for n, (where, what, when, answer, _why) in enumerate(MEANT):
             if where == box and re.fullmatch(what, question) and when in (0, time) and is_meant(answer, mine, theirs):
@@ -115,7 +123,7 @@ def differences(own, real):
                 break
         else:
             off.append(f"{box}, {question} ({time}): {mine}\n    and in WinUI: {theirs}")
-    return off, used
+    return off, used, used_attributes
 
 
 def windows(path):
@@ -150,9 +158,16 @@ class TextReaderTests(unittest.TestCase):
         return out.read_text(encoding="utf-8").splitlines()
 
     def test_a_reader_gets_from_our_text_box_what_it_gets_from_a_real_one(self):
-        off, used = differences(self.answers("ours"), self.real)
+        ours = self.answers("ours")
+        secret = [(question, answer) for box, question, _, answer in asked(ours) if box == "secret"]
+        self.assertEqual(sorted(question for question, _ in secret), sorted(OF_A_SECRET))
+        for question, answer in secret:
+            with self.subTest(question):
+                self.assertEqual(answer, OF_A_SECRET[question])
+        off, used, used_attributes = differences(ours, self.real)
         self.assertEqual(off, [], "\n".join(["", *off]))
         self.assertEqual([MEANT[n][:3] for n in range(len(MEANT)) if n not in used], [], "a reason that nothing needs any more")
+        self.assertEqual(sorted(used_attributes), sorted(ATTRIBUTES), "a reason for an attribute that nothing needs any more")
 
     def test_a_reader_that_gets_something_else_is_found(self):
         text, events = ((ROOT / "src" / name).read_text(encoding="utf-8") for name in ("uia_text.c", "uia_events.c"))
@@ -163,7 +178,7 @@ class TextReaderTests(unittest.TestCase):
             broken.write_text(whole.replace(was, now), encoding="utf-8")
             sources = [str(broken) if Path(one).name == source else one for one in test_uia._sdk_uia_sources()]
             with self.subTest(name):
-                off, _ = differences(self.answers(f"fault{n}", sources), self.real)
+                off, *_ = differences(self.answers(f"fault{n}", sources), self.real)
                 self.assertTrue([one for one in off if one.startswith(box)], off)
 
 

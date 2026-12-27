@@ -230,9 +230,12 @@ typedef struct im_uia_test_hooks {
     bool force_disconnect_inputsync;
     int32_t fail_bstr_after;   /* >0: fail Nth im_uia_utf8_to_bstr call */
     int32_t fail_sa_after;     /* >0: fail Nth SafeArray creation/put */
+    int32_t fail_text_at;      /* >0: fail the Nth allocation of the text patterns, and that one alone */
 } im_uia_test_hooks;
 void im_uia_set_test_hooks(const im_uia_test_hooks *hooks);
 void im_uia_reset_api_for_test(void);
+bool im_uia_test_text_fails(void);
+int32_t im_uia_test_text_held(void); /* what the text patterns have allocated now, ranges and all */
 void im_uia_test_record_notify(void);
 int32_t im_uia_test_get_notify_count(void);
 void im_uia_test_record_focus_event(void);

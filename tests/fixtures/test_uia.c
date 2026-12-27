@@ -3555,9 +3555,320 @@ static int run_mode_fault_injection(void) {
     return 0;
 }
 
+#ifdef IM_UIA_TEST_HOOKS
+/* --- What a client asks of a text, on the window's own thread, so that each allocation can fail and each answer is ours --- */
+typedef struct text_client {
+    ITextProvider2 *text;
+    ITextEditProvider *edit;
+} text_client;
+
+static bool text_client_of(uia_fixture *f, im_peer_id peer, text_client *c) {
+    im_uia_provider *p = im_uia_provider_create((im_uia_bridge *)f->win.state->uia_ctx, peer, false);
+    if (!p) return false;
+    const bool ok = SUCCEEDED(IRawElementProviderSimple_QueryInterface(&p->simple, &IID_ITextProvider2, (void **)&c->text)) &&
+                    SUCCEEDED(IRawElementProviderSimple_QueryInterface(&p->simple, &IID_ITextEditProvider, (void **)&c->edit));
+    IRawElementProviderSimple_Release(&p->simple);
+    return ok;
+}
+
+static void text_client_end(text_client *c) {
+    ITextProvider2_Release(c->text);
+    ITextEditProvider_Release(c->edit);
+}
+
+static ITextRangeProvider *whole_text(text_client *c) {
+    ITextRangeProvider *r = NULL;
+    return SUCCEEDED(ITextProvider2_get_DocumentRange(c->text, &r)) ? r : NULL;
+}
+
+/* A range from one count of characters to another. */
+static ITextRangeProvider *text_part(text_client *c, int from, int to) {
+    ITextRangeProvider *r = whole_text(c);
+    int moved = 0;
+    if (!r) return NULL;
+    (void)ITextRangeProvider_MoveEndpointByRange(r, TextPatternRangeEndpoint_End, r, TextPatternRangeEndpoint_Start);
+    (void)ITextRangeProvider_MoveEndpointByUnit(r, TextPatternRangeEndpoint_End, TextUnit_Character, to, &moved);
+    (void)ITextRangeProvider_MoveEndpointByUnit(r, TextPatternRangeEndpoint_Start, TextUnit_Character, from, &moved);
+    return r;
+}
+
+static bool reads_as(ITextRangeProvider *r, int most, const wchar_t *want) {
+    BSTR got = NULL;
+    const HRESULT hr = r ? ITextRangeProvider_GetText(r, most, &got) : E_POINTER;
+    const bool same = SUCCEEDED(hr) && got && !wcscmp(got, want);
+    if (!same) fprintf(stderr, "a range of at most %d letters: hr=0x%08lx '%ls', wanted '%ls'\n", most, (unsigned long)hr, got ? got : L"(null)", want);
+    if (got) SysFreeString(got);
+    return same;
+}
+
+/* Everything that can be asked, by number. What came is let go at once; *left tells whether anything was given at all. */
+#define TEXT_QUESTIONS 24
+static HRESULT ask_text(text_client *c, ITextRangeProvider *r, int which, bool *left) {
+    ITextRangeProvider *range = NULL;
+    SAFEARRAY *list = NULL;
+    BSTR letters = NULL;
+    VARIANT v;
+    HRESULT hr;
+    int moved = 0;
+    WINBOOL yes = FALSE;
+    static WCHAR one[] = L"e";
+    memset(&v, 0, sizeof v);
+    switch (which) {
+    case 0: hr = ITextProvider2_get_DocumentRange(c->text, &range); break;
+    case 1: hr = ITextProvider2_GetSelection(c->text, &list); break;
+    case 2: hr = ITextProvider2_GetVisibleRanges(c->text, &list); break;
+    case 3: hr = ITextProvider2_GetCaretRange(c->text, &yes, &range); break;
+    case 4: hr = ITextRangeProvider_Clone(r, &range); break;
+    case 5: hr = ITextRangeProvider_GetText(r, -1, &letters); break;
+    case 6: hr = ITextRangeProvider_GetText(r, 2, &letters); break;
+    case 7: hr = ITextRangeProvider_GetBoundingRectangles(r, &list); break;
+    case 8: hr = ITextRangeProvider_GetAttributeValue(r, UIA_FontSizeAttributeId, &v); break;
+    case 9: hr = ITextRangeProvider_Compare(r, r, &yes); break;
+    case 10: hr = ITextRangeProvider_CompareEndpoints(r, TextPatternRangeEndpoint_Start, r, TextPatternRangeEndpoint_End, &moved); break;
+    case 11: hr = ITextRangeProvider_FindText(r, one, FALSE, FALSE, &range); break;
+    case 12: hr = ITextRangeProvider_ScrollIntoView(r, TRUE); break;
+    case 13: hr = ITextRangeProvider_MoveEndpointByRange(r, TextPatternRangeEndpoint_Start, r, TextPatternRangeEndpoint_Start); break;
+    case 14: hr = ITextRangeProvider_ExpandToEnclosingUnit(r, TextUnit_Word); break;
+    case 15: hr = ITextRangeProvider_ExpandToEnclosingUnit(r, TextUnit_Line); break;
+    case 16: hr = ITextRangeProvider_ExpandToEnclosingUnit(r, TextUnit_Format); break;
+    case 17: hr = ITextRangeProvider_Move(r, TextUnit_Character, 1, &moved); break;
+    case 18: hr = ITextRangeProvider_MoveEndpointByUnit(r, TextPatternRangeEndpoint_End, TextUnit_Word, 1, &moved); break;
+    case 19: hr = ITextRangeProvider_Select(r); break;
+    case 20: hr = ITextEditProvider_GetActiveComposition(c->edit, &range); break;
+    case 21: hr = ITextEditProvider_GetConversionTarget(c->edit, &range); break;
+    case 22: hr = ITextProvider2_RangeFromPoint(c->text, ((struct UiaPoint){100.0, 100.0}), &range); break;
+    default: v.vt = VT_BOOL, v.boolVal = VARIANT_FALSE, hr = ITextRangeProvider_FindAttribute(r, UIA_IsReadOnlyAttributeId, v, FALSE, &range); v.vt = VT_EMPTY; break;
+    }
+    *left = range || list || letters || v.vt != VT_EMPTY;
+    if (range) ITextRangeProvider_Release(range);
+    if (list) SafeArrayDestroy(list);
+    if (letters) SysFreeString(letters);
+    if (v.vt == VT_UNKNOWN && v.punkVal) IUnknown_Release(v.punkVal);
+    return hr;
+}
+
+static im_peer_result turn(im_peer_tree *tree, im_peer_id peer, uint32_t flag, bool on) {
+    im_peer_info info;
+    if (im_peer_get_info(tree, peer, &info) != IM_PEER_OK) return IM_PEER_ERR_INVALID;
+    return im_peer_set_state_flags(tree, peer, on ? info.state_flags | flag : info.state_flags & ~flag);
+}
+
+static LONG g_choices;
+static void count_choices(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
+    (void)tree;
+    if (ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED && ev->peer == *(const im_peer_id *)ctx) g_choices++;
+}
+
+static bool put_in(uia_fixture *f, const char *utf8) { return im_text_box_set_text(&f->tb, utf8, strlen(utf8), 0u) && !strcmp(f->tb.edit.text, utf8); }
+
+/* From one end to the other in steps of one unit: each step goes on, the last one arrives, and one more moves nothing and says so. */
+static bool walks_to_the_end(text_client *c, enum TextUnit unit, int by, int most) {
+    ITextRangeProvider *all = whole_text(c), *r = whole_text(c);
+    const enum TextPatternRangeEndpoint to = by > 0 ? TextPatternRangeEndpoint_End : TextPatternRangeEndpoint_Start;
+    int moved = 0, steps = 0, side = 0;
+    bool ok = all && r && SUCCEEDED(ITextRangeProvider_MoveEndpointByRange(r, by > 0 ? to : TextPatternRangeEndpoint_End, all, by > 0 ? TextPatternRangeEndpoint_Start : TextPatternRangeEndpoint_End));
+    if (ok && by < 0) ok = SUCCEEDED(ITextRangeProvider_MoveEndpointByRange(r, TextPatternRangeEndpoint_Start, all, TextPatternRangeEndpoint_End));
+    while (ok && steps <= most) {
+        ITextRangeProvider *before = NULL;
+        ok = SUCCEEDED(ITextRangeProvider_Clone(r, &before)) && SUCCEEDED(ITextRangeProvider_MoveEndpointByUnit(r, to, unit, by, &moved)) &&
+             SUCCEEDED(ITextRangeProvider_CompareEndpoints(r, to, before, to, &side));
+        if (before) ITextRangeProvider_Release(before);
+        if (!moved) break;
+        ok = ok && moved == by && side == by;
+        steps++;
+    }
+    ok = ok && !moved && !side && steps <= most && SUCCEEDED(ITextRangeProvider_CompareEndpoints(r, to, all, to, &side)) && !side;
+    if (!ok) fprintf(stderr, "unit %d by %d: %d steps of at most %d, moved %d, off by %d\n", (int)unit, by, steps, most, moved, side);
+    if (all) ITextRangeProvider_Release(all);
+    if (r) ITextRangeProvider_Release(r);
+    return ok;
+}
+
+static int run_mode_text(void) {
+    uia_fixture f;
+    text_client c;
+    bool given = false;
+    uint64_t heard = 0;
+    im_uia_test_hooks none = {0};
+    im_uia_set_test_hooks(&none);
+    CHECK(fixture_init(&f) && im_uia_attach(&f.win, f.tree) && text_client_of(&f, f.tb_peer, &c), "a client of the text box");
+    im_text_box_set_lines(&f.tb, true, true, 0u);
+    CHECK(im_peer_add_listener(f.tree, count_choices, &f.tb_peer, &heard) == IM_PEER_OK, "listener");
+    const int32_t held = im_uia_test_text_held();
+
+    /* A range that is kept over an edit is cut to the new text, at a whole character, whatever is asked first. */
+    static const struct { const char *now; const wchar_t *left; int from; } edits[] = {
+        {"Hello", L"", 5}, {"Hello ba", L"ba", 6}, {"", L"", 0}, {"Hello \xE2\x82\xAC", L"\u20AC", 6}, {"Hello \xE2\x82\xAC!!", L"\u20AC!!", 6}, {"\xF0\x9F\x98\x80\xF0\x9F\x98\x80", L"\xD83D\xDE00", 1}};
+    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++)
+        for (int first = 0; first < 6; first++) {
+            CHECK(put_in(&f, "Hello backward selection"), "the text before the edit");
+            ITextRangeProvider *kept = text_part(&c, 6, 14), *same = NULL, *fresh = NULL;
+            CHECK(reads_as(kept, -1, L"backward"), "the range before the edit");
+            CHECK(put_in(&f, edits[i].now), "the edit");
+            WINBOOL equal = FALSE;
+            int side = 9;
+            uint32_t from = 99u, to = 99u;
+            fresh = text_part(&c, edits[i].from, 24);
+            if (first == 0) CHECK(SUCCEEDED(ITextRangeProvider_Clone(kept, &same)), "clone");
+            if (first == 1) CHECK(SUCCEEDED(ITextRangeProvider_Compare(kept, fresh, &equal)) && equal, "compare with the same places in the new text");
+            if (first == 2) CHECK(SUCCEEDED(ITextRangeProvider_CompareEndpoints(kept, TextPatternRangeEndpoint_End, fresh, TextPatternRangeEndpoint_End, &side)) && !side, "compare the ends");
+            if (first == 3) CHECK(SUCCEEDED(ITextRangeProvider_Select(kept)) && im_peer_text_get_selection(f.tree, f.tb_peer, &from, &to) == IM_PEER_OK && to == f.tb.edit.len, "select");
+            if (first == 4) CHECK(SUCCEEDED(ITextRangeProvider_MoveEndpointByRange(fresh, TextPatternRangeEndpoint_End, kept, TextPatternRangeEndpoint_End)), "move to its end");
+            if (first == 5) CHECK(SUCCEEDED(ITextRangeProvider_ScrollIntoView(kept, FALSE)), "scroll");
+            CHECK(reads_as(same ? same : kept, -1, edits[i].left) && reads_as(fresh, -1, edits[i].left), "what is left of it");
+            if (same) ITextRangeProvider_Release(same);
+            ITextRangeProvider_Release(kept);
+            ITextRangeProvider_Release(fresh);
+        }
+
+    /* No half of an emoji at any limit. */
+    CHECK(put_in(&f, "a\xF0\x9F\x98\x80" "b"), "an emoji");
+    static const wchar_t *const cut[] = {L"", L"a", L"a", L"a\xD83D\xDE00", L"a\xD83D\xDE00" L"b", L"a\xD83D\xDE00" L"b"};
+    ITextRangeProvider *all = whole_text(&c);
+    for (int most = 0; most < 6; most++) CHECK(reads_as(all, most, cut[most]), "a limit");
+    CHECK(reads_as(all, -1, cut[5]), "no limit");
+    ITextRangeProvider_Release(all);
+
+    /* What an input method shows is what a client reads: the letters, the part that is converted now, the caret, and what they replace. */
+    static const im_composition_clause two[] = {{0u, 3u, false}, {3u, 6u, true}};
+    static const struct { const wchar_t *made, *target, *text; im_composition what; } shown[] = {
+        {L"\u304B", NULL, L"one \u304B three", {.phase = IM_COMPOSITION_SHOWN, .utf8 = "\xE3\x81\x8B", .len = 3u, .caret = 3u}},
+        {L"\u304B\u306A", L"\u306A", L"one \u304B\u306A three", {.phase = IM_COMPOSITION_SHOWN, .utf8 = "\xE3\x81\x8B\xE3\x81\xAA", .len = 6u, .caret = 6u,
+                                                                 .clauses = two, .clause_count = 2u}},
+        {NULL, NULL, L"one two three", {.phase = IM_COMPOSITION_CANCELLED}},
+        {L"x", NULL, L"one x three", {.phase = IM_COMPOSITION_SHOWN, .utf8 = "x", .len = 1u, .caret = 1u}},
+        {NULL, NULL, L"one \u4EEE three", {.phase = IM_COMPOSITION_COMMITTED, .utf8 = "\xE4\xBB\xAE", .len = 3u}}};
+    CHECK(put_in(&f, "one two three"), "the text to compose in");
+    im_text_box_select(&f.tb, 4u, 7u);
+    for (size_t i = 0; i < sizeof shown / sizeof *shown; i++) {
+        ITextRangeProvider *made = NULL, *target = NULL, *caret = NULL;
+        WINBOOL active = FALSE;
+        int side = 9;
+        CHECK(im_text_box_compose(&f.tb, &shown[i].what, 0u), "compose");
+        all = whole_text(&c);
+        CHECK(SUCCEEDED(ITextEditProvider_GetActiveComposition(c.edit, &made)) && SUCCEEDED(ITextEditProvider_GetConversionTarget(c.edit, &target)), "ask for it");
+        CHECK(!made == !shown[i].made && (!made || reads_as(made, -1, shown[i].made)), "what is composed");
+        CHECK(!target == !shown[i].target && (!target || reads_as(target, -1, shown[i].target)), "what is converted");
+        CHECK(reads_as(all, -1, shown[i].text), "the text with it");
+        CHECK(SUCCEEDED(ITextProvider2_GetCaretRange(c.text, &active, &caret)) && caret, "the caret");
+        CHECK(!made || (SUCCEEDED(ITextRangeProvider_CompareEndpoints(caret, TextPatternRangeEndpoint_Start, made, TextPatternRangeEndpoint_End, &side)) && !side), "the caret stands behind it");
+        ITextRangeProvider_Release(caret);
+        ITextRangeProvider_Release(all);
+        if (made) ITextRangeProvider_Release(made);
+        if (target) ITextRangeProvider_Release(target);
+    }
+
+    /* Each unit ends, both ways, in every kind of text. */
+    static const char *const texts[] = {"", "a", "\n", "a\n", "\n\n", "one two\nthree\n\n", "a\xF0\x9F\x98\x80\n\xE2\x82\xAC ", "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D abc\n", "  "};
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+        CHECK(put_in(&f, texts[i]), "a text to walk in");
+        ITextRangeProvider *whole = whole_text(&c);
+        for (int unit = TextUnit_Character; unit <= TextUnit_Document; unit++) {
+            CHECK(walks_to_the_end(&c, (enum TextUnit)unit, 1, (int)f.tb.edit.len) && walks_to_the_end(&c, (enum TextUnit)unit, -1, (int)f.tb.edit.len), texts[i]);
+            for (int at = 0; at <= (int)f.tb.edit.len; at++) {
+                ITextRangeProvider *place = text_part(&c, at, at), *unit_there = text_part(&c, at, at);
+                int before = 9, after = 9, left = 9;
+                const bool answered = SUCCEEDED(ITextRangeProvider_ExpandToEnclosingUnit(unit_there, (enum TextUnit)unit)) &&
+                      SUCCEEDED(ITextRangeProvider_CompareEndpoints(unit_there, TextPatternRangeEndpoint_Start, place, TextPatternRangeEndpoint_Start, &before)) &&
+                      SUCCEEDED(ITextRangeProvider_CompareEndpoints(unit_there, TextPatternRangeEndpoint_End, place, TextPatternRangeEndpoint_End, &after)) &&
+                      SUCCEEDED(ITextRangeProvider_CompareEndpoints(place, TextPatternRangeEndpoint_End, whole, TextPatternRangeEndpoint_End, &left));
+                /* Behind the last letter there is none, and a real box gives an empty range there too. */
+                const bool holds = answered && before <= 0 && after >= 0 && (before < 0 || after > 0 || !left);
+                if (!holds) fprintf(stderr, "text %zu, unit %d, place %d: %d %d\n", i, unit, at, before, after);
+                CHECK(holds, "the unit around a place holds it");
+                ITextRangeProvider_Release(place);
+                ITextRangeProvider_Release(unit_there);
+            }
+        }
+        ITextRangeProvider_Release(whole);
+    }
+    /* A program's own text can end in the middle of a character, or have such a piece within, and lines that end in each way. */
+    static const char *const broken[] = {"a\r\nb\rc\n", "\xE2\x82", "a\x80\x80" "b", "\xF0\x9F\x98", "\r\n", "x\xC3"};
+    text_client rich;
+    CHECK(text_client_of(&f, f.txt_rich, &rich), "a client of the other text");
+    for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
+        strcpy(f.text_doc, broken[i]);
+        f.text_doc_len = (uint32_t)strlen(broken[i]);
+        for (int unit = TextUnit_Character; unit <= TextUnit_Document; unit++)
+            if (unit != TextUnit_Line && unit != TextUnit_Format) /* the fixture's own lines and runs are of its first text */
+                CHECK(walks_to_the_end(&rich, (enum TextUnit)unit, 1, (int)f.text_doc_len) && walks_to_the_end(&rich, (enum TextUnit)unit, -1, (int)f.text_doc_len), "a broken text");
+    }
+    text_client_end(&rich);
+
+    /* A box that is off takes no choice, one within something that is off neither, and a read-only one does. */
+    CHECK(put_in(&f, "one two three"), "the text to choose in");
+    im_text_box_select(&f.tb, 1u, 2u);
+    ITextRangeProvider *kept = text_part(&c, 4, 7);
+    for (int how = 0; how < 3; how++) {
+        uint32_t from = 0u, to = 0u;
+        const LONG told = g_choices;
+        if (how == 0) im_text_box_set_enabled(&f.tb, false, 0u);
+        if (how == 1) (void)turn(f.tree, f.root, IM_PEER_STATE_ENABLED, false);
+        if (how == 2) f.tb.edit.read_only = true;
+        const HRESULT hr = ITextRangeProvider_Select(kept);
+        CHECK(im_peer_text_get_selection(f.tree, f.tb_peer, &from, &to) == IM_PEER_OK, "read the choice");
+        CHECK(how == 2 ? SUCCEEDED(hr) && from == 4u && to == 7u && g_choices == told + 1 : hr == UIA_E_ELEMENTNOTENABLED && from == 1u && to == 2u && g_choices == told, how == 2 ? "read-only" : "off");
+        if (how == 0) im_text_box_set_enabled(&f.tb, true, 0u);
+        if (how == 1) (void)turn(f.tree, f.root, IM_PEER_STATE_ENABLED, true);
+        f.tb.edit.read_only = false;
+        CHECK(SUCCEEDED(ITextRangeProvider_Select(kept)) && im_peer_text_get_selection(f.tree, f.tb_peer, &from, &to) == IM_PEER_OK && from == 4u && to == 7u, "and again when it is on");
+        im_text_box_select(&f.tb, 1u, 2u);
+    }
+
+    /* Without memory each question fails, gives nothing, keeps nothing, and is answered the next time. */
+    const im_composition ime = {.phase = IM_COMPOSITION_SHOWN, .utf8 = "ime", .len = 3u, .caret = 3u, .clauses = (const im_composition_clause[]){{0u, 3u, true}}, .clause_count = 1u};
+    for (int which = 0; which < TEXT_QUESTIONS; which++) {
+        int failed = 0;
+        for (int nth = 1; ; nth++) {
+            CHECK(put_in(&f, "one two three"), "the text to ask");
+            im_text_box_select(&f.tb, 4u, 4u);
+            if (which == 20 || which == 21) CHECK(im_text_box_compose(&f.tb, &ime, 0u), "something is composed");
+            const int32_t before = im_uia_test_text_held();
+            const im_uia_test_hooks h = {.fail_text_at = nth};
+            im_uia_set_test_hooks(&h);
+            const HRESULT hr = ask_text(&c, kept, which, &given);
+            im_uia_set_test_hooks(NULL);
+            if (im_uia_test_text_held() != before) fprintf(stderr, "question %d, allocation %d\n", which, nth);
+            CHECK(im_uia_test_text_held() == before, "nothing is kept");
+            if (SUCCEEDED(hr)) break;
+            CHECK(hr == E_OUTOFMEMORY && !given && nth < 20, "it says that there is no memory, and gives nothing");
+            failed++;
+            CHECK(SUCCEEDED(ask_text(&c, kept, which, &given)), "the next time it is answered");
+        }
+        if (!failed) fprintf(stderr, "question %d allocates nothing\n", which);
+        CHECK(failed, "each question needs memory");
+    }
+
+    /* A secret, of any length, also in a range from before it was one: no question is answered and nothing is given. */
+    static const char *const secrets[] = {"", "x", "correct horse"};
+    for (size_t i = 0; i < sizeof secrets / sizeof *secrets; i++) {
+        CHECK(put_in(&f, secrets[i]), "a secret");
+        (void)turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, true);
+        for (int which = 0; which < TEXT_QUESTIONS; which++) {
+            const HRESULT hr = ask_text(&c, kept, which, &given);
+            if (hr != E_ACCESSDENIED || given) fprintf(stderr, "question %d: 0x%08lx\n", which, (unsigned long)hr);
+            CHECK(hr == E_ACCESSDENIED && !given, "nothing of a secret");
+        }
+        (void)turn(f.tree, f.tb_peer, IM_PEER_STATE_PASSWORD, false);
+    }
+
+    /* The window goes while a client still holds its ranges. */
+    CHECK(im_uia_test_text_held() == held + 1, "only the kept range is left");
+    im_window_close(&f.win);
+    for (int which = 0; which < TEXT_QUESTIONS; which++) CHECK(ask_text(&c, kept, which, &given) == UIA_E_ELEMENTNOTAVAILABLE && !given, "nothing is there any more");
+    ITextRangeProvider_Release(kept);
+    text_client_end(&c);
+    CHECK(im_uia_test_text_held() == held, "all is freed");
+    im_text_box_destroy(&f.tb);
+    im_peer_tree_destroy(f.tree);
+    printf("UIA_TEXT_OK\n");
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: test_uia --mode <idle|client-full|gallery-spawn|caption-spawn|lifetime-stress|fault-injection>\n");
+        fprintf(stderr, "usage: test_uia --mode <idle|client-full|gallery-spawn|caption-spawn|lifetime-stress|fault-injection|text>\n");
         return 2;
     }
     const char *mode = (argc >= 3 && strcmp(argv[1], "--mode") == 0) ? argv[2] : argv[1];
@@ -3567,6 +3878,9 @@ int main(int argc, char **argv) {
     if (strcmp(mode, "caption-spawn") == 0 && argc >= 4) return run_mode_gallery_spawn(argv[3], true);
     if (strcmp(mode, "lifetime-stress") == 0) return run_mode_lifetime_stress();
     if (strcmp(mode, "fault-injection") == 0) return run_mode_fault_injection();
+#ifdef IM_UIA_TEST_HOOKS
+    if (strcmp(mode, "text") == 0) return run_mode_text();
+#endif
     fprintf(stderr, "unknown mode: %s\n", mode);
     return 2;
 }

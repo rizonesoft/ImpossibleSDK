@@ -969,7 +969,8 @@ im_peer_result im_peer_transform_resize(im_peer_tree *tree, im_peer_id id, im_fi
 /* TransformPattern.Rotate: rotate peer by degrees in 16.16 fixed-point (refusing if !CanRotate or disabled). */
 im_peer_result im_peer_transform_rotate(im_peer_tree *tree, im_peer_id id, im_fixed degrees);
 
-/* TextPattern: read full document UTF-8 text (codepoint-safe truncation) and untruncated length. */
+/* TextPattern: read the whole text as it is seen now, with what an input method shows in place of what it is to replace, as UTF-8 (cut at a whole
+   character) and its length without a cut. Every other place of this pattern is one in that text. */
 im_peer_result im_peer_text_get_document(im_peer_tree *tree, im_peer_id id, char *buf, size_t cap, size_t *out_len);
 
 /* TextPattern: read current UTF-8 byte selection range [start, end]. */
@@ -997,7 +998,7 @@ im_peer_result im_peer_text_offset_from_point(im_peer_tree *tree, im_peer_id id,
 /* TextPattern2: query caret UTF-8 byte offset and whether the caret belongs to the active focus. */
 im_peer_result im_peer_text_get_caret(im_peer_tree *tree, im_peer_id id, uint32_t *out_offset, bool *out_active);
 
-/* TextEditPattern: query active IME composition and conversion-target UTF-8 byte ranges. */
+/* TextEditPattern: where in that text what an input method shows now stands, and the part of it that is being converted; 0 letters where there is none. */
 im_peer_result im_peer_text_get_composition(im_peer_tree *tree, im_peer_id id,
                                             uint32_t *out_comp_start, uint32_t *out_comp_end,
                                             uint32_t *out_target_start, uint32_t *out_target_end,

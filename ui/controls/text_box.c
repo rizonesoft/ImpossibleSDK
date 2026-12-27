@@ -120,6 +120,10 @@ static im_edit_casing shown_casing(const im_text_box *tb) {
     return tb->set_casing == tb->edit.casing ? tb->edit.casing : IM_EDIT_CASE_AS_TYPED;
 }
 
+static uint32_t shown_len(const im_text_box *tb) {
+    return tb->edit.len - (tb->composed_len ? tb->composed_replaces : 0u) + tb->composed_len;
+}
+
 /* *owned tells whether it has to be freed, with one byte more than *len. NULL without memory. */
 static char *shown_text(const im_text_box *tb, uint32_t *len, bool *owned) {
     const im_edit *e = &tb->edit;
@@ -127,7 +131,7 @@ static char *shown_text(const im_text_box *tb, uint32_t *len, bool *owned) {
     *len = e->len;
     if (!*owned) return e->text;
     const uint32_t end = tb->composed_at + tb->composed_replaces;
-    *len = e->len - tb->composed_replaces + tb->composed_len;
+    *len = shown_len(tb);
     char *all = tb->alloc.alloc(tb->alloc.ctx, (size_t)*len + 1u);
     if (!all) return NULL;
     copy(all, e->text, tb->composed_at);
@@ -2155,6 +2159,21 @@ static im_peer_result peer_value(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT
     return IM_PEER_OK;
 }
 
+/* What a client reads is what stands on the screen, with what an input method has not committed yet; so each place here is one of the shown text. */
+static im_peer_result peer_document(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, char *buf, size_t cap, size_t *out_len) {
+    const im_text_box *tb = ctx;
+    if (!tb || !tb->composed_len) return peer_value(tree, peer, ctx, buf, cap, out_len);
+    uint32_t len;
+    bool owned;
+    char *text = shown_text(tb, &len, &owned);
+    if (!text) return IM_PEER_ERR_NO_MEMORY;
+    (void)im_peer_copy_utf8(buf, cap, text, len, out_len);
+    tb->alloc.free(tb->alloc.ctx, text, (size_t)len + 1u);
+    for (size_t i = 0; buf && i < cap && buf[i]; i++)
+        if (buf[i] == '\n') buf[i] = '\r';
+    return IM_PEER_OK;
+}
+
 static im_peer_result peer_read_only(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, bool *out) {
     (void)tree;
     (void)peer;
@@ -2185,8 +2204,8 @@ static im_peer_result peer_selection(im_peer_tree *tree, im_peer_id peer, IM_CON
     (void)peer;
     const im_text_box *tb = ctx;
     if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
-    *start = im_edit_start(&tb->edit);
-    *end = im_edit_end(&tb->edit);
+    *start = tb->composed_len ? caret_pos(tb).byte_offset : im_edit_start(&tb->edit);
+    *end = tb->composed_len ? *start : im_edit_end(&tb->edit);
     return IM_PEER_OK;
 }
 
@@ -2194,18 +2213,13 @@ static im_peer_result peer_select(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     im_text_box *tb = ctx;
     if (!tb) return IM_PEER_ERR_INVALID;
     if (!usable(tb)) return IM_PEER_ERR_DISABLED;
-    if (start > tb->edit.len || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
+    if (start > shown_len(tb) || end > shown_len(tb)) return IM_PEER_ERR_OUT_OF_RANGE;
     const im_peer_event_kind was = tb->quiet;
     tb->quiet = IM_PEER_EVENT_TEXT_SELECTION_CHANGED;
+    /* What is composed goes into the text first, where the places are the same then. */
     im_text_box_select(tb, start, end);
     if (im_peer_is_alive(tree, peer)) tb->quiet = was;
     return IM_PEER_OK;
-}
-
-/* The byte of the edited text for one of the shown text: a client reads only what is in the text. */
-static uint32_t edited_at(const im_text_box *tb, uint32_t at) {
-    if (!tb->composed_len || at <= tb->composed_at) return at;
-    return at < tb->composed_at + tb->composed_len ? tb->composed_at : at - tb->composed_len + tb->composed_replaces;
 }
 
 /* For what a client asks about places: they have to be those of the text as it is. */
@@ -2224,7 +2238,7 @@ static im_peer_result peer_runs(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     if (!runs) return IM_PEER_OK;
     if (!cap) return IM_PEER_ERR_OUT_OF_RANGE;
     const im_palette palette = own_palette(tb);
-    runs[0] = (im_peer_text_run){.end = tb->edit.len, .font_name = tb->family, .alignment = tb->flow_rtl ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT, .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
+    runs[0] = (im_peer_text_run){.end = shown_len(tb), .font_name = tb->family, .alignment = tb->flow_rtl ? IM_PEER_TEXT_RIGHT : IM_PEER_TEXT_LEFT, .font_size = fit((int64_t)tb->font_size * tb->text_scale / IM_ONE), .font_weight = 400,
         .background_argb = im_brush_over(&palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, IM_ONE),
         .foreground_argb = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", tb->blink.last_activity_ms,
                                                          im_brush_over(&palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, IM_ONE))};
@@ -2236,10 +2250,11 @@ static im_peer_result peer_line(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     (void)peer;
     const im_text_box *tb = placed(ctx);
     if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
-    if (at > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
-    range_at(tb, at, shown_at(tb, at), BY_LINE, start, end);
-    *start = edited_at(tb, *start);
-    *end = edited_at(tb, *end);
+    if (at > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
+    uint32_t line = 0u;
+    while (line + 1u < tb->para.line_count && tb->para.lines[line + 1u].byte_start <= at) line++;
+    *start = tb->para.lines[line].byte_start;
+    *end = line + 1u < tb->para.line_count ? tb->para.lines[line + 1u].byte_start : tb->para.text_len;
     return IM_PEER_OK;
 }
 
@@ -2257,8 +2272,8 @@ static im_peer_result peer_rects(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT
     uint32_t n = 0;
     if (!tb || !count) return IM_PEER_ERR_INVALID;
     *count = 0;
-    if (start > end || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
-    const im_caret_pos a = {shown_at(tb, start), IM_CARET_LEADING}, b = {shown_at(tb, end), IM_CARET_TRAILING};
+    if (start > end || end > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
+    const im_caret_pos a = {start, IM_CARET_LEADING}, b = {end, IM_CARET_TRAILING};
     if (!im_caret_selection_rects(&tb->para, a, b, NULL, 0u, &n)) return IM_PEER_ERR_INVALID;
     if (!n) return IM_PEER_OK;
     im_caret_sel_rect *r = tb->alloc.alloc(tb->alloc.ctx, n * sizeof *r);
@@ -2295,8 +2310,8 @@ static im_peer_result peer_from_point(im_peer_tree *tree, im_peer_id peer, IM_CO
     uint32_t character;
     const im_text_box *tb = placed(ctx);
     if (!tb || !at || !hit(tb, x, y, &pos, &character)) return IM_PEER_ERR_INVALID;
-    *at = edited_at(tb, pos.byte_offset);
-    if (*at < tb->edit.len && tb->edit.text[*at] == '\n') ++*at; /* past the last letter of a line WinUI gives the place behind its line end */
+    *at = pos.byte_offset;
+    if (*at < tb->para.text_len && tb->para.text[*at] == '\n') ++*at; /* past the last letter of a line WinUI gives the place behind its line end */
     return IM_PEER_OK;
 }
 
@@ -2305,7 +2320,7 @@ static im_peer_result peer_caret(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT
     (void)peer;
     const im_text_box *tb = ctx;
     if (!tb || !at || !active) return IM_PEER_ERR_INVALID;
-    *at = tb->edit.active;
+    *at = caret_pos(tb).byte_offset;
     *active = tb->focused;
     return IM_PEER_OK;
 }
@@ -2324,8 +2339,8 @@ static im_peer_result peer_seen(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
         return IM_PEER_OK;
     }
     if (!hit(tb, first, seen.top, &from, &character) || !hit(tb, last, seen.bottom - 1, &to, &character)) return IM_PEER_ERR_INVALID;
-    *start = edited_at(tb, from.byte_offset < to.byte_offset ? from.byte_offset : to.byte_offset);
-    *end = edited_at(tb, from.byte_offset < to.byte_offset ? to.byte_offset : from.byte_offset);
+    *start = from.byte_offset < to.byte_offset ? from.byte_offset : to.byte_offset;
+    *end = from.byte_offset < to.byte_offset ? to.byte_offset : from.byte_offset;
     return IM_PEER_OK;
 }
 
@@ -2335,10 +2350,10 @@ static im_peer_result peer_show(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT 
     im_text_box *tb = placed(ctx);
     im_caret_rect r;
     if (!tb) return IM_PEER_ERR_INVALID;
-    if (start > end || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
+    if (start > end || end > tb->para.text_len) return IM_PEER_ERR_OUT_OF_RANGE;
     /* A range ends on the line of its last character, not on the next one, where the place behind a line end or a wrap is. */
-    if (!at_top && end > start && tb->edit.text[end - 1] == '\n') end--;
-    const im_caret_pos at = {shown_at(tb, at_top ? start : end), !at_top && end > start ? IM_CARET_TRAILING : IM_CARET_LEADING};
+    if (!at_top && end > start && tb->para.text[end - 1] == '\n') end--;
+    const im_caret_pos at = {at_top ? start : end, !at_top && end > start ? IM_CARET_TRAILING : IM_CARET_LEADING};
     if (!caret_at(tb, at, &r)) return IM_PEER_ERR_INVALID;
     const im_scroller_axis *a = tb->view.scroller.axis;
     const int64_t x = to_dip(tb, tb->flow_rtl ? tb->right_edge - r.x - r.width : r.x), y = to_dip(tb, r.y);
@@ -2355,8 +2370,14 @@ static im_peer_result peer_composed(im_peer_tree *tree, im_peer_id peer, IM_CONT
     const im_text_box *tb = ctx;
     if (!tb || !start || !end || !target_start || !target_end || !active) return IM_PEER_ERR_INVALID;
     *active = tb->composed_len > 0;
-    *start = *end = *target_start = *target_end = tb->composed_at; /* nothing of it is in the text that a client reads */
-    if (*active) *end = *target_end = tb->composed_at + tb->composed_replaces;
+    *start = *end = *target_start = *target_end = tb->composed_at;
+    *end += tb->composed_len;
+    for (size_t i = 0; i < tb->clause_count; i++)
+        if (tb->clauses[i].target) {
+            *target_start = tb->composed_at + tb->clauses[i].start;
+            *target_end = tb->composed_at + tb->clauses[i].end;
+            break;
+        }
     return IM_PEER_OK;
 }
 
@@ -2369,7 +2390,7 @@ static void peer_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *c
 
 static const im_peer_pattern_ops PEER_OPS = {
     .get_value = peer_value, .set_value = peer_set_value, .value_is_readonly = peer_read_only,
-    .text_get_document = peer_value, .text_get_selection = peer_selection, .text_set_selection = peer_select,
+    .text_get_document = peer_document, .text_get_selection = peer_selection, .text_set_selection = peer_select,
     .text_get_runs = peer_runs, .text_get_line_range = peer_line, .text_get_bounding_rects = peer_rects, .text_offset_from_point = peer_from_point,
     .text_get_caret = peer_caret, .text_get_composition = peer_composed, .text_get_visible_range = peer_seen, .text_scroll_into_view = peer_show,
 };

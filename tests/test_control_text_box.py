@@ -1111,6 +1111,30 @@ class TestControlTextBox(unittest.TestCase):
             box("lines", 1, 0)("most", 0)
             self.assertEqual(box.peer(1, text="a\nb")["value"], "a\rb")
 
+    def test_what_a_client_selects_is_seen(self):
+        """A selection that a client makes is painted as the user's own: in one line, over several, scrolled, and from the right. Without one nothing of it is left."""
+        hebrew = "\u05e9\u05dc\u05d5\u05dd ab \u05e2\u05d5\u05dc\u05dd"
+        for name, text, more, ranges in (("a line", "one two three", {}, ((4, 7), (0, 13))), ("lines", "one two three four five six seven", {"width": 120, "height": 60, "lines": 1}, ((4, 18), (20, 33))),
+                                         ("from the right", hebrew, {"rtl": True}, ((4, 11), (0, 8)))):
+            with self.subTest(name), self.box("", more.get("width", 420), more.get("height", 0), more.get("lines")) as box:
+                if more.get("rtl"):
+                    box("rtl", 1)("place", 420, 0, 100)
+                box("set", text=text)("focus", 1)("time", 600)
+                seen = []
+                for a, b in ranges:
+                    box("select", a, b)("time", 600)
+                    own, down = box.picture(self.file), box.down
+                    box("select", 0, 0)("time", 600)
+                    none = box.picture(self.file)
+                    self.assertEqual(box.peer(2, a, b)["result"], 0)
+                    box("time", 600)
+                    self.assertEqual((box.peer()["chosen"], box.down), ((a, b), down))
+                    self.assertTrue(box.picture(self.file) == own != none)
+                    self.assertEqual(box.peer(2, 0, 0)["result"], 0)
+                    self.assertTrue(box("time", 600).picture(self.file) == none)
+                    seen.append(own)
+                self.assertNotEqual(*seen)
+
     def test_a_client_hears_of_each_change_once(self):
         """A choice, a text and a value, in that order as WinUI tells them, for a new text; a choice alone for another one; the focus when it comes; and nothing
         for what an input method only shows."""
