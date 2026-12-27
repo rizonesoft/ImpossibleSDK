@@ -132,6 +132,8 @@ python tools/new_app.py ../Hello --label Hello --tier 1 --window --license gpl-3
 python tools/app_build.py ../Hello
 ```
 
+On a computer with a shared queue for heavy work (`bosun`), `app_build.py` takes its own places: one for the build, and one for each test file of a program with more than four of them, so that a long suite keeps nobody waiting. Behind a `bosun run` it would hold one place for all of it, so there it stops before the build and says the commands to give instead: `--no-test`, and a `bosun run` for each test file that a change touches. `--in-one-place "<reason>"` keeps one place for everything.
+
 More in [`samples/`](samples).
 
 ## Tiers: which Windows functions may a program call?

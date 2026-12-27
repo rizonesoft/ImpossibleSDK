@@ -8,6 +8,11 @@ is at another commit or has local changes, that commit is copied out of its
 history once and used instead, so a program and the SDK can move separately. A
 copy that no build took for seven days goes when a new one is made or once a day.
 --any-sdk builds with this checkout as it is, for working on both at once.
+
+Where the computer has a queue for heavy work (bosun), a program with more than four test files gets a short place for the build and one for each
+test file, so that nobody waits an hour for a whole suite. Started with `bosun run` it is in one place already: there it is refused before anything is
+built, and says the commands to give instead. A run that has to keep one place for everything says why: --in-one-place "<reason>". GitHub has no queue,
+and there all of it runs at once.
 """
 import argparse
 import atexit
@@ -18,6 +23,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import stat
 import struct
@@ -41,6 +47,7 @@ AT_ONCE = 10  # how many old copies go at a time, since a build waits for it
 DAY = 24 * 3600  # seconds after which a cache is cleaned, also when no copy is new
 LOCK = ".sdk-copies.lock"  # like the notes, where every version of this tool looks, since programs with several of them share a cache
 OWN = ".sdk-copies"  # the folder of a cache with what is being deleted, and the time of the last cleaning
+FEW = 4  # so many test files run in the place of the build
 _held = []  # the open notes of the copies that this process uses
 
 
@@ -610,6 +617,34 @@ def hold_source(out, built):
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 
 
+def _command(program, args, *more):
+    return [sys.executable, "-B", str(Path(__file__).resolve()), str(program), *(["--any-sdk"] if args.any_sdk else []), *(["--out", str(args.out.resolve())] if args.out else []), *more]
+
+
+def in_short_places(program, out, sdk, files, args):
+    """Build, run each test file and measure, each in a place of its own of the queue. 1 when a test failed."""
+    import pointer_rules
+    import private_desktop
+    moves = pointer_rules.check(program)
+    if moves:
+        raise SystemExit("\n".join(f"error: {line}" for line in moves))
+    subprocess.run(_command(program, args, "--no-test"), check=True, close_fds=False)
+    env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(sdk)}
+    env.pop("IMPOSSIBLE_TREE_PGID_FD", None)  # the pipe does not reach the tests: the number would name another file
+    failed = []
+    for file in files:
+        print(f"\n==== {file.name}", flush=True)
+        command = workers.in_a_place([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(file.parent), "-p", file.name, "-v"])
+        run = functools.partial(private_desktop.run, timeout=None) if os.name == "nt" and private_desktop.should_use_private_desktop(env) else subprocess.run
+        if run(command, env=env, cwd=os.getcwd()).returncode:
+            failed.append(file.name)
+    if failed:
+        print(f"\nerror: {len(failed)} of {len(files)} test files failed: {', '.join(failed)}", file=sys.stderr, flush=True)
+        return 1
+    subprocess.run(workers.in_a_place(_command(program, args, "--after-tests")), check=True, close_fds=False)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
@@ -617,21 +652,41 @@ def main():
     parser.add_argument("--skip-pages", action="store_true", help="skip hold_pages() during a --no-test capture build before repair runs full proof")
     parser.add_argument("--only-limits", action="store_true", help="measure the programs that are built already")
     parser.add_argument("--any-sdk", action="store_true")
+    parser.add_argument("--in-one-place", metavar="REASON", help="keep one place of the computer's queue for the build and the whole suite, and say why")
+    parser.add_argument("--after-tests", action="store_true", help=argparse.SUPPRESS)  # what is measured once the tests have passed
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
     if args.skip_pages and not args.no_test:
         raise SystemExit("error: --skip-pages requires --no-test")
-    if not args.only_limits:  # measured on programs that are built already
-        workers.take_a_place()
+    if args.in_one_place is not None and not args.in_one_place.strip():
+        raise SystemExit("error: --in-one-place needs a reason")
     program = args.program.resolve()
     out = (args.out or program / "build" / bootstrap.host()).resolve()
+    ready = args.only_limits or args.after_tests  # measured on programs that are built already
+    files = [] if ready or args.no_test or args.in_one_place or not workers.has_a_queue() else sorted((program / "tests").glob("test_*.py"))
+    if len(files) > FEW:
+        sdk = SDK if args.any_sdk else sdk_at(pinned(program))
+        if "--after-tests" not in (sdk / "tools/app_build.py").read_text(encoding="utf-8"):
+            print("note: the SDK that sdk.json names is older than short places, so the whole suite holds one", flush=True)
+        elif workers.is_in_a_place():
+            env = f"IMPOSSIBLE_BUILD={shlex.quote(str(out))} IMPOSSIBLE_SDK_DIR={shlex.quote(str(sdk))}"
+            raise SystemExit(f"error: the {len(files)} test files of {program.name} would hold one place of the shared queue all together. Give each part a place of its own:\n"
+                             f"    bosun run -- {shlex.join(_command(program, args, '--no-test'))}\n"
+                             f"    {env} bosun run -- {shlex.join([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', str(program / 'tests'), '-p', files[0].name])}\n"
+                             "and so on for each test file that the change touches, or `bosun suite` in the program's folder for all of them on another machine. "
+                             "Started outside of a place, this command does all of that by itself. What has to keep one place for everything says why: --in-one-place \"<reason>\"")
+        else:
+            return in_short_places(program, out, sdk, files, args)
+    if not ready:
+        workers.take_a_place()
     sdk = SDK if args.any_sdk else sdk_at(pinned(program))
     if sdk != SDK:
         print(f"Impossible SDK {sdk.name}", flush=True)
         forward_skip_pages = args.skip_pages and "--skip-pages" in (sdk / "tools/app_build.py").read_text(encoding="utf-8")
         del_cmd = [sys.executable, "-B", str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
                    *(["--no-test"] if args.no_test else []), *(["--skip-pages"] if forward_skip_pages else []),
-                   *(["--only-limits"] if args.only_limits else [])]
+                   *(["--only-limits"] if args.only_limits else []), *(["--after-tests"] if args.after_tests else []),
+                   *(["--in-one-place", args.in_one_place] if args.in_one_place and "--in-one-place" in (sdk / "tools/app_build.py").read_text(encoding="utf-8") else [])]
         del_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         import private_desktop
         if not args.no_test and os.name == "nt" and private_desktop.should_use_private_desktop(del_env):
@@ -640,6 +695,9 @@ def main():
             subprocess.run(del_cmd, check=True, env=del_env, close_fds=False)  # it holds the copy too, should this process end before it
     elif args.only_limits:
         hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
+    elif args.after_tests:
+        hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
+        hold_pages(program, out)
     else:
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})

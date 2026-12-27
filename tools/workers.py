@@ -18,9 +18,22 @@ def count(most=61):
     return max(1, min(most, 2 if shared else processors, processors))
 
 
+def has_a_queue():
+    return bool(_queue())
+
+
+def is_in_a_place():
+    return bool(os.environ.get("BOSUN_SLOT"))
+
+
+def in_a_place(command):
+    """The command that runs this one in a place of its own, or the command itself where there is no queue or this is a place already."""
+    return list(command) if is_in_a_place() or not has_a_queue() else [_queue(), "run", "--", *command]
+
+
 def take_a_place():
     """Start this command again through the queue, unless it runs in a place already or there is no queue."""
-    bosun = None if os.environ.get("BOSUN_SLOT") else _queue()
+    bosun = None if is_in_a_place() else _queue()
     if not bosun:
         return
     command = [bosun, "run", "--", sys.executable, *sys.orig_argv[1:]]

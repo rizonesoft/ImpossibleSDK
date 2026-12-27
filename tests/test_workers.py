@@ -1,6 +1,10 @@
 """Heavy work takes a place in the computer's shared queue, once."""
+import argparse
+import contextlib
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import app_build
 import workers
 
 
@@ -55,6 +60,51 @@ class Queue(unittest.TestCase):
                 self.assertTrue(asked[0].endswith(" ".join(["-B", *map(str, tool)])), asked[0])  # the whole command, as it was given
                 done, asked = self.run_it(tool[0], "--help")
                 self.assertEqual((done.returncode, asked), (0, []))
+
+    def program(self, files):
+        program = self.queue.parent / "Program"
+        (program / "tests").mkdir(parents=True)
+        for n in range(files):
+            (program / f"tests/test_{n}.py").write_text("", encoding="utf-8")
+        return program
+
+    def test_a_long_suite_never_holds_one_place(self):
+        """The build asks for a place without the tests. Inside of a place the same command is refused, before anything is built, with the one to give instead."""
+        program = self.program(app_build.FEW + 1)
+        whole = [ROOT / "tools/app_build.py", program, "--any-sdk"]
+        done, asked = self.run_it(*whole)
+        self.assertEqual((done.returncode, len(asked)), (7, 1), done.stdout + done.stderr)
+        self.assertTrue(asked[0].endswith("--any-sdk --no-test"), asked)
+        done, asked = self.run_it(*whole, BOSUN_SLOT="1")
+        self.assertEqual((done.returncode, asked), (1, []))
+        self.assertRegex(done.stderr, rf"\n    bosun run -- \S+ -B {re.escape(str(ROOT / 'tools/app_build.py'))} {re.escape(str(program))} --any-sdk --no-test\n")
+        self.assertRegex(done.stderr, r"\n    IMPOSSIBLE_BUILD=\S+ IMPOSSIBLE_SDK_DIR=\S+ bosun run -- \S+ -B -m unittest discover -s \S+ -p test_0\.py\n")
+        done, asked = self.run_it(*whole, "--in-one-place", "a release")
+        self.assertEqual((done.returncode, len(asked)), (7, 1))
+        self.assertTrue(asked[0].endswith("--in-one-place a release"), asked)
+        done, asked = self.run_it(*whole, "--in-one-place", " ")
+        self.assertEqual((done.returncode, asked), (1, []))
+        (program / "tests/test_0.py").unlink()
+        done, asked = self.run_it(*whole)
+        self.assertEqual((done.returncode, [one.endswith("--any-sdk") for one in asked]), (7, [True]))  # a short suite stays with its build
+
+    def test_each_test_file_has_a_place_and_one_that_fails_stops_no_other(self):
+        program = self.program(3)
+        files = sorted((program / "tests").glob("test_*.py"))
+        args = argparse.Namespace(any_sdk=True, out=None)
+        for bad, last in ((None, "--after-tests"), ("test_1.py", "-v")):
+            asked = []
+
+            def run(command, **how):
+                asked.append([str(part) for part in command])
+                return subprocess.CompletedProcess(command, 1 if bad in command else 0)
+            with self.subTest(bad), mock.patch.dict(os.environ, BOSUN_SLOT="", GITHUB_ACTIONS=""), mock.patch.object(workers.shutil, "which", return_value="bosun"), \
+                    mock.patch.object(app_build.subprocess, "run", run), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(app_build.in_short_places(program, program / "build", ROOT, files, args), int(bad is not None))
+            self.assertEqual((asked[0][-1], asked[-1][-1]), ("--no-test", last))
+            tests = [one for one in asked if "unittest" in one]
+            self.assertEqual([(one[:3], next(part for part in one if part.endswith(".py"))) for one in tests], [(["bosun", "run", "--"], file.name) for file in files])
+            self.assertEqual("test_1.py" in said.getvalue(), bad is not None)
 
     def test_limits_are_measured_without_a_place(self):
         done, asked = self.run_it(ROOT / "tools/app_build.py", "nowhere", "--any-sdk", "--only-limits")
